@@ -70,8 +70,10 @@ export function pickerTarget(rest, id, pages) {
  */
 export function versionHref(href, id) {
   if (href !== '/docs' && !href.startsWith('/docs/') && !href.startsWith('/docs#')) return href;
-  const { id: named } = splitDocsPath(href.split('#')[0]);
-  if (named !== LATEST) return href;
+  const path = href.split('#')[0];
+  // `/docs/latest/...` is redirected to the current docs, so it must not gain a version prefix.
+  if (path === `/docs/${LATEST}` || path.startsWith(`/docs/${LATEST}/`)) return href;
+  if (splitDocsPath(path).id !== LATEST) return href;
   return `/docs/${id}${href.slice('/docs'.length)}`;
 }
 
