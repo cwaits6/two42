@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GROUP_ABILITIES } from "@/lib/groups/abilities";
-import { abilitySummary, addRole, matchingRoles, ROLE_SHORTCUTS } from "@/lib/groups/roleShortcuts";
+import { abilitySummary, addRole, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/lib/groups/roleShortcuts";
 
 describe("addRole", () => {
   it("adds a role's ticks to the ones already there", () => {
@@ -51,5 +51,21 @@ describe("matchingRoles", () => {
     expect(matchingRoles(["calendar", "announcements", "giving"])).toEqual(["Event planner", "Treasurer"]);
     expect(matchingRoles([])).toEqual([]);
     expect(matchingRoles(GROUP_ABILITIES)).toEqual(["Co-leader"]);
+  });
+});
+
+describe("toggleRole", () => {
+  it("adds a role the ticks don't match", () => {
+    expect([...toggleRole(["members"], "Treasurer")].sort()).toEqual(["giving", "members"]);
+  });
+
+  it("takes a pressed role back off, keeping what another pressed role needs", () => {
+    const ticks = addRole(addRole([], "Event planner"), "Teacher");
+    expect(matchingRoles(ticks)).toEqual(["Event planner", "Teacher"]);
+    expect([...toggleRole(ticks, "Event planner")].sort()).toEqual(["announcements", "lessons"]);
+  });
+
+  it("clears every tick when Co-leader is taken back off", () => {
+    expect(toggleRole(addRole([], "Co-leader"), "Co-leader").size).toBe(0);
   });
 });

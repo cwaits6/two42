@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ABILITY_COPY, GROUP_ABILITIES, type GroupAbility } from "@/lib/groups/abilities";
-import { abilitySummary, addRole, matchingRoles, ROLE_SHORTCUTS } from "@/lib/groups/roleShortcuts";
+import { abilitySummary, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/lib/groups/roleShortcuts";
 import { createClient } from "@/lib/supabase/client";
 import { saveAbilities } from "./saveAbilities";
 
@@ -210,7 +210,7 @@ function AbilitiesDialog({
                   key={role.name}
                   variant={matched.includes(role.name) ? "default" : "outline"}
                   aria-pressed={matched.includes(role.name)}
-                  onClick={() => setTicks((prev) => addRole(prev, role.name))}
+                  onClick={() => setTicks((prev) => toggleRole(prev, role.name))}
                 >
                   {role.name}
                 </Button>

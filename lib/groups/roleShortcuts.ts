@@ -22,6 +22,23 @@ export function addRole(ticks: Iterable<GroupAbility>, role: string): Set<GroupA
   return next;
 }
 
+/**
+ * A role the ticks match (shown pressed) is taken back off: its abilities go,
+ * except those another matching role still needs. Any other role is added.
+ */
+export function toggleRole(ticks: Iterable<GroupAbility>, role: string): Set<GroupAbility> {
+  const held = new Set(ticks);
+  const matched = matchingRoles(held);
+  if (!matched.includes(role)) return addRole(held, role);
+  const kept = new Set(
+    ROLE_SHORTCUTS.filter((r) => r.name !== role && matched.includes(r.name)).flatMap((r) => r.abilities),
+  );
+  for (const ability of ROLE_SHORTCUTS.find((r) => r.name === role)?.abilities ?? []) {
+    if (!kept.has(ability)) held.delete(ability);
+  }
+  return held;
+}
+
 function sameSet(a: ReadonlySet<GroupAbility>, b: ReadonlySet<GroupAbility>): boolean {
   return a.size === b.size && [...a].every((x) => b.has(x));
 }
