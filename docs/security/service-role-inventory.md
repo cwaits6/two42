@@ -514,15 +514,15 @@ sees them.**
   members are added here alone. Granted to `authenticated` and `service_role`.
 - `is_prayer_team(_team_id)` — the team is some group's `prayer_team_id` in
   the caller's org.
-- `is_prayer_team_member(_group_id, _team_id)` and
-  `is_prayer_team_lead(_group_id, _team_id)` — `_team_id` is the group's
-  current prayer team and the caller (non-pending) is on it, or leads it. No
-  leader, ability or church-admin arm: team membership is the only way to read
-  a prayer-team request.
+- `is_prayer_team_member(_group_id, _team_id)` — `_team_id` is the group's
+  current prayer team and the caller (non-pending) is on it. No leader,
+  ability or church-admin arm: team membership is the only way to read a
+  prayer-team request.
 - `can_moderate_prayer_request(_request_id)` — the request is in the caller's
   org and group; then the `prayer` ability on a whole-group request, or the
-  prayer team's lead on a prayer-team request. It answers true only on a
-  request the caller can already read. `prayer_wall.can_moderate` carries it
+  prayer team's lead (`is_prayer_team_member()` and `is_team_lead()`) on a
+  prayer-team request. It answers true only on a request the caller can
+  already read. `prayer_wall.can_moderate` carries it
   to the prayer routes, which write on the service key only for a row the
   request client returned.
 - `can_change_team_members(_team_id, _row_is_lead)` — the `team_members`

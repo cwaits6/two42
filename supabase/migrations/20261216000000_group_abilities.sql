@@ -242,26 +242,6 @@ $$;
 comment on function public.is_prayer_team_member(uuid, uuid) is
   'True when _team_id is the group''s prayer team and the caller (auth.uid(), non-pending) is on it. Leaders and church admins get no arm. Org resolved from auth.uid().';
 
-create function public.is_prayer_team_lead(_group_id uuid, _team_id uuid) returns boolean
-  language sql stable security definer
-  set search_path = ''
-as $$
-  select exists (
-    select 1 from public.group_settings gs
-    join public.team_members tm on tm.team_id = gs.prayer_team_id and tm.org_id = gs.org_id
-    join public.profiles p on p.id = tm.profile_id and p.org_id = tm.org_id
-    where gs.group_id = _group_id
-      and gs.prayer_team_id = _team_id
-      and gs.org_id = public.app_current_org_id()
-      and tm.profile_id = auth.uid()
-      and tm.is_leader
-      and p.role <> 'pending'
-  );
-$$;
-
-comment on function public.is_prayer_team_lead(uuid, uuid) is
-  'True when _team_id is the group''s prayer team and the caller (auth.uid(), non-pending) is its lead. Org resolved from auth.uid().';
-
 -- Writes stay on the service key, so this decides who the routes let delete a
 -- request and its comments.
 create function public.can_moderate_prayer_request(_request_id uuid) returns boolean
@@ -275,7 +255,8 @@ as $$
       and public.is_group_member(r.group_id)
       and case r.audience
         when 'group' then public.has_group_ability(r.group_id, 'prayer')
-        else public.is_prayer_team_lead(r.group_id, r.prayer_team_id)
+        else public.is_prayer_team_member(r.group_id, r.prayer_team_id)
+             and public.is_team_lead(r.prayer_team_id)
       end
   );
 $$;
@@ -311,7 +292,6 @@ begin
   foreach f in array array[
     'is_prayer_team(uuid)',
     'is_prayer_team_member(uuid, uuid)',
-    'is_prayer_team_lead(uuid, uuid)',
     'can_moderate_prayer_request(uuid)',
     'can_change_team_members(uuid, boolean)'
   ] loop

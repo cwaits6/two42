@@ -2955,9 +2955,6 @@ isOneToOne: false
 "is_prayer_team":
 { Args: { "_team_id": string }; Returns: boolean
                            },
-"is_prayer_team_lead":
-{ Args: { "_group_id": string,"_team_id": string }; Returns: boolean
-                           },
 "is_prayer_team_member":
 { Args: { "_group_id": string,"_team_id": string }; Returns: boolean
                            },
