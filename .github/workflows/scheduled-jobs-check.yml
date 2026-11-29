@@ -18,8 +18,28 @@ jobs:
   check:
     name: Check the last six hours of firings
     runs-on: ubuntu-latest
+    # Holds production's database credentials. Only main may use it, so no
+    # pull request workflow can read them.
+    environment: production-checks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      # Production runs the newest release, not main, so check it with that
+      # release's script and CLI pin.
+      - name: Check out the newest release
+        run: |
+          set -euo pipefail
+          tag=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
+          if [ -z "$tag" ]; then
+            echo "::error::No release tag found."
+            exit 1
+          fi
+          git checkout --quiet "$tag"
+          echo "Checking production with $tag."
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
