@@ -110,9 +110,10 @@ Rules:
   supply stays empty whether the field is on or off, and whether or not the
   church had supplied it. Only a real clear counts, a value changed to empty;
   a detail that was always empty isn't cleared. Entering a value again makes
-  it the member's own. Clears made before the church connected, or before the
-  person (or their household, for its address and home phone) was linked to
-  the records, aren't known, so the first copy fills those. Locked fields
+  it the member's own. Clears made before the church connected aren't known,
+  so the first copy fills those. Neither are clears made before the person was
+  linked, before their household was confirmed (its address and home phone),
+  or before the household's primary or spouse was linked (its anniversary). Locked fields
   (name, suffix, title, gender, a child's grade) still take the church's
   value over a clear. A church that never connects its records stores
   nothing.
@@ -186,7 +187,7 @@ How it works:
 - **Confirming** (`records_confirm_household()`, all or nothing) moves exactly
   the people the suggestion names, by their household and relationship, and
   links the household to the family, and asks the next refresh to copy the
-  people it moved in full: the anniversary is copied only through a person
+  people it moved in full: the anniversary is copied only through a spouse
   already in the household, so someone copied before they had one would
   otherwise never bring it in. The anniversary's source belongs to the
   household, so the person who moved brings none with them: the new
@@ -214,15 +215,21 @@ How it works:
   accept, counts as empty. While a spouse's own mobile is the household's
   phone, the copy leaves it alone.
 - **The anniversary** is the household's, and its source is kept once per
-  household (`records_household_anniversary`), for any household with
-  someone linked in it, confirmed or not. Each linked person's records hold
-  their own, so each copy reads every linked person in the household, in the
-  batch or not, and copies the anniversary only while their records agree; a
-  person whose records have none doesn't count. While they differ, no copy
-  writes it, whichever spouse is copied first, and the household keeps what
-  it has. A household's clear or change binds everyone in it. A household
-  that never set or cleared its anniversary gets the first copy. The source
-  goes with the household and the connection.
+  household (`records_household_anniversary`), for any household with its
+  `primary` or `spouse` linked, confirmed or not. Only they hold it: each
+  linked spouse's records hold their own, so each copy of a spouse reads every
+  linked spouse in the household, in the batch or not, and copies the
+  anniversary only while their records agree; a spouse whose records have
+  none doesn't count, and a linked child, parent or anyone else in the
+  household is neither read nor copies it. While they differ, no copy writes
+  it, whichever spouse is copied first, and the household keeps what it has.
+  A household's clear or change binds everyone in it. A household that never
+  set or cleared its anniversary gets the first copy. Once no linked spouse is
+  left in the household (unlinked, moved, deleted, or given another
+  relationship), a `records` source is dropped, so the date stays as the
+  household's own and a spouse linked later gets a first copy that never
+  replaces it; a `changed` or `cleared` source stays. The source goes with the
+  household and the connection.
 - **Children.** While the switch is on, each confirmed household's family's
   children are stored as open suggestions (`records_child_suggestions`), with
   only the fields above and never a birth year. A child already linked to an
@@ -467,7 +474,7 @@ and kept up to date.
   `records` again (which is all **Use your church's value** does). A clear is
   written as a `cleared` source even with none there yet, and with the field
   off, for a linked person or a linked household (the anniversary: any
-  household with someone linked). It is an upsert, so it lands whether it
+  household with its primary or spouse linked). It is an upsert, so it lands whether it
   commits before or after a church admin's field-off delete of that source. A
   locked value is kept, not refused, because every profile form sends each column.
   Only a signed-in person's write counts; the refresh writes as the service
@@ -776,7 +783,13 @@ linked person
 (`supabase/migrations/20261212000000_church_records_intake.sql`). The
 `records_intake_link_cleanup()` trigger, after a link is inserted, deletes
 that person's `consented` row in the link's church
-(`supabase/migrations/20261214000000_church_records_intake_link.sql`).
+(`supabase/migrations/20261214000000_church_records_intake_link.sql`). A
+consent written at the same moment can't slip past it: a link and a
+`consented` row both take the person's `records_intake_person_lock()` before
+checking for the other, and `records_intake_consent_guard()` stores no
+`consented` row for a person already linked, so whichever commits second sees
+the first and no linked person holds a consent
+(`supabase/migrations/20261215000000_church_records_household_anniversary.sql`).
 
 ### Each provider's own way
 

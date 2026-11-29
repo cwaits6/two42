@@ -1047,9 +1047,10 @@ church admins of that church; never `connection_id`). It replaces
 `records_apply_copy()`, `records_save_field_settings()`, `records_save_mode()`
 and `records_live_anniversary_households()` with the same signatures, answers,
 `SECURITY INVOKER` and grants. `records_apply_copy()` also reads the linked
-people of the person's household (`records_person_links` joined to `profiles`
-on `org_id = _org_id` and the household it locked) to check the reads in
-`_expected -> 'anniversaries'` against them, and upserts the household's row
+spouses of the person's household (`records_person_links` joined to `profiles`
+on `org_id = _org_id`, the household it locked, and `relationship in
+('primary', 'spouse')`) to check the reads in `_expected -> 'anniversaries'`
+against them, leaves the anniversary out of a copy of anyone else, and upserts the household's row
 (`org_id = _org_id`, the household it locked, the connection of this person's
 own link). The settings save and the mode switch delete or forget the
 church's household anniversary sources with `org_id = _org_id`, as they do the
@@ -1058,8 +1059,31 @@ household that person is in, within its own church (`group by org_id`).
 `records_live_anniversary_guard()` is a `BEFORE INSERT OR UPDATE` trigger on
 the new table, `SECURITY INVOKER`, that reads only the written row's own
 church's mode and refuses a `records` source or a church value in live mode,
-as `records_live_value_guard()` does. `supabase/tests/church_records_household_anniversary_suite.sql`
-proves another church's rows are unread and untouched.
+as `records_live_value_guard()` does.
+`records_anniversary_connection(_org_id, _family_id)` (`SECURITY INVOKER`,
+`language sql stable`, executable by the service role only) answers the
+connection of a linked spouse in that household, reading
+`records_person_links` joined to `profiles` with `org_id = _org_id`; the
+definer triggers and `records_live_hide()` call it with the org of their own
+row or caller. `records_anniversary_unlinked()` is an `AFTER DELETE` trigger on
+`records_person_links` and an `AFTER DELETE OR UPDATE OF family_id,
+relationship` trigger on `profiles`, `SECURITY DEFINER` so a member's own
+household edit can run it: it resolves the household from the old row
+(the deleted link's profile in `old.org_id`, or the profile's `old.family_id`)
+and, when no linked spouse is left there, deletes only that household's
+`records` row with `org_id = old.org_id`. `set search_path = ''`, everything
+schema-qualified, EXECUTE revoked from `public`, `anon` and `authenticated`.
+`records_intake_person_lock(_org_id, _profile_id)` (`SECURITY INVOKER`, service
+role only) takes a transaction advisory lock on that org and person.
+`records_intake_link_lock()`, a `BEFORE INSERT OR UPDATE OF profile_id` trigger
+on `records_person_links`, and `records_intake_consent_guard()`, a `BEFORE
+INSERT OR UPDATE` trigger on `records_intake_requests` for a `consented` row,
+are `SECURITY INVOKER` with `search_path = ''` and EXECUTE revoked from
+`public`, `anon` and `authenticated`; only the service role writes either
+table. Both take the lock of the written row's own org and person; the guard
+then skips the row when that person is linked in that org.
+`supabase/tests/church_records_household_anniversary_suite.sql` proves another
+church's rows are unread and untouched.
 
 ## Church records households — service-key only, SECURITY INVOKER
 
@@ -1227,7 +1251,8 @@ where org_id = old.org_id and family_id = old.id`) is linked in the same
 church; a church with no connection has no links, so nothing is written. The
 household trigger writes only the `records_household_anniversary` row with
 `org_id = old.org_id and family_id = old.id`, taking the connection of a
-person linked in that household in that church, and no longer touches
+spouse linked in that household in that church
+(`records_anniversary_connection(old.org_id, old.id)`), and no longer touches
 `records_field_values`. `set search_path = ''`, everything schema-qualified, and
 EXECUTE revoked from `public`, `anon` and `authenticated` (a trigger still
 fires for every role).
