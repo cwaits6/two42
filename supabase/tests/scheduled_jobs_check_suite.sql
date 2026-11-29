@@ -195,5 +195,21 @@ select is(
   ),
   'a 16:00 firing missed after the job first ran at that hour is reported');
 
+-- The hosted check runs with a read-only token, as supabase_read_only_user.
+select ok(
+  has_function_privilege('supabase_read_only_user', 'private.scheduled_jobs_check(timestamptz)', 'execute'),
+  'the read-only role can run the scheduled jobs check'
+);
+select ok(
+  not has_function_privilege('supabase_read_only_user', 'private.schedule_edge_reminder(text, text, text, jsonb, integer)', 'execute'),
+  'the read-only role cannot schedule a job'
+);
+
+-- pg_net's 5 second default gave up on the nightly cleanup.
+select ok(
+  (select command like '%timeout_milliseconds := 120000%' from cron.job where jobname = 'clean-up-expired-data-nightly'),
+  'the nightly cleanup waits up to 120 seconds for its function'
+);
+
 select * from finish();
 rollback;
