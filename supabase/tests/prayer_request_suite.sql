@@ -43,11 +43,16 @@ select is(
 select is(
   (select count(*)::int from pg_policies
     where schemaname = 'public' and tablename = 'prayer_requests' and cmd = 'SELECT'
-      and qual like '%app_request_org_id()%' and qual like '%prayer_request_admits_reader(group_id,%'),
-  1, 'the prayer_requests read policy is org isolation plus the reader rule');
+      and qual like '%app_request_org_id()%' and qual like '%prayer_request_admits_reader(group_id,%'
+      and qual like '%SELECT auth.uid()%'),
+  1, 'the prayer_requests read policy is org isolation plus the reader rule, given the viewer once per statement');
+select ok(
+  (select prosrc not like '%auth.uid()%' from pg_proc
+    where oid = 'public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid, uuid)'::regprocedure),
+  'the reader rule takes the viewer as an argument, never a per-row auth.uid()');
 select ok(
   (select prosrc like '%is_group_member(_group_id)%' from pg_proc
-    where oid = 'public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid)'::regprocedure),
+    where oid = 'public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid, uuid)'::regprocedure),
   'the reader rule requires group membership');
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────

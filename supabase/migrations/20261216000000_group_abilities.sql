@@ -1405,29 +1405,33 @@ comment on function public.supper_tables_publish(uuid) is
 -- prayer_wall is security invoker.
 -- The one statement of who may read a request; the read policy and the
 -- definer below both call it. No search_path is set so the planner can inline
--- it into the policy, which is why every name is schema-qualified.
+-- it into the policy, which is why every name is schema-qualified. The viewer
+-- is a parameter so the policy can pass (select auth.uid()) and keep it an
+-- InitPlan: a bare auth.uid() in an inlined body is evaluated once per row.
 create function public.prayer_request_admits_reader(
-  _group_id uuid, _audience public.prayer_audience, _author_id uuid, _prayer_team_id uuid
+  _group_id uuid, _audience public.prayer_audience, _author_id uuid, _prayer_team_id uuid,
+  _viewer uuid
 ) returns boolean
   language sql stable
 as $$
   select public.is_group_member(_group_id)
     and (_audience = 'group'::public.prayer_audience
-      or _author_id = auth.uid()
+      or _author_id = _viewer
       or public.is_prayer_team_member(_group_id, _prayer_team_id));
 $$;
 
-revoke execute on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid) from public, anon;
-grant execute on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid) to authenticated;
+revoke execute on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid, uuid) from public, anon;
+grant execute on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid, uuid) to authenticated;
 
-comment on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid) is
-  'Whether the caller (auth.uid()) may read a prayer request with these columns: a group member, and the request is whole-group, theirs, or for the group''s prayer team while they are on it. Leaders and church admins get no other arm. Security invoker; tenancy stays with the caller''s org predicate.';
+comment on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid, uuid) is
+  'Whether the caller may read a prayer request with these columns (_viewer is the caller''s auth.uid(), so the author arm matches): a group member, and the request is whole-group, theirs, or for the group''s prayer team while they are on it. Leaders and church admins get no other arm. Security invoker; tenancy stays with the caller''s org predicate.';
 
 drop policy "Group members can view prayer requests" on public.prayer_requests;
 create policy "Group members can view prayer requests" on public.prayer_requests
   for select to authenticated
   using (org_id = (select public.app_request_org_id())
-    and public.prayer_request_admits_reader(group_id, audience, author_id, prayer_team_id));
+    and public.prayer_request_admits_reader(group_id, audience, author_id, prayer_team_id,
+      (select auth.uid())));
 
 create or replace function public.prayer_request_visible_author(_request_id uuid) returns uuid
   language sql stable security definer
@@ -1438,7 +1442,8 @@ as $$
   join public.profiles p on p.id = r.author_id and p.org_id = r.org_id
   where r.id = _request_id
     and r.org_id = public.app_request_org_id()
-    and public.prayer_request_admits_reader(r.group_id, r.audience, r.author_id, r.prayer_team_id)
+    and public.prayer_request_admits_reader(r.group_id, r.audience, r.author_id, r.prayer_team_id,
+      auth.uid())
     and (
       r.author_id = auth.uid()
       or (
