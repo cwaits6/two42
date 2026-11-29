@@ -18,6 +18,9 @@ jobs:
   check:
     name: Check the last six hours of firings
     runs-on: ubuntu-latest
+    # Holds production's database credentials. Only main may use it, so no
+    # pull request workflow can read them.
+    environment: production-checks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

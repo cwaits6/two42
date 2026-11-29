@@ -3,7 +3,8 @@
 ## `check-scheduled-jobs.sql` — did the last six hours of cron firings work?
 
 Run by `.github/workflows/scheduled-jobs-check.yml` every six hours, at 03:30,
-09:30, 15:30 and 21:30 UTC. Each run covers every firing in the six hours
+09:30, 15:30 and 21:30 UTC, in the `production-checks` environment, which holds
+the production project's credentials and only `main` can use. Each run covers every firing in the six hours
 before it: the hourly `send-serving-reminders-hourly` job, the nightly
 `clean-up-expired-data-nightly` job at 09:00 UTC, the
 `send-event-reminders-daily` and `send-supper-reminders-daily` jobs at 15:00, 16:00 and 17:00 UTC and, on the
