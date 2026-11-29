@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/cwaits6/two42/compare/v0.33.0...v0.34.0) (2026-11-29)
+
+
+### Features
+
+* **platform:** deploy main to staging, only releases to production, and serve the app on app.two42.io ([#910](https://github.com/cwaits6/two42/issues/910)) ([5a230ea](https://github.com/cwaits6/two42/commit/5a230ea8f3be2c82cfa7d3a49da967b9726d9b31))
+
 ## [0.33.0](https://github.com/cwaits6/two42/compare/v0.32.0...v0.33.0) (2026-11-28)
 
 
