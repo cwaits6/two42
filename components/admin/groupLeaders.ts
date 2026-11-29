@@ -4,6 +4,7 @@ import { fetchAll } from "@/lib/supabase/fetchAll";
 import { displayName } from "@/lib/names";
 import { STORED_MEMBER_ROLES } from "@/lib/roles";
 import { logError } from "@/lib/log";
+import { LAST_LEADER, LAST_LEADER_MESSAGE } from "@/lib/groups/lastLeader";
 
 type Client = SupabaseClient<Database>;
 
@@ -148,6 +149,7 @@ export async function removeLeader(
     .eq("profile_id", profileId)
     .eq("role", "leader")
     .select("id");
+  if (error?.code === LAST_LEADER) return LAST_LEADER_MESSAGE;
   if (error || !data?.length) return "Couldn't remove them as a leader. Reload the page and try again.";
   return null;
 }

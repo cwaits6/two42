@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getGroupMemberships, requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/abilities";
 import { EventsPageClient, type CalendarGroup } from "@/components/events/EventsPageClient";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -31,7 +32,7 @@ export async function CalendarPage({ pinnedGroupId }: { pinnedGroupId?: string }
     id: g.id,
     name: g.name,
     color: g.color,
-    isLeader: g.role === "leader",
+    canManage: can(g, "calendar"),
   }));
 
   const now = new Date();

@@ -14,8 +14,14 @@ vi.mock("next/link", () => ({
     createElement("a", { href }, children),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: state.role }),
+  requireActiveGroup: async (id: string) => ({
+    id,
+    name: "Grace",
+    role: state.role,
+    abilities: state.role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+  }),
 }));
 vi.mock("@/lib/pageTitle", () => ({ groupPageTitle: () => async () => ({}) }));
 vi.mock("@/lib/supabase/server", () => ({

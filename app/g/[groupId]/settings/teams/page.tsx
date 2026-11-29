@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { ErrorState } from "@/components/states/ErrorState";
-import { requireGroupSettingsLeader } from "@/lib/groups/server";
+import { requireGroupSettingsAccess } from "@/lib/groups/server";
+import { isGroupLeader } from "@/lib/groups/abilities";
+import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { getGroupSettings } from "@/lib/groups/settings";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { defaultServingLinkMode } from "@/lib/serving/config";
@@ -20,7 +22,7 @@ export default async function GroupTeamsSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsLeader(groupId);
+  const group = await requireGroupSettingsAccess(groupId, "teams");
   const supabase = await createClient();
   const user = await getOptionalUser();
   if (!user) redirect("/login");
@@ -32,29 +34,39 @@ export default async function GroupTeamsSettingsPage({
     .single();
   if (!profile) redirect("/dashboard");
 
-  const [settings, zone] = await Promise.all([
+  const isLeader = isGroupLeader(group);
+  const [settings, zone, prayerTeam] = await Promise.all([
     // getGroupSettings logs its own failure; the section reports it.
     getGroupSettings(supabase, profile.org_id, group.id).catch(() => null),
     getOrgTimeZone(),
+    getPrayerTeam(supabase, profile.org_id, group.id),
   ]);
 
   return (
-    <TeamsManager groupId={group.id} groupName={group.name}>
-      <section className="mt-10 space-y-6" aria-labelledby="serving-emails-heading">
-        <h2 id="serving-emails-heading" className="text-2xl font-bold text-brand-primary-text">
-          Serving emails
-        </h2>
-        {settings ? (
-          <div className="rounded-2xl border border-border bg-card p-6">
-            <ServingLinkModeForm
-              groupId={group.id}
-              initialMode={settings.serving_link_mode ?? defaultServingLinkMode()}
-            />
-          </div>
-        ) : (
-          <ErrorState thing="the serving email setting" />
-        )}
-      </section>
+    <TeamsManager
+      groupId={group.id}
+      groupName={group.name}
+      prayerTeamId={prayerTeam?.id ?? null}
+      isLeader={isLeader}
+    >
+      {/* The serving email setting is a group setting, which only leaders change. */}
+      {isLeader && (
+        <section className="mt-10 space-y-6" aria-labelledby="serving-emails-heading">
+          <h2 id="serving-emails-heading" className="text-2xl font-bold text-brand-primary-text">
+            Serving emails
+          </h2>
+          {settings ? (
+            <div className="rounded-2xl border border-border bg-card p-6">
+              <ServingLinkModeForm
+                groupId={group.id}
+                initialMode={settings.serving_link_mode ?? defaultServingLinkMode()}
+              />
+            </div>
+          ) : (
+            <ErrorState thing="the serving email setting" />
+          )}
+        </section>
+      )}
       <div className="mt-10">
         <ServingStats groupId={group.id} today={todayIn(zone)} />
       </div>

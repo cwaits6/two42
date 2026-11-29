@@ -5,7 +5,7 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { endsOnOf, NEW_ROTATION, nextRotationValues } from "@/lib/supperClub/rotationValues";
 import { rotationTitle } from "@/lib/supperClub/rotationTitle";
 import { groupPath, isUuid } from "@/lib/groups/active";
-import { requireGroupLeader } from "@/lib/groups/server";
+import { requireGroupAbility } from "@/lib/groups/server";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -22,7 +22,7 @@ export default async function NewRotationPage({
 }) {
   const { groupId } = await params;
   const { from } = await searchParams;
-  const group = await requireGroupLeader(groupId);
+  const group = await requireGroupAbility(groupId, "supper_club");
   // Start next rotation: an ended rotation of this group lends its settings. Any
   // other value gives the plain form; a failed read must not, or the new
   // rotation would be saved unlinked from the one it continues.

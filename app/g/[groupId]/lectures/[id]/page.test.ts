@@ -2,15 +2,25 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ role: "leader", videoUrl: "https://example.test/video" }));
+const state = vi.hoisted(() => ({
+  role: "leader",
+  videoUrl: "https://example.test/video",
+  createdBy: null as string | null,
+}));
 
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) =>
     createElement("a", { href }, children),
 }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn() }));
+vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: state.role }),
+  requireActiveGroup: async (id: string) => ({
+    id,
+    name: "Grace",
+    role: state.role,
+    abilities: state.role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+  }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -27,6 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
             lecture_date: null,
             summary: null,
             series_id: null,
+            created_by: state.createdBy,
           },
           error: null,
         }),
@@ -38,9 +49,10 @@ vi.mock("@/lib/supabase/server", () => ({
 
 const { default: LessonPage } = await import("./page");
 
-async function render(role: "leader" | "member", videoUrl = "https://example.test/video") {
+async function render(role: "leader" | "member", videoUrl = "https://example.test/video", createdBy: string | null = null) {
   state.role = role;
   state.videoUrl = videoUrl;
+  state.createdBy = createdBy;
   return renderToStaticMarkup(
     await LessonPage({ params: Promise.resolve({ groupId: "g1", id: "l1" }) }),
   );
@@ -49,6 +61,10 @@ async function render(role: "leader" | "member", videoUrl = "https://example.tes
 describe("LessonPage", () => {
   it("offers a leader Edit lesson", async () => {
     expect(await render("leader")).toContain('href="/g/g1/lectures/l1/edit"');
+  });
+
+  it("offers the lesson's creator Edit lesson without the lessons ability", async () => {
+    expect(await render("member", undefined, "me")).toContain('href="/g/g1/lectures/l1/edit"');
   });
 
   it("shows a member no way to edit", async () => {

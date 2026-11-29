@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_ABILITIES } from "@/lib/groups/abilities";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 
 class RedirectSentinel extends Error {
@@ -14,9 +15,9 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const requireGroupSettingsLeader = vi.fn();
+const requireGroupSettingsAccess = vi.fn();
 vi.mock("@/lib/groups/server", () => ({
-  requireGroupSettingsLeader: (groupId: string) => requireGroupSettingsLeader(groupId),
+  requireGroupSettingsAccess: (groupId: string, needs: string) => requireGroupSettingsAccess(groupId, needs),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -29,6 +30,8 @@ vi.mock("@/lib/supabase/server", () => ({
 let settings: Promise<unknown>;
 vi.mock("@/lib/groups/settings", () => ({ getGroupSettings: () => settings }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
+let prayerTeam: { id: string; name: string } | null;
+vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => prayerTeam }));
 vi.mock("./TeamsManager", () => ({ TeamsManager: () => null }));
 vi.mock("./ServingLinkModeForm", () => ({ ServingLinkModeForm: () => null }));
 vi.mock("./ServingStats", () => ({ ServingStats: () => null }));
@@ -40,7 +43,7 @@ const { ServingStats } = await import("./ServingStats");
 const { default: GroupTeamsSettingsPage } = await import("./page");
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
-const leader: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader" };
+const leader: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
 type Element = ReactElement<{ children?: ReactNode; [key: string]: unknown }>;
 
 function flatten(node: ReactNode, out: Element[] = []): Element[] {
@@ -58,22 +61,23 @@ function flatten(node: ReactNode, out: Element[] = []): Element[] {
 const render = async () => (await GroupTeamsSettingsPage({ params: Promise.resolve({ groupId: A_ID }) })) as Element;
 
 beforeEach(() => {
-  requireGroupSettingsLeader.mockReset();
-  requireGroupSettingsLeader.mockResolvedValue(leader);
+  requireGroupSettingsAccess.mockReset();
+  requireGroupSettingsAccess.mockResolvedValue(leader);
   settings = Promise.resolve({ serving_link_mode: "login" });
+  prayerTeam = null;
 });
 
 describe("GroupTeamsSettingsPage", () => {
-  it("does not render for a member who does not lead the group", async () => {
-    requireGroupSettingsLeader.mockRejectedValue(new RedirectSentinel(`/g/${A_ID}/dashboard`));
+  it("does not render for a member who cannot manage teams", async () => {
+    requireGroupSettingsAccess.mockRejectedValue(new RedirectSentinel(`/g/${A_ID}/dashboard`));
     await expect(render()).rejects.toMatchObject({ target: `/g/${A_ID}/dashboard` });
-    expect(requireGroupSettingsLeader).toHaveBeenCalledWith(A_ID);
+    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "teams");
   });
 
   it("holds the group's teams and its serving settings in one place", async () => {
     const element = await render();
     expect(element.type).toBe(TeamsManager);
-    expect(element.props).toMatchObject({ groupId: A_ID, groupName: "Grace" });
+    expect(element.props).toMatchObject({ groupId: A_ID, groupName: "Grace", prayerTeamId: null, isLeader: true });
     const nodes = flatten(element.props.children);
     expect(nodes.find((e) => e.type === ServingLinkModeForm)?.props).toEqual({ groupId: A_ID, initialMode: "login" });
     expect(nodes.find((e) => e.type === ServingStats)?.props).toMatchObject({ groupId: A_ID });
@@ -85,6 +89,21 @@ describe("GroupTeamsSettingsPage", () => {
     const nodes = flatten(element.props.children);
     expect(nodes.some((e) => e.type === ServingLinkModeForm)).toBe(false);
     expect(nodes.find((e) => e.type === ErrorState)?.props.thing).toBe("the serving email setting");
+    expect(nodes.some((e) => e.type === ServingStats)).toBe(true);
+  });
+
+  it("tells the teams which one is the prayer team", async () => {
+    prayerTeam = { id: "t1", name: "Care team" };
+    expect((await render()).props).toMatchObject({ prayerTeamId: "t1" });
+  });
+
+  it("gives someone who manages teams the teams and serving counts, not the leader-only serving email setting", async () => {
+    requireGroupSettingsAccess.mockResolvedValue({ ...leader, role: "member", abilities: ["teams"] });
+    const element = await render();
+    expect(element.props).toMatchObject({ isLeader: false });
+    const nodes = flatten(element.props.children);
+    expect(nodes.some((e) => e.type === ServingLinkModeForm)).toBe(false);
+    expect(nodes.some((e) => e.type === ErrorState)).toBe(false);
     expect(nodes.some((e) => e.type === ServingStats)).toBe(true);
   });
 });

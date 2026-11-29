@@ -1,0 +1,53 @@
+import { ABILITY_COPY, GROUP_ABILITIES, type GroupAbility } from "@/lib/groups/abilities";
+
+// Roles are shortcuts that tick abilities in the Abilities section. They are
+// never stored, and no policy or behavior may key on a role name: the database
+// knows only abilities, so this list changes without a migration.
+export const ROLE_SHORTCUTS: readonly { name: string; abilities: readonly GroupAbility[] }[] = [
+  { name: "Co-leader", abilities: GROUP_ABILITIES },
+  { name: "Event planner", abilities: ["calendar", "announcements"] },
+  { name: "Welcomer", abilities: ["members"] },
+  { name: "Teacher", abilities: ["lessons", "announcements"] },
+  { name: "Serving coordinator", abilities: ["teams"] },
+  { name: "Supper club coordinator", abilities: ["supper_club", "calendar"] },
+  { name: "Prayer moderator", abilities: ["prayer"] },
+  { name: "Communications", abilities: ["announcements"] },
+  { name: "Treasurer", abilities: ["giving"] },
+];
+
+/** Choosing a role adds its ticks to the ones already there. */
+export function addRole(ticks: Iterable<GroupAbility>, role: string): Set<GroupAbility> {
+  const next = new Set(ticks);
+  for (const ability of ROLE_SHORTCUTS.find((r) => r.name === role)?.abilities ?? []) next.add(ability);
+  return next;
+}
+
+function sameSet(a: ReadonlySet<GroupAbility>, b: ReadonlySet<GroupAbility>): boolean {
+  return a.size === b.size && [...a].every((x) => b.has(x));
+}
+
+/**
+ * What a person's row says: the fewest role names whose ticks together match
+ * theirs exactly, joined with " · " in list order; otherwise their ability
+ * names. Every ability reads as Co-leader.
+ */
+export function abilitySummary(ticks: Iterable<GroupAbility>): string {
+  const held = new Set(ticks);
+  if (held.size === 0) return "";
+  if (held.size === GROUP_ABILITIES.length) return ROLE_SHORTCUTS[0].name;
+
+  const roles = ROLE_SHORTCUTS.slice(1);
+  let best: number[] | null = null;
+  for (let mask = 1; mask < 1 << roles.length; mask++) {
+    const picked = roles.flatMap((_, i) => (mask & (1 << i) ? [i] : []));
+    if (best && picked.length >= best.length) continue;
+    const union = new Set(picked.flatMap((i) => roles[i].abilities));
+    if (sameSet(union, held)) best = picked;
+  }
+  if (best) return best.map((i) => roles[i].name).join(" · ");
+
+  return [...held]
+    .map((ability) => ABILITY_COPY[ability].name)
+    .sort((a, b) => a.localeCompare(b))
+    .join(", ");
+}

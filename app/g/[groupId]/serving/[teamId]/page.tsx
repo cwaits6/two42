@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can, isGroupLeader } from "@/lib/groups/abilities";
+import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { ownSignupLabel, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
 import {
   DEFAULT_TEAM_DATES,
@@ -90,25 +92,30 @@ export default async function ServingSchedulePage({
   if (!profile || profile.role === "pending") redirect("/dashboard");
   if (!team) notFound();
 
-  const isLeader = group.role === "leader";
+  const managesTeams = can(group, "teams");
 
-  const { data: membership } = await supabase
-    .from("team_members")
-    .select("is_leader")
-    .eq("profile_id", user.id)
-    .eq("team_id", teamId)
-    .maybeSingle();
+  const [{ data: membership }, prayerTeam] = await Promise.all([
+    supabase
+      .from("team_members")
+      .select("is_leader")
+      .eq("profile_id", user.id)
+      .eq("team_id", teamId)
+      .maybeSingle(),
+    getPrayerTeam(supabase, profile.org_id, group.id),
+  ]);
 
   const isMember = !!membership;
   const isTeamLead = membership?.is_leader === true;
-  const canManageRoster = isLeader || isTeamLead;
+  const canManageServing = managesTeams || isTeamLead;
+  // The prayer team's roster is a leader's or its lead's alone.
+  const canManageRoster = (prayerTeam?.id === teamId ? isGroupLeader(group) : managesTeams) || isTeamLead;
   // A team with signups off is a roster only, so it is reachable only by the
   // people who can change that roster or turn signups on.
-  if (!settings?.enabled && !canManageRoster) redirect(servingHref);
+  if (!settings?.enabled && !canManageServing) redirect(servingHref);
 
   // Everyone can view the schedule/roster read-only; only team members,
-  // team leads, and group leaders can actually claim a date.
-  const canSignUp = isMember || isTeamLead || isLeader;
+  // team leads, and people who manage teams can actually claim a date.
+  const canSignUp = isMember || isTeamLead || managesTeams;
 
   const [{ data: memberRows, error: memberError }, { data: groupRows, error: groupError }] =
     await Promise.all([
@@ -133,7 +140,7 @@ export default async function ServingSchedulePage({
   // has an address; null when it could not say, and the dialog then names no
   // number rather than a guess from the roster.
   let emailReach: number | null = null;
-  if (canManageRoster) {
+  if (canManageServing) {
     const { data: reach, error: reachError } = await supabase.rpc("serving_team_email_count", {
       _team_id: teamId,
     });
@@ -254,7 +261,7 @@ export default async function ServingSchedulePage({
   const spouseRow = await findSpouse(await createServiceClient(), profile, profile.org_id, teamId);
   const spouse = spouseRow ? { id: spouseRow.id, name: spouseFirstName(spouseRow) } : null;
 
-  const teamSettings = canManageRoster && (
+  const teamSettings = canManageServing && (
     <ServingSettingsDialog
       teamId={teamId}
       settings={
@@ -289,7 +296,7 @@ export default async function ServingSchedulePage({
         }
       />
 
-      {!settings?.enabled && canManageRoster && (
+      {!settings?.enabled && canManageServing && (
         <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-base text-foreground">
             Signing up is off for this team. Turn it on in Team settings.
@@ -308,7 +315,7 @@ export default async function ServingSchedulePage({
         <ErrorState thing="the schedule" />
       ) : (
         <>
-          {settings?.enabled && canManageRoster && (
+          {settings?.enabled && canManageServing && (
             <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
               <EmailTeamButton
                 teamId={teamId}
@@ -330,7 +337,7 @@ export default async function ServingSchedulePage({
             spouse={spouse}
             extraWeeks={settings?.extra_weeks ?? 0}
             canSignUp={canSignUp}
-            canManage={canManageRoster}
+            canManage={canManageServing}
           />
         </>
       )}

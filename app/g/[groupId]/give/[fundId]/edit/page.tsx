@@ -10,6 +10,7 @@ import {
 } from "@/lib/giving/server";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/abilities";
 import type { GivingFund, GivingFundMethod } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -38,7 +39,7 @@ export default async function EditFundPage({
     .eq("id", user.id)
     .single();
   if (!profile || profile.role === "pending") redirect("/dashboard");
-  const isLeader = group.role === "leader";
+  const canManageGiving = can(group, "giving");
 
   const [{ data: fund, error: fundError }, methods, stewardsCanManage, timeZone] =
     await Promise.all([
@@ -63,7 +64,7 @@ export default async function EditFundPage({
   }
   if (!fund && !fundError) notFound();
   const canManage =
-    isLeader || (stewardsCanManage && fund?.steward_id === user.id);
+    canManageGiving || (stewardsCanManage && fund?.steward_id === user.id);
   if (fund && !canManage) redirect(giveHref);
 
   const { members, failed: membersFailed } = fund
@@ -85,7 +86,7 @@ export default async function EditFundPage({
           fund={{ ...fund, methods }}
           members={members}
           currentUserId={user.id}
-          isLeader={isLeader}
+          canManageGiving={canManageGiving}
           groupId={group.id}
           groupName={group.name}
           backHref={giveHref}

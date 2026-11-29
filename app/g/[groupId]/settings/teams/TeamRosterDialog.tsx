@@ -30,6 +30,8 @@ interface TeamRosterDialogProps {
   team: MemberGroup | null;
   groupId: string;
   groupName: string;
+  /** Shows who is on the team without the controls to change it. */
+  readOnly?: boolean;
   onClose: () => void;
   /** Called with the new member count whenever the roster changes */
   onCountChange: (teamId: string, count: number) => void;
@@ -45,6 +47,7 @@ export function TeamRosterDialog({
   team,
   groupId,
   groupName,
+  readOnly = false,
   onClose,
   onCountChange,
 }: TeamRosterDialogProps) {
@@ -256,7 +259,7 @@ export function TeamRosterDialog({
               className="pl-10"
             />
           </div>
-          {mode === "roster" && (
+          {mode === "roster" && !readOnly && (
             <Button
               onClick={() => switchMode("add")}
               className="shrink-0"
@@ -266,6 +269,12 @@ export function TeamRosterDialog({
             </Button>
           )}
         </div>
+
+        {readOnly && (
+          <p className="text-base text-muted-foreground shrink-0">
+            Only a leader or the team&apos;s lead changes who is on the prayer team.
+          </p>
+        )}
 
         {!loading && mode === "roster" && hiddenCount > 0 && (
           <p className="text-base text-muted-foreground shrink-0">
@@ -306,7 +315,7 @@ export function TeamRosterDialog({
                       </span>
                     )}
                   </span>
-                  {mode === "roster" ? (
+                  {readOnly ? null : mode === "roster" ? (
                     <>
                       <Button
                         variant="ghost"

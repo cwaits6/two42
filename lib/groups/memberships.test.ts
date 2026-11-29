@@ -13,7 +13,12 @@ type Calls = { select: string; eq: [string, unknown][]; in: [string, unknown][];
 
 function makeClient(results: Record<string, Result>) {
   const calls: Record<string, Calls> = {};
+  const rpcs: { name: string; args: unknown }[] = [];
   const client = {
+    rpc(name: string, args: unknown) {
+      rpcs.push({ name, args });
+      return Promise.resolve(results[`rpc:${name}`] ?? { data: [], error: null });
+    },
     from(table: string) {
       const record: Calls = { select: "", eq: [], in: [], order: [] };
       calls[table] = record;
@@ -41,7 +46,7 @@ function makeClient(results: Record<string, Result>) {
       return chain;
     },
   } as unknown as SupabaseClient<Database>;
-  return { client, calls };
+  return { client, calls, rpcs };
 }
 
 const rows = [
@@ -85,9 +90,40 @@ describe("loadGroupMemberships", () => {
     expect(calls.event_calendars.in).toEqual([["group_id", ["g1", "g2"]]]);
     expect(calls.event_calendars.order).toEqual(["created_at", "id"]);
     expect(result).toEqual([
-      { id: "g1", name: "Grace", color: "#2E6F5E", role: "leader" },
-      { id: "g2", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member" },
+      { id: "g1", name: "Grace", color: "#2E6F5E", role: "leader", abilities: [] },
+      { id: "g2", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] },
     ]);
+  });
+
+  it("sets each group's abilities from my_group_abilities() for the caller's org, dropping unknown names", async () => {
+    const { client, rpcs } = makeClient({
+      group_members: { data: rows, error: null },
+      "rpc:my_group_abilities": {
+        data: [
+          { group_id: "g1", ability: "calendar" },
+          { group_id: "g1", ability: "giving" },
+          { group_id: "g2", ability: "announcements" },
+          { group_id: "g2", ability: "hosting" },
+        ],
+        error: null,
+      },
+    });
+
+    const result = await loadGroupMemberships(client, { profileId: "p1", orgId: "org-1" });
+
+    expect(rpcs).toEqual([{ name: "my_group_abilities", args: { _org_id: "org-1" } }]);
+    expect(result.map((g) => g.abilities)).toEqual([["calendar", "giving"], ["announcements"]]);
+  });
+
+  it("throws fixed text on an abilities error rather than hiding every part of the job", async () => {
+    const { client } = makeClient({
+      group_members: { data: rows, error: null },
+      "rpc:my_group_abilities": { data: null, error: { code: "PGRST301", message: MARKER } },
+    });
+
+    const thrown = await loadGroupMemberships(client, { profileId: "p1", orgId: "org-1" }).catch((e: Error) => e);
+
+    expect((thrown as Error).message).toBe("Failed to load group abilities");
   });
 
   it("falls back to Clay for a calendar color that is not six-digit hex", async () => {

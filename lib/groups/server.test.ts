@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_ABILITIES } from "@/lib/groups/abilities";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 
@@ -53,6 +54,7 @@ const group = (id: string, role: ActiveGroup["role"] = "member"): ActiveGroup =>
   name: "G",
   color: GROUP_DEFAULT_COLOR,
   role,
+  abilities: role === "leader" ? [...GROUP_ABILITIES] : [],
 });
 const A = group(A_ID, "leader");
 const B = group(B_ID);

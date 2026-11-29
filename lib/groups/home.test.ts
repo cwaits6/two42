@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_ABILITIES } from "@/lib/groups/abilities";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loadHomeCards } from "@/lib/groups/home";
 import { loggedLines } from "@/lib/log/testing";
 
-const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader" };
-const B: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member" };
+const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
+const B: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] };
 
 type Result = { data?: unknown[] | null; error: unknown };
 

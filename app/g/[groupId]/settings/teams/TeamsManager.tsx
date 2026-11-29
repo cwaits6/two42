@@ -75,11 +75,14 @@ function memberCountText(n: number): string {
 interface TeamsManagerProps {
   groupId: string;
   groupName: string;
+  /** The group's prayer team: only a leader removes it or changes who is on it here. */
+  prayerTeamId: string | null;
+  isLeader: boolean;
   /** The group's serving settings, shown under its teams. */
   children?: ReactNode;
 }
 
-export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps) {
+export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, children }: TeamsManagerProps) {
   const [teams, setTeams] = useState<MemberGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -300,7 +303,7 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
     <PageContainer>
       <PageHeader
         title="Teams"
-        subtitle={`Greeters, Prayer Team and other serving teams in ${groupName}.`}
+        subtitle={`Greeters, setup and other serving teams in ${groupName}.`}
         actions={
           <Button
             size="lg"
@@ -340,6 +343,11 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
                         <Badge variant="secondary" className="h-8 gap-1 text-base">
                           <HandHeart aria-hidden="true" />
                           Serving role
+                        </Badge>
+                      )}
+                      {team.id === prayerTeamId && (
+                        <Badge variant="secondary" className="h-8 text-base">
+                          Prayer team
                         </Badge>
                       )}
                     </div>
@@ -409,6 +417,7 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
         team={rosterTeam}
         groupId={groupId}
         groupName={groupName}
+        readOnly={rosterTeam?.id === prayerTeamId && !isLeader}
         onClose={() => setRosterTeam(null)}
         onCountChange={(teamId, count) =>
           setMemberCounts((prev) => ({ ...prev, [teamId]: count }))
@@ -505,7 +514,7 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
           </div>
 
           <DialogFooter className="flex sm:justify-between">
-            {editing && (
+            {editing && (editing.id !== prayerTeamId || isLeader) && (
               <Button variant="destructive" onClick={() => openRemove(editing)}>
                 <Trash2 aria-hidden="true" />
                 Remove team

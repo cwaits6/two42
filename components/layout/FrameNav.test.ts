@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_ABILITIES } from "@/lib/groups/abilities";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { buildAccount, type Account } from "./account";
 
@@ -62,9 +63,10 @@ function render(
 
 const GRACE = "11111111-1111-4111-8111-111111111111";
 const HOPE = "22222222-2222-4222-8222-222222222222";
-const grace: ActiveGroup = { id: GRACE, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader" };
-const hope: ActiveGroup = { id: HOPE, name: "Hope", color: GROUP_DEFAULT_COLOR, role: "leader" };
-const graceAsMember: ActiveGroup = { ...grace, role: "member" };
+const grace: ActiveGroup = { id: GRACE, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
+const hope: ActiveGroup = { id: HOPE, name: "Hope", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
+const graceAsMember: ActiveGroup = { ...grace, role: "member", abilities: [] };
+const graceWelcomer: ActiveGroup = { ...grace, role: "member", abilities: ["members"] };
 
 /** Every link in the rendered nav: its href and its text as a screen reader reads it. */
 const namedLinks = (html: string) =>
@@ -157,8 +159,20 @@ describe("FrameNav", () => {
         [`/g/${GRACE}/settings/invites`, "Invite links"],
         [`/g/${GRACE}/settings/teams`, "Teams"],
         [`/g/${GRACE}/settings/labels`, "Labels"],
+        [`/g/${GRACE}/settings/abilities`, "Abilities"],
       ]);
     }
+  });
+
+  it("gives a member with the members ability only the sections it opens", () => {
+    const html = render(member, `/g/${GRACE}/settings/requests`, null, { memberships: [graceWelcomer] });
+    expect(navs(html)).toEqual(["Group settings navigation"]);
+    expect(namedLinks(html)).toEqual([
+      [`/g/${GRACE}/dashboard`, "Back to Grace"],
+      [`/g/${GRACE}/settings/requests`, "Requests"],
+      [`/g/${GRACE}/settings/invites`, "Invite links"],
+      [`/g/${GRACE}/settings/labels`, "Labels"],
+    ]);
   });
 
   it("shows the group's waiting count on Requests, and none at zero or when it couldn't be counted", () => {
@@ -179,7 +193,7 @@ describe("FrameNav", () => {
     expect(requestsIn(HOPE)).toEqual([`/g/${HOPE}/settings/requests`, "Requests, 4 waiting"]);
   });
 
-  it("never gives a member of the group, or someone outside it, the Group settings sections", () => {
+  it("never gives a member with no abilities, or someone outside the group, the Group settings sections", () => {
     for (const memberships of [[graceAsMember], [hope]]) {
       const html = render(member, `/g/${GRACE}/settings/requests`, null, {
         memberships,

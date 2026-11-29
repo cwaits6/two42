@@ -44,6 +44,8 @@ interface EditMemberDialogProps {
   orgName: string;
   /** The viewer's own row: the role cannot be changed from here. */
   isSelf: boolean;
+  /** Only a leader changes roles; anyone else edits the labels alone. */
+  canChangeRole: boolean;
   onSave: (changes: EditMemberChanges) => Promise<void>;
 }
 
@@ -57,6 +59,7 @@ export function EditMemberDialog({
   groupName,
   orgName,
   isSelf,
+  canChangeRole,
   onSave,
 }: EditMemberDialogProps) {
   // Mounted fresh per person (keyed by the caller), so the draft starts
@@ -93,33 +96,35 @@ export function EditMemberDialog({
         </DialogHeader>
 
         <div className="space-y-6 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="member-role" className="text-base">
-              Role
-            </Label>
-            <Select
-              items={ROLE_OPTIONS}
-              value={draftRole}
-              onValueChange={(v) => setDraftRole(v as GroupRole)}
-              disabled={isSelf}
-            >
-              <SelectTrigger id="member-role" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLE_OPTIONS.map((r) => (
-                  <SelectItem key={r.value} value={r.value}>
-                    {r.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {isSelf && (
-              <p className="text-base text-muted-foreground">
-                Another leader can change your role.
-              </p>
-            )}
-          </div>
+          {canChangeRole && (
+            <div className="space-y-2">
+              <Label htmlFor="member-role" className="text-base">
+                Role
+              </Label>
+              <Select
+                items={ROLE_OPTIONS}
+                value={draftRole}
+                onValueChange={(v) => setDraftRole(v as GroupRole)}
+                disabled={isSelf}
+              >
+                <SelectTrigger id="member-role" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLE_OPTIONS.map((r) => (
+                    <SelectItem key={r.value} value={r.value}>
+                      {r.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {isSelf && (
+                <p className="text-base text-muted-foreground">
+                  Another leader can change your role.
+                </p>
+              )}
+            </div>
+          )}
 
           {labels.length > 0 && (
             <fieldset className="space-y-1">

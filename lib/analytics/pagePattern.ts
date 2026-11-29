@@ -61,6 +61,7 @@ export const PAGE_PATTERNS: readonly string[] = [
   "/g/[groupId]/serving",
   "/g/[groupId]/serving/[teamId]",
   "/g/[groupId]/settings",
+  "/g/[groupId]/settings/abilities",
   "/g/[groupId]/settings/details",
   "/g/[groupId]/settings/invites",
   "/g/[groupId]/settings/labels",

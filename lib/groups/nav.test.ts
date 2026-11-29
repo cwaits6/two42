@@ -1,19 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_ABILITIES } from "@/lib/groups/abilities";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { buildSidebar, type SidebarInput, type SidebarItem } from "@/lib/groups/nav";
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
 const B_ID = "22222222-2222-4222-8222-222222222222";
 
-const A: ActiveGroup = { id: A_ID, name: "Grace Fellowship", color: GROUP_DEFAULT_COLOR, role: "leader" };
-const B: ActiveGroup = { id: B_ID, name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member" };
+const A: ActiveGroup = { id: A_ID, name: "Grace Fellowship", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
+const B: ActiveGroup = { id: B_ID, name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] };
 
 const base: SidebarInput = {
   memberships: [],
   activeGroup: null,
   discoveryOn: false,
-  isLeader: false,
+  opensSettings: false,
   hasServingAccess: false,
   orgName: "Grace Church",
 };
@@ -87,7 +88,7 @@ describe("buildSidebar: one group", () => {
       input({
         memberships: [A],
         activeGroup: A,
-        isLeader: leader,
+        opensSettings: leader,
         hasServingAccess: serving,
         discoveryOn: finding,
       })
@@ -117,7 +118,7 @@ describe("buildSidebar: two or more groups, church level", () => {
   const two = { memberships: [A, B], activeGroup: null };
 
   it.each([false, true])("lists the church's pages under an All groups switcher, finding groups %s", (finding) => {
-    const items = buildSidebar(input({ ...two, discoveryOn: finding, isLeader: true, hasServingAccess: true }));
+    const items = buildSidebar(input({ ...two, discoveryOn: finding, opensSettings: true, hasServingAccess: true }));
     expect(outline(items)).toEqual([
       "[groupBlock:switcher]",
       "Home /dashboard",
@@ -140,7 +141,7 @@ describe("buildSidebar: two or more groups, inside a group", () => {
       input({
         memberships: [A, B],
         activeGroup: B,
-        isLeader: leader,
+        opensSettings: leader,
         hasServingAccess: serving,
         discoveryOn: finding,
       })
@@ -174,7 +175,7 @@ describe("buildSidebar: every state", () => {
   ];
   const states = memberStates.flatMap((state) =>
     FLAGS.map(({ leader, serving, finding }) =>
-      input({ ...state, isLeader: leader, hasServingAccess: serving, discoveryOn: finding })
+      input({ ...state, opensSettings: leader, hasServingAccess: serving, discoveryOn: finding })
     )
   );
 
@@ -208,21 +209,21 @@ describe("buildSidebar: the Group settings count", () => {
       | Extract<SidebarItem, { kind: "link" }>
       | undefined;
 
-  it("carries the waiting count on a leader's Group settings row", () => {
-    const items = buildSidebar(input({ memberships: [A, B], activeGroup: A, isLeader: true, waitingRequests: 2 }));
+  it("carries the waiting count on the Group settings row", () => {
+    const items = buildSidebar(input({ memberships: [A, B], activeGroup: A, opensSettings: true, waitingRequests: 2 }));
     expect(settingsRow(items)?.count).toBe(2);
   });
 
   it("has no count at zero or when it couldn't be counted", () => {
     for (const waitingRequests of [0, null, undefined]) {
-      const items = buildSidebar(input({ memberships: [A], activeGroup: A, isLeader: true, waitingRequests }));
+      const items = buildSidebar(input({ memberships: [A], activeGroup: A, opensSettings: true, waitingRequests }));
       expect(settingsRow(items)).toBeDefined();
       expect(settingsRow(items)).not.toHaveProperty("count");
     }
   });
 
   it("gives a member no Group settings row whatever the count", () => {
-    const items = buildSidebar(input({ memberships: [A, B], activeGroup: B, isLeader: false, waitingRequests: 4 }));
+    const items = buildSidebar(input({ memberships: [A, B], activeGroup: B, opensSettings: false, waitingRequests: 4 }));
     expect(settingsRow(items)).toBeUndefined();
   });
 });

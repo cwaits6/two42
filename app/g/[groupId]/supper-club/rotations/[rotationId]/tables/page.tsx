@@ -14,7 +14,7 @@ import { bringListFor } from "@/lib/supperClub/bringList";
 import { pastPairsFromHistory } from "@/lib/supperClub/history";
 import { supperKey, draftFromPublished, fitDraft, parseDraft, type Draft } from "@/lib/supperClub/shuffle";
 import { groupPath, isUuid } from "@/lib/groups/active";
-import { requireGroupLeader } from "@/lib/groups/server";
+import { requireGroupAbility } from "@/lib/groups/server";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -24,7 +24,7 @@ export const generateMetadata = groupPageTitle("Tables");
 
 export default async function TablesPage({ params }: { params: Promise<{ groupId: string; rotationId: string }> }) {
   const { groupId, rotationId } = await params;
-  const group = await requireGroupLeader(groupId);
+  const group = await requireGroupAbility(groupId, "supper_club");
   if (!isUuid(rotationId)) notFound();
   const supabase = await createClient();
   const read = await loadRotation(supabase, group.id, rotationId);

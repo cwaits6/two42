@@ -68,10 +68,10 @@ function storedFund(fund: {
 }
 
 async function mount({
-  isLeader = true,
+  canManageGiving = true,
   fund = null,
   members = [RAY],
-}: Partial<Pick<ComponentProps<typeof FundForm>, "isLeader" | "fund" | "members">> = {}) {
+}: Partial<Pick<ComponentProps<typeof FundForm>, "canManageGiving" | "fund" | "members">> = {}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -81,7 +81,7 @@ async function mount({
         fund,
         members,
         currentUserId: "me",
-        isLeader,
+        canManageGiving,
         groupId: "group-1",
         groupName: "Group A",
         backHref: "/g/group-1/give",
@@ -287,7 +287,7 @@ describe("FundForm", () => {
     });
 
     it("offers a promoted recipient who isn't a leader no way to confirm", async () => {
-      await mount({ isLeader: false, fund: storedFund({ ...LIVE, steward_id: "me", needs_review: true }) });
+      await mount({ canManageGiving: false, fund: storedFund({ ...LIVE, steward_id: "me", needs_review: true }) });
       expect(document.body.textContent).toContain("Needs review");
       expect(document.body.textContent).toContain("You can correct its payment methods.");
       expect(document.body.textContent).not.toContain("Confirm fund");
