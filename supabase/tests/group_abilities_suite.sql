@@ -294,6 +294,91 @@ select is(
   array['rows:0', '42501', 'rows:0', '42501'],
   'the giving ability in Group B reaches none of Group C''s funds, where its holder is a plain member');
 
+-- ── Definer functions and triggers ─────────────────────────────────────────
+-- These bypass RLS, so the matrix above never reaches their ability checks. A
+-- leader can't prove them either: has_group_ability() is true for every
+-- leader. Each check is run as a member holding the ability, then holding
+-- calendar instead.
+create function pg_temp.holding(_who uuid, _ability text, _sql text) returns text language plpgsql as $$
+begin
+  perform pg_temp.hold_only(_who, _ability);
+  return pg_temp.try(_who, _sql);
+end $$;
+
+create function pg_temp.with_and_without(_who uuid, _ability text, _sql text) returns text[] language sql as $$
+  select array[pg_temp.holding(_who, _ability, _sql), pg_temp.holding(_who, 'calendar', _sql)];
+$$;
+
+do $$
+declare _req uuid; _rot uuid; _party uuid; _fund uuid;
+begin
+  insert into public.group_join_requests (org_id, group_id, profile_id)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('ava')) returning id into _req;
+  -- Open, with sign-ups already closed, so only the supper_club arms let a write through.
+  insert into public.supper_rotations (org_id, group_id, title, format, status, starts_on, ends_on,
+                                       repeat_kind, repeat_weeks, weekday, signup_closes_on)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), 'Autumn', 'new_tables', 'open', current_date + 30,
+            current_date + 120, 'weeks', 2, 5, current_date - 2)
+    returning id into _rot;
+  insert into public.supper_parties (org_id, rotation_id, group_id) values (pg_temp.fx('org'), _rot, pg_temp.fx('b'))
+    returning id into _party;
+  insert into public.supper_party_members (org_id, party_id, rotation_id, group_id, profile_id)
+    values (pg_temp.fx('org'), _party, _rot, pg_temp.fx('b'), pg_temp.fx('ruth'));
+  insert into public.supper_party_notes (org_id, party_id, rotation_id, group_id, food_notes)
+    values (pg_temp.fx('org'), _party, _rot, pg_temp.fx('b'), 'None');
+  insert into public.giving_funds (org_id, group_id, name, steward_id, needs_review)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), 'Flagged fund', pg_temp.fx('zoe'), true) returning id into _fund;
+  insert into fx values ('join_request', _req), ('rotation', _rot), ('party', _party), ('flagged_fund', _fund);
+end $$;
+
+select is(pg_temp.with_and_without(pg_temp.fx('leo'), 'members', format(
+  $q$select * from public.pending_group_join_requests(%L)$q$, pg_temp.fx('b'))),
+  array['rows:1', 'rows:0'], 'pending_group_join_requests() lists the group''s requests for the members ability only');
+select is(pg_temp.with_and_without(pg_temp.fx('leo'), 'members', format(
+  $q$select public.review_group_join_request(%L, false)$q$, pg_temp.fx('join_request'))),
+  array['rows:1', 'GJ004'], 'review_group_join_request() answers a request for the members ability only');
+
+select is(pg_temp.with_and_without(pg_temp.fx('leo'), 'giving', format(
+  $q$update public.giving_funds set needs_review = false where id = %L$q$, pg_temp.fx('flagged_fund'))),
+  array['rows:1', 'rows:0'], 'the giving ability confirms a flagged fund in its group');
+
+select is(pg_temp.with_and_without(pg_temp.fx('leo'), 'teams', format(
+  $q$select 1 where public.serving_team_email_count(%L) is not null$q$, pg_temp.fx('team'))),
+  array['rows:1', 'rows:0'], 'serving_team_email_count() answers for the teams ability only');
+select is(pg_temp.holding(pg_temp.fx('leo'), 'calendar', format(
+  $q$select * from public.serving_signup_create(%L, current_date + 7, array[%L]::uuid[])$q$, pg_temp.fx('team'), pg_temp.fx('leo'))),
+  'SV004', 'serving_signup_create() refuses someone who is not on the team and does not manage teams');
+-- SV003: past the actor check, stopped only because the team takes no signups.
+select is(pg_temp.holding(pg_temp.fx('leo'), 'teams', format(
+  $q$select * from public.serving_signup_create(%L, current_date + 7, array[%L]::uuid[])$q$, pg_temp.fx('team'), pg_temp.fx('leo'))),
+  'SV003', 'serving_signup_create() lets the teams ability sign up for a team it is not on');
+
+select is(pg_temp.with_and_without(pg_temp.fx('henry'), 'supper_club', format(
+  $q$select public.supper_party_create(%L, array[%L]::uuid[])$q$, pg_temp.fx('rotation'), pg_temp.fx('henry'))),
+  array['rows:1', 'SC003'], 'supper_party_create() signs up after sign-ups close for the supper_club ability only');
+select is(pg_temp.with_and_without(pg_temp.fx('ruth'), 'supper_club', format(
+  $q$update public.supper_parties set access_notes = 'Side door' where id = %L$q$, pg_temp.fx('party'))),
+  array['rows:1', 'SC003'], 'supper_parties_guard lets the supper_club ability edit a party after sign-ups close');
+select is(pg_temp.with_and_without(pg_temp.fx('ruth'), 'supper_club', format(
+  $q$delete from public.supper_parties where id = %L$q$, pg_temp.fx('party'))),
+  array['rows:1', 'SC003'], 'supper_parties_guard lets the supper_club ability remove a party after sign-ups close');
+select is(pg_temp.with_and_without(pg_temp.fx('ruth'), 'supper_club', format(
+  $q$update public.supper_party_notes set food_notes = 'Nuts' where party_id = %L$q$, pg_temp.fx('party'))),
+  array['rows:1', 'SC003'], 'supper_party_detail_guard lets the supper_club ability edit a party''s details after sign-ups close');
+select is(pg_temp.with_and_without(pg_temp.fx('ruth'), 'supper_club', format(
+  $q$delete from public.supper_party_members where party_id = %L and profile_id = %L$q$, pg_temp.fx('party'), pg_temp.fx('ruth'))),
+  array['rows:1', 'SC003'], 'supper_party_members_guard lets the supper_club ability change a party after sign-ups close');
+select is(pg_temp.holding(pg_temp.fx('henry'), 'calendar', format(
+  $q$select * from public.supper_tables_publish(%L)$q$, pg_temp.fx('rotation'))),
+  'SC001', 'supper_tables_publish() refuses someone without the supper_club ability');
+-- SC002: past the actor check, stopped only because there is no draft.
+select is(pg_temp.holding(pg_temp.fx('henry'), 'supper_club', format(
+  $q$select * from public.supper_tables_publish(%L)$q$, pg_temp.fx('rotation'))),
+  'SC002', 'supper_tables_publish() lets the supper_club ability publish');
+
+delete from public.group_member_abilities where profile_id in (pg_temp.fx('ruth'), pg_temp.fx('henry'));
+select pg_temp.hold_only(pg_temp.fx('leo'), 'giving');
+
 -- ── What the app reads ──────────────────────────────────────────────────────
 select is(
   (select count(*)::int from pg_temp.try(pg_temp.fx('zoe'), 'select 1') x), 1, 'non-vacuity: Zoe can sign in');
