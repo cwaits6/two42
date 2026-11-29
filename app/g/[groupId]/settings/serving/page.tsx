@@ -12,6 +12,6 @@ export default async function GroupServingSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsAccess(groupId, "teams");
+  const group = await requireGroupSettingsAccess(groupId, "/settings/teams");
   redirect(groupPath(group.id, "/settings/teams"));
 }

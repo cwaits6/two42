@@ -798,9 +798,9 @@ viewer who is not a member of a real group gets the same 404, never a 403
 or a redirect, so the response does not confirm the group exists. For
 leader-only pages, `requireGroupLeader()` 404s a member who does not lead
 the group; every Group settings page instead gates through
-`requireGroupSettingsLeader()`, which redirects such a member to the
-group's Home, because a member of the group is not enumerating anything
-there.
+`requireGroupSettingsAccess()`, which reads who opens the section from
+`GROUP_SETTINGS_SECTIONS` and redirects anyone else in the group to its
+Home, because a member of the group is not enumerating anything there.
 
 The `two42-group` cookie is a **preference, never an authority**. The
 middleware writes it on every `/g/<uuid>/…` response (server components

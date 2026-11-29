@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { getGroupCalendar, GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
-import { requireGroupSettingsLeader } from "@/lib/groups/server";
+import { requireGroupSettingsAccess } from "@/lib/groups/server";
 import { getGroupSettings } from "@/lib/groups/settings";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { displayName } from "@/lib/names";
@@ -30,7 +30,7 @@ export default async function GroupDetailsSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsLeader(groupId);
+  const group = await requireGroupSettingsAccess(groupId, "/settings/details");
 
   const supabase = await createClient();
   const user = await getOptionalUser();

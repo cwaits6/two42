@@ -57,7 +57,7 @@ describe("GroupRequestsSettingsPage", () => {
   it("does not render for a member who does not lead the group", async () => {
     requireGroupSettingsAccess.mockRejectedValue(new GuardRefusal("sent to Home"));
     await expect(render()).rejects.toBeInstanceOf(GuardRefusal);
-    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "members");
+    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "/settings/requests");
   });
 
   it("lists this group's requests, worded for its join policy", async () => {

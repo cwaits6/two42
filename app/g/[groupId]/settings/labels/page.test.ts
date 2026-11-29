@@ -29,7 +29,7 @@ describe("GroupLabelsSettingsPage", () => {
     await expect(
       GroupLabelsSettingsPage({ params: Promise.resolve({ groupId: A_ID }) }),
     ).rejects.toBeInstanceOf(GuardRefusal);
-    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "members");
+    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "/settings/labels");
   });
 
   it("renders the manager for the resolved group when the viewer leads it", async () => {

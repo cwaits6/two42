@@ -18,7 +18,7 @@ const requireActiveGroup = vi.fn();
 const requireGroupSettingsAccess = vi.fn();
 vi.mock("@/lib/groups/server", () => ({
   requireActiveGroup: (groupId: string) => requireActiveGroup(groupId),
-  requireGroupSettingsAccess: (groupId: string, needs: string) => requireGroupSettingsAccess(groupId, needs),
+  requireGroupSettingsAccess: (groupId: string, section: string) => requireGroupSettingsAccess(groupId, section),
 }));
 
 const { default: GroupSettingsPage } = await import("./page");
@@ -63,7 +63,7 @@ describe("Group settings' own address", () => {
 describe("old serving settings address", () => {
   it("sends the serving settings address to Teams, for whoever opens Teams", async () => {
     await expect(GroupServingSettingsPage({ params })).rejects.toMatchObject({ target: `/g/${A_ID}/settings/teams` });
-    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "teams");
+    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "/settings/teams");
   });
 
   it("sends a member who can't open Teams wherever the guard sends them", async () => {

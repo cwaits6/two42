@@ -12,7 +12,7 @@ import {
   type ActiveGroup,
 } from "@/lib/groups/active";
 import { can, type GroupAbility } from "@/lib/groups/abilities";
-import { opensGroupSettings, type GroupSettingsNeeds } from "@/lib/groups/settingsNav";
+import { opensGroupSettingsSection, type GroupSettingsSectionHref } from "@/lib/groups/settingsNav";
 import { logError } from "@/lib/log";
 
 /**
@@ -90,12 +90,11 @@ export async function requireGroupAbility(groupId: string, ability: GroupAbility
  * is not enumerating anything, so they land on the group's Home rather than a
  * 404.
  */
-export async function requireGroupSettingsAccess(groupId: string, needs: GroupSettingsNeeds): Promise<ActiveGroup> {
+export async function requireGroupSettingsAccess(
+  groupId: string,
+  section: GroupSettingsSectionHref,
+): Promise<ActiveGroup> {
   const group = await requireActiveGroup(groupId);
-  if (!opensGroupSettings(group, needs)) redirect(groupPath(group.id, "/dashboard"));
+  if (!opensGroupSettingsSection(group, section)) redirect(groupPath(group.id, "/dashboard"));
   return group;
-}
-
-export async function requireGroupSettingsLeader(groupId: string): Promise<ActiveGroup> {
-  return requireGroupSettingsAccess(groupId, "leader");
 }

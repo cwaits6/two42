@@ -347,7 +347,9 @@ function MembersTabInner() {
                               <LabelPills labels={labelsFor(m.id)} />
                               {managing && isSelf && (
                                 <span id={selfNoteId} className="mt-1 block text-base text-muted-foreground first:mt-0">
-                                  Another leader can remove you.
+                                  {isLeader
+                                    ? "Another leader can remove you."
+                                    : "A leader, or another member with Manage members, can remove you."}
                                 </span>
                               )}
                             </>
@@ -367,14 +369,17 @@ function MembersTabInner() {
                         actions={
                           managing ? (
                             <>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Edit ${name}`}
-                                onClick={() => setEditing(m)}
-                              >
-                                <Pencil aria-hidden="true" />
-                              </Button>
+                              {/* Without leadership, Edit only applies labels. */}
+                              {(isLeader || roster.labels.length > 0) && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Edit ${name}`}
+                                  onClick={() => setEditing(m)}
+                                >
+                                  <Pencil aria-hidden="true" />
+                                </Button>
+                              )}
                               {removable && (
                                 <Button
                                   variant="ghost"

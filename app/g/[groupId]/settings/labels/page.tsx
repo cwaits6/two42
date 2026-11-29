@@ -10,6 +10,6 @@ export default async function GroupLabelsSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsAccess(groupId, "members");
+  const group = await requireGroupSettingsAccess(groupId, "/settings/labels");
   return <LabelsManager groupId={group.id} groupName={group.name} />;
 }

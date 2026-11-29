@@ -18,8 +18,12 @@ interface GroupSettingsSection extends GroupSettingsNavItem {
 
 export const GROUP_REQUESTS_SECTION = "/settings/requests";
 
-/** Group settings' sections, in their order. Paths are under the group's prefix. */
-export const GROUP_SETTINGS_SECTIONS: GroupSettingsSection[] = [
+/**
+ * Group settings' sections, in their order. Paths are under the group's
+ * prefix. Each page's guard reads its `needs` here, so the menu and the page
+ * can't disagree.
+ */
+export const GROUP_SETTINGS_SECTIONS = [
   { href: "/settings/details", label: "Details", icon: FileText, needs: "leader" },
   { href: GROUP_REQUESTS_SECTION, label: "Requests", icon: Inbox, needs: "members" },
   { href: "/settings/privacy", label: "Privacy and joining", icon: Lock, needs: "leader" },
@@ -27,7 +31,18 @@ export const GROUP_SETTINGS_SECTIONS: GroupSettingsSection[] = [
   { href: "/settings/teams", label: "Teams", icon: UsersRound, needs: "teams" },
   { href: "/settings/labels", label: "Labels", icon: Tag, needs: "members" },
   { href: "/settings/abilities", label: "Abilities", icon: KeyRound, needs: "leader" },
-];
+] as const satisfies readonly GroupSettingsSection[];
+
+export type GroupSettingsSectionHref = (typeof GROUP_SETTINGS_SECTIONS)[number]["href"];
+
+/** Whether this viewer opens the section at `href`. */
+export function opensGroupSettingsSection(
+  group: Pick<ActiveGroup, "role" | "abilities">,
+  href: GroupSettingsSectionHref,
+): boolean {
+  const section = GROUP_SETTINGS_SECTIONS.find((s) => s.href === href);
+  return section !== undefined && opensGroupSettings(group, section.needs);
+}
 
 type Viewer = Pick<ActiveGroup, "id" | "role" | "abilities">;
 

@@ -27,14 +27,13 @@ function sameSet(a: ReadonlySet<GroupAbility>, b: ReadonlySet<GroupAbility>): bo
 }
 
 /**
- * What a person's row says: the fewest role names whose ticks together match
- * theirs exactly, joined with " · " in list order; otherwise their ability
- * names. Every ability reads as Co-leader.
+ * The fewest role names whose ticks together match these exactly, in list
+ * order, or none. Every ability is Co-leader.
  */
-export function abilitySummary(ticks: Iterable<GroupAbility>): string {
+export function matchingRoles(ticks: Iterable<GroupAbility>): string[] {
   const held = new Set(ticks);
-  if (held.size === 0) return "";
-  if (held.size === GROUP_ABILITIES.length) return ROLE_SHORTCUTS[0].name;
+  if (held.size === 0) return [];
+  if (held.size === GROUP_ABILITIES.length) return [ROLE_SHORTCUTS[0].name];
 
   const roles = ROLE_SHORTCUTS.slice(1);
   let best: number[] | null = null;
@@ -44,8 +43,17 @@ export function abilitySummary(ticks: Iterable<GroupAbility>): string {
     const union = new Set(picked.flatMap((i) => roles[i].abilities));
     if (sameSet(union, held)) best = picked;
   }
-  if (best) return best.map((i) => roles[i].name).join(" · ");
+  return best ? best.map((i) => roles[i].name) : [];
+}
 
+/**
+ * What a person's row says: the role names their ticks match exactly, joined
+ * with " · "; otherwise their ability names.
+ */
+export function abilitySummary(ticks: Iterable<GroupAbility>): string {
+  const held = new Set(ticks);
+  const roles = matchingRoles(held);
+  if (roles.length > 0) return roles.join(" · ");
   return [...held]
     .map((ability) => ABILITY_COPY[ability].name)
     .sort((a, b) => a.localeCompare(b))

@@ -7,9 +7,9 @@ import { loggedLines } from "@/lib/log/testing";
 
 class GuardRefusal extends Error {}
 
-const requireGroupSettingsLeader = vi.fn();
+const requireGroupSettingsAccessMock = vi.fn();
 vi.mock("@/lib/groups/server", () => ({
-  requireGroupSettingsLeader: (groupId: string) => requireGroupSettingsLeader(groupId),
+  requireGroupSettingsAccess: (groupId: string, section: string) => requireGroupSettingsAccessMock(groupId, section),
 }));
 
 const getDiscoveryOn = vi.fn();
@@ -61,7 +61,7 @@ function expectUnavailable(element: ReactElement) {
 }
 
 beforeEach(() => {
-  requireGroupSettingsLeader.mockReset();
+  requireGroupSettingsAccessMock.mockReset();
   getDiscoveryOn.mockReset();
   groupFlags.mockReset();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -69,16 +69,16 @@ beforeEach(() => {
 
 describe("GroupPrivacySettingsPage", () => {
   it("does not render for a member who does not lead the group", async () => {
-    requireGroupSettingsLeader.mockRejectedValue(new GuardRefusal("sent to Home"));
+    requireGroupSettingsAccessMock.mockRejectedValue(new GuardRefusal("sent to Home"));
 
     await expect(
       GroupPrivacySettingsPage({ params: Promise.resolve({ groupId: A_ID }) }),
     ).rejects.toBeInstanceOf(GuardRefusal);
-    expect(requireGroupSettingsLeader).toHaveBeenCalledWith(A_ID);
+    expect(requireGroupSettingsAccessMock).toHaveBeenCalledWith(A_ID, "/settings/privacy");
   });
 
   it("renders the manager with the group's flags and the org switch when the viewer leads it", async () => {
-    requireGroupSettingsLeader.mockResolvedValue(leader);
+    requireGroupSettingsAccessMock.mockResolvedValue(leader);
     getDiscoveryOn.mockResolvedValue(true);
     groupFlags.mockReturnValue({ data: { is_private: true, join_policy: "open" }, error: null });
 
@@ -95,7 +95,7 @@ describe("GroupPrivacySettingsPage", () => {
   });
 
   it("shows the unavailable notice, not the controls, when the flags read fails", async () => {
-    requireGroupSettingsLeader.mockResolvedValue(leader);
+    requireGroupSettingsAccessMock.mockResolvedValue(leader);
     getDiscoveryOn.mockResolvedValue(true);
     groupFlags.mockReturnValue({ data: null, error: { code: "57014", message: "canceled" } });
 
@@ -106,7 +106,7 @@ describe("GroupPrivacySettingsPage", () => {
   });
 
   it("shows the unavailable notice when the flags read returns no row", async () => {
-    requireGroupSettingsLeader.mockResolvedValue(leader);
+    requireGroupSettingsAccessMock.mockResolvedValue(leader);
     getDiscoveryOn.mockResolvedValue(false);
     groupFlags.mockReturnValue({ data: null, error: null });
 

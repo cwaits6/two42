@@ -19,8 +19,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ABILITY_COPY, GROUP_ABILITIES, type GroupAbility } from "@/lib/groups/abilities";
-import { abilitySummary, addRole, ROLE_SHORTCUTS } from "@/lib/groups/roleShortcuts";
+import { abilitySummary, addRole, matchingRoles, ROLE_SHORTCUTS } from "@/lib/groups/roleShortcuts";
 import { createClient } from "@/lib/supabase/client";
+import { saveAbilities } from "./saveAbilities";
 
 export type AbilityPerson = { id: string; name: string; abilities: GroupAbility[] };
 
@@ -94,6 +95,7 @@ export function AbilitiesManager({ groupId, people }: AbilitiesManagerProps) {
             setEditing(null);
             router.refresh();
           }}
+          onFailed={() => router.refresh()}
         />
       )}
     </>
@@ -154,11 +156,14 @@ function AbilitiesDialog({
   person,
   onClose,
   onSaved,
+  onFailed,
 }: {
   groupId: string;
   person: AbilityPerson;
   onClose: () => void;
   onSaved: () => void;
+  /** A write may have landed before the one that failed, so the list is read again. */
+  onFailed: () => void;
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [ticks, setTicks] = useState<Set<GroupAbility>>(() => new Set(person.abilities));
@@ -174,38 +179,19 @@ function AbilitiesDialog({
   }
 
   async function save() {
-    const before = new Set(person.abilities);
-    const added = GROUP_ABILITIES.filter((a) => ticks.has(a) && !before.has(a));
-    const removed = GROUP_ABILITIES.filter((a) => !ticks.has(a) && before.has(a));
     setSaving(true);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    let failed = !user;
-    if (user && added.length > 0) {
-      const { error } = await supabase.from("group_member_abilities").insert(
-        added.map((ability) => ({ group_id: groupId, profile_id: person.id, ability, granted_by: user.id }))
-      );
-      failed = failed || !!error;
-    }
-    if (user && removed.length > 0) {
-      const { data, error } = await supabase
-        .from("group_member_abilities")
-        .delete()
-        .eq("group_id", groupId)
-        .eq("profile_id", person.id)
-        .in("ability", removed)
-        .select("ability");
-      failed = failed || !!error || (data?.length ?? 0) !== removed.length;
-    }
+    const result = await saveAbilities(supabase, { groupId, personId: person.id, before: person.abilities, after: ticks });
     setSaving(false);
-    if (failed) {
+    if (result === "failed") {
       toast.error("Couldn't save the abilities. Reload the page and try again.");
+      onFailed();
       return;
     }
     toast.success("Abilities saved.");
     onSaved();
   }
+
+  const matched = matchingRoles(ticks);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -220,11 +206,19 @@ function AbilitiesDialog({
             <legend className="mb-2 text-base font-medium">Start from a role</legend>
             <div className="flex flex-wrap gap-2">
               {ROLE_SHORTCUTS.map((role) => (
-                <Button key={role.name} variant="outline" onClick={() => setTicks((prev) => addRole(prev, role.name))}>
+                <Button
+                  key={role.name}
+                  variant={matched.includes(role.name) ? "default" : "outline"}
+                  aria-pressed={matched.includes(role.name)}
+                  onClick={() => setTicks((prev) => addRole(prev, role.name))}
+                >
                   {role.name}
                 </Button>
               ))}
             </div>
+            <p className="mt-3 text-base text-muted-foreground" aria-live="polite">
+              {ticks.size === 0 ? "Nothing ticked yet." : `Ticked: ${abilitySummary(ticks)}`}
+            </p>
           </fieldset>
 
           <fieldset className="space-y-1">

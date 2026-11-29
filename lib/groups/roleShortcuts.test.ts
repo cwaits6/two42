@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GROUP_ABILITIES } from "@/lib/groups/abilities";
-import { abilitySummary, addRole, ROLE_SHORTCUTS } from "@/lib/groups/roleShortcuts";
+import { abilitySummary, addRole, matchingRoles, ROLE_SHORTCUTS } from "@/lib/groups/roleShortcuts";
 
 describe("addRole", () => {
   it("adds a role's ticks to the ones already there", () => {
@@ -41,5 +41,15 @@ describe("abilitySummary", () => {
 
   it("never calls the Supper club role a host", () => {
     expect(ROLE_SHORTCUTS.map((r) => r.name).join(" ")).not.toMatch(/host/i);
+  });
+});
+
+describe("matchingRoles", () => {
+  it("names the roles whose ticks match exactly, and none for a partial or extra tick", () => {
+    expect(matchingRoles(["calendar", "announcements"])).toEqual(["Event planner"]);
+    expect(matchingRoles(["calendar"])).toEqual([]);
+    expect(matchingRoles(["calendar", "announcements", "giving"])).toEqual(["Event planner", "Treasurer"]);
+    expect(matchingRoles([])).toEqual([]);
+    expect(matchingRoles(GROUP_ABILITIES)).toEqual(["Co-leader"]);
   });
 });

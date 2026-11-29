@@ -16,7 +16,7 @@ export default async function GroupRequestsSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsAccess(groupId, "members");
+  const group = await requireGroupSettingsAccess(groupId, "/settings/requests");
   const supabase = await createClient();
   const [{ data: flags, error }, timeZone] = await Promise.all([
     supabase.from("groups").select("join_policy").eq("id", group.id).maybeSingle(),

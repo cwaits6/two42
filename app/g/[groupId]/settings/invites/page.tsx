@@ -11,7 +11,7 @@ export default async function GroupInviteLinksSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsAccess(groupId, "members");
+  const group = await requireGroupSettingsAccess(groupId, "/settings/invites");
   const timeZone = await getOrgTimeZone();
   return <InviteLinksManager groupId={group.id} groupName={group.name} timeZone={timeZone} />;
 }

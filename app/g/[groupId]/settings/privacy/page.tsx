@@ -4,7 +4,7 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { createClient } from "@/lib/supabase/server";
 import { getDiscoveryOn } from "@/lib/groups/discovery";
 import { parseJoinPolicy } from "@/lib/groups/joining";
-import { requireGroupSettingsLeader } from "@/lib/groups/server";
+import { requireGroupSettingsAccess } from "@/lib/groups/server";
 import { PrivacyAndJoiningManager } from "./PrivacyAndJoiningManager";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { logError } from "@/lib/log";
@@ -17,7 +17,7 @@ export default async function GroupPrivacySettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsLeader(groupId);
+  const group = await requireGroupSettingsAccess(groupId, "/settings/privacy");
   const supabase = await createClient();
   const [{ data: flags, error }, orgDiscoveryOn] = await Promise.all([
     supabase.from("groups").select("is_private, join_policy").eq("id", group.id).maybeSingle(),

@@ -22,7 +22,7 @@ export default async function GroupTeamsSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsAccess(groupId, "teams");
+  const group = await requireGroupSettingsAccess(groupId, "/settings/teams");
   const supabase = await createClient();
   const user = await getOptionalUser();
   if (!user) redirect("/login");

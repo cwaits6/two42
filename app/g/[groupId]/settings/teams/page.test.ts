@@ -71,7 +71,7 @@ describe("GroupTeamsSettingsPage", () => {
   it("does not render for a member who cannot manage teams", async () => {
     requireGroupSettingsAccess.mockRejectedValue(new RedirectSentinel(`/g/${A_ID}/dashboard`));
     await expect(render()).rejects.toMatchObject({ target: `/g/${A_ID}/dashboard` });
-    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "teams");
+    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "/settings/teams");
   });
 
   it("holds the group's teams and its serving settings in one place", async () => {

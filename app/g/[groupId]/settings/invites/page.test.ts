@@ -34,7 +34,7 @@ describe("GroupInviteLinksSettingsPage", () => {
     await expect(
       GroupInviteLinksSettingsPage({ params: Promise.resolve({ groupId: A_ID }) }),
     ).rejects.toBeInstanceOf(GuardRefusal);
-    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "members");
+    expect(requireGroupSettingsAccess).toHaveBeenCalledWith(A_ID, "/settings/invites");
   });
 
   it("renders the manager for the group the viewer leads", async () => {
