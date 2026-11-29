@@ -111,12 +111,16 @@ Rules:
   church had supplied it. Only a real clear counts, a value changed to empty;
   a detail that was always empty isn't cleared. Entering a value again makes
   it the member's own. Clears made before the church connected aren't known,
-  so the first copy fills those. Neither are clears made before the person was
-  linked, before their household was confirmed (its address and home phone),
-  or before the household's primary or spouse was linked (its anniversary). Locked fields
-  (name, suffix, title, gender, a child's grade) still take the church's
-  value over a clear. A church that never connects its records stores
-  nothing.
+  so the first copy fills those. A clear made while connected sticks whether
+  or not the person is linked yet: before the person is linked, or before
+  their household is confirmed (its address and home phone), it is kept as a
+  pending clear (`records_pending_person_clears`,
+  `records_pending_household_clears`) and carried into the sources as
+  `cleared` when the link is written; the household anniversary's clear goes
+  straight into `records_household_anniversary`, linked spouse or not.
+  Disconnecting forgets pending clears with the rest. Locked fields (name,
+  suffix, title, gender, a child's grade) still take the church's value over a
+  clear. A church that never connects its records stores nothing.
 - **Values fill in automatically**, and the member gets a one-time notice:
   "Your church filled in some of your details from its records."
 - **Preferred name** stays editable. The records' nick name fills it only
@@ -473,9 +477,16 @@ and kept up to date.
   counts: an edit is `changed`, a clear `cleared`, the church's own value
   `records` again (which is all **Use your church's value** does). A clear is
   written as a `cleared` source even with none there yet, and with the field
-  off, for a linked person or a linked household (the anniversary: any
-  household with its primary or spouse linked). It is an upsert, so it lands whether it
-  commits before or after a church admin's field-off delete of that source. A
+  off; the household anniversary's whether or not a spouse in the household is
+  linked. It is an upsert, so it lands whether it commits before or after a
+  church admin's field-off delete of that source. Before the person is linked,
+  or the household confirmed, a clear is a pending clear instead, and the
+  `records_pending_clears_carry()` trigger turns it into a `cleared` source
+  when the link is inserted. The member-edit trigger takes the person's
+  `records_person_lock()` before checking for the link, as the link does
+  before it is written, and `records_confirm_household()` locks the household
+  row before linking it, so a clear and a link in the same moment always see
+  each other. Re-entering a value drops the pending clear. A
   locked value is kept, not refused, because every profile form sends each column.
   Only a signed-in person's write counts; the refresh writes as the service
   role.
@@ -785,7 +796,7 @@ linked person
 that person's `consented` row in the link's church
 (`supabase/migrations/20261214000000_church_records_intake_link.sql`). A
 consent written at the same moment can't slip past it: a link and a
-`consented` row both take the person's `records_intake_person_lock()` before
+`consented` row both take the person's `records_person_lock()` before
 checking for the other, and `records_intake_consent_guard()` stores no
 `consented` row for a person already linked, so whichever commits second sees
 the first and no linked person holds a consent

@@ -1073,9 +1073,9 @@ household edit can run it: it resolves the household from the old row
 and, when no linked spouse is left there, deletes only that household's
 `records` row with `org_id = old.org_id`. `set search_path = ''`, everything
 schema-qualified, EXECUTE revoked from `public`, `anon` and `authenticated`.
-`records_intake_person_lock(_org_id, _profile_id)` (`SECURITY INVOKER`, service
+`records_person_lock(_org_id, _profile_id)` (`SECURITY INVOKER`, service
 role only) takes a transaction advisory lock on that org and person.
-`records_intake_link_lock()`, a `BEFORE INSERT OR UPDATE OF profile_id` trigger
+`records_person_link_lock()`, a `BEFORE INSERT OR UPDATE OF profile_id` trigger
 on `records_person_links`, and `records_intake_consent_guard()`, a `BEFORE
 INSERT OR UPDATE` trigger on `records_intake_requests` for a `consented` row,
 are `SECURITY INVOKER` with `search_path = ''` and EXECUTE revoked from
@@ -1243,19 +1243,40 @@ household's address and home phone: a `BEFORE UPDATE` trigger on
 `org_id = old.org_id and family_id = old.id`, under the same role check,
 `search_path` and EXECUTE revocation.
 `20261215000000_church_records_household_anniversary.sql` replaces all four.
-A member's clear is written as a `cleared` source even with none there yet,
-an `insert … on conflict do update` with no church value, only when the
-person (`records_person_links where org_id = old.org_id and profile_id =
-old.id`, or `old.claimed_profile_id`) or the household (`records_household_links
-where org_id = old.org_id and family_id = old.id`) is linked in the same
-church; a church with no connection has no links, so nothing is written. The
+Each first reads the church's own connection (`records_connections where
+org_id = old.org_id`) and writes nothing when there is none. A member's clear
+is written as a `cleared` source even with none there yet, an `insert … on
+conflict do update` with no church value, when the person
+(`records_person_links where org_id = old.org_id and profile_id = old.id`, or
+`old.claimed_profile_id`) or the household (`records_household_links where
+org_id = old.org_id and family_id = old.id`) is linked in the same church.
+Otherwise the profile and grade triggers write or delete only that person's
+`records_pending_person_clears` row, and `records_household_value_edit()` only
+that household's `records_pending_household_clears` row, with `org_id =
+old.org_id` and the connection just read. The profile and grade triggers take
+`records_person_lock(old.org_id, <person>)` before checking for the link. The
 household trigger writes only the `records_household_anniversary` row with
-`org_id = old.org_id and family_id = old.id`, taking the connection of a
-spouse linked in that household in that church
-(`records_anniversary_connection(old.org_id, old.id)`), and no longer touches
-`records_field_values`. `set search_path = ''`, everything schema-qualified, and
-EXECUTE revoked from `public`, `anon` and `authenticated` (a trigger still
-fires for every role).
+`org_id = old.org_id and family_id = old.id`, taking the church's connection,
+and no longer touches `records_field_values`. `set search_path = ''`,
+everything schema-qualified, and EXECUTE revoked from `public`, `anon` and
+`authenticated` (a trigger still fires for every role).
+
+The same migration adds `records_pending_person_clears` and
+`records_pending_household_clears`: `org_id uuid not null default
+app_current_org_id()`, the restrictive isolation floor, composite foreign keys
+to `profiles (id, org_id)` or `family_units (id, org_id)` and to
+`records_connections (org_id, connection_id)` (so disconnecting drops them),
+and nothing granted to `anon` or `authenticated`. Only the definer triggers
+above write them. `records_pending_clears_carry()`, an `AFTER INSERT OR UPDATE
+OF profile_id` trigger on `records_person_links` and an `AFTER INSERT` trigger
+on `records_household_links`, is `SECURITY INVOKER` (only the service role
+writes links) with `search_path = ''` and EXECUTE revoked from `public`,
+`anon` and `authenticated`: it copies the new link's own org and person (or
+household) pending clears into `records_field_values` (or
+`records_household_values`) as `cleared` and deletes them, every statement
+filtered on `new.org_id`.
+`supabase/tests/church_records_household_anniversary_suite.sql` and
+`tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
 ## App routes and pages (33 sites)
 
