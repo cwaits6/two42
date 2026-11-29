@@ -65,8 +65,9 @@ export function isGroupLeader(group: Pick<ActiveGroup, "role">): boolean {
 }
 
 /**
- * Who in the group may change a team's roster, as can_change_team_members()
- * decides it:
+ * Who in the group may change a team's roster. Never grants more than
+ * can_change_team_members(), but leaves out its church-admin arm, so a church
+ * admin without Manage teams is offered no roster here.
  * "full" adds, removes and changes leads; "non-leads" (a team lead without
  * the wider right) changes only rows that aren't leads. The prayer team's
  * roster is a group leader's, not Manage teams'. `isPrayerTeam` undefined
