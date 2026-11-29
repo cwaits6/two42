@@ -128,7 +128,7 @@ Every push to `main` runs **Deploy staging** ([`.github/workflows/deploy-staging
 5. `vercel alias set` to point the staging address, the `STAGING_ALIAS` variable, at the new deployment.
 6. A signed-out request to the staging address, which must be refused. The run fails if staging answers it.
 
-The app deploys only after the migrations and functions succeed. Vercel's Preview environment holds staging's variables, with `NEXT_PUBLIC_STAGING=1`, which shows a "Staging" banner on every page and sends `X-Robots-Tag: noindex`. Vercel Authentication keeps staging to people signed in to the Vercel team. Staging holds seeded data only, never a copy of production, and sends email from its own Resend key and address.
+The app deploys only after the migrations and functions succeed. Vercel's Preview environment holds staging's variables, with `NEXT_PUBLIC_STAGING=1`, which shows a "Staging" banner on every page and sends `X-Robots-Tag: noindex`. Vercel Authentication keeps staging to people signed in to the Vercel team. Staging holds test data only, never a copy of production, and sends email from its own Resend key and address.
 
 Run it by hand from `main` (Actions → Deploy staging → Run workflow) to deploy again, for example after the free staging Supabase project was paused.
 
@@ -165,7 +165,7 @@ Then:
 3. Set staging's [edge function secrets](/docs/run/environment#edge-function-secrets), with `SITE_URL` set to the staging address.
 4. In the Vercel project, give the Preview environment staging's [app variables](/docs/run/environment#app-variables), plus `NEXT_PUBLIC_STAGING=1`, and keep production's in Production.
 5. Keep Vercel Authentication on, under Settings → Deployment Protection.
-6. After the first staging deploy, load `supabase/seed.sql` in the staging project's SQL editor and create its [Vault secrets](/docs/run/edge-functions#create-the-vault-secrets).
+6. After the first staging deploy, create the staging project's [Vault secrets](/docs/run/edge-functions#create-the-vault-secrets), then [add the first church admin](#add-the-first-church-admin) with an address and password used nowhere else, and add test people and groups through the app. `supabase/seed.sql` refuses to run there: it holds well-known development logins and runs only on the local stack.
 
 `vercel deploy --prebuilt` gives the build none of Vercel's system variables, so nothing the app reads at build time may depend on them.
 

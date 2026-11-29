@@ -79,7 +79,7 @@ once.
 
 Staging is a Vercel deployment aliased to the `STAGING_ALIAS` address, built
 from `main` with Vercel's Preview environment, against its own Supabase
-project and Resend key, with seeded data only. Vercel Authentication refuses
+project and Resend key, with test data only, never a copy of production. Vercel Authentication refuses
 every signed-out request, and the staging deploy fails if a signed-out request
 is served. `NEXT_PUBLIC_STAGING=1` adds `X-Robots-Tag: noindex` in `proxy.ts`
 and a "Staging" banner on every page.

@@ -22,10 +22,12 @@ on:
 
 permissions: {}
 
-# Queued, never cancelled: a release deploy must finish once it has started.
+# Queued, never cancelled or replaced: a release deploy must finish once it
+# has started, and a rollback queued behind it must still run.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
+  queue: max
 
 env:
   VERCEL_CLI_VERSION: 68.0.0
