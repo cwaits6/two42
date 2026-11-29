@@ -1,20 +1,12 @@
 import type { ActiveGroup } from "@/lib/groups/active";
+import { Constants, type Database } from "@/lib/supabase/database.types";
 
-// The parts of a leader's job a leader can give to a member. Mirrors the check
-// constraint on group_member_abilities.ability. The database decides every
-// write; these only decide what the app shows.
-export const GROUP_ABILITIES = [
-  "members",
-  "calendar",
-  "announcements",
-  "lessons",
-  "teams",
-  "supper_club",
-  "prayer",
-  "giving",
-] as const;
+// The parts of a leader's job a leader can give to a member, in the order of
+// the database's group_ability enum. The database decides every write; these
+// only decide what the app shows.
+export const GROUP_ABILITIES = Constants.public.Enums.group_ability;
 
-export type GroupAbility = (typeof GROUP_ABILITIES)[number];
+export type GroupAbility = Database["public"]["Enums"]["group_ability"];
 
 export const ABILITY_COPY: Record<GroupAbility, { name: string; label: string; description: string }> = {
   members: {
@@ -50,7 +42,7 @@ export const ABILITY_COPY: Record<GroupAbility, { name: string; label: string; d
   prayer: {
     name: "Prayer",
     label: "Moderate prayer",
-    description: "Edit or delete whole-group prayer requests and comments.",
+    description: "Delete whole-group prayer requests and comments.",
   },
   giving: {
     name: "Giving",
@@ -58,10 +50,6 @@ export const ABILITY_COPY: Record<GroupAbility, { name: string; label: string; d
     description: "Add, edit, retire and delete any of the group's giving funds and their payment methods.",
   },
 };
-
-export function isGroupAbility(value: string): value is GroupAbility {
-  return (GROUP_ABILITIES as readonly string[]).includes(value);
-}
 
 /**
  * Whether the viewer holds the ability in this group. A leader's list holds

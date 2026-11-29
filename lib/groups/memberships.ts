@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { GROUP_DEFAULT_COLOR, groupColor } from "@/lib/groups/calendar";
 import type { ActiveGroup, GroupRole } from "@/lib/groups/active";
-import { isGroupAbility, type GroupAbility } from "@/lib/groups/abilities";
+import type { GroupAbility } from "@/lib/groups/abilities";
 import { logError } from "@/lib/log";
 
 type MembershipRow = {
@@ -81,7 +81,6 @@ export async function loadGroupMemberships(
 
   const abilities = new Map<string, GroupAbility[]>();
   for (const { group_id, ability } of abilityRows ?? []) {
-    if (!isGroupAbility(ability)) continue;
     abilities.set(group_id, [...(abilities.get(group_id) ?? []), ability]);
   }
 

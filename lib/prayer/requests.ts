@@ -2,10 +2,12 @@
 // The table holds only sealed text and cannot check its length, so the limit
 // lives here.
 
+import type { Database } from "@/lib/supabase/database.types";
+
 export const REQUEST_TEXT_MAX = 2000;
 
 /** Who reads a request: the whole group, or only its poster and the group's prayer team. */
-export type PrayerAudience = "group" | "prayer_team";
+export type PrayerAudience = Database["public"]["Enums"]["prayer_audience"];
 
 export interface NewPrayerRequest {
   body: string;

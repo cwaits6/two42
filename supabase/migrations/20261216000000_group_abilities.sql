@@ -9,7 +9,7 @@
 --   lessons        lessons and series
 --   teams          teams, their members (not the prayer team's), serving
 --   supper_club    run Supper club
---   prayer         moderate whole-group prayer requests and comments
+--   prayer         delete whole-group prayer requests and comments
 --   giving         the group's funds and their payment methods
 --
 -- Leader-only, through policies this migration leaves alone: making or
@@ -23,18 +23,22 @@
 
 -- ── Abilities ─────────────────────────────────────────────────────────────
 
+create type public.group_ability as enum (
+  'members', 'calendar', 'announcements', 'lessons', 'teams', 'supper_club', 'prayer', 'giving'
+);
+
+comment on type public.group_ability is
+  'A part of a leader''s job a leader can give a member of their group. The app reads this list from the generated types.';
+
 create table public.group_member_abilities (
   org_id uuid not null default public.app_current_org_id()
     references public.organizations (id) on delete cascade,
   group_id uuid not null,
   profile_id uuid not null,
-  ability text not null,
+  ability public.group_ability not null,
   granted_by uuid references auth.users (id) on delete set null,
   granted_at timestamptz not null default now(),
   primary key (group_id, profile_id, ability),
-  constraint group_member_abilities_ability_check check (ability in (
-    'members', 'calendar', 'announcements', 'lessons', 'teams', 'supper_club', 'prayer', 'giving'
-  )),
   constraint group_member_abilities_member_fkey
     foreign key (group_id, profile_id, org_id)
     references public.group_members (group_id, profile_id, org_id) on delete cascade
@@ -53,7 +57,7 @@ revoke update, truncate on public.group_member_abilities from authenticated;
 -- Constraint: this is the only reader of group_member_abilities that decides
 -- access. Every policy, definer function and app check asks it, so abilities a
 -- team carries for its members are added here and nowhere else.
-create function public.has_group_ability(_group_id uuid, _ability text) returns boolean
+create function public.has_group_ability(_group_id uuid, _ability public.group_ability) returns boolean
   language sql stable security definer
   set search_path = ''
 as $$
@@ -69,24 +73,22 @@ as $$
     );
 $$;
 
-comment on function public.has_group_ability(uuid, text) is
+comment on function public.has_group_ability(uuid, public.group_ability) is
   'True when the caller (auth.uid()) is a non-pending leader of the group or holds the ability in it. Caller and org resolved from auth.uid() only. The only reader of group_member_abilities that decides access: every policy, definer function and app check asks this, so abilities a team carries for its members are added here and nowhere else.';
 
-revoke execute on function public.has_group_ability(uuid, text) from public, anon;
-grant execute on function public.has_group_ability(uuid, text) to authenticated, service_role;
+revoke execute on function public.has_group_ability(uuid, public.group_ability) from public, anon;
+grant execute on function public.has_group_ability(uuid, public.group_ability) to authenticated, service_role;
 
 -- The app learns the caller's abilities only through this, so its checks go
 -- through has_group_ability() too.
 create function public.my_group_abilities(_org_id uuid)
-  returns table (group_id uuid, ability text)
+  returns table (group_id uuid, ability public.group_ability)
   language sql stable security invoker
   set search_path = ''
 as $$
   select gm.group_id, a.ability
   from public.group_members gm
-  cross join unnest(array[
-    'members', 'calendar', 'announcements', 'lessons', 'teams', 'supper_club', 'prayer', 'giving'
-  ]) as a (ability)
+  cross join unnest(enum_range(null::public.group_ability)) as a (ability)
   where gm.profile_id = auth.uid()
     and gm.org_id = _org_id
     and _org_id = public.app_current_org_id()
@@ -188,10 +190,11 @@ comment on column public.group_settings.prayer_team_id is
 
 -- A deleted team leaves its requests on audience = prayer_team with no team,
 -- which keeps them poster-only rather than widening them to the group.
+create type public.prayer_audience as enum ('group', 'prayer_team');
+
 alter table public.prayer_requests
-  add column audience text not null default 'group',
+  add column audience public.prayer_audience not null default 'group',
   add column prayer_team_id uuid,
-  add constraint prayer_requests_audience_check check (audience in ('group', 'prayer_team')),
   add constraint prayer_requests_prayer_team_fkey
     foreign key (prayer_team_id, group_id, org_id)
     references public.teams (id, group_id, org_id) on delete set null (prayer_team_id),
@@ -259,8 +262,8 @@ $$;
 comment on function public.is_prayer_team_lead(uuid, uuid) is
   'True when _team_id is the group''s prayer team and the caller (auth.uid(), non-pending) is its lead. Org resolved from auth.uid().';
 
--- Writes stay on the service key, so this decides who the routes let edit or
--- delete a request and its comments.
+-- Writes stay on the service key, so this decides who the routes let delete a
+-- request and its comments.
 create function public.can_moderate_prayer_request(_request_id uuid) returns boolean
   language sql stable security definer
   set search_path = ''
@@ -278,7 +281,7 @@ as $$
 $$;
 
 comment on function public.can_moderate_prayer_request(uuid) is
-  'True when the caller may edit or delete the request and its comments: the prayer ability on a whole-group request, the prayer team''s lead on a prayer-team request. Org resolved from auth.uid().';
+  'True when the caller may delete the request and its comments (only its author edits it): the prayer ability on a whole-group request, the prayer team''s lead on a prayer-team request. Org resolved from auth.uid().';
 
 create function public.can_change_team_members(_team_id uuid, _row_is_lead boolean) returns boolean
   language sql stable security definer

@@ -171,7 +171,7 @@ $$;
 create function pg_temp.hold_only(_who uuid, _ability text) returns void language sql as $$
   delete from public.group_member_abilities where group_id = pg_temp.fx('b') and profile_id = _who;
   insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
-    values (pg_temp.fx('org'), pg_temp.fx('b'), _who, _ability);
+    values (pg_temp.fx('org'), pg_temp.fx('b'), _who, _ability::public.group_ability);
 $$;
 
 create function pg_temp.row_holding(_who uuid, _ability text) returns text language plpgsql as $$
@@ -191,7 +191,18 @@ select is(pg_temp.row_for(pg_temp.fx('ruth')), pg_temp.expected('none'),
 -- ── Each ability allows its own write and nothing else ──────────────────────
 select is(pg_temp.row_holding(pg_temp.fx('leo'), a), pg_temp.expected(a),
   'holding only ' || a || ' allows its own write and nothing else, leader-only writes included')
-from unnest(array['members', 'calendar', 'announcements', 'lessons', 'teams', 'supper_club', 'prayer', 'giving']) a;
+from unnest(enum_range(null::public.group_ability)::text[]) a;
+
+-- has_group_ability() drops a person moved to pending, whatever they hold.
+select pg_temp.hold_only(pg_temp.fx('leo'), 'calendar');
+select is(pg_temp.try(pg_temp.fx('leo'), format($q$select 1 where public.has_group_ability(%L, 'calendar')$q$, pg_temp.fx('b'))),
+  'rows:1', 'non-vacuity: the helper answers true for the ability held');
+update public.profiles set role = 'pending' where id = pg_temp.fx('leo');
+select is(pg_temp.try(pg_temp.fx('leo'), format($q$select 1 where public.has_group_ability(%L, 'calendar')$q$, pg_temp.fx('b'))),
+  'rows:0', 'the helper answers false for a member moved to pending');
+select is(pg_temp.row_for(pg_temp.fx('leo')), pg_temp.expected('none'),
+  'a member moved to pending makes none of the writes, the one their ability allowed included');
+update public.profiles set role = 'member' where id = pg_temp.fx('leo');
 
 -- The same matrix, spelt out once so a failure names the write.
 select pg_temp.hold_only(pg_temp.fx('leo'), 'calendar');
@@ -290,7 +301,7 @@ do $$
 declare r text; _zoe uuid := pg_temp.fx('zoe'); _leo uuid := pg_temp.fx('leo'); _org uuid := pg_temp.fx('org');
 begin
   perform pg_temp.enter(_zoe);
-  select string_agg(ability, ',' order by ability) into r
+  select string_agg(ability::text, ',' order by ability::text) into r
     from public.my_group_abilities(_org) where group_id = 'c0000000-0000-0000-0000-00000000000b';
   perform set_config('ga.zoe', coalesce(r, ''), true);
   perform pg_temp.enter(_leo);
@@ -306,7 +317,7 @@ select is(current_setting('ga.zoe'), 'announcements,calendar,giving,lessons,memb
 select is(current_setting('ga.leo'), 'c0000000-0000-0000-0000-00000000000b:giving',
   'a member has only the abilities ticked for them, in the group they were ticked in');
 select is(current_setting('ga.leo_other'), '0', 'another church''s id returns nothing');
-select ok(not has_function_privilege('anon', 'public.has_group_ability(uuid, text)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.has_group_ability(uuid, public.group_ability)', 'execute'),
   'anon cannot ask has_group_ability()');
 select ok(not has_function_privilege('anon', 'public.my_group_abilities(uuid)', 'execute'),
   'anon cannot call my_group_abilities()');

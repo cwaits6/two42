@@ -95,7 +95,7 @@ describe("loadGroupMemberships", () => {
     ]);
   });
 
-  it("sets each group's abilities from my_group_abilities() for the caller's org, dropping unknown names", async () => {
+  it("sets each group's abilities from my_group_abilities() for the caller's org", async () => {
     const { client, rpcs } = makeClient({
       group_members: { data: rows, error: null },
       "rpc:my_group_abilities": {
@@ -103,7 +103,6 @@ describe("loadGroupMemberships", () => {
           { group_id: "g1", ability: "calendar" },
           { group_id: "g1", ability: "giving" },
           { group_id: "g2", ability: "announcements" },
-          { group_id: "g2", ability: "hosting" },
         ],
         error: null,
       },

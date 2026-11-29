@@ -705,14 +705,14 @@ isOneToOne: false
                   ]
                 },"group_member_abilities": {
                   Row: {
-                    "ability": string,"granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"profile_id": string
+                    "ability": Database["public"]['Enums']["group_ability"],"granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"profile_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "ability": string,"granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"profile_id": string
+                    "ability": Database["public"]['Enums']["group_ability"],"granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"profile_id": string
                   }
                   Update: {
-                    "ability"?: string,"granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"profile_id"?: string
+                    "ability"?: Database["public"]['Enums']["group_ability"],"granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"profile_id"?: string
                   }
                   Relationships: [
                     {
@@ -1133,14 +1133,14 @@ isOneToOne: false
                   ]
                 },"prayer_requests": {
                   Row: {
-                    "audience": string,"author_hash": string | null,"author_id": string | null,"body": string | null,"body_ciphertext": string | null,"created_at": string,"group_id": string,"id": string,"is_anonymous": boolean,"is_answered": boolean,"org_id": string,"prayer_team_id": string | null,"updated_at": string
+                    "audience": Database["public"]['Enums']["prayer_audience"],"author_hash": string | null,"author_id": string | null,"body": string | null,"body_ciphertext": string | null,"created_at": string,"group_id": string,"id": string,"is_anonymous": boolean,"is_answered": boolean,"org_id": string,"prayer_team_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "audience"?: string,"author_hash"?: string | null,"author_id"?: string | null,"body"?: string | null,"body_ciphertext"?: string | null,"created_at"?: string,"group_id": string,"id"?: string,"is_anonymous"?: boolean,"is_answered"?: boolean,"org_id"?: string,"prayer_team_id"?: string | null,"updated_at"?: string
+                    "audience"?: Database["public"]['Enums']["prayer_audience"],"author_hash"?: string | null,"author_id"?: string | null,"body"?: string | null,"body_ciphertext"?: string | null,"created_at"?: string,"group_id": string,"id"?: string,"is_anonymous"?: boolean,"is_answered"?: boolean,"org_id"?: string,"prayer_team_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "audience"?: string,"author_hash"?: string | null,"author_id"?: string | null,"body"?: string | null,"body_ciphertext"?: string | null,"created_at"?: string,"group_id"?: string,"id"?: string,"is_anonymous"?: boolean,"is_answered"?: boolean,"org_id"?: string,"prayer_team_id"?: string | null,"updated_at"?: string
+                    "audience"?: Database["public"]['Enums']["prayer_audience"],"author_hash"?: string | null,"author_id"?: string | null,"body"?: string | null,"body_ciphertext"?: string | null,"created_at"?: string,"group_id"?: string,"id"?: string,"is_anonymous"?: boolean,"is_answered"?: boolean,"org_id"?: string,"prayer_team_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2780,7 +2780,7 @@ isOneToOne: false
                   ]
                 },"prayer_wall": {
                   Row: {
-                    "audience": string,"author_hash": string | null,"avatar_url": string | null,"body": string | null,"body_ciphertext": string | null,"can_moderate": boolean | null,"created_at": string,"first_name": string | null,"group_id": string,"i_am_praying": boolean | null,"id": string,"is_anonymous": boolean,"is_answered": boolean,"last_name": string | null,"mine": boolean | null,"org_id": string,"prayer_team_id": string | null,"praying_count": number | null,"preferred_name": string | null,"suffix": string | null,"updated_at": string
+                    "audience": Database["public"]['Enums']["prayer_audience"],"author_hash": string | null,"avatar_url": string | null,"body": string | null,"body_ciphertext": string | null,"can_moderate": boolean | null,"created_at": string,"first_name": string | null,"group_id": string,"i_am_praying": boolean | null,"id": string,"is_anonymous": boolean,"is_answered": boolean,"last_name": string | null,"mine": boolean | null,"org_id": string,"prayer_team_id": string | null,"praying_count": number | null,"preferred_name": string | null,"suffix": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -2926,7 +2926,7 @@ isOneToOne: false
 { Args: { "_request_id": string }; Returns: string
                            },
 "has_group_ability":
-{ Args: { "_ability": string,"_group_id": string }; Returns: boolean
+{ Args: { "_ability": Database["public"]['Enums']["group_ability"],"_group_id": string }; Returns: boolean
                            },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
@@ -2975,7 +2975,7 @@ isOneToOne: false
                            },
 "my_group_abilities":
 { Args: { "_org_id": string }; Returns: {
-              "ability": string,"group_id": string
+              "ability": Database["public"]['Enums']["group_ability"],"group_id": string
             }[]
                            },
 "org_directory_visible":
@@ -3200,7 +3200,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "org_domain_status": "pending"|"verified"|"failed"|"removing","org_status": "active"|"suspended","records_failure": "unauthorized"|"not_found"|"unreachable"|"not_provider"|"rejected","records_intake_state": "consented"|"withdrawn"|"sending"|"sent"|"failed"
+            "group_ability": "members"|"calendar"|"announcements"|"lessons"|"teams"|"supper_club"|"prayer"|"giving","org_domain_status": "pending"|"verified"|"failed"|"removing","org_status": "active"|"suspended","prayer_audience": "group"|"prayer_team","records_failure": "unauthorized"|"not_found"|"unreachable"|"not_provider"|"rejected","records_intake_state": "consented"|"withdrawn"|"sending"|"sent"|"failed"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -3316,7 +3316,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "org_domain_status": ["pending", "verified", "failed", "removing"],"org_status": ["active", "suspended"],"records_failure": ["unauthorized", "not_found", "unreachable", "not_provider", "rejected"],"records_intake_state": ["consented", "withdrawn", "sending", "sent", "failed"]
+            "group_ability": ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"],"org_domain_status": ["pending", "verified", "failed", "removing"],"org_status": ["active", "suspended"],"prayer_audience": ["group", "prayer_team"],"records_failure": ["unauthorized", "not_found", "unreachable", "not_provider", "rejected"],"records_intake_state": ["consented", "withdrawn", "sending", "sent", "failed"]
           }
         }
 } as const

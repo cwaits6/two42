@@ -1,8 +1,8 @@
 import { ErrorState } from "@/components/states/ErrorState";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { isGroupAbility, type GroupAbility } from "@/lib/groups/abilities";
-import { requireGroupSettingsLeader } from "@/lib/groups/server";
+import type { GroupAbility } from "@/lib/groups/abilities";
+import { requireGroupSettingsAccess } from "@/lib/groups/server";
 import { displayName } from "@/lib/names";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { createClient } from "@/lib/supabase/server";
@@ -23,7 +23,7 @@ export default async function GroupAbilitiesSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsLeader(groupId);
+  const group = await requireGroupSettingsAccess(groupId, "/settings/abilities");
   const supabase = await createClient();
 
   // The ability rows are read only to show the ticks; who may do what is
@@ -53,7 +53,7 @@ export default async function GroupAbilitiesSettingsPage({
 
   const ticks = new Map<string, GroupAbility[]>();
   for (const { profile_id, ability } of abilities.data ?? []) {
-    if (isGroupAbility(ability)) ticks.set(profile_id, [...(ticks.get(profile_id) ?? []), ability]);
+    ticks.set(profile_id, [...(ticks.get(profile_id) ?? []), ability]);
   }
 
   // Leaders hold every ability already, so only members are listed.

@@ -165,6 +165,15 @@ select is(pg_temp.reads(pg_temp.fx('admin')), '0/0/0/0/0/-', 'the church admin r
 select is(pg_temp.reads(pg_temp.fx('henry')), '0/0/0/0/0/-', 'the prayer ability reads and counts nothing');
 select is(pg_temp.reads(pg_temp.fx('isaac')), '0/0/0/0/0/-', 'a member of another team reads and counts nothing');
 
+-- is_prayer_team_member() drops a team member moved to pending.
+select is(pg_temp.val(pg_temp.fx('leo'), format($q$select public.is_prayer_team_member(%L, %L)::text$q$, pg_temp.fx('b'), pg_temp.fx('team'))),
+  'true', 'non-vacuity: the helper answers true for a team member');
+update public.profiles set role = 'pending' where id = pg_temp.fx('leo');
+select is(pg_temp.val(pg_temp.fx('leo'), format($q$select public.is_prayer_team_member(%L, %L)::text$q$, pg_temp.fx('b'), pg_temp.fx('team'))),
+  'false', 'the helper answers false for a team member moved to pending');
+select is(pg_temp.reads(pg_temp.fx('leo')), '0/0/0/0/0/-', 'a team member moved to pending reads and counts nothing');
+update public.profiles set role = 'member' where id = pg_temp.fx('leo');
+
 select is(pg_temp.val(pg_temp.fx('zoe'), format(
   $q$select public.prayer_request_visible_author(%L)::text$q$, pg_temp.fx('team_request'))), null,
   'a leader not on the team learns nothing of its poster through the author helper');

@@ -29,12 +29,12 @@ const DROP_SQL = `
 const SETUP_SQL = `
   ${DROP_SQL}
   insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
-    select p.org_id, '${GROUP_B}'::uuid, p.id, a.ability
+    select p.org_id, '${GROUP_B}'::uuid, p.id, a.ability::public.group_ability
     from public.profiles p
     cross join lateral (values ('members')) a (ability)
     where p.email = '${PERSONAS.oneGroup.email}'
     union all
-    select p.org_id, '${GROUP_B}'::uuid, p.id, a.ability
+    select p.org_id, '${GROUP_B}'::uuid, p.id, a.ability::public.group_ability
     from public.profiles p
     cross join lateral (values ('calendar'), ('announcements')) a (ability)
     where p.email = '${PERSONAS.householdPrimary.email}';
