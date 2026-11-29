@@ -40,6 +40,12 @@ export function readCommentRows(client: SupabaseClient, orgId: string, groupId: 
 }
 
 /**
+ * Request ids per service read. Every id goes into the URL, twice for an
+ * anonymous request, and PostgREST refuses a URL past about 8 KB.
+ */
+export const HASH_ONLY_CHUNK = 50;
+
+/**
  * The private comments the database can't judge for this viewer: those under a
  * hidden name, and every private comment on an anonymous request, whose asker
  * only the author key recognises. Only on `requestIds`, which must be the
@@ -51,21 +57,36 @@ export async function readHashOnlyPrivateComments(
   client: SupabaseClient,
   orgId: string,
   requests: { requestIds: readonly string[]; anonymousRequestIds: readonly string[] },
-) {
-  if (requests.requestIds.length === 0) return { data: [] as SealedCommentRow[], error: null };
-  return fetchAll<SealedCommentRow, PostgrestError>((from, to) => {
-    const query = client
-      .from("prayer_comments")
-      .select("id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at")
-      .eq("org_id", orgId)
-      .eq("only_asker", true)
-      .in("request_id", [...requests.requestIds]);
-    const hashOnly =
-      requests.anonymousRequestIds.length > 0
-        ? query.or(`writer_id.is.null,request_id.in.(${requests.anonymousRequestIds.join(",")})`)
-        : query.is("writer_id", null);
-    return hashOnly.order("created_at").order("id").range(from, to).returns<SealedCommentRow[]>();
-  });
+): Promise<{ data: SealedCommentRow[] | null; error: PostgrestError | null }> {
+  const anonymous = new Set(requests.anonymousRequestIds);
+  const chunks: string[][] = [];
+  for (let i = 0; i < requests.requestIds.length; i += HASH_ONLY_CHUNK) {
+    chunks.push(requests.requestIds.slice(i, i + HASH_ONLY_CHUNK));
+  }
+  const reads = await Promise.all(
+    chunks.map((ids) => {
+      const anonymousIds = ids.filter((id) => anonymous.has(id));
+      return fetchAll<SealedCommentRow, PostgrestError>((from, to) => {
+        const query = client
+          .from("prayer_comments")
+          .select("id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at")
+          .eq("org_id", orgId)
+          .eq("only_asker", true)
+          .in("request_id", ids);
+        const hashOnly =
+          anonymousIds.length > 0
+            ? query.or(`writer_id.is.null,request_id.in.(${anonymousIds.join(",")})`)
+            : query.is("writer_id", null);
+        return hashOnly.order("created_at").order("id").range(from, to).returns<SealedCommentRow[]>();
+      });
+    }),
+  );
+  const rows: SealedCommentRow[][] = [];
+  for (const read of reads) {
+    if (read.error) return { data: null, error: read.error };
+    rows.push(read.data ?? []);
+  }
+  return { data: mergeCommentRows(...rows), error: null };
 }
 
 /** Both reads together, by id, oldest first. */

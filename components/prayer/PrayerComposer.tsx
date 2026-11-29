@@ -10,6 +10,8 @@ import { SwitchRow } from "@/components/prayer/SwitchRow";
 import { Segmented } from "@/components/ui/segmented";
 import { REQUEST_TEXT_MAX, type NewPrayerRequest, type PrayerAudience } from "@/lib/prayer/requests";
 
+export type PrayerTeamChoice = { name: string } | null | "unavailable";
+
 export function PrayerComposer({
   me,
   groupName,
@@ -18,8 +20,12 @@ export function PrayerComposer({
 }: {
   me: Me;
   groupName: string;
-  /** The group's prayer team; null when it is off, and only the whole group is offered. */
-  prayerTeam: { name: string } | null;
+  /**
+   * The group's prayer team; null when it is off, and only the whole group is
+   * offered. "unavailable" when it couldn't be read: posting is held back, so a
+   * request meant for the team never goes to the whole group.
+   */
+  prayerTeam: PrayerTeamChoice;
   onPost: (draft: NewPrayerRequest) => Promise<boolean>;
 }) {
   const [body, setBody] = useState("");
@@ -27,8 +33,10 @@ export function PrayerComposer({
   const [shareWith, setShareWith] = useState<PrayerAudience>("group");
   const [submitting, setSubmitting] = useState(false);
 
-  const toTeam = prayerTeam !== null && shareWith === "prayer_team";
-  const canPost = body.trim().length > 0 && !submitting;
+  const unavailable = prayerTeam === "unavailable";
+  const team = unavailable ? null : prayerTeam;
+  const toTeam = team !== null && shareWith === "prayer_team";
+  const canPost = body.trim().length > 0 && !submitting && !unavailable;
 
   const submit = async () => {
     if (!canPost) return;
@@ -38,7 +46,7 @@ export function PrayerComposer({
       ok = await onPost({
         body: body.trim(),
         is_anonymous: anonymous && !toTeam,
-        ...(prayerTeam ? { share_with: shareWith } : {}),
+        ...(team ? { share_with: shareWith } : {}),
       });
     } finally {
       setSubmitting(false);
@@ -80,7 +88,12 @@ export function PrayerComposer({
       </div>
 
       <div className="flex flex-col gap-4 p-5">
-        {prayerTeam && (
+        {unavailable && (
+          <p role="alert" className="text-base text-destructive">
+            Couldn&apos;t load who you can share with. Reload the page to post a request.
+          </p>
+        )}
+        {team && (
           <div className="flex flex-col gap-2">
             <span id="prayer-share-with" className="text-base font-semibold text-foreground">
               Share with
@@ -89,7 +102,7 @@ export function PrayerComposer({
               label="Share with"
               options={[
                 { value: "group" as const, label: "Whole group" },
-                { value: "prayer_team" as const, label: prayerTeam.name },
+                { value: "prayer_team" as const, label: team.name },
               ]}
               value={shareWith}
               onChange={setShareWith}
@@ -110,7 +123,7 @@ export function PrayerComposer({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background px-5 py-3.5">
         <p className="text-base text-muted-foreground">
           Posting to{" "}
-          <strong className="font-semibold text-foreground">{toTeam ? prayerTeam.name : groupName}</strong>{" "}
+          <strong className="font-semibold text-foreground">{toTeam ? team.name : groupName}</strong>{" "}
           as{" "}
           <strong className="font-semibold text-foreground">
             {anonymous && !toTeam ? "Anonymous" : me.name}

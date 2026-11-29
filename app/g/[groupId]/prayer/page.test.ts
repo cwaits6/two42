@@ -9,7 +9,7 @@ let reads: Record<string, Read>;
 let calls: { table: string; method: string; args: unknown[] }[];
 let role: "leader" | "member";
 let keys: PrayerKeys | null;
-let prayerTeam: { id: string; name: string } | null;
+let prayerTeam: { id: string; name: string } | null | "fails";
 
 function query(table: string) {
   const record = (method: string, args: unknown[] = []) => calls.push({ table, method, args });
@@ -49,7 +49,12 @@ vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ 
 vi.mock("@/lib/groups/server", () => ({
   requireActiveGroup: async (id: string) => ({ id, name: "Grace", role }),
 }));
-vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => prayerTeam }));
+vi.mock("@/lib/groups/prayerTeam", () => ({
+  getPrayerTeam: async () => {
+    if (prayerTeam === "fails") throw new Error("read failed");
+    return prayerTeam;
+  },
+}));
 vi.mock("@/lib/storageRead", () => ({
   mintSignedUrl: async () => null,
   mintSignedUrls: async (urls: unknown[]) => urls.map(() => null),
@@ -233,6 +238,14 @@ describe("PrayerPage", () => {
       const html = await render();
       expect(html).toContain("Share with");
       expect(html).toContain("Care team");
+    });
+
+    it("holds back posting, rather than offering only the whole group, when the prayer team can't be read", async () => {
+      prayerTeam = "fails";
+      const html = await render();
+      expect(html).toContain("Couldn&#x27;t load who you can share with.");
+      expect(html).not.toContain("Share with</span>");
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Post request<\/button>/);
     });
 
     it("shows a private comment on the viewer's own anonymous request", async () => {

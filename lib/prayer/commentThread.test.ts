@@ -6,6 +6,7 @@ import {
   hashedCommentsOf,
   mergeCommentRows,
   openComments,
+  HASH_ONLY_CHUNK,
   readHashOnlyPrivateComments,
   type SealedCommentRow,
 } from "./commentThread";
@@ -120,6 +121,19 @@ describe("readHashOnlyPrivateComments", () => {
     await readHashOnlyPrivateComments(client, ORG, { requestIds: [REQUEST], anonymousRequestIds: [] });
     expect(calls).toContainEqual(["is", ["writer_id", null]]);
     expect(calls.some(([name]) => name === "or")).toBe(false);
+  });
+
+  it("splits a long wall into bounded reads, each carrying only its own anonymous ids, and merges them", async () => {
+    const ids = Array.from({ length: HASH_ONLY_CHUNK * 2 + 1 }, (_, i) => `r${i}`);
+    const { client, calls } = fakeClient();
+    await readHashOnlyPrivateComments(client, ORG, { requestIds: ids, anonymousRequestIds: ["r0", ids.at(-1)!] });
+    const reads = calls.filter(([name, a]) => name === "in" && a[0] === "request_id").map(([, a]) => a[1] as string[]);
+    expect(reads).toEqual([ids.slice(0, HASH_ONLY_CHUNK), ids.slice(HASH_ONLY_CHUNK, -1), ids.slice(-1)]);
+    expect(calls.filter(([name]) => name === "or")).toEqual([
+      ["or", ["writer_id.is.null,request_id.in.(r0)"]],
+      ["or", [`writer_id.is.null,request_id.in.(${ids.at(-1)})`]],
+    ]);
+    expect(calls.filter(([name]) => name === "is")).toEqual([["is", ["writer_id", null]]]);
   });
 
   it("reads nothing when the wall is empty", async () => {

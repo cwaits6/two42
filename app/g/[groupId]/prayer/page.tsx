@@ -127,8 +127,7 @@ export default async function PrayerPage({
       .order("created_at", { ascending: false })
       .then((read) => readList(read, "prayer requests")),
     getOrgTimeZone(),
-    // Without it the composer offers the whole group only; posting re-checks.
-    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => null),
+    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => "unavailable" as const),
   ]);
 
   const header = (
@@ -180,7 +179,7 @@ export default async function PrayerPage({
           avatarUrl: myAvatarUrl,
         }}
         group={{ id: group.id, name: group.name }}
-        prayerTeam={prayerTeam ? { name: prayerTeam.name } : null}
+        prayerTeam={prayerTeam === "unavailable" || prayerTeam === null ? prayerTeam : { name: prayerTeam.name }}
         timeZone={timeZone}
         initialComments={threads === "unavailable" ? null : threads}
       />

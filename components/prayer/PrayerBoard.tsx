@@ -15,7 +15,7 @@ import type {
 } from "@/lib/prayer/requests";
 import { PrayerCard } from "@/components/prayer/PrayerCard";
 import { savePrayerResponse } from "@/components/prayer/savePrayerResponse";
-import { PrayerComposer } from "@/components/prayer/PrayerComposer";
+import { PrayerComposer, type PrayerTeamChoice } from "@/components/prayer/PrayerComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/states/EmptyState";
 import { Segmented } from "@/components/ui/segmented";
@@ -66,7 +66,7 @@ export function PrayerBoard({
   /** The verified active group; every write names it. */
   group: PrayerGroup;
   /** The group's prayer team, offered when posting; null when it is off. */
-  prayerTeam: { name: string } | null;
+  prayerTeam: PrayerTeamChoice;
   /** The church's zone, for each request's date. */
   timeZone: string;
   /** The comments the viewer may read, by request; null when they couldn't be read. */
@@ -161,7 +161,7 @@ export function PrayerBoard({
   const handleDelete = async (row: PrayerWallRow) => {
     const sent = await sendJson<PrayerRequestSaved>(`${requestsUrl}/${row.id}`, "DELETE");
     if (!sent.ok) {
-      toast.error(failureMessage("delete your request", sent.failure));
+      toast.error(failureMessage("delete the request", sent.failure));
       return;
     }
     setRequests((prev) => prev.filter((r) => r.id !== row.id));
