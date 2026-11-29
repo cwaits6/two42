@@ -65,6 +65,13 @@ describe('versionHref', () => {
     assert.equal(versionHref('/docs/latest-news', 'v0.33'), '/docs/v0.33/latest-news');
   });
 
+  it('reads the path without its query string', () => {
+    assert.equal(versionHref('/docs/latest?print=1', 'v0.33'), '/docs/latest?print=1');
+    assert.equal(versionHref('/docs/v0.34?print=1', 'v0.33'), '/docs/v0.34?print=1');
+    assert.equal(versionHref('/docs/run?print=1#top', 'v0.33'), '/docs/v0.33/run?print=1#top');
+    assert.equal(versionHref('/docs?print=1', 'v0.33'), '/docs/v0.33?print=1');
+  });
+
   it('leaves external, relative and same-page links', () => {
     assert.equal(versionHref('https://two42.io/privacy', 'v0.33'), 'https://two42.io/privacy');
     assert.equal(versionHref('./deploy', 'v0.33'), './deploy');
