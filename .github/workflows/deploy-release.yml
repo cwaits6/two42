@@ -177,7 +177,10 @@ jobs:
           BUILD_CHANNEL: production
         run: vercel build --prod --token "$VERCEL_TOKEN"
 
+      # Releases cut before the app showed its version have nothing to find,
+      # so a rollback to one skips the check.
       - name: Check the build shows its version
+        if: hashFiles('lib/version.ts') != ''
         run: |
           expected="v$(node -p "require('./package.json').version")"
           # The quotes match the inlined string, not a package that shares the number.
@@ -258,8 +261,10 @@ jobs:
         run: vercel build --prod --token "$VERCEL_TOKEN"
 
       # The output lands under the repository root or docs-site, depending on
-      # the project's Root Directory, so both are searched.
+      # the project's Root Directory, so both are searched. Releases cut before
+      # the docs footer showed a version skip the check.
       - name: Check the build shows its version
+        if: hashFiles('docs-site/components/site-footer.tsx') != ''
         run: |
           expected="v$(node -p "require('./package.json').version")"
           # The brackets match the footer's text, not a page that quotes a version.

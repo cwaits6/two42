@@ -168,7 +168,7 @@ To keep fewer releases, set the `DOCS_MAX_VERSIONS` variable on the `production`
 
 ### Put an older release back
 
-Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. The docs come back as that tag had them, listing only the releases before it. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
+Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. The docs come back as that tag had them, listing only the releases before it. A release from before the app and the docs showed their version skips the check that the build shows it. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
 
 ### Set it up
 
@@ -178,7 +178,7 @@ Under the repository's Settings → Environments, create three environments.
 |---|---|---|---|
 | `staging` | any branch, since the pull request checks read it | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the staging project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | `STAGING_ALIAS`, such as `your-app-staging.vercel.app` |
 | `production-checks` | `main` only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and a `SUPABASE_ACCESS_TOKEN` for the production project limited to Project Settings read and Database read, for the scheduled-jobs check ([Edge functions](/docs/run/edge-functions)) | none |
-| `production` | `v*` tags only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the production project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; `VERCEL_DOCS_PROJECT_ID` for the docs site | optional `PRODUCTION_APP_URL`, `PRODUCTION_LANDING_URL`, `PRODUCTION_DOCS_URL`, shown in the run's summary (the docs build also uses `PRODUCTION_DOCS_URL` for its canonical addresses, sitemap and robots.txt); optional `DOCS_MAX_VERSIONS` |
+| `production` | `v*` tags only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the production project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; `VERCEL_DOCS_PROJECT_ID` for the docs site | optional `PRODUCTION_APP_URL`, `PRODUCTION_LANDING_URL`, `PRODUCTION_DOCS_URL`, shown in the run's summary (the docs build also uses `PRODUCTION_DOCS_URL` for its canonical addresses and sitemap; robots.txt allows crawling only at the address in `docs-site/lib/build-info.mjs`); optional `DOCS_MAX_VERSIONS` |
 
 Use a separate Supabase access token for each project, limited to that project. The repository also needs `APP_CLIENT_ID` and `APP_PRIVATE_KEY` for a GitHub App that commits the schema dump and lets release-please's release start **Deploy release**.
 
@@ -202,5 +202,6 @@ Before offering your install to others, replace:
 - the two42 name and the files in `public/brand/` ([`TRADEMARK.md`](https://github.com/cwaits6/two42/blob/main/TRADEMARK.md));
 - the security contact in [`SECURITY.md`](https://github.com/cwaits6/two42/blob/main/SECURITY.md) and `public/.well-known/security.txt`;
 - the GitHub and contact links in `components/landing/sections.ts`;
+- the docs site's address, `PRODUCTION_DOCS_URL` in `docs-site/lib/build-info.mjs`, the only address whose robots.txt allows crawling;
 - the Privacy and Terms links in the docs site's footer (`docs-site/components/site-footer.tsx`), which point at two42.io;
 - the `/privacy` and `/terms` pages, whose text in `components/legal/privacy.ts` and `terms.ts` describes the hosted service at two42.io and names its operator ([`docs/legal/README.md`](https://github.com/cwaits6/two42/blob/main/docs/legal/README.md)).
