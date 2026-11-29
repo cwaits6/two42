@@ -4,6 +4,10 @@ export const siteConfig = {
     process.env.NEXT_PUBLIC_APP_DESCRIPTION ||
     "Software for a church's groups: one shared calendar, serving schedule, directory, announcements and prayer requests, with one sign-in for every member.",
   url: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+  // A second host that serves only the public pages and sends every other
+  // path to `url`. Unset, `url` serves everything.
+  landingUrl: process.env.NEXT_PUBLIC_LANDING_URL || "",
+  staging: process.env.NEXT_PUBLIC_STAGING === "1",
   // Server components format dates in this zone; the server itself runs in UTC.
   timeZone: process.env.NEXT_PUBLIC_TIME_ZONE || "America/New_York",
   email: {

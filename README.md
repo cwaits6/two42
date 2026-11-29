@@ -137,7 +137,9 @@ described in [`scripts/README.md`](./scripts/README.md).
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | The Supabase project's API URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | The publishable (anon) key |
 | `SUPABASE_SECRET_KEY` | yes | The secret (service role) key. Server only; it bypasses row-level security |
-| `NEXT_PUBLIC_SITE_URL` | yes | The one origin the app serves. Requests for any other host get a 404, except `localhost`, `127.0.0.1` and `*.vercel.app`; emailed links are built on it too ([`docs/security/domains.md`](./docs/security/domains.md)) |
+| `NEXT_PUBLIC_SITE_URL` | yes | The app's origin. Requests for any other host get a 404, except the `NEXT_PUBLIC_LANDING_URL` host, `localhost`, `127.0.0.1` and `*.vercel.app`; emailed links are built on it too ([`docs/security/domains.md`](./docs/security/domains.md)) |
+| `NEXT_PUBLIC_LANDING_URL` | no | A second origin that serves only the landing page, Privacy and Terms, and answers every other path with a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. Unset, one host serves everything |
+| `NEXT_PUBLIC_STAGING` | no | `1` on a staging deployment: a "Staging" banner on every page and `X-Robots-Tag: noindex` |
 | `SERVING_LINK_SECRET` | yes | HMAC key for the serving links that act straight from an email. Use the same value in the edge function secrets |
 | `PRAYER_BODY_KEY` | yes | Seals and opens prayer request text: 32 random bytes in base64. Without it the prayer page, Home's prayer section, account download and account deletion fail ([`docs/security/prayer-encryption.md`](./docs/security/prayer-encryption.md)) |
 | `PRAYER_AUTHOR_KEY` | yes | Keys the hash that stands in for an anonymous prayer request's author, 32 random bytes in base64. Same failure without it |
@@ -232,13 +234,27 @@ npx supabase secrets set RESEND_API_KEY=<key> SITE_URL=https://your.domain \
 ```
 
 Then create the two Vault secrets above. Repeat `db push --remote` and
-`functions deploy` after every update. Each asks before it changes the
-project, unless `--yes` is passed or `SUPABASE_YES` is exported in the shell. This repository's own CI does both on
-each push to `main` that touches `supabase/` or the database types
-([`.github/workflows/supabase.yml`](./.github/workflows/supabase.yml))
-with the repository secrets `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` and
-`SUPABASE_DB_PASSWORD`, plus a GitHub App (`APP_CLIENT_ID`, `APP_PRIVATE_KEY`)
-that commits the schema dump; a fork can set the same secrets.
+`functions deploy` after every update, in that order, then deploy the app.
+Each asks before it changes the project, unless `--yes` is passed or
+`SUPABASE_YES` is exported in the shell.
+
+**How the hosted service deploys.** Only GitHub Actions deploys; Vercel's git
+deployments are off in `vercel.json` and `docs-site/vercel.json`, and pull
+requests get no deployment. Every push to `main` migrates the staging Supabase
+project, deploys its functions, and deploys the app to the staging address
+behind Vercel Authentication
+([`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml)).
+Production changes only when a release is published: merging the release pull
+request migrates production, deploys its functions, then deploys the app and
+the docs site built from the tag
+([`.github/workflows/deploy-release.yml`](./.github/workflows/deploy-release.yml)).
+Running **Deploy release** by hand with an older tag puts that version back;
+migrations don't roll back. The secrets live in the `staging` and `production`
+GitHub environments, plus a GitHub App (`APP_CLIENT_ID`, `APP_PRIVATE_KEY`)
+that commits the schema dump. The docs site's
+[Deploy](https://docs.two42.io/docs/run/deploy#deploy-from-github-actions) page
+lists every step; a fork can use the same workflows, or ignore them and let
+its host deploy.
 
 **Auth settings.** Under Authentication in the dashboard: set the Site URL to
 your origin, add `https://your.domain/api/auth/callback` to the redirect
@@ -252,7 +268,9 @@ confirmation message.
 **The app.** Import the repository at [vercel.com/new](https://vercel.com/new),
 or any Next.js host, set the app variables from the table above with
 `NEXT_PUBLIC_SITE_URL` as your production origin, deploy, and attach your
-domain. Keep two copies of the prayer keys outside the host: request text
+domain. One host serves everything unless you also set
+`NEXT_PUBLIC_LANDING_URL`; the hosted service serves the app on
+`app.two42.io` and only the public pages on `two42.io`. Keep two copies of the prayer keys outside the host: request text
 sealed with a lost body key cannot be recovered.
 
 **Upgrading an install that already has prayer requests.** Requests posted

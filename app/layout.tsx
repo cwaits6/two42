@@ -3,6 +3,7 @@ import { Fraunces, Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
+import { StagingBanner } from "@/components/layout/StagingBanner";
 import { AppShell } from "@/components/layout/AppShell";
 import { SidebarProvider } from "@/components/layout/SidebarContext";
 import { buildAccount } from "@/components/layout/account";
@@ -208,6 +209,7 @@ export default async function RootLayout({
         />
       </head>
       <body className={`${fraunces.variable} ${inter.variable} ${jetbrainsMono.variable} antialiased min-h-screen flex flex-col`}>
+        <StagingBanner />
         <GroupProvider
           memberships={memberships}
           discoveryOn={discoveryOn}
