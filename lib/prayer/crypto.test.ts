@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   authorHash,
+  authorHashes,
   authorKeyProven,
   decryptBody,
   encryptBody,
@@ -105,6 +106,20 @@ describe("author hash", () => {
       PRAYER_AUTHOR_KEY_PREVIOUS: old.author.current.toString("base64"),
     })!;
     expect(isAuthor(rotating, ORG, REQ, ADA, hash)).toBe(true);
+  });
+
+  it("lists every hash isAuthor accepts for the person, under each configured key", () => {
+    const old = testKeys();
+    const rotating = parsePrayerKeys({
+      PRAYER_BODY_KEY: newKey(),
+      PRAYER_AUTHOR_KEY: newKey(),
+      PRAYER_AUTHOR_KEY_PREVIOUS: old.author.current.toString("base64"),
+    })!;
+    const hashes = authorHashes(rotating, ORG, REQ, ADA);
+    expect(hashes).toEqual([authorHash(rotating, ORG, REQ, ADA), authorHash(old, ORG, REQ, ADA)]);
+    expect(hashes.every((hash) => isAuthor(rotating, ORG, REQ, ADA, hash))).toBe(true);
+    expect(hashes.some((hash) => isAuthor(rotating, ORG, REQ, BEN, hash))).toBe(false);
+    expect(authorHashes(keys, ORG, REQ, ADA)).toEqual([authorHash(keys, ORG, REQ, ADA)]);
   });
 });
 

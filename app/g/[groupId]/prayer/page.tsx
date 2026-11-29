@@ -9,7 +9,14 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { logError } from "@/lib/log";
 import type { PrayerKeys } from "@/lib/prayer/crypto";
 import type { PrayerCommentView } from "@/lib/prayer/comments";
-import { commentWriterNames, openComments, readCommentRows } from "@/lib/prayer/commentThread";
+import {
+  commentWriterNames,
+  mergeCommentRows,
+  openComments,
+  readCommentRows,
+  readHashOnlyPrivateComments,
+} from "@/lib/prayer/commentThread";
+import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { loadPrayerKeys } from "@/lib/prayer/keys";
 import { openWallRows, type SealedWallRow } from "@/lib/prayer/wall";
 import type { PrayerWallRow } from "@/lib/types";
@@ -34,34 +41,44 @@ function openRequests(raws: SealedWallRow[], viewerId: string, keys: PrayerKeys)
 type Threads = Record<string, PrayerCommentView[]>;
 
 /**
- * The comments the viewer may read, by request. "unavailable" when a read
- * fails: the wall still renders, with no comments and no way to add one.
- * "failed" when a comment's text cannot be opened, which fails the page as
- * request text does.
+ * The comments the viewer may read, by request. The request client reads every
+ * comment the database can judge; the service key reads only the private
+ * comments it can't, and only on the requests the request client returned for
+ * this wall. "unavailable" when a read fails: the wall still renders, with no
+ * comments and no way to add one. "failed" when a comment's text cannot be
+ * opened, which fails the page as request text does.
  */
 async function loadThreads(opts: {
   orgId: string;
   groupId: string;
   viewerId: string;
-  isLeader: boolean;
   keys: PrayerKeys;
   wall: PrayerWallRow[];
 }): Promise<Threads | "unavailable" | "failed"> {
-  const service = await createServiceClient();
-  const read = await readCommentRows(service, opts.orgId, opts.groupId);
-  if (read.error || !read.data) {
-    logError("Failed to read prayer comments", read.error, { route: "/g/[groupId]/prayer" });
+  const supabase = await createClient();
+  const [readable, hashOnly] = await Promise.all([
+    readCommentRows(supabase, opts.orgId, opts.groupId),
+    readHashOnlyPrivateComments(await createServiceClient(), opts.orgId, {
+      requestIds: opts.wall.map((r) => r.id),
+      anonymousRequestIds: opts.wall.filter((r) => r.is_anonymous).map((r) => r.id),
+    }),
+  ]);
+  if (readable.error || !readable.data || hashOnly.error || !hashOnly.data) {
+    logError("Failed to read prayer comments", readable.error ?? hashOnly.error, { route: "/g/[groupId]/prayer" });
     return "unavailable";
   }
   let opened;
   try {
-    opened = openComments(read.data, { ...opts, requests: new Map(opts.wall.map((r) => [r.id, r])) });
+    opened = openComments(mergeCommentRows(readable.data, hashOnly.data), {
+      ...opts,
+      requests: new Map(opts.wall.map((r) => [r.id, r])),
+    });
   } catch (err) {
     logError("Prayer comments could not be opened", err, { route: "/g/[groupId]/prayer" });
     return "failed";
   }
   const names = await commentWriterNames(
-    await createClient(),
+    supabase,
     opts.orgId,
     opened.flatMap((c) => (c.writerId ? [c.writerId] : [])),
   );
@@ -102,7 +119,7 @@ export default async function PrayerPage({
     .single();
   if (!profile || profile.role === "pending") redirect("/dashboard");
 
-  const [requests, timeZone] = await Promise.all([
+  const [requests, timeZone, prayerTeam] = await Promise.all([
     supabase
       .from("prayer_wall")
       .select("*")
@@ -110,6 +127,8 @@ export default async function PrayerPage({
       .order("created_at", { ascending: false })
       .then((read) => readList(read, "prayer requests")),
     getOrgTimeZone(),
+    // Without it the composer offers the whole group only; posting re-checks.
+    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => null),
   ]);
 
   const header = (
@@ -126,7 +145,6 @@ export default async function PrayerPage({
       orgId: profile.org_id,
       groupId: group.id,
       viewerId: user.id,
-      isLeader: group.role === "leader",
       keys,
       wall: wallRows,
     }));
@@ -162,6 +180,7 @@ export default async function PrayerPage({
           avatarUrl: myAvatarUrl,
         }}
         group={{ id: group.id, name: group.name }}
+        prayerTeam={prayerTeam ? { name: prayerTeam.name } : null}
         timeZone={timeZone}
         initialComments={threads === "unavailable" ? null : threads}
       />

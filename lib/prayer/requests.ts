@@ -4,9 +4,14 @@
 
 export const REQUEST_TEXT_MAX = 2000;
 
+/** Who reads a request: the whole group, or only its poster and the group's prayer team. */
+export type PrayerAudience = "group" | "prayer_team";
+
 export interface NewPrayerRequest {
   body: string;
   is_anonymous: boolean;
+  /** Absent means the whole group. */
+  share_with?: PrayerAudience;
 }
 
 export interface PostedPrayerRequest {
@@ -14,7 +19,7 @@ export interface PostedPrayerRequest {
   created_at: string;
 }
 
-export type PrayerRequestEdit = Partial<NewPrayerRequest & { is_answered: boolean }>;
+export type PrayerRequestEdit = Partial<Pick<NewPrayerRequest, "body" | "is_anonymous"> & { is_answered: boolean }>;
 
 export interface PrayerRequestSaved {
   ok: true;
@@ -31,11 +36,17 @@ type JsonObject = Record<string, unknown>;
 const optionalBoolean = (value: unknown): value is boolean | undefined =>
   value === undefined || typeof value === "boolean";
 
-/** The POST body, or null when it is not a valid new request. */
-export function parseNewRequest(input: JsonObject | null): NewPrayerRequest | null {
+/**
+ * The POST body, or null when it is not a valid new request. A request for the
+ * prayer team always carries its poster's name.
+ */
+export function parseNewRequest(input: JsonObject | null): Required<NewPrayerRequest> | null {
   const body = requestText(input?.body);
   if (!input || body === null || typeof input.is_anonymous !== "boolean") return null;
-  return { body, is_anonymous: input.is_anonymous };
+  const shareWith = input.share_with ?? "group";
+  if (shareWith !== "group" && shareWith !== "prayer_team") return null;
+  if (shareWith === "prayer_team" && input.is_anonymous) return null;
+  return { body, is_anonymous: input.is_anonymous, share_with: shareWith };
 }
 
 /** The PATCH body, or null when it is invalid or changes nothing. */

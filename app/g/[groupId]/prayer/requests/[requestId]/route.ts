@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
 import { logError, stepOf } from "@/lib/log";
-import { decryptBody, storedForm, type RequestAuthor } from "@/lib/prayer/crypto";
+import { decryptBody, encryptBody, storedForm } from "@/lib/prayer/crypto";
 import { parseRequestEdit, type PrayerRequestSaved } from "@/lib/prayer/requests";
 import { createServiceClient } from "@/lib/supabase/server";
-import { jsonBody, prayerWriter, readPrayerRequest, wroteRequest, type PrayerWriter, type StoredRequest } from "../context";
+import { jsonBody, prayerWriter, readPrayerRequest, wroteRequest } from "../context";
 
 type Params = { params: Promise<{ groupId: string; requestId: string }> };
 
@@ -18,22 +18,10 @@ const failed = (step: string, error: unknown) => {
 };
 
 /**
- * Who the rewritten row names. Only the author can change whether it is
- * anonymous, so a hashed row moving to by-name is always the caller's; a leader
- * editing someone's hashed request keeps the hash as it is.
+ * Marks a request answered, edits its text, or switches it between by-name and
+ * anonymous. Its author may do all three; whoever the database says moderates
+ * it may mark it answered or edit its text, never who it names.
  */
-function nextAuthor(
-  writer: PrayerWriter,
-  row: StoredRequest,
-  anonymous: boolean,
-  isAuthorOfRow: boolean,
-): RequestAuthor | null {
-  const authorId = row.author_id ?? (isAuthorOfRow ? writer.userId : null);
-  if (authorId) return { anonymous, authorId };
-  return anonymous && row.author_hash ? { anonymous: true, authorHash: row.author_hash } : null;
-}
-
-/** Marks a request answered, edits its text, or switches it between by-name and anonymous. */
 export async function PATCH(request: Request, { params }: Params) {
   const { groupId, requestId } = await params;
   const writer = await prayerWriter(groupId);
@@ -43,17 +31,19 @@ export async function PATCH(request: Request, { params }: Params) {
   const input = parseRequestEdit(await jsonBody(request));
   if (!input) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
-  const service = await createServiceClient();
-  const { data: row, error } = await readPrayerRequest(service, writer, groupId, requestId);
+  const { data: row, error } = await readPrayerRequest(writer, groupId, requestId);
   if (error) return failed("edit read", error);
   if (!row) return notFound();
 
   const isAuthorOfRow = wroteRequest(writer, row);
-  if (!isAuthorOfRow && !writer.isLeader) return notFound();
+  if (!isAuthorOfRow && !row.can_moderate) return notFound();
   const anonymous = input.is_anonymous ?? row.is_anonymous;
-  // A leader who could flip it would unmask the author.
+  // A moderator who could flip it would unmask the author.
   if (anonymous !== row.is_anonymous && !isAuthorOfRow) {
     return NextResponse.json({ error: "Only the author can change this" }, { status: 403 });
+  }
+  if (anonymous && row.audience === "prayer_team") {
+    return NextResponse.json({ error: "Prayer team requests always show your name" }, { status: 400 });
   }
 
   // Opened even when the text is replaced: under a wrong body key the new text
@@ -68,15 +58,21 @@ export async function PATCH(request: Request, { params }: Params) {
     return failed("open text", err);
   }
 
-  const author = nextAuthor(writer, row, anonymous, isAuthorOfRow);
-  if (!author) return failed("author form", undefined);
-  const form = storedForm(writer.keys, { id: row.id, orgId: writer.orgId, text: current, author });
+  const sealed = isAuthorOfRow
+    ? storedForm(writer.keys, {
+        id: row.id,
+        orgId: writer.orgId,
+        text: current,
+        author: { anonymous, authorId: writer.userId },
+      })
+    : { body: null, body_ciphertext: encryptBody(writer.keys, writer.orgId, row.id, current) };
   // Guarded on the version read, so a concurrent switch to anonymous is not
   // undone by a write that read the row while it still named its author.
+  const service = await createServiceClient();
   const { data: updated, error: updateError } = await service
     .from("prayer_requests")
     .update({
-      ...form,
+      ...sealed,
       is_answered: input.is_answered ?? row.is_answered,
       updated_at: new Date().toISOString(),
     })
@@ -90,18 +86,18 @@ export async function PATCH(request: Request, { params }: Params) {
   return NextResponse.json<PrayerRequestSaved>({ ok: true });
 }
 
-/** Deletes a request, for its author or a leader of the group. */
+/** Deletes a request, for its author or whoever the database says moderates it. */
 export async function DELETE(_request: Request, { params }: Params) {
   const { groupId, requestId } = await params;
   const writer = await prayerWriter(groupId);
   if (writer instanceof Response) return writer;
   if (!isUuid(requestId)) return notFound();
 
-  const service = await createServiceClient();
-  const { data: row, error } = await readPrayerRequest(service, writer, groupId, requestId);
+  const { data: row, error } = await readPrayerRequest(writer, groupId, requestId);
   if (error) return failed("delete read", error);
-  if (!row || (!writer.isLeader && !wroteRequest(writer, row))) return notFound();
+  if (!row || (!row.can_moderate && !wroteRequest(writer, row))) return notFound();
 
+  const service = await createServiceClient();
   const { data: deleted, error: deleteError } = await service
     .from("prayer_requests")
     .delete()

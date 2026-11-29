@@ -149,6 +149,16 @@ export function authorHash(keys: PrayerKeys, orgId: string, requestId: string, a
   return [HASH_VERSION, keyId(master), hmac(master, orgId, requestId, authorId)].join(".");
 }
 
+/**
+ * Every hash isAuthor() accepts for this person on this row: one under the
+ * current key and, while it is configured, one under the previous key.
+ */
+export function authorHashes(keys: PrayerKeys, orgId: string, requestId: string, authorId: string): string[] {
+  return [keys.author.current, keys.author.previous]
+    .filter((master): master is Buffer => !!master)
+    .map((master) => [HASH_VERSION, keyId(master), hmac(master, orgId, requestId, authorId)].join("."));
+}
+
 /** False for a hash under a key that is not configured. */
 export function isAuthor(
   keys: PrayerKeys,

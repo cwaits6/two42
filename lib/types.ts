@@ -432,6 +432,10 @@ export interface PrayerWallRow {
   avatar_url: string | null;
   praying_count: number;
   i_am_praying: boolean;
+  /** Shared with the whole group or only with the prayer team. */
+  audience: "group" | "prayer_team";
+  /** The viewer may edit or delete it and its comments without having posted it. */
+  can_moderate: boolean;
 }
 
 export interface SiteSetting {

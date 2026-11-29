@@ -58,5 +58,7 @@ export function toWallRow(raw: Record<string, unknown>): PrayerWallRow {
     avatar_url: textOrNull(raw.avatar_url),
     praying_count: count(raw.praying_count),
     i_am_praying: raw.i_am_praying === true,
+    audience: raw.audience === "prayer_team" ? "prayer_team" : "group",
+    can_moderate: raw.can_moderate === true,
   };
 }

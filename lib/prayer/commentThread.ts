@@ -1,8 +1,10 @@
-// Comments are read only here, on the server: the text is sealed, and two of a
-// private comment's readers, a hidden-name writer and the author of an
-// anonymous request, are known only by a keyed hash the database cannot
-// compute. So the table grants no client anything and this decides who sees
-// each comment.
+// Comments are opened only here, on the server, because the text is sealed.
+// The database decides which comments a person reads, the request's audience
+// included, so the page reads them with the request client. Two of a private
+// comment's readers, a hidden-name writer and the author of an anonymous
+// request, are known only by a keyed hash the database cannot compute: those
+// comments alone are read on the service key, only on requests the request
+// client already returned, and this decides who sees each one.
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Tables } from "@/lib/supabase/database.types";
 import { fetchAll, PAGE_SIZE } from "@/lib/supabase/fetchAll";
@@ -16,7 +18,11 @@ export type SealedCommentRow = Pick<
   "id" | "request_id" | "body_ciphertext" | "only_asker" | "hide_name" | "writer_id" | "writer_hash" | "created_at"
 >;
 
-/** Every comment on the group's requests, oldest first. `orgId` must come from an anchor the caller already validated. */
+/**
+ * Every comment on the group's requests the client may read, oldest first.
+ * Pass the request client, so the database's read rules decide. `orgId` must
+ * come from an anchor the caller already validated.
+ */
 export function readCommentRows(client: SupabaseClient, orgId: string, groupId: string) {
   return fetchAll<SealedCommentRow, PostgrestError>((from, to) =>
     client
@@ -33,7 +39,45 @@ export function readCommentRows(client: SupabaseClient, orgId: string, groupId: 
   );
 }
 
-/** Whether the viewer wrote the row: by id when named, else by the keyed hash over the row id. Requests use it too. */
+/**
+ * The private comments the database can't judge for this viewer: those under a
+ * hidden name, and every private comment on an anonymous request, whose asker
+ * only the author key recognises. Only on `requestIds`, which must be the
+ * requests the request client returned in the same render, so no comment on a
+ * request the viewer can't read is ever read. `orgId` must come from an anchor
+ * the caller already validated.
+ */
+export async function readHashOnlyPrivateComments(
+  client: SupabaseClient,
+  orgId: string,
+  requests: { requestIds: readonly string[]; anonymousRequestIds: readonly string[] },
+) {
+  if (requests.requestIds.length === 0) return { data: [] as SealedCommentRow[], error: null };
+  return fetchAll<SealedCommentRow, PostgrestError>((from, to) => {
+    const query = client
+      .from("prayer_comments")
+      .select("id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at")
+      .eq("org_id", orgId)
+      .eq("only_asker", true)
+      .in("request_id", [...requests.requestIds]);
+    const hashOnly =
+      requests.anonymousRequestIds.length > 0
+        ? query.or(`writer_id.is.null,request_id.in.(${requests.anonymousRequestIds.join(",")})`)
+        : query.is("writer_id", null);
+    return hashOnly.order("created_at").order("id").range(from, to).returns<SealedCommentRow[]>();
+  });
+}
+
+/** Both reads together, by id, oldest first. */
+export function mergeCommentRows(...reads: readonly (readonly SealedCommentRow[])[]): SealedCommentRow[] {
+  const byId = new Map<string, SealedCommentRow>();
+  for (const row of reads.flat()) byId.set(row.id, row);
+  return [...byId.values()].sort((a, b) =>
+    a.created_at === b.created_at ? a.id.localeCompare(b.id) : a.created_at.localeCompare(b.created_at),
+  );
+}
+
+/** Whether the viewer wrote the row: by id when named, else by the keyed hash over the row id. */
 export function wroteComment(
   keys: PrayerKeys,
   orgId: string,
@@ -55,7 +99,9 @@ export interface OpenedComment {
  * writer and the person who posted the request (`mine` on the opened wall row,
  * which recognises an anonymous author by hash); one the viewer may not read is
  * dropped before its text is opened. Comments on a request not in `requests`
- * are dropped too. Throws when any text the viewer may read fails to open.
+ * are dropped too. A comment can be deleted by its writer, the request's poster
+ * and whoever the database says moderates the request. Throws when any text the
+ * viewer may read fails to open.
  */
 export function openComments(
   rows: readonly SealedCommentRow[],
@@ -63,8 +109,7 @@ export function openComments(
     viewerId: string;
     orgId: string;
     keys: PrayerKeys;
-    isLeader: boolean;
-    requests: ReadonlyMap<string, { mine: boolean }>;
+    requests: ReadonlyMap<string, { mine: boolean; can_moderate: boolean }>;
   },
 ): OpenedComment[] {
   return rows.flatMap((row) => {
@@ -82,7 +127,7 @@ export function openComments(
           hide_name: row.hide_name,
           created_at: row.created_at,
           mine: wrote,
-          can_delete: wrote || request.mine || opts.isLeader,
+          can_delete: wrote || request.mine || request.can_moderate,
         },
         writerId: row.hide_name ? null : row.writer_id,
       },

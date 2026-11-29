@@ -57,6 +57,7 @@ export function PrayerBoard({
   initialRequests,
   me,
   group,
+  prayerTeam,
   timeZone,
   initialComments,
 }: {
@@ -64,6 +65,8 @@ export function PrayerBoard({
   me: Me;
   /** The verified active group; every write names it. */
   group: PrayerGroup;
+  /** The group's prayer team, offered when posting; null when it is off. */
+  prayerTeam: { name: string } | null;
   /** The church's zone, for each request's date. */
   timeZone: string;
   /** The comments the viewer may read, by request; null when they couldn't be read. */
@@ -102,6 +105,8 @@ export function PrayerBoard({
         avatar_url: me.avatarUrl,
         praying_count: 0,
         i_am_praying: false,
+        audience: draft.share_with ?? "group",
+        can_moderate: false,
       },
       ...prev,
     ]);
@@ -277,7 +282,7 @@ export function PrayerBoard({
     <div className="grid gap-8 lg:grid-cols-[1.55fr_1fr] lg:items-start">
       <div className="order-2 lg:order-1">{wall}</div>
       <div className="order-1 space-y-6 lg:sticky lg:top-6 lg:order-2">
-        <PrayerComposer me={me} groupName={group.name} onPost={handlePost} />
+        <PrayerComposer me={me} groupName={group.name} prayerTeam={prayerTeam} onPost={handlePost} />
       </div>
       <ConfirmDialog
         open={deleting !== null}

@@ -88,8 +88,8 @@ $$;
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 -- Group B: Zoe leads it; Leo, Ruth and Henry are plain members. Leo is also a
 -- plain member of Group C. Ava is in the church but not in Group B.
+insert into fx select 'org', org_id from public.groups where id = 'c0000000-0000-0000-0000-00000000000b';
 insert into fx values
-  ('org', '00000000-0000-0000-0000-000000000001'),
   ('b', 'c0000000-0000-0000-0000-00000000000b'),
   ('c', 'c0000000-0000-0000-0000-00000000000c'),
   ('request', 'b1000000-0000-0000-0000-000000000001'),
@@ -287,15 +287,15 @@ select is(
 select is(
   (select count(*)::int from pg_temp.try(pg_temp.fx('zoe'), 'select 1') x), 1, 'non-vacuity: Zoe can sign in');
 do $$
-declare r text; _zoe uuid := pg_temp.fx('zoe'); _leo uuid := pg_temp.fx('leo');
+declare r text; _zoe uuid := pg_temp.fx('zoe'); _leo uuid := pg_temp.fx('leo'); _org uuid := pg_temp.fx('org');
 begin
   perform pg_temp.enter(_zoe);
   select string_agg(ability, ',' order by ability) into r
-    from public.my_group_abilities('00000000-0000-0000-0000-000000000001') where group_id = 'c0000000-0000-0000-0000-00000000000b';
+    from public.my_group_abilities(_org) where group_id = 'c0000000-0000-0000-0000-00000000000b';
   perform set_config('ga.zoe', coalesce(r, ''), true);
   perform pg_temp.enter(_leo);
   select string_agg(group_id::text || ':' || ability, ',' order by group_id, ability) into r
-    from public.my_group_abilities('00000000-0000-0000-0000-000000000001');
+    from public.my_group_abilities(_org);
   perform set_config('ga.leo', coalesce(r, ''), true);
   select count(*)::text into r from public.my_group_abilities(gen_random_uuid());
   perform set_config('ga.leo_other', r, true);

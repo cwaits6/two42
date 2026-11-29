@@ -18,8 +18,9 @@ const failed = (step: string, error: unknown) => {
 };
 
 /**
- * Posts a comment on a request in the group. The text is sealed, and a writer
- * who hides their name stored only as a hash, before it reaches the database.
+ * Posts a comment on a request the writer can read. The text is sealed, and a
+ * writer who hides their name stored only as a hash, before it reaches the
+ * database.
  */
 export async function POST(request: Request, { params }: Params) {
   const { groupId, requestId } = await params;
@@ -30,12 +31,12 @@ export async function POST(request: Request, { params }: Params) {
   const input = parseNewComment(await jsonBody(request));
   if (!input) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
-  const service = await createServiceClient();
-  const { data: parent, error: readError } = await readPrayerRequest(service, writer, groupId, requestId);
+  const { data: parent, error: readError } = await readPrayerRequest(writer, groupId, requestId);
   if (readError) return failed("request read", readError);
   if (!parent) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const id = randomUUID();
+  const service = await createServiceClient();
   const { data, error } = await service
     .from("prayer_comments")
     .insert({

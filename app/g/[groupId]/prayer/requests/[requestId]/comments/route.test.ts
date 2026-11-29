@@ -21,17 +21,45 @@ const STAMP = "2026-01-01T00:00:00.000000+00:00";
 
 type Row = Record<string, unknown>;
 let user: { id: string } | null;
-let role: "leader" | "member";
+/** What the database answers for can_moderate on every request the caller reads. */
+let moderates: boolean;
+/** Requests the database lets the caller read: the org's, by default. */
+let readable: (row: Row) => boolean;
 let env: Record<string, string>;
 let keys: PrayerKeys;
 let tables: Record<string, Row[]>;
 let writes: { table: string; op: string; filters: string[]; values?: Row }[];
 let deleteMatchesNothing: boolean;
 
+/** prayer_wall as the request client reads it: the database's read rule, `mine` and `can_moderate`. */
+function fakeRequestClient() {
+  return {
+    from(table: string) {
+      if (table === "profiles") {
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { org_id: ORG }, error: null }) }) }) };
+      }
+      expect(table).toBe("prayer_wall");
+      const predicates: ((row: Row) => boolean)[] = [];
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => (predicates.push((row) => row[column] === value), chain),
+        maybeSingle: async () => {
+          const found = tables.prayer_requests.find((r) => readable(r) && predicates.every((p) => p(r)));
+          return {
+            data: found ? { ...found, mine: found.author_id === user?.id, can_moderate: moderates } : null,
+            error: null,
+          };
+        },
+      };
+      return chain;
+    },
+  };
+}
+
 function fakeService() {
   return {
     from(table: string) {
-      expect(["prayer_requests", "prayer_comments"]).toContain(table);
+      expect(table).toBe("prayer_comments");
       const predicates: ((row: Row) => boolean)[] = [];
       const filters: string[] = [];
       let op = "select";
@@ -45,9 +73,12 @@ function fakeService() {
           predicates.push((row) => row[column] === value);
           return chain;
         },
-        maybeSingle: async () => {
-          writes.push({ table, op, filters });
-          return { data: tables[table].find((r) => predicates.every((p) => p(r))) ?? null, error: null };
+        or: (expression: string) => {
+          const [, id, list] = /^writer_id\.eq\.([^,]+),writer_hash\.in\.\((.*)\)$/.exec(expression)!;
+          const hashes = list.split(",").map((h) => h.replace(/^"|"$/g, ""));
+          filters.push("writer");
+          predicates.push((row) => row.writer_id === id || hashes.includes(row.writer_hash as string));
+          return chain;
         },
         then(resolve: (value: unknown) => void) {
           writes.push({ table, op, filters, values });
@@ -66,14 +97,12 @@ function fakeService() {
 }
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { org_id: ORG }, error: null }) }) }) }),
-  }),
+  createClient: async () => fakeRequestClient(),
   createServiceClient: async () => fakeService(),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => user }));
 vi.mock("@/lib/groups/server", () => ({
-  getGroupMemberships: async () => [{ id: GROUP, name: "Grace", color: null, role }],
+  getGroupMemberships: async () => [{ id: GROUP, name: "Grace", color: null, role: "member", abilities: [] }],
 }));
 vi.mock("@/lib/prayer/keys", async () => {
   const { parsePrayerKeys } = await import("@/lib/prayer/crypto");
@@ -97,7 +126,8 @@ const has = (id: string) => comments().some((c) => c.id === id);
 
 beforeEach(() => {
   user = { id: WRITER };
-  role = "member";
+  moderates = false;
+  readable = (r) => r.org_id === ORG;
   env = { PRAYER_BODY_KEY: newKey(), PRAYER_AUTHOR_KEY: newKey() };
   keys = testKeys(env);
   writes = [];
@@ -180,9 +210,9 @@ describe("deleting a comment", () => {
     expect((await remove(C_ON_HASHED, R_HASHED)).status).toBe(200);
   });
 
-  it("lets a leader delete anyone's comment", async () => {
+  it("lets whoever the database says moderates the request delete anyone's comment", async () => {
     user = { id: MEMBER };
-    role = "leader";
+    moderates = true;
     expect((await remove(C_HIDDEN)).status).toBe(200);
   });
 
@@ -201,14 +231,29 @@ describe("deleting a comment", () => {
   });
 });
 
-it("filters every read and write on the writer's church", async () => {
+describe("a request the database won't let the caller read", () => {
+  it("is missing to them by every comment route, and the service key never touches its comments", async () => {
+    // A prayer-team request seen by someone not on the team, a leader included.
+    user = { id: MEMBER };
+    moderates = true;
+    readable = (r) => r.id !== R_NAMED;
+    expect((await post({ body: "x", only_asker: false, hide_name: false })).status).toBe(404);
+    expect((await remove(C_NAMED)).status).toBe(404);
+    expect((await remove(C_HIDDEN)).status).toBe(404);
+    expect(writes).toEqual([]);
+    expect(comments()).toHaveLength(3);
+  });
+});
+
+it("reads nothing on the service key, and filters every write on the writer's church", async () => {
   await post({ body: "x", only_asker: false, hide_name: true });
   await remove(C_NAMED);
+  expect(writes.some((w) => w.op === "select")).toBe(false);
   for (const w of writes) {
     if (w.op === "insert") expect(w.values).toMatchObject({ org_id: ORG });
     else expect(w.filters).toContain("org_id");
   }
-  expect(writes.length).toBeGreaterThan(3);
+  expect(writes.length).toBe(2);
 });
 
 it("seals text so it opens only under its own comment id", () => {

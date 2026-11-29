@@ -66,6 +66,7 @@ export function PrayerCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-lg font-semibold text-foreground">{prayerAuthorLabel(row)}</span>
             {row.mine && <Badge variant="secondary">You</Badge>}
+            {row.audience === "prayer_team" && <Badge variant="outline">Prayer team</Badge>}
             {row.is_answered && (
               <Badge variant="outline">
                 <Check className="text-brand-success" aria-hidden="true" />
@@ -98,7 +99,7 @@ export function PrayerCard({
             </Button>
           )}
 
-          {row.mine && (
+          {(row.mine || row.can_moderate) && (
             <Button variant="outline" onClick={onDelete}>
               <Trash2 aria-hidden="true" />
               Delete

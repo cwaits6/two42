@@ -106,8 +106,8 @@ end $$;
 -- Group B, led by Zoe. Chloe posts; Leo is on the care team and Ruth leads it;
 -- Henry holds the prayer ability; Isaac is a plain member; the church admin is
 -- a plain member of the group and on no team.
+insert into fx select 'org', org_id from public.groups where id = 'c0000000-0000-0000-0000-00000000000b';
 insert into fx values
-  ('org', '00000000-0000-0000-0000-000000000001'),
   ('b', 'c0000000-0000-0000-0000-00000000000b'),
   ('group_request', 'b1000000-0000-0000-0000-000000000001'),
   ('zoe', pg_temp.uid('zoe.dummyfield@example.test')),
