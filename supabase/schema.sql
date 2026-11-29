@@ -2587,6 +2587,46 @@ COMMENT ON FUNCTION "public"."records_add_suggested_child"("_suggestion_id" "uui
 
 
 
+CREATE OR REPLACE FUNCTION "public"."records_anniversary_connection"("_org_id" "uuid", "_family_id" "uuid") RETURNS "uuid"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select l.connection_id
+    from public.records_person_links l
+    join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
+   where l.org_id = _org_id and p.family_id = _family_id and p.relationship in ('primary', 'spouse')
+   limit 1;
+$$;
+
+
+ALTER FUNCTION "public"."records_anniversary_connection"("_org_id" "uuid", "_family_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."records_anniversary_unlinked"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _family uuid;
+begin
+  if tg_table_name = 'records_person_links' then
+    select p.family_id into _family from public.profiles p
+     where p.id = old.profile_id and p.org_id = old.org_id;
+  else
+    _family := old.family_id;
+  end if;
+  if _family is not null and public.records_anniversary_connection(old.org_id, _family) is null then
+    delete from public.records_household_anniversary
+     where org_id = old.org_id and family_id = _family and state = 'records';
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_anniversary_unlinked"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."records_apply_copy"("_org_id" "uuid", "_profile_id" "uuid", "_expected" "jsonb", "_profile" "jsonb", "_household" "jsonb", "_grade" "jsonb", "_values" "jsonb", "_filled" "text"[]) RETURNS "text"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -2596,11 +2636,12 @@ declare
   _family public.family_units%rowtype;
   _member public.family_members%rowtype;
   _key text;
-  _held boolean := false;
+  _reads jsonb := _expected -> 'anniversaries';
   _anniversary jsonb := (
-    select v -> 'church_value' from jsonb_array_elements(coalesce(_values, '[]'::jsonb)) as v
+    select v from jsonb_array_elements(coalesce(_values, '[]'::jsonb)) as v
      where v ->> 'field' = 'anniversary'
   );
+  _own text;
 begin
   select * into _person from public.profiles
    where id = _profile_id and org_id = _org_id
@@ -2658,12 +2699,49 @@ begin
   -- A member's change or clear moves a field's state even when its value ends
   -- where the plan read it, and the plan was worked out for the state it read.
   for _key in select jsonb_object_keys(coalesce(_expected -> 'states', '{}'::jsonb)) loop
-    if (select v.state from public.records_field_values v
-         where v.org_id = _org_id and v.profile_id = _profile_id and v.field = _key)
-       is distinct from (_expected -> 'states' ->> _key) then
+    if (case when _key = 'anniversary' then
+          (select h.state from public.records_household_anniversary h
+            where h.org_id = _org_id and h.family_id = _family.id)
+        else
+          (select v.state from public.records_field_values v
+            where v.org_id = _org_id and v.profile_id = _profile_id and v.field = _key)
+        end) is distinct from (_expected -> 'states' ->> _key) then
       return 'stale';
     end if;
   end loop;
+
+  if _family.id is null or _person.relationship not in ('primary', 'spouse') then
+    _household := '{}'::jsonb;
+    _anniversary := null;
+    _filled := array_remove(_filled, 'anniversary');
+  elsif _household <> '{}'::jsonb or _anniversary is not null then
+    if jsonb_typeof(_reads) is distinct from 'object' then
+      return 'stale';
+    end if;
+    -- A spouse who joined or left the household since the reads changes whose records count.
+    if exists (
+      select 1 from public.records_person_links l
+        join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
+       where l.org_id = _org_id and p.family_id = _family.id and p.relationship in ('primary', 'spouse')
+         and not (_reads ? l.profile_id::text)
+    ) or exists (
+      select 1 from jsonb_object_keys(_reads) as k
+       where not exists (
+         select 1 from public.records_person_links l
+           join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
+          where l.org_id = _org_id and p.family_id = _family.id and p.relationship in ('primary', 'spouse')
+            and l.profile_id::text = k
+       )
+    ) then
+      return 'stale';
+    end if;
+  end if;
+  select h.state into _own from public.records_household_anniversary h
+   where h.org_id = _org_id and h.family_id = _family.id;
+  if _own is not null and _own <> 'records' then
+    _household := '{}'::jsonb;
+    _filled := array_remove(_filled, 'anniversary');
+  end if;
 
   if _profile <> '{}'::jsonb then
     update public.profiles set
@@ -2682,44 +2760,7 @@ begin
     where id = _profile_id and org_id = _org_id;
   end if;
 
-  -- The anniversary is one value for the household but each linked person's
-  -- records hold their own. While another linked person's differs, the first
-  -- one copied stands: this person's isn't written or announced, and an older
-  -- church value is forgotten. A member's change or clear keeps the planned
-  -- state and the new church value, so the spouses' sources can agree again
-  -- once the church corrects both. Another linked person's clear holds back a
-  -- write too: someone who joined the household after the clear has no source
-  -- of their own, so their plan reads the cleared anniversary as never filled. The answer is 'held' so the
-  -- caller doesn't count the household.
-  if _anniversary is not null and _family.id is not null and exists (
-    select 1
-      from public.records_field_values v
-      join public.profiles p on p.id = v.profile_id and p.org_id = v.org_id
-     where v.org_id = _org_id
-       and v.field = 'anniversary'
-       and v.profile_id <> _profile_id
-       and p.family_id = _family.id
-       and ((v.state = 'cleared' and _household <> '{}'::jsonb)
-            or public.records_pick(v.church_value, public.records_field_columns('anniversary'))
-               <> public.records_pick(_anniversary, public.records_field_columns('anniversary')))
-  ) then
-    _household := '{}'::jsonb;
-    _values := (
-      select coalesce(jsonb_agg(v), '[]'::jsonb) from jsonb_array_elements(_values) as v
-       where v ->> 'field' <> 'anniversary'
-          or exists (
-            select 1 from public.records_field_values k
-             where k.org_id = _org_id and k.profile_id = _profile_id and k.field = 'anniversary'
-               and k.state <> 'records'
-          )
-    );
-    _filled := array_remove(_filled, 'anniversary');
-    _held := true;
-    delete from public.records_field_values
-     where org_id = _org_id and profile_id = _profile_id and field = 'anniversary' and state = 'records';
-  end if;
-
-  if _household <> '{}'::jsonb and _family.id is not null then
+  if _household <> '{}'::jsonb then
     update public.family_units set
       anniversary_month = (_household ->> 'anniversary_month')::smallint,
       anniversary_day = (_household ->> 'anniversary_day')::smallint,
@@ -2732,9 +2773,24 @@ begin
      where id = _member.id and org_id = _org_id;
   end if;
 
+  if _anniversary is not null then
+    insert into public.records_household_anniversary (org_id, family_id, connection_id, state, church_value, updated_at)
+    select _org_id, _family.id, l.connection_id, _anniversary ->> 'state', _anniversary -> 'church_value', now()
+      from public.records_person_links l
+     where l.org_id = _org_id and l.profile_id = _profile_id
+    on conflict (org_id, family_id) do update
+      set state = case when public.records_household_anniversary.state = 'records' then excluded.state
+                       else public.records_household_anniversary.state end,
+          church_value = excluded.church_value,
+          updated_at = excluded.updated_at
+      where (public.records_household_anniversary.state, public.records_household_anniversary.church_value)
+            is distinct from (excluded.state, excluded.church_value);
+  end if;
+
   insert into public.records_field_values (org_id, profile_id, field, state, church_value, updated_at)
   select _org_id, _profile_id, v.field, v.state, v.church_value, now()
     from jsonb_to_recordset(coalesce(_values, '[]'::jsonb)) as v(field text, state text, church_value jsonb)
+   where v.field <> 'anniversary'
   on conflict (org_id, profile_id, field) do update
     set state = excluded.state, church_value = excluded.church_value, updated_at = excluded.updated_at
     where (public.records_field_values.state, public.records_field_values.church_value)
@@ -2750,7 +2806,7 @@ begin
           else public.records_person_state.notice_filled_at
         end;
 
-  return case when _held then 'held' else 'applied' end;
+  return 'applied';
 end;
 $$;
 
@@ -3037,8 +3093,10 @@ CREATE OR REPLACE FUNCTION "public"."records_grade_member_edit"() RETURNS "trigg
     SET "search_path" TO ''
     AS $$
 declare
-  _value record;
+  _mode text;
+  _source public.records_field_values%rowtype;
   _columns text[] := public.records_field_columns('grade');
+  _connection uuid;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated')
      or old.claimed_profile_id is null
@@ -3052,20 +3110,47 @@ begin
   ) then
     return new;
   end if;
-  select v.church_value, s.mode into _value
-    from public.records_field_values v
-    left join public.records_field_settings s on s.org_id = v.org_id and s.field = v.field
+  select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+  if _connection is null then
+    return new;
+  end if;
+  perform public.records_person_lock(old.org_id, old.claimed_profile_id);
+  select s.mode into _mode from public.records_field_settings s where s.org_id = old.org_id and s.field = 'grade';
+  if not exists (
+    select 1 from public.records_person_links l
+     where l.org_id = old.org_id and l.profile_id = old.claimed_profile_id
+  ) then
+    if _mode is distinct from 'locked' then
+      if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+        insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+        values (old.org_id, old.claimed_profile_id, 'grade', _connection)
+        on conflict (org_id, profile_id, field) do nothing;
+      else
+        delete from public.records_pending_person_clears
+         where org_id = old.org_id and profile_id = old.claimed_profile_id and field = 'grade';
+      end if;
+    end if;
+    return new;
+  end if;
+  select * into _source from public.records_field_values v
    where v.org_id = old.org_id and v.profile_id = old.claimed_profile_id and v.field = 'grade';
-  if not found then
+  if _mode = 'locked' then
+    if _source.field is not null then
+      new := jsonb_populate_record(new, public.records_pick(to_jsonb(old), _columns));
+    end if;
     return new;
   end if;
-  if _value.mode = 'locked' then
-    new := jsonb_populate_record(new, public.records_pick(to_jsonb(old), _columns));
-    return new;
+  if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+    insert into public.records_field_values (org_id, profile_id, field, state)
+    values (old.org_id, old.claimed_profile_id, 'grade', 'cleared')
+    on conflict (org_id, profile_id, field) do update
+      set state = 'cleared', updated_at = now()
+      where public.records_field_values.state <> 'cleared';
+  elsif _source.field is not null then
+    update public.records_field_values
+       set state = public.records_edit_state(to_jsonb(new), _source.church_value, _columns), updated_at = now()
+     where org_id = old.org_id and profile_id = old.claimed_profile_id and field = 'grade';
   end if;
-  update public.records_field_values
-     set state = public.records_edit_state(to_jsonb(new), _value.church_value, _columns), updated_at = now()
-   where org_id = old.org_id and profile_id = old.claimed_profile_id and field = 'grade';
   return new;
 end;
 $$;
@@ -3080,6 +3165,7 @@ CREATE OR REPLACE FUNCTION "public"."records_household_member_edit"() RETURNS "t
     AS $$
 declare
   _columns text[] := public.records_field_columns('anniversary');
+  _connection uuid;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated') then
     return new;
@@ -3087,12 +3173,21 @@ begin
   if public.records_pick(to_jsonb(new), _columns) = public.records_pick(to_jsonb(old), _columns) then
     return new;
   end if;
-  update public.records_field_values v
-     set state = public.records_edit_state(to_jsonb(new), v.church_value, _columns), updated_at = now()
-   where v.org_id = old.org_id
-     and v.field = 'anniversary'
-     and v.profile_id in (select p.id from public.profiles p where p.family_id = old.id and p.org_id = old.org_id)
-     and v.state <> public.records_edit_state(to_jsonb(new), v.church_value, _columns);
+  if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+    select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+    if _connection is not null then
+      insert into public.records_household_anniversary (org_id, family_id, connection_id, state)
+      values (old.org_id, old.id, _connection, 'cleared')
+      on conflict (org_id, family_id) do update
+        set state = 'cleared', updated_at = now()
+        where public.records_household_anniversary.state <> 'cleared';
+    end if;
+    return new;
+  end if;
+  update public.records_household_anniversary h
+     set state = public.records_edit_state(to_jsonb(new), h.church_value, _columns), updated_at = now()
+   where h.org_id = old.org_id and h.family_id = old.id
+     and h.state <> public.records_edit_state(to_jsonb(new), h.church_value, _columns);
   return new;
 end;
 $$;
@@ -3106,26 +3201,54 @@ CREATE OR REPLACE FUNCTION "public"."records_household_value_edit"() RETURNS "tr
     SET "search_path" TO ''
     AS $$
 declare
-  _value record;
+  _field text;
   _columns text[];
+  _source public.records_household_values%rowtype;
   _state text;
+  _connection uuid;
+  _linked boolean;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated') then
     return new;
   end if;
-  for _value in
-    select v.field, v.church_value from public.records_household_values v
-     where v.org_id = old.org_id and v.family_id = old.id
-  loop
-    _columns := case _value.field
+  select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+  if _connection is null then
+    return new;
+  end if;
+  _linked := exists (
+    select 1 from public.records_household_links k where k.org_id = old.org_id and k.family_id = old.id
+  );
+  foreach _field in array array['address', 'phone_home'] loop
+    _columns := case _field
       when 'address' then array['address_line1', 'address_line2', 'city', 'state', 'postal_code']
       else array['phone_home']
     end;
     continue when public.records_pick(to_jsonb(new), _columns) = public.records_pick(to_jsonb(old), _columns);
-    _state := public.records_edit_state(to_jsonb(new), _value.church_value, _columns);
-    update public.records_household_values
-       set state = _state, updated_at = now()
-     where org_id = old.org_id and family_id = old.id and field = _value.field and state <> _state;
+    if not _linked then
+      if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+        insert into public.records_pending_household_clears (org_id, family_id, field, connection_id)
+        values (old.org_id, old.id, _field, _connection)
+        on conflict (org_id, family_id, field) do nothing;
+      else
+        delete from public.records_pending_household_clears
+         where org_id = old.org_id and family_id = old.id and field = _field;
+      end if;
+      continue;
+    end if;
+    select * into _source from public.records_household_values v
+     where v.org_id = old.org_id and v.family_id = old.id and v.field = _field;
+    if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+      insert into public.records_household_values (org_id, family_id, field, state)
+      values (old.org_id, old.id, _field, 'cleared')
+      on conflict (org_id, family_id, field) do update
+        set state = 'cleared', updated_at = now()
+        where public.records_household_values.state <> 'cleared';
+    elsif _source.field is not null then
+      _state := public.records_edit_state(to_jsonb(new), _source.church_value, _columns);
+      update public.records_household_values
+         set state = _state, updated_at = now()
+       where org_id = old.org_id and family_id = old.id and field = _field and state <> _state;
+    end if;
   end loop;
   return new;
 end;
@@ -3219,6 +3342,25 @@ $$;
 ALTER FUNCTION "public"."records_intake_consent"("_org_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."records_intake_consent_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.records_person_lock(new.org_id, new.profile_id);
+  if exists (
+    select 1 from public.records_person_links where org_id = new.org_id and profile_id = new.profile_id
+  ) then
+    return null;
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_intake_consent_guard"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."records_intake_link_cleanup"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -3277,16 +3419,31 @@ $$;
 ALTER FUNCTION "public"."records_is_empty"("_value" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."records_live_anniversary_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if (new.state = 'records' or new.church_value <> '{}'::jsonb)
+     and exists (select 1 from public.records_org_settings s where s.org_id = new.org_id and s.mode = 'live') then
+    raise exception 'live mode stores no anniversary from the church''s records' using errcode = 'RC002';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_live_anniversary_guard"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."records_live_anniversary_households"("_org_id" "uuid") RETURNS TABLE("family_id" "uuid")
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select p.family_id
-    from public.records_field_values v
-    join public.profiles p on p.id = v.profile_id and p.org_id = v.org_id
-   where v.org_id = _org_id and v.field = 'anniversary' and p.family_id is not null
-   group by p.family_id
-  having bool_and(v.state = 'records');
+  select h.family_id
+    from public.records_household_anniversary h
+   where h.org_id = _org_id and h.state = 'records'
+     and public.records_anniversary_connection(_org_id, h.family_id) is not null;
 $$;
 
 
@@ -3354,7 +3511,7 @@ CREATE OR REPLACE FUNCTION "public"."records_live_hide"("_field" "text", "_hidde
     AS $$
 declare
   _me public.profiles%rowtype;
-  _count integer;
+  _connection uuid;
 begin
   select * into _me from public.profiles
    where id = auth.uid() and org_id = public.app_current_org_id();
@@ -3400,28 +3557,20 @@ begin
     return;
   end if;
 
-  -- The anniversary's source is per linked person, so every linked person in
-  -- the household carries the hide, as records_household_member_edit() marks them together.
-  if _hidden then
-    insert into public.records_field_values (org_id, profile_id, field, state)
-    select l.org_id, l.profile_id, 'anniversary', 'cleared'
-      from public.records_person_links l
-      join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-     where l.org_id = _me.org_id and p.family_id = _me.family_id
-    on conflict (org_id, profile_id, field) do nothing;
-    get diagnostics _count = row_count;
-    if _count = 0 and not exists (
-      select 1 from public.records_field_values v
-        join public.profiles p on p.id = v.profile_id and p.org_id = v.org_id
-       where v.org_id = _me.org_id and v.field = 'anniversary' and p.family_id = _me.family_id
-    ) then
-      raise exception 'records_live_hide: not allowed' using errcode = 'RC001';
-    end if;
-  else
-    delete from public.records_field_values v
-     using public.profiles p
-     where v.org_id = _me.org_id and v.field = 'anniversary' and v.state = 'cleared'
-       and p.id = v.profile_id and p.org_id = v.org_id and p.family_id = _me.family_id;
+  _connection := public.records_anniversary_connection(_me.org_id, _me.family_id);
+  if _connection is null and not exists (
+    select 1 from public.records_household_anniversary
+     where org_id = _me.org_id and family_id = _me.family_id
+  ) then
+    raise exception 'records_live_hide: not allowed' using errcode = 'RC001';
+  end if;
+  if not _hidden then
+    delete from public.records_household_anniversary
+     where org_id = _me.org_id and family_id = _me.family_id and state = 'cleared';
+  elsif _connection is not null then
+    insert into public.records_household_anniversary (org_id, family_id, connection_id, state)
+    values (_me.org_id, _me.family_id, _connection, 'cleared')
+    on conflict (org_id, family_id) do nothing;
   end if;
 end;
 $$;
@@ -3463,6 +3612,90 @@ $$;
 ALTER FUNCTION "public"."records_live_value_guard"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."records_pending_clears_carry"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_table_name = 'records_person_links' then
+    insert into public.records_field_values (org_id, profile_id, field, state)
+    select c.org_id, c.profile_id, c.field, 'cleared'
+      from public.records_pending_person_clears c
+     where c.org_id = new.org_id and c.profile_id = new.profile_id
+    on conflict (org_id, profile_id, field) do nothing;
+    delete from public.records_pending_person_clears
+     where org_id = new.org_id and profile_id = new.profile_id;
+  else
+    insert into public.records_household_values (org_id, family_id, field, state)
+    select c.org_id, c.family_id, c.field, 'cleared'
+      from public.records_pending_household_clears c
+     where c.org_id = new.org_id and c.family_id = new.family_id
+    on conflict (org_id, family_id, field) do nothing;
+    delete from public.records_pending_household_clears
+     where org_id = new.org_id and family_id = new.family_id;
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_pending_clears_carry"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."records_person_link_lock"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.records_person_lock(new.org_id, new.profile_id);
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_person_link_lock"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."records_person_lock"("_org_id" "uuid", "_profile_id" "uuid") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.records_person_links:person'),
+    pg_catalog.hashtext(_org_id::text || ':' || _profile_id::text));
+$$;
+
+
+ALTER FUNCTION "public"."records_person_lock"("_org_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."records_person_unlinked_keep_clears"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform public.records_person_lock(old.org_id, old.profile_id);
+  if not exists (
+       select 1 from public.records_connections
+        where org_id = old.org_id and connection_id = old.connection_id)
+     or not exists (
+       select 1 from public.profiles where id = old.profile_id and org_id = old.org_id) then
+    return old;
+  end if;
+  insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+  select v.org_id, v.profile_id, v.field, old.connection_id
+    from public.records_field_values v
+   where v.org_id = old.org_id and v.profile_id = old.profile_id
+     and v.state = 'cleared' and v.field <> 'anniversary'
+  on conflict (org_id, profile_id, field) do nothing;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_person_unlinked_keep_clears"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."records_pick"("_row" "jsonb", "_columns" "text"[]) RETURNS "jsonb"
     LANGUAGE "sql" IMMUTABLE
     SET "search_path" TO ''
@@ -3483,32 +3716,62 @@ CREATE OR REPLACE FUNCTION "public"."records_profile_member_edit"() RETURNS "tri
     SET "search_path" TO ''
     AS $$
 declare
-  _value record;
+  _field text;
   _columns text[];
   _restore jsonb := '{}'::jsonb;
+  _mode text;
+  _source public.records_field_values%rowtype;
   _state text;
+  _connection uuid;
+  _linked boolean;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated') then
     return new;
   end if;
-  for _value in
-    select v.field, v.church_value, s.mode
-      from public.records_field_values v
-      left join public.records_field_settings s on s.org_id = v.org_id and s.field = v.field
-     where v.org_id = old.org_id
-       and v.profile_id = old.id
-       and v.field not in ('anniversary', 'grade')
-  loop
-    _columns := public.records_field_columns(_value.field);
+  select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+  if _connection is null then
+    return new;
+  end if;
+  perform public.records_person_lock(old.org_id, old.id);
+  _linked := exists (
+    select 1 from public.records_person_links l where l.org_id = old.org_id and l.profile_id = old.id
+  );
+  foreach _field in array array['name', 'preferred_name', 'suffix', 'title', 'gender', 'phone_mobile', 'phone_work', 'birthday', 'photo'] loop
+    _columns := public.records_field_columns(_field);
     continue when public.records_pick(to_jsonb(new), _columns) = public.records_pick(to_jsonb(old), _columns);
-    if _value.mode = 'locked' then
-      _restore := _restore || public.records_pick(to_jsonb(old), _columns);
+    select s.mode into _mode from public.records_field_settings s where s.org_id = old.org_id and s.field = _field;
+    if not _linked then
+      continue when _mode = 'locked';
+      if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+        insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+        values (old.org_id, old.id, _field, _connection)
+        on conflict (org_id, profile_id, field) do nothing;
+      else
+        delete from public.records_pending_person_clears
+         where org_id = old.org_id and profile_id = old.id and field = _field;
+      end if;
       continue;
     end if;
-    _state := public.records_edit_state(to_jsonb(new), _value.church_value, _columns);
-    update public.records_field_values
-       set state = _state, updated_at = now()
-     where org_id = old.org_id and profile_id = old.id and field = _value.field and state <> _state;
+    select * into _source from public.records_field_values v
+     where v.org_id = old.org_id and v.profile_id = old.id and v.field = _field;
+    if _mode = 'locked' then
+      if _source.field is not null then
+        _restore := _restore || public.records_pick(to_jsonb(old), _columns);
+      end if;
+      continue;
+    end if;
+    if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+      insert into public.records_field_values (org_id, profile_id, field, state)
+      values (old.org_id, old.id, _field, 'cleared')
+      on conflict (org_id, profile_id, field) do update
+        set state = 'cleared', updated_at = now()
+        where public.records_field_values.state <> 'cleared';
+    elsif _source.field is not null then
+      _state := public.records_edit_state(to_jsonb(new), _source.church_value, _columns);
+      update public.records_field_values
+         set state = _state, updated_at = now()
+       where org_id = old.org_id and profile_id = old.id and field = _field and state <> _state;
+    end if;
   end loop;
   if _restore <> '{}'::jsonb then
     new := jsonb_populate_record(new, _restore);
@@ -3685,6 +3948,13 @@ begin
    where v.org_id = _org_id and v.state = 'cleared' and v.church_value <> '{}'::jsonb
      and not (_after ? v.field);
 
+  if not (_after ? 'anniversary') then
+    delete from public.records_household_anniversary h
+     where h.org_id = _org_id and h.state <> 'cleared';
+    update public.records_household_anniversary h set church_value = '{}'::jsonb, updated_at = now()
+     where h.org_id = _org_id and h.state = 'cleared' and h.church_value <> '{}'::jsonb;
+  end if;
+
   update public.records_person_state set copied_at = null
    where org_id = _org_id and copied_at is not null;
   return 'saved';
@@ -3778,6 +4048,10 @@ begin
      where org_id = _org_id and public.records_live_only_field(field) and state = 'records';
     update public.records_household_values set church_value = '{}'::jsonb, updated_at = now()
      where org_id = _org_id and public.records_live_only_field(field) and church_value <> '{}'::jsonb;
+    delete from public.records_household_anniversary
+     where org_id = _org_id and state = 'records';
+    update public.records_household_anniversary set church_value = '{}'::jsonb, updated_at = now()
+     where org_id = _org_id and church_value <> '{}'::jsonb;
 
     update public.records_child_suggestions
        set birth_month = null, birth_day = null, graduation_year = null, updated_at = now()
@@ -3788,7 +4062,7 @@ begin
      where org_id = _org_id and copied_at is not null;
   end if;
 
-  -- Last, so the guards below still see copy mode while the sources are rewritten.
+  -- Last, so the guards still see copy mode while the sources are rewritten.
   insert into public.records_org_settings (org_id, mode, updated_by, updated_at)
   values (_org_id, _mode, _updated_by, now())
   on conflict (org_id) do update
@@ -7060,6 +7334,25 @@ COMMENT ON TABLE "public"."records_field_values" IS 'Per linked person and field
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."records_household_anniversary" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "family_id" "uuid" NOT NULL,
+    "connection_id" "uuid" NOT NULL,
+    "state" "text" NOT NULL,
+    "church_value" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "records_household_anniversary_church_value_check" CHECK (("jsonb_typeof"("church_value") = 'object'::"text")),
+    CONSTRAINT "records_household_anniversary_state_check" CHECK (("state" = ANY (ARRAY['records'::"text", 'changed'::"text", 'cleared'::"text"])))
+);
+
+
+ALTER TABLE "public"."records_household_anniversary" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."records_household_anniversary" IS 'Per household: whether its anniversary came from the church''s records or the household changed or cleared it, and the church''s last value. Read by the household''s members and church admins; written only by the service key, records_household_member_edit() and records_live_hide(). Goes with the household and the connection.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."records_household_links" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "family_id" "uuid" NOT NULL,
@@ -7182,6 +7475,38 @@ ALTER TABLE "public"."records_org_settings" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."records_org_settings" IS 'A church''s church-records switches: whether its records'' details are copied into two42 or shown live (mode, copy by default), and whether children in a linked household''s family are suggested to its adults (off by default). Members read suggest_children; only the service key writes it, through records_save_children_setting() and records_save_mode().';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."records_pending_household_clears" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "family_id" "uuid" NOT NULL,
+    "field" "text" NOT NULL,
+    "connection_id" "uuid" NOT NULL,
+    CONSTRAINT "records_pending_household_clears_field_check" CHECK (("field" = ANY (ARRAY['address'::"text", 'phone_home'::"text"])))
+);
+
+
+ALTER TABLE "public"."records_pending_household_clears" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."records_pending_household_clears" IS 'A member''s clear of a household''s address or home phone made while the church''s records are connected and the household isn''t confirmed yet; carried into records_household_values as ''cleared'' when it is. Written only by records_household_value_edit(). Goes with the household and the connection.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."records_pending_person_clears" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "field" "text" NOT NULL,
+    "connection_id" "uuid" NOT NULL,
+    CONSTRAINT "records_pending_person_clears_field_check" CHECK (("field" = ANY (ARRAY['name'::"text", 'preferred_name'::"text", 'suffix'::"text", 'title'::"text", 'gender'::"text", 'phone_mobile'::"text", 'phone_work'::"text", 'birthday'::"text", 'photo'::"text", 'grade'::"text"])))
+);
+
+
+ALTER TABLE "public"."records_pending_person_clears" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."records_pending_person_clears" IS 'A member''s clear of a person''s detail made while the church''s records are connected and the person isn''t linked, yet or any more; carried into records_field_values as ''cleared'' when they are. Written only by the member-edit triggers and records_person_unlinked_keep_clears(). Goes with the person and the connection.';
 
 
 
@@ -8209,6 +8534,11 @@ ALTER TABLE ONLY "public"."records_field_values"
 
 
 
+ALTER TABLE ONLY "public"."records_household_anniversary"
+    ADD CONSTRAINT "records_household_anniversary_pkey" PRIMARY KEY ("org_id", "family_id");
+
+
+
 ALTER TABLE ONLY "public"."records_household_links"
     ADD CONSTRAINT "records_household_links_org_id_connection_id_external_famil_key" UNIQUE ("org_id", "connection_id", "external_family_id");
 
@@ -8251,6 +8581,16 @@ ALTER TABLE ONLY "public"."records_intake_settings"
 
 ALTER TABLE ONLY "public"."records_org_settings"
     ADD CONSTRAINT "records_org_settings_pkey" PRIMARY KEY ("org_id");
+
+
+
+ALTER TABLE ONLY "public"."records_pending_household_clears"
+    ADD CONSTRAINT "records_pending_household_clears_pkey" PRIMARY KEY ("org_id", "family_id", "field");
+
+
+
+ALTER TABLE ONLY "public"."records_pending_person_clears"
+    ADD CONSTRAINT "records_pending_person_clears_pkey" PRIMARY KEY ("org_id", "profile_id", "field");
 
 
 
@@ -8798,6 +9138,14 @@ CREATE INDEX "records_field_values_profile_id_idx" ON "public"."records_field_va
 
 
 
+CREATE INDEX "records_household_anniversary_connection_idx" ON "public"."records_household_anniversary" USING "btree" ("org_id", "connection_id");
+
+
+
+CREATE INDEX "records_household_anniversary_family_id_idx" ON "public"."records_household_anniversary" USING "btree" ("family_id");
+
+
+
 CREATE INDEX "records_household_links_confirmed_by_idx" ON "public"."records_household_links" USING "btree" ("confirmed_by") WHERE ("confirmed_by" IS NOT NULL);
 
 
@@ -8831,6 +9179,22 @@ CREATE INDEX "records_intake_settings_enabled_by_idx" ON "public"."records_intak
 
 
 CREATE INDEX "records_org_settings_updated_by_idx" ON "public"."records_org_settings" USING "btree" ("updated_by") WHERE ("updated_by" IS NOT NULL);
+
+
+
+CREATE INDEX "records_pending_household_clears_connection_idx" ON "public"."records_pending_household_clears" USING "btree" ("org_id", "connection_id");
+
+
+
+CREATE INDEX "records_pending_household_clears_family_id_idx" ON "public"."records_pending_household_clears" USING "btree" ("family_id");
+
+
+
+CREATE INDEX "records_pending_person_clears_connection_idx" ON "public"."records_pending_person_clears" USING "btree" ("org_id", "connection_id");
+
+
+
+CREATE INDEX "records_pending_person_clears_profile_id_idx" ON "public"."records_pending_person_clears" USING "btree" ("profile_id");
 
 
 
@@ -9188,6 +9552,14 @@ CREATE OR REPLACE TRIGGER "profiles_touch_updated_at" BEFORE UPDATE ON "public".
 
 
 
+CREATE OR REPLACE TRIGGER "records_anniversary_unlinked" AFTER DELETE OR UPDATE OF "family_id", "relationship" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."records_anniversary_unlinked"();
+
+
+
+CREATE OR REPLACE TRIGGER "records_anniversary_unlinked" AFTER DELETE ON "public"."records_person_links" FOR EACH ROW EXECUTE FUNCTION "public"."records_anniversary_unlinked"();
+
+
+
 CREATE OR REPLACE TRIGGER "records_grade_member_edit" BEFORE UPDATE OF "graduation_year" ON "public"."family_members" FOR EACH ROW EXECUTE FUNCTION "public"."records_grade_member_edit"();
 
 
@@ -9200,11 +9572,19 @@ CREATE OR REPLACE TRIGGER "records_household_value_edit" BEFORE UPDATE OF "addre
 
 
 
+CREATE OR REPLACE TRIGGER "records_intake_consent_guard" BEFORE INSERT OR UPDATE ON "public"."records_intake_requests" FOR EACH ROW WHEN (("new"."state" = 'consented'::"public"."records_intake_state")) EXECUTE FUNCTION "public"."records_intake_consent_guard"();
+
+
+
 CREATE OR REPLACE TRIGGER "records_intake_link_cleanup" AFTER INSERT OR UPDATE OF "profile_id" ON "public"."records_person_links" FOR EACH ROW EXECUTE FUNCTION "public"."records_intake_link_cleanup"();
 
 
 
 CREATE OR REPLACE TRIGGER "records_intake_settings_cleanup" AFTER DELETE ON "public"."records_intake_settings" FOR EACH ROW EXECUTE FUNCTION "public"."records_intake_settings_cleanup"();
+
+
+
+CREATE OR REPLACE TRIGGER "records_live_anniversary_guard" BEFORE INSERT OR UPDATE ON "public"."records_household_anniversary" FOR EACH ROW EXECUTE FUNCTION "public"."records_live_anniversary_guard"();
 
 
 
@@ -9217,6 +9597,22 @@ CREATE OR REPLACE TRIGGER "records_live_value_guard" BEFORE INSERT OR UPDATE ON 
 
 
 CREATE OR REPLACE TRIGGER "records_live_value_guard" BEFORE INSERT OR UPDATE ON "public"."records_household_values" FOR EACH ROW EXECUTE FUNCTION "public"."records_live_value_guard"();
+
+
+
+CREATE OR REPLACE TRIGGER "records_pending_clears_carry" AFTER INSERT ON "public"."records_household_links" FOR EACH ROW EXECUTE FUNCTION "public"."records_pending_clears_carry"();
+
+
+
+CREATE OR REPLACE TRIGGER "records_pending_clears_carry" AFTER INSERT OR UPDATE OF "profile_id" ON "public"."records_person_links" FOR EACH ROW EXECUTE FUNCTION "public"."records_pending_clears_carry"();
+
+
+
+CREATE OR REPLACE TRIGGER "records_person_link_lock" BEFORE INSERT OR UPDATE OF "profile_id" ON "public"."records_person_links" FOR EACH ROW EXECUTE FUNCTION "public"."records_person_link_lock"();
+
+
+
+CREATE OR REPLACE TRIGGER "records_person_unlinked_keep_clears" BEFORE DELETE ON "public"."records_person_links" FOR EACH ROW EXECUTE FUNCTION "public"."records_person_unlinked_keep_clears"();
 
 
 
@@ -9864,6 +10260,16 @@ ALTER TABLE ONLY "public"."records_field_values"
 
 
 
+ALTER TABLE ONLY "public"."records_household_anniversary"
+    ADD CONSTRAINT "records_household_anniversary_connection_fkey" FOREIGN KEY ("org_id", "connection_id") REFERENCES "public"."records_connections"("org_id", "connection_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."records_household_anniversary"
+    ADD CONSTRAINT "records_household_anniversary_family_fkey" FOREIGN KEY ("family_id", "org_id") REFERENCES "public"."family_units"("id", "org_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."records_household_links"
     ADD CONSTRAINT "records_household_links_confirmed_by_fkey" FOREIGN KEY ("confirmed_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("confirmed_by");
 
@@ -9916,6 +10322,26 @@ ALTER TABLE ONLY "public"."records_org_settings"
 
 ALTER TABLE ONLY "public"."records_org_settings"
     ADD CONSTRAINT "records_org_settings_updated_by_fkey" FOREIGN KEY ("updated_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("updated_by");
+
+
+
+ALTER TABLE ONLY "public"."records_pending_household_clears"
+    ADD CONSTRAINT "records_pending_household_clears_connection_fkey" FOREIGN KEY ("org_id", "connection_id") REFERENCES "public"."records_connections"("org_id", "connection_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."records_pending_household_clears"
+    ADD CONSTRAINT "records_pending_household_clears_family_fkey" FOREIGN KEY ("family_id", "org_id") REFERENCES "public"."family_units"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."records_pending_person_clears"
+    ADD CONSTRAINT "records_pending_person_clears_connection_fkey" FOREIGN KEY ("org_id", "connection_id") REFERENCES "public"."records_connections"("org_id", "connection_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."records_pending_person_clears"
+    ADD CONSTRAINT "records_pending_person_clears_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -10701,6 +11127,10 @@ CREATE POLICY "Host or leaders set contributions" ON "public"."supper_contributi
 
 
 
+CREATE POLICY "Household members read their household's anniversary source" ON "public"."records_household_anniversary" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) AND ( SELECT "public"."is_member"() AS "is_member")))));
+
+
+
 CREATE POLICY "Household members read their household's value sources" ON "public"."records_household_values" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (("family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) AND ( SELECT "public"."is_member"() AS "is_member")))));
 
 
@@ -11291,6 +11721,10 @@ CREATE POLICY "org isolation" ON "public"."records_field_values" AS RESTRICTIVE 
 
 
 
+CREATE POLICY "org isolation" ON "public"."records_household_anniversary" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."records_household_links" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -11312,6 +11746,14 @@ CREATE POLICY "org isolation" ON "public"."records_intake_settings" AS RESTRICTI
 
 
 CREATE POLICY "org isolation" ON "public"."records_org_settings" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."records_pending_household_clears" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."records_pending_person_clears" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -11484,6 +11926,9 @@ ALTER TABLE "public"."records_field_settings" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."records_field_values" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."records_household_anniversary" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."records_household_links" ENABLE ROW LEVEL SECURITY;
 
 
@@ -11500,6 +11945,12 @@ ALTER TABLE "public"."records_intake_settings" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."records_org_settings" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."records_pending_household_clears" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."records_pending_person_clears" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."records_person_links" ENABLE ROW LEVEL SECURITY;
@@ -11946,6 +12397,16 @@ GRANT ALL ON FUNCTION "public"."records_add_suggested_child"("_suggestion_id" "u
 
 
 
+REVOKE ALL ON FUNCTION "public"."records_anniversary_connection"("_org_id" "uuid", "_family_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_anniversary_connection"("_org_id" "uuid", "_family_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_anniversary_unlinked"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_anniversary_unlinked"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."records_apply_copy"("_org_id" "uuid", "_profile_id" "uuid", "_expected" "jsonb", "_profile" "jsonb", "_household" "jsonb", "_grade" "jsonb", "_values" "jsonb", "_filled" "text"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."records_apply_copy"("_org_id" "uuid", "_profile_id" "uuid", "_expected" "jsonb", "_profile" "jsonb", "_household" "jsonb", "_grade" "jsonb", "_values" "jsonb", "_filled" "text"[]) TO "service_role";
 
@@ -12007,6 +12468,11 @@ GRANT ALL ON FUNCTION "public"."records_intake_consent"("_org_id" "uuid", "_prof
 
 
 
+REVOKE ALL ON FUNCTION "public"."records_intake_consent_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_intake_consent_guard"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."records_intake_link_cleanup"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."records_intake_link_cleanup"() TO "service_role";
 
@@ -12024,6 +12490,11 @@ GRANT ALL ON FUNCTION "public"."records_intake_withdraw"("_org_id" "uuid", "_pro
 
 REVOKE ALL ON FUNCTION "public"."records_is_empty"("_value" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."records_is_empty"("_value" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_live_anniversary_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_live_anniversary_guard"() TO "service_role";
 
 
 
@@ -12055,6 +12526,26 @@ GRANT ALL ON FUNCTION "public"."records_live_only_field"("_field" "text") TO "se
 
 REVOKE ALL ON FUNCTION "public"."records_live_value_guard"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."records_live_value_guard"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_pending_clears_carry"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_pending_clears_carry"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_person_link_lock"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_person_link_lock"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_person_lock"("_org_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_person_lock"("_org_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_person_unlinked_keep_clears"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_person_unlinked_keep_clears"() TO "service_role";
 
 
 
@@ -12925,6 +13416,26 @@ GRANT SELECT ON TABLE "public"."records_field_values" TO "authenticated";
 
 
 
+GRANT ALL ON TABLE "public"."records_household_anniversary" TO "service_role";
+
+
+
+GRANT SELECT("org_id") ON TABLE "public"."records_household_anniversary" TO "authenticated";
+
+
+
+GRANT SELECT("family_id") ON TABLE "public"."records_household_anniversary" TO "authenticated";
+
+
+
+GRANT SELECT("state") ON TABLE "public"."records_household_anniversary" TO "authenticated";
+
+
+
+GRANT SELECT("church_value") ON TABLE "public"."records_household_anniversary" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."records_household_links" TO "service_role";
 
 
@@ -12974,6 +13485,14 @@ GRANT SELECT("org_id") ON TABLE "public"."records_org_settings" TO "authenticate
 
 
 GRANT SELECT("suggest_children") ON TABLE "public"."records_org_settings" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."records_pending_household_clears" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."records_pending_person_clears" TO "service_role";
 
 
 
