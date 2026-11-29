@@ -1347,6 +1347,44 @@ isOneToOne: false
       referencedColumns: ["org_id","profile_id"]
     }
                   ]
+                },"records_household_anniversary": {
+                  Row: {
+                    "church_value": NonNullable<Json>,"connection_id": string,"family_id": string,"org_id": string,"state": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_value"?: NonNullable<Json>,"connection_id": string,"family_id": string,"org_id"?: string,"state": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "church_value"?: NonNullable<Json>,"connection_id"?: string,"family_id"?: string,"org_id"?: string,"state"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "records_household_anniversary_connection_fkey"
+      columns: ["org_id","connection_id"]
+isOneToOne: false
+      referencedRelation: "records_connections"
+      referencedColumns: ["org_id","connection_id"]
+    },{
+      foreignKeyName: "records_household_anniversary_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_household_anniversary_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory_full"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_household_anniversary_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "family_units"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"records_household_links": {
                   Row: {
                     "confirmed_at": string,"confirmed_by": string | null,"connection_id": string,"external_family_id": string,"family_id": string,"org_id": string
@@ -1540,6 +1578,76 @@ isOneToOne: false
     },{
       foreignKeyName: "records_org_settings_updated_by_fkey"
       columns: ["updated_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"records_pending_household_clears": {
+                  Row: {
+                    "connection_id": string,"family_id": string,"field": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "connection_id": string,"family_id": string,"field": string,"org_id"?: string
+                  }
+                  Update: {
+                    "connection_id"?: string,"family_id"?: string,"field"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "records_pending_household_clears_connection_fkey"
+      columns: ["org_id","connection_id"]
+isOneToOne: false
+      referencedRelation: "records_connections"
+      referencedColumns: ["org_id","connection_id"]
+    },{
+      foreignKeyName: "records_pending_household_clears_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_pending_household_clears_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory_full"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_pending_household_clears_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "family_units"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"records_pending_person_clears": {
+                  Row: {
+                    "connection_id": string,"field": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "connection_id": string,"field": string,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "connection_id"?: string,"field"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "records_pending_person_clears_connection_fkey"
+      columns: ["org_id","connection_id"]
+isOneToOne: false
+      referencedRelation: "records_connections"
+      referencedColumns: ["org_id","connection_id"]
+    },{
+      foreignKeyName: "records_pending_person_clears_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_pending_person_clears_profile_fkey"
+      columns: ["profile_id","org_id"]
 isOneToOne: false
       referencedRelation: "profiles_directory"
       referencedColumns: ["id","org_id"]
@@ -2848,6 +2956,9 @@ isOneToOne: false
 "records_add_suggested_child":
 { Args: { "_suggestion_id": string }; Returns: string
                            },
+"records_anniversary_connection":
+{ Args: { "_family_id": string,"_org_id": string }; Returns: string
+                           },
 "records_apply_copy":
 { Args: { "_expected": Json,"_filled": (string)[],"_grade": Json,"_household": Json,"_org_id": string,"_profile": Json,"_profile_id": string,"_values": Json }; Returns: string
                            },
@@ -2894,6 +3005,9 @@ isOneToOne: false
                            },
 "records_live_only_field":
 { Args: { "_field": string }; Returns: boolean
+                           },
+"records_person_lock":
+{ Args: { "_org_id": string,"_profile_id": string }; Returns: undefined
                            },
 "records_pick":
 { Args: { "_columns": (string)[],"_row": Json }; Returns: Json

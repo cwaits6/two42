@@ -2,10 +2,9 @@
 // records. Members never see the product's name, only "your church".
 import {
   type Columns,
-  FIELD_COLUMNS,
+  FIELD_TABLE,
   type FieldMode,
   type RecordsField,
-  sameValue,
   type ValueField,
   type ValueState,
 } from "@/supabase/functions/_shared/records-copy";
@@ -35,6 +34,8 @@ export function recordsLabel(records: ProfileRecords | null | undefined, field: 
   if (!value) return null;
   if (field !== "preferred_name" && records?.settings[field] === "locked") return { kind: "locked" };
   if (value.state === "records") return { kind: "records" };
+  // A change or clear with no church value behind it (never supplied, or forgotten by a field turned off or by live mode) is just the member's.
+  if (Object.values(value.churchValue).every(blank)) return null;
   const church = Object.fromEntries(Object.entries(value.churchValue).filter(([key]) => key !== "photo"));
   return { kind: "changed", churchValue: Object.values(church).some((v) => !blank(v)) ? church : null };
 }
@@ -61,49 +62,41 @@ export const FIELD_LABELS: Record<LabelField, string> = {
 };
 
 /**
- * Where the one-time notice sends a member to change or clear each detail.
- * The anniversary is the household's and is edited on the Household tab. A
- * linked person's grade is on no form a member can edit, so it has no link.
+ * The form anchor for each detail the one-time notice may name. A household
+ * detail's anchor is on the Household tab. A linked person's grade is on no
+ * form a member can edit, so it has no anchor.
  */
-export const NOTICE_FIELDS: Record<ValueField, { href: string; household?: true } | null> = {
-  name: { href: "#first_name" },
-  preferred_name: { href: "#preferred_name" },
-  title: { href: "#title" },
-  suffix: { href: "#suffix" },
-  phone_mobile: { href: "#phone_mobile" },
-  phone_work: { href: "#phone_work" },
-  birthday: { href: "#birth_month" },
-  gender: { href: "#gender-label" },
-  photo: { href: "#profile-photo" },
-  anniversary: { href: `?tab=${HOUSEHOLD_TAB}#anniversary_month`, household: true },
+export const NOTICE_FIELDS: Record<ValueField, { anchor: string } | null> = {
+  name: { anchor: "#first_name" },
+  preferred_name: { anchor: "#preferred_name" },
+  title: { anchor: "#title" },
+  suffix: { anchor: "#suffix" },
+  phone_mobile: { anchor: "#phone_mobile" },
+  phone_work: { anchor: "#phone_work" },
+  birthday: { anchor: "#birth_month" },
+  gender: { anchor: "#gender-label" },
+  photo: { anchor: "#profile-photo" },
+  anniversary: { anchor: "#anniversary_month" },
   grade: null,
 };
 
-/** The filled details the member may change, for the one-time notice; the anniversary only for someone in a household. */
+/**
+ * The filled details the member may change, for the one-time notice. A
+ * household detail's source is the household's, so it is read from the
+ * household's records, and named only to a member who may edit the household.
+ */
 export function changeableFilled(
   records: ProfileRecords | null | undefined,
-  { household }: { household: boolean },
+  household?: { records: ProfileRecords | null; canEdit: boolean },
 ): { field: ValueField; label: string; href: string }[] {
   return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
-    ([field, link]) =>
-      link && (household || !link.household) && recordsLabel(records, field)?.kind === "records"
-        ? [{ field, label: FIELD_LABELS[field], href: link.href }]
-        : [],
+    ([field, link]) => {
+      if (!link) return [];
+      const isHousehold = FIELD_TABLE[field] === "household";
+      const source = isHousehold ? (household?.canEdit ? household.records : null) : records;
+      if (recordsLabel(source, field)?.kind !== "records") return [];
+      const href = isHousehold ? `?tab=${HOUSEHOLD_TAB}${link.anchor}` : link.anchor;
+      return [{ field, label: FIELD_LABELS[field], href }];
+    },
   );
-}
-
-type Source = { state: ValueState; churchValue: Columns };
-
-/**
- * The household's anniversary source, from its linked people's. The copy
- * keeps them alike; should they still differ, the household shows no source
- * rather than one person's.
- */
-export function agreedAnniversary(sources: readonly Source[]): Source | null {
-  const [first, ...rest] = sources;
-  if (!first) return null;
-  const agree = rest.every(
-    (s) => s.state === first.state && sameValue(s.churchValue, first.churchValue, FIELD_COLUMNS.anniversary),
-  );
-  return agree ? first : null;
 }

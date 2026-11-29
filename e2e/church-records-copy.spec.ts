@@ -69,11 +69,15 @@ test.beforeAll(() => {
       values (${org}, ${isaac}, 'name', 'records', '{"first_name": "Isaac", "last_name": "Seedly"}'),
              (${org}, ${isaac}, 'phone_mobile', 'changed', '{"phone_mobile": "${CHURCH_MOBILE}"}'),
              (${org}, ${chloe}, 'name', 'records',
-              (select jsonb_build_object('first_name', first_name, 'last_name', last_name) from public.profiles where email = '${CHLOE}')),
-             (${org}, ${chloe}, 'anniversary', 'records',
-              (select jsonb_build_object('anniversary_month', f.anniversary_month, 'anniversary_day', f.anniversary_day,
-                                         'anniversary_year', f.anniversary_year)
-                 from public.family_units f join public.profiles p on p.family_id = f.id where p.email = '${CHLOE}'));
+              (select jsonb_build_object('first_name', first_name, 'last_name', last_name) from public.profiles where email = '${CHLOE}'));
+    insert into public.records_household_anniversary (org_id, family_id, connection_id, state, church_value)
+      select ${org}, f.id, c.connection_id, 'records',
+             jsonb_build_object('anniversary_month', f.anniversary_month, 'anniversary_day', f.anniversary_day,
+                                'anniversary_year', f.anniversary_year)
+        from public.family_units f
+        join public.profiles p on p.family_id = f.id
+        join public.records_connections c on c.org_id = f.org_id
+       where p.email = '${CHLOE}';
     insert into public.records_person_state (org_id, profile_id, copied_at, notice_filled_at)
       values (${org}, ${isaac}, now(), now());`);
 });

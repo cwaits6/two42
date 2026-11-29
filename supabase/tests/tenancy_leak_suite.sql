@@ -230,6 +230,12 @@ begin
     values (_org, _family, (select connection_id from public.records_connections where org_id = _org), '1', _owner);
   insert into public.records_household_values (org_id, family_id, field, state, church_value)
     values (_org, _family, 'address', 'records', '{"address_line1": "1 Leak St"}');
+  insert into public.records_household_anniversary (org_id, family_id, connection_id, state, church_value)
+    values (_org, _family, (select connection_id from public.records_connections where org_id = _org), 'cleared', '{}');
+  insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+    values (_org, _owner, 'birthday', (select connection_id from public.records_connections where org_id = _org));
+  insert into public.records_pending_household_clears (org_id, family_id, field, connection_id)
+    values (_org, _family, 'phone_home', (select connection_id from public.records_connections where org_id = _org));
   insert into public.records_household_suggestions (org_id, connection_id, external_family_id, target_family_id, people, ready)
     values (_org, (select connection_id from public.records_connections where org_id = _org), '2', _family, '[]', true);
   insert into public.records_child_suggestions (org_id, family_id, external_person_id, first_name, last_name)
@@ -433,6 +439,7 @@ begin
                          'records_connections', 'records_person_links', 'records_refresh_state',
                          'records_household_links', 'records_household_suggestions',
                          'records_intake_settings', 'records_intake_requests',
+                         'records_pending_person_clears', 'records_pending_household_clears',
                          'supper_reminder_passes', 'supper_reminder_sends') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
@@ -441,7 +448,8 @@ begin
       -- event_reminder_sends / prayer_comments / records_connections /
       -- records_person_links / records_refresh_state / records_household_links /
       -- records_household_suggestions / records_intake_settings /
-      -- records_intake_requests / supper_reminder_passes /
+      -- records_intake_requests / records_pending_person_clears /
+      -- records_pending_household_clears / supper_reminder_passes /
       -- supper_reminder_sends): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing

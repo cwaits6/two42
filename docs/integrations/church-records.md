@@ -105,6 +105,25 @@ Rules:
 - **Contact details, birthday, anniversary and photo are always
   member-changeable**, and a member clearing one sticks. In two42 you hide
   something by leaving it out, and a church can't take that away.
+- **A clear is remembered while the church's records are connected**
+  (maintainer, 2026-11-28): a member's clear of any detail the records can
+  supply stays empty whether the field is on or off, and whether or not the
+  church had supplied it. Only a real clear counts, a value changed to empty;
+  a detail that was always empty isn't cleared. Entering a value again makes
+  it the member's own. Clears made before the church connected aren't known,
+  so the first copy fills those. A clear made while connected sticks whether
+  or not the person is linked yet: before the person is linked, or before
+  their household is confirmed (its address and home phone), it is kept as a
+  pending clear (`records_pending_person_clears`,
+  `records_pending_household_clears`) and carried into the sources as
+  `cleared` when the link is written; the household anniversary's clear goes
+  straight into `records_household_anniversary`, linked spouse or not.
+  Unlinking a person keeps their `cleared` sources as pending clears
+  (`records_person_unlinked_keep_clears()`), so linking them again carries
+  them back.
+  Disconnecting forgets pending clears with the rest. Locked fields (name,
+  suffix, title, gender, a child's grade) still take the church's value over a
+  clear. A church that never connects its records stores nothing.
 - **Values fill in automatically**, and the member gets a one-time notice:
   "Your church filled in some of your details from its records."
 - **Preferred name** stays editable. The records' nick name fills it only
@@ -175,11 +194,12 @@ How it works:
 - **Confirming** (`records_confirm_household()`, all or nothing) moves exactly
   the people the suggestion names, by their household and relationship, and
   links the household to the family, and asks the next refresh to copy the
-  people it moved in full: the anniversary is copied only through a person
+  people it moved in full: the anniversary is copied only through a spouse
   already in the household, so someone copied before they had one would
-  otherwise never bring it in. Each person who changes household loses
-  their anniversary source, which was the old household's, so that copy is
-  a first fill and keeps a date the new household entered. Whoever stays behind keeps their
+  otherwise never bring it in. The anniversary's source belongs to the
+  household, so the person who moved brings none with them: the new
+  household's own date or clear stands, and a household with no source gets
+  a first fill, which keeps a date it entered. Whoever stays behind keeps their
   household with its address, phone, photo, anniversary and the people in it
   without an account; it is never deleted. A suggestion where anyone leaves a
   household they're in is **Check first**, confirmed one at a time; the rest
@@ -192,19 +212,15 @@ How it works:
   (`/api/family-invites/join`) and being added with **Add a member**
   (`/api/household/link-member`) do the same for the one person, only when
   they had no household, through `lib/integrations/records/householdMove.ts`
-  on the service client, scoped to the invite's or the caller's org. Their
-  anniversary source is deleted **before** `profiles.family_id` is written,
-  and `records_person_state.copied_at` reset only once both succeeded. These
-  routes don't take the refresh lock, so the order is what keeps a refresh
-  from replacing a date: a source deleted after the move leaves a window in
-  which a copy reads the new household's date with the old `records` source,
-  and `records_apply_copy()` finds nothing changed. Deleted first, a copy
-  planned before the delete read the profile before the move too, and is
-  refused as stale; one planned after it is a first fill. Without a
-  household the source copies nothing, so deleting it for a move that then
-  fails is harmless. The reset is skipped when the delete fails, since a full
-  copy with the old source would replace the date too. A failure is logged
-  and never fails the join.
+  on the service client, scoped to the invite's or the caller's org: once
+  `profiles.family_id` is written, `records_person_state.copied_at` is reset
+  so the next refresh copies them in full. Nothing about the anniversary is
+  undone first. Its source belongs to the household, so the person who moved
+  brings none, and the new household's own `records_household_anniversary`
+  row, or a first fill that keeps an entered date, decides the copy. These
+  routes don't take the refresh lock; a copy planned before the move read no
+  household and `records_apply_copy()` refuses it as `stale`. A failure is
+  logged and never fails the join.
 - **Relationships.** When the family's two adults are married in the records
   and both are linked, one is `primary` (whoever already is, in the household)
   and the other `spouse`. A child in the records becomes `child`. Anyone whose
@@ -217,10 +233,25 @@ How it works:
   person's: `records` follows the church, `changed` and `cleared` are the
   household's. An address outside the US, or one the household form wouldn't
   accept, counts as empty. While a spouse's own mobile is the household's
-  phone, the copy leaves it alone. The anniversary keeps its per-person source,
-  so a household member's `cleared` anniversary holds back the copy of anyone
-  in the household with no source of their own, such as someone a
-  confirmation moved in.
+  phone, the copy leaves it alone.
+- **The anniversary** is the household's, and its source is kept once per
+  household (`records_household_anniversary`): the church's value for any
+  household with its `primary` or `spouse` linked, confirmed or not, and a
+  household's own change or clear while the church is connected, linked
+  spouse or not. Only the primary and spouse hold the church's value: each
+  linked spouse's records hold their own, so each copy of a spouse reads every
+  linked spouse in the household, in the batch or not, and copies the
+  anniversary only while their records agree; a spouse whose records have
+  none doesn't count, and a linked child, parent or anyone else in the
+  household is neither read nor copies it. While they differ, no copy writes
+  it, whichever spouse is copied first, and the household keeps what it has.
+  A household's clear or change binds everyone in it. A household that never
+  set or cleared its anniversary gets the first copy. Once no linked spouse is
+  left in the household (unlinked, moved, deleted, or given another
+  relationship), a `records` source is dropped, so the date stays as the
+  household's own and a spouse linked later gets a first copy that never
+  replaces it; a `changed` or `cleared` source stays. The source goes with the
+  household and the connection.
 - **Children.** While the switch is on, each confirmed household's family's
   children are stored as open suggestions (`records_child_suggestions`), with
   only the fields above and never a birth year. A child already linked to an
@@ -436,11 +467,7 @@ and kept up to date.
   `locked` or `member`; no row is *Not from your church's records*. Field names
   are two42's: `name` (first and last), `suffix`, `title`, `gender`,
   `phone_mobile`, `phone_work`, `birthday`, `anniversary` (the household's;
-  each linked person's records hold their own, so while two linked people in
-  a household differ, the first one copied stands and the other's isn't
-  recorded; a member's change or clear of it is still worked out as usual and
-  takes the new church value, so the two agree again once the church corrects
-  both),
+  see [Households](#households)),
   `photo` and `grade` (the person's own household member row). The preferred
   name follows `name`, and is never locked. Turning a field off removes its
   `records` and `changed` sources, so its values become ordinary two42 data,
@@ -457,12 +484,28 @@ and kept up to date.
 - **Where each value came from** (`records_field_values`): per linked person
   and field, `records`, `changed` or `cleared`, with the church's last value.
   It goes with the link, so unlinking or disconnecting leaves the values as
-  ordinary data, and live mode (T42-274) can find what to remove.
+  ordinary data, and live mode (T42-274) can find what to remove. A linked
+  household's address and home phone keep theirs in `records_household_values`
+  and its anniversary in `records_household_anniversary`. Rows of
+  `records_field_values` with `field = 'anniversary'`, from before the
+  anniversary was kept per household, are no longer read or written; a later
+  migration drops them.
 - **Member edits** are marked by `BEFORE UPDATE` triggers on `profiles`,
   `family_units` and `family_members`, so every screen that saves a profile
   counts: an edit is `changed`, a clear `cleared`, the church's own value
-  `records` again (which is all **Use your church's value** does). A locked
-  value is kept, not refused, because every profile form sends each column.
+  `records` again (which is all **Use your church's value** does). A clear is
+  written as a `cleared` source even with none there yet, and with the field
+  off; the household anniversary's whether or not a spouse in the household is
+  linked. It is an upsert, so it lands whether it commits before or after a
+  church admin's field-off delete of that source. Before the person is linked,
+  or the household confirmed, a clear is a pending clear instead, and the
+  `records_pending_clears_carry()` trigger turns it into a `cleared` source
+  when the link is inserted. The member-edit trigger takes the person's
+  `records_person_lock()` before checking for the link, as the link does
+  before it is written, and `records_confirm_household()` locks the household
+  row before linking it, so a clear and a link in the same moment always see
+  each other. Re-entering a value drops the pending clear. A
+  locked value is kept, not refused, because every profile form sends each column.
   Only a signed-in person's write counts; the refresh writes as the service
   role.
 - **The rules** for one person's copy are `planPersonCopy()` in
@@ -595,12 +638,12 @@ T42-274. A church admin chooses **Live from your church's records** under
 - **Switching** goes through `records_save_mode()`, refused while a refresh
   holds its claim. **Copy → Live**, in one transaction: every live-only value
   whose source is still `records` is cleared from two42 (birthday, the
-  person's own grade row, a household's anniversary when every linked
-  person's source for it is the church's, a linked household's address), its
+  person's own grade row, a household's anniversary while its source is the
+  church's and someone in it is linked, a linked household's address), its
   source is removed, the church's last value is forgotten on the sources
   members changed or cleared, and open child suggestions lose their birthday
   and grade. The confirmation's count is `records_live_copied_count()`, one
-  per value (two spouses' anniversary is one). Values a member changed stay
+  per value. Values a member changed stay
   theirs. A child already added from a suggestion holds no source, so their
   details are ordinary two42 data and stay, like values left after a link
   ends. **Live → Copy** asks the next refresh to copy everyone in full, and
@@ -611,7 +654,8 @@ T42-274. A church admin chooses **Live from your church's records** under
 - **Never stored.** The refresh, nightly and **Refresh now**, reads the mode
   inside its claim and plans no live-only field (`storedFields()`), copies no
   household address, and suggests children with names and photo only. Under
-  that, `records_live_value_guard` and `records_live_child_guard` refuse, in
+  that, `records_live_value_guard`, `records_live_anniversary_guard` and
+  `records_live_child_guard` refuse, in
   live mode, any source of a live-only field that is `records` or keeps a
   church value, and any suggested child with a birthday or grade. Every copy
   of one of these fields writes its source in the same call, so a write path
@@ -650,7 +694,9 @@ T42-274. A church admin chooses **Live from your church's records** under
 - **Hiding.** A live value is never in two42 for a member to leave out, so
   `records_live_hide()` records a `cleared` source instead: a member's own
   birthday, or, for a household's primary or spouse, its address and
-  anniversary. **Don't show** and **Show again** are on the member's own entry
+  anniversary, the anniversary once for the household. The directory reads
+  the anniversary from every linked spouse's records and shows it only while
+  they agree, as the copy does. **Don't show** and **Show again** are on the member's own entry
   and household in the directory. A clear made in live mode stays the
   member's if the church switches back to copy.
 - **Not reachable.** When the provider fails, or the key can't be opened,
@@ -766,7 +812,13 @@ linked person
 (`supabase/migrations/20261212000000_church_records_intake.sql`). The
 `records_intake_link_cleanup()` trigger, after a link is inserted, deletes
 that person's `consented` row in the link's church
-(`supabase/migrations/20261214000000_church_records_intake_link.sql`).
+(`supabase/migrations/20261214000000_church_records_intake_link.sql`). A
+consent written at the same moment can't slip past it: a link and a
+`consented` row both take the person's `records_person_lock()` before
+checking for the other, and `records_intake_consent_guard()` stores no
+`consented` row for a person already linked, so whichever commits second sees
+the first and no linked person holds a consent
+(`supabase/migrations/20261215000000_church_records_household_anniversary.sql`).
 
 ### Each provider's own way
 

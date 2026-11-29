@@ -50,6 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
           return chain;
         },
         in: () => chain,
+        neq: () => chain,
         order: () => chain,
         returns: () => chain,
         single: async () => ({

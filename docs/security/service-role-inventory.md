@@ -1036,6 +1036,57 @@ another person in the same household (read `org_id = _org_id`) has cleared
 it. `supabase/tests/church_records_value_sources_suite.sql` proves another
 church's sources and person state are untouched.
 
+`20261215000000_church_records_household_anniversary.sql` adds
+`records_household_anniversary`, the household anniversary's source once per
+household. It carries `org_id uuid not null default app_current_org_id()`,
+the restrictive isolation floor, composite foreign keys to `family_units
+(id, org_id)` and `records_connections (org_id, connection_id)`, and grants
+`authenticated` only `select (org_id, family_id, state, church_value)` under a
+policy shaped like `records_household_values`'s (the household's members and
+church admins of that church; never `connection_id`). It replaces
+`records_apply_copy()`, `records_save_field_settings()`, `records_save_mode()`
+and `records_live_anniversary_households()` with the same signatures,
+`SECURITY INVOKER` and grants. `records_apply_copy()` no longer answers
+`held`: the copy planner leaves the anniversary out while the spouses' reads
+differ, so the function answers `applied`, `stale`, `gone` or `unlinked`. It also reads the linked
+spouses of the person's household (`records_person_links` joined to `profiles`
+on `org_id = _org_id`, the household it locked, and `relationship in
+('primary', 'spouse')`) to check the reads in `_expected -> 'anniversaries'`
+against them, leaves the anniversary out of a copy of anyone else, and upserts the household's row
+(`org_id = _org_id`, the household it locked, the connection of this person's
+own link). The settings save and the mode switch delete or forget the
+church's household anniversary sources with `org_id = _org_id`, as they do the
+others. The migration also moves each per-person anniversary source to the
+household that person is in, within its own church (`group by org_id`).
+`records_live_anniversary_guard()` is a `BEFORE INSERT OR UPDATE` trigger on
+the new table, `SECURITY INVOKER`, that reads only the written row's own
+church's mode and refuses a `records` source or a church value in live mode,
+as `records_live_value_guard()` does.
+`records_anniversary_connection(_org_id, _family_id)` (`SECURITY INVOKER`,
+`language sql stable`, executable by the service role only) answers the
+connection of a linked spouse in that household, reading
+`records_person_links` joined to `profiles` with `org_id = _org_id`; the
+definer triggers and `records_live_hide()` call it with the org of their own
+row or caller. `records_anniversary_unlinked()` is an `AFTER DELETE` trigger on
+`records_person_links` and an `AFTER DELETE OR UPDATE OF family_id,
+relationship` trigger on `profiles`, `SECURITY DEFINER` so a member's own
+household edit can run it: it resolves the household from the old row
+(the deleted link's profile in `old.org_id`, or the profile's `old.family_id`)
+and, when no linked spouse is left there, deletes only that household's
+`records` row with `org_id = old.org_id`. `set search_path = ''`, everything
+schema-qualified, EXECUTE revoked from `public`, `anon` and `authenticated`.
+`records_person_lock(_org_id, _profile_id)` (`SECURITY INVOKER`, service
+role only) takes a transaction advisory lock on that org and person.
+`records_person_link_lock()`, a `BEFORE INSERT OR UPDATE OF profile_id` trigger
+on `records_person_links`, and `records_intake_consent_guard()`, a `BEFORE
+INSERT OR UPDATE` trigger on `records_intake_requests` for a `consented` row,
+are `SECURITY INVOKER` with `search_path = ''` and EXECUTE revoked from
+`public`, `anon` and `authenticated`; only the service role writes either
+table. Both take the lock of the written row's own org and person; the guard
+then skips the row when that person is linked in that org.
+`supabase/tests/church_records_household_anniversary_suite.sql` proves another
+church's rows are unread and untouched.
+
 ## Church records households — service-key only, SECURITY INVOKER
 
 `records_save_children_setting(_org_id, _on, _updated_by)`,
@@ -1132,8 +1183,10 @@ household come only from `auth.uid()`'s own profile (`org_id =
 app_current_org_id()`), never a parameter; the church must be in live mode,
 the person or household linked to the records, and the caller an approved
 member. It writes or deletes only `cleared` rows with no church value, on
-`org_id = _me.org_id` and the caller's own profile or household (the
-anniversary on each linked person of that household). Anything else raises
+`org_id = _me.org_id` and the caller's own profile or household. Since
+`20261215000000_church_records_household_anniversary.sql` the anniversary's is
+one `records_household_anniversary` row for the caller's own household, with
+the connection of a person linked in it (read `org_id = _me.org_id`). Anything else raises
 `RC001`. `set search_path = ''`, everything schema-qualified, EXECUTE revoked
 from `public` and `anon` and granted to `authenticated` only.
 `supabase/tests/church_records_live_suite.sql` covers a household's spouse, a
@@ -1190,9 +1243,49 @@ in that church. `records_household_value_edit()`
 household's address and home phone: a `BEFORE UPDATE` trigger on
 `family_units` that writes only `records_household_values` rows with
 `org_id = old.org_id and family_id = old.id`, under the same role check,
-`search_path` and EXECUTE revocation. `set search_path = ''`, everything schema-qualified, and
-EXECUTE revoked from `public`, `anon` and `authenticated` (a trigger still
-fires for every role).
+`search_path` and EXECUTE revocation.
+`20261215000000_church_records_household_anniversary.sql` replaces all four.
+Each first reads the church's own connection (`records_connections where
+org_id = old.org_id`) and writes nothing when there is none. A member's clear
+is written as a `cleared` source even with none there yet, an `insert … on
+conflict do update` with no church value, when the person
+(`records_person_links where org_id = old.org_id and profile_id = old.id`, or
+`old.claimed_profile_id`) or the household (`records_household_links where
+org_id = old.org_id and family_id = old.id`) is linked in the same church.
+Otherwise the profile and grade triggers write or delete only that person's
+`records_pending_person_clears` row, and `records_household_value_edit()` only
+that household's `records_pending_household_clears` row, with `org_id =
+old.org_id` and the connection just read. The profile and grade triggers take
+`records_person_lock(old.org_id, <person>)` before checking for the link. The
+household trigger writes only the `records_household_anniversary` row with
+`org_id = old.org_id and family_id = old.id`, taking the church's connection,
+and no longer touches `records_field_values`. `set search_path = ''`,
+everything schema-qualified, and EXECUTE revoked from `public`, `anon` and
+`authenticated` (a trigger still fires for every role).
+
+The same migration adds `records_pending_person_clears` and
+`records_pending_household_clears`: `org_id uuid not null default
+app_current_org_id()`, the restrictive isolation floor, composite foreign keys
+to `profiles (id, org_id)` or `family_units (id, org_id)` and to
+`records_connections (org_id, connection_id)` (so disconnecting drops them),
+and nothing granted to `anon` or `authenticated`. Only the definer triggers
+above, and `records_person_unlinked_keep_clears()` below, write them. `records_pending_clears_carry()`, an `AFTER INSERT OR UPDATE
+OF profile_id` trigger on `records_person_links` and an `AFTER INSERT` trigger
+on `records_household_links`, is `SECURITY INVOKER` (only the service role
+writes links) with `search_path = ''` and EXECUTE revoked from `public`,
+`anon` and `authenticated`: it copies the new link's own org and person (or
+household) pending clears into `records_field_values` (or
+`records_household_values`) as `cleared` and deletes them, every statement
+filtered on `new.org_id`. `records_person_unlinked_keep_clears()`, a `BEFORE
+DELETE` trigger on `records_person_links`, is `SECURITY DEFINER` because a
+link also goes when its person is deleted: it takes the deleted link's own
+org and person from `old`, takes that person's `records_person_lock()`, and,
+while that link's connection and person still exist in `old.org_id`, copies
+that person's `cleared` sources into `records_pending_person_clears` with
+`org_id = old.org_id` and the link's own connection. `set search_path = ''`,
+EXECUTE revoked from `public`, `anon` and `authenticated`.
+`supabase/tests/church_records_household_anniversary_suite.sql` and
+`tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
 ## App routes and pages (33 sites)
 
@@ -1209,7 +1302,7 @@ fires for every role).
 | `app/g/[groupId]/serving/[teamId]/page.tsx` | Surfaces pending (never-logged-in) spouse profiles that RLS hides from the caller | Caller's own RLS-scoped profile | `team_members` with embedded `profiles` through `findSpouse()` (spouse, on `org_id` and `team_id`) |
 | `app/join/family/[token]/page.tsx` | Signed family-invite link resolved before login; no session | The `family_invites` row itself: looked up by `token` alone (unscoped by org — the row is what resolves it), and only for a well-formed uuid; fails closed on a lookup error, on no row and on an accepted invite. A signed-in viewer's own `profiles` row is read on the request client, and the Join step shows only when its email and `org_id` match the invite's | `family_invites` (with its `family_members` / `family_units` embeds, reached by the row's own composite FKs; the member embed also carries `family_id` and `claimed_profile_id`) |
 | `app/api/family-invites/request/route.ts` | A household invitee files their access request before login; no session, and `access_requests` has no client INSERT policy | The `family_invites` row looked up by `token` alone (the org anchor); 404 on no row or an already-claimed invite, 500 on a lookup error | `access_requests` existing-request select `.eq("org_id", invite.org_id)` and insert carrying `org_id: invite.org_id` and `invite_token: invite.token` |
-| `app/api/family-invites/join/route.ts` | A signed-in household invitee joins the household; the claim writes another household's member row and the invite, which RLS does not let the invitee write | The `family_invites` row looked up by `token` alone (the org anchor); 404 on no row, a used invite or a stale member, 500 on a lookup error. The caller's own `profiles` row is read on the request client. Another address is refused (403); the invited address on a pending account or in another church gets the same 404 as a dead link, so another church's invite is never confirmed | `family_members` select `.eq("id", invite.family_member_id).eq("org_id", invite.org_id)`; for a caller with no household, `dropAnniversarySourceBeforeMove()` deletes their `records_field_values` anniversary source on `(org_id, profile_id, field)` with `invite.org_id`, before the link; `profiles` update of `family_id` / `relationship` on `(id, org_id)` and the `family_id` the check read (null or the invite's); on zero rows the profile's `family_id` is re-read on `(id, org_id)`, and only a household other than the invite's is a 409; when the delete succeeded and this request made the link, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)` with `invite.org_id`; a failure of either is logged and never fails the join; `family_members` claim on `(id, org_id, family_id)` and the `claimed_profile_id` the check read (null or the caller); `family_invites` accept on `(id, org_id, accepted_at IS NULL)`, last |
+| `app/api/family-invites/join/route.ts` | A signed-in household invitee joins the household; the claim writes another household's member row and the invite, which RLS does not let the invitee write | The `family_invites` row looked up by `token` alone (the org anchor); 404 on no row, a used invite or a stale member, 500 on a lookup error. The caller's own `profiles` row is read on the request client. Another address is refused (403); the invited address on a pending account or in another church gets the same 404 as a dead link, so another church's invite is never confirmed | `family_members` select `.eq("id", invite.family_member_id).eq("org_id", invite.org_id)`; `profiles` update of `family_id` / `relationship` on `(id, org_id)` and the `family_id` the check read (null or the invite's); on zero rows the profile's `family_id` is re-read on `(id, org_id)`, and only a household other than the invite's is a 409; when the caller had no household and this request made the link, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)` with `invite.org_id`; a failure is logged and never fails the join; `family_members` claim on `(id, org_id, family_id)` and the `claimed_profile_id` the check read (null or the caller); `family_invites` accept on `(id, org_id, accepted_at IS NULL)`, last |
 | `app/join/[token]/page.tsx` | Group invite link resolved before login (and for a signed-in member, before the group's own policies can see them); no session | The `group_invites` row looked up by `token` alone (unscoped — the row is what resolves the org); a lookup error renders "Couldn't load this invite." with a retry, no row or a dead link renders the one invalid message | `group_invites` (with `groups` / `organizations` embeds by the row's own FKs); `group_invite_uses` count `.eq("invite_id", id).eq("org_id", org_id)`. The signed-in viewer's own `profiles` and `group_members` rows are read on the request client |
 | `app/api/join/[token]/route.ts` | `group_invite_redeem()` is EXECUTE-granted to `service_role` only, and the route holds the signup token it mails | The function resolves the org from the token row inside the transaction (`// org-anchor:` on the `.rpc()`); the returned `org_id` anchors the quota reservation, the branding read and the rollback | `rpc("group_invite_redeem")`; `access_requests` token-clearing update `.eq("id", access_request_id).eq("org_id", org_id)` when quota refuses or the send fails |
 | `app/api/serving/signups/route.ts` | Post-delete notification email lookups for affected members; the addresses a booking or change confirmation goes to, which the app does not read on the request client and a spouse may hide | The deleted signup row's own `org_id` (authorised by the RLS-checked delete); the link's group from its `teams` embed. For confirmations, the RLS-read `teams` row's `org_id` on a booking and the RLS-read signup row's on a change, after the attendees were validated on the request client | `team_members` (leaders, on `team_id`); `profiles` (`id, email`, on `org_id` and the validated attendee ids) |
@@ -1220,7 +1313,7 @@ fires for every role).
 | `app/api/auth/setup-account/route.ts` | Pre-login account creation; no session yet, and the `auth.admin` API needs the service key | The `access_requests` token row looked up by `signup_token` alone (unscoped — the row is what resolves the org; `org_id` required non-null); a lookup error and no row each take the one invalid answer | `auth.admin` `getUserById` / `createUser` (the row's email and name, `email_confirm`, `app_metadata.org_id` from the row) / `updateUserById` (retry of an unfinished setup only), all under the id derived from the token; `family_invites` select by the row's `invite_token` and update, `family_members` select (an invite whose member has moved to another household is skipped), `profiles` `family_id` update (zero rows fatal) and `family_members` update on the invite's `family_id`, all `.eq("org_id", row.org_id)`; `access_requests` consume on `(id, org_id, signup_token)`, then on `(id, org_id)` when that changed no row, so a token that replaced this one mid-request is retired too; with `share: true`, the person's consent through `records_intake_consent(_org_id => row.org_id, …)` in `lib/integrations/records/intake.ts`, after the link is consumed (a failure is logged and never fails the setup) |
 | `app/api/auth/verify-token/route.ts` | Pre-login token flow; no session yet | The `access_requests` token row itself (`org_id` selected and required non-null) | Token row is the anchor; for a link with no live row, `auth.admin.getUserById` under the id derived from the token answers "already set up"; for a live link, whether the church sends new people to its records and its name, through `lib/integrations/records/intake.ts` with the row's `org_id` (a failed read leaves the box out) |
 | `app/api/feedback/route.ts` | Rate-limit count and admin email fan-out (RLS exposes feedback only to admins) | Caller's own RLS-scoped profile | `feedback` (count), `profiles` (admin recipients — was a latent cross-tenant email leak; a correctness-under-change risk, not a live one at single-org scale) |
-| `app/api/household/link-member/route.ts` | Household manager updating another profile's `family_id` (RLS blocks cross-profile writes), then restarting that person's church records copy, which only the service key writes | Caller's own RLS-scoped profile; target's org asserted equal | `dropAnniversarySourceBeforeMove()` deletes the target's `records_field_values` anniversary source on `(org_id, profile_id, field)`; `profiles` update on `(id, org_id, family_id IS NULL)`; when both succeeded, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)`; all with the caller's `org_id`, a records failure logged and never failing the link |
+| `app/api/household/link-member/route.ts` | Household manager updating another profile's `family_id` (RLS blocks cross-profile writes), then restarting that person's church records copy, which only the service key writes | Caller's own RLS-scoped profile; target's org asserted equal | `profiles` update on `(id, org_id, family_id IS NULL)`; when it linked them, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)`; all with the caller's `org_id`, a records failure logged and never failing the link |
 | `app/api/events/[id]/ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); the owner's membership of the event's group re-checked | `events` (404 on cross-org id; a moved date's series row read on `(id, org_id, group_id)` for its meeting details and calendar sharing; a series' exception rows on `(series_id, org_id, group_id)`), `organizations` `.eq("id", org_id)` (time zone), `group_settings` on `(org_id, group_id)` (the group's calendar sharing defaults), `group_members` (404 when the owner is not in the event's group), `profiles` (owner), token expiry update |
 | `app/api/admin/email-domain/route.ts` | Every method 404s before auth while `CUSTOM_SENDING_DOMAINS_ENABLED` (`lib/email/sendingDomains.ts`) is false. GET reads `organizations.custom_email_domain_enabled` through the service client; the admin's request client has no SELECT grant on that column. The `org_email_domains` row is read through the request client. POST gates on that flag, then claims the row through `org_email_domain_claim()` — the `service_role`-only RPC (see the "Email domain claim RPC" section above) that enforces the platform-wide domain cap atomically, so the route no longer holds an unscoped count read — then Resend `domains.create` returns `resend_domain_id`/`status`/`dns_records`, columns the admin's own client has no UPDATE grant on — the write must happen server-side (CWA-70 / #363); when the follow-up write fails and the Resend removal also fails, the row is kept as `status = 'cleanup_pending'` (server-set-only columns again) rather than deleted. DELETE now removes the Resend domain first and needs the same server-set-only writes when that fails | The caller's own RLS-scoped `profiles.org_id`, read on the request client; the `organizations` reads take `.eq("id", orgId)` (tenant root); the insert carries that `org_id` in its payload, and every subsequent read/write is predicate-scoped `.eq("org_id", orgId)` / `.eq("id", ...).eq("org_id", orgId)` | `organizations` `.eq("id", orgId)` (flag); `org_email_domains` existing-row select `.eq("org_id", orgId)`, unscoped head count (org-anchor), insert (payload: `org_id`, `domain`), update (`resend_domain_id`, `status`, `dns_records`, `cleanup_failed_at`) and rollback/remove deletes on `(id, org_id)` |
 | `app/api/admin/email-domain/verify/route.ts` | 404s before auth while `CUSTOM_SENDING_DOMAINS_ENABLED` is false. POST handler: the `status`/`verified_at`/`last_checked_at` transition must not be writable by the admin's own client (same column grants as above) | The caller's own RLS-scoped `profiles.org_id`, read on the request client; target row fetched `.eq("org_id", orgId)` before any write | `org_email_domains` select `.eq("org_id", orgId)` + update on `(id, org_id)` |
