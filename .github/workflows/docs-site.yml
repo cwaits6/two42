@@ -41,6 +41,9 @@ jobs:
       - name: Check each page's sources
         run: npm run check:sources
 
+      - name: Check every .env.example variable is documented
+        run: npm run check:env
+
       - name: Test the docs scripts
         run: npm test
 
