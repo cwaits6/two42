@@ -52,6 +52,7 @@ interface TeamRosterProps {
   members: TeamRosterMember[];
   /** Members of the team's group who are not on the team. */
   candidates: TeamRosterPerson[];
+  isPrayerTeam?: boolean;
 }
 
 /**
@@ -60,7 +61,7 @@ interface TeamRosterProps {
  * for anyone who is not a team lead. Writes run on the cookie-bound browser
  * client, so the team_members policies decide.
  */
-export function TeamRoster({ teamId, teamName, groupName, members, candidates }: TeamRosterProps) {
+export function TeamRoster({ teamId, teamName, groupName, members, candidates, isPrayerTeam = false }: TeamRosterProps) {
   const router = useRouter();
   const [mode, setMode] = useState<"roster" | "add">("roster");
   const [query, setQuery] = useState("");
@@ -144,6 +145,9 @@ export function TeamRoster({ teamId, teamName, groupName, members, candidates }:
           </Button>
         )}
       </div>
+      {isPrayerTeam && (
+        <p className="mb-4 text-base text-muted-foreground">People on this team read requests shared with the prayer team.</p>
+      )}
 
       {mode === "roster" ? (
         members.length === 0 ? (

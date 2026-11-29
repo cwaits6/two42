@@ -356,6 +356,7 @@ export default async function ServingSchedulePage({
             groupName={group.name}
             members={rosterMembers}
             candidates={rosterCandidates}
+            isPrayerTeam={prayerTeam?.id === teamId}
           />
         </div>
       )}

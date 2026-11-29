@@ -423,6 +423,7 @@ export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, child
         groupId={groupId}
         groupName={groupName}
         readOnly={leaderOnly(rosterTeam)}
+        isPrayerTeam={prayerTeamId === undefined ? null : rosterTeam?.id === prayerTeamId}
         onClose={() => setRosterTeam(null)}
         onCountChange={(teamId, count) =>
           setMemberCounts((prev) => ({ ...prev, [teamId]: count }))
