@@ -63,3 +63,22 @@ export function can(group: Pick<ActiveGroup, "abilities">, ability: GroupAbility
 export function isGroupLeader(group: Pick<ActiveGroup, "role">): boolean {
   return group.role === "leader";
 }
+
+/**
+ * Who in the group may change a team's roster, as can_change_team_members()
+ * decides it:
+ * "full" adds, removes and changes leads; "non-leads" (a team lead without
+ * the wider right) changes only rows that aren't leads. The prayer team's
+ * roster is a group leader's, not Manage teams'. `isPrayerTeam` undefined
+ * means it couldn't be read, so the team is treated as the prayer team.
+ */
+export function teamRosterAccess(viewer: {
+  isLeader: boolean;
+  managesTeams: boolean;
+  isTeamLead: boolean;
+  isPrayerTeam: boolean | undefined;
+}): "full" | "non-leads" | null {
+  const full = viewer.isPrayerTeam === false ? viewer.managesTeams : viewer.isLeader;
+  if (full) return "full";
+  return viewer.isTeamLead ? "non-leads" : null;
+}

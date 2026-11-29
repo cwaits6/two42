@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can, isGroupLeader } from "@/lib/groups/abilities";
+import { can, isGroupLeader, teamRosterAccess } from "@/lib/groups/abilities";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { ownSignupLabel, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
 import {
@@ -108,9 +108,13 @@ export default async function ServingSchedulePage({
   const isMember = !!membership;
   const isTeamLead = membership?.is_leader === true;
   const canManageServing = managesTeams || isTeamLead;
-  // The prayer team's roster is a leader's or its lead's alone.
-  const mightBePrayerTeam = prayerTeam === undefined || prayerTeam?.id === teamId;
-  const canManageRoster = (mightBePrayerTeam ? isGroupLeader(group) : managesTeams) || isTeamLead;
+  const canManageRoster =
+    teamRosterAccess({
+      isLeader: isGroupLeader(group),
+      managesTeams,
+      isTeamLead,
+      isPrayerTeam: prayerTeam === undefined ? undefined : prayerTeam?.id === teamId,
+    }) !== null;
   // A team with signups off is a roster only, so it is reachable only by the
   // people who can change that roster or turn signups on.
   if (!settings?.enabled && !canManageServing) redirect(servingHref);
@@ -154,6 +158,7 @@ export default async function ServingSchedulePage({
   // put on a team. A null embed is a profile RLS hides from the viewer.
   let rosterMembers: TeamRosterMember[] = [];
   let rosterCandidates: TeamRosterPerson[] = [];
+  let rosterHiddenCount = 0;
   if (canManageRoster && !rosterUnavailable) {
     const person = (p: RosterProfile): TeamRosterPerson => ({
       id: p.id,
@@ -168,7 +173,10 @@ export default async function ServingSchedulePage({
     const onTeam = new Set<string>();
     for (const row of memberRows ?? []) {
       const p = row.profiles as unknown as RosterProfile | null;
-      if (!p) continue;
+      if (!p) {
+        rosterHiddenCount += 1;
+        continue;
+      }
       onTeam.add(p.id);
       if (p.role === "pending") continue;
       rosterMembers.push({ ...person(p), is_leader: row.is_leader });
@@ -344,6 +352,14 @@ export default async function ServingSchedulePage({
         </>
       )}
 
+      {managesTeams && !canManageRoster && (
+        <p className="mt-10 text-base text-muted-foreground">
+          {prayerTeam === undefined
+            ? "Couldn't check which team is the prayer team. Reload the page to change who is on this team."
+            : "Only a leader or the team's lead changes who is on the prayer team."}
+        </p>
+      )}
+
       {canManageRoster && rosterUnavailable && (
         <ErrorState thing="the team roster" className="mt-10" />
       )}
@@ -357,6 +373,7 @@ export default async function ServingSchedulePage({
             members={rosterMembers}
             candidates={rosterCandidates}
             isPrayerTeam={prayerTeam?.id === teamId}
+            hiddenCount={rosterHiddenCount}
           />
         </div>
       )}

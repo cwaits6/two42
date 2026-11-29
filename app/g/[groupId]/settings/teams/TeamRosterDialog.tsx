@@ -32,6 +32,8 @@ interface TeamRosterDialogProps {
   groupName: string;
   /** Shows who is on the team without the controls to change it. */
   readOnly?: boolean;
+  /** False for a team lead changing only the rows that aren't leads. */
+  canChangeLeads?: boolean;
   /** Whether this is the group's prayer team; null when that couldn't be read. */
   isPrayerTeam?: boolean | null;
   onClose: () => void;
@@ -50,6 +52,7 @@ export function TeamRosterDialog({
   groupId,
   groupName,
   readOnly = false,
+  canChangeLeads = true,
   isPrayerTeam = false,
   onClose,
   onCountChange,
@@ -330,37 +333,41 @@ export function TeamRosterDialog({
                   </span>
                   {readOnly ? null : mode === "roster" ? (
                     <>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={busy === p.id}
-                        onClick={() => handleLeaderChange(p, !leaders.has(p.id))}
-                        aria-label={
-                          leaders.has(p.id)
-                            ? `Remove ${displayName(p)} as team lead of ${team?.name}`
-                            : `Make ${displayName(p)} team lead of ${team?.name}`
-                        }
-                        className={
-                          leaders.has(p.id)
-                            ? "text-brand-accent-text hover:text-muted-foreground"
-                            : "text-muted-foreground hover:text-brand-accent-text"
-                        }
-                      >
-                        <Star
-                          aria-hidden="true"
-                          fill={leaders.has(p.id) ? "currentColor" : "none"}
-                        />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={busy === p.id}
-                        onClick={() => handleChange(p, false)}
-                        aria-label={`Remove ${displayName(p)} from ${team?.name}`}
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        <X aria-hidden="true" />
-                      </Button>
+                      {canChangeLeads && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={busy === p.id}
+                          onClick={() => handleLeaderChange(p, !leaders.has(p.id))}
+                          aria-label={
+                            leaders.has(p.id)
+                              ? `Remove ${displayName(p)} as team lead of ${team?.name}`
+                              : `Make ${displayName(p)} team lead of ${team?.name}`
+                          }
+                          className={
+                            leaders.has(p.id)
+                              ? "text-brand-accent-text hover:text-muted-foreground"
+                              : "text-muted-foreground hover:text-brand-accent-text"
+                          }
+                        >
+                          <Star
+                            aria-hidden="true"
+                            fill={leaders.has(p.id) ? "currentColor" : "none"}
+                          />
+                        </Button>
+                      )}
+                      {(canChangeLeads || !leaders.has(p.id)) && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={busy === p.id}
+                          onClick={() => handleChange(p, false)}
+                          aria-label={`Remove ${displayName(p)} from ${team?.name}`}
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
+                      )}
                     </>
                   ) : (
                     <Button

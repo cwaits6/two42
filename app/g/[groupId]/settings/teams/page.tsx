@@ -10,6 +10,7 @@ import { todayIn } from "@/lib/serving/dates";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
+import { logError } from "@/lib/log";
 import { ServingLinkModeForm } from "./ServingLinkModeForm";
 import { ServingStats } from "./ServingStats";
 import { TeamsManager } from "./TeamsManager";
@@ -35,13 +36,22 @@ export default async function GroupTeamsSettingsPage({
   if (!profile) redirect("/dashboard");
 
   const isLeader = isGroupLeader(group);
-  const [settings, zone, prayerTeam] = await Promise.all([
+  const [settings, zone, prayerTeam, { data: ledRows, error: ledError }] = await Promise.all([
     // getGroupSettings logs its own failure; the section reports it.
     getGroupSettings(supabase, profile.org_id, group.id).catch(() => null),
     getOrgTimeZone(),
     // getPrayerTeam logs its own failure; undefined keeps every roster leader-only.
     getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
+    supabase
+      .from("team_members")
+      .select("team_id")
+      .eq("org_id", profile.org_id)
+      .eq("profile_id", user.id)
+      .eq("is_leader", true),
   ]);
+  // Without it the viewer is treated as leading no team: a lead loses only the
+  // prayer team's roster here, and keeps it on the team's serving page.
+  if (ledError) logError("led teams read failed", ledError, { route: "/g/[groupId]/settings/teams" });
 
   return (
     <TeamsManager
@@ -49,6 +59,7 @@ export default async function GroupTeamsSettingsPage({
       groupName={group.name}
       prayerTeamId={prayerTeam === undefined ? undefined : (prayerTeam?.id ?? null)}
       isLeader={isLeader}
+      ledTeamIds={(ledRows ?? []).map((r) => r.team_id)}
     >
       {/* The serving email setting is a group setting, which only leaders change. */}
       {isLeader && (

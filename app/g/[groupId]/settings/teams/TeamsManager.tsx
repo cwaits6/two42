@@ -33,6 +33,7 @@ import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamRosterDialog } from "./TeamRosterDialog";
 import { RemoveTeamDialog } from "./RemoveTeamDialog";
+import { teamRosterAccess } from "@/lib/groups/abilities";
 import { IconPicker } from "./IconPicker";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -81,11 +82,20 @@ interface TeamsManagerProps {
    */
   prayerTeamId: string | null | undefined;
   isLeader: boolean;
+  /** Teams the viewer leads. */
+  ledTeamIds: string[];
   /** The group's serving settings, shown under its teams. */
   children?: ReactNode;
 }
 
-export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, children }: TeamsManagerProps) {
+export function TeamsManager({
+  groupId,
+  groupName,
+  prayerTeamId,
+  isLeader,
+  ledTeamIds,
+  children,
+}: TeamsManagerProps) {
   const [teams, setTeams] = useState<MemberGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -93,6 +103,16 @@ export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, child
   const [rosterTeam, setRosterTeam] = useState<MemberGroup | null>(null);
   const leaderOnly = (team: MemberGroup | null) =>
     !isLeader && (prayerTeamId === undefined || team?.id === prayerTeamId);
+  // This page opens only for people with Manage teams.
+  const rosterAccess = (team: MemberGroup | null) =>
+    team
+      ? teamRosterAccess({
+          isLeader,
+          managesTeams: true,
+          isTeamLead: ledTeamIds.includes(team.id),
+          isPrayerTeam: prayerTeamId === undefined ? undefined : team.id === prayerTeamId,
+        })
+      : null;
   const [removing, setRemoving] = useState<MemberGroup | null>(null);
   const [form, setForm] = useState<TeamFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -422,7 +442,8 @@ export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, child
         team={rosterTeam}
         groupId={groupId}
         groupName={groupName}
-        readOnly={leaderOnly(rosterTeam)}
+        readOnly={rosterAccess(rosterTeam) === null}
+        canChangeLeads={rosterAccess(rosterTeam) === "full"}
         isPrayerTeam={prayerTeamId === undefined ? null : rosterTeam?.id === prayerTeamId}
         onClose={() => setRosterTeam(null)}
         onCountChange={(teamId, count) =>

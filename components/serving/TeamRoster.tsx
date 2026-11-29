@@ -53,6 +53,8 @@ interface TeamRosterProps {
   /** Members of the team's group who are not on the team. */
   candidates: TeamRosterPerson[];
   isPrayerTeam?: boolean;
+  /** People on the team whose profiles the viewer can't see, so not in `members`. */
+  hiddenCount?: number;
 }
 
 /**
@@ -61,7 +63,15 @@ interface TeamRosterProps {
  * for anyone who is not a team lead. Writes run on the cookie-bound browser
  * client, so the team_members policies decide.
  */
-export function TeamRoster({ teamId, teamName, groupName, members, candidates, isPrayerTeam = false }: TeamRosterProps) {
+export function TeamRoster({
+  teamId,
+  teamName,
+  groupName,
+  members,
+  candidates,
+  isPrayerTeam = false,
+  hiddenCount = 0,
+}: TeamRosterProps) {
   const router = useRouter();
   const [mode, setMode] = useState<"roster" | "add">("roster");
   const [query, setQuery] = useState("");
@@ -149,8 +159,14 @@ export function TeamRoster({ teamId, teamName, groupName, members, candidates, i
         <p className="mb-4 text-base text-muted-foreground">People on this team read requests shared with the prayer team.</p>
       )}
 
+      {mode === "roster" && hiddenCount > 0 && (
+        <p className="mb-4 text-base text-muted-foreground">
+          {hiddenCount} on this team {hiddenCount === 1 ? "is" : "are"} not visible to you.
+        </p>
+      )}
+
       {mode === "roster" ? (
-        members.length === 0 ? (
+        members.length === 0 && hiddenCount === 0 ? (
           <p className="py-6 text-base text-muted-foreground">
             No one is on this team yet. Use Add person to build the roster.
           </p>

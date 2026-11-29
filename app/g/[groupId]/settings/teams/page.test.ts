@@ -20,13 +20,27 @@ vi.mock("@/lib/groups/server", () => ({
   requireGroupSettingsAccess: (groupId: string, needs: string) => requireGroupSettingsAccess(groupId, needs),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
+let ledTeams: { data: { team_id: string }[] | null; error: unknown };
+const ledTeamFilters: [string, unknown][] = [];
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => ({
-      select: () => ({ eq: () => ({ single: async () => ({ data: { org_id: "o1" }, error: null }) }) }),
-    }),
+    from: (table: string) => {
+      if (table === "profiles") {
+        return { select: () => ({ eq: () => ({ single: async () => ({ data: { org_id: "o1" }, error: null }) }) }) };
+      }
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => {
+          ledTeamFilters.push([column, value]);
+          return chain;
+        },
+        then: (resolve: (v: unknown) => unknown) => resolve(ledTeams),
+      };
+      return chain;
+    },
   }),
 }));
+vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
 let settings: Promise<unknown>;
 vi.mock("@/lib/groups/settings", () => ({ getGroupSettings: () => settings }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
@@ -70,6 +84,8 @@ beforeEach(() => {
   requireGroupSettingsAccess.mockResolvedValue(leader);
   settings = Promise.resolve({ serving_link_mode: "login" });
   prayerTeam = null;
+  ledTeams = { data: [], error: null };
+  ledTeamFilters.length = 0;
 });
 
 describe("GroupTeamsSettingsPage", () => {
@@ -117,5 +133,19 @@ describe("GroupTeamsSettingsPage", () => {
     expect(nodes.some((e) => e.type === ServingLinkModeForm)).toBe(false);
     expect(nodes.some((e) => e.type === ErrorState)).toBe(false);
     expect(nodes.some((e) => e.type === ServingStats)).toBe(true);
+  });
+
+  it("tells the teams which ones the viewer leads, and none when that can't be read", async () => {
+    ledTeams = { data: [{ team_id: "t1" }], error: null };
+    expect((await render()).props).toMatchObject({ ledTeamIds: ["t1"] });
+    expect(ledTeamFilters).toEqual(
+      expect.arrayContaining([
+        ["org_id", "o1"],
+        ["profile_id", "me"],
+        ["is_leader", true],
+      ]),
+    );
+    ledTeams = { data: null, error: { message: "boom" } };
+    expect((await render()).props).toMatchObject({ ledTeamIds: [] });
   });
 });

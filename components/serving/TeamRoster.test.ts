@@ -49,7 +49,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function mount(candidates: TeamRosterPerson[] = [zoe], isPrayerTeam = false) {
+async function mount(candidates: TeamRosterPerson[] = [zoe], isPrayerTeam = false, hiddenCount = 0) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -62,6 +62,7 @@ async function mount(candidates: TeamRosterPerson[] = [zoe], isPrayerTeam = fals
         members: [{ ...henry, is_leader: false }],
         candidates,
         isPrayerTeam,
+        hiddenCount,
       }),
     ),
   );
@@ -178,5 +179,11 @@ describe("TeamRoster on the prayer team", () => {
   it("says nothing of it on another team", async () => {
     await mount();
     expect(document.body.textContent).not.toContain(note);
+  });
+
+  it("counts the people on it who aren't listed, beside the names it shows", async () => {
+    await mount([zoe], true, 1);
+    expect(document.body.textContent).toContain("1 on this team is not visible to you.");
+    expect(document.body.textContent).toContain("Henry Mockingham");
   });
 });
