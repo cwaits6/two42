@@ -1,7 +1,8 @@
 name: Deploy release
 
-# Production changes only here, built from a release tag, schema first:
-# migrations, then the edge functions, then the app, then the docs site.
+# Production changes only here, built from a release tag. The app builds while
+# the migrations and edge functions deploy, and goes live only after both
+# succeed; the docs site follows the app.
 # release-please publishes the release with an App token, which is what lets
 # `release: published` start this workflow.
 #
@@ -126,9 +127,11 @@ jobs:
       - name: Deploy edge functions
         run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records --yes
 
+  # Runs alongside migrate. --skip-domain keeps the new deployment off the
+  # production domains until the promote job, after migrate succeeds.
   app:
-    name: Deploy the app to production
-    needs: [resolve, migrate]
+    name: Build the app for production
+    needs: resolve
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -163,12 +166,32 @@ jobs:
       - name: Deploy
         id: deploy
         run: |
-          url=$(vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN")
+          url=$(vercel deploy --prebuilt --prod --skip-domain --token "$VERCEL_TOKEN")
           echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Put the new app live
+    needs: [resolve, migrate, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions: {}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Promote the deployment to the production domains
+        env:
+          DEPLOYMENT_URL: ${{ needs.app.outputs.url }}
+        run: vercel promote "$DEPLOYMENT_URL" --yes --timeout 5m --token "$VERCEL_TOKEN"
 
   docs:
     name: Deploy the docs site to production
-    needs: [resolve, app]
+    needs: [resolve, promote]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -211,7 +234,7 @@ jobs:
 
   summary:
     name: Summary
-    needs: [resolve, migrate, app, docs]
+    needs: [resolve, migrate, app, promote, docs]
     if: always() && needs.resolve.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -224,6 +247,7 @@ jobs:
           MIGRATE: ${{ needs.resolve.outputs.migrate }}
           MIGRATE_RESULT: ${{ needs.migrate.result }}
           APP_RESULT: ${{ needs.app.result }}
+          PROMOTE_RESULT: ${{ needs.promote.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
           APP_DEPLOYMENT: ${{ needs.app.outputs.url }}
           DOCS_DEPLOYMENT: ${{ needs.docs.outputs.url }}
@@ -243,7 +267,8 @@ jobs:
             else
               echo "| Functions (migrations skipped: not the newest release) | $MIGRATE_RESULT |"
             fi
-            echo "| App | $APP_RESULT |"
+            echo "| App build | $APP_RESULT |"
+            echo "| App live | $PROMOTE_RESULT |"
             echo "| Docs site | $DOCS_RESULT |"
             echo
             echo "- App: $APP_URL"

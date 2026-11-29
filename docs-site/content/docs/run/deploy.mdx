@@ -119,27 +119,30 @@ This repository deploys only from GitHub Actions. Pull requests get no deploymen
 
 ### Staging
 
-Every push to `main` runs **Deploy staging** ([`.github/workflows/deploy-staging.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-staging.yml)), in this order:
+Every push to `main` runs **Deploy staging** ([`.github/workflows/deploy-staging.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-staging.yml)). Two jobs start together:
 
-1. `supabase db push` to the staging Supabase project.
-2. `supabase functions deploy` to the same project.
-3. A dump of the `public` schema to `supabase/schema.sql`, committed through a GitHub App so the commit is signed.
-4. `vercel pull --environment=preview`, `vercel build` and `vercel deploy --prebuilt` for the app.
-5. `vercel alias set` to point the staging address, the `STAGING_ALIAS` variable, at the new deployment.
-6. A signed-out request to the staging address, which must be refused. The run fails if staging answers it.
+- `supabase db push` to the staging Supabase project, then `supabase functions deploy` to the same project.
+- `vercel pull --environment=preview`, `vercel build` and `vercel deploy --prebuilt` for the app. The new deployment takes no traffic yet.
 
-The app deploys only after the migrations and functions succeed. Vercel's Preview environment holds staging's variables, with `NEXT_PUBLIC_STAGING=1`, which shows a "Staging" banner on every page and sends `X-Robots-Tag: noindex`. Vercel Authentication keeps staging to people signed in to the Vercel team. Staging holds test data only, never a copy of production, and sends email from its own Resend key and address.
+When both succeed:
+
+1. `vercel alias set` points the staging address, the `STAGING_ALIAS` variable, at the new deployment.
+2. A signed-out request to the staging address must be refused. The run fails if staging answers it.
+
+Alongside those, a dump of the `public` schema is committed to `supabase/schema.sql` through a GitHub App, so the commit is signed.
+
+The staging address moves to the new app only after the migrations and functions succeed. Vercel's Preview environment holds staging's variables, with `NEXT_PUBLIC_STAGING=1`, which shows a "Staging" banner on every page and sends `X-Robots-Tag: noindex`. Vercel Authentication keeps staging to people signed in to the Vercel team. Staging holds test data only, never a copy of production, and sends email from its own Resend key and address.
 
 Run it by hand from `main` (Actions → Deploy staging → Run workflow) to deploy again, for example after the free staging Supabase project was paused.
 
 ### Production
 
-Merging the release pull request is the only step. release-please tags `v<version>` and publishes the release, and **Deploy release** ([`.github/workflows/deploy-release.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-release.yml)) builds from that tag, in this order:
+Merging the release pull request is the only step. release-please tags `v<version>` and publishes the release, and **Deploy release** ([`.github/workflows/deploy-release.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-release.yml)) builds from that tag. Two jobs start together:
 
-1. `supabase db push` to the production Supabase project.
-2. `supabase functions deploy` to the same project.
-3. `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod` for the app.
-4. The same for the docs site.
+- `supabase db push` to the production Supabase project, then `supabase functions deploy` to the same project.
+- `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod --skip-domain` for the app, which keeps the new deployment off the production domains.
+
+When both succeed, `vercel promote` puts the new app on the production domains, then the docs site deploys with `vercel deploy --prebuilt --prod`.
 
 The run's summary names the tag, the commit and the addresses.
 
