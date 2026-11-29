@@ -48,7 +48,7 @@ describe("recordsLabel", () => {
 
 describe("changeableFilled", () => {
   it("lists the filled details the member may change, never a locked one", () => {
-    expect(changeableFilled(records, { household: false }).map((f) => f.label)).toEqual(["Preferred name", "Mobile phone"]);
+    expect(changeableFilled(records).map((f) => f.label)).toEqual(["Preferred name", "Mobile phone"]);
   });
 
   it("names the household's anniversary from the household's records, linking to the Household tab", () => {
@@ -65,14 +65,13 @@ describe("changeableFilled", () => {
       },
       noticeDue: false,
     };
-    const listed = changeableFilled(person, { household: true, householdRecords });
+    const listed = changeableFilled(person, householdRecords);
     expect(listed.find((f) => f.field === "anniversary")).toEqual({
       field: "anniversary",
       label: "Anniversary",
       href: "?tab=household#anniversary_month",
     });
     expect(listed.map((f) => f.field)).not.toContain("grade");
-    expect(changeableFilled(person, { household: false, householdRecords }).map((f) => f.field)).not.toContain("anniversary");
   });
 
   it("never names the anniversary from a person's own old source", () => {
@@ -84,7 +83,7 @@ describe("changeableFilled", () => {
         anniversary: { state: "records", churchValue: { anniversary_month: 6, anniversary_day: 1, anniversary_year: 1985 } },
       },
     };
-    expect(changeableFilled(person, { household: true, householdRecords: null }).map((f) => f.field)).not.toContain(
+    expect(changeableFilled(person, null).map((f) => f.field)).not.toContain(
       "anniversary",
     );
   });

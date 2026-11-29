@@ -82,16 +82,15 @@ export const NOTICE_FIELDS: Record<ValueField, { href: string; household?: true 
 /**
  * The filled details the member may change, for the one-time notice. The
  * anniversary's source is the household's, so it is read from the household's
- * records, and listed only for someone in a household.
+ * records, which someone with no household has none of.
  */
 export function changeableFilled(
   records: ProfileRecords | null | undefined,
-  { household, householdRecords }: { household: boolean; householdRecords?: ProfileRecords | null },
+  householdRecords?: ProfileRecords | null,
 ): { field: ValueField; label: string; href: string }[] {
   return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
     ([field, link]) =>
       link &&
-      (household || !link.household) &&
       recordsLabel(link.household ? householdRecords : records, field)?.kind === "records"
         ? [{ field, label: FIELD_LABELS[field], href: link.href }]
         : [],
