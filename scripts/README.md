@@ -3,7 +3,10 @@
 ## `check-scheduled-jobs.sql` — did the last six hours of cron firings work?
 
 Run by `.github/workflows/scheduled-jobs-check.yml` every six hours, at 03:30,
-09:30, 15:30 and 21:30 UTC. Each run covers every firing in the six hours
+09:30, 15:30 and 21:30 UTC, in the `production-checks` environment, which holds
+the production project's credentials and only `main` can use. It runs the
+script from the newest release tag, the code production is running, not from
+`main`. Each run covers every firing in the six hours
 before it: the hourly `send-serving-reminders-hourly` job, the nightly
 `clean-up-expired-data-nightly` job at 09:00 UTC, the
 `send-event-reminders-daily` and `send-supper-reminders-daily` jobs at 15:00, 16:00 and 17:00 UTC and, on the
@@ -13,7 +16,9 @@ means the vault's `cron_service_role_key` matches none of the function's keys.
 
 The rules live in `private.scheduled_jobs_check(_now)`, defined in a migration
 so `supabase/tests/scheduled_jobs_check_suite.sql` can run them against made-up
-firings; the script only calls it. It reads, and prints statuses and counts,
+firings; the script only calls it. The workflow runs it with `--read-only`,
+as `supabase_read_only_user`, which may execute that function and nothing else
+in `private`, so its token needs only Database read. It reads, and prints statuses and counts,
 never return messages or response bodies, because the logs are public. `pg_net`
 keeps responses for 6 hours, so the schedule can't be stretched; set
 `scheduled_check.now` to check an earlier window by hand. The job names and

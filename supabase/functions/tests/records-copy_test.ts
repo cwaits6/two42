@@ -279,6 +279,21 @@ Deno.test("a household that never set or cleared its anniversary gets the first 
   }
 });
 
+Deno.test("someone who joins a household keeps the date it entered and fills an empty one", () => {
+  const church = person({ anniversary: { month: 6, day: 1, year: 2001 } });
+  const entered = { anniversary_month: 9, anniversary_day: 20, anniversary_year: 1998 };
+  const joined = (household: Columns) =>
+    planPersonCopy(input({ anniversary: "member" }, { person: church, current: housed({ household }) }));
+
+  const kept = joined(entered);
+  assertEquals(kept.household, {});
+  assertEquals(kept.values, [{ field: "anniversary", state: "changed", church_value: { anniversary_month: 6, anniversary_day: 1, anniversary_year: 2001 } }]);
+
+  const filled = joined(NO_ANNIVERSARY);
+  assertEquals(filled.household, { anniversary_month: 6, anniversary_day: 1, anniversary_year: 2001 });
+  assertEquals(filled.filled, ["anniversary"]);
+});
+
 Deno.test("the church's photo is downloaded only to fill an empty photo or follow a new one", () => {
   const withPhoto = person({ photo: "77" });
   const empty = planPersonCopy(input({ photo: "member" }, { person: withPhoto }));
