@@ -33,6 +33,8 @@ export function recordsLabel(records: ProfileRecords | null | undefined, field: 
   if (!value) return null;
   if (field !== "preferred_name" && records?.settings[field] === "locked") return { kind: "locked" };
   if (value.state === "records") return { kind: "records" };
+  // A clear the church has no value behind, never supplied or with the field turned off, is just the member's.
+  if (Object.values(value.churchValue).every(blank)) return null;
   const church = Object.fromEntries(Object.entries(value.churchValue).filter(([key]) => key !== "photo"));
   return { kind: "changed", churchValue: Object.values(church).some((v) => !blank(v)) ? church : null };
 }
@@ -77,14 +79,20 @@ export const NOTICE_FIELDS: Record<ValueField, { href: string; household?: true 
   grade: null,
 };
 
-/** The filled details the member may change, for the one-time notice; the anniversary only for someone in a household. */
+/**
+ * The filled details the member may change, for the one-time notice. The
+ * anniversary's source is the household's, so it is read from the household's
+ * records, and listed only for someone in a household.
+ */
 export function changeableFilled(
   records: ProfileRecords | null | undefined,
-  { household }: { household: boolean },
+  { household, householdRecords }: { household: boolean; householdRecords?: ProfileRecords | null },
 ): { field: ValueField; label: string; href: string }[] {
   return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
     ([field, link]) =>
-      link && (household || !link.household) && recordsLabel(records, field)?.kind === "records"
+      link &&
+      (household || !link.household) &&
+      recordsLabel(link.household ? householdRecords : records, field)?.kind === "records"
         ? [{ field, label: FIELD_LABELS[field], href: link.href }]
         : [],
   );

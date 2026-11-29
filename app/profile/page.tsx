@@ -146,11 +146,6 @@ export default async function ProfilePage() {
     );
   }
   const records = recordsRead.byProfile[user.id];
-  // The anniversary's source is the household's, so the notice names it from there.
-  const householdAnniversary = householdRead.records?.values.anniversary;
-  const noticeRecords = householdAnniversary
-    ? { ...records, values: { ...records.values, anniversary: householdAnniversary } }
-    : records;
   profile.avatar_url = signed[0];
   if (family) family.photo_url = signed[1];
   householdProfiles.forEach((p, i) => {
@@ -167,7 +162,7 @@ export default async function ProfilePage() {
       {records.noticeDue && (
         <RecordsNotice
           profileId={profile.id}
-          fields={changeableFilled(noticeRecords, { household: !!family }).map(({ label, href }) => ({ label, href }))}
+          fields={changeableFilled(records, { household: !!family, householdRecords: householdRead.records }).map(({ label, href }) => ({ label, href }))}
         />
       )}
 
