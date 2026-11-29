@@ -3011,6 +3011,9 @@ isOneToOne: false
 "person_deletion_outcomes":
 { Args: { "_org_id": string,"_person_id": string }; Returns: Json
                            },
+"prayer_request_admits_reader":
+{ Args: { "_audience": Database["public"]['Enums']["prayer_audience"],"_author_id": string,"_group_id": string,"_prayer_team_id": string }; Returns: boolean
+                           },
 "prayer_request_visible_author":
 { Args: { "_request_id": string }; Returns: string
                            },

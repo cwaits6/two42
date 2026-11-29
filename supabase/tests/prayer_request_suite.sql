@@ -43,8 +43,12 @@ select is(
 select is(
   (select count(*)::int from pg_policies
     where schemaname = 'public' and tablename = 'prayer_requests' and cmd = 'SELECT'
-      and qual like '%app_request_org_id()%' and qual like '%is_group_member(group_id)%'),
-  1, 'the prayer_requests read policy is org isolation plus group membership');
+      and qual like '%app_request_org_id()%' and qual like '%prayer_request_admits_reader(group_id,%'),
+  1, 'the prayer_requests read policy is org isolation plus the reader rule');
+select ok(
+  (select prosrc like '%is_group_member(_group_id)%' from pg_proc
+    where oid = 'public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid)'::regprocedure),
+  'the reader rule requires group membership');
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 -- Org A: author leads group A, reader is a plain member of it. Org B: its

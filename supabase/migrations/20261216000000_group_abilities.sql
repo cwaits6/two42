@@ -1403,16 +1403,32 @@ comment on function public.supper_tables_publish(uuid) is
 -- Praying counts follow without a policy change: the prayer_responses read and
 -- insert policies require the request to be readable under this policy, and
 -- prayer_wall is security invoker.
+-- The one statement of who may read a request; the read policy and the
+-- definer below both call it. No search_path is set so the planner can inline
+-- it into the policy, which is why every name is schema-qualified.
+create function public.prayer_request_admits_reader(
+  _group_id uuid, _audience public.prayer_audience, _author_id uuid, _prayer_team_id uuid
+) returns boolean
+  language sql stable
+as $$
+  select public.is_group_member(_group_id)
+    and (_audience = 'group'::public.prayer_audience
+      or _author_id = auth.uid()
+      or public.is_prayer_team_member(_group_id, _prayer_team_id));
+$$;
+
+revoke execute on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid) from public, anon;
+grant execute on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid) to authenticated;
+
+comment on function public.prayer_request_admits_reader(uuid, public.prayer_audience, uuid, uuid) is
+  'Whether the caller (auth.uid()) may read a prayer request with these columns: a group member, and the request is whole-group, theirs, or for the group''s prayer team while they are on it. Leaders and church admins get no other arm. Security invoker; tenancy stays with the caller''s org predicate.';
+
 drop policy "Group members can view prayer requests" on public.prayer_requests;
 create policy "Group members can view prayer requests" on public.prayer_requests
   for select to authenticated
   using (org_id = (select public.app_request_org_id())
-    and public.is_group_member(group_id)
-    and (audience = 'group'
-      or author_id = (select auth.uid())
-      or public.is_prayer_team_member(group_id, prayer_team_id)));
+    and public.prayer_request_admits_reader(group_id, audience, author_id, prayer_team_id));
 
--- A definer function, so it repeats the audience rule rather than inherit it.
 create or replace function public.prayer_request_visible_author(_request_id uuid) returns uuid
   language sql stable security definer
   set search_path = ''
@@ -1422,12 +1438,11 @@ as $$
   join public.profiles p on p.id = r.author_id and p.org_id = r.org_id
   where r.id = _request_id
     and r.org_id = public.app_request_org_id()
-    and public.is_group_member(r.group_id)
+    and public.prayer_request_admits_reader(r.group_id, r.audience, r.author_id, r.prayer_team_id)
     and (
       r.author_id = auth.uid()
       or (
         not r.is_anonymous
-        and (r.audience = 'group' or public.is_prayer_team_member(r.group_id, r.prayer_team_id))
         and (
           public.is_admin()
           or (p.family_id is not null and p.family_id = public.current_family_id())
