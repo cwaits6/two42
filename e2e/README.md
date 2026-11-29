@@ -216,14 +216,11 @@ do not belong here. Before writing one:
 5. Loosen the rule locally once, watch the spec fail, restore it, and say
    which rule in the PR body.
 
-## Promotion to a required check
+## Required check
 
-The job is not in the "Protect main" ruleset. Add it only after ten
-consecutive green runs on `main`, so a flaky selector cannot block an
-unrelated merge. If it turns flaky after that, it is removed, not retried
-into submission. A run where the path gate skipped the job still reports
-green, so count only runs whose step summary says "Playwright boundaries: ran"
-toward the ten. `supabase start` in the job pulls six images from a public
+The job is a required check in the "Protect main" ruleset. If it turns flaky,
+it is removed from the ruleset, not retried into submission. A run where the
+path gate skipped the job still reports green. `supabase start` in the job pulls six images from a public
 registry and has already hit a transient "Data limit exceeded" that the CLI
 retried through, so diagnose a future flake as registry quota before suspecting
 a selector.
