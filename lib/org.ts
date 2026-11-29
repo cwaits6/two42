@@ -16,25 +16,34 @@ export function normalizeHost(rawHost: string): string {
 }
 
 /**
- * The app serves one canonical host: the `NEXT_PUBLIC_SITE_URL` host. True
- * for it and for the closed, static set a deployment is also legitimately
- * reached on — local dev and Vercel preview URLs. The host never names an
- * org, so this is a yes/no gate and nothing more; never widen it
- * dynamically. Takes an already-normalized host.
+ * The app serves the `NEXT_PUBLIC_SITE_URL` host, and the
+ * `NEXT_PUBLIC_PUBLIC_SITE_URL` host when one is set. True for those and for
+ * the closed, static set a deployment is also legitimately reached on —
+ * local dev and Vercel deployment URLs. The host never names an org, so this
+ * is a yes/no gate and nothing more; never widen it dynamically. Takes an
+ * already-normalized host.
  */
 export function isExpectedHost(
   host: string,
-  opts: { siteUrl: string }
+  opts: { siteUrl: string; publicUrl?: string }
 ): boolean {
   if (host === "localhost" || host === "127.0.0.1") return true;
   if (host.endsWith(".vercel.app")) return true;
+  // A malformed value 404s that host entirely; without these logs that
+  // happens with zero operator signal.
   try {
     const siteHost = normalizeHost(new URL(opts.siteUrl).host);
     if (siteHost && host === siteHost) return true;
   } catch (err) {
-    // A malformed value on the deployment's own host 404s the entire site;
-    // without this log that happens with zero operator signal.
     logError("isExpectedHost: malformed NEXT_PUBLIC_SITE_URL", err);
+  }
+  if (opts.publicUrl) {
+    try {
+      const publicHost = normalizeHost(new URL(opts.publicUrl).host);
+      if (publicHost && host === publicHost) return true;
+    } catch (err) {
+      logError("isExpectedHost: malformed NEXT_PUBLIC_PUBLIC_SITE_URL", err);
+    }
   }
   return false;
 }

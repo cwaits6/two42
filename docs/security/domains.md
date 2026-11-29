@@ -1,9 +1,19 @@
-# Hosts — one canonical host, no per-org web domains
+# Hosts — the app host, the public host, no per-org web domains
 
-The app serves all traffic from a single canonical host, the
-`NEXT_PUBLIC_SITE_URL` host (`two42.io` in production). Org subdomains
-(`<slug>.two42.io`) and tenant custom web domains are retired. The tenancy
-rules this sits inside are in [`tenancy-model.md`](tenancy-model.md).
+The app serves all signed-in traffic from one canonical host, the
+`NEXT_PUBLIC_SITE_URL` host (`app.two42.io` in production). An optional public
+host, `NEXT_PUBLIC_PUBLIC_SITE_URL` (`two42.io` in production), serves only the
+landing page, Privacy and Terms. Org subdomains (`<slug>.two42.io`) and tenant
+custom web domains are retired. The tenancy rules this sits inside are in
+[`tenancy-model.md`](tenancy-model.md).
+
+| | App | Public pages | Docs |
+|--|--|--|--|
+| Production | `app.two42.io` | `two42.io` | `docs.two42.io` |
+| Staging | the `STAGING_ALIAS` address on `vercel.app` | none | none |
+
+A self-hosted install leaves `NEXT_PUBLIC_PUBLIC_SITE_URL` unset, and its one
+host serves everything, as before the split.
 
 This page is about **web hosting**. Per-org **email sending** domains
 (`org_email_domains`, `organizations.custom_email_domain_enabled`, the
@@ -38,25 +48,53 @@ The request host never names an org.
 normalized `Host` before any client is built or any route runs. It accepts:
 
 - the `NEXT_PUBLIC_SITE_URL` host — the canonical host;
+- the `NEXT_PUBLIC_PUBLIC_SITE_URL` host, when set — the public host;
 - `localhost` and `127.0.0.1` — local dev;
-- `*.vercel.app` — preview deployments.
+- `*.vercel.app` — Vercel deployment URLs, the staging address among them.
 
 Every other host gets a bare `404` and no app response. The set is closed
-and static: nothing in the database can widen it. A request on an accepted
-host behaves identically whichever accepted host it arrived on — the host
-is a yes/no gate and carries no other meaning.
+and static: nothing in the database can widen it. The host never names an
+org. The one thing it changes is the public-host rule below.
+
+## The public host
+
+On the public host, `publicHostRedirect()` (`lib/publicHost.ts`) serves `/`,
+`/privacy`, `/terms` and the files they load (`/_next/`, `/_vercel/`, and
+icons, images and text files by extension; never anything under `/api/`).
+Every other path answers one permanent redirect (308) to the same path and
+query on the canonical host, so invite links, calendar feeds, sign-in links
+and bookmarks sent before the app moved keep working, and a POST keeps its
+method and body. The target is the canonical origin with the request's path
+and query appended, never a URL resolved from the request, so a path such as
+`//evil.example` stays a path on the canonical host. The rule is a single
+check with no list of old links, and can be removed once old links are no
+longer in use.
 
 Session cookies are host-scoped (no `Domain=` attribute; pinned by
-`lib/supabase/middleware.test.ts`), so they are never sent to a subdomain
-of the canonical host.
+`lib/supabase/middleware.test.ts`), so they are never sent to the public host
+or any other subdomain. Moving the app to its own host signs everyone out
+once.
+
+## Staging
+
+Staging is a Vercel deployment aliased to the `STAGING_ALIAS` address, built
+from `main` with Vercel's Preview environment, against its own Supabase
+project and Resend key, with seeded data only. Vercel Authentication refuses
+every signed-out request, and the staging deploy fails if a signed-out request
+is served. `NEXT_PUBLIC_STAGING=1` adds `X-Robots-Tag: noindex` in `proxy.ts`
+and a "Staging" banner on every page.
 
 ## Emailed links
 
-Every link the platform mails is built on the canonical host:
-`siteConfig.url` in the app, the `SITE_URL` function secret in the cron edge
-functions (`send-event-reminders`, `send-serving-reminders`,
+Every link the platform mails is built on the canonical host, never the
+public host: `siteConfig.url` in the app, the `SITE_URL` function secret in
+the cron edge functions (`send-event-reminders`, `send-serving-reminders`,
 `send-supper-reminders`). `SITE_URL` must be set to the canonical origin; its
-in-code fallback is `https://two42.io`.
+in-code fallback is `https://two42.io`, which the public-host rule
+redirects to the app host. The calendar feed links and the
+password-reset return address use the browser's origin, which is always the
+canonical host: the pages that build them are never served on the public
+host.
 
 ## What was removed
 
@@ -91,3 +129,20 @@ These are remote project configuration; nothing in the repo performs them.
 6. **Vercel env**: `NEXT_PUBLIC_PLATFORM_APEX`,
    `NEXT_PUBLIC_VERCEL_CNAME_TARGET` and `NEXT_PUBLIC_VERCEL_APEX_A_RECORD`
    are no longer read and can be deleted.
+
+## Moving the app to its own host
+
+Remote configuration, done once by the operator around the first release that
+carries the split:
+
+1. Before that release: in the Vercel project's Production variables set
+   `NEXT_PUBLIC_SITE_URL=https://app.two42.io` and
+   `NEXT_PUBLIC_PUBLIC_SITE_URL=https://two42.io`; both are built into the app.
+   Add `https://app.two42.io/**` to the Supabase Auth redirect URLs, keeping the
+   `two42.io` entries.
+2. Merge the release pull request. The release deploy builds from the tag.
+3. Right after: set the Supabase Auth Site URL and the `SITE_URL` function
+   secret to `https://app.two42.io`. A link sent in between still works,
+   through the redirect.
+4. Once `app.two42.io` serves the app, remove the wildcard `*.two42.io`
+   domain from the Vercel project.

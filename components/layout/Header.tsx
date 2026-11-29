@@ -5,6 +5,8 @@ import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { siteConfig } from "@/lib/config";
+import { appHref } from "@/lib/publicHost";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { Account } from "./account";
 import { AccountBlock } from "./AccountBlock";
@@ -51,7 +53,7 @@ export function Header() {
               size="lg"
               className="px-6 text-lg font-semibold"
               nativeButton={false}
-              render={<Link href="/login" />}
+              render={<Link href={appHref("/login", { siteUrl: siteConfig.url, publicUrl: siteConfig.publicUrl })} />}
             >
               Sign in
             </Button>

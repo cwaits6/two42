@@ -1,8 +1,11 @@
 import { type NextRequest } from "next/server";
+import { siteConfig } from "@/lib/config";
 import { updateSession } from "@/lib/supabase/middleware";
 
 export async function proxy(request: NextRequest) {
-  return await updateSession(request);
+  const response = await updateSession(request);
+  if (siteConfig.staging) response.headers.set("X-Robots-Tag", "noindex");
+  return response;
 }
 
 export const config = {

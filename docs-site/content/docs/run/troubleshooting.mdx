@@ -3,6 +3,9 @@ title: Troubleshooting
 description: Known failures when running two42, what causes each, and how to fix it.
 sources:
   - "lib/org.ts"
+  - "lib/publicHost.ts"
+  - ".github/workflows/deploy-staging.yml"
+  - ".github/workflows/deploy-release.yml"
   - ".env.example"
   - "lib/prayer/crypto.ts"
   - "lib/serving/config.ts"
@@ -14,9 +17,25 @@ sources:
 
 ## The site returns 404 on its own domain
 
-The app answers only on the `NEXT_PUBLIC_SITE_URL` host, plus `localhost`, `127.0.0.1` and `*.vercel.app`. Every other host gets a bare 404.
+The app answers only on the `NEXT_PUBLIC_SITE_URL` host and the `NEXT_PUBLIC_PUBLIC_SITE_URL` host, plus `localhost`, `127.0.0.1` and `*.vercel.app`. Every other host gets a bare 404.
 
-Set `NEXT_PUBLIC_SITE_URL` to your production origin and redeploy. A malformed value 404s the whole site and logs `isExpectedHost: malformed NEXT_PUBLIC_SITE_URL`.
+Set `NEXT_PUBLIC_SITE_URL` to your production origin and redeploy. Both values are built into the app, so a change takes a new build. A malformed value 404s that host and logs `isExpectedHost: malformed NEXT_PUBLIC_SITE_URL` or `isExpectedHost: malformed NEXT_PUBLIC_PUBLIC_SITE_URL`.
+
+## Every page on the public host redirects to the app
+
+With `NEXT_PUBLIC_PUBLIC_SITE_URL` set, only `/`, `/privacy` and `/terms` stay on that host; every other path answers a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. That is expected. If `/` redirects too, or the app host shows 404, the two values are swapped, or the app host is not attached to the project.
+
+## The staging deploy fails at "Check staging refuses a signed-out request"
+
+The staging address answered a signed-out request. Turn Vercel Authentication on under the project's Settings → Deployment Protection, then run **Deploy staging** again. Staging has its own data, but it must not be public.
+
+## The staging deploy fails at "Push migrations"
+
+Free Supabase projects pause after about a week without activity. Restore the staging project in the Supabase dashboard, then run **Deploy staging** again from `main`.
+
+## Deploy release fails before it starts
+
+The `production` environment accepts only `v*` tags. When running **Deploy release** by hand, choose a release tag under "Use workflow from", not `main`.
 
 ## Invite emails fail with "We couldn't send the email"
 
