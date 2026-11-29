@@ -598,6 +598,23 @@ Deno.test("the anniversary's state is the household's source, never a person's o
   ]);
 });
 
+Deno.test("a person's own old anniversary row is never read for a household with no source", async () => {
+  const HOME = "00000000-0000-0000-0000-0000000000f1";
+  const { db, rpcs } = fakeDb({
+    ...FIXTURE,
+    settings: [{ field: "anniversary", mode: "member" }],
+    states: [],
+    profiles: [{ id: P1, family_id: HOME, relationship: "primary", first_name: "Kept", last_name: "Name", phone_mobile: null }],
+    familyUnits: [{ id: HOME, anniversary_month: null, anniversary_day: null, anniversary_year: null }],
+    values: [{ profile_id: P1, field: "anniversary", state: "cleared", church_value: {} }],
+  });
+  const { source } = fakeSource();
+  const married = { ...CHURCH, anniversary: { month: 6, day: 14, year: 2001 } };
+  await refreshOrg(db, options({ ...source, peopleForCopy: () => Promise.resolve([married]) }));
+  assertEquals((rpcs[0]._expected as { states: Record<string, unknown> }).states.anniversary ?? null, null);
+  assertEquals(rpcs[0]._household, { anniversary_month: 6, anniversary_day: 14, anniversary_year: 2001 }, "a first copy fills it");
+});
+
 Deno.test("someone with no household sends no anniversary reads", async () => {
   const { db, rpcs } = fakeDb({ ...FIXTURE, settings: [{ field: "anniversary", mode: "member" }] });
   await refreshOrg(db, options(fakeSource().source));
