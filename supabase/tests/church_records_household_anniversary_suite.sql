@@ -19,7 +19,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(102);
+select plan(111);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.uid(_email text) returns uuid language sql stable as $$
@@ -99,8 +99,8 @@ create function pg_temp.save_fields(_settings jsonb) returns text language sql a
     pg_temp.fx('org'), _settings, pg_temp.fx('admin')));
 $$;
 
--- What a person's plan was read from, as the refresh sends it, with each
--- linked person in the household's church anniversary in _reads.
+-- What a person's plan was read from, as the refresh sends it, with the
+-- household's linked primary's and spouse's church anniversaries in _reads.
 create function pg_temp.expected(_profile uuid, _reads jsonb) returns jsonb language sql stable as $$
   select jsonb_build_object(
     'person', (select l.external_person_id from public.records_person_links l
@@ -354,7 +354,7 @@ select is(pg_temp.copy('owen', pg_temp.reads('grace', pg_temp.date(5, 5, 2005), 
 select is(pg_temp.household('testwell'), '5/records:5', 'with a source that follows the church');
 
 select is(pg_temp.copy('grace', jsonb_build_object(pg_temp.fx('grace'), pg_temp.date(5, 5, 2005)), pg_temp.date(5, 5, 2005)),
-  'stale', 'a copy that didn''t read every linked person in the household is refused');
+  'stale', 'a copy that didn''t read both of the household''s linked spouses is refused');
 select is(pg_temp.copy('grace', pg_temp.reads('grace', pg_temp.date(5, 5, 2005), 'mia', pg_temp.date(5, 5, 2005)),
                        pg_temp.date(5, 5, 2005)),
   'stale', 'and so is one that read someone not linked in it');
@@ -641,6 +641,43 @@ delete from public.profiles where id in (pg_temp.fx('zoe'), pg_temp.fx('caleb'))
 select is((select count(*)::int from public.records_household_anniversary where family_id = pg_temp.fx('dummyfield')), 0,
   'a household whose linked spouses are deleted keeps no church source');
 rollback to savepoint unlinked;
+
+-- ── A clear and an unlink ───────────────────────────────────────────────────
+savepoint relink;
+update public.profiles set birth_month = 3, birth_day = 4 where id = pg_temp.fx('ava');
+insert into public.records_field_values (org_id, profile_id, field, state, church_value)
+  values (pg_temp.fx('org'), pg_temp.fx('ava'), 'phone_work', 'records', '{"phone_work": "+15125550190"}')
+  on conflict (org_id, profile_id, field) do update set state = excluded.state, church_value = excluded.church_value;
+select is(pg_temp.attempt('ava.sampleton@example.test', format(
+    'update public.profiles set birth_month = null, birth_day = null, birth_year = null where id = %L', pg_temp.fx('ava'))),
+  'rows:1', 'Ava, linked, clears her birthday');
+select is(pg_temp.source('ava', 'birthday'), 'cleared:{}', 'non-vacuity: her clear is a source');
+create temp table ava_link as select * from public.records_person_links where profile_id = pg_temp.fx('ava');
+delete from public.records_person_links where profile_id = pg_temp.fx('ava');
+select is(array[pg_temp.pending('ava')::text, pg_temp.source('ava', 'birthday')], array['{birthday}', 'no source'],
+  'unlinking her keeps her clear, and only her clear, as a pending clear');
+insert into public.records_person_links select * from ava_link;
+select is(array[pg_temp.source('ava', 'birthday'), pg_temp.pending('ava')::text], array['cleared:{}', '{}'],
+  'linking her again carries the clear back into her sources');
+select is(pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx('ava'),
+    pg_temp.expected(pg_temp.fx('ava'), null) || '{"states": {"birthday": null}}',
+    '{"birth_month": 5, "birth_day": 30, "birth_year": 1990}', '{}', '{}',
+    '[{"field": "birthday", "state": "records", "church_value": {"birth_month": 5, "birth_day": 30, "birth_year": 1990}}]',
+    '{birthday}')),
+  'stale', 'so a copy planned as if her birthday were never cleared is refused');
+select lives_ok(format('delete from public.profiles where id = %L', pg_temp.fx('ava')),
+  'deleting a linked person with a clear still succeeds');
+select is((select count(*)::int from public.records_pending_person_clears where profile_id = pg_temp.fx('ava')), 0,
+  'and keeps no pending clear for them');
+insert into public.records_field_values (org_id, profile_id, field, state)
+  values (pg_temp.fx('org'), pg_temp.fx('noah'), 'birthday', 'cleared')
+  on conflict (org_id, profile_id, field) do update set state = excluded.state;
+select lives_ok(format('delete from public.records_connections where org_id = %L', pg_temp.fx('org')),
+  'disconnecting with linked people''s clears still succeeds');
+select is((select count(*)::int from public.records_pending_person_clears where org_id = pg_temp.fx('org')), 0,
+  'and keeps no pending clears');
+rollback to savepoint relink;
 
 -- ── A sign-up consent and a link ────────────────────────────────────────────
 insert into public.records_intake_settings (org_id, connection_id, key_ciphertext, key_hint, destination_id, destination_name)

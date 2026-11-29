@@ -5,7 +5,7 @@
 -- per linked person, so a household's clear bound only the spouses who had a
 -- source, and a hold between spouses whose records differ lasted only until
 -- the next copy. records_household_anniversary holds it once per household.
--- Each copy reads every linked person in the household and writes the
+-- Each copy reads the household's linked primary and spouse and writes the
 -- anniversary only while their records agree, so the hold lasts whichever
 -- spouse is copied first.
 --
@@ -63,7 +63,9 @@ comment on table public.records_household_anniversary is
 -- A member's clear made while the church's records are connected, before the
 -- person (or, for the address and home phone, the household) is linked. The
 -- link carries it into the sources as 'cleared', so the first copy keeps it
--- empty. Written only by the member-edit triggers; goes with the connection.
+-- empty. Also holds the clears of a person unlinked while the church stays
+-- connected. Written only by the member-edit and unlink triggers; goes with
+-- the connection.
 create table public.records_pending_person_clears (
   org_id uuid not null default public.app_current_org_id(),
   profile_id uuid not null,
@@ -115,7 +117,7 @@ revoke all on public.records_pending_person_clears from anon, authenticated;
 revoke all on public.records_pending_household_clears from anon, authenticated;
 
 comment on table public.records_pending_person_clears is
-  'A member''s clear of a person''s detail made while the church''s records are connected and the person isn''t linked yet; carried into records_field_values as ''cleared'' when they are. Written only by the member-edit triggers. Goes with the person and the connection.';
+  'A member''s clear of a person''s detail made while the church''s records are connected and the person isn''t linked, yet or any more; carried into records_field_values as ''cleared'' when they are. Written only by the member-edit triggers and records_person_unlinked_keep_clears(). Goes with the person and the connection.';
 comment on table public.records_pending_household_clears is
   'A member''s clear of a household''s address or home phone made while the church''s records are connected and the household isn''t confirmed yet; carried into records_household_values as ''cleared'' when it is. Written only by records_household_value_edit(). Goes with the household and the connection.';
 
@@ -1087,3 +1089,37 @@ create trigger records_pending_clears_carry
   for each row execute function public.records_pending_clears_carry();
 
 revoke execute on function public.records_pending_clears_carry() from public, anon, authenticated;
+
+-- Unlinking a person while the church stays connected keeps their clears as
+-- pending clears, so linking them again carries the clears back. Skipped when
+-- the link goes with its connection or its person.
+create function public.records_person_unlinked_keep_clears()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path = ''
+as $$
+begin
+  perform public.records_person_lock(old.org_id, old.profile_id);
+  if not exists (
+       select 1 from public.records_connections
+        where org_id = old.org_id and connection_id = old.connection_id)
+     or not exists (
+       select 1 from public.profiles where id = old.profile_id and org_id = old.org_id) then
+    return old;
+  end if;
+  insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+  select v.org_id, v.profile_id, v.field, old.connection_id
+    from public.records_field_values v
+   where v.org_id = old.org_id and v.profile_id = old.profile_id
+     and v.state = 'cleared' and v.field <> 'anniversary'
+  on conflict (org_id, profile_id, field) do nothing;
+  return old;
+end;
+$$;
+
+revoke execute on function public.records_person_unlinked_keep_clears() from public, anon, authenticated;
+
+create trigger records_person_unlinked_keep_clears
+  before delete on public.records_person_links
+  for each row execute function public.records_person_unlinked_keep_clears();

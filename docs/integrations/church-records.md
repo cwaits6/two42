@@ -118,6 +118,9 @@ Rules:
   `records_pending_household_clears`) and carried into the sources as
   `cleared` when the link is written; the household anniversary's clear goes
   straight into `records_household_anniversary`, linked spouse or not.
+  Unlinking a person keeps their `cleared` sources as pending clears
+  (`records_person_unlinked_keep_clears()`), so linking them again carries
+  them back.
   Disconnecting forgets pending clears with the rest. Locked fields (name,
   suffix, title, gender, a child's grade) still take the church's value over a
   clear. A church that never connects its records stores nothing.
@@ -219,8 +222,10 @@ How it works:
   accept, counts as empty. While a spouse's own mobile is the household's
   phone, the copy leaves it alone.
 - **The anniversary** is the household's, and its source is kept once per
-  household (`records_household_anniversary`), for any household with its
-  `primary` or `spouse` linked, confirmed or not. Only they hold it: each
+  household (`records_household_anniversary`): the church's value for any
+  household with its `primary` or `spouse` linked, confirmed or not, and a
+  household's own change or clear while the church is connected, linked
+  spouse or not. Only the primary and spouse hold the church's value: each
   linked spouse's records hold their own, so each copy of a spouse reads every
   linked spouse in the household, in the batch or not, and copies the
   anniversary only while their records agree; a spouse whose records have

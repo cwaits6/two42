@@ -433,8 +433,35 @@ describe("the household anniversary migration agrees with the copy rules", () =>
     expect(suite).toContain(move);
   });
 
+  it("keeps a pending clear for every field a person's or a household's member edit can clear", () => {
+    const fieldCheck = (name: string) => {
+      const body = table(name);
+      const at = body.indexOf("field text not null check (field in (");
+      expect(at, name).toBeGreaterThanOrEqual(0);
+      return sorted(quoted(body.slice(at, body.indexOf(")", body.indexOf("(field in (", at) + 11))));
+    };
+    const perPerson = (Object.keys(FIELD_TABLE) as ValueField[]).filter((f) => FIELD_TABLE[f] !== "household");
+    expect(fieldCheck("records_pending_person_clears")).toEqual(sorted(perPerson));
+    expect(fieldCheck("records_pending_household_clears")).toEqual(sorted(HOUSEHOLD_FIELDS));
+
+    const edit = fn("records_household_value_edit");
+    const head = "foreach _field in array array[";
+    expect(sorted(quoted(edit.slice(edit.indexOf(head), edit.indexOf("]", edit.indexOf(head)))))).toEqual(
+      sorted(HOUSEHOLD_FIELDS),
+    );
+    const onHousehold = (Object.keys(FIELD_TABLE) as ValueField[]).filter((f) => FIELD_TABLE[f] === "household");
+    const unlinked = fn("records_person_unlinked_keep_clears");
+    expect(sorted([...unlinked.matchAll(/v\.field <> '([a-z_]+)'/g)].map((m) => m[1]))).toEqual(sorted(onHousehold));
+  });
+
   it("takes the person's lock wherever a link, a consent or a pending clear is written", () => {
-    for (const name of ["records_person_link_lock", "records_intake_consent_guard", "records_profile_member_edit", "records_grade_member_edit"]) {
+    for (const name of [
+      "records_person_link_lock",
+      "records_intake_consent_guard",
+      "records_profile_member_edit",
+      "records_grade_member_edit",
+      "records_person_unlinked_keep_clears",
+    ]) {
       expect(fn(name), name).toMatch(/perform public\.records_person_lock\(/);
     }
   });

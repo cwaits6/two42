@@ -1266,7 +1266,7 @@ The same migration adds `records_pending_person_clears` and
 app_current_org_id()`, the restrictive isolation floor, composite foreign keys
 to `profiles (id, org_id)` or `family_units (id, org_id)` and to
 `records_connections (org_id, connection_id)` (so disconnecting drops them),
-and nothing granted to `anon` or `authenticated`. Only the definer triggers
+and nothing granted to `anon` or `authenticated`. Only the definer triggers here
 above write them. `records_pending_clears_carry()`, an `AFTER INSERT OR UPDATE
 OF profile_id` trigger on `records_person_links` and an `AFTER INSERT` trigger
 on `records_household_links`, is `SECURITY INVOKER` (only the service role
@@ -1274,7 +1274,14 @@ writes links) with `search_path = ''` and EXECUTE revoked from `public`,
 `anon` and `authenticated`: it copies the new link's own org and person (or
 household) pending clears into `records_field_values` (or
 `records_household_values`) as `cleared` and deletes them, every statement
-filtered on `new.org_id`.
+filtered on `new.org_id`. `records_person_unlinked_keep_clears()`, a `BEFORE
+DELETE` trigger on `records_person_links`, is `SECURITY DEFINER` because a
+link also goes when its person is deleted: it takes the deleted link's own
+org and person from `old`, takes that person's `records_person_lock()`, and,
+while that link's connection and person still exist in `old.org_id`, copies
+that person's `cleared` sources into `records_pending_person_clears` with
+`org_id = old.org_id` and the link's own connection. `set search_path = ''`,
+EXECUTE revoked from `public`, `anon` and `authenticated`.
 `supabase/tests/church_records_household_anniversary_suite.sql` and
 `tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
