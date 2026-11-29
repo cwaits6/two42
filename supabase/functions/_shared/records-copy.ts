@@ -153,7 +153,7 @@ export interface CopyInput {
   normalizePhone: (raw: string) => string | null;
   /** The church's photo once stored in two42, for the token the plan asked for. */
   storedPhoto?: { token: string; url: string } | null;
-  /** The church anniversary of every other linked person in the person's household, as read with this copy. */
+  /** The church anniversary of every other linked spouse in the person's household, as read with this copy. */
   otherAnniversaries?: readonly RecordsDate[];
   today?: Date;
 }
@@ -202,8 +202,11 @@ export function anniversaryColumns(date: RecordsDate, today: Date = new Date()):
   return dateColumns(date, "anniversary", today);
 }
 
+/** Who in a household holds its anniversary; records_apply_copy() keeps the same list. */
+export const ANNIVERSARY_RELATIONSHIPS: readonly string[] = ["primary", "spouse"];
+
 /**
- * The household's anniversary from its linked people's records: the one value
+ * The household's anniversary from its linked spouses' records: the one value
  * they hold, the empty value when none holds one, or null while they hold
  * different ones. A person with none doesn't count against the others.
  * records_apply_copy() holds the anniversary back by the same rule.
@@ -289,7 +292,7 @@ export function planPersonCopy(input: CopyInput): CopyPlan {
       planPhoto(input, plan);
       continue;
     }
-    // Held while the household's linked people's records differ: nothing is written or recorded.
+    // Held while the household's linked spouses' records differ: nothing is written or recorded.
     const value = field === "anniversary" ? anniversary : church[field];
     const row = rowFor(field);
     if (!value || !row) continue;

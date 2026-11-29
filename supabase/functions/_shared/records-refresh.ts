@@ -9,6 +9,7 @@
 import { logError, logWarn } from "./log.ts";
 import { forEachOrg, type Org } from "./orgs.ts";
 import {
+  ANNIVERSARY_RELATIONSHIPS,
   anniversaryColumns,
   type Columns,
   type CurrentValues,
@@ -152,7 +153,7 @@ export type ApplyCopyArgs = {
     grade: Columns | null;
     /** Each copied field's state as read, null where it had none; the anniversary's is the household's. */
     states: Record<string, ValueState | null>;
-    /** The church anniversary read for every linked person in the household, by profile id, when the copy plans it. */
+    /** The church anniversary read for every linked spouse in the household, by profile id, when the copy plans it. */
     anniversaries?: Record<string, Columns>;
   };
   _profile: Columns;
@@ -585,7 +586,7 @@ async function copyBatch(
         () =>
           db
             .from("profiles")
-            .select(["id", "family_id", ...PROFILE_COPY_COLUMNS].join(", "))
+            .select(["id", "family_id", "relationship", ...PROFILE_COPY_COLUMNS].join(", "))
             .eq("org_id", orgId)
             .in("id", profileIds)
             .order("id"),
@@ -594,17 +595,18 @@ async function copyBatch(
     ).map((row) => [row.id, row]),
   );
   const familyIds = [...new Set([...profiles.values()].map((p) => p.family_id).filter((id): id is string => !!id))];
-  // The anniversary is copied only while every linked person in the household
-  // agrees on it, so each of them is read from the records, in the batch or not.
+  // The anniversary is copied only from the household's linked spouses, and only
+  // while they agree on it, so each of them is read from the records, in the batch or not.
   const externalOf = new Map(links.map((l) => [l.profile_id, l.external_person_id]));
   const householders = new Map<string, string[]>();
   if (settings.has("anniversary") && familyIds.length > 0) {
     for (const row of await rowsByIds(
       familyIds,
-      (chunk) => db.from("profiles").select("id, family_id").eq("org_id", orgId).in("family_id", chunk).order("id"),
+      (chunk) =>
+        db.from("profiles").select("id, family_id, relationship").eq("org_id", orgId).in("family_id", chunk).order("id"),
       "household profiles",
     )) {
-      if (!row.family_id || !externalOf.has(row.id)) continue;
+      if (!row.family_id || !externalOf.has(row.id) || !isSpouse(row.relationship)) continue;
       householders.set(row.family_id, [...(householders.get(row.family_id) ?? []), row.id]);
     }
   }
@@ -682,6 +684,7 @@ async function copyBatch(
   };
   if (familyIds.length > 0) keepAnniversaries(await readAnniversaries(familyIds));
 
+  const withoutAnniversary = new Map([...settings].filter(([field]) => field !== "anniversary"));
   let handled = 0;
   for (const link of batch) {
     if (options.elapsed() >= options.budgetMs) return handled;
@@ -701,8 +704,9 @@ async function copyBatch(
     const own = new Map(stored.get(link.profile_id));
     const anniversary = familyId ? anniversaries.get(familyId) : undefined;
     if (anniversary) own.set("anniversary", anniversary);
-    // Everyone linked in the household, this person included; someone the records didn't return holds no anniversary.
-    const householdReads = familyId ? householders.get(familyId) : undefined;
+    // Every linked spouse in the household, this person included; someone the records didn't return holds no anniversary.
+    const spouse = isSpouse(profile.relationship);
+    const householdReads = familyId && spouse ? householders.get(familyId) : undefined;
     const dates = householdReads?.map((id) => ({
       id,
       date: people.get(externalOf.get(id)!)?.anniversary ?? { month: null, day: null, year: null },
@@ -712,7 +716,9 @@ async function copyBatch(
       columns: Object.fromEntries(dates.map((d) => [d.id, anniversaryColumns(d.date, options.now())])),
     };
     try {
-      const outcome = await copyPerson(db, options, settings, link.profile_id, person, current, own, reads);
+      const outcome = await copyPerson(
+        db, options, spouse ? settings : withoutAnniversary, link.profile_id, person, current, own, reads,
+      );
       if (outcome.copied) result.copied++;
       if (outcome.photoSkipped) result.photosSkipped++;
       if (outcome.stale) retry.push(link.profile_id);
@@ -834,6 +840,10 @@ async function copyPerson(
 
 const IDS_PER_READ = 100;
 const FAMILIES_PER_READ = 50;
+
+function isSpouse(relationship: unknown): boolean {
+  return typeof relationship === "string" && ANNIVERSARY_RELATIONSHIPS.includes(relationship);
+}
 
 async function rowsByIds<T>(ids: readonly string[], read: (chunk: string[]) => Rows<T>, what: string): Promise<T[]> {
   const found: T[] = [];

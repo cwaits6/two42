@@ -2886,6 +2886,9 @@ isOneToOne: false
 "records_add_suggested_child":
 { Args: { "_suggestion_id": string }; Returns: string
                            },
+"records_anniversary_connection":
+{ Args: { "_family_id": string,"_org_id": string }; Returns: string
+                           },
 "records_apply_copy":
 { Args: { "_expected": Json,"_filled": (string)[],"_grade": Json,"_household": Json,"_org_id": string,"_profile": Json,"_profile_id": string,"_values": Json }; Returns: string
                            },
@@ -2912,6 +2915,9 @@ isOneToOne: false
                            },
 "records_intake_consent":
 { Args: { "_org_id": string,"_profile_id": string }; Returns: string
+                           },
+"records_intake_person_lock":
+{ Args: { "_org_id": string,"_profile_id": string }; Returns: undefined
                            },
 "records_intake_withdraw":
 { Args: { "_org_id": string,"_profile_id": string }; Returns: string

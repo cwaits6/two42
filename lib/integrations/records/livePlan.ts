@@ -4,6 +4,7 @@
 // the viewer may already see and no one else. Values pass through here on the
 // way to the viewer and are never stored, logged or put in an error.
 import {
+  ANNIVERSARY_RELATIONSHIPS,
   anniversaryColumns,
   formDate,
   formGraduationYear,
@@ -168,13 +169,13 @@ export function planLiveRequest(input: {
     if (sources.fields.has("anniversary")) {
       const couple = input.people
         .filter((p) => p.family_id === household.id && sources.personLinks.has(p.id))
-        .filter((p) => p.relationship === "primary" || p.relationship === "spouse")
+        .filter((p) => ANNIVERSARY_RELATIONSHIPS.includes(p.relationship ?? ""))
         .sort((a, b) => Number(b.relationship === "primary") - Number(a.relationship === "primary"));
       const state = sources.anniversaryStates.get(household.id);
       if (couple.length > 0 && state !== "changed") {
         if (state === "cleared") hide({ kind: "household", id: household.id, field: "anniversary" });
         else if (!filled(household.anniversary_month, household.anniversary_day)) {
-          // Every spouse's records are read, so a household is shown an anniversary only while they agree, as the copy does.
+          // Every linked spouse's records are read, so a household is shown an anniversary only while they agree, as the copy does.
           const from = couple.map((p) => sources.personLinks.get(p.id)!);
           planned.push({ kind: "household", id: household.id, field: "anniversary", from });
         }

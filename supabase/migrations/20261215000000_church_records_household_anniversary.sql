@@ -81,6 +81,24 @@ create trigger records_live_anniversary_guard
 
 revoke execute on function public.records_live_anniversary_guard() from public, anon, authenticated;
 
+-- A household's anniversary is its spouses': the connection one of its linked
+-- spouses is linked through, or null when none is.
+create function public.records_anniversary_connection(_org_id uuid, _family_id uuid)
+  returns uuid
+  language sql stable
+  security invoker
+  set search_path = ''
+as $$
+  select l.connection_id
+    from public.records_person_links l
+    join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
+   where l.org_id = _org_id and p.family_id = _family_id and p.relationship in ('primary', 'spouse')
+   limit 1;
+$$;
+
+revoke execute on function public.records_anniversary_connection(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.records_anniversary_connection(uuid, uuid) to service_role;
+
 -- The per-person anniversary sources, moved to the household each person is
 -- in. A clear by anyone in it binds the household, then a change; the
 -- church's value is the one matching the household's anniversary, else the
@@ -117,9 +135,10 @@ select v.org_id, p.family_id, (array_agg(l.connection_id))[1],
 
 -- Writes one person's copy, as before, with the household's anniversary
 -- source in records_household_anniversary. _expected -> 'anniversaries'
--- holds the church anniversary read for every linked person in the
+-- holds the church anniversary read for every linked spouse in the
 -- household, by profile id; a copy that touches the anniversary without
--- exactly those reads is 'stale'. While more than one non-empty value is
+-- exactly those reads is 'stale', and one of anyone else in the household
+-- leaves it out. While more than one non-empty value is
 -- read, the anniversary is left out and the answer is 'held'. An anniversary
 -- the household changed or cleared is never written.
 create or replace function public.records_apply_copy(
@@ -217,24 +236,27 @@ begin
     end if;
   end loop;
 
-  if _family.id is null then
+  if _family.id is null or _person.relationship not in ('primary', 'spouse') then
     _household := '{}'::jsonb;
     _anniversary := null;
+    _filled := array_remove(_filled, 'anniversary');
   elsif _household <> '{}'::jsonb or _anniversary is not null then
     if jsonb_typeof(_reads) is distinct from 'object' then
       return 'stale';
     end if;
-    -- Someone who joined or left the household since the reads changes whose records count.
+    -- A spouse who joined or left the household since the reads changes whose records count.
     if exists (
       select 1 from public.records_person_links l
         join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-       where l.org_id = _org_id and p.family_id = _family.id and not (_reads ? l.profile_id::text)
+       where l.org_id = _org_id and p.family_id = _family.id and p.relationship in ('primary', 'spouse')
+         and not (_reads ? l.profile_id::text)
     ) or exists (
       select 1 from jsonb_object_keys(_reads) as k
        where not exists (
          select 1 from public.records_person_links l
            join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-          where l.org_id = _org_id and p.family_id = _family.id and l.profile_id::text = k
+          where l.org_id = _org_id and p.family_id = _family.id and p.relationship in ('primary', 'spouse')
+            and l.profile_id::text = k
        )
     ) then
       return 'stale';
@@ -405,11 +427,7 @@ begin
     return new;
   end if;
   if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
-    select l.connection_id into _connection
-      from public.records_person_links l
-      join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-     where l.org_id = old.org_id and p.family_id = old.id
-     limit 1;
+    _connection := public.records_anniversary_connection(old.org_id, old.id);
     if _connection is null then
       update public.records_household_anniversary set state = 'cleared', updated_at = now()
        where org_id = old.org_id and family_id = old.id and state <> 'cleared';
@@ -609,8 +627,7 @@ revoke execute on function public.records_save_field_settings(uuid, jsonb, uuid)
 grant execute on function public.records_save_field_settings(uuid, jsonb, uuid) to service_role;
 
 -- Households whose anniversary is still the church's: its source is
--- 'records' and someone in it is linked. A household with nobody linked
--- holds ordinary two42 data.
+-- 'records' and a spouse in it is linked.
 create or replace function public.records_live_anniversary_households(_org_id uuid)
   returns table (family_id uuid)
   language sql stable
@@ -620,11 +637,7 @@ as $$
   select h.family_id
     from public.records_household_anniversary h
    where h.org_id = _org_id and h.state = 'records'
-     and exists (
-       select 1 from public.records_person_links l
-         join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-        where l.org_id = _org_id and p.family_id = h.family_id
-     );
+     and public.records_anniversary_connection(_org_id, h.family_id) is not null;
 $$;
 
 revoke execute on function public.records_live_anniversary_households(uuid) from public, anon, authenticated;
@@ -743,7 +756,7 @@ revoke execute on function public.records_save_mode(uuid, text, uuid) from publi
 grant execute on function public.records_save_mode(uuid, text, uuid) to service_role;
 
 -- As before, with the household's anniversary hide kept once per household.
--- It needs someone in the household linked, or a source already there.
+-- It needs a spouse in the household linked, or a source already there.
 create or replace function public.records_live_hide(_field text, _hidden boolean)
   returns void
   language plpgsql
@@ -798,11 +811,7 @@ begin
     return;
   end if;
 
-  select l.connection_id into _connection
-    from public.records_person_links l
-    join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-   where l.org_id = _me.org_id and p.family_id = _me.family_id
-   limit 1;
+  _connection := public.records_anniversary_connection(_me.org_id, _me.family_id);
   if _connection is null and not exists (
     select 1 from public.records_household_anniversary
      where org_id = _me.org_id and family_id = _me.family_id
@@ -822,3 +831,101 @@ $$;
 
 revoke execute on function public.records_live_hide(text, boolean) from public, anon;
 grant execute on function public.records_live_hide(text, boolean) to authenticated;
+
+-- A household's anniversary still the church's is ordinary two42 data once
+-- no linked spouse is left in it, so the next spouse linked gets a first copy
+-- that never replaces it. A household's change or clear stays.
+create function public.records_anniversary_unlinked()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path = ''
+as $$
+declare
+  _family uuid;
+begin
+  if tg_table_name = 'records_person_links' then
+    select p.family_id into _family from public.profiles p
+     where p.id = old.profile_id and p.org_id = old.org_id;
+  else
+    _family := old.family_id;
+  end if;
+  if _family is not null and public.records_anniversary_connection(old.org_id, _family) is null then
+    delete from public.records_household_anniversary
+     where org_id = old.org_id and family_id = _family and state = 'records';
+  end if;
+  return null;
+end;
+$$;
+
+revoke execute on function public.records_anniversary_unlinked() from public, anon, authenticated;
+
+create trigger records_anniversary_unlinked
+  after delete on public.records_person_links
+  for each row execute function public.records_anniversary_unlinked();
+
+create trigger records_anniversary_unlinked
+  after delete or update of family_id, relationship on public.profiles
+  for each row execute function public.records_anniversary_unlinked();
+
+-- A person linked to the church's records never holds an unsent consent.
+-- records_intake_link_cleanup() drops one when the link is written, but a
+-- consent written in the same moment can commit after that delete ran. Both
+-- writes take this person's lock before checking the other, so whichever
+-- commits second sees the first: a consent finds the link and is never
+-- stored, and a link finds the consent and the cleanup drops it.
+create function public.records_intake_person_lock(_org_id uuid, _profile_id uuid)
+  returns void
+  language sql
+  security invoker
+  set search_path = ''
+as $$
+  select pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.records_intake_requests:person'),
+    pg_catalog.hashtext(_org_id::text || ':' || _profile_id::text));
+$$;
+
+revoke execute on function public.records_intake_person_lock(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.records_intake_person_lock(uuid, uuid) to service_role;
+
+create function public.records_intake_link_lock()
+  returns trigger
+  language plpgsql
+  security invoker
+  set search_path = ''
+as $$
+begin
+  perform public.records_intake_person_lock(new.org_id, new.profile_id);
+  return new;
+end;
+$$;
+
+create trigger records_intake_link_lock
+  before insert or update of profile_id on public.records_person_links
+  for each row execute function public.records_intake_link_lock();
+
+revoke execute on function public.records_intake_link_lock() from public, anon, authenticated;
+
+create function public.records_intake_consent_guard()
+  returns trigger
+  language plpgsql
+  security invoker
+  set search_path = ''
+as $$
+begin
+  perform public.records_intake_person_lock(new.org_id, new.profile_id);
+  if exists (
+    select 1 from public.records_person_links where org_id = new.org_id and profile_id = new.profile_id
+  ) then
+    return null;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger records_intake_consent_guard
+  before insert or update on public.records_intake_requests
+  for each row when (new.state = 'consented')
+  execute function public.records_intake_consent_guard();
+
+revoke execute on function public.records_intake_consent_guard() from public, anon, authenticated;

@@ -18,7 +18,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(81);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.uid(_email text) returns uuid language sql stable as $$
@@ -500,6 +500,74 @@ select is(
   + (select count(*)::int from public.records_household_values where org_id = pg_temp.fx('unconnected'))
   + (select count(*)::int from public.records_household_anniversary where org_id = pg_temp.fx('unconnected')),
   0, 'and it stores no cleared rows');
+
+-- ── Only the spouses count ──────────────────────────────────────────────────
+-- Ruth, linked, lives with Isaac as his parent, and her records hold another date.
+savepoint parent;
+update public.profiles set family_id = pg_temp.fx('seedly'), relationship = 'parent' where id = pg_temp.fx('ruth');
+select is(pg_temp.copy('isaac', jsonb_build_object(pg_temp.fx('isaac'), pg_temp.date(6, 1, 2001)), pg_temp.date(6, 1, 2001)),
+  'applied', 'a household''s first copy reads only its linked spouses, not a linked parent');
+select is(pg_temp.household('seedly'), '6/records:6', 'so the spouse''s date is copied');
+select is(pg_temp.copy('ruth', pg_temp.reads('isaac', pg_temp.date(6, 1, 2001), 'ruth', pg_temp.date(7, 2, 1999)),
+                       pg_temp.date(7, 2, 1999)),
+  'applied', 'the parent''s own copy is applied');
+select is(pg_temp.household('seedly'), '6/records:6', 'without writing the anniversary');
+rollback to savepoint parent;
+
+-- ── A household no linked spouse is left in ─────────────────────────────────
+savepoint unlinked;
+insert into public.records_household_anniversary (org_id, family_id, connection_id, state, church_value)
+  values (pg_temp.fx('org'), pg_temp.fx('sampleton'), pg_temp.fx('connection'), 'records', pg_temp.date(6, 1, 2001)),
+         (pg_temp.fx('org'), pg_temp.fx('mockingham'), pg_temp.fx('connection'), 'changed', pg_temp.date(8, 8, 2008))
+  on conflict (org_id, family_id) do update set state = excluded.state, church_value = excluded.church_value;
+select is(pg_temp.household('sampleton'), '6/records:6', 'non-vacuity: the Sampleton anniversary is the church''s');
+delete from public.records_person_links where profile_id = pg_temp.fx('ava');
+select is(pg_temp.household('sampleton'), '6/records:6', 'one spouse unlinked, the other still is: it stays the church''s');
+update public.profiles set relationship = 'other' where id = pg_temp.fx('noah');
+select is(pg_temp.household('sampleton'), '6/no source',
+  'once no linked spouse is left, the date stays as the household''s own, so the next spouse linked gets a first copy');
+delete from public.records_person_links where profile_id in (pg_temp.fx('oliver'), pg_temp.fx('ivy'));
+select is(pg_temp.household('stubbins'), 'none/cleared:none', 'a household''s clear stays when its spouses are unlinked');
+update public.profiles set family_id = pg_temp.fx('seedly'), relationship = 'spouse' where id = pg_temp.fx('henry');
+update public.profiles set family_id = pg_temp.fx('seedly'), relationship = 'spouse' where id = pg_temp.fx('chloe');
+select is(pg_temp.household('mockingham'), '4/changed:8', 'and so does its change when its spouses move out');
+select is(pg_temp.household('loremsworth'), 'none/cleared:none', 'non-vacuity: other households are untouched');
+insert into public.records_household_anniversary (org_id, family_id, connection_id, state, church_value)
+  values (pg_temp.fx('org'), pg_temp.fx('dummyfield'), pg_temp.fx('connection'), 'records', pg_temp.date(1, 1, 2001));
+delete from public.profiles where id in (pg_temp.fx('zoe'), pg_temp.fx('caleb'));
+select is((select count(*)::int from public.records_household_anniversary where family_id = pg_temp.fx('dummyfield')), 0,
+  'a household whose linked spouses are deleted keeps no church source');
+rollback to savepoint unlinked;
+
+-- ── A sign-up consent and a link ────────────────────────────────────────────
+insert into public.records_intake_settings (org_id, connection_id, key_ciphertext, key_hint, destination_id, destination_name)
+  values (pg_temp.fx('org'), pg_temp.fx('connection'), 'k1.kid.iv.write', '1234', '42', 'New people from two42');
+select is(pg_temp.as_service(format('select public.records_intake_consent(%L, %L)', pg_temp.fx('org'), pg_temp.fx('mia'))),
+  'saved', 'Mia, not yet linked, consents at sign-up');
+insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id)
+  values (pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('mia'), '150');
+select is((select count(*)::int from public.records_intake_requests where profile_id = pg_temp.fx('mia')), 0,
+  'a consent then a link: linking her drops the consent');
+insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id)
+  values (pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('admin'), '151');
+select is(pg_temp.as_service(format(
+    'with r as (insert into public.records_intake_requests (org_id, profile_id, state, setting_id) '
+    'select %L, %L, ''consented'', setting_id from public.records_intake_settings where org_id = %L returning 1) '
+    'select count(*)::text from r', pg_temp.fx('org'), pg_temp.fx('admin'), pg_temp.fx('org'))),
+  '0', 'a link then a consent that checked before it: the consent is never stored');
+select is(pg_temp.as_service(format('select coalesce(public.records_intake_accept(%L, %L)::text, ''none'')',
+    pg_temp.fx('org'), pg_temp.fx('admin'))),
+  'none', 'and neither is an acceptance at profile setup');
+select is(pg_temp.as_service(format('select public.records_intake_withdraw(%L, %L)', pg_temp.fx('org'), pg_temp.fx('admin'))),
+  'withdrawn', 'a withdrawal of a linked person is still kept');
+select is(pg_temp.as_service(format(
+    'with r as (update public.records_intake_requests set state = ''consented'' where org_id = %L and profile_id = %L returning 1) '
+    'select count(*)::text from r', pg_temp.fx('org'), pg_temp.fx('admin'))),
+  '0', 'but never turned back into a consent');
+select is((select count(*)::int from public.records_intake_requests r
+            where r.state = 'consented'
+              and exists (select 1 from public.records_person_links l where l.org_id = r.org_id and l.profile_id = r.profile_id)),
+  0, 'no linked person holds a consent in either order');
 
 -- ── Another church ──────────────────────────────────────────────────────────
 select is(

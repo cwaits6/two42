@@ -474,12 +474,13 @@ Deno.test("with two household rows for one person, the copy works from the first
 Deno.test("two linked spouses copied in one batch both get their copy, the second against the anniversary the first wrote", async () => {
   const HOME = "00000000-0000-0000-0000-0000000000f1";
   const empty = { anniversary_month: null, anniversary_day: null, anniversary_year: null };
-  const spouse = (id: string) => ({ id, family_id: HOME, first_name: "Kept", last_name: "Name", phone_mobile: null });
+  const spouse = (id: string, relationship: string) =>
+    ({ id, family_id: HOME, relationship, first_name: "Kept", last_name: "Name", phone_mobile: null });
   const fixture: Fixture = {
     ...FIXTURE,
     settings: [{ field: "phone_mobile", mode: "member" }, { field: "anniversary", mode: "member" }],
     states: [],
-    profiles: [spouse(P1), spouse(P4)],
+    profiles: [spouse(P1, "primary"), spouse(P4, "spouse")],
     familyUnits: [{ id: HOME, ...empty }],
     apply: (args) => {
       // As records_apply_copy() does: stale unless the household still holds what the copy expected.
@@ -515,15 +516,16 @@ Deno.test("two linked spouses copied in one batch both get their copy, the secon
   assertEquals(Object.keys(second.anniversaries).sort(), [P1, P4]);
 });
 
-Deno.test("the anniversary is planned on the records of every linked person in the household, in the batch or not", async () => {
+Deno.test("the anniversary is planned on the records of every linked spouse in the household, in the batch or not", async () => {
   const HOME = "00000000-0000-0000-0000-0000000000f1";
   const empty = { anniversary_month: null, anniversary_day: null, anniversary_year: null };
-  const housed = (id: string) => ({ id, family_id: HOME, first_name: "Kept", last_name: "Name", phone_mobile: null });
+  const housed = (id: string, relationship = "primary") =>
+    ({ id, family_id: HOME, relationship, first_name: "Kept", last_name: "Name", phone_mobile: null });
   const { db, rpcs } = fakeDb({
     ...FIXTURE,
     settings: [{ field: "anniversary", mode: "member" }, { field: "phone_mobile", mode: "member" }],
     states: [{ profile_id: P4, copied_at: "2026-11-21T00:00:00Z", review_reason: null, review_since: null }],
-    profiles: [housed(P1), housed(P3), { id: P4, family_id: null, first_name: "Kept", last_name: "Name", phone_mobile: null }],
+    profiles: [housed(P1), housed(P3, "spouse"), { id: P4, family_id: null, first_name: "Kept", last_name: "Name", phone_mobile: null }],
     familyUnits: [{ id: HOME, ...empty }],
   });
   const { source, asked } = fakeSource();
@@ -547,13 +549,41 @@ Deno.test("the anniversary is planned on the records of every linked person in t
   assertEquals(result.copied, 1);
 });
 
+Deno.test("a linked householder who isn't a spouse neither counts toward the anniversary nor copies it", async () => {
+  const HOME = "00000000-0000-0000-0000-0000000000f1";
+  const empty = { anniversary_month: null, anniversary_day: null, anniversary_year: null };
+  const housed = (id: string, relationship: string) =>
+    ({ id, family_id: HOME, relationship, first_name: "Kept", last_name: "Name", phone_mobile: null });
+  const { db, rpcs } = fakeDb({
+    ...FIXTURE,
+    settings: [{ field: "anniversary", mode: "member" }],
+    states: [],
+    profiles: [housed(P1, "primary"), housed(P4, "parent")],
+    familyUnits: [{ id: HOME, ...empty }],
+  });
+  const { source } = fakeSource();
+  const people = [
+    { ...CHURCH, anniversary: { month: 6, day: 14, year: 2001 } },
+    { ...CHURCH, id: "103", anniversary: { month: 7, day: 2, year: 1975 } },
+  ];
+  await refreshOrg(db, options({ ...source, peopleForCopy: () => Promise.resolve(people) }));
+  const byProfile = new Map(rpcs.map((args) => [args._profile_id, args]));
+  const primary = byProfile.get(P1)!;
+  assertEquals(Object.keys((primary._expected as { anniversaries: object }).anniversaries), [P1]);
+  assertEquals(primary._household, { anniversary_month: 6, anniversary_day: 14, anniversary_year: 2001 });
+  const parent = byProfile.get(P4)!;
+  assertFalse("anniversaries" in (parent._expected as object));
+  assertEquals(parent._household, {});
+  assertFalse((parent._values as { field: string }[]).some((v) => v.field === "anniversary"));
+});
+
 Deno.test("the anniversary's state is the household's source, never a person's own old row", async () => {
   const HOME = "00000000-0000-0000-0000-0000000000f1";
   const { db, rpcs } = fakeDb({
     ...FIXTURE,
     settings: [{ field: "anniversary", mode: "member" }],
     states: [],
-    profiles: [{ id: P1, family_id: HOME, first_name: "Kept", last_name: "Name", phone_mobile: null }],
+    profiles: [{ id: P1, family_id: HOME, relationship: "primary", first_name: "Kept", last_name: "Name", phone_mobile: null }],
     familyUnits: [{ id: HOME, anniversary_month: null, anniversary_day: null, anniversary_year: null }],
     values: [{ profile_id: P1, field: "anniversary", state: "records", church_value: {} }],
     householdAnniversaries: [{ family_id: HOME, state: "cleared", church_value: {} }],
@@ -582,7 +612,7 @@ Deno.test("a copy whose anniversary was held for the household counts only what 
     ...FIXTURE,
     settings: [{ field: "anniversary", mode: "member" }],
     states: [],
-    profiles: [{ id: P1, family_id: HOME, first_name: "Kept", last_name: "Name", phone_mobile: null }],
+    profiles: [{ id: P1, family_id: HOME, relationship: "primary", first_name: "Kept", last_name: "Name", phone_mobile: null }],
     familyUnits: [{ id: HOME, ...empty }],
     apply: () => ({ data: "held", error: null }),
   });
@@ -603,7 +633,7 @@ Deno.test("a copy whose anniversary was held still counts the person's own write
     ...FIXTURE,
     settings: [{ field: "anniversary", mode: "member" }, { field: "phone_mobile", mode: "member" }],
     states: [],
-    profiles: [{ id: P1, family_id: HOME, first_name: "Kept", last_name: "Name", phone_mobile: null }],
+    profiles: [{ id: P1, family_id: HOME, relationship: "primary", first_name: "Kept", last_name: "Name", phone_mobile: null }],
     familyUnits: [{ id: HOME, ...empty }],
     apply: () => ({ data: "held", error: null }),
   });

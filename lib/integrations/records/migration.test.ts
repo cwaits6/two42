@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  ANNIVERSARY_RELATIONSHIPS,
   FIELD_COLUMNS,
   FIELD_TABLE,
   LIVE_ONLY_FIELDS,
@@ -408,6 +409,19 @@ describe("the household anniversary migration agrees with the copy rules", () =>
     const anniversary = table("records_household_anniversary");
     expect(sorted(quoted(anniversary.slice(anniversary.indexOf("state text"), anniversary.indexOf("church_value"))))).toEqual(
       sorted(VALUE_STATES),
+    );
+  });
+
+  it("holds the anniversary by the planner's rule, among the same relationships", () => {
+    const apply = fn("records_apply_copy");
+    for (const body of [apply, fn("records_anniversary_connection")]) {
+      const lists = [...body.matchAll(/relationship (?:not )?in \(([^)]*)\)/g)].map((m) => sorted(quoted(m[1])));
+      expect(lists.length).toBeGreaterThan(0);
+      for (const list of lists) expect(list).toEqual(sorted(ANNIVERSARY_RELATIONSHIPS));
+    }
+    // householdChurchAnniversary(): an empty value doesn't count, and more than one distinct value holds.
+    expect(apply).toMatch(
+      /count\(distinct public\.records_pick\(r\.value, _columns\)\) from jsonb_each\(_reads\) as r\s+where not public\.records_is_empty\(public\.records_pick\(r\.value, _columns\)\)\) > 1/,
     );
   });
 
