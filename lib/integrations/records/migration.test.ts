@@ -412,17 +412,13 @@ describe("the household anniversary migration agrees with the copy rules", () =>
     );
   });
 
-  it("holds the anniversary by the planner's rule, among the same relationships", () => {
+  it("holds the anniversary among the planner's relationships", () => {
     const apply = fn("records_apply_copy");
     for (const body of [apply, fn("records_anniversary_connection")]) {
       const lists = [...body.matchAll(/relationship (?:not )?in \(([^)]*)\)/g)].map((m) => sorted(quoted(m[1])));
       expect(lists.length).toBeGreaterThan(0);
       for (const list of lists) expect(list).toEqual(sorted(ANNIVERSARY_RELATIONSHIPS));
     }
-    // householdChurchAnniversary(): an empty value doesn't count, and more than one distinct value holds.
-    expect(apply).toMatch(
-      /count\(distinct public\.records_pick\(r\.value, _columns\)\) from jsonb_each\(_reads\) as r\s+where not public\.records_is_empty\(public\.records_pick\(r\.value, _columns\)\)\) > 1/,
-    );
   });
 
   it("tests the data move it runs, word for word", () => {

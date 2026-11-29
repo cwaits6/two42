@@ -1585,14 +1585,14 @@ isOneToOne: false
                   ]
                 },"records_pending_household_clears": {
                   Row: {
-                    "cleared_at": string,"connection_id": string,"family_id": string,"field": string,"org_id": string
+                    "connection_id": string,"family_id": string,"field": string,"org_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cleared_at"?: string,"connection_id": string,"family_id": string,"field": string,"org_id"?: string
+                    "connection_id": string,"family_id": string,"field": string,"org_id"?: string
                   }
                   Update: {
-                    "cleared_at"?: string,"connection_id"?: string,"family_id"?: string,"field"?: string,"org_id"?: string
+                    "connection_id"?: string,"family_id"?: string,"field"?: string,"org_id"?: string
                   }
                   Relationships: [
                     {
@@ -1623,14 +1623,14 @@ isOneToOne: false
                   ]
                 },"records_pending_person_clears": {
                   Row: {
-                    "cleared_at": string,"connection_id": string,"field": string,"org_id": string,"profile_id": string
+                    "connection_id": string,"field": string,"org_id": string,"profile_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cleared_at"?: string,"connection_id": string,"field": string,"org_id"?: string,"profile_id": string
+                    "connection_id": string,"field": string,"org_id"?: string,"profile_id": string
                   }
                   Update: {
-                    "cleared_at"?: string,"connection_id"?: string,"field"?: string,"org_id"?: string,"profile_id"?: string
+                    "connection_id"?: string,"field"?: string,"org_id"?: string,"profile_id"?: string
                   }
                   Relationships: [
                     {

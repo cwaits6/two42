@@ -209,7 +209,6 @@ export const ANNIVERSARY_RELATIONSHIPS: readonly string[] = ["primary", "spouse"
  * The household's anniversary from its linked spouses' records: the one value
  * they hold, the empty value when none holds one, or null while they hold
  * different ones. A person with none doesn't count against the others.
- * records_apply_copy() holds the anniversary back by the same rule.
  */
 export function householdChurchAnniversary(values: readonly Columns[]): Columns | null {
   const columns = FIELD_COLUMNS.anniversary;

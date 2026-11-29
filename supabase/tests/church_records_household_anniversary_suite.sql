@@ -128,6 +128,13 @@ create function pg_temp.copy(_key text, _reads jsonb, _value jsonb) returns text
     '{anniversary}'));
 $$;
 
+-- A person's copy while the household's spouses' records differ, as the
+-- planner sends it: the reads, and no anniversary to write or record.
+create function pg_temp.copy_held(_key text, _reads jsonb) returns text language sql as $$
+  select pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx(_key), pg_temp.expected(pg_temp.fx(_key), _reads), '{}', '{}', '{}', '[]', '{}'));
+$$;
+
 -- Two people's church anniversaries, by fixture key.
 create function pg_temp.reads(_a text, _x jsonb, _b text, _y jsonb) returns jsonb language sql stable as $$
   select jsonb_build_object(pg_temp.fx(_a), _x, pg_temp.fx(_b), _y);
@@ -324,28 +331,22 @@ select is(pg_temp.copy('oliver', pg_temp.reads('oliver', pg_temp.date(null, null
 select is(pg_temp.household('stubbins'), '3/records:3', 'so the household takes the one the records hold');
 
 -- ── Spouses whose records differ ────────────────────────────────────────────
-select is(pg_temp.copy('grace', pg_temp.reads('grace', pg_temp.date(6, 1, 2001), 'owen', pg_temp.date(7, 2, 1999)),
-                       pg_temp.date(6, 1, 2001)),
-  'held', 'with the spouses'' records differing, the first one copied is held');
-select is(pg_temp.copy('owen', pg_temp.reads('grace', pg_temp.date(6, 1, 2001), 'owen', pg_temp.date(7, 2, 1999)),
-                       pg_temp.date(7, 2, 1999)),
-  'held', 'and so is the second');
+select is(pg_temp.copy_held('grace', pg_temp.reads('grace', pg_temp.date(6, 1, 2001), 'owen', pg_temp.date(7, 2, 1999))),
+  'applied', 'with the spouses'' records differing, the first one copied lands without the anniversary');
+select is(pg_temp.copy_held('owen', pg_temp.reads('grace', pg_temp.date(6, 1, 2001), 'owen', pg_temp.date(7, 2, 1999))),
+  'applied', 'and so does the second');
 select is(pg_temp.household('testwell'), 'none/no source', 'nothing writes the anniversary');
 
-select is(pg_temp.copy('hannah', pg_temp.reads('leo', pg_temp.date(6, 1, 2001), 'hannah', pg_temp.date(7, 2, 1999)),
-                       pg_temp.date(7, 2, 1999)),
-  'held', 'in the other order, the spouse copied first is held');
-select is(pg_temp.copy('leo', pg_temp.reads('leo', pg_temp.date(6, 1, 2001), 'hannah', pg_temp.date(7, 2, 1999)),
-                       pg_temp.date(6, 1, 2001)),
-  'held', 'and so is the other');
+select is(pg_temp.copy_held('hannah', pg_temp.reads('leo', pg_temp.date(6, 1, 2001), 'hannah', pg_temp.date(7, 2, 1999))),
+  'applied', 'in the other order, the spouse copied first lands without it');
+select is(pg_temp.copy_held('leo', pg_temp.reads('leo', pg_temp.date(6, 1, 2001), 'hannah', pg_temp.date(7, 2, 1999))),
+  'applied', 'and so does the other');
 select is(pg_temp.household('loremsworth'), 'none/no source', 'nothing writes it either way round');
 
-select is(pg_temp.copy('noah', pg_temp.reads('ava', pg_temp.date(6, 1, 2001), 'noah', pg_temp.date(7, 2, 1999)),
-                       pg_temp.date(7, 2, 1999)),
-  'held', 'once one spouse''s records change, the copy of that spouse is held');
-select is(pg_temp.copy('ava', pg_temp.reads('ava', pg_temp.date(6, 1, 2001), 'noah', pg_temp.date(7, 2, 1999)),
-                       pg_temp.date(6, 1, 2001)),
-  'held', 'and the other spouse''s copy after it is held too, since the household''s source stays');
+select is(pg_temp.copy_held('noah', pg_temp.reads('ava', pg_temp.date(6, 1, 2001), 'noah', pg_temp.date(7, 2, 1999))),
+  'applied', 'once one spouse''s records change, that spouse''s copy lands without the anniversary');
+select is(pg_temp.copy_held('ava', pg_temp.reads('ava', pg_temp.date(6, 1, 2001), 'noah', pg_temp.date(7, 2, 1999))),
+  'applied', 'and so does the other spouse''s copy after it');
 select is(pg_temp.household('sampleton'), '6/records:6', 'the anniversary and its source stay as they were');
 
 select is(pg_temp.copy('owen', pg_temp.reads('grace', pg_temp.date(5, 5, 2005), 'owen', pg_temp.date(5, 5, 2005)),

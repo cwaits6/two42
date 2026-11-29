@@ -164,7 +164,7 @@ export type ApplyCopyArgs = {
 };
 
 /** What records_apply_copy() answers; its SQL body returns exactly these. */
-export const APPLY_OUTCOMES = ["applied", "held", "stale", "gone", "unlinked"] as const;
+export const APPLY_OUTCOMES = ["applied", "stale", "gone", "unlinked"] as const;
 export type ApplyOutcome = (typeof APPLY_OUTCOMES)[number];
 
 /** The narrow slice of the Supabase client this module needs. */
@@ -826,14 +826,11 @@ async function copyPerson(
     });
     return { copied: false, photoSkipped, stale: true, anniversaryPlanned: false };
   }
-  // "held": the anniversary was left out because the household's linked
-  // people's records hold different ones; everything else landed.
-  const written = data === "held" ? { ...plan, household: {} } : plan;
   return {
-    copied: (data === "applied" || data === "held") && planWrites(written),
+    copied: data === "applied" && planWrites(plan),
     photoSkipped,
     stale: false,
-    anniversaryPlanned: (data === "applied" || data === "held")
+    anniversaryPlanned: data === "applied"
       && (Object.keys(plan.household).length > 0 || plan.values.some((v) => v.field === "anniversary")),
   };
 }

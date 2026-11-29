@@ -74,7 +74,6 @@ create table public.records_pending_person_clears (
     'phone_work', 'birthday', 'photo', 'grade'
   )),
   connection_id uuid not null,
-  cleared_at timestamptz not null default now(),
   primary key (org_id, profile_id, field),
   constraint records_pending_person_clears_profile_fkey
     foreign key (profile_id, org_id) references public.profiles (id, org_id) on delete cascade,
@@ -90,7 +89,6 @@ create table public.records_pending_household_clears (
   family_id uuid not null,
   field text not null check (field in ('address', 'phone_home')),
   connection_id uuid not null,
-  cleared_at timestamptz not null default now(),
   primary key (org_id, family_id, field),
   constraint records_pending_household_clears_family_fkey
     foreign key (family_id, org_id) references public.family_units (id, org_id) on delete cascade,
@@ -205,9 +203,8 @@ delete from public.records_household_anniversary
 -- holds the church anniversary read for every linked spouse in the
 -- household, by profile id; a copy that touches the anniversary without
 -- exactly those reads is 'stale', and one of anyone else in the household
--- leaves it out. While more than one non-empty value is
--- read, the anniversary is left out and the answer is 'held'. An anniversary
--- the household changed or cleared is never written.
+-- leaves it out. The planner leaves the anniversary out while those reads
+-- differ. An anniversary the household changed or cleared is never written.
 create or replace function public.records_apply_copy(
   _org_id uuid,
   _profile_id uuid,
@@ -227,8 +224,6 @@ declare
   _family public.family_units%rowtype;
   _member public.family_members%rowtype;
   _key text;
-  _held boolean := false;
-  _columns text[] := public.records_field_columns('anniversary');
   _reads jsonb := _expected -> 'anniversaries';
   _anniversary jsonb := (
     select v from jsonb_array_elements(coalesce(_values, '[]'::jsonb)) as v
@@ -328,14 +323,6 @@ begin
     ) then
       return 'stale';
     end if;
-    -- A person whose records have no anniversary doesn't count against the others.
-    if (select count(distinct public.records_pick(r.value, _columns)) from jsonb_each(_reads) as r
-         where not public.records_is_empty(public.records_pick(r.value, _columns))) > 1 then
-      _household := '{}'::jsonb;
-      _anniversary := null;
-      _filled := array_remove(_filled, 'anniversary');
-      _held := true;
-    end if;
   end if;
   select h.state into _own from public.records_household_anniversary h
    where h.org_id = _org_id and h.family_id = _family.id;
@@ -407,7 +394,7 @@ begin
           else public.records_person_state.notice_filled_at
         end;
 
-  return case when _held then 'held' else 'applied' end;
+  return 'applied';
 end;
 $$;
 

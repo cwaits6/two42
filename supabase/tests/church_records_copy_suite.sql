@@ -295,17 +295,17 @@ select public.records_apply_copy(
     {"field": "anniversary", "state": "records", "church_value": {"anniversary_month": 6, "anniversary_day": 1, "anniversary_year": 2001}}]',
   '{}');
 
--- Linked spouses whose records hold different anniversaries: nothing writes it.
+-- Linked spouses whose records hold different anniversaries: the planner
+-- leaves the anniversary out of the copy, so nothing writes it.
 savepoint anniversary_differs;
 select is(
   public.records_apply_copy(
     pg_temp.fx('org'), pg_temp.fx('member2'),
     pg_temp.expected(pg_temp.fx('member2')) || pg_temp.differing(pg_temp.date(7, 2, 1999)),
-    '{"phone_mobile": "+15125550103"}', '{"anniversary_month": 7, "anniversary_day": 2, "anniversary_year": 1999}', '{}',
-    '[{"field": "phone_mobile", "state": "records", "church_value": {"phone_mobile": "+15125550103"}},
-      {"field": "anniversary", "state": "records", "church_value": {"anniversary_month": 7, "anniversary_day": 2, "anniversary_year": 1999}}]',
-    '{anniversary}'),
-  'held', 'a spouse''s copy while the spouses'' records differ is applied without the anniversary');
+    '{"phone_mobile": "+15125550103"}', '{}', '{}',
+    '[{"field": "phone_mobile", "state": "records", "church_value": {"phone_mobile": "+15125550103"}}]',
+    '{}'),
+  'applied', 'a spouse''s copy while the spouses'' records differ is applied without the anniversary');
 select is(
   (select (f.anniversary_month, p.phone_mobile, s.notice_filled_at is not null)::text
      from public.profiles p
@@ -324,10 +324,8 @@ select is(
   public.records_apply_copy(
     pg_temp.fx('org'), pg_temp.fx('member2'),
     pg_temp.expected(pg_temp.fx('member2')) || pg_temp.differing(pg_temp.date(7, 2, 1999)),
-    '{}', '{}', '{}',
-    '[{"field": "anniversary", "state": "cleared", "church_value": {"anniversary_month": 7, "anniversary_day": 2, "anniversary_year": 1999}}]',
-    '{}'),
-  'held', 'non-vacuity: a cleared anniversary is held while the spouses'' records differ');
+    '{}', '{}', '{}', '[]', '{}'),
+  'applied', 'non-vacuity: a copy while the spouses'' records differ leaves the cleared anniversary out');
 select is(pg_temp.anniversary(), '(cleared,6)', 'and the clear is kept');
 select is(
   public.records_apply_copy(
@@ -336,7 +334,7 @@ select is(
     '{}', '{}', '{}',
     '[{"field": "anniversary", "state": "cleared", "church_value": {"anniversary_month": 7, "anniversary_day": 2, "anniversary_year": 1999}}]',
     '{}'),
-  'applied', 'once both spouses'' records agree, the copy is no longer held');
+  'applied', 'once both spouses'' records agree, the copy carries the anniversary');
 select is(pg_temp.anniversary(), '(cleared,7)', 'the clear stays and takes the corrected church value');
 rollback to savepoint anniversary_cleared;
 
@@ -347,10 +345,8 @@ select is(
   public.records_apply_copy(
     pg_temp.fx('org'), pg_temp.fx('member'),
     pg_temp.expected(pg_temp.fx('member')) || pg_temp.differing(pg_temp.date(5, 5, 2005)),
-    '{}', '{}', '{}',
-    '[{"field": "anniversary", "state": "changed", "church_value": {"anniversary_month": 5, "anniversary_day": 5, "anniversary_year": 2005}}]',
-    '{}'),
-  'held', 'non-vacuity: the first corrected spouse is held against the other''s older records');
+    '{}', '{}', '{}', '[]', '{}'),
+  'applied', 'non-vacuity: the first corrected spouse''s copy leaves the anniversary out against the other''s older records');
 select is(
   public.records_apply_copy(
     pg_temp.fx('org'), pg_temp.fx('member2'),
@@ -358,7 +354,7 @@ select is(
     '{}', '{}', '{}',
     '[{"field": "anniversary", "state": "changed", "church_value": {"anniversary_month": 5, "anniversary_day": 5, "anniversary_year": 2005}}]',
     '{}'),
-  'applied', 'once both spouses'' records agree, the second spouse''s copy is no longer held');
+  'applied', 'once both spouses'' records agree, the second spouse''s copy carries the anniversary');
 select is(pg_temp.anniversary(), '(changed,5)', 'a change keeps its state and takes the corrected church value');
 rollback to savepoint anniversary_corrected;
 
