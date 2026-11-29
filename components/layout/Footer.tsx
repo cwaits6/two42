@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CONTACT_EMAIL, GITHUB_URL, SELF_HOST_URL } from "@/components/landing/sections";
+import { APP_VERSION } from "@/lib/version";
 
 const LINKS = [
   { href: GITHUB_URL, label: "GitHub" },
@@ -27,7 +28,9 @@ export function Footer() {
             </Link>
           ))}
         </nav>
-        <span className="text-base text-background/80">&copy; {new Date().getFullYear()} two42</span>
+        <span className="text-base text-background/80">
+          &copy; {new Date().getFullYear()} two42 · {APP_VERSION}
+        </span>
       </div>
     </footer>
   );
