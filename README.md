@@ -137,8 +137,8 @@ described in [`scripts/README.md`](./scripts/README.md).
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | The Supabase project's API URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | The publishable (anon) key |
 | `SUPABASE_SECRET_KEY` | yes | The secret (service role) key. Server only; it bypasses row-level security |
-| `NEXT_PUBLIC_SITE_URL` | yes | The app's origin. Requests for any other host get a 404, except the `NEXT_PUBLIC_PUBLIC_SITE_URL` host, `localhost`, `127.0.0.1` and `*.vercel.app`; emailed links are built on it too ([`docs/security/domains.md`](./docs/security/domains.md)) |
-| `NEXT_PUBLIC_PUBLIC_SITE_URL` | no | A second origin that serves only the landing page, Privacy and Terms, and answers every other path with a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. Unset, one host serves everything |
+| `NEXT_PUBLIC_SITE_URL` | yes | The app's origin. Requests for any other host get a 404, except the `NEXT_PUBLIC_LANDING_URL` host, `localhost`, `127.0.0.1` and `*.vercel.app`; emailed links are built on it too ([`docs/security/domains.md`](./docs/security/domains.md)) |
+| `NEXT_PUBLIC_LANDING_URL` | no | A second origin that serves only the landing page, Privacy and Terms, and answers every other path with a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. Unset, one host serves everything |
 | `NEXT_PUBLIC_STAGING` | no | `1` on a staging deployment: a "Staging" banner on every page and `X-Robots-Tag: noindex` |
 | `SERVING_LINK_SECRET` | yes | HMAC key for the serving links that act straight from an email. Use the same value in the edge function secrets |
 | `PRAYER_BODY_KEY` | yes | Seals and opens prayer request text: 32 random bytes in base64. Without it the prayer page, Home's prayer section, account download and account deletion fail ([`docs/security/prayer-encryption.md`](./docs/security/prayer-encryption.md)) |
@@ -269,7 +269,7 @@ confirmation message.
 or any Next.js host, set the app variables from the table above with
 `NEXT_PUBLIC_SITE_URL` as your production origin, deploy, and attach your
 domain. One host serves everything unless you also set
-`NEXT_PUBLIC_PUBLIC_SITE_URL`; the hosted service serves the app on
+`NEXT_PUBLIC_LANDING_URL`; the hosted service serves the app on
 `app.two42.io` and only the public pages on `two42.io`. Keep two copies of the prayer keys outside the host: request text
 sealed with a lost body key cannot be recovered.
 

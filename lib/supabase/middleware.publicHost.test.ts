@@ -14,7 +14,7 @@ vi.mock("@supabase/ssr", () => ({
 // siteConfig reads the env once at import.
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SITE_URL = "https://app.two42.io";
-  process.env.NEXT_PUBLIC_PUBLIC_SITE_URL = "https://two42.io";
+  process.env.NEXT_PUBLIC_LANDING_URL = "https://two42.io";
   process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
 });
 

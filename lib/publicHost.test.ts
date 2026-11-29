@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { appHref, isPublicPagePath, publicHostRedirect } from "@/lib/publicHost";
 
-const split = { siteUrl: "https://app.two42.io", publicUrl: "https://two42.io" };
-const oneHost = { siteUrl: "https://two42.io", publicUrl: "" };
+const split = { siteUrl: "https://app.two42.io", landingUrl: "https://two42.io" };
+const oneHost = { siteUrl: "https://two42.io", landingUrl: "" };
 
 describe("isPublicPagePath", () => {
   it("names the landing page, Privacy and Terms", () => {
@@ -72,12 +72,12 @@ describe("publicHostRedirect", () => {
 
   it("does nothing with one host", () => {
     expect(publicHostRedirect("two42.io", "/login", "", oneHost)).toBeNull();
-    expect(publicHostRedirect("two42.io", "/login", "", { ...oneHost, publicUrl: "https://two42.io" })).toBeNull();
+    expect(publicHostRedirect("two42.io", "/login", "", { ...oneHost, landingUrl: "https://two42.io" })).toBeNull();
   });
 
   it("does nothing when either value is malformed", () => {
     expect(publicHostRedirect("two42.io", "/login", "", { ...split, siteUrl: "not a url" })).toBeNull();
-    expect(publicHostRedirect("two42.io", "/login", "", { ...split, publicUrl: "not a url" })).toBeNull();
+    expect(publicHostRedirect("two42.io", "/login", "", { ...split, landingUrl: "not a url" })).toBeNull();
   });
 });
 

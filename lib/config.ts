@@ -6,7 +6,7 @@ export const siteConfig = {
   url: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
   // A second host that serves only the public pages and sends every other
   // path to `url`. Unset, `url` serves everything.
-  publicUrl: process.env.NEXT_PUBLIC_PUBLIC_SITE_URL || "",
+  landingUrl: process.env.NEXT_PUBLIC_LANDING_URL || "",
   staging: process.env.NEXT_PUBLIC_STAGING === "1",
   // Server components format dates in this zone; the server itself runs in UTC.
   timeZone: process.env.NEXT_PUBLIC_TIME_ZONE || "America/New_York",

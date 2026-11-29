@@ -37,10 +37,10 @@ export function publicHostRedirect(
   host: string,
   pathname: string,
   search: string,
-  opts: { siteUrl: string; publicUrl: string }
+  opts: { siteUrl: string; landingUrl: string }
 ): string | null {
   const app = parse(opts.siteUrl);
-  const pub = parse(opts.publicUrl);
+  const pub = parse(opts.landingUrl);
   if (!app || !pub) return null;
   const publicHost = normalizeHost(pub.host);
   if (host !== publicHost || normalizeHost(app.host) === publicHost) return null;
@@ -55,8 +55,8 @@ export function publicHostRedirect(
  * serves. Absolute when a public host is set, so the browser goes straight to
  * the app host instead of through the redirect.
  */
-export function appHref(path: string, opts: { siteUrl: string; publicUrl: string }): string {
+export function appHref(path: string, opts: { siteUrl: string; landingUrl: string }): string {
   const app = parse(opts.siteUrl);
-  if (!opts.publicUrl || !app) return path;
+  if (!opts.landingUrl || !app) return path;
   return `${app.origin}${path}`;
 }
