@@ -1266,8 +1266,8 @@ The same migration adds `records_pending_person_clears` and
 app_current_org_id()`, the restrictive isolation floor, composite foreign keys
 to `profiles (id, org_id)` or `family_units (id, org_id)` and to
 `records_connections (org_id, connection_id)` (so disconnecting drops them),
-and nothing granted to `anon` or `authenticated`. Only the definer triggers here
-above write them. `records_pending_clears_carry()`, an `AFTER INSERT OR UPDATE
+and nothing granted to `anon` or `authenticated`. Only the definer triggers
+above, and `records_person_unlinked_keep_clears()` below, write them. `records_pending_clears_carry()`, an `AFTER INSERT OR UPDATE
 OF profile_id` trigger on `records_person_links` and an `AFTER INSERT` trigger
 on `records_household_links`, is `SECURITY INVOKER` (only the service role
 writes links) with `search_path = ''` and EXECUTE revoked from `public`,
