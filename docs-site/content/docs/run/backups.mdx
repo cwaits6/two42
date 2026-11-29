@@ -25,7 +25,7 @@ The Supabase CLI can also dump a linked project's database to files: `npx supaba
 
 ## Keep the prayer keys
 
-Prayer request text is stored sealed with `PRAYER_BODY_KEY`, and anonymous authors are stored as a hash keyed with `PRAYER_AUTHOR_KEY`. A database backup is only as readable as the keys you keep for it.
+Prayer request and comment text is stored sealed with `PRAYER_BODY_KEY`, and anonymous authors, and comment writers who hid their name, are stored as a hash keyed with `PRAYER_AUTHOR_KEY`. A database backup is only as readable as the keys you keep for it.
 
 - Keep two copies of each key outside the host, for example in a password manager and an offline copy.
 - After rotating a key, keep the old one for as long as you keep backups taken before the rotation; they hold text sealed with it.
