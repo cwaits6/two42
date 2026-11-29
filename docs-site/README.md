@@ -19,6 +19,7 @@ Pick any free port above 3800, then open `http://localhost:3801/docs`.
 npm run types:check   # TypeScript
 npm run check:links   # every internal link and #heading in the content and the landing page
 npm run check:sources # every page lists sources, and every glob matches a tracked file
+npm run check:env     # every variable in .env.example, set or commented out, is on the Environment variables page
 npm test              # unit tests for the scripts in scripts/
 npm run build         # static export to out/
 ```
@@ -47,6 +48,8 @@ sources:
   ```
 
 - `npm run check:sources` fails when a page has no list or a glob matches no tracked file, naming the page and the glob. The frontmatter schema in `lib/source.ts` type-checks the list in the build.
+
+`npm run check:env` fails when a variable in `.env.example`, including a commented-out one, doesn't appear in code formatting on `content/docs/run/environment.mdx`, naming each one. The Docs site build job runs it.
 
 The **Docs freshness** check (`.github/workflows/docs-freshness.yml`) runs on every pull request. It fails when a changed file matches a page's `sources` and that page did not change, and prints each page to check with the changed paths that matched it. JavaScript and TypeScript test files (`*.test.ts`, `*.test.tsx`, `*.test.mjs` and the like, `*_test.ts`, `__snapshots__/`) never count. The logic is in `scripts/docs-sources.mjs`.
 

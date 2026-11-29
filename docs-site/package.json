@@ -11,6 +11,7 @@
     "types:check": "next typegen && tsc --noEmit",
     "check:links": "node scripts/check-links.mjs",
     "check:sources": "node scripts/check-sources.mjs",
+    "check:env": "node scripts/check-env.mjs",
     "test": "node --test scripts/"
   },
   "dependencies": {
