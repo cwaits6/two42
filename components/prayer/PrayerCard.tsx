@@ -36,6 +36,8 @@ export function PrayerCard({
 }) {
   const hasName = row.first_name || row.last_name || row.preferred_name;
   const showAvatar = !row.is_anonymous && hasName;
+  // A prayer-team request's lead moderates it through its comments only.
+  const canDelete = row.mine || (row.can_moderate && row.audience === "group");
 
   return (
     <article
@@ -99,7 +101,7 @@ export function PrayerCard({
             </Button>
           )}
 
-          {row.mine && (
+          {canDelete && (
             <Button variant="outline" onClick={onDelete}>
               <Trash2 aria-hidden="true" />
               Delete

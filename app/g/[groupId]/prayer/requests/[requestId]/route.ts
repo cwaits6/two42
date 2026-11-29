@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
 import { logError, stepOf } from "@/lib/log";
-import { decryptBody, encryptBody, storedForm } from "@/lib/prayer/crypto";
+import { decryptBody, storedForm } from "@/lib/prayer/crypto";
 import { parseRequestEdit, type PrayerRequestSaved } from "@/lib/prayer/requests";
 import { createServiceClient } from "@/lib/supabase/server";
 import { jsonBody, prayerWriter, readPrayerRequest, wroteRequest } from "../context";
@@ -19,8 +19,7 @@ const failed = (step: string, error: unknown) => {
 
 /**
  * Marks a request answered, edits its text, or switches it between by-name and
- * anonymous. Its author may do all three; whoever the database says moderates
- * it may mark it answered or edit its text, never who it names.
+ * anonymous. Only its author may: a moderator deletes, never edits.
  */
 export async function PATCH(request: Request, { params }: Params) {
   const { groupId, requestId } = await params;
@@ -35,13 +34,8 @@ export async function PATCH(request: Request, { params }: Params) {
   if (error) return failed("edit read", error);
   if (!row) return notFound();
 
-  const isAuthorOfRow = wroteRequest(writer, row);
-  if (!isAuthorOfRow && !row.can_moderate) return notFound();
+  if (!wroteRequest(writer, row)) return notFound();
   const anonymous = input.is_anonymous ?? row.is_anonymous;
-  // A moderator who could flip it would unmask the author.
-  if (anonymous !== row.is_anonymous && !isAuthorOfRow) {
-    return NextResponse.json({ error: "Only the author can change this" }, { status: 403 });
-  }
   if (anonymous && row.audience === "prayer_team") {
     return NextResponse.json({ error: "Prayer team requests always show your name" }, { status: 400 });
   }
@@ -58,14 +52,12 @@ export async function PATCH(request: Request, { params }: Params) {
     return failed("open text", err);
   }
 
-  const sealed = isAuthorOfRow
-    ? storedForm(writer.keys, {
-        id: row.id,
-        orgId: writer.orgId,
-        text: current,
-        author: { anonymous, authorId: writer.userId },
-      })
-    : { body: null, body_ciphertext: encryptBody(writer.keys, writer.orgId, row.id, current) };
+  const sealed = storedForm(writer.keys, {
+    id: row.id,
+    orgId: writer.orgId,
+    text: current,
+    author: { anonymous, authorId: writer.userId },
+  });
   // Guarded on the version read, so a concurrent switch to anonymous is not
   // undone by a write that read the row while it still named its author.
   const service = await createServiceClient();

@@ -96,13 +96,15 @@ for (const { persona, who } of READERS) {
   test.describe(who, () => {
     test.use({ persona });
 
-    test("sees an anonymous request with no author", async ({ page }) => {
+    test("sees an anonymous request with no author, and Delete but never Edit only as a moderator", async ({ page }) => {
       await page.goto(PRAYER_PAGE);
       await expect(card(page).getByText("Anonymous", { exact: true })).toBeVisible();
       await expect(card(page).getByText("You", { exact: true })).toHaveCount(0);
       await expect(card(page).getByText(AUTHOR)).toHaveCount(0);
       await expect(card(page).getByRole("button", { name: "Mark answered" })).toHaveCount(0);
-      await expect(card(page).getByRole("button", { name: "Delete" })).toHaveCount(0);
+      await expect(card(page).getByRole("button", { name: "Edit" })).toHaveCount(0);
+      // The group's leader holds Moderate prayer; the others hold nothing.
+      await expect(card(page).getByRole("button", { name: "Delete" })).toHaveCount(persona === "leadsB" ? 1 : 0);
 
       await showMyRequests(page);
       await expect(card(page)).toHaveCount(0);

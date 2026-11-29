@@ -234,34 +234,15 @@ describe("editing", () => {
     expect(isAuthor(keys, ORG, R_LEGACY, ADA, row(R_LEGACY).author_hash as string)).toBe(true);
   });
 
-  it("lets a moderator mark someone's anonymous request answered, keeping its hash, but not unmask it", async () => {
+  it("never lets a moderator edit or unmask someone else's request, and writes nothing", async () => {
     user = { id: LEADER };
     moderates = true;
-    const hash = row(R_HASHED).author_hash;
-    expect((await patch(R_HASHED, { is_answered: true })).status).toBe(200);
-    expect(row(R_HASHED)).toMatchObject({ is_answered: true, author_hash: hash, author_id: null });
-    expect((await patch(R_HASHED, { is_anonymous: false })).status).toBe(403);
-    expect((await patch(R_NAMED, { is_anonymous: true })).status).toBe(403);
-    expect(row(R_HASHED).is_anonymous).toBe(true);
-  });
-
-  it("keeps the author's name on a by-name request a moderator marks answered", async () => {
-    user = { id: LEADER };
-    moderates = true;
-    expect((await patch(R_NAMED, { is_answered: true })).status).toBe(200);
-    expect(row(R_NAMED)).toMatchObject({ is_answered: true, author_id: ADA, author_hash: null });
-    expect(text(row(R_NAMED))).toBe("Named");
-  });
-
-  it("seals the text but never touches who an unconverted request names when a moderator marks it answered", async () => {
-    user = { id: LEADER };
-    moderates = true;
-    expect((await patch(R_LEGACY, { is_answered: true })).status).toBe(200);
-    const stored = row(R_LEGACY);
-    expect(stored).toMatchObject({ is_answered: true, is_anonymous: true, author_id: ADA, author_hash: null, body: null });
-    expect(text(stored)).toBe("Legacy");
-    const update = writes.find((w) => w.op === "update")!;
-    expect(Object.keys(update.values!).sort()).toEqual(["body", "body_ciphertext", "is_answered", "updated_at"]);
+    expect((await patch(R_HASHED, { is_answered: true })).status).toBe(404);
+    expect((await patch(R_NAMED, { body: "Rewritten." })).status).toBe(404);
+    expect((await patch(R_NAMED, { is_anonymous: true })).status).toBe(404);
+    expect((await patch(R_LEGACY, { is_answered: true })).status).toBe(404);
+    expect(writes).toEqual([]);
+    expect(row(R_HASHED)).toMatchObject({ is_answered: false, is_anonymous: true });
   });
 
   it("gives someone the database won't let read the request a 404, moderator or not, and writes nothing", async () => {

@@ -91,7 +91,7 @@ two parts, merged by id:
 Who moderates is the database's call: `can_moderate_prayer_request()` is true
 for the prayer ability (leaders hold it) on a whole-group request and for the
 prayer team's lead on a prayer-team request, and `prayer_wall.can_moderate`
-carries it to the routes. The comment routes read the request with the request
+carries it to the routes. A moderator deletes; only the author edits a request. The comment routes read the request with the request
 client first and answer 404 when it returns nothing, so nobody outside a
 request's audience can add or delete a comment on it. The delete route reads
 no comment: it deletes by id with the writer's `writer_id` or one of their
