@@ -212,19 +212,15 @@ How it works:
   (`/api/family-invites/join`) and being added with **Add a member**
   (`/api/household/link-member`) do the same for the one person, only when
   they had no household, through `lib/integrations/records/householdMove.ts`
-  on the service client, scoped to the invite's or the caller's org. Their
-  anniversary source is deleted **before** `profiles.family_id` is written,
-  and `records_person_state.copied_at` reset only once both succeeded. These
-  routes don't take the refresh lock, so the order is what keeps a refresh
-  from replacing a date: a source deleted after the move leaves a window in
-  which a copy reads the new household's date with the old `records` source,
-  and `records_apply_copy()` finds nothing changed. Deleted first, a copy
-  planned before the delete read the profile before the move too, and is
-  refused as stale; one planned after it is a first fill. Without a
-  household the source copies nothing, so deleting it for a move that then
-  fails is harmless. The reset is skipped when the delete fails, since a full
-  copy with the old source would replace the date too. A failure is logged
-  and never fails the join.
+  on the service client, scoped to the invite's or the caller's org: once
+  `profiles.family_id` is written, `records_person_state.copied_at` is reset
+  so the next refresh copies them in full. Nothing about the anniversary is
+  undone first. Its source belongs to the household, so the person who moved
+  brings none, and the new household's own `records_household_anniversary`
+  row, or a first fill that keeps an entered date, decides the copy. These
+  routes don't take the refresh lock; a copy planned before the move read no
+  household and `records_apply_copy()` refuses it as `stale`. A failure is
+  logged and never fails the join.
 - **Relationships.** When the family's two adults are married in the records
   and both are linked, one is `primary` (whoever already is, in the household)
   and the other `spouse`. A child in the records becomes `child`. Anyone whose

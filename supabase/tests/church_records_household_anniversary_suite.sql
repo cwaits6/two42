@@ -19,7 +19,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(111);
+select plan(116);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.uid(_email text) returns uuid language sql stable as $$
@@ -617,6 +617,33 @@ select is(pg_temp.copy('ruth', pg_temp.reads('isaac', pg_temp.date(6, 1, 2001), 
   'applied', 'the parent''s own copy is applied');
 select is(pg_temp.household('seedly'), '6/records:6', 'without writing the anniversary');
 rollback to savepoint parent;
+
+-- ── Joining a household ─────────────────────────────────────────────────────
+-- Ruth, linked and with no household, joins Isaac's as his spouse, as an
+-- invite or Add a member moves her; the household entered its own date.
+savepoint joined;
+update public.profiles set family_id = null where id = pg_temp.fx('ruth');
+update public.family_units set anniversary_month = 5, anniversary_day = 5, anniversary_year = 2005
+ where id = pg_temp.fx('seedly');
+select is(pg_temp.household('seedly'), '5/no source', 'non-vacuity: the Seedly date is its own, with no source');
+create temp table plan_before_move on commit drop as
+  select pg_temp.expected(pg_temp.fx('ruth'), pg_temp.reads('isaac', pg_temp.date(6, 1, 2001), 'ruth', pg_temp.date(6, 1, 2001))) as expected;
+update public.profiles set family_id = pg_temp.fx('seedly'), relationship = 'spouse' where id = pg_temp.fx('ruth');
+select is(pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx('ruth'), (select expected from plan_before_move), '{}', pg_temp.date(6, 1, 2001), '{}',
+    jsonb_build_array(jsonb_build_object('field', 'anniversary', 'state', 'records', 'church_value', pg_temp.date(6, 1, 2001))),
+    '{anniversary}')),
+  'stale', 'a copy planned before she joined is refused');
+select is(pg_temp.household('seedly'), '5/no source', 'so it never replaces the household''s date');
+select is(pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx('ruth'),
+    pg_temp.expected(pg_temp.fx('ruth'), pg_temp.reads('isaac', pg_temp.date(6, 1, 2001), 'ruth', pg_temp.date(6, 1, 2001))),
+    '{}', '{}', '{}',
+    jsonb_build_array(jsonb_build_object('field', 'anniversary', 'state', 'changed', 'church_value', pg_temp.date(6, 1, 2001))),
+    '{}')),
+  'applied', 'her full copy after joining, planned on the household''s entered date, is applied');
+select is(pg_temp.household('seedly'), '5/changed:6', 'and keeps the date as the household''s own');
+rollback to savepoint joined;
 
 -- ── A household no linked spouse is left in ─────────────────────────────────
 savepoint unlinked;
