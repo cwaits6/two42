@@ -43,7 +43,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       sha: ${{ steps.tag.outputs.sha }}
-      migrate: ${{ steps.tag.outputs.migrate }}
+      newest: ${{ steps.tag.outputs.newest }}
     steps:
       - name: Check the tag
         env:
@@ -64,9 +64,6 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # Migrations run only for the newest release. An older tag's migration
-      # folder lacks the newer migrations the database already holds, and
-      # `db push` refuses that.
       - name: Read the tag
         id: tag
         env:
@@ -77,12 +74,12 @@ jobs:
             exit 1
           fi
           newest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
-          migrate=false
-          if [ "$TAG" = "$newest" ]; then migrate=true; fi
+          is_newest=false
+          if [ "$TAG" = "$newest" ]; then is_newest=true; fi
           {
             echo "tag=$TAG"
             echo "sha=$sha"
-            echo "migrate=$migrate"
+            echo "newest=$is_newest"
           } >> "$GITHUB_OUTPUT"
           echo "Deploying $TAG ($sha). Newest release: $newest."
 
@@ -94,6 +91,8 @@ jobs:
     environment: production
     permissions:
       contents: read
+    outputs:
+      migrated: ${{ steps.push.outputs.migrated }}
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
@@ -114,15 +113,26 @@ jobs:
       - name: Link to the production Supabase project
         run: npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
 
+      # Decided from what the database holds, not from tag order: an older
+      # release that runs before a newer one has migrated still gets its
+      # migrations. The dry run refuses only when the database holds
+      # migrations missing from this tag, which is putting an older release back.
       - name: Push migrations
-        if: needs.resolve.outputs.migrate == 'true'
-        run: npx supabase db push --remote --yes
-
-      - name: Skip migrations for an older release
-        if: needs.resolve.outputs.migrate != 'true'
+        id: push
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
-        run: echo "::notice::$TAG is not the newest release, so no migrations ran. Migrations don't roll back."
+          NEWEST: ${{ needs.resolve.outputs.newest }}
+        run: |
+          if npx supabase db push --remote --dry-run; then
+            npx supabase db push --remote --yes
+            echo "migrated=true" >> "$GITHUB_OUTPUT"
+          elif [ "$NEWEST" = "true" ]; then
+            echo "::error::The dry run refused $TAG's migrations, and $TAG is the newest release. Nothing went live."
+            exit 1
+          else
+            echo "::notice::The database holds migrations newer than $TAG, so none ran. Migrations don't roll back."
+            echo "migrated=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Deploy edge functions
         run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records --yes
@@ -238,13 +248,15 @@ jobs:
     if: always() && needs.resolve.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # For the PRODUCTION_*_URL variables, which live on this environment.
+    environment: production
     permissions: {}
     steps:
       - name: Write the summary
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
           SHA: ${{ needs.resolve.outputs.sha }}
-          MIGRATE: ${{ needs.resolve.outputs.migrate }}
+          MIGRATED: ${{ needs.migrate.outputs.migrated }}
           MIGRATE_RESULT: ${{ needs.migrate.result }}
           APP_RESULT: ${{ needs.app.result }}
           PROMOTE_RESULT: ${{ needs.promote.result }}
@@ -262,10 +274,10 @@ jobs:
             echo
             echo "| Step | Result |"
             echo "|---|---|"
-            if [ "$MIGRATE" = "true" ]; then
-              echo "| Migrations and functions | $MIGRATE_RESULT |"
+            if [ "$MIGRATED" = "false" ]; then
+              echo "| Functions (migrations skipped: the database holds newer ones) | $MIGRATE_RESULT |"
             else
-              echo "| Functions (migrations skipped: not the newest release) | $MIGRATE_RESULT |"
+              echo "| Migrations and functions | $MIGRATE_RESULT |"
             fi
             echo "| App build | $APP_RESULT |"
             echo "| App live | $PROMOTE_RESULT |"

@@ -57,7 +57,7 @@ Accounts are created on the server, already confirmed, from the setup link, so s
 2. Set the app variables from [Environment variables](/docs/run/environment#app-variables), with `NEXT_PUBLIC_SITE_URL` set to your production origin.
 3. Deploy, and attach your domain.
 
-The app answers only on the `NEXT_PUBLIC_SITE_URL` host, plus `localhost`, `127.0.0.1` and any `*.vercel.app` host. Every other host gets a 404.
+The app answers only on the `NEXT_PUBLIC_SITE_URL` host, the `NEXT_PUBLIC_PUBLIC_SITE_URL` host when it is set ([One host or two](#one-host-or-two)), `localhost`, `127.0.0.1` and any `*.vercel.app` host. Every other host gets a 404.
 
 `vercel.json` sets the framework to Next.js and the Vercel region to `pdx1`. It and `docs-site/vercel.json` also turn off Vercel's deployments from git (`git.deploymentEnabled: false`), because this repository deploys from GitHub Actions instead. To let Vercel deploy each push for you, delete the `git` block from both files.
 
@@ -148,7 +148,7 @@ The run's summary names the tag, the commit and the addresses.
 
 ### Put an older release back
 
-Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. Migrations don't roll back: for an older tag the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
+Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
 
 ### Set it up
 

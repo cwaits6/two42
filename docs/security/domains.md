@@ -116,7 +116,8 @@ These are remote project configuration; nothing in the repo performs them.
 
 1. **Supabase Auth redirect allowlist** (dashboard → Authentication → URL
    configuration): remove `https://*.two42.io/**`, leaving
-   `https://two42.io/**` and the localhost dev entry. Confirm no
+   `https://two42.io/**`, `https://app.two42.io/**` (see "Moving the app to
+   its own host" below) and the localhost dev entry. Confirm no
    custom-domain callback entry remains.
 2. **Delete the deployed `attach-org-domains` function.** CI no longer
    deploys it, which does not remove the copy already deployed. Its cron job
