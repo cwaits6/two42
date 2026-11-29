@@ -12,7 +12,7 @@ export const ENV_PAGE = 'docs-site/content/docs/run/environment.mdx';
 export function envNames(envText) {
   const names = new Set();
   for (const line of envText.split('\n')) {
-    const match = /^\s*#?\s*([A-Z][A-Z0-9_]*)=/.exec(line);
+    const match = /^\s*#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=/.exec(line);
     if (match) names.add(match[1]);
   }
   return [...names].sort();

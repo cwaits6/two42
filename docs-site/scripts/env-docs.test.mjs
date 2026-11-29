@@ -14,6 +14,11 @@ describe('envNames', () => {
     ].join('\n');
     assert.deepEqual(envNames(text), ['NEXT_PUBLIC_LANDING_URL', 'NEXT_PUBLIC_SITE_URL', 'RECORDS_KEY_SECRET']);
   });
+
+  test('reads an export prefix and spaces before the equals sign', () => {
+    const text = ['export RESEND_API_KEY=', 'CRON_SECRET =x', '# export SITE_URL = x'].join('\n');
+    assert.deepEqual(envNames(text), ['CRON_SECRET', 'RESEND_API_KEY', 'SITE_URL']);
+  });
 });
 
 describe('missingFromPage', () => {
