@@ -1045,8 +1045,10 @@ the restrictive isolation floor, composite foreign keys to `family_units
 policy shaped like `records_household_values`'s (the household's members and
 church admins of that church; never `connection_id`). It replaces
 `records_apply_copy()`, `records_save_field_settings()`, `records_save_mode()`
-and `records_live_anniversary_households()` with the same signatures, answers,
-`SECURITY INVOKER` and grants. `records_apply_copy()` also reads the linked
+and `records_live_anniversary_households()` with the same signatures,
+`SECURITY INVOKER` and grants. `records_apply_copy()` no longer answers
+`held`: the copy planner leaves the anniversary out while the spouses' reads
+differ, so the function answers `applied`, `stale`, `gone` or `unlinked`. It also reads the linked
 spouses of the person's household (`records_person_links` joined to `profiles`
 on `org_id = _org_id`, the household it locked, and `relationship in
 ('primary', 'spouse')`) to check the reads in `_expected -> 'anniversaries'`
