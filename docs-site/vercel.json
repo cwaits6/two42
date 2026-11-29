@@ -1,5 +1,10 @@
 {
   "git": {
     "deploymentEnabled": false
-  }
+  },
+  "redirects": [
+    { "source": "/docs/latest", "destination": "/docs", "permanent": false },
+    { "source": "/docs/latest/:path*", "destination": "/docs/:path*", "permanent": false }
+  ],
+  "rewrites": [{ "source": "/docs/:version(v\\d+\\.\\d+)", "destination": "/docs/:version.html" }]
 }

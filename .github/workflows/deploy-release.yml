@@ -170,8 +170,21 @@ jobs:
       - name: Pull production settings
         run: vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
 
+      # The build reads this to show its version; --prebuilt deploys get
+      # none of Vercel's system variables.
       - name: Build
+        env:
+          BUILD_CHANNEL: production
         run: vercel build --prod --token "$VERCEL_TOKEN"
+
+      - name: Check the build shows its version
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          # The quotes match the inlined string, not a package that shares the number.
+          if ! grep -rqF -- "\"$expected\"" .vercel/output; then
+            echo "::error::The build does not show its version, $expected."
+            exit 1
+          fi
 
       - name: Deploy
         id: deploy
@@ -214,10 +227,14 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_DOCS_PROJECT_ID }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
+      # Every tag, so the build adds each older release's docs. A build of an
+      # older tag reads that tag's package.json and lists only releases before it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -234,7 +251,22 @@ jobs:
         run: vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
 
       - name: Build
+        env:
+          BUILD_CHANNEL: production
+          NEXT_PUBLIC_DOCS_URL: ${{ vars.PRODUCTION_DOCS_URL || 'https://docs.two42.io' }}
+          DOCS_MAX_VERSIONS: ${{ vars.DOCS_MAX_VERSIONS }}
         run: vercel build --prod --token "$VERCEL_TOKEN"
+
+      # The output lands under the repository root or docs-site, depending on
+      # the project's Root Directory, so both are searched.
+      - name: Check the build shows its version
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          # The brackets match the footer's text, not a page that quotes a version.
+          if ! grep -rqsF -- ">$expected<" .vercel/output docs-site/.vercel/output; then
+            echo "::error::The docs build does not show its version, $expected."
+            exit 1
+          fi
 
       - name: Deploy
         id: deploy

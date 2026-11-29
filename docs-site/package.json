@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/build-versions.mjs",
     "build": "next build",
     "types:check": "next typegen && tsc --noEmit",
     "check:links": "node scripts/check-links.mjs",

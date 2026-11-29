@@ -31,7 +31,10 @@ for await (const path of glob(`${CONTENT}/**/*.mdx`)) {
 const scanned = await scanURLs({
   preset: 'next',
   populate: {
-    'docs/[[...slug]]': files.map((file) => ({ value: file.slugs, hashes: file.hashes })),
+    // /docs itself is app/docs/page.tsx; every other page is a section's.
+    'docs/[segment]/[[...slug]]': files
+      .filter((file) => file.slugs.length > 0)
+      .map((file) => ({ value: { segment: file.slugs[0], slug: file.slugs.slice(1) }, hashes: file.hashes })),
   },
 });
 
