@@ -1,0 +1,293 @@
+name: Deploy release
+
+# Production changes only here, built from a release tag. The app builds while
+# the migrations and edge functions deploy, and goes live only after both
+# succeed; the docs site follows the app.
+# release-please publishes the release with an App token, which is what lets
+# `release: published` start this workflow.
+#
+# Run by hand to re-deploy a release or put an older one back. Choose the
+# newest release tag under "Use workflow from" (the production environment
+# accepts only v* tags) and enter the tag to deploy. An older tag puts that
+# version of the app, functions and docs back; migrations don't roll back.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy, such as v1.2.3"
+        required: true
+        type: string
+
+permissions: {}
+
+# Queued, never cancelled or replaced: a release deploy must finish once it
+# has started, and a rollback queued behind it must still run.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+  queue: max
+
+env:
+  VERCEL_CLI_VERSION: 68.0.0
+
+jobs:
+  resolve:
+    name: Resolve the release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ steps.tag.outputs.sha }}
+      newest: ${{ steps.tag.outputs.newest }}
+    steps:
+      - name: Check the tag
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag like v1.2.3."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "::error::Run this workflow from a release tag: under \"Use workflow from\", choose the newest tag. The production environment accepts only v* tags."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Read the tag
+        id: tag
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: |
+          if ! sha=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}"); then
+            echo "::error::No tag $TAG in the repository."
+            exit 1
+          fi
+          newest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
+          is_newest=false
+          if [ "$TAG" = "$newest" ]; then is_newest=true; fi
+          {
+            echo "tag=$TAG"
+            echo "sha=$sha"
+            echo "newest=$is_newest"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploying $TAG ($sha). Newest release: $newest."
+
+  migrate:
+    name: Migrate production and deploy its functions
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    outputs:
+      migrated: ${{ steps.push.outputs.migrated }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Link to the production Supabase project
+        run: npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      # Decided from what the database holds, not from tag order: an older
+      # release that runs before a newer one has migrated still gets its
+      # migrations. The dry run refuses only when the database holds
+      # migrations missing from this tag, which is putting an older release back.
+      - name: Push migrations
+        id: push
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          NEWEST: ${{ needs.resolve.outputs.newest }}
+        run: |
+          if npx supabase db push --remote --dry-run; then
+            npx supabase db push --remote --yes
+            echo "migrated=true" >> "$GITHUB_OUTPUT"
+          elif [ "$NEWEST" = "true" ]; then
+            echo "::error::The dry run refused $TAG's migrations, and $TAG is the newest release. Nothing went live."
+            exit 1
+          else
+            echo "::notice::The database holds migrations newer than $TAG, so none ran. Migrations don't roll back."
+            echo "migrated=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy edge functions
+        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records --yes
+
+  # Runs alongside migrate. --skip-domain keeps the new deployment off the
+  # production domains until the promote job, after migrate succeeds.
+  app:
+    name: Build the app for production
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Pull production settings
+        run: vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
+
+      - name: Build
+        run: vercel build --prod --token "$VERCEL_TOKEN"
+
+      - name: Deploy
+        id: deploy
+        run: |
+          url=$(vercel deploy --prebuilt --prod --skip-domain --token "$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Put the new app live
+    needs: [resolve, migrate, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions: {}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Promote the deployment to the production domains
+        env:
+          DEPLOYMENT_URL: ${{ needs.app.outputs.url }}
+        run: vercel promote "$DEPLOYMENT_URL" --yes --timeout 5m --token "$VERCEL_TOKEN"
+
+  docs:
+    name: Deploy the docs site to production
+    needs: [resolve, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_DOCS_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      # Run from the repository root: the docs project's Root Directory
+      # setting (docs-site) tells the CLI where to build.
+      - name: Pull production settings
+        run: vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
+
+      - name: Build
+        run: vercel build --prod --token "$VERCEL_TOKEN"
+
+      - name: Deploy
+        id: deploy
+        run: |
+          url=$(vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  summary:
+    name: Summary
+    needs: [resolve, migrate, app, promote, docs]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # For the PRODUCTION_*_URL variables, which live on this environment.
+    environment: production
+    permissions: {}
+    steps:
+      - name: Write the summary
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+          MIGRATED: ${{ needs.migrate.outputs.migrated }}
+          MIGRATE_RESULT: ${{ needs.migrate.result }}
+          APP_RESULT: ${{ needs.app.result }}
+          PROMOTE_RESULT: ${{ needs.promote.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+          APP_DEPLOYMENT: ${{ needs.app.outputs.url }}
+          DOCS_DEPLOYMENT: ${{ needs.docs.outputs.url }}
+          APP_URL: ${{ vars.PRODUCTION_APP_URL || 'https://app.two42.io' }}
+          PUBLIC_URL: ${{ vars.PRODUCTION_PUBLIC_URL || 'https://two42.io' }}
+          DOCS_URL: ${{ vars.PRODUCTION_DOCS_URL || 'https://docs.two42.io' }}
+        run: |
+          {
+            echo "## Release $TAG"
+            echo
+            echo "Commit: \`$SHA\`"
+            echo
+            echo "| Step | Result |"
+            echo "|---|---|"
+            if [ "$MIGRATED" = "false" ]; then
+              echo "| Functions (migrations skipped: the database holds newer ones) | $MIGRATE_RESULT |"
+            else
+              echo "| Migrations and functions | $MIGRATE_RESULT |"
+            fi
+            echo "| App build | $APP_RESULT |"
+            echo "| App live | $PROMOTE_RESULT |"
+            echo "| Docs site | $DOCS_RESULT |"
+            echo
+            echo "- App: $APP_URL"
+            echo "- Public pages: $PUBLIC_URL"
+            echo "- Docs: $DOCS_URL"
+            if [ -n "$APP_DEPLOYMENT" ]; then echo "- App deployment: $APP_DEPLOYMENT"; fi
+            if [ -n "$DOCS_DEPLOYMENT" ]; then echo "- Docs deployment: $DOCS_DEPLOYMENT"; fi
+            echo
+            echo "To put an older release back, run **Deploy release** from the newest tag with the older tag as input. It puts that version of the app, functions and docs back. Migrations don't roll back."
+          } >> "$GITHUB_STEP_SUMMARY"

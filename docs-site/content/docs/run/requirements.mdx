@@ -3,6 +3,7 @@ title: Requirements
 description: The tools and accounts you need to run two42 locally and in production.
 sources:
   - "vercel.json"
+  - "docs-site/vercel.json"
 ---
 
 ## Run it locally
@@ -19,8 +20,10 @@ Resend and Google Maps are not needed locally. See [Run it locally](/docs/run/lo
 
 - A [Supabase](https://supabase.com/dashboard) project.
 - A [Resend](https://resend.com) account with a verified sending domain.
-- A host for the Next.js app that runs Node.js 26. The hosted service uses Vercel: `vercel.json` (the app) and `docs-site/vercel.json` (the docs site) are its configuration, and both skip preview builds of draft pull requests ([Deploy](/docs/run/deploy#deploy-the-app)).
-- A domain. The app serves one origin, set in `NEXT_PUBLIC_SITE_URL`.
+- A host for the Next.js app that runs Node.js 26. The hosted service uses Vercel: `vercel.json` (the app) and `docs-site/vercel.json` (the docs site) are its configuration, and both turn off Vercel's deployments from git, because GitHub Actions deploys instead ([Deploy](/docs/run/deploy#deploy-the-app)).
+- A domain. The app serves one origin, set in `NEXT_PUBLIC_SITE_URL`. A second, public host for the landing page, Privacy and Terms is optional ([One host or two](/docs/run/deploy#one-host-or-two)).
+
+To deploy the way this repository does, from GitHub Actions with a staging copy, you also need a second Supabase project for staging and a Vercel token ([Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions)).
 - An SMTP sender for Supabase Auth's password-reset emails. Supabase's built-in sender is rate-limited and meant for testing.
 
 Optional:

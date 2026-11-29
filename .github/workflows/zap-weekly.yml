@@ -39,8 +39,8 @@ jobs:
       - run: npm ci
 
       # Active probes submit every form they find, so the scan must never reach
-      # a deployment wired to real data. Vercel previews share Production's
-      # Supabase and Resend credentials.
+      # a deployment wired to real services. Staging, the only deployment
+      # besides production, has its own Supabase project and Resend key.
       - name: Start the local Supabase stack
         run: scripts/start-supabase-stack.sh -x studio,imgproxy,mailpit,postgres-meta,edge-runtime,logflare,vector
 

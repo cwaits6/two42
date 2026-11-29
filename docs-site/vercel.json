@@ -1,3 +1,5 @@
 {
-  "ignoreCommand": "sh ../scripts/vercel-ignore-build.sh docs"
+  "git": {
+    "deploymentEnabled": false
+  }
 }

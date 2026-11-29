@@ -4,6 +4,7 @@ description: Every variable the app and the edge functions read, what each does,
 sources:
   - ".env.example"
   - "lib/config.ts"
+  - "lib/publicHost.ts"
   - "lib/prayer/crypto.ts"
   - "lib/integrations/records/crypto.ts"
   - "supabase/functions/_shared/records-crypto.ts"
@@ -39,7 +40,9 @@ Set them in `.env.local` locally and in the host's environment in production. Th
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `NEXT_PUBLIC_SITE_URL` | public | yes | The one origin the app serves. Requests for any other host get a 404, except `localhost`, `127.0.0.1` and `*.vercel.app`. Every link in an email is built on it. Unset, it falls back to `http://localhost:3000`, so a production site returns 404 on its own domain. |
+| `NEXT_PUBLIC_SITE_URL` | public | yes | The app's origin. Requests for any other host get a 404, except the `NEXT_PUBLIC_PUBLIC_SITE_URL` host, `localhost`, `127.0.0.1` and `*.vercel.app`. Every link the app builds, in an email or on a page, uses it. Unset, it falls back to `http://localhost:3000`, so a production site returns 404 on its own domain. |
+| `NEXT_PUBLIC_PUBLIC_SITE_URL` | public | no | A second origin that serves only the landing page, Privacy and Terms. Every other path there answers a 308 redirect to the same path and query on `NEXT_PUBLIC_SITE_URL`. Unset, one host serves everything. See [One host or two](/docs/run/deploy#one-host-or-two). |
+| `NEXT_PUBLIC_STAGING` | public | no | `1` marks a staging deployment: every page shows a "Staging" banner and every response sends `X-Robots-Tag: noindex`. Set it only in the staging environment. |
 | `NEXT_PUBLIC_TIME_ZONE` | public | no | The IANA time zone used when a church's own time zone cannot be read. Default `America/New_York`. |
 
 ### Email
@@ -115,7 +118,7 @@ Set once per Supabase project with `npx supabase secrets set NAME=value`, or und
 | Secret | Required | What it does |
 |---|---|---|
 | `RESEND_API_KEY` | yes | Sends the reminder emails. |
-| `SITE_URL` | yes | The origin for every link in a reminder, the same origin as `NEXT_PUBLIC_SITE_URL`. Unset, it falls back to `https://two42.io`. |
+| `SITE_URL` | yes | The origin for every link in a reminder, the same origin as `NEXT_PUBLIC_SITE_URL`. Unset, it falls back to `https://two42.io`, which redirects to `https://app.two42.io`. |
 | `SERVING_LINK_SECRET` | yes | The same value as the app's. Without it, serving emails carry links that require sign-in instead. |
 | `EMAIL_FROM` | in production | The `From:` address, same rule as the app's `NEXT_PUBLIC_EMAIL_FROM`. Defaults to `two42 <noreply@two42.io>`. |
 | `SERVING_LINK_MODE` | no | Same meaning as the app's. |

@@ -1,0 +1,236 @@
+name: Deploy staging
+
+# Every push to main goes to staging. The app builds while the migrations and
+# edge functions deploy, and the staging address moves to it only after both
+# succeed. Production changes only on a release (deploy-release.yml).
+
+on:
+  push:
+    branches: [main]
+  # A re-run from main, for example after the free staging project was paused.
+  workflow_dispatch:
+
+permissions: {}
+
+# Queued, never cancelled: stopping a deploy between db push and the alias
+# would leave staging's schema ahead of its app.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  VERCEL_CLI_VERSION: 68.0.0
+
+jobs:
+  migrate:
+    name: Migrate staging and deploy its functions
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Link to the staging Supabase project
+        run: npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Push migrations
+        run: npx supabase db push --remote --yes
+
+      - name: Deploy edge functions
+        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records --yes
+
+  schema-dump:
+    name: Commit staging's schema dump
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    permissions:
+      contents: read
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Link to the staging Supabase project
+        run: npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Dump schema
+        run: npx supabase db dump --remote --schema public -f supabase/schema.sql
+
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      # Committed through the contents API so the App signs it; a git push
+      # from the runner is unsigned. The dump is 200 KB, past the kernel's
+      # per-argument limit once base64-encoded, so the body goes in through a
+      # file rather than -f. The blob sha is re-read on each attempt because
+      # main can move between the dump and the write.
+      - name: Commit schema dump
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          FILE: supabase/schema.sql
+        run: |
+          if git diff --quiet -- "$FILE"; then
+            echo "No schema changes to commit"
+            exit 0
+          fi
+          base64 -w0 "$FILE" > "$RUNNER_TEMP/schema.b64"
+          for i in 1 2 3; do
+            if ! current=$(gh api "repos/$GITHUB_REPOSITORY/contents/$FILE?ref=main" --jq .sha); then
+              echo "Blob sha read failed (attempt $i), retrying..."
+              sleep $((i * 2))
+              continue
+            fi
+            if jq -n --arg message "chore(db): update schema dump [skip ci]" \
+                     --arg sha "$current" \
+                     --rawfile content "$RUNNER_TEMP/schema.b64" \
+                     '{message: $message, branch: "main", sha: $sha, content: $content}' \
+              | gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$FILE" --input - --jq .commit.sha; then
+              exit 0
+            fi
+            echo "Commit failed (attempt $i), refreshing the blob sha and retrying..."
+            sleep $((i * 2))
+          done
+          echo "All commit attempts failed"
+          exit 1
+
+  # Runs alongside migrate. The build reads no database, and the new
+  # deployment takes no traffic until the alias job points staging at it.
+  app:
+    name: Build the app for staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      # Vercel's Preview environment holds staging's values.
+      - name: Pull staging settings
+        run: vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
+
+      - name: Build
+        run: vercel build --token "$VERCEL_TOKEN"
+
+      - name: Deploy
+        id: deploy
+        run: |
+          url=$(vercel deploy --prebuilt --token "$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  alias:
+    name: Point staging at the new app
+    needs: [migrate, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: staging
+      url: https://${{ vars.STAGING_ALIAS }}
+    permissions: {}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      STAGING_ALIAS: ${{ vars.STAGING_ALIAS }}
+    steps:
+      - name: Check the staging alias is set
+        run: |
+          if [ -z "$STAGING_ALIAS" ]; then
+            echo "::error::Set the STAGING_ALIAS variable on the staging environment."
+            exit 1
+          fi
+
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Point the staging alias at the new deployment
+        env:
+          DEPLOYMENT_URL: ${{ needs.app.outputs.url }}
+        run: vercel alias set "$DEPLOYMENT_URL" "$STAGING_ALIAS" --token "$VERCEL_TOKEN"
+
+      # Staging holds no real data, but it must still never be public. Vercel
+      # Authentication answers a signed-out request with 401 or 403, or
+      # redirects it to Vercel's sign-in.
+      - name: Check staging refuses a signed-out request
+        run: |
+          set -euo pipefail
+          result=$(curl -sS -o /dev/null --max-time 30 --retry 3 --retry-all-errors \
+            -w '%{http_code} %{redirect_url}' "https://$STAGING_ALIAS/")
+          code=${result%% *}
+          location=${result#* }
+          case "$code" in
+            401|403)
+              echo "Signed out, staging answered $code." ;;
+            301|302|303|307|308)
+              if [[ "$location" =~ ^https://vercel\.com/ ]]; then
+                echo "Signed out, staging redirects to Vercel's sign-in."
+              else
+                echo "::error::Signed out, staging redirects to $location instead of Vercel's sign-in. Turn on Vercel Authentication for the project."
+                exit 1
+              fi ;;
+            *)
+              echo "::error::Signed out, staging answered $code. Turn on Vercel Authentication for the project."
+              exit 1 ;;
+          esac
+
+      - name: Summary
+        env:
+          DEPLOYMENT_URL: ${{ needs.app.outputs.url }}
+        run: |
+          {
+            echo "## Staging deployed"
+            echo
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Staging: https://$STAGING_ALIAS"
+            echo "- Deployment: $DEPLOYMENT_URL"
+          } >> "$GITHUB_STEP_SUMMARY"

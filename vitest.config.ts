@@ -13,6 +13,7 @@ export default defineConfig({
       "app/**/*.test.ts",
       "components/**/*.test.ts",
       "scripts/**/*.test.mjs",
+      "proxy.test.ts",
     ],
   },
   resolve: {
