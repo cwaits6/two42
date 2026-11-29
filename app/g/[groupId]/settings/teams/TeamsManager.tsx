@@ -75,8 +75,11 @@ function memberCountText(n: number): string {
 interface TeamsManagerProps {
   groupId: string;
   groupName: string;
-  /** The group's prayer team: only a leader removes it or changes who is on it here. */
-  prayerTeamId: string | null;
+  /**
+   * The group's prayer team: only a leader removes it or changes who is on it here.
+   * Undefined when it couldn't be read, so any team might be it.
+   */
+  prayerTeamId: string | null | undefined;
   isLeader: boolean;
   /** The group's serving settings, shown under its teams. */
   children?: ReactNode;
@@ -88,6 +91,8 @@ export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, child
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<MemberGroup | null>(null);
   const [rosterTeam, setRosterTeam] = useState<MemberGroup | null>(null);
+  const leaderOnly = (team: MemberGroup | null) =>
+    !isLeader && (prayerTeamId === undefined || team?.id === prayerTeamId);
   const [removing, setRemoving] = useState<MemberGroup | null>(null);
   const [form, setForm] = useState<TeamFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -417,7 +422,7 @@ export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, child
         team={rosterTeam}
         groupId={groupId}
         groupName={groupName}
-        readOnly={rosterTeam?.id === prayerTeamId && !isLeader}
+        readOnly={leaderOnly(rosterTeam)}
         onClose={() => setRosterTeam(null)}
         onCountChange={(teamId, count) =>
           setMemberCounts((prev) => ({ ...prev, [teamId]: count }))
@@ -514,7 +519,7 @@ export function TeamsManager({ groupId, groupName, prayerTeamId, isLeader, child
           </div>
 
           <DialogFooter className="flex sm:justify-between">
-            {editing && (editing.id !== prayerTeamId || isLeader) && (
+            {editing && !leaderOnly(editing) && (
               <Button variant="destructive" onClick={() => openRemove(editing)}>
                 <Trash2 aria-hidden="true" />
                 Remove team

@@ -39,14 +39,15 @@ export default async function GroupTeamsSettingsPage({
     // getGroupSettings logs its own failure; the section reports it.
     getGroupSettings(supabase, profile.org_id, group.id).catch(() => null),
     getOrgTimeZone(),
-    getPrayerTeam(supabase, profile.org_id, group.id),
+    // getPrayerTeam logs its own failure; undefined keeps every roster leader-only.
+    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
   ]);
 
   return (
     <TeamsManager
       groupId={group.id}
       groupName={group.name}
-      prayerTeamId={prayerTeam?.id ?? null}
+      prayerTeamId={prayerTeam === undefined ? undefined : (prayerTeam?.id ?? null)}
       isLeader={isLeader}
     >
       {/* The serving email setting is a group setting, which only leaders change. */}

@@ -30,8 +30,13 @@ vi.mock("@/lib/supabase/server", () => ({
 let settings: Promise<unknown>;
 vi.mock("@/lib/groups/settings", () => ({ getGroupSettings: () => settings }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
-let prayerTeam: { id: string; name: string } | null;
-vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => prayerTeam }));
+let prayerTeam: { id: string; name: string } | null | Error;
+vi.mock("@/lib/groups/prayerTeam", () => ({
+  getPrayerTeam: async () => {
+    if (prayerTeam instanceof Error) throw prayerTeam;
+    return prayerTeam;
+  },
+}));
 vi.mock("./TeamsManager", () => ({ TeamsManager: () => null }));
 vi.mock("./ServingLinkModeForm", () => ({ ServingLinkModeForm: () => null }));
 vi.mock("./ServingStats", () => ({ ServingStats: () => null }));
@@ -95,6 +100,13 @@ describe("GroupTeamsSettingsPage", () => {
   it("tells the teams which one is the prayer team", async () => {
     prayerTeam = { id: "t1", name: "Care team" };
     expect((await render()).props).toMatchObject({ prayerTeamId: "t1" });
+  });
+
+  it("still renders when the prayer team can't be read, and says it is unknown", async () => {
+    prayerTeam = new Error("boom");
+    const element = await render();
+    expect(element.type).toBe(TeamsManager);
+    expect(element.props.prayerTeamId).toBeUndefined();
   });
 
   it("gives someone who manages teams the teams and serving counts, not the leader-only serving email setting", async () => {

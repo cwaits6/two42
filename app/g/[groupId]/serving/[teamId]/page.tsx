@@ -101,14 +101,16 @@ export default async function ServingSchedulePage({
       .eq("profile_id", user.id)
       .eq("team_id", teamId)
       .maybeSingle(),
-    getPrayerTeam(supabase, profile.org_id, group.id),
+    // getPrayerTeam logs its own failure; undefined is treated as this team.
+    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
   ]);
 
   const isMember = !!membership;
   const isTeamLead = membership?.is_leader === true;
   const canManageServing = managesTeams || isTeamLead;
   // The prayer team's roster is a leader's or its lead's alone.
-  const canManageRoster = (prayerTeam?.id === teamId ? isGroupLeader(group) : managesTeams) || isTeamLead;
+  const mightBePrayerTeam = prayerTeam === undefined || prayerTeam?.id === teamId;
+  const canManageRoster = (mightBePrayerTeam ? isGroupLeader(group) : managesTeams) || isTeamLead;
   // A team with signups off is a roster only, so it is reachable only by the
   // people who can change that roster or turn signups on.
   if (!settings?.enabled && !canManageServing) redirect(servingHref);
