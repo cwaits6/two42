@@ -229,17 +229,17 @@ const housed = (over: Partial<CopyInput["current"]> = {}) => ({
   ...over,
 });
 
-Deno.test("the household's anniversary is the one value its linked people's records hold", () => {
+Deno.test("the household's anniversary is the one value its linked spouses' records hold", () => {
   const june = { anniversary_month: 6, anniversary_day: 1, anniversary_year: 2001 };
   const july = { anniversary_month: 7, anniversary_day: 2, anniversary_year: 1999 };
   assertEquals(householdChurchAnniversary([june, { ...june }]), june);
   assertEquals(householdChurchAnniversary([june, july]), null, "records that differ hold it back");
-  assertEquals(householdChurchAnniversary([NO_ANNIVERSARY, july]), july, "someone whose records have none doesn't count");
+  assertEquals(householdChurchAnniversary([NO_ANNIVERSARY, july]), july, "a spouse whose records have none doesn't count");
   assertEquals(householdChurchAnniversary([NO_ANNIVERSARY, {}]), NO_ANNIVERSARY);
   assertEquals(householdChurchAnniversary([]), NO_ANNIVERSARY);
 });
 
-Deno.test("while the household's linked people's records differ, the anniversary is neither written nor recorded", () => {
+Deno.test("while the household's linked spouses' records differ, the anniversary is neither written nor recorded", () => {
   const plan = planPersonCopy(input({ anniversary: "member" }, {
     person: person({ anniversary: { month: 6, day: 1, year: 2001 } }),
     otherAnniversaries: [{ month: 7, day: 2, year: 1999 }],

@@ -89,12 +89,13 @@ create function pg_temp.date(_month int, _day int, _year int) returns jsonb lang
   select jsonb_build_object('anniversary_month', _month, 'anniversary_day', _day, 'anniversary_year', _year);
 $$;
 
--- The same church anniversary read for every linked person in the household.
+-- The same church anniversary read for the household's linked primary and spouse.
 create function pg_temp.reads(_profile uuid, _value jsonb) returns jsonb language sql stable as $$
   select jsonb_build_object('anniversaries', jsonb_object_agg(l.profile_id, _value))
     from public.records_person_links l
     join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-   where p.family_id = (select family_id from public.profiles where id = _profile);
+   where p.family_id = (select family_id from public.profiles where id = _profile)
+     and p.relationship in ('primary', 'spouse');
 $$;
 
 -- Leo's records hold this anniversary, Isaac's still the first one copied.
@@ -383,7 +384,7 @@ select is(
   public.records_apply_copy(
     pg_temp.fx('org'), pg_temp.fx('member'), pg_temp.expected(pg_temp.fx('member')),
     '{}', '{"anniversary_month": 9, "anniversary_day": 9, "anniversary_year": 2009}', '{}', '[]', '{anniversary}'),
-  'stale', 'a copy that writes the anniversary without reading the household''s linked people is refused');
+  'stale', 'a copy that writes the anniversary without reading the household''s linked spouses is refused');
 select is(
   public.records_apply_copy(
     pg_temp.fx('org'), pg_temp.fx('member'),

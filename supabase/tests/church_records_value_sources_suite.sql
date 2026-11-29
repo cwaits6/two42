@@ -108,14 +108,15 @@ create function pg_temp.expected(_profile uuid) returns jsonb language sql stabl
 $$;
 
 -- Leo's full copy as a first fill of the household's anniversary would plan
--- it, with the same church anniversary read for everyone linked in his household.
+-- it, with the same church anniversary read for his household's linked spouses.
 create function pg_temp.copy_leo() returns text language sql as $$
   select pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
     pg_temp.fx('org'), pg_temp.fx('leo'),
     pg_temp.expected(pg_temp.fx('leo')) || jsonb_build_object('anniversaries', (
       select jsonb_object_agg(l.profile_id, '{"anniversary_month": 6, "anniversary_day": 1, "anniversary_year": 2001}'::jsonb)
         from public.records_person_links l join public.profiles p on p.id = l.profile_id and p.org_id = l.org_id
-       where p.family_id = (select family_id from public.profiles where id = pg_temp.fx('leo')))),
+       where p.family_id = (select family_id from public.profiles where id = pg_temp.fx('leo'))
+         and p.relationship in ('primary', 'spouse'))),
     '{}',
     '{"anniversary_month": 6, "anniversary_day": 1, "anniversary_year": 2001}', '{}',
     '[{"field": "anniversary", "state": "records", "church_value": {"anniversary_month": 6, "anniversary_day": 1, "anniversary_year": 2001}}]',
