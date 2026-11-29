@@ -95,10 +95,10 @@ describe("PrayerCard", () => {
     expect(html).not.toContain("Ada");
   });
 
-  it("offers Delete only on the viewer's own request, by name or anonymous, or to a moderator", () => {
+  it("offers Delete only on the viewer's own request, by name or anonymous", () => {
     expect(render({ ...row, mine: true })).toContain("Delete");
     expect(render({ ...row, mine: true, is_anonymous: true })).toContain("Delete");
-    expect(render({ ...row, can_moderate: true })).toContain("Delete");
+    expect(render({ ...row, can_moderate: true })).not.toContain("Delete");
     expect(render(row)).not.toContain("Delete");
     expect(render({ ...row, is_anonymous: true })).not.toContain("Delete");
   });

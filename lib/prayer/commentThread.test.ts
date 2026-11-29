@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { authorHash, encryptBody } from "./crypto";
+import { authorHash, encryptBody, isAuthor, parsePrayerKeys } from "./crypto";
 import { PAGE_SIZE } from "@/lib/supabase/fetchAll";
 import {
+  authorHashes,
   hashedCommentsOf,
   mergeCommentRows,
   openComments,
   readHashOnlyPrivateComments,
   type SealedCommentRow,
 } from "./commentThread";
-import { testKeys } from "./testKeys";
+import { newKey, testKeys } from "./testKeys";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
@@ -128,6 +129,22 @@ describe("readHashOnlyPrivateComments", () => {
       error: null,
     });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("authorHashes", () => {
+  it("lists every hash isAuthor accepts for the person, under each configured key", () => {
+    const old = testKeys();
+    const rotating = parsePrayerKeys({
+      PRAYER_BODY_KEY: newKey(),
+      PRAYER_AUTHOR_KEY: newKey(),
+      PRAYER_AUTHOR_KEY_PREVIOUS: old.author.current.toString("base64"),
+    })!;
+    const hashes = authorHashes(rotating, ORG, REQUEST, WRITER);
+    expect(hashes).toEqual([authorHash(rotating, ORG, REQUEST, WRITER), authorHash(old, ORG, REQUEST, WRITER)]);
+    expect(hashes.every((hash) => isAuthor(rotating, ORG, REQUEST, WRITER, hash))).toBe(true);
+    expect(hashes.some((hash) => isAuthor(rotating, ORG, REQUEST, MEMBER, hash))).toBe(false);
+    expect(authorHashes(keys, ORG, REQUEST, WRITER)).toEqual([authorHash(keys, ORG, REQUEST, WRITER)]);
   });
 });
 

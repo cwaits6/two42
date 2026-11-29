@@ -99,7 +99,7 @@ export function PrayerCard({
             </Button>
           )}
 
-          {(row.mine || row.can_moderate) && (
+          {row.mine && (
             <Button variant="outline" onClick={onDelete}>
               <Trash2 aria-hidden="true" />
               Delete

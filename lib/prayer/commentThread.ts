@@ -8,7 +8,7 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Tables } from "@/lib/supabase/database.types";
 import { fetchAll, PAGE_SIZE } from "@/lib/supabase/fetchAll";
-import { decryptBody, isAuthor, type PrayerKeys } from "./crypto";
+import { authorHash, decryptBody, isAuthor, type PrayerKeys } from "./crypto";
 import type { PrayerCommentView } from "./comments";
 
 type CommentRow = Tables<"prayer_comments">;
@@ -75,6 +75,18 @@ export function mergeCommentRows(...reads: readonly (readonly SealedCommentRow[]
   return [...byId.values()].sort((a, b) =>
     a.created_at === b.created_at ? a.id.localeCompare(b.id) : a.created_at.localeCompare(b.created_at),
   );
+}
+
+/**
+ * Every writer hash isAuthor() accepts for this person on this row: one under
+ * the current author key and, while a rotation keeps it configured, one under
+ * the previous key.
+ */
+export function authorHashes(keys: PrayerKeys, orgId: string, rowId: string, personId: string): string[] {
+  const rings = keys.author.previous
+    ? [keys, { ...keys, author: { current: keys.author.previous, previous: null } }]
+    : [keys];
+  return rings.map((ring) => authorHash(ring, orgId, rowId, personId));
 }
 
 /** Whether the viewer wrote the row: by id when named, else by the keyed hash over the row id. */

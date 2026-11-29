@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
 import { logError, stepOf } from "@/lib/log";
-import { authorHashes } from "@/lib/prayer/crypto";
+import { authorHashes } from "@/lib/prayer/commentThread";
 import type { PrayerRequestSaved } from "@/lib/prayer/requests";
 import { createServiceClient } from "@/lib/supabase/server";
 import { prayerWriter, readPrayerRequest, wroteRequest } from "../../../context";
