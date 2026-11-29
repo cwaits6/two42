@@ -61,7 +61,11 @@ export function currentUrlFor(slug: string[]): string {
 
 function versionedComponents(id: string, link: (props: ComponentProps<'a'>) => ReactNode): MDXComponents {
   const known: Record<string, ElementType | undefined> = { ...getMDXComponents() };
-  function VersionedComponent({ __name, children, ...props }: { __name: string; children?: ReactNode; href?: unknown }) {
+  function VersionedComponent({
+    __name,
+    children,
+    ...props
+  }: { __name: string; children?: ReactNode } & Record<string, unknown>) {
     const Component = known[__name];
     if (!Component) return <div data-missing-component={__name}>{children}</div>;
     if (typeof props.href === 'string') props.href = versionHref(props.href, id);
