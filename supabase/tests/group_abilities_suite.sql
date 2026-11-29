@@ -1,0 +1,399 @@
+-- Group abilities suite: a member a leader gave one ability can do that part of
+-- the job and nothing else a leader does; the members ability can't make a
+-- leader or give an ability; a lesson's creator edits it without the lessons
+-- ability; a group keeps its last leader; the giving ability reaches only its
+-- own group's funds; and ability rows stay inside their church.
+--
+-- Run locally (rollback-safe, never mutates the shared local stack):
+--
+--   docker exec -i supabase_db_small-group-hub \
+--     psql -U postgres -d postgres -f - < supabase/tests/group_abilities_suite.sql
+--
+-- Runs in CI via `supabase test db` against an ephemeral, isolated Postgres.
+
+begin;
+create extension if not exists pgtap with schema extensions;
+select * from no_plan();
+
+-- ── Helpers ─────────────────────────────────────────────────────────────────
+create function pg_temp.uid(_email text) returns uuid language sql stable as $$
+  select id from public.profiles where email = _email;
+$$;
+
+create function pg_temp.enter(_who uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', _who, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+end $$;
+
+-- rows:<n> or the SQLSTATE; the write is always undone.
+create function pg_temp.try(_who uuid, _sql text) returns text language plpgsql as $$
+declare n bigint; r text;
+begin
+  perform pg_temp.enter(_who);
+  begin
+    execute _sql;
+    get diagnostics n = row_count;
+    r := 'rows:' || n;
+    raise exception using errcode = 'P0U01';
+  exception
+    when sqlstate 'P0U01' then null;
+    when others then r := sqlstate;
+  end;
+  set local role none;
+  return r;
+end $$;
+
+-- ok when the statement touched a row, no when it was refused or touched none.
+create function pg_temp.okno(_who uuid, _sql text) returns text language sql as $$
+  select case when r like 'rows:%' and r <> 'rows:0' then 'ok' else 'no' end
+  from pg_temp.try(_who, _sql) r;
+$$;
+
+-- As the person, kept (not undone).
+create function pg_temp.keep(_who uuid, _sql text) returns text language plpgsql as $$
+declare n bigint; r text;
+begin
+  perform pg_temp.enter(_who);
+  begin
+    execute _sql;
+    get diagnostics n = row_count;
+    r := 'rows:' || n;
+  exception when others then
+    r := sqlstate;
+  end;
+  set local role none;
+  return r;
+end $$;
+
+create function pg_temp.new_person(_org uuid, _email text) returns uuid language plpgsql as $$
+declare _id uuid := gen_random_uuid();
+begin
+  insert into public.access_requests (org_id, name, email, status, approved_role, reviewed_at)
+    values (_org, _email, _email, 'approved', 'member', now());
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password,
+                          raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+    values (_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', _email,
+            'x', jsonb_build_object('org_id', _org), '{}', now(), now());
+  return _id;
+end $$;
+
+create temp table fx (key text primary key, id uuid) on commit drop;
+create function pg_temp.fx(_key text) returns uuid language sql stable as $$
+  select id from fx where key = _key;
+$$;
+
+-- ── Fixtures ────────────────────────────────────────────────────────────────
+-- Group B: Zoe leads it; Leo, Ruth and Henry are plain members. Leo is also a
+-- plain member of Group C. Ava is in the church but not in Group B.
+insert into fx values
+  ('org', '00000000-0000-0000-0000-000000000001'),
+  ('b', 'c0000000-0000-0000-0000-00000000000b'),
+  ('c', 'c0000000-0000-0000-0000-00000000000c'),
+  ('request', 'b1000000-0000-0000-0000-000000000001'),
+  ('zoe', pg_temp.uid('zoe.dummyfield@example.test')),
+  ('leo', pg_temp.uid('leo.loremsworth@example.test')),
+  ('ruth', pg_temp.uid('ruth.fixtureton@example.test')),
+  ('henry', pg_temp.uid('henry.mockingham@example.test')),
+  ('ava', pg_temp.uid('ava.sampleton@example.test')),
+  ('amelia', pg_temp.uid('amelia.demoski@example.test')),
+  ('admin', pg_temp.uid('admin@local.dev'));
+
+select is(
+  (select array_agg(p.email || '/' || gm.role order by p.email)
+     from public.group_members gm join public.profiles p on p.id = gm.profile_id
+    where gm.group_id = pg_temp.fx('b')
+      and gm.profile_id in (pg_temp.fx('zoe'), pg_temp.fx('leo'), pg_temp.fx('ruth'), pg_temp.fx('henry'), pg_temp.fx('ava'))),
+  array['henry.mockingham@example.test/member', 'leo.loremsworth@example.test/member',
+        'ruth.fixtureton@example.test/member', 'zoe.dummyfield@example.test/leader'],
+  'non-vacuity: Zoe leads Group B, Leo, Ruth and Henry are members, Ava is not in it');
+select is(
+  (select role from public.group_members where group_id = pg_temp.fx('c') and profile_id = pg_temp.fx('leo')),
+  'member', 'non-vacuity: Leo is a plain member of Group C');
+
+insert into public.group_settings (org_id, group_id) values (pg_temp.fx('org'), pg_temp.fx('b'))
+  on conflict (group_id) do nothing;
+insert into public.about_page (org_id, group_id) values (pg_temp.fx('org'), pg_temp.fx('b'))
+  on conflict (group_id) do nothing;
+
+do $$
+declare _team uuid; _fund_b uuid; _fund_c uuid; _lesson_ruth uuid; _lesson_zoe uuid;
+begin
+  insert into public.teams (org_id, group_id, name) values (pg_temp.fx('org'), pg_temp.fx('b'), 'Hospitality')
+    returning id into _team;
+  insert into public.giving_funds (org_id, group_id, name, steward_id)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), 'Group B fund', pg_temp.fx('zoe')) returning id into _fund_b;
+  insert into public.giving_funds (org_id, group_id, name, steward_id)
+    values (pg_temp.fx('org'), pg_temp.fx('c'), 'Group C fund', pg_temp.fx('amelia')) returning id into _fund_c;
+  insert into public.lectures (org_id, group_id, title, video_url, created_by)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), 'Ruth''s lesson', 'https://example.test/r', pg_temp.fx('ruth'))
+    returning id into _lesson_ruth;
+  insert into public.lectures (org_id, group_id, title, video_url, created_by)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), 'Zoe''s lesson', 'https://example.test/z', pg_temp.fx('zoe'))
+    returning id into _lesson_zoe;
+  insert into fx values ('team', _team), ('fund_b', _fund_b), ('fund_c', _fund_c),
+    ('lesson_ruth', _lesson_ruth), ('lesson_zoe', _lesson_zoe);
+  -- An ability someone else holds, for the "take an ability" probe.
+  insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('henry'), 'announcements');
+end $$;
+
+-- One representative write per ability, then the leader-only writes, each with
+-- %1$s = the actor's id. Every write is undone.
+create temp table probe (ord int primary key, ability text, q text) on commit drop;
+insert into probe values
+  (1, 'members', format($q$insert into public.group_members (group_id, profile_id, role) values (%L, %L, 'member')$q$, pg_temp.fx('b'), pg_temp.fx('ava'))),
+  (2, 'calendar', format($q$insert into public.events (group_id, title, start_time) values (%L, 'Picnic', now())$q$, pg_temp.fx('b'))),
+  (3, 'announcements', format($q$insert into public.announcements (group_id, title, content) values (%L, 'Hello', 'Hi')$q$, pg_temp.fx('b'))),
+  (4, 'lessons', format($q$insert into public.lectures (group_id, title, video_url) values (%L, 'Week 1', 'https://example.test/1')$q$, pg_temp.fx('b'))),
+  (5, 'teams', format($q$insert into public.teams (group_id, name) values (%L, 'Setup')$q$, pg_temp.fx('b'))),
+  (6, 'supper_club', format($q$insert into public.supper_rotations (group_id, title, format, starts_on, ends_on, repeat_kind, repeat_weeks, weekday, signup_closes_on) values (%L, 'Spring', 'new_tables', current_date + 30, current_date + 120, 'weeks', 2, 5, current_date + 20)$q$, pg_temp.fx('b'))),
+  (7, 'prayer', format($q$select 1 where public.can_moderate_prayer_request(%L)$q$, pg_temp.fx('request'))),
+  (8, 'giving', format($q$insert into public.giving_funds (group_id, name, created_by, steward_id) values (%L, 'Meals', '%%1$s', %L)$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  (9, 'leader', format($q$update public.group_settings set supper_club_enabled = not supper_club_enabled where group_id = %L$q$, pg_temp.fx('b'))),
+  (10, 'leader', format($q$update public.group_settings set prayer_team_id = %L where group_id = %L$q$, pg_temp.fx('team'), pg_temp.fx('b'))),
+  (11, 'leader', format($q$update public.groups set name = name where id = %L$q$, pg_temp.fx('b'))),
+  (12, 'leader', format($q$update public.group_members set role = 'leader' where group_id = %L and profile_id = '%%1$s'$q$, pg_temp.fx('b'))),
+  (13, 'leader', format($q$insert into public.group_member_abilities (group_id, profile_id, ability, granted_by) values (%L, %L, 'lessons', '%%1$s')$q$, pg_temp.fx('b'), pg_temp.fx('ruth'))),
+  (14, 'leader', format($q$delete from public.group_member_abilities where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('henry'))),
+  (15, 'leader', format($q$update public.about_page set updated_at = now() where group_id = %L$q$, pg_temp.fx('b')));
+
+create function pg_temp.row_for(_who uuid) returns text language sql as $$
+  select string_agg(pg_temp.okno(_who, format(p.q, _who)), ' ' order by p.ord) from probe p;
+$$;
+
+create function pg_temp.expected(_ability text) returns text language sql as $$
+  select string_agg(case when p.ability = _ability then 'ok' else 'no' end, ' ' order by p.ord) from probe p;
+$$;
+
+create function pg_temp.hold_only(_who uuid, _ability text) returns void language sql as $$
+  delete from public.group_member_abilities where group_id = pg_temp.fx('b') and profile_id = _who;
+  insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
+    values (pg_temp.fx('org'), pg_temp.fx('b'), _who, _ability);
+$$;
+
+create function pg_temp.row_holding(_who uuid, _ability text) returns text language plpgsql as $$
+begin
+  perform pg_temp.hold_only(_who, _ability);
+  return pg_temp.row_for(_who);
+end $$;
+
+-- The leader's row is the matrix's non-vacuity: every probe can succeed.
+select is(pg_temp.row_for(pg_temp.fx('zoe')),
+  'ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok',
+  'non-vacuity: the leader makes every write, leader-only ones included');
+
+select is(pg_temp.row_for(pg_temp.fx('ruth')), pg_temp.expected('none'),
+  'a plain member makes none of them');
+
+-- ── Each ability allows its own write and nothing else ──────────────────────
+select is(pg_temp.row_holding(pg_temp.fx('leo'), a), pg_temp.expected(a),
+  'holding only ' || a || ' allows its own write and nothing else, leader-only writes included')
+from unnest(array['members', 'calendar', 'announcements', 'lessons', 'teams', 'supper_club', 'prayer', 'giving']) a;
+
+-- The same matrix, spelt out once so a failure names the write.
+select pg_temp.hold_only(pg_temp.fx('leo'), 'calendar');
+select is(pg_temp.row_for(pg_temp.fx('leo')), 'no ok no no no no no no no no no no no no no',
+  'an Event planner''s calendar alone adds an event and nothing else');
+
+-- ── Members: plain members only ─────────────────────────────────────────────
+select pg_temp.hold_only(pg_temp.fx('leo'), 'members');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$insert into public.group_members (group_id, profile_id, role) values (%L, %L, 'leader')$q$, pg_temp.fx('b'), pg_temp.fx('ava'))),
+  '42501', 'the members ability cannot add a leader');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$delete from public.group_members where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'rows:0', 'the members ability cannot remove a leader');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$update public.group_members set role = 'member' where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'rows:0', 'the members ability cannot change anyone''s role');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$insert into public.group_member_abilities (group_id, profile_id, ability, granted_by) values (%L, %L, 'giving', %L)$q$,
+  pg_temp.fx('b'), pg_temp.fx('leo'), pg_temp.fx('leo'))),
+  '42501', 'the members ability cannot give its holder another ability');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$insert into public.group_member_abilities (group_id, profile_id, ability, granted_by) values (%L, %L, 'members', %L)$q$,
+  pg_temp.fx('b'), pg_temp.fx('ruth'), pg_temp.fx('leo'))),
+  '42501', 'the members ability cannot give anyone an ability');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$update public.group_settings set prayer_team_id = %L where group_id = %L$q$, pg_temp.fx('team'), pg_temp.fx('b'))),
+  'rows:0', 'the members ability cannot pick the prayer team');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$delete from public.group_members where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('ruth'))),
+  'rows:1', 'the members ability removes a plain member');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$insert into public.group_labels (group_id, name) values (%L, 'Newcomer')$q$, pg_temp.fx('b'))),
+  'rows:1', 'the members ability adds a directory label');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$insert into public.group_invites (group_id, created_by) values (%L, %L)$q$, pg_temp.fx('b'), pg_temp.fx('leo'))),
+  'rows:1', 'the members ability makes an invite link');
+
+-- Removing someone takes their abilities with them.
+select is(pg_temp.keep(pg_temp.fx('zoe'), format(
+  $q$delete from public.group_members where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('henry'))),
+  'rows:1', 'a leader removes Henry from the group');
+select is((select count(*)::int from public.group_member_abilities where profile_id = pg_temp.fx('henry')), 0,
+  'leaving the group removes the abilities held in it');
+insert into public.group_members (org_id, group_id, profile_id, role)
+  values (pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('henry'), 'member');
+
+-- ── Teams: not the prayer team ──────────────────────────────────────────────
+select pg_temp.hold_only(pg_temp.fx('leo'), 'teams');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$insert into public.team_members (team_id, profile_id, is_leader) values (%L, %L, true)$q$, pg_temp.fx('team'), pg_temp.fx('ruth'))),
+  'rows:1', 'the teams ability adds a team lead to an ordinary team');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$delete from public.teams where id = %L$q$, pg_temp.fx('team'))),
+  'rows:1', 'the teams ability removes an ordinary team');
+
+-- ── Lessons: a creator edits their own ──────────────────────────────────────
+delete from public.group_member_abilities where profile_id = pg_temp.fx('ruth');
+select is(pg_temp.try(pg_temp.fx('ruth'), format(
+  $q$update public.lectures set title = 'Ruth''s lesson, revised' where id = %L$q$, pg_temp.fx('lesson_ruth'))),
+  'rows:1', 'a lesson''s creator edits it without the lessons ability');
+select is(pg_temp.try(pg_temp.fx('ruth'), format(
+  $q$update public.lectures set title = 'Mine now' where id = %L$q$, pg_temp.fx('lesson_zoe'))),
+  'rows:0', 'a creator cannot edit someone else''s lesson');
+select is(pg_temp.try(pg_temp.fx('ruth'), format(
+  $q$delete from public.lectures where id = %L$q$, pg_temp.fx('lesson_ruth'))),
+  'rows:0', 'a creator cannot delete their lesson without the lessons ability');
+select is(pg_temp.try(pg_temp.fx('ruth'), format(
+  $q$update public.lectures set created_by = %L where id = %L$q$, pg_temp.fx('zoe'), pg_temp.fx('lesson_ruth'))),
+  '42501', 'a creator cannot hand their lesson to someone else');
+
+-- ── Giving: only its own group's funds ──────────────────────────────────────
+select pg_temp.hold_only(pg_temp.fx('leo'), 'giving');
+select is(
+  array[
+    pg_temp.try(pg_temp.fx('leo'), format($q$update public.giving_funds set name = 'Renamed' where id = %L$q$, pg_temp.fx('fund_b'))),
+    pg_temp.try(pg_temp.fx('leo'), format($q$insert into public.giving_fund_methods (fund_id, group_id, method, custom_handle) values (%L, %L, 'venmo', 'groupb')$q$, pg_temp.fx('fund_b'), pg_temp.fx('b'))),
+    pg_temp.try(pg_temp.fx('leo'), format($q$delete from public.giving_funds where id = %L$q$, pg_temp.fx('fund_b')))
+  ],
+  array['rows:1', 'rows:1', 'rows:1'],
+  'the giving ability edits, adds a payment method to, and deletes its own group''s fund');
+select is(
+  array[
+    pg_temp.try(pg_temp.fx('leo'), format($q$update public.giving_funds set name = 'Renamed' where id = %L$q$, pg_temp.fx('fund_c'))),
+    pg_temp.try(pg_temp.fx('leo'), format($q$insert into public.giving_fund_methods (fund_id, group_id, method, custom_handle) values (%L, %L, 'venmo', 'groupc')$q$, pg_temp.fx('fund_c'), pg_temp.fx('c'))),
+    pg_temp.try(pg_temp.fx('leo'), format($q$delete from public.giving_funds where id = %L$q$, pg_temp.fx('fund_c'))),
+    pg_temp.try(pg_temp.fx('leo'), format($q$insert into public.giving_funds (group_id, name, created_by, steward_id) values (%L, 'Elsewhere', %L, %L)$q$, pg_temp.fx('c'), pg_temp.fx('leo'), pg_temp.fx('amelia')))
+  ],
+  array['rows:0', '42501', 'rows:0', '42501'],
+  'the giving ability in Group B reaches none of Group C''s funds, where its holder is a plain member');
+
+-- ── What the app reads ──────────────────────────────────────────────────────
+select is(
+  (select count(*)::int from pg_temp.try(pg_temp.fx('zoe'), 'select 1') x), 1, 'non-vacuity: Zoe can sign in');
+do $$
+declare r text; _zoe uuid := pg_temp.fx('zoe'); _leo uuid := pg_temp.fx('leo');
+begin
+  perform pg_temp.enter(_zoe);
+  select string_agg(ability, ',' order by ability) into r
+    from public.my_group_abilities('00000000-0000-0000-0000-000000000001') where group_id = 'c0000000-0000-0000-0000-00000000000b';
+  perform set_config('ga.zoe', coalesce(r, ''), true);
+  perform pg_temp.enter(_leo);
+  select string_agg(group_id::text || ':' || ability, ',' order by group_id, ability) into r
+    from public.my_group_abilities('00000000-0000-0000-0000-000000000001');
+  perform set_config('ga.leo', coalesce(r, ''), true);
+  select count(*)::text into r from public.my_group_abilities(gen_random_uuid());
+  perform set_config('ga.leo_other', r, true);
+  set local role none;
+end $$;
+select is(current_setting('ga.zoe'), 'announcements,calendar,giving,lessons,members,prayer,supper_club,teams',
+  'a leader has every ability');
+select is(current_setting('ga.leo'), 'c0000000-0000-0000-0000-00000000000b:giving',
+  'a member has only the abilities ticked for them, in the group they were ticked in');
+select is(current_setting('ga.leo_other'), '0', 'another church''s id returns nothing');
+select ok(not has_function_privilege('anon', 'public.has_group_ability(uuid, text)', 'execute'),
+  'anon cannot ask has_group_ability()');
+select ok(not has_function_privilege('anon', 'public.my_group_abilities(uuid)', 'execute'),
+  'anon cannot call my_group_abilities()');
+
+-- ── A group keeps a leader ──────────────────────────────────────────────────
+select is(pg_temp.try(pg_temp.fx('zoe'), format(
+  $q$delete from public.group_members where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'GL001', 'the last leader cannot leave');
+select is(pg_temp.try(pg_temp.fx('zoe'), format(
+  $q$update public.group_members set role = 'member' where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'GL001', 'the last leader cannot step down');
+select is(pg_temp.try(pg_temp.fx('admin'), format(
+  $q$delete from public.group_members where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'GL001', 'a church admin cannot remove the last leader');
+select is(pg_temp.try(pg_temp.fx('admin'), format(
+  $q$update public.group_members set role = 'member' where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'GL001', 'a church admin cannot demote the last leader');
+
+update public.group_members set role = 'leader' where group_id = pg_temp.fx('b') and profile_id = pg_temp.fx('leo');
+select is(pg_temp.keep(pg_temp.fx('zoe'), format(
+  $q$update public.group_members set role = 'member' where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('zoe'))),
+  'rows:1', 'with two leaders, one steps down');
+select is(pg_temp.try(pg_temp.fx('leo'), format(
+  $q$update public.group_members set role = 'member' where group_id = %L and profile_id = %L$q$, pg_temp.fx('b'), pg_temp.fx('leo'))),
+  'GL001', 'then the other is the last leader and cannot');
+select is(pg_temp.try(pg_temp.fx('admin'), format(
+  $q$delete from public.group_members where group_id = %L$q$, pg_temp.fx('b'))),
+  'GL001', 'removing everyone at once is refused too');
+
+do $$
+declare _org uuid := gen_random_uuid(); _g uuid := gen_random_uuid(); _g2 uuid := gen_random_uuid(); _p uuid; _q uuid;
+begin
+  insert into public.organizations (id, name) values (_org, 'Leader Guard Church');
+  _p := pg_temp.new_person(_org, 'sole-leader@abilities.test');
+  _q := pg_temp.new_person(_org, 'other-leader@abilities.test');
+  insert into public.groups (id, org_id, name) values (_g, _org, 'Short-lived'), (_g2, _org, 'Kept');
+  insert into public.group_members (org_id, group_id, profile_id, role) values
+    (_org, _g, _p, 'leader'), (_org, _g2, _q, 'leader');
+  insert into fx values ('guard_org', _org), ('guard_group', _g), ('guard_group2', _g2), ('guard_person', _p), ('guard_other', _q);
+end $$;
+select is(
+  (select count(*)::int from (select 1 from public.groups where id = pg_temp.fx('guard_group')) x), 1,
+  'non-vacuity: the short-lived group exists with one leader');
+delete from public.groups where id = pg_temp.fx('guard_group');
+select is((select count(*)::int from public.group_members where group_id = pg_temp.fx('guard_group')), 0,
+  'deleting a group still removes its last leader');
+delete from auth.users where id = pg_temp.fx('guard_other');
+select is((select count(*)::int from public.group_members where group_id = pg_temp.fx('guard_group2')), 0,
+  'deleting a person still removes them as a group''s last leader');
+delete from public.organizations where id = pg_temp.fx('guard_org');
+select is((select count(*)::int from public.profiles where id = pg_temp.fx('guard_person')), 0,
+  'deleting a church still goes through');
+
+-- ── Church boundary ─────────────────────────────────────────────────────────
+do $$
+declare _org uuid := gen_random_uuid(); _g uuid := gen_random_uuid(); _p uuid;
+begin
+  insert into public.organizations (id, name) values (_org, 'Abilities Boundary Church');
+  _p := pg_temp.new_person(_org, 'outsider@abilities.test');
+  insert into public.groups (id, org_id, name) values (_g, _org, 'Elsewhere');
+  insert into public.group_members (org_id, group_id, profile_id, role) values (_org, _g, _p, 'leader');
+  insert into public.group_members (org_id, group_id, profile_id, role)
+    values (_org, _g, pg_temp.new_person(_org, 'outsider-member@abilities.test'), 'member')
+    on conflict (group_id, profile_id) do nothing;
+  insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
+    select _org, _g, gm.profile_id, 'calendar' from public.group_members gm where gm.group_id = _g and gm.role = 'member';
+  insert into fx values ('other_org', _org), ('other_group', _g), ('outsider', _p);
+end $$;
+
+select is(
+  (select count(*)::int from public.group_member_abilities where org_id = pg_temp.fx('org')) > 0, true,
+  'non-vacuity: this church has ability rows');
+select is(pg_temp.try(pg_temp.fx('outsider'), 'select * from public.group_member_abilities'), 'rows:1',
+  'another church''s leader reads only their own church''s ability rows');
+select is(pg_temp.try(pg_temp.fx('outsider'), format(
+  $q$insert into public.group_member_abilities (org_id, group_id, profile_id, ability, granted_by) values (%L, %L, %L, 'calendar', %L)$q$,
+  pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('ruth'), pg_temp.fx('outsider'))),
+  '42501', 'another church''s leader cannot give an ability here');
+select is(pg_temp.try(pg_temp.fx('outsider'), format(
+  $q$delete from public.group_member_abilities where group_id = %L$q$, pg_temp.fx('b'))),
+  'rows:0', 'another church''s leader cannot take an ability here');
+select is(pg_temp.try(pg_temp.fx('zoe'), format(
+  $q$select * from public.group_member_abilities where org_id = %L$q$, pg_temp.fx('other_org'))),
+  'rows:0', 'this church reads none of another church''s ability rows');
+select is(pg_temp.try(pg_temp.fx('outsider'), format(
+  $q$select 1 where public.has_group_ability(%L, 'calendar')$q$, pg_temp.fx('b'))),
+  'rows:0', 'has_group_ability() is false for another church''s group');
+
+select * from finish();
+rollback;

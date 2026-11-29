@@ -1,10 +1,12 @@
--- Prayer comments suite: comment text is sealed by the server, and who may read
--- a comment depends on keyed hashes only the server can compute, so no client
--- role reaches prayer_comments at all, for either choice on a comment. The
--- server's rules (who sees a private comment, who may delete one) are proven in
+-- Prayer comments suite: comment text is sealed by the server. Clients read the
+-- comments on requests they can read (a private one only as its named writer or
+-- named asker) and write nothing. Who sees a private comment known only by a
+-- keyed hash, and who may delete one, are the server's rules, proven in
 -- lib/prayer/commentThread.test.ts and the comment route tests; this suite
--- proves the database refuses every client, the shape the server relies on,
--- the church boundary, and what deleting a request or a person removes.
+-- proves what the database lets each client read, that it refuses every client
+-- write, the shape the server relies on, the church boundary, and what deleting
+-- a request or a person removes. prayer_team_suite.sql covers prayer-team
+-- requests.
 --
 -- Run locally (rollback-safe, never mutates the shared local stack):
 --
@@ -118,40 +120,40 @@ values
 select is((select count(*)::int from public.prayer_comments where request_id = pg_temp.fx('request')), 4,
   'non-vacuity: four comments, one for each pair of choices');
 
--- ── No client reads a comment ───────────────────────────────────────────────
-select is(
-  (select array_agg(t.who || ':' || pg_temp.attempt(nullif(t.who, 'anon'), t.q) order by t.who, t.q)
-     from (values ('leo.loremsworth@example.test'), ('zoe.dummyfield@example.test'),
-                  ('isaac.seedly@example.test'), ('admin@local.dev'), ('anon')) w(who)
-     cross join lateral (values
-       ('select count(*) from public.prayer_comments'),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(1))),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(2))),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(3))),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(4))),
-       ('select body_ciphertext, writer_hash from public.prayer_comments where only_asker')
-     ) q(q)
-     cross join lateral (select w.who, q.q) t),
-  (select array_agg(t.who || ':42501' order by t.who, t.q)
-     from (values ('leo.loremsworth@example.test'), ('zoe.dummyfield@example.test'),
-                  ('isaac.seedly@example.test'), ('admin@local.dev'), ('anon')) w(who)
-     cross join lateral (values
-       ('select count(*) from public.prayer_comments'),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(1))),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(2))),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(3))),
-       (format('select * from public.prayer_comments where id = %L', pg_temp.c(4))),
-       ('select body_ciphertext, writer_hash from public.prayer_comments where only_asker')
-     ) q(q)
-     cross join lateral (select w.who, q.q) t),
-  'the writer, the asker and leader, another member, the church admin and anon are each refused every read, group or private, named or hidden');
+-- ── Who reads a comment ─────────────────────────────────────────────────────
+-- The database judges every comment whose writer and asker it knows: the
+-- group's comments to the request's readers, a private one to its named writer
+-- and named asker. A private comment written under a hidden name reaches its
+-- writer only through the server's hash check, never through the database.
+create function pg_temp.visible(_email text) returns text language plpgsql as $$
+declare r text; _request uuid := pg_temp.fx('request');
+begin
+  perform pg_temp.enter(_email);
+  begin
+    select coalesce(string_agg(right(id::text, 1), ',' order by id), '') into r
+      from public.prayer_comments where request_id = _request;
+  exception when others then
+    r := sqlstate;
+  end;
+  set local role none;
+  return r;
+end $$;
 
 select is(
-  (select count(*)::int from information_schema.role_table_grants
+  (select array_agg(w.who || ':' || pg_temp.visible(nullif(w.who, 'anon')) order by w.who)
+     from (values ('leo.loremsworth@example.test'), ('zoe.dummyfield@example.test'),
+                  ('isaac.seedly@example.test'), ('admin@local.dev'), ('anon')) w(who)),
+  array['admin@local.dev:1,3', 'anon:42501', 'isaac.seedly@example.test:1,3',
+        'leo.loremsworth@example.test:1,2,3', 'zoe.dummyfield@example.test:1,2,3,4'],
+  'the asker reads every comment, the named writer their private one, other members and the church admin the group''s, anon nothing');
+
+select is(
+  (select array_agg(grantee || ':' || privilege_type order by grantee, privilege_type)
+     from information_schema.role_table_grants
     where table_schema = 'public' and table_name = 'prayer_comments'
       and grantee in ('anon', 'authenticated', 'PUBLIC')),
-  0,
-  'no client role holds any privilege on prayer_comments');
+  array['authenticated:SELECT'],
+  'clients hold only SELECT on prayer_comments, and anon nothing');
 
 -- ── No client writes a comment ──────────────────────────────────────────────
 select is(
@@ -240,8 +242,13 @@ select is(pg_temp.run(format(
 select is(
   (select array_agg(policyname || '/' || permissive || '/' || qual order by policyname)
      from pg_policies where schemaname = 'public' and tablename = 'prayer_comments'),
-  array['org isolation/RESTRICTIVE/(org_id = ( SELECT app_request_org_id() AS app_request_org_id))'],
-  'the restrictive org isolation policy is the only policy on prayer_comments');
+  array['Readers of a request read its comments/PERMISSIVE/((org_id = ( SELECT app_request_org_id() AS app_request_org_id)) AND (EXISTS ( SELECT 1
+   FROM prayer_requests r
+  WHERE ((r.id = prayer_comments.request_id) AND (r.org_id = prayer_comments.org_id)))) AND ((NOT only_asker) OR (writer_id = ( SELECT auth.uid() AS uid)) OR (prayer_request_visible_author(request_id) = ( SELECT auth.uid() AS uid))))',
+        'org isolation/RESTRICTIVE/(org_id = ( SELECT app_request_org_id() AS app_request_org_id))'],
+  'prayer_comments carries the restrictive org isolation policy and the one read policy');
+select is(pg_temp.visible('outsider@comments.test'), '',
+  'someone in another church reads no comment');
 
 -- ── Deleting a request or a person ──────────────────────────────────────────
 insert into public.prayer_requests (id, org_id, group_id, author_id, body, is_anonymous)
