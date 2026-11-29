@@ -165,6 +165,9 @@ test.describe("the author, afterwards", () => {
 
     await card(page).getByRole("button", { name: "Delete" }).click();
     await dialog.getByRole("button", { name: "Delete request" }).click();
+    // The open dialog hides the card from the accessibility tree, so wait for
+    // it to close, which happens only once the delete has answered.
+    await expect(dialog).toBeHidden();
     await expect(card(page)).toHaveCount(0);
 
     await page.reload();
