@@ -17,8 +17,16 @@ and recognises authors before a page renders.
   still shows who wrote a by-name request, which group a request is in, when it
   was posted and answered, and who prays for it.
 - **Members** read through the app, as before: the text of every request in
-  their groups, the name on a by-name request where the directory rules show
-  it, and "You" on their own requests, anonymous ones included.
+  their groups that the database lets them read, the name on a by-name request
+  where the directory rules show it, and "You" on their own requests,
+  anonymous ones included. A request shared with the group's prayer team
+  reaches only its poster and the team's members: leaders and church admins
+  not on the team read nothing of it, its comments or its praying count.
+- **The server opens only what the database returns.** Every route that reads
+  a request reads it as the signed-in person (the request client), so the
+  `prayer_requests` read policy, prayer-team rule included, alone decides who
+  reads a request. The routes then write with the service key, keyed to the id
+  the request client returned.
 - Rows written before the conversion keep plaintext `body` and, if anonymous,
   `author_id` until `scripts/encrypt-prayer-requests.mjs` has run (see
   [Converting existing rows](#converting-existing-rows)).
@@ -50,20 +58,45 @@ posted with "Hide my name" stores no `writer_id`, only `writer_hash`, an `h1`
 HMAC over `<comment id>:<writer id>`, so it shows as Anonymous to everyone,
 leaders and church admins included. There is no plaintext column.
 
-No client role has any privilege on the table. Who may read a private comment
-("only the person who asked") depends on the writer's hash and, on an anonymous
-request, the request's author hash, which the database cannot compute, so the
-prayer page reads the group's comments on the service client and
-`openComments()` in `lib/prayer/commentThread.ts` decides:
+Clients hold SELECT on the table and nothing else, and the read policy
+("Readers of a request read its comments") lets a person read a comment only
+on a request they can read, so a request's audience, prayer team included,
+always applies to its comments. A private comment ("only the person who
+asked") is readable through it only by its named writer and the named person
+who posted the request. Two of a private comment's readers are known only by
+hash, which the database cannot compute: a writer who hid their name, and the
+person who posted an anonymous request. So the prayer page reads comments in
+two parts, merged by id:
+
+- with the request client, every comment the database lets the viewer read
+  (`readCommentRows()` in `lib/prayer/commentThread.ts`);
+- on the service key, only the private comments the database can't judge
+  (`readHashOnlyPrivateComments()`): those under a hidden name and, on an
+  anonymous request, every private one. That read is filtered on the viewer's
+  church and on exactly the request ids the request client returned for the
+  wall in the same render, so it can never reach a comment on a request the
+  viewer can't read.
+
+`openComments()` then decides:
 
 - a comment for the group reaches everyone who can see the request;
 - a private comment reaches only its writer and the person who posted the
   request, each recognised by hash where they are anonymous, and is dropped
   before its text is opened for anyone else, a leader or church admin included;
-- the writer, the person who posted the request and the group's leaders can
-  delete a comment, through
+- the writer, the person who posted the request and whoever moderates the
+  request can delete a comment, through
   `app/g/[groupId]/prayer/requests/[requestId]/comments/[commentId]/route.ts`.
   Nobody edits one.
+
+Who moderates is the database's call: `can_moderate_prayer_request()` is true
+for the prayer ability (leaders hold it) on a whole-group request and for the
+prayer team's lead on a prayer-team request, and `prayer_wall.can_moderate`
+carries it to the routes. The comment routes read the request with the request
+client first and answer 404 when it returns nothing, so nobody outside a
+request's audience can add or delete a comment on it. The delete route reads
+no comment: it deletes by id with the writer's `writer_id` or one of their
+possible writer hashes (`authorHashes()`) as a predicate, unless the caller
+posted or moderates the request.
 
 A comment's text that fails to open fails the prayer page, as request text
 does. Deleting a request deletes its comments; deleting a person is below.

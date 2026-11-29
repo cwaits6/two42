@@ -135,7 +135,7 @@ The org exists to hold people; everything members do together belongs to a
 | Layer | Table(s) | Holds | Role |
 |---|---|---|---|
 | Org | `organizations`, `profiles`, households | people, membership approval, branding, the giving setting | org admin |
-| Group (a class or small group) | `groups`, `group_members`, `group_settings` and every content table | the content layer: calendar, announcements, lectures, about, prayer, giving, serving, roster | leader (`group_members.role = 'leader'`) |
+| Group (a class or small group) | `groups`, `group_members`, `group_settings`, `group_member_abilities` and every content table | the content layer: calendar, announcements, lectures, about, prayer, giving, serving, roster | leader (`group_members.role = 'leader'`), and abilities a leader gives members (`group_member_abilities`, asked through `has_group_ability()`) |
 | Team (inside one group) | `teams`, `team_members` | serving signups, reminders, `serving_team_settings` | team lead (`team_members.is_leader`) |
 | Label (inside one group) | `group_labels`, `group_member_labels` | a filter tag on a group membership | none — labels are attributes |
 
@@ -197,35 +197,69 @@ for the org, so NOT NULL is the guard — a write path that forgets the group
 fails with `23502` rather than landing in a wrong group.
 
 `prayer_comments` is the exception: it has no `group_id` and reaches its group
-only through `(request_id, org_id)` into `prayer_requests`. It grants clients
-nothing, so on its service-client reads the org filter is the only boundary
-the database applies; a read for one group must also filter the request's
+only through `(request_id, org_id)` into `prayer_requests`. Its read policy
+requires the request to be readable, so a request-client read follows the
+request's group and audience; a read for one group still filters the request's
 group, as `readCommentRows()` in `lib/prayer/commentThread.ts` does with
 `prayer_requests!inner(group_id)` and `.eq("prayer_requests.group_id", …)`.
+The one service-key read, of private comments the database can't judge, is
+filtered on the org and on request ids the request client already returned
+(`readHashOnlyPrivateComments()`).
+
+### Group abilities
+
+A leader can give a member any of eight abilities in a group
+(`group_member_abilities`: `members`, `calendar`, `announcements`, `lessons`,
+`teams`, `supper_club`, `prayer`, `giving`). `has_group_ability(group_id,
+ability)` is the only reader of that table that decides access: it is true for
+a leader of the group and for a member holding the ability, and every policy,
+definer function and app check that guards a part of the job asks it (the app
+through `my_group_abilities()`). Team-carried abilities, when they come, are
+added inside that function alone. Role names ("Event planner") are app
+shortcuts that tick abilities and are never stored or keyed on.
+
+Leader-only, through policies that still ask `is_group_leader()`: changing a
+membership's `role` (the `group_members` UPDATE policy), giving or taking
+abilities, `group_settings` (which holds the prayer team switch), `groups`,
+`about_page` and `class_teachers`. The `members` ability inserts and deletes
+`role = 'member'` rows only. A trigger, `group_members_keep_a_leader()`,
+refuses removing or demoting a group's last leader for everyone (`GL001`),
+except in a cascade from deleting the group, the person or the church.
+
+A group's prayer team is `group_settings.prayer_team_id`. A request with
+`audience = 'prayer_team'` is readable only by its poster and the members of
+`prayer_team_id` while that team is the group's prayer team
+(`is_prayer_team_member()`): no leader, ability or church admin arm. Its
+comments and praying count follow through the policies that require the
+request to be readable. `can_change_team_members()` keeps the prayer team's
+roster with a group leader and, for non-leads, the team's lead.
 
 The permissive arms compose on the org floor as:
 
 - read: `org_id = (select app_request_org_id()) and
   is_group_member(group_id)` — published announcements for members, drafts
-  for leaders; a prayer request is readable by every member of its group,
+  for the announcements ability; a whole-group prayer request is readable by
+  every member of its group and a prayer-team one by its poster and the team,
   except `author_id`, which no client role can read: `prayer_wall` reaches it
   only through `prayer_request_visible_author()`. Its text is stored sealed,
   and an anonymous request stores no author, only a keyed hash, so the server
   opens the text and recognises the author
   ([`prayer-encryption.md`](prayer-encryption.md));
 - write: `org_id = (select app_request_org_id()) and
-  is_group_leader(group_id)`, or the existing author rule
+  has_group_ability(group_id, <ability>)`, or the existing author rule
   (`prayer_responses`) or steward rule (`giving_funds`,
   `giving_fund_methods` through `giving_can_manage_fund()`, which now reads
   the fund's group). A fund with no recipient or `needs_review` set is the
   exception to the member read: its row and its methods are readable only by
-  a leader of the group and its recipient, so a paused fund's handles stay off
+  the giving ability in the group and its recipient, so a paused fund's handles stay off
   Give at the database (`20261115000000_fund_recipients_in_group.sql`).
   `prayer_requests` is the exception to the write arm: no client role writes
   it; the prayer request routes write it on the service client after sealing
-  the text. `prayer_comments` grants clients nothing at all: the prayer page
-  and the comment routes read and write it on the service client, because who
-  may read a private comment depends on hashes only the server can compute.
+  the text. `prayer_comments` grants clients SELECT only, through a policy
+  that requires the request to be readable; the comment routes write it on the
+  service client after reading the request with the request client, and the
+  prayer page reads on the service key only the private comments whose readers
+  are known by hash alone, on requests the request client returned.
 
 **Org admins are not implicit members.** `is_admin()` appears in no content
 policy: an org admin reads a
@@ -1103,8 +1137,8 @@ table's own FK.
   decision: product feedback is about the app and read by org admins, and
   the giving setting is org policy. Storage event-image keys stay
   `<org_id>/events/<event_id>/…` — the event id resolves the group, and the
-  three event-image policies gate on `is_group_leader(e.group_id)` through
-  it.
+  three event-image policies gate on `has_group_ability(e.group_id,
+  'calendar')` through it.
 - `prayer_requests` has a column-level `select` grant that leaves out
   `author_id`, the same shape as `organizations`: a new column is unreadable to
   clients until it is listed. No client role writes the table; the two prayer
@@ -1115,10 +1149,13 @@ table's own FK.
   ([`prayer-encryption.md`](prayer-encryption.md)). Rows written before the
   conversion keep plaintext and `author_id` until
   `scripts/encrypt-prayer-requests.mjs` has run.
-- `prayer_comments` has the restrictive isolation policy and no client
-  privilege at all, like the email and reminder ledgers: the server seals
-  every comment and decides who reads a private one, so its rule is in
-  `lib/prayer/commentThread.ts`, not in a policy.
+- `prayer_comments` has the restrictive isolation policy, a client SELECT
+  grant and one read policy, which decides every comment whose writer and
+  asker the database knows and always applies the request's audience. Who
+  reads a private comment written under a hidden name, or posted on an
+  anonymous request, depends on hashes only the server can compute, so that
+  rule is in `lib/prayer/commentThread.ts`, applied to a service-key read
+  limited to requests the request client returned.
 - A team's dates (a rolling window or a set block) are one rule held in
   three places: `teamServiceDates()` in `lib/serving/dates.ts` for the
   screens and the two signup routes, its mirror in
