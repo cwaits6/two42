@@ -2,6 +2,7 @@
 // records. Members never see the product's name, only "your church".
 import {
   type Columns,
+  FIELD_TABLE,
   type FieldMode,
   type RecordsField,
   type ValueField,
@@ -33,7 +34,7 @@ export function recordsLabel(records: ProfileRecords | null | undefined, field: 
   if (!value) return null;
   if (field !== "preferred_name" && records?.settings[field] === "locked") return { kind: "locked" };
   if (value.state === "records") return { kind: "records" };
-  // A clear the church has no value behind, never supplied or with the field turned off, is just the member's.
+  // A change or clear the church has no value behind, never supplied or blanked by live mode, is just the member's.
   if (Object.values(value.churchValue).every(blank)) return null;
   const church = Object.fromEntries(Object.entries(value.churchValue).filter(([key]) => key !== "photo"));
   return { kind: "changed", churchValue: Object.values(church).some((v) => !blank(v)) ? church : null };
@@ -65,7 +66,7 @@ export const FIELD_LABELS: Record<LabelField, string> = {
  * The anniversary is the household's and is edited on the Household tab. A
  * linked person's grade is on no form a member can edit, so it has no link.
  */
-export const NOTICE_FIELDS: Record<ValueField, { href: string; household?: true } | null> = {
+export const NOTICE_FIELDS: Record<ValueField, { href: string } | null> = {
   name: { href: "#first_name" },
   preferred_name: { href: "#preferred_name" },
   title: { href: "#title" },
@@ -75,7 +76,7 @@ export const NOTICE_FIELDS: Record<ValueField, { href: string; household?: true 
   birthday: { href: "#birth_month" },
   gender: { href: "#gender-label" },
   photo: { href: "#profile-photo" },
-  anniversary: { href: `?tab=${HOUSEHOLD_TAB}#anniversary_month`, household: true },
+  anniversary: { href: `?tab=${HOUSEHOLD_TAB}#anniversary_month` },
   grade: null,
 };
 
@@ -91,7 +92,7 @@ export function changeableFilled(
   return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
     ([field, link]) =>
       link &&
-      recordsLabel(link.household ? householdRecords : records, field)?.kind === "records"
+      recordsLabel(FIELD_TABLE[field] === "household" ? householdRecords : records, field)?.kind === "records"
         ? [{ field, label: FIELD_LABELS[field], href: link.href }]
         : [],
   );
