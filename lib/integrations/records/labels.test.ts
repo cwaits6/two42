@@ -65,13 +65,26 @@ describe("changeableFilled", () => {
       },
       noticeDue: false,
     };
-    const listed = changeableFilled(person, householdRecords);
+    const listed = changeableFilled(person, { records: householdRecords, canEdit: true });
     expect(listed.find((f) => f.field === "anniversary")).toEqual({
       field: "anniversary",
       label: "Anniversary",
       href: "?tab=household#anniversary_month",
     });
     expect(listed.map((f) => f.field)).not.toContain("grade");
+  });
+
+  it("never names the household's anniversary to a member who cannot edit the household", () => {
+    const settings = { ...records.settings, anniversary: "member" } as const;
+    const householdRecords: ProfileRecords = {
+      settings,
+      values: {
+        anniversary: { state: "records", churchValue: { anniversary_month: 6, anniversary_day: 1, anniversary_year: 1985 } },
+      },
+      noticeDue: false,
+    };
+    const listed = changeableFilled({ ...records, settings }, { records: householdRecords, canEdit: false });
+    expect(listed.map((f) => f.label)).toEqual(["Preferred name", "Mobile phone"]);
   });
 
   it("never names the anniversary from a person's own old source", () => {
@@ -83,7 +96,7 @@ describe("changeableFilled", () => {
         anniversary: { state: "records", churchValue: { anniversary_month: 6, anniversary_day: 1, anniversary_year: 1985 } },
       },
     };
-    expect(changeableFilled(person, null).map((f) => f.field)).not.toContain(
+    expect(changeableFilled(person, { records: null, canEdit: true }).map((f) => f.field)).not.toContain(
       "anniversary",
     );
   });

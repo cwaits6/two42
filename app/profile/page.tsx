@@ -162,7 +162,7 @@ export default async function ProfilePage() {
       {records.noticeDue && (
         <RecordsNotice
           profileId={profile.id}
-          fields={changeableFilled(records, householdRead.records).map(({ label, href }) => ({ label, href }))}
+          fields={changeableFilled(records, { records: householdRead.records, canEdit: canEditSpouseProfiles }).map(({ label, href }) => ({ label, href }))}
         />
       )}
 

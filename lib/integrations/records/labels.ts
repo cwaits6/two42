@@ -62,38 +62,41 @@ export const FIELD_LABELS: Record<LabelField, string> = {
 };
 
 /**
- * Where the one-time notice sends a member to change or clear each detail.
- * The anniversary is the household's and is edited on the Household tab. A
- * linked person's grade is on no form a member can edit, so it has no link.
+ * The form anchor for each detail the one-time notice may name. A household
+ * detail's anchor is on the Household tab. A linked person's grade is on no
+ * form a member can edit, so it has no anchor.
  */
-export const NOTICE_FIELDS: Record<ValueField, { href: string } | null> = {
-  name: { href: "#first_name" },
-  preferred_name: { href: "#preferred_name" },
-  title: { href: "#title" },
-  suffix: { href: "#suffix" },
-  phone_mobile: { href: "#phone_mobile" },
-  phone_work: { href: "#phone_work" },
-  birthday: { href: "#birth_month" },
-  gender: { href: "#gender-label" },
-  photo: { href: "#profile-photo" },
-  anniversary: { href: `?tab=${HOUSEHOLD_TAB}#anniversary_month` },
+export const NOTICE_FIELDS: Record<ValueField, { anchor: string } | null> = {
+  name: { anchor: "#first_name" },
+  preferred_name: { anchor: "#preferred_name" },
+  title: { anchor: "#title" },
+  suffix: { anchor: "#suffix" },
+  phone_mobile: { anchor: "#phone_mobile" },
+  phone_work: { anchor: "#phone_work" },
+  birthday: { anchor: "#birth_month" },
+  gender: { anchor: "#gender-label" },
+  photo: { anchor: "#profile-photo" },
+  anniversary: { anchor: "#anniversary_month" },
   grade: null,
 };
 
 /**
- * The filled details the member may change, for the one-time notice. The
- * anniversary's source is the household's, so it is read from the household's
- * records, which someone with no household has none of.
+ * The filled details the member may change, for the one-time notice. A
+ * household detail's source is the household's, so it is read from the
+ * household's records, and named only to a member who may edit the household.
  */
 export function changeableFilled(
   records: ProfileRecords | null | undefined,
-  householdRecords?: ProfileRecords | null,
+  household?: { records: ProfileRecords | null; canEdit: boolean },
 ): { field: ValueField; label: string; href: string }[] {
   return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
-    ([field, link]) =>
-      link &&
-      recordsLabel(FIELD_TABLE[field] === "household" ? householdRecords : records, field)?.kind === "records"
-        ? [{ field, label: FIELD_LABELS[field], href: link.href }]
-        : [],
+    ([field, link]) => {
+      if (!link) return [];
+      const isHousehold = FIELD_TABLE[field] === "household";
+      const source = isHousehold ? (household?.canEdit ? household.records : null) : records;
+      if (recordsLabel(source, field)?.kind !== "records") return [];
+      const href = isHousehold ? `?tab=${HOUSEHOLD_TAB}${link.anchor}` : link.anchor;
+      return [{ field, label: FIELD_LABELS[field], href }];
+    },
   );
 }

@@ -50,7 +50,7 @@ function ProfileHouseholdTabsInner({
   useEffect(() => {
     const follow = () => {
       const id = decodeURIComponent(window.location.hash.slice(1));
-      const target = (Object.keys(NOTICE_FIELDS) as ValueField[]).find((f) => NOTICE_FIELDS[f]?.href.endsWith(`#${id}`));
+      const target = (Object.keys(NOTICE_FIELDS) as ValueField[]).find((f) => NOTICE_FIELDS[f]?.anchor === `#${id}`);
       if (!id || !target) return;
       focusAfterSwitch.current = id;
       setActiveTab(FIELD_TABLE[target] === "household" ? HOUSEHOLD_TAB : "me");
