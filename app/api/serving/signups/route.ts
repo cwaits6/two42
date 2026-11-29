@@ -340,7 +340,7 @@ export async function DELETE(request: Request) {
   }
 
   // RLS allows deletes only by whoever signed up, anyone listed on the date, the
-  // team's lead, or a leader of the group — an empty result means the caller is
+  // team's lead, or anyone who manages the group's teams — an empty result means the caller is
   // none of those. The delete cancels the date for everyone on it.
   const { data: deleted, error } = await supabase
     .from("serving_signups")
