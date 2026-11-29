@@ -5,9 +5,12 @@ import {
   useDiscoveryOn,
   useGroupMemberships,
 } from "@/components/groups/GroupProvider";
-import { can } from "@/lib/groups/abilities";
 import { buildSidebar, type SidebarItem } from "@/lib/groups/nav";
-import { firstGroupSettingsSection } from "@/lib/groups/settingsNav";
+import {
+  GROUP_REQUESTS_SECTION,
+  firstGroupSettingsSection,
+  opensGroupSettingsSection,
+} from "@/lib/groups/settingsNav";
 import { useGroupWaitingRequests, useSidebar } from "./SidebarContext";
 
 /** The page list for the current viewer and path. */
@@ -17,7 +20,7 @@ export function useSidebarModel(): SidebarItem[] {
   const activeGroup = useActiveGroup();
   const discoveryOn = useDiscoveryOn();
   const opensSettings = activeGroup !== null && firstGroupSettingsSection(activeGroup) !== null;
-  const answersRequests = activeGroup !== null && can(activeGroup, "members");
+  const answersRequests = activeGroup !== null && opensGroupSettingsSection(activeGroup, GROUP_REQUESTS_SECTION);
   const waitingRequests = useGroupWaitingRequests(answersRequests ? activeGroup.id : null);
   return buildSidebar({
     memberships,

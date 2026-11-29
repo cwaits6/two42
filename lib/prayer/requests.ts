@@ -2,12 +2,15 @@
 // The table holds only sealed text and cannot check its length, so the limit
 // lives here.
 
-import type { Database } from "@/lib/supabase/database.types";
+import { Constants, type Database } from "@/lib/supabase/database.types";
 
 export const REQUEST_TEXT_MAX = 2000;
 
 /** Who reads a request: the whole group, or only its poster and the group's prayer team. */
 export type PrayerAudience = Database["public"]["Enums"]["prayer_audience"];
+
+const PRAYER_AUDIENCES: readonly unknown[] = Constants.public.Enums.prayer_audience;
+const isPrayerAudience = (value: unknown): value is PrayerAudience => PRAYER_AUDIENCES.includes(value);
 
 export interface NewPrayerRequest {
   body: string;
@@ -46,7 +49,7 @@ export function parseNewRequest(input: JsonObject | null): Required<NewPrayerReq
   const body = requestText(input?.body);
   if (!input || body === null || typeof input.is_anonymous !== "boolean") return null;
   const shareWith = input.share_with ?? "group";
-  if (shareWith !== "group" && shareWith !== "prayer_team") return null;
+  if (!isPrayerAudience(shareWith)) return null;
   if (shareWith === "prayer_team" && input.is_anonymous) return null;
   return { body, is_anonymous: input.is_anonymous, share_with: shareWith };
 }

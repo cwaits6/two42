@@ -6,7 +6,7 @@
 // comments alone are read on the service key, only on requests the request
 // client already returned, and this decides who sees each one.
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
-import type { Tables } from "@/lib/supabase/database.types";
+import type { Database, Tables } from "@/lib/supabase/database.types";
 import { fetchAll, PAGE_SIZE } from "@/lib/supabase/fetchAll";
 import { authorHash, decryptBody, isAuthor, type PrayerKeys } from "./crypto";
 import type { PrayerCommentView } from "./comments";
@@ -18,24 +18,23 @@ export type SealedCommentRow = Pick<
   "id" | "request_id" | "body_ciphertext" | "only_asker" | "hide_name" | "writer_id" | "writer_hash" | "created_at"
 >;
 
+const SEALED_COMMENT_COLUMNS = "id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at";
+
 /**
  * Every comment on the group's requests the client may read, oldest first.
  * Pass the request client, so the database's read rules decide. `orgId` must
  * come from an anchor the caller already validated.
  */
-export function readCommentRows(client: SupabaseClient, orgId: string, groupId: string) {
+export function readCommentRows(client: SupabaseClient<Database>, orgId: string, groupId: string) {
   return fetchAll<SealedCommentRow, PostgrestError>((from, to) =>
     client
       .from("prayer_comments")
-      .select(
-        "id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at, prayer_requests!inner(group_id)",
-      )
+      .select(`${SEALED_COMMENT_COLUMNS}, prayer_requests!inner(group_id)`)
       .eq("org_id", orgId)
       .eq("prayer_requests.group_id", groupId)
       .order("created_at")
       .order("id")
-      .range(from, to)
-      .returns<SealedCommentRow[]>(),
+      .range(from, to),
   );
 }
 
@@ -54,7 +53,7 @@ export const HASH_ONLY_CHUNK = 50;
  * the caller already validated.
  */
 export async function readHashOnlyPrivateComments(
-  client: SupabaseClient,
+  client: SupabaseClient<Database>,
   orgId: string,
   requests: { requestIds: readonly string[]; anonymousRequestIds: readonly string[] },
 ): Promise<{ data: SealedCommentRow[] | null; error: PostgrestError | null }> {
@@ -69,7 +68,7 @@ export async function readHashOnlyPrivateComments(
       return fetchAll<SealedCommentRow, PostgrestError>((from, to) => {
         const query = client
           .from("prayer_comments")
-          .select("id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at")
+          .select(SEALED_COMMENT_COLUMNS)
           .eq("org_id", orgId)
           .eq("only_asker", true)
           .in("request_id", ids);
@@ -77,7 +76,7 @@ export async function readHashOnlyPrivateComments(
           anonymousIds.length > 0
             ? query.or(`writer_id.is.null,request_id.in.(${anonymousIds.join(",")})`)
             : query.is("writer_id", null);
-        return hashOnly.order("created_at").order("id").range(from, to).returns<SealedCommentRow[]>();
+        return hashOnly.order("created_at").order("id").range(from, to);
       });
     }),
   );
