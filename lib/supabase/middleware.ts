@@ -42,7 +42,7 @@ export async function updateSession(request: NextRequest) {
   const rawHost =
     request.headers.get("host") ?? request.headers.get("x-forwarded-host") ?? "";
   const host = normalizeHost(rawHost);
-  const hosts = { siteUrl: siteConfig.url, publicUrl: siteConfig.publicUrl };
+  const hosts = { siteUrl: siteConfig.url, landingUrl: siteConfig.landingUrl };
   if (!isExpectedHost(host, hosts)) {
     // Fail closed: a host this deployment does not serve gets no app
     // response at all. This must be reachable before any route runs.

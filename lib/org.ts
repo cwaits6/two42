@@ -17,7 +17,7 @@ export function normalizeHost(rawHost: string): string {
 
 /**
  * The app serves the `NEXT_PUBLIC_SITE_URL` host, and the
- * `NEXT_PUBLIC_PUBLIC_SITE_URL` host when one is set. True for those and for
+ * `NEXT_PUBLIC_LANDING_URL` host when one is set. True for those and for
  * the closed, static set a deployment is also legitimately reached on —
  * local dev and Vercel deployment URLs. The host never names an org, so this
  * is a yes/no gate and nothing more; never widen it dynamically. Takes an
@@ -25,7 +25,7 @@ export function normalizeHost(rawHost: string): string {
  */
 export function isExpectedHost(
   host: string,
-  opts: { siteUrl: string; publicUrl?: string }
+  opts: { siteUrl: string; landingUrl?: string }
 ): boolean {
   if (host === "localhost" || host === "127.0.0.1") return true;
   if (host.endsWith(".vercel.app")) return true;
@@ -37,12 +37,12 @@ export function isExpectedHost(
   } catch (err) {
     logError("isExpectedHost: malformed NEXT_PUBLIC_SITE_URL", err);
   }
-  if (opts.publicUrl) {
+  if (opts.landingUrl) {
     try {
-      const publicHost = normalizeHost(new URL(opts.publicUrl).host);
+      const publicHost = normalizeHost(new URL(opts.landingUrl).host);
       if (publicHost && host === publicHost) return true;
     } catch (err) {
-      logError("isExpectedHost: malformed NEXT_PUBLIC_PUBLIC_SITE_URL", err);
+      logError("isExpectedHost: malformed NEXT_PUBLIC_LANDING_URL", err);
     }
   }
   return false;

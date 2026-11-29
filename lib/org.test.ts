@@ -62,7 +62,7 @@ describe("isExpectedHost", () => {
   });
 
   describe("with a public host", () => {
-    const opts = { siteUrl: "https://app.two42.io", publicUrl: "https://two42.io" };
+    const opts = { siteUrl: "https://app.two42.io", landingUrl: "https://two42.io" };
     const cases: [string, boolean][] = [
       ["app.two42.io", true],
       ["two42.io", true],
@@ -82,13 +82,13 @@ describe("isExpectedHost", () => {
   });
 
   it("accepts only the app host when the public host is unset", () => {
-    const opts = { siteUrl: "https://app.two42.io", publicUrl: "" };
+    const opts = { siteUrl: "https://app.two42.io", landingUrl: "" };
     expect(isExpectedHost("app.two42.io", opts)).toBe(true);
     expect(isExpectedHost("two42.io", opts)).toBe(false);
   });
 
   it("still serves the app host when the public host is malformed", () => {
-    const opts = { siteUrl: "https://app.two42.io", publicUrl: "not a url" };
+    const opts = { siteUrl: "https://app.two42.io", landingUrl: "not a url" };
     expect(isExpectedHost("app.two42.io", opts)).toBe(true);
     expect(isExpectedHost("evil.example", opts)).toBe(false);
   });

@@ -2,7 +2,7 @@
 
 The app serves all signed-in traffic from one canonical host, the
 `NEXT_PUBLIC_SITE_URL` host (`app.two42.io` in production). An optional public
-host, `NEXT_PUBLIC_PUBLIC_SITE_URL` (`two42.io` in production), serves only the
+host, `NEXT_PUBLIC_LANDING_URL` (`two42.io` in production), serves only the
 landing page, Privacy and Terms. Org subdomains (`<slug>.two42.io`) and tenant
 custom web domains are retired. The tenancy rules this sits inside are in
 [`tenancy-model.md`](tenancy-model.md).
@@ -12,7 +12,7 @@ custom web domains are retired. The tenancy rules this sits inside are in
 | Production | `app.two42.io` | `two42.io` | `docs.two42.io` |
 | Staging | the `STAGING_ALIAS` address on `vercel.app` | none | none |
 
-A self-hosted install leaves `NEXT_PUBLIC_PUBLIC_SITE_URL` unset, and its one
+A self-hosted install leaves `NEXT_PUBLIC_LANDING_URL` unset, and its one
 host serves everything, as before the split.
 
 This page is about **web hosting**. Per-org **email sending** domains
@@ -48,7 +48,7 @@ The request host never names an org.
 normalized `Host` before any client is built or any route runs. It accepts:
 
 - the `NEXT_PUBLIC_SITE_URL` host — the canonical host;
-- the `NEXT_PUBLIC_PUBLIC_SITE_URL` host, when set — the public host;
+- the `NEXT_PUBLIC_LANDING_URL` host, when set — the public host;
 - `localhost` and `127.0.0.1` — local dev;
 - `*.vercel.app` — Vercel deployment URLs, the staging address among them.
 
@@ -138,7 +138,7 @@ carries the split:
 
 1. Before that release: in the Vercel project's Production variables set
    `NEXT_PUBLIC_SITE_URL=https://app.two42.io` and
-   `NEXT_PUBLIC_PUBLIC_SITE_URL=https://two42.io`; both are built into the app.
+   `NEXT_PUBLIC_LANDING_URL=https://two42.io`; both are built into the app.
    Add `https://app.two42.io/**` to the Supabase Auth redirect URLs, keeping the
    `two42.io` entries.
 2. Merge the release pull request. The release deploy builds from the tag.

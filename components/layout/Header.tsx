@@ -53,7 +53,7 @@ export function Header() {
               size="lg"
               className="px-6 text-lg font-semibold"
               nativeButton={false}
-              render={<Link href={appHref("/login", { siteUrl: siteConfig.url, publicUrl: siteConfig.publicUrl })} />}
+              render={<Link href={appHref("/login", { siteUrl: siteConfig.url, landingUrl: siteConfig.landingUrl })} />}
             >
               Sign in
             </Button>

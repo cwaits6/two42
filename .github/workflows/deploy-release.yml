@@ -264,7 +264,7 @@ jobs:
           APP_DEPLOYMENT: ${{ needs.app.outputs.url }}
           DOCS_DEPLOYMENT: ${{ needs.docs.outputs.url }}
           APP_URL: ${{ vars.PRODUCTION_APP_URL || 'https://app.two42.io' }}
-          PUBLIC_URL: ${{ vars.PRODUCTION_PUBLIC_URL || 'https://two42.io' }}
+          LANDING_URL: ${{ vars.PRODUCTION_LANDING_URL || 'https://two42.io' }}
           DOCS_URL: ${{ vars.PRODUCTION_DOCS_URL || 'https://docs.two42.io' }}
         run: |
           {
@@ -284,7 +284,7 @@ jobs:
             echo "| Docs site | $DOCS_RESULT |"
             echo
             echo "- App: $APP_URL"
-            echo "- Public pages: $PUBLIC_URL"
+            echo "- Public pages: $LANDING_URL"
             echo "- Docs: $DOCS_URL"
             if [ -n "$APP_DEPLOYMENT" ]; then echo "- App deployment: $APP_DEPLOYMENT"; fi
             if [ -n "$DOCS_DEPLOYMENT" ]; then echo "- Docs deployment: $DOCS_DEPLOYMENT"; fi
