@@ -16,7 +16,9 @@ means the vault's `cron_service_role_key` matches none of the function's keys.
 
 The rules live in `private.scheduled_jobs_check(_now)`, defined in a migration
 so `supabase/tests/scheduled_jobs_check_suite.sql` can run them against made-up
-firings; the script only calls it. It reads, and prints statuses and counts,
+firings; the script only calls it. The workflow runs it with `--read-only`,
+as `supabase_read_only_user`, which may execute that function and nothing else
+in `private`, so its token needs only Database read. It reads, and prints statuses and counts,
 never return messages or response bodies, because the logs are public. `pg_net`
 keeps responses for 6 hours, so the schedule can't be stretched; set
 `scheduled_check.now` to check an earlier window by hand. The job names and

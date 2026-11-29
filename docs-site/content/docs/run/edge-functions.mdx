@@ -40,6 +40,8 @@ The source lives in `supabase/functions/`. Each function is called by a `pg_cron
 | `send-serving-monthly-broadcast` | 15:00 on the 1st | `send-serving-reminders` |
 | `clean-up-expired-data-nightly` | 09:00 daily | `clean-up-expired-data` |
 
+Each job waits up to 120 seconds for its function to answer. A call that takes longer is recorded in `net._http_response` with no status code, even though the function carries on.
+
 `refresh-church-records` is the exception: no migration schedules it. See [refresh-church-records](#refresh-church-records).
 
 Each function works through every active church in turn and filters every query on that church. A church an operator has suspended gets no reminders and no clean-up; see [Add a church](/docs/run/add-a-church#suspend-a-church).
@@ -158,9 +160,9 @@ select status_code, created
   from net._http_response order by created desc limit 10;       -- expect 200s
 ```
 
-A `401` means the Vault key is not one of the function's service keys.
+A `401` means the Vault key is not one of the function's service keys. A response with no status code timed out: the job stopped waiting, which doesn't mean the function failed. Read the function's log under **Edge Functions** to see whether it finished.
 
-The same check, as one query, is [`scripts/check-scheduled-jobs.sql`](https://github.com/cwaits6/two42/blob/main/scripts/check-scheduled-jobs.sql). It covers every firing in the six hours before it runs, because `pg_net` keeps responses for six hours. This repository runs it against its hosted project every six hours, at 03:30, 09:30, 15:30 and 21:30 UTC, from [`.github/workflows/scheduled-jobs-check.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/scheduled-jobs-check.yml), which reads the production project's `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` from a `production-checks` environment that only `main` can use ([Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions)). The workflow fails, which sends GitHub's failed-run notification, when a job did not run, a response was not a 200, or a firing's responses are missing.
+The same check, as one query, is [`scripts/check-scheduled-jobs.sql`](https://github.com/cwaits6/two42/blob/main/scripts/check-scheduled-jobs.sql). It covers every firing in the six hours before it runs, because `pg_net` keeps responses for six hours. This repository runs it against its hosted project every six hours, at 03:30, 09:30, 15:30 and 21:30 UTC, from [`.github/workflows/scheduled-jobs-check.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/scheduled-jobs-check.yml), which reads the production project's `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` from a `production-checks` environment that only `main` can use ([Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions)). The query runs read-only, as `supabase_read_only_user`, which may run `private.scheduled_jobs_check()`, so the access token needs only Project Settings read and Database read. The workflow fails, which sends GitHub's failed-run notification, when a job did not run, a response was not a 200, or a firing's responses are missing.
 
 ## Deploy the functions
 
