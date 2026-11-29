@@ -14,8 +14,9 @@ const versionDocs = defineDocs({
   docs: {
     async: true,
     schema: versionPageSchema,
-    // A collection's own mdxOptions replace the defaults unless built on the preset.
-    mdxOptions: applyMdxPreset({ remarkPlugins: (plugins) => [remarkGuardComponents, ...plugins] }),
+    // A collection's own mdxOptions replace the defaults unless built on the
+    // preset. The guard runs last, so the search index keeps each component's own name.
+    mdxOptions: applyMdxPreset({ remarkPlugins: (plugins) => [...plugins, remarkGuardComponents] }),
   },
   meta: { schema: metaSchema },
 });
