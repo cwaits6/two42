@@ -1,3 +1,5 @@
+import { versionId } from './version-paths.mjs';
+
 export const PRODUCTION_DOCS_URL = 'https://docs.two42.io';
 
 /**
@@ -17,7 +19,7 @@ export function formatVersion(version, channel) {
  */
 export function releaseMinor(version) {
   const [major, minor] = version.split('.');
-  return `v${major}.${minor}`;
+  return versionId(major, minor);
 }
 
 /**

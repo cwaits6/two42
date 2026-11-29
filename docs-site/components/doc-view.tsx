@@ -100,7 +100,7 @@ export async function DocView({ segment, slug }: { segment?: string; slug?: stri
     return <RelativeLink {...props} href={href === undefined ? href : versionHref(href, version.id)} />;
   }
   return (
-    <DocsPage toc={toc} full={page.data.full} footer={{ children: <SiteFooter /> }}>
+    <DocsPage toc={toc} full={page.data.full} footer={{ children: <SiteFooter version={version.id} /> }}>
       <Callout type="warn">
         {bannerText(version.id, currentMinor)}{' '}
         <Link href={currentUrlFor(doc.slug)} className="font-medium underline underline-offset-4">

@@ -11,27 +11,15 @@ export function generateStaticParams() {
   return [{ version: LATEST }, ...versions.map((version) => ({ version: version.id }))];
 }
 
-const latest = createFromSource(source, {
-  // https://docs.orama.com/docs/orama-js/supported-languages
-  language: 'english',
-});
+// https://docs.orama.com/docs/orama-js/supported-languages
+const options = { language: 'english' };
+
+const latest = createFromSource(source, options);
 
 export async function GET(_req: Request, ctx: RouteContext<'/api/search/[version]'>) {
   const { version: id } = await ctx.params;
   if (id === LATEST) return latest.staticGET();
   const version = getVersion(id);
   if (!version) return new Response(null, { status: 404 });
-  return createFromSource(version.source, {
-    language: 'english',
-    async buildIndex(page) {
-      const { structuredData } = await page.data.load();
-      return {
-        id: page.url,
-        url: page.url,
-        title: page.data.title ?? '',
-        description: page.data.description,
-        structuredData,
-      };
-    },
-  }).staticGET();
+  return createFromSource(version.source, options).staticGET();
 }

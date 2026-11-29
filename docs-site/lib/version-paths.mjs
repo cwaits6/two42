@@ -1,5 +1,19 @@
 export const VERSION_RE = /^v\d+\.\d+$/;
 
+/**
+ * `/api/versions.json`: each version's page paths, as `splitDocsPath` `rest` strings.
+ * @typedef {Record<string, string[]>} VersionPageLists
+ */
+
+/**
+ * @param {number} major
+ * @param {number | string} minor
+ * @returns {string} such as `v0.33`
+ */
+export function versionId(major, minor) {
+  return `v${major}.${minor}`;
+}
+
 /** The picker's id for the current docs, which live at `/docs`. */
 export const LATEST = 'latest';
 
@@ -67,4 +81,15 @@ export function versionHref(href, id) {
  */
 export function bannerText(id, newest) {
   return `You're reading the docs for ${id}. The newest is ${newest}.`;
+}
+
+/**
+ * A current page is canonical at its own address. An older version's page is
+ * never indexed, and points search engines at the current docs' copy.
+ * @param {{ title?: string, description?: string }} data
+ * @param {{ kind: 'current', url: string } | { kind: 'version', currentUrl: string }} where
+ */
+export function docMetadata({ title, description }, where) {
+  if (where.kind === 'current') return { title, description, alternates: { canonical: where.url } };
+  return { title, description, robots: 'noindex', alternates: { canonical: where.currentUrl } };
 }

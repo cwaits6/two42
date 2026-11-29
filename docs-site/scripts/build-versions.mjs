@@ -5,12 +5,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareVersionIds, versionId } from '../lib/version-paths.mjs';
 
 const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
 // v0.32.0 and earlier have no docs-site.
 const FIRST_DOCS = [0, 33];
 const CONTENT_PATH = 'docs-site/content/docs';
 export const NO_TAGS = 'No older release tags found; building the current docs only.';
+export const NO_VERSIONS_WANTED = 'DOCS_MAX_VERSIONS is 0; building the current docs only.';
 
 /**
  * The newest patch tag of each minor release from v0.33 up to, not
@@ -23,19 +25,19 @@ export const NO_TAGS = 'No older release tags found; building the current docs o
 export function selectVersionTags(tags, currentVersion, maxVersions) {
   const [curMajor, curMinor] = currentVersion.split('.').map(Number);
   const before = (major, minor, [m, n]) => major < m || (major === m && minor < n);
-  /** @type {Map<string, { major: number, minor: number, patch: number, tag: string }>} */
+  /** @type {Map<string, { patch: number, tag: string }>} */
   const newest = new Map();
   for (const tag of tags) {
     const match = TAG_RE.exec(tag);
     if (!match) continue;
     const [major, minor, patch] = match.slice(1).map(Number);
     if (before(major, minor, FIRST_DOCS) || !before(major, minor, [curMajor, curMinor])) continue;
-    const id = `v${major}.${minor}`;
+    const id = versionId(major, minor);
     const seen = newest.get(id);
-    if (!seen || patch > seen.patch) newest.set(id, { major, minor, patch, tag });
+    if (!seen || patch > seen.patch) newest.set(id, { patch, tag });
   }
   const sorted = [...newest.entries()]
-    .sort(([, a], [, b]) => b.major - a.major || b.minor - a.minor)
+    .sort(([a], [b]) => compareVersionIds(a, b))
     .map(([id, { tag }]) => ({ id, tag }));
   return maxVersions === undefined ? sorted : sorted.slice(0, maxVersions);
 }
@@ -71,7 +73,7 @@ function extract(repoRoot, tag, dest) {
   mkdirSync(dest, { recursive: true });
   return new Promise((resolve, reject) => {
     const archive = spawn('git', ['archive', tag, CONTENT_PATH], { cwd: repoRoot, stdio: ['ignore', 'pipe', 'inherit'] });
-    const tar = spawn('tar', ['-x', '--strip-components=3', '-C', dest], { stdio: ['pipe', 'inherit', 'inherit'] });
+    const tar = spawn('tar', ['-x', `--strip-components=${CONTENT_PATH.split('/').length}`, '-C', dest], { stdio: ['pipe', 'inherit', 'inherit'] });
     archive.stdout.pipe(tar.stdin);
     const exits = new Map();
     const settle = (name, code) => {
@@ -95,6 +97,10 @@ function extract(repoRoot, tag, dest) {
 export async function buildVersions({ repoRoot, outDir, currentVersion, maxVersions, log }) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
+  if (maxVersions === 0) {
+    log(NO_VERSIONS_WANTED);
+    return [];
+  }
   const selected = selectVersionTags(listTags(repoRoot), currentVersion, maxVersions);
   if (selected.length === 0) {
     log(NO_TAGS);

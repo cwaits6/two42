@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { currentUrlFor, DocView, resolveDoc } from '@/components/doc-view';
 import { source } from '@/lib/source';
 import { versions } from '@/lib/versions';
+import { docMetadata } from '@/lib/version-paths.mjs';
 
 // /docs/<segment>/... is either a current section (use, run, ...) or an older
 // version (v0.33); one route serves both, since Next refuses two dynamic
@@ -29,8 +30,10 @@ export async function generateMetadata(props: PageProps<'/docs/[segment]/[[...sl
   const { segment, slug } = await props.params;
   const doc = resolveDoc(segment, slug);
   if (!doc) notFound();
-  const { title, description } = doc.page.data;
-  if (doc.kind === 'current') return { title, description, alternates: { canonical: doc.page.url } };
-  // An older version is never indexed; search engines are pointed at the current page.
-  return { title, description, robots: 'noindex', alternates: { canonical: currentUrlFor(doc.slug) } };
+  return docMetadata(
+    doc.page.data,
+    doc.kind === 'current'
+      ? { kind: 'current', url: doc.page.url }
+      : { kind: 'version', currentUrl: currentUrlFor(doc.slug) },
+  );
 }

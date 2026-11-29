@@ -5,7 +5,8 @@ const LINKS = [
   { href: 'https://two42.io/terms', label: 'Terms' },
 ];
 
-export function SiteFooter() {
+/** `version` is the docs being read, the current release unless an older page passes its own. */
+export function SiteFooter({ version = docsVersion }: { version?: string }) {
   return (
     <footer className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-1 border-t pt-4 text-base text-fd-muted-foreground">
       <nav aria-label="Footer" className="flex flex-wrap gap-x-6">
@@ -19,7 +20,7 @@ export function SiteFooter() {
           </a>
         ))}
       </nav>
-      <span className="ms-auto text-sm">{docsVersion}</span>
+      <span className="ms-auto text-sm">{version}</span>
     </footer>
   );
 }

@@ -1,5 +1,3 @@
-export type BuildChannel = "production" | "staging";
-
 /**
  * The version a build shows. Only the deploy workflows set a channel, so any
  * other build (local dev, CI test builds) shows `dev`.

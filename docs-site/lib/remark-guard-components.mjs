@@ -1,3 +1,5 @@
+import { applyMdxPreset } from 'fumadocs-mdx/config';
+
 /**
  * Routes every component an older version's page uses through
  * `VersionedComponent`, which renders the site's component of that name or,
@@ -22,3 +24,10 @@ export function remarkGuardComponents() {
     visit(tree);
   };
 }
+
+/**
+ * The versions collection's MDX options. A collection's own mdxOptions replace
+ * the defaults unless built on the preset, and the guard runs after the
+ * preset's plugins so the search index keeps each component's own name.
+ */
+export const versionMdxOptions = applyMdxPreset({ remarkPlugins: (plugins) => [...plugins, remarkGuardComponents] });

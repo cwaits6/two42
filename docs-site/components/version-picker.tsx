@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { SidebarTabsDropdown } from 'fumadocs-ui/components/sidebar/tabs/dropdown';
 import type { LayoutTab } from 'fumadocs-ui/layouts/shared';
-import { pickerTarget, splitDocsPath } from '@/lib/version-paths.mjs';
+import { pickerTarget, splitDocsPath, type VersionPageLists } from '@/lib/version-paths.mjs';
 
 export interface PickerVersion {
   id: string;
@@ -20,8 +20,8 @@ let pageLists: Promise<PageLists> | undefined;
 
 async function fetchPageLists(): Promise<PageLists> {
   const res = await fetch('/api/versions.json');
-  if (!res.ok) return {};
-  const lists: Record<string, string[]> = await res.json();
+  if (!res.ok) throw new Error('The version page lists did not load.');
+  const lists: VersionPageLists = await res.json();
   return Object.fromEntries(Object.entries(lists).map(([id, pages]) => [id, new Set(pages)]));
 }
 

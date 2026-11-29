@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildVersions, NO_TAGS, parseMaxVersions, selectVersionTags } from './build-versions.mjs';
+import { buildVersions, NO_TAGS, NO_VERSIONS_WANTED, parseMaxVersions, selectVersionTags } from './build-versions.mjs';
 
 describe('selectVersionTags', () => {
   const tags = ['v0.31.0', 'v0.32.0', 'v0.33.0', 'v0.33.2', 'v0.33.1', 'v0.34.0', 'v0.35.0', 'v0.35.1'];
@@ -126,6 +126,16 @@ describe('buildVersions', () => {
     assert.deepEqual(built, []);
     assert.deepEqual(lines, [NO_TAGS]);
     assert.ok(existsSync(outDir));
+    assert.deepEqual(readdirSync(outDir), []);
+  });
+
+  it('says the cap left nothing, not that tags are missing, when the cap is 0', async () => {
+    const repo = makeRepo('zero', ['v0.33.0', 'v0.34.0']);
+    const outDir = join(tmp, 'zero-out');
+    const lines = [];
+    const built = await buildVersions({ repoRoot: repo, outDir, currentVersion: '0.35.0', maxVersions: 0, log: (l) => lines.push(l) });
+    assert.deepEqual(built, []);
+    assert.deepEqual(lines, [NO_VERSIONS_WANTED]);
     assert.deepEqual(readdirSync(outDir), []);
   });
 

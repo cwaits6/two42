@@ -1,8 +1,7 @@
 import { loader } from 'fumadocs-core/source';
 import { defineDocs } from 'fumadocs-mdx/macro';
-import { applyMdxPreset } from 'fumadocs-mdx/config';
 import { metaSchema } from 'fumadocs-core/source/schema';
-import { remarkGuardComponents } from './remark-guard-components.mjs';
+import { versionMdxOptions } from './remark-guard-components.mjs';
 import { versionPageSchema } from './version-schema.mjs';
 import { compareVersionIds } from './version-paths.mjs';
 
@@ -14,9 +13,7 @@ const versionDocs = defineDocs({
   docs: {
     async: true,
     schema: versionPageSchema,
-    // A collection's own mdxOptions replace the defaults unless built on the
-    // preset. The guard runs last, so the search index keeps each component's own name.
-    mdxOptions: applyMdxPreset({ remarkPlugins: (plugins) => [...plugins, remarkGuardComponents] }),
+    mdxOptions: versionMdxOptions,
   },
   meta: { schema: metaSchema },
 });

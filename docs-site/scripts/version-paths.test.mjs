@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   bannerText,
   compareVersionIds,
+  docMetadata,
+  VERSION_RE,
   pickerTarget,
   splitDocsPath,
   versionHref,
@@ -73,5 +76,32 @@ describe('compareVersionIds', () => {
 describe('bannerText', () => {
   it('names the version being read and the newest', () => {
     assert.equal(bannerText('v0.33', 'v0.35'), "You're reading the docs for v0.33. The newest is v0.35.");
+  });
+});
+
+describe('docMetadata', () => {
+  const data = { title: 'Deploy', description: 'Ship it.' };
+
+  it('makes a current page canonical at its own address', () => {
+    assert.deepEqual(docMetadata(data, { kind: 'current', url: '/docs/run/deploy' }), {
+      ...data,
+      alternates: { canonical: '/docs/run/deploy' },
+    });
+  });
+
+  it("keeps an older page out of the index and points it at the current docs' copy", () => {
+    assert.deepEqual(docMetadata(data, { kind: 'version', currentUrl: '/docs/run/deploy' }), {
+      ...data,
+      robots: 'noindex',
+      alternates: { canonical: '/docs/run/deploy' },
+    });
+  });
+});
+
+describe('vercel.json', () => {
+  it('rewrites version home pages with the same pattern the site uses for version ids', () => {
+    const { rewrites } = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+    const pattern = /^\/docs\/:version\((.+)\)$/.exec(rewrites[0].source)?.[1];
+    assert.equal(`^${pattern}$`, VERSION_RE.source);
   });
 });
