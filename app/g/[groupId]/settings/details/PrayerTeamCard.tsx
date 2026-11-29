@@ -11,7 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createClient } from "@/lib/supabase/client";
 
-export type PrayerTeamOption = { id: string; name: string; memberNames: string[] };
+/** `hiddenCount`: people on the team whose names the leader can't see. */
+export type PrayerTeamOption = { id: string; name: string; memberNames: string[]; hiddenCount: number };
 
 interface PrayerTeamCardProps {
   groupId: string;
@@ -59,7 +60,7 @@ export function PrayerTeamCard({ groupId, teams, currentId, teamsHref }: PrayerT
 
   async function turnOn() {
     if (!chosen) return;
-    if (chosen.memberNames.length > 0) setConfirming("on");
+    if (chosen.memberNames.length + chosen.hiddenCount > 0) setConfirming("on");
     else await save(chosen.id);
   }
 
@@ -127,6 +128,11 @@ export function PrayerTeamCard({ groupId, teams, currentId, teamsHref }: PrayerT
       >
         <ul className="list-disc space-y-1 pl-6 text-base text-foreground">
           {chosen?.memberNames.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}
+          {chosen && chosen.hiddenCount > 0 ? (
+            <li>
+              {chosen.hiddenCount === 1 ? "1 more person" : `${chosen.hiddenCount} more people`} not listed in the directory
+            </li>
+          ) : null}
         </ul>
       </ConfirmDialog>
       <ConfirmDialog

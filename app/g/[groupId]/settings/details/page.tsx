@@ -21,7 +21,7 @@ export const generateMetadata = groupPageTitle("Details");
 type TeamRow = {
   id: string;
   name: string;
-  team_members: { profiles: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null }[];
+  team_members: { profile_id: string; profiles: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null }[];
 };
 
 export default async function GroupDetailsSettingsPage({
@@ -50,7 +50,7 @@ export default async function GroupDetailsSettingsPage({
     getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
     supabase
       .from("teams")
-      .select("id, name, team_members(profiles(first_name, last_name, preferred_name, suffix))")
+      .select("id, name, team_members(profile_id, profiles(first_name, last_name, preferred_name, suffix))")
       .eq("org_id", profile.org_id)
       .eq("group_id", group.id)
       .order("display_order"),
@@ -59,11 +59,11 @@ export default async function GroupDetailsSettingsPage({
   if (teamsRead.error) logError("Failed to load the group's teams", teamsRead.error, { route: "/g/[groupId]/settings/details" });
   const teams: PrayerTeamOption[] | null = teamsRead.error
     ? null
-    : ((teamsRead.data ?? []) as unknown as TeamRow[]).map((t) => ({
-        id: t.id,
-        name: t.name,
-        memberNames: t.team_members.flatMap((m) => (m.profiles ? [displayName(m.profiles)] : [])).sort(),
-      }));
+    : ((teamsRead.data ?? []) as unknown as TeamRow[]).map((t) => {
+        // An unlisted member's profile embeds as null for a leader who isn't a church admin.
+        const memberNames = t.team_members.flatMap((m) => (m.profiles ? [displayName(m.profiles)] : [])).sort();
+        return { id: t.id, name: t.name, memberNames, hiddenCount: t.team_members.length - memberNames.length };
+      });
 
   return (
     <PageContainer size="reading">
