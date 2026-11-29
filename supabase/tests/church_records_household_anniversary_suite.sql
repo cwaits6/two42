@@ -5,7 +5,8 @@
 -- is remembered while the church's records are connected, whether or not the
 -- church supplied it, whether the field is on or off, and whichever of the
 -- clear and the field being turned off lands first. A church that never
--- connects stores nothing. That the copy rules keep a 'cleared' source empty
+-- connects stores nothing; one connected keeps the clear of someone not yet
+-- linked and carries it over when they are. That the copy rules keep a 'cleared' source empty
 -- is proven in supabase/functions/tests/records-copy_test.ts, and that live
 -- mode hides it in lib/integrations/records/live.test.ts.
 --
@@ -18,7 +19,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(81);
+select plan(102);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.uid(_email text) returns uuid language sql stable as $$
@@ -66,10 +67,27 @@ begin
   return r;
 end $$;
 
+-- How many more advisory locks this session holds after running a statement.
+create function pg_temp.adds_lock(_sql text) returns int language plpgsql as $$
+declare before int;
+begin
+  select count(*) into before from pg_locks where locktype = 'advisory' and pid = pg_backend_pid();
+  execute _sql;
+  return (select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()) - before;
+end $$;
+
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to anon, authenticated, service_role;
 create function pg_temp.fx(_key text) returns uuid language sql stable as $$
   select id from fx where key = _key;
+$$;
+
+-- A person's or household's pending clears, by field.
+create function pg_temp.pending(_key text) returns text[] language sql stable as $$
+  select coalesce(array_agg(field order by field), '{}') from (
+    select c.field from public.records_pending_person_clears c where c.profile_id = pg_temp.fx(_key)
+    union all
+    select c.field from public.records_pending_household_clears c where c.family_id = pg_temp.fx(_key)) t;
 $$;
 
 create function pg_temp.date(_month int, _day int, _year int) returns jsonb language sql immutable as $$
@@ -149,10 +167,11 @@ insert into fx select k, pg_temp.uid(e) from (values
   ('grace', 'grace.testwell@example.test'), ('owen', 'owen.testwell@example.test'),
   ('zoe', 'zoe.dummyfield@example.test'), ('caleb', 'caleb.dummyfield@example.test'),
   ('isaac', 'isaac.seedly@example.test'), ('ruth', 'ruth.fixtureton@example.test'),
-  ('mia', 'mia.fakeworth@example.test')) as t(k, e);
+  ('mia', 'mia.fakeworth@example.test'), ('ethan', 'ethan.placeholder@example.test'),
+  ('amelia', 'amelia.demoski@example.test'), ('walter', 'walter.nullington@example.test')) as t(k, e);
 insert into fx select h, family_id from (values
   ('mockingham', 'henry'), ('loremsworth', 'leo'), ('sampleton', 'ava'), ('stubbins', 'oliver'),
-  ('testwell', 'grace'), ('dummyfield', 'zoe'), ('seedly', 'isaac')) as t(h, k)
+  ('testwell', 'grace'), ('dummyfield', 'zoe'), ('seedly', 'isaac'), ('fakeworth', 'mia')) as t(h, k)
   join public.profiles p on p.id = pg_temp.fx(t.k);
 
 select is(
@@ -214,10 +233,17 @@ insert into public.records_field_settings (org_id, field, mode)
 -- church; one following it and one cleared; a clear by someone alone in a
 -- household another person has since joined; spouses whose records differ,
 -- the first one copied standing; one changed and one still the church's;
--- spouses whose records differ with nothing copied; and the other church's
+-- spouses whose records differ with nothing copied; a household whose only
+-- linked person is a child the copy wrote it through; and the other church's
 -- clear made in live mode.
 savepoint moved;
 update public.profiles set family_id = pg_temp.fx('seedly'), relationship = 'spouse' where id = pg_temp.fx('ruth');
+delete from public.records_person_links where profile_id in (pg_temp.fx('zoe'), pg_temp.fx('caleb'));
+update public.profiles set family_id = pg_temp.fx('dummyfield'), relationship = 'child' where id = pg_temp.fx('mia');
+insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id)
+  values (pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('mia'), '160');
+update public.family_units set anniversary_month = 4, anniversary_day = 22, anniversary_year = 2011
+ where id = pg_temp.fx('dummyfield');
 update public.family_units set anniversary_month = 6, anniversary_day = 1, anniversary_year = 2001
  where id in (pg_temp.fx('mockingham'), pg_temp.fx('sampleton'));
 update public.family_units set anniversary_month = 9, anniversary_day = 9, anniversary_year = 2009
@@ -230,7 +256,8 @@ insert into public.records_field_values (org_id, profile_id, field, state, churc
       ('isaac', 'cleared', pg_temp.date(6, 1, 2001), 1),
       ('ava', 'records', pg_temp.date(6, 1, 2001), 2), ('noah', 'records', pg_temp.date(7, 2, 1999), 1),
       ('oliver', 'changed', pg_temp.date(6, 1, 2001), 1), ('ivy', 'records', pg_temp.date(6, 1, 2001), 2),
-      ('grace', 'records', pg_temp.date(6, 1, 2001), 1), ('owen', 'records', pg_temp.date(7, 2, 1999), 2)
+      ('grace', 'records', pg_temp.date(6, 1, 2001), 1), ('owen', 'records', pg_temp.date(7, 2, 1999), 2),
+      ('mia', 'records', pg_temp.date(4, 22, 2011), 1)
     ) as t(k, s, v, n);
 
 -- The data move, exactly as 20261215000000_church_records_household_anniversary.sql runs it.
@@ -262,17 +289,21 @@ select v.org_id, p.family_id, (array_agg(l.connection_id))[1],
   join public.records_person_links l on l.org_id = v.org_id and l.profile_id = v.profile_id
  where v.field = 'anniversary'
  group by v.org_id, p.family_id, f.anniversary_month, f.anniversary_day, f.anniversary_year;
+delete from public.records_household_anniversary
+ where state = 'records' and public.records_anniversary_connection(org_id, family_id) is null;
 
 select is(
   array[pg_temp.household('mockingham'), pg_temp.household('loremsworth'), pg_temp.household('seedly'),
         pg_temp.household('sampleton'), pg_temp.household('stubbins'), pg_temp.household('testwell')],
   array['6/records:6', 'none/cleared:6', 'none/cleared:6', '6/records:6', '9/changed:6', 'none/records:none'],
   'each household gets one source: a clear binds it, then a change, and the church''s value is the one it holds or the one the records agree on');
-select is(pg_temp.household('dummyfield'), 'none/no source', 'a household with no old source gets none');
+select is(pg_temp.household('dummyfield'), '4/no source',
+  'a household whose only old source is a linked child''s keeps its date as its own, so its spouse''s first copy never replaces it');
+select is(pg_temp.household('fakeworth'), '9/no source', 'a household with no old source gets none');
 select is((select state || ':' || church_value::text from public.records_household_anniversary where family_id = pg_temp.fx('boundary')),
   'cleared:{}', 'the other church''s clear made in live mode moves too, keeping no church value');
 select is((select count(*)::int from public.records_field_values where field = 'anniversary'
-             and org_id in (pg_temp.fx('org'), pg_temp.fx('other_org'))), 12,
+             and org_id in (pg_temp.fx('org'), pg_temp.fx('other_org'))), 13,
   'the old sources stay where they were, for app code still deployed while this rolls out');
 select is((select count(*)::int from public.records_household_anniversary where org_id = pg_temp.fx('other_org')), 1,
   'each church''s sources move within it');
@@ -458,12 +489,82 @@ select is(pg_temp.attempt('owen.testwell@example.test',
   'rows:1', 'Owen enters his birthday again');
 select is(pg_temp.source('owen', 'birthday'), 'changed:{}', 'which makes it his own');
 
--- ── Who isn't linked, and a church that never connects ──────────────────────
-update public.profiles set birth_month = 4, birth_day = 4 where id = pg_temp.fx('mia');
+-- ── A clear before the person or household is linked ────────────────────────
+-- Mia isn't linked, and neither is her household nor anyone in it.
+savepoint pending;
+update public.profiles set birth_month = 4, birth_day = 4, phone_mobile = '+15125550160', phone_work = null
+ where id = pg_temp.fx('mia');
+insert into public.family_members (org_id, family_id, first_name, last_name, relationship, claimed_profile_id, graduation_year)
+  values (pg_temp.fx('org'), pg_temp.fx('fakeworth'), 'Mia', 'Fakeworth', 'primary', pg_temp.fx('mia'), 2030);
+select is(pg_temp.household('fakeworth'), '9/no source', 'non-vacuity: the Fakeworth anniversary has no source');
+select is(pg_temp.adds_lock(format('select public.records_person_lock(%L, %L)', pg_temp.fx('org'), pg_temp.fx('ethan'))), 1,
+  'non-vacuity: taking the lock of someone nothing touched adds one');
+select is(pg_temp.attempt('mia.fakeworth@example.test', format(
+  'update public.profiles set birth_month = null, birth_day = null, birth_year = null, gender = null, phone_work = %L where id = %L',
+  '', pg_temp.fx('mia'))), 'rows:1', 'Mia clears her birthday and her locked gender, and saves an always-empty work phone');
+select is(pg_temp.adds_lock(format('select public.records_person_lock(%L, %L)', pg_temp.fx('org'), pg_temp.fx('mia'))), 0,
+  'her clear held her lock, so a link written in the same moment waits for it');
 select is(pg_temp.attempt('mia.fakeworth@example.test',
-  format('update public.profiles set birth_month = null, birth_day = null where id = %L', pg_temp.fx('mia'))),
-  'rows:1', 'Mia, who isn''t linked to the records, clears her birthday');
-select is(pg_temp.source('mia', 'birthday'), 'no source', 'and nothing is stored about her');
+  format('update public.profiles set phone_mobile = null where id = %L', pg_temp.fx('mia'))),
+  'rows:1', 'she clears her mobile');
+select is(pg_temp.attempt('mia.fakeworth@example.test',
+  format('update public.profiles set phone_mobile = %L where id = %L', '+15125550161', pg_temp.fx('mia'))),
+  'rows:1', 'then enters it again');
+select is(pg_temp.attempt('admin@local.dev',
+  format('update public.family_members set graduation_year = null where claimed_profile_id = %L', pg_temp.fx('mia'))),
+  'rows:1', 'a church admin clears her grade');
+select is(pg_temp.pending('mia'), array['birthday', 'grade'],
+  'only her real clears are kept: not the locked gender, the always-empty work phone or the mobile she entered again');
+select is(pg_temp.attempt('mia.fakeworth@example.test', format(
+  'update public.family_units set address_line1 = null, address_line2 = null, city = null, state = null, postal_code = null, '
+  'anniversary_month = null, anniversary_day = null, anniversary_year = null where id = %L', pg_temp.fx('fakeworth'))),
+  'rows:1', 'Mia clears her household''s address and anniversary');
+select is(array[pg_temp.pending('fakeworth')::text, pg_temp.household('fakeworth')],
+  array['{address}', 'none/cleared:none'],
+  'both are kept for the household before it is confirmed or a spouse in it is linked');
+
+select is(pg_temp.attempt('mia.fakeworth@example.test', 'select count(*) from public.records_pending_person_clears'),
+  '42501', 'members can''t read pending clears at all');
+savepoint probe;
+grant select on public.records_pending_person_clears, public.records_pending_household_clears to authenticated;
+create policy probe on public.records_pending_person_clears for select to authenticated using (true);
+create policy probe on public.records_pending_household_clears for select to authenticated using (true);
+select is(
+  array[
+    pg_temp.seen('owner@anniversary-boundary.example.test', format(
+      'select count(*)::int from public.records_pending_person_clears where org_id = %L', pg_temp.fx('org'))),
+    pg_temp.seen('owner@anniversary-boundary.example.test', format(
+      'select count(*)::int from public.records_pending_household_clears where org_id = %L', pg_temp.fx('org')))
+  ],
+  array[0, 0], 'and were a member given the table and a policy that admits every row, another church''s stay invisible');
+select is(pg_temp.seen('mia.fakeworth@example.test', 'select count(*)::int from public.records_pending_person_clears'),
+  2, 'non-vacuity: under that same probe Mia sees her own');
+rollback to savepoint probe;
+
+insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id)
+  values (pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('mia'), '150');
+select is(
+  array[pg_temp.source('mia', 'birthday'), pg_temp.source('mia', 'grade'), pg_temp.source('mia', 'phone_mobile'),
+        pg_temp.pending('mia')::text],
+  array['cleared:{}', 'cleared:{}', 'no source', '{}'],
+  'linking her carries her clears into her sources');
+select is(pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx('mia'),
+    pg_temp.expected(pg_temp.fx('mia'), null) || '{"states": {"birthday": null}}',
+    '{"birth_month": 5, "birth_day": 30, "birth_year": 1990}', '{}', '{}',
+    '[{"field": "birthday", "state": "records", "church_value": {"birth_month": 5, "birth_day": 30, "birth_year": 1990}}]',
+    '{birthday}')),
+  'stale', 'a first copy planned as if her birthday were never cleared is refused');
+select is(pg_temp.copy('mia', jsonb_build_object(pg_temp.fx('mia'), pg_temp.date(9, 20, 2015)), pg_temp.date(9, 20, 2015)),
+  'applied', 'her household''s first anniversary copy through her is applied');
+select is(pg_temp.household('fakeworth'), 'none/cleared:9', 'and leaves the anniversary her household cleared empty');
+insert into public.records_household_links (org_id, family_id, connection_id, external_family_id, confirmed_by)
+  values (pg_temp.fx('org'), pg_temp.fx('fakeworth'), pg_temp.fx('connection'), 'F9', pg_temp.fx('admin'));
+select is(array[pg_temp.address_source('fakeworth'), pg_temp.pending('fakeworth')::text], array['cleared:{}', '{}'],
+  'confirming her household carries its address clear into its sources');
+rollback to savepoint pending;
+
+-- ── A church that never connects ────────────────────────────────────────────
 
 do $$
 declare
@@ -498,8 +599,10 @@ select is(
 select is(
   (select count(*)::int from public.records_field_values where org_id = pg_temp.fx('unconnected'))
   + (select count(*)::int from public.records_household_values where org_id = pg_temp.fx('unconnected'))
-  + (select count(*)::int from public.records_household_anniversary where org_id = pg_temp.fx('unconnected')),
-  0, 'and it stores no cleared rows');
+  + (select count(*)::int from public.records_household_anniversary where org_id = pg_temp.fx('unconnected'))
+  + (select count(*)::int from public.records_pending_person_clears where org_id = pg_temp.fx('unconnected'))
+  + (select count(*)::int from public.records_pending_household_clears where org_id = pg_temp.fx('unconnected')),
+  0, 'and it stores no cleared rows, pending or otherwise');
 
 -- ── Only the spouses count ──────────────────────────────────────────────────
 -- Ruth, linked, lives with Isaac as his parent, and her records hold another date.
@@ -548,8 +651,12 @@ insert into public.records_person_links (org_id, connection_id, profile_id, exte
   values (pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('mia'), '150');
 select is((select count(*)::int from public.records_intake_requests where profile_id = pg_temp.fx('mia')), 0,
   'a consent then a link: linking her drops the consent');
-insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id)
-  values (pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('admin'), '151');
+select is(pg_temp.adds_lock(format(
+    'insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id) values (%L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx('connection'), pg_temp.fx('admin'), '151')), 1,
+  'a link takes one lock');
+select is(pg_temp.adds_lock(format('select public.records_person_lock(%L, %L)', pg_temp.fx('org'), pg_temp.fx('admin'))), 0,
+  'the linked person''s, so a consent written in the same moment waits for it');
 select is(pg_temp.as_service(format(
     'with r as (insert into public.records_intake_requests (org_id, profile_id, state, setting_id) '
     'select %L, %L, ''consented'', setting_id from public.records_intake_settings where org_id = %L returning 1) '
@@ -564,6 +671,10 @@ select is(pg_temp.as_service(format(
     'with r as (update public.records_intake_requests set state = ''consented'' where org_id = %L and profile_id = %L returning 1) '
     'select count(*)::text from r', pg_temp.fx('org'), pg_temp.fx('admin'))),
   '0', 'but never turned back into a consent');
+select is(pg_temp.as_service(format('select public.records_intake_consent(%L, %L)', pg_temp.fx('org'), pg_temp.fx('walter'))),
+  'saved', 'Walter, not yet linked, consents at sign-up');
+select is(pg_temp.adds_lock(format('select public.records_person_lock(%L, %L)', pg_temp.fx('org'), pg_temp.fx('walter'))), 0,
+  'his consent held his lock, so a link written in the same moment waits for it');
 select is((select count(*)::int from public.records_intake_requests r
             where r.state = 'consented'
               and exists (select 1 from public.records_person_links l where l.org_id = r.org_id and l.profile_id = r.profile_id)),

@@ -1583,6 +1583,76 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"records_pending_household_clears": {
+                  Row: {
+                    "cleared_at": string,"connection_id": string,"family_id": string,"field": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cleared_at"?: string,"connection_id": string,"family_id": string,"field": string,"org_id"?: string
+                  }
+                  Update: {
+                    "cleared_at"?: string,"connection_id"?: string,"family_id"?: string,"field"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "records_pending_household_clears_connection_fkey"
+      columns: ["org_id","connection_id"]
+isOneToOne: false
+      referencedRelation: "records_connections"
+      referencedColumns: ["org_id","connection_id"]
+    },{
+      foreignKeyName: "records_pending_household_clears_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_pending_household_clears_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "families_directory_full"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_pending_household_clears_family_fkey"
+      columns: ["family_id","org_id"]
+isOneToOne: false
+      referencedRelation: "family_units"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"records_pending_person_clears": {
+                  Row: {
+                    "cleared_at": string,"connection_id": string,"field": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cleared_at"?: string,"connection_id": string,"field": string,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "cleared_at"?: string,"connection_id"?: string,"field"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "records_pending_person_clears_connection_fkey"
+      columns: ["org_id","connection_id"]
+isOneToOne: false
+      referencedRelation: "records_connections"
+      referencedColumns: ["org_id","connection_id"]
+    },{
+      foreignKeyName: "records_pending_person_clears_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "records_pending_person_clears_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"records_person_links": {
                   Row: {
                     "connection_id": string,"external_person_id": string,"linked_at": string,"linked_by": string | null,"org_id": string,"profile_id": string
@@ -2916,9 +2986,6 @@ isOneToOne: false
 "records_intake_consent":
 { Args: { "_org_id": string,"_profile_id": string }; Returns: string
                            },
-"records_intake_person_lock":
-{ Args: { "_org_id": string,"_profile_id": string }; Returns: undefined
-                           },
 "records_intake_withdraw":
 { Args: { "_org_id": string,"_profile_id": string }; Returns: string
                            },
@@ -2938,6 +3005,9 @@ isOneToOne: false
                            },
 "records_live_only_field":
 { Args: { "_field": string }; Returns: boolean
+                           },
+"records_person_lock":
+{ Args: { "_org_id": string,"_profile_id": string }; Returns: undefined
                            },
 "records_pick":
 { Args: { "_columns": (string)[],"_row": Json }; Returns: Json

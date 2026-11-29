@@ -10,9 +10,11 @@
 -- spouse is copied first.
 --
 -- A member's clear of a detail the records can supply is written as a
--- 'cleared' source even when there was none, whether the field is on or off,
--- for a linked person or a linked household. Written as an upsert, it lands
--- whether it commits before or after a field-off delete of the same source.
+-- 'cleared' source even when there was none, whether the field is on or off.
+-- Written as an upsert, it lands whether it commits before or after a
+-- field-off delete of the same source. Made while the church is connected but
+-- before the person or household is linked, it is kept as a pending clear and
+-- carried into the sources when the link is written.
 --
 -- records_field_values rows with field = 'anniversary' are no longer read or
 -- written. They are kept, unchanged, for app code still deployed while this
@@ -58,6 +60,65 @@ create policy "Household members read their household's anniversary source" on p
 comment on table public.records_household_anniversary is
   'Per household: whether its anniversary came from the church''s records or the household changed or cleared it, and the church''s last value. Read by the household''s members and church admins; written only by the service key, records_household_member_edit() and records_live_hide(). Goes with the household and the connection.';
 
+-- A member's clear made while the church's records are connected, before the
+-- person (or, for the address and home phone, the household) is linked. The
+-- link carries it into the sources as 'cleared', so the first copy keeps it
+-- empty. Written only by the member-edit triggers; goes with the connection.
+create table public.records_pending_person_clears (
+  org_id uuid not null default public.app_current_org_id(),
+  profile_id uuid not null,
+  field text not null check (field in (
+    'name', 'preferred_name', 'suffix', 'title', 'gender', 'phone_mobile',
+    'phone_work', 'birthday', 'photo', 'grade'
+  )),
+  connection_id uuid not null,
+  cleared_at timestamptz not null default now(),
+  primary key (org_id, profile_id, field),
+  constraint records_pending_person_clears_profile_fkey
+    foreign key (profile_id, org_id) references public.profiles (id, org_id) on delete cascade,
+  constraint records_pending_person_clears_connection_fkey
+    foreign key (org_id, connection_id) references public.records_connections (org_id, connection_id) on delete cascade
+);
+
+create index records_pending_person_clears_profile_id_idx on public.records_pending_person_clears (profile_id);
+create index records_pending_person_clears_connection_idx on public.records_pending_person_clears (org_id, connection_id);
+
+create table public.records_pending_household_clears (
+  org_id uuid not null default public.app_current_org_id(),
+  family_id uuid not null,
+  field text not null check (field in ('address', 'phone_home')),
+  connection_id uuid not null,
+  cleared_at timestamptz not null default now(),
+  primary key (org_id, family_id, field),
+  constraint records_pending_household_clears_family_fkey
+    foreign key (family_id, org_id) references public.family_units (id, org_id) on delete cascade,
+  constraint records_pending_household_clears_connection_fkey
+    foreign key (org_id, connection_id) references public.records_connections (org_id, connection_id) on delete cascade
+);
+
+create index records_pending_household_clears_family_id_idx on public.records_pending_household_clears (family_id);
+create index records_pending_household_clears_connection_idx on public.records_pending_household_clears (org_id, connection_id);
+
+alter table public.records_pending_person_clears enable row level security;
+alter table public.records_pending_household_clears enable row level security;
+
+create policy "org isolation" on public.records_pending_person_clears
+  as restrictive for all to anon, authenticated
+  using      (org_id = (select public.app_request_org_id()))
+  with check (org_id = (select public.app_request_org_id()));
+create policy "org isolation" on public.records_pending_household_clears
+  as restrictive for all to anon, authenticated
+  using      (org_id = (select public.app_request_org_id()))
+  with check (org_id = (select public.app_request_org_id()));
+
+revoke all on public.records_pending_person_clears from anon, authenticated;
+revoke all on public.records_pending_household_clears from anon, authenticated;
+
+comment on table public.records_pending_person_clears is
+  'A member''s clear of a person''s detail made while the church''s records are connected and the person isn''t linked yet; carried into records_field_values as ''cleared'' when they are. Written only by the member-edit triggers. Goes with the person and the connection.';
+comment on table public.records_pending_household_clears is
+  'A member''s clear of a household''s address or home phone made while the church''s records are connected and the household isn''t confirmed yet; carried into records_household_values as ''cleared'' when it is. Written only by records_household_value_edit(). Goes with the household and the connection.';
+
 -- In live mode the household's anniversary source records only its own
 -- change or clear, as records_live_value_guard() does for the other sources.
 create function public.records_live_anniversary_guard()
@@ -102,8 +163,10 @@ grant execute on function public.records_anniversary_connection(uuid, uuid) to s
 -- The per-person anniversary sources, moved to the household each person is
 -- in. A clear by anyone in it binds the household, then a change; the
 -- church's value is the one matching the household's anniversary, else the
--- one the records agree on. supabase/tests/church_records_household_anniversary_suite.sql
--- runs this same statement.
+-- one the records agree on. A source still the church's in a household no
+-- linked spouse is in is dropped, as records_anniversary_unlinked() keeps it.
+-- supabase/tests/church_records_household_anniversary_suite.sql runs these
+-- same statements.
 insert into public.records_household_anniversary (org_id, family_id, connection_id, state, church_value, updated_at)
 select v.org_id, p.family_id, (array_agg(l.connection_id))[1],
        case when bool_or(v.state = 'cleared') then 'cleared'
@@ -132,6 +195,8 @@ select v.org_id, p.family_id, (array_agg(l.connection_id))[1],
   join public.records_person_links l on l.org_id = v.org_id and l.profile_id = v.profile_id
  where v.field = 'anniversary'
  group by v.org_id, p.family_id, f.anniversary_month, f.anniversary_day, f.anniversary_year;
+delete from public.records_household_anniversary
+ where state = 'records' and public.records_anniversary_connection(org_id, family_id) is null;
 
 -- Writes one person's copy, as before, with the household's anniversary
 -- source in records_household_anniversary. _expected -> 'anniversaries'
@@ -351,8 +416,9 @@ grant execute on function public.records_apply_copy(uuid, uuid, jsonb, jsonb, js
 
 -- A member's edit of a linked person's detail, as before, and a clear is
 -- remembered as 'cleared' even with no source yet and with the field turned
--- off. A detail that was always empty isn't cleared, and a locked field
--- still takes the church's value.
+-- off; before the person is linked, as a pending clear. A detail that was
+-- always empty isn't cleared, and a locked field still takes the church's
+-- value. A church that never connected stores nothing.
 create or replace function public.records_profile_member_edit()
   returns trigger
   language plpgsql
@@ -366,19 +432,36 @@ declare
   _mode text;
   _source public.records_field_values%rowtype;
   _state text;
+  _connection uuid;
+  _linked boolean;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated') then
     return new;
   end if;
-  if not exists (
-    select 1 from public.records_person_links l where l.org_id = old.org_id and l.profile_id = old.id
-  ) then
+  select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+  if _connection is null then
     return new;
   end if;
+  perform public.records_person_lock(old.org_id, old.id);
+  _linked := exists (
+    select 1 from public.records_person_links l where l.org_id = old.org_id and l.profile_id = old.id
+  );
   foreach _field in array array['name', 'preferred_name', 'suffix', 'title', 'gender', 'phone_mobile', 'phone_work', 'birthday', 'photo'] loop
     _columns := public.records_field_columns(_field);
     continue when public.records_pick(to_jsonb(new), _columns) = public.records_pick(to_jsonb(old), _columns);
     select s.mode into _mode from public.records_field_settings s where s.org_id = old.org_id and s.field = _field;
+    if not _linked then
+      continue when _mode = 'locked';
+      if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+        insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+        values (old.org_id, old.id, _field, _connection)
+        on conflict (org_id, profile_id, field) do nothing;
+      else
+        delete from public.records_pending_person_clears
+         where org_id = old.org_id and profile_id = old.id and field = _field;
+      end if;
+      continue;
+    end if;
     select * into _source from public.records_field_values v
      where v.org_id = old.org_id and v.profile_id = old.id and v.field = _field;
     if _mode = 'locked' then
@@ -408,8 +491,9 @@ end;
 $$;
 
 -- The household's anniversary source, once for the household: a clear is
--- remembered while anyone in it is linked, and an edit marks it changed or
--- back to the church's value.
+-- remembered while the church is connected, whether or not a spouse in the
+-- household is linked yet, and an edit marks it changed or back to the
+-- church's value.
 create or replace function public.records_household_member_edit()
   returns trigger
   language plpgsql
@@ -427,11 +511,8 @@ begin
     return new;
   end if;
   if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
-    _connection := public.records_anniversary_connection(old.org_id, old.id);
-    if _connection is null then
-      update public.records_household_anniversary set state = 'cleared', updated_at = now()
-       where org_id = old.org_id and family_id = old.id and state <> 'cleared';
-    else
+    select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+    if _connection is not null then
       insert into public.records_household_anniversary (org_id, family_id, connection_id, state)
       values (old.org_id, old.id, _connection, 'cleared')
       on conflict (org_id, family_id) do update
@@ -448,8 +529,8 @@ begin
 end;
 $$;
 
--- As before, and a clear of a linked person's grade is remembered even with
--- no source yet.
+-- As before, and a clear of a person's grade is remembered even with no
+-- source yet; before the person is linked, as a pending clear.
 create or replace function public.records_grade_member_edit()
   returns trigger
   language plpgsql
@@ -460,6 +541,7 @@ declare
   _mode text;
   _source public.records_field_values%rowtype;
   _columns text[] := public.records_field_columns('grade');
+  _connection uuid;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated')
      or old.claimed_profile_id is null
@@ -470,13 +552,31 @@ begin
   if exists (
     select 1 from public.family_members m
      where m.claimed_profile_id = old.claimed_profile_id and m.org_id = old.org_id and m.id < old.id
-  ) or not exists (
-    select 1 from public.records_person_links l
-     where l.org_id = old.org_id and l.profile_id = old.claimed_profile_id
   ) then
     return new;
   end if;
+  select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+  if _connection is null then
+    return new;
+  end if;
+  perform public.records_person_lock(old.org_id, old.claimed_profile_id);
   select s.mode into _mode from public.records_field_settings s where s.org_id = old.org_id and s.field = 'grade';
+  if not exists (
+    select 1 from public.records_person_links l
+     where l.org_id = old.org_id and l.profile_id = old.claimed_profile_id
+  ) then
+    if _mode is distinct from 'locked' then
+      if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+        insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+        values (old.org_id, old.claimed_profile_id, 'grade', _connection)
+        on conflict (org_id, profile_id, field) do nothing;
+      else
+        delete from public.records_pending_person_clears
+         where org_id = old.org_id and profile_id = old.claimed_profile_id and field = 'grade';
+      end if;
+    end if;
+    return new;
+  end if;
   select * into _source from public.records_field_values v
    where v.org_id = old.org_id and v.profile_id = old.claimed_profile_id and v.field = 'grade';
   if _mode = 'locked' then
@@ -500,8 +600,10 @@ begin
 end;
 $$;
 
--- As before, and a clear of a linked household's address or home phone is
--- remembered even with no source yet.
+-- As before, and a clear of a household's address or home phone is
+-- remembered even with no source yet; before the household is confirmed, as
+-- a pending clear. records_confirm_household() locks the household's row
+-- before linking it, so the link and this edit always see each other.
 create or replace function public.records_household_value_edit()
   returns trigger
   language plpgsql
@@ -513,21 +615,36 @@ declare
   _columns text[];
   _source public.records_household_values%rowtype;
   _state text;
+  _connection uuid;
+  _linked boolean;
 begin
   if coalesce(current_setting('role', true), '') not in ('anon', 'authenticated') then
     return new;
   end if;
-  if not exists (
-    select 1 from public.records_household_links k where k.org_id = old.org_id and k.family_id = old.id
-  ) then
+  select c.connection_id into _connection from public.records_connections c where c.org_id = old.org_id;
+  if _connection is null then
     return new;
   end if;
+  _linked := exists (
+    select 1 from public.records_household_links k where k.org_id = old.org_id and k.family_id = old.id
+  );
   foreach _field in array array['address', 'phone_home'] loop
     _columns := case _field
       when 'address' then array['address_line1', 'address_line2', 'city', 'state', 'postal_code']
       else array['phone_home']
     end;
     continue when public.records_pick(to_jsonb(new), _columns) = public.records_pick(to_jsonb(old), _columns);
+    if not _linked then
+      if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
+        insert into public.records_pending_household_clears (org_id, family_id, field, connection_id)
+        values (old.org_id, old.id, _field, _connection)
+        on conflict (org_id, family_id, field) do nothing;
+      else
+        delete from public.records_pending_household_clears
+         where org_id = old.org_id and family_id = old.id and field = _field;
+      end if;
+      continue;
+    end if;
     select * into _source from public.records_household_values v
      where v.org_id = old.org_id and v.family_id = old.id and v.field = _field;
     if public.records_is_empty(public.records_pick(to_jsonb(new), _columns)) then
@@ -868,43 +985,44 @@ create trigger records_anniversary_unlinked
   after delete or update of family_id, relationship on public.profiles
   for each row execute function public.records_anniversary_unlinked();
 
--- A person linked to the church's records never holds an unsent consent.
--- records_intake_link_cleanup() drops one when the link is written, but a
--- consent written in the same moment can commit after that delete ran. Both
--- writes take this person's lock before checking the other, so whichever
--- commits second sees the first: a consent finds the link and is never
--- stored, and a link finds the consent and the cleanup drops it.
-create function public.records_intake_person_lock(_org_id uuid, _profile_id uuid)
+-- A link written in the same moment as a consent or a member's clear: the
+-- link takes the person's lock before it is written, and the consent guard and
+-- the member-edit triggers take it before checking for the link, so whichever
+-- commits second sees the first. A consent finds the link and is never stored,
+-- or the link finds it and records_intake_link_cleanup() drops it; a clear
+-- finds the link and is written as a source, or the link finds the pending
+-- clear and carries it.
+create function public.records_person_lock(_org_id uuid, _profile_id uuid)
   returns void
   language sql
   security invoker
   set search_path = ''
 as $$
   select pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtext('public.records_intake_requests:person'),
+    pg_catalog.hashtext('public.records_person_links:person'),
     pg_catalog.hashtext(_org_id::text || ':' || _profile_id::text));
 $$;
 
-revoke execute on function public.records_intake_person_lock(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.records_intake_person_lock(uuid, uuid) to service_role;
+revoke execute on function public.records_person_lock(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.records_person_lock(uuid, uuid) to service_role;
 
-create function public.records_intake_link_lock()
+create function public.records_person_link_lock()
   returns trigger
   language plpgsql
   security invoker
   set search_path = ''
 as $$
 begin
-  perform public.records_intake_person_lock(new.org_id, new.profile_id);
+  perform public.records_person_lock(new.org_id, new.profile_id);
   return new;
 end;
 $$;
 
-create trigger records_intake_link_lock
+create trigger records_person_link_lock
   before insert or update of profile_id on public.records_person_links
-  for each row execute function public.records_intake_link_lock();
+  for each row execute function public.records_person_link_lock();
 
-revoke execute on function public.records_intake_link_lock() from public, anon, authenticated;
+revoke execute on function public.records_person_link_lock() from public, anon, authenticated;
 
 create function public.records_intake_consent_guard()
   returns trigger
@@ -913,7 +1031,7 @@ create function public.records_intake_consent_guard()
   set search_path = ''
 as $$
 begin
-  perform public.records_intake_person_lock(new.org_id, new.profile_id);
+  perform public.records_person_lock(new.org_id, new.profile_id);
   if exists (
     select 1 from public.records_person_links where org_id = new.org_id and profile_id = new.profile_id
   ) then
@@ -929,3 +1047,43 @@ create trigger records_intake_consent_guard
   execute function public.records_intake_consent_guard();
 
 revoke execute on function public.records_intake_consent_guard() from public, anon, authenticated;
+
+-- A person's or household's pending clears become their 'cleared' sources
+-- when they are linked.
+create function public.records_pending_clears_carry()
+  returns trigger
+  language plpgsql
+  security invoker
+  set search_path = ''
+as $$
+begin
+  if tg_table_name = 'records_person_links' then
+    insert into public.records_field_values (org_id, profile_id, field, state)
+    select c.org_id, c.profile_id, c.field, 'cleared'
+      from public.records_pending_person_clears c
+     where c.org_id = new.org_id and c.profile_id = new.profile_id
+    on conflict (org_id, profile_id, field) do nothing;
+    delete from public.records_pending_person_clears
+     where org_id = new.org_id and profile_id = new.profile_id;
+  else
+    insert into public.records_household_values (org_id, family_id, field, state)
+    select c.org_id, c.family_id, c.field, 'cleared'
+      from public.records_pending_household_clears c
+     where c.org_id = new.org_id and c.family_id = new.family_id
+    on conflict (org_id, family_id, field) do nothing;
+    delete from public.records_pending_household_clears
+     where org_id = new.org_id and family_id = new.family_id;
+  end if;
+  return null;
+end;
+$$;
+
+create trigger records_pending_clears_carry
+  after insert or update of profile_id on public.records_person_links
+  for each row execute function public.records_pending_clears_carry();
+
+create trigger records_pending_clears_carry
+  after insert on public.records_household_links
+  for each row execute function public.records_pending_clears_carry();
+
+revoke execute on function public.records_pending_clears_carry() from public, anon, authenticated;

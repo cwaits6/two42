@@ -426,9 +426,16 @@ describe("the household anniversary migration agrees with the copy rules", () =>
   });
 
   it("tests the data move it runs, word for word", () => {
-    const move = between("-- runs this same statement.\n", ";") + ";";
+    const move = between("-- same statements.\n", "\n\n");
     expect(move).toMatch(/^insert into public\.records_household_anniversary/);
+    expect(move).toMatch(/\ndelete from public\.records_household_anniversary\n/);
     const suite = readFileSync("supabase/tests/church_records_household_anniversary_suite.sql", "utf8");
     expect(suite).toContain(move);
+  });
+
+  it("takes the person's lock wherever a link, a consent or a pending clear is written", () => {
+    for (const name of ["records_person_link_lock", "records_intake_consent_guard", "records_profile_member_edit", "records_grade_member_edit"]) {
+      expect(fn(name), name).toMatch(/perform public\.records_person_lock\(/);
+    }
   });
 });

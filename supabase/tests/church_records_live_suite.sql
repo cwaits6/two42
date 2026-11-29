@@ -198,6 +198,10 @@ begin
   insert into public.records_household_values (org_id, family_id, field, state) values (_other, _family, 'address', 'cleared');
   insert into public.records_household_anniversary (org_id, family_id, connection_id, state)
     values (_other, _family, _connection, 'cleared');
+  insert into public.records_pending_person_clears (org_id, profile_id, field, connection_id)
+    values (_other, _owner, 'phone_mobile', _connection);
+  insert into public.records_pending_household_clears (org_id, family_id, field, connection_id)
+    values (_other, _family, 'phone_home', _connection);
   insert into public.records_household_suggestions (org_id, connection_id, external_family_id, target_family_id, people, ready)
     values (_other, _connection, 'B1', _family, '[]', true);
   insert into public.records_child_suggestions (org_id, family_id, external_person_id, first_name, last_name)
@@ -394,7 +398,9 @@ create temp table records_tables (name text primary key) on commit drop;
 insert into records_tables values
   ('records_child_suggestions'), ('records_connections'), ('records_field_settings'), ('records_field_values'),
   ('records_household_anniversary'), ('records_household_links'), ('records_household_suggestions'), ('records_household_values'),
-  ('records_intake_requests'), ('records_intake_settings'), ('records_org_settings'), ('records_person_links'), ('records_person_state'), ('records_refresh_state');
+  ('records_intake_requests'), ('records_intake_settings'), ('records_org_settings'),
+  ('records_pending_household_clears'), ('records_pending_person_clears'),
+  ('records_person_links'), ('records_person_state'), ('records_refresh_state');
 select is(
   (select array_agg(tablename::text order by tablename) from pg_tables where schemaname = 'public' and tablename like 'records\_%'),
   (select array_agg(name order by name) from records_tables),
