@@ -2264,7 +2264,7 @@ describe("planImport with names locked by the church's records", () => {
   });
 
   it("leaves a locked name alone and says so, and still writes the rest", () => {
-    const plan = planImport([row], snapshot, { lockedNames: new Set(["p1"]) });
+    const plan = planImport([row], snapshot, { lockedNames: new Set(["p1"]), prayerTeams: new Set() });
     expect(plan.rows[0].warnings).toContain("Name is managed by your church's records; left as it is.");
     expect(plan.rows[0].changes).not.toHaveProperty("first_name");
     expect(plan.writes.find((w) => w.kind === "update_profile")).toMatchObject({
@@ -2278,5 +2278,44 @@ describe("planImport with names locked by the church's records", () => {
   it("changes the name when it isn't locked", () => {
     const plan = planImport([row], snapshot);
     expect(plan.rows[0].changes?.first_name).toEqual(["Ada", "Adaeze"]);
+  });
+});
+
+describe("prayer teams", () => {
+  const snapshot: OrgSnapshot = {
+    ...emptySnapshot,
+    profiles: [profile({ id: "p1", email: "ada@example.org", first_name: "Ada", last_name: "Okafor" })],
+    groups: [
+      { id: "t-care", name: "Care team" },
+      { id: "t-worship", name: "Worship" },
+    ],
+    profileGroups: [{ profile_id: "p1", group_id: "t-care", is_leader: false }],
+  };
+  const locks = { lockedNames: new Set<string>(), prayerTeams: new Set(["t-care"]) };
+  const ada = (groups: string[], leads: string[] = []) =>
+    makeRow({ email: "ada@example.org", has_login: true, first_name: "Ada", last_name: "Okafor", groups, leads });
+  const warning =
+    "\"Care team\" is a prayer team, and only a leader of its group or the team's lead changes who is on it — this member's place on it was left as it is";
+
+  it("never removes someone from a prayer team, and still writes their other teams", () => {
+    const plan = planImport([ada(["Worship"])], snapshot, locks);
+    expect(plan.rows[0].warnings).toContain(warning);
+    expect(plan.writes).toEqual([
+      { kind: "insert_profile_group", line: 1, profileId: "p1", groupId: "t-worship", isLeader: false },
+    ]);
+  });
+
+  it("never adds someone to a prayer team or makes them its lead", () => {
+    const off: OrgSnapshot = { ...snapshot, profileGroups: [] };
+    expect(planImport([ada(["Care team"])], off, locks).writes).toEqual([]);
+    const plan = planImport([ada(["Care team"], ["Care team"])], snapshot, locks);
+    expect(plan.rows[0].warnings).toContain(warning);
+    expect(plan.writes).toEqual([]);
+  });
+
+  it("says nothing when the file matches the prayer team as it is", () => {
+    const plan = planImport([ada(["Care team"])], snapshot, locks);
+    expect(plan.rows[0].warnings).not.toContain(warning);
+    expect(plan.writes).toEqual([]);
   });
 });

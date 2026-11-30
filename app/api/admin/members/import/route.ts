@@ -158,9 +158,24 @@ export async function POST(request: Request) {
     return json({ error: "Failed to load member data" }, 500);
   }
 
+  // is_prayer_team answers for every team in the church; group_settings hides
+  // the prayer team of a group the church admin isn't in.
+  const prayerTeamAnswers = await Promise.all(
+    snapshot.groups.map((team) => gate.supabase.rpc("is_prayer_team", { _team_id: team.id }))
+  );
+  if (prayerTeamAnswers.some((answer) => answer.error)) {
+    logError("members import: prayer team read failed", prayerTeamAnswers.find((a) => a.error)?.error, {
+      route: "/api/admin/members/import",
+    });
+    return json({ error: "Failed to load member data" }, 500);
+  }
+  const prayerTeams = new Set(
+    snapshot.groups.filter((_, i) => prayerTeamAnswers[i].data === true).map((team) => team.id)
+  );
+
   let plan;
   try {
-    plan = planImport(parsed.rows, snapshot, { lockedNames });
+    plan = planImport(parsed.rows, snapshot, { lockedNames, prayerTeams });
   } catch (err) {
     // The planner is pure and sees member data, so log the error TYPE only.
     logError("members import: planner threw", err, { route: "/api/admin/members/import" });
