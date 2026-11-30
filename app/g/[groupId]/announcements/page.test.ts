@@ -38,7 +38,7 @@ vi.mock("@/lib/groups/server", () => ({
     id,
     name: "Grace",
     role: role,
-    abilities: role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+    permissions: role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
   }),
 }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));

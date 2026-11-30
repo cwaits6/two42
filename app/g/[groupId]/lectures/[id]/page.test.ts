@@ -19,7 +19,7 @@ vi.mock("@/lib/groups/server", () => ({
     id,
     name: "Grace",
     role: state.role,
-    abilities: state.role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+    permissions: state.role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -63,7 +63,7 @@ describe("LessonPage", () => {
     expect(await render("leader")).toContain('href="/g/g1/lectures/l1/edit"');
   });
 
-  it("offers the lesson's creator Edit lesson without the lessons ability", async () => {
+  it("offers the lesson's creator Edit lesson without the lessons permission", async () => {
     expect(await render("member", undefined, "me")).toContain('href="/g/g1/lectures/l1/edit"');
   });
 

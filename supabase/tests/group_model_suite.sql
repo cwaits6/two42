@@ -564,7 +564,7 @@ select is(
   (select count(*)::int from pg_policies
     where schemaname = 'public'
       and tablename in ('serving_signups', 'serving_signup_attendees', 'serving_broadcasts', 'serving_team_settings')
-      and (coalesce(qual, '') || coalesce(with_check, '')) ~ '(is_group_leader|has_group_ability)\((?!t\.group_id)'),
+      and (coalesce(qual, '') || coalesce(with_check, '')) ~ '(is_group_leader|has_group_permission)\((?!t\.group_id)'),
   0, 'no serving policy calls a group helper on anything but the team''s group');
 select is(
   (select count(*)::int from pg_policies

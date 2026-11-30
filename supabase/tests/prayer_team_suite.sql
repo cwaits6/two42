@@ -1,6 +1,6 @@
 -- Prayer team suite: a request shared with the prayer team, its comments and
 -- its praying count reach only its poster and the team's members, by every
--- read path. A leader not on the team, the church admin, the prayer ability
+-- read path. A leader not on the team, the church admin, the prayer permission
 -- and another church read and count nothing. The team's lead moderates it;
 -- only a leader or the lead changes who is on the team; turning the team off,
 -- deleting it or picking another leaves the request with its poster alone.
@@ -104,7 +104,7 @@ end $$;
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 -- Group B, led by Zoe. Chloe posts; Leo is on the care team and Ruth leads it;
--- Henry holds the prayer ability; Isaac is a plain member; the church admin is
+-- Henry holds the prayer permission; Isaac is a plain member; the church admin is
 -- a plain member of the group and on no team.
 insert into fx select 'org', org_id from public.groups where id = 'c0000000-0000-0000-0000-00000000000b';
 insert into fx values
@@ -143,7 +143,7 @@ begin
   insert into public.group_settings (org_id, group_id, prayer_team_id)
     values (pg_temp.fx('org'), pg_temp.fx('b'), _team)
     on conflict (group_id) do update set prayer_team_id = excluded.prayer_team_id;
-  insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
+  insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
     values (pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('henry'), 'prayer');
   insert into public.prayer_requests (id, org_id, group_id, author_id, body, is_anonymous, audience, prayer_team_id)
     values (_req, pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('chloe'), 'For the team', false, 'prayer_team', _team);
@@ -162,7 +162,7 @@ select is(pg_temp.reads(pg_temp.fx('leo')), '1/1/2/2/1/1', 'a team member reads 
 select is(pg_temp.reads(pg_temp.fx('ruth')), '1/1/1/1/1/1', 'the team lead reads the request, the group comment and the count');
 select is(pg_temp.reads(pg_temp.fx('zoe')), '0/0/0/0/0/-', 'a leader not on the team reads and counts nothing');
 select is(pg_temp.reads(pg_temp.fx('admin')), '0/0/0/0/0/-', 'the church admin reads and counts nothing');
-select is(pg_temp.reads(pg_temp.fx('henry')), '0/0/0/0/0/-', 'the prayer ability reads and counts nothing');
+select is(pg_temp.reads(pg_temp.fx('henry')), '0/0/0/0/0/-', 'the prayer permission reads and counts nothing');
 select is(pg_temp.reads(pg_temp.fx('isaac')), '0/0/0/0/0/-', 'a member of another team reads and counts nothing');
 
 -- is_prayer_team_member() drops a team member moved to pending.
@@ -205,7 +205,7 @@ select is(pg_temp.moderates(pg_temp.fx('team_request')),
   'only the team lead moderates a prayer-team request');
 select is(pg_temp.moderates(pg_temp.fx('group_request')),
   'ruth:false leo:false zoe:true henry:true admin:false chloe:false',
-  'a leader and the prayer ability moderate a whole-group request, the team lead does not');
+  'a leader and the prayer permission moderate a whole-group request, the team lead does not');
 
 -- ── Shape ───────────────────────────────────────────────────────────────────
 select throws_ok(format(
@@ -218,7 +218,7 @@ select throws_ok(format(
   '23514', null, 'a whole-group request names no team');
 
 -- ── The team's roster ───────────────────────────────────────────────────────
-insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
+insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
   values (pg_temp.fx('org'), pg_temp.fx('b'), pg_temp.fx('isaac'), 'teams');
 select is(
   array[
@@ -228,10 +228,10 @@ select is(
     pg_temp.try(pg_temp.fx('isaac'), format($q$delete from public.teams where id = %L$q$, pg_temp.fx('team')))
   ],
   array['42501', 'rows:0', 'rows:0', 'rows:0'],
-  'the teams ability cannot add to, remove from, change or delete the prayer team');
+  'the teams permission cannot add to, remove from, change or delete the prayer team');
 select is(pg_temp.try(pg_temp.fx('isaac'), format(
   $q$insert into public.team_members (team_id, profile_id) values (%L, %L)$q$, pg_temp.fx('other_team'), pg_temp.fx('caleb'))),
-  'rows:1', 'non-vacuity: the teams ability adds to an ordinary team');
+  'rows:1', 'non-vacuity: the teams permission adds to an ordinary team');
 select is(
   array[
     pg_temp.try(pg_temp.fx('admin'), format($q$insert into public.team_members (team_id, profile_id) values (%L, %L)$q$, pg_temp.fx('team'), pg_temp.fx('caleb'))),
@@ -276,7 +276,7 @@ select is(
   'a group leader adds, removes and makes leads on the prayer team');
 select is(pg_temp.try(pg_temp.fx('isaac'), format(
   $q$update public.group_settings set prayer_team_id = null where group_id = %L$q$, pg_temp.fx('b'))),
-  'rows:0', 'the teams ability cannot turn the prayer team off');
+  'rows:0', 'the teams permission cannot turn the prayer team off');
 
 -- ── Another church ──────────────────────────────────────────────────────────
 do $$

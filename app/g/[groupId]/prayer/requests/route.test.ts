@@ -100,7 +100,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => user }));
 vi.mock("@/lib/groups/server", () => ({
-  getGroupMemberships: async () => [{ id: GROUP, name: "Grace", color: null, role: "member", abilities: [] }],
+  getGroupMemberships: async () => [{ id: GROUP, name: "Grace", color: null, role: "member", permissions: [] }],
 }));
 vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => prayerTeam }));
 vi.mock("@/lib/prayer/keys", async () => {

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { buildSidebar, type SidebarInput, type SidebarItem } from "@/lib/groups/nav";
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
 const B_ID = "22222222-2222-4222-8222-222222222222";
 
-const A: ActiveGroup = { id: A_ID, name: "Grace Fellowship", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
-const B: ActiveGroup = { id: B_ID, name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] };
+const A: ActiveGroup = { id: A_ID, name: "Grace Fellowship", color: GROUP_DEFAULT_COLOR, role: "leader", permissions: [...GROUP_PERMISSIONS] };
+const B: ActiveGroup = { id: B_ID, name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", permissions: [] };
 
 const base: SidebarInput = {
   memberships: [],

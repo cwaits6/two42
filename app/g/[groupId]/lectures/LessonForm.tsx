@@ -38,7 +38,7 @@ function Optional() {
 
 /**
  * Adds a lesson, or edits one when `lesson` is given. Without the lessons
- * ability its creator edits it but adds no series and can't delete it.
+ * permission its creator edits it but adds no series and can't delete it.
  */
 export function LessonForm({
   groupId,

@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   const [
     { data: profile, error: profileError },
     { data: teamMembership, error: membershipError },
-    { data: managesTeams, error: abilityError },
+    { data: managesTeams, error: permissionError },
     { data: settings, error: settingsError },
   ] = await Promise.all([
     supabase
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       .eq("profile_id", user.id)
       .eq("team_id", groupId)
       .maybeSingle(),
-    supabase.rpc("has_group_ability", { _group_id: group.group_id, _ability: "teams" }),
+    supabase.rpc("has_group_permission", { _group_id: group.group_id, _permission: "teams" }),
     supabase
       .from("serving_team_settings")
       .select("enabled, schedule, window_weeks, date_from, date_to")
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     [
       ["profile", profileError],
       ["membership", membershipError],
-      ["ability", abilityError],
+      ["permission", permissionError],
       ["settings", settingsError],
     ] as const
   ).find(([, e]) => e && e.code !== "PGRST116");

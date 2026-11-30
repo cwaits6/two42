@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 
 class RedirectSentinel extends Error {
@@ -67,8 +67,8 @@ function childTypes(element: { props: { children?: unknown } }): unknown[] {
   );
 }
 
-const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
-const B: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] };
+const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", permissions: [...GROUP_PERMISSIONS] };
+const B: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", permissions: [] };
 
 beforeEach(() => {
   getOptionalUser.mockReset();

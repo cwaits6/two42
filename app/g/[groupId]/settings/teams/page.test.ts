@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 
 class RedirectSentinel extends Error {
@@ -62,7 +62,7 @@ const { ServingStats } = await import("./ServingStats");
 const { default: GroupTeamsSettingsPage } = await import("./page");
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
-const leader: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
+const leader: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", permissions: [...GROUP_PERMISSIONS] };
 type Element = ReactElement<{ children?: ReactNode; [key: string]: unknown }>;
 
 function flatten(node: ReactNode, out: Element[] = []): Element[] {
@@ -126,7 +126,7 @@ describe("GroupTeamsSettingsPage", () => {
   });
 
   it("gives someone who manages teams the teams and serving counts, not the leader-only serving email setting", async () => {
-    requireGroupSettingsAccess.mockResolvedValue({ ...leader, role: "member", abilities: ["teams"] });
+    requireGroupSettingsAccess.mockResolvedValue({ ...leader, role: "member", permissions: ["teams"] });
     const element = await render();
     expect(element.props).toMatchObject({ isLeader: false });
     const nodes = flatten(element.props.children);

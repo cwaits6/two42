@@ -2,7 +2,7 @@
 // and the client frame. No React, no next/* imports, so every rule here is
 // testable without I/O.
 
-import type { GroupAbility } from "@/lib/groups/abilities";
+import type { GroupPermission } from "@/lib/groups/permissions";
 
 export type GroupRole = "leader" | "member";
 
@@ -11,8 +11,8 @@ export type ActiveGroup = {
   name: string;
   color: string;
   role: GroupRole;
-  /** Every ability for a leader; for anyone else, the ones a leader gave them. */
-  abilities: GroupAbility[];
+  /** Every permission for a leader; for anyone else, the ones a leader gave them. */
+  permissions: GroupPermission[];
 };
 
 export const GROUP_COOKIE = "two42-group";

@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Pencil } from "lucide-react";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can } from "@/lib/groups/abilities";
+import { can } from "@/lib/groups/permissions";
 import type { Event, RsvpStatus } from "@/lib/types";
 import { replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
 import { logError } from "@/lib/log";

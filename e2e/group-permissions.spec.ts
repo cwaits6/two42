@@ -4,8 +4,8 @@ import { expect, test } from "./fixtures/auth";
 import { GROUP_B, PERSONAS } from "./fixtures/personas";
 
 // What a member a leader gave one part of the job sees, and who sees a request
-// shared with the prayer team. The seed holds no abilities and no prayer team,
-// so both hooks give Isaac the members ability (Welcomer) and Henry calendar
+// shared with the prayer team. The seed holds no permissions and no prayer team,
+// so both hooks give Isaac the members permission (Welcomer) and Henry calendar
 // and announcements (Event planner), and make a Group B team with Leo on it
 // the group's prayer team, through the stack's own Postgres container. The
 // afterAll removes all of it, prayer-team requests first. Tests run in order.
@@ -21,22 +21,22 @@ const DROP_SQL = `
   delete from public.prayer_requests where group_id = '${GROUP_B}' and audience = 'prayer_team';
   update public.group_settings set prayer_team_id = null where group_id = '${GROUP_B}';
   delete from public.teams where id = '${TEAM_ID}';
-  delete from public.group_member_abilities a using public.profiles p
+  delete from public.group_member_permissions a using public.profiles p
     where a.group_id = '${GROUP_B}' and p.id = a.profile_id
       and p.email in ('${PERSONAS.oneGroup.email}', '${PERSONAS.householdPrimary.email}');
 `;
 
 const SETUP_SQL = `
   ${DROP_SQL}
-  insert into public.group_member_abilities (org_id, group_id, profile_id, ability)
-    select p.org_id, '${GROUP_B}'::uuid, p.id, a.ability::public.group_ability
+  insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
+    select p.org_id, '${GROUP_B}'::uuid, p.id, a.permission::public.group_permission
     from public.profiles p
-    cross join lateral (values ('members')) a (ability)
+    cross join lateral (values ('members')) a (permission)
     where p.email = '${PERSONAS.oneGroup.email}'
     union all
-    select p.org_id, '${GROUP_B}'::uuid, p.id, a.ability::public.group_ability
+    select p.org_id, '${GROUP_B}'::uuid, p.id, a.permission::public.group_permission
     from public.profiles p
-    cross join lateral (values ('calendar'), ('announcements')) a (ability)
+    cross join lateral (values ('calendar'), ('announcements')) a (permission)
     where p.email = '${PERSONAS.householdPrimary.email}';
   insert into public.teams (id, org_id, group_id, name)
     select '${TEAM_ID}', g.org_id, g.id, '${TEAM_NAME}' from public.groups g where g.id = '${GROUP_B}';
@@ -65,7 +65,7 @@ const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main navig
 const settingsNav = (page: Page) => page.getByRole("navigation", { name: "Group settings navigation" });
 const card = (page: Page) => page.getByRole("article").filter({ hasText: BODY });
 
-test.describe("a member with the members ability", () => {
+test.describe("a member with the members permission", () => {
   test.use({ persona: "oneGroup" });
 
   test("opens only the Group settings sections it covers", async ({ page }) => {
@@ -78,7 +78,7 @@ test.describe("a member with the members ability", () => {
       "Labels",
     ]);
 
-    for (const leaderOnly of ["details", "privacy", "abilities", "teams"]) {
+    for (const leaderOnly of ["details", "privacy", "permissions", "teams"]) {
       await page.goto(`/g/${GROUP_B}/settings/${leaderOnly}`);
       await expect(page).toHaveURL(new RegExp(`/g/${GROUP_B}/dashboard$`));
     }

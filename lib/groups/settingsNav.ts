@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { FileText, Inbox, KeyRound, Link2, Lock, Tag, UsersRound } from "lucide-react";
-import { can, isGroupLeader, type GroupAbility } from "@/lib/groups/abilities";
+import { can, isGroupLeader, type GroupPermission } from "@/lib/groups/permissions";
 import { groupPath, type ActiveGroup } from "@/lib/groups/active";
 
 export interface GroupSettingsNavItem {
@@ -9,8 +9,8 @@ export interface GroupSettingsNavItem {
   icon: ComponentType<{ className?: string }>;
 }
 
-/** Who opens a section: holders of an ability, or leaders only. */
-export type GroupSettingsNeeds = GroupAbility | "leader";
+/** Who opens a section: holders of a permission, or leaders only. */
+export type GroupSettingsNeeds = GroupPermission | "leader";
 
 interface GroupSettingsSection extends GroupSettingsNavItem {
   needs: GroupSettingsNeeds;
@@ -30,23 +30,23 @@ export const GROUP_SETTINGS_SECTIONS = [
   { href: "/settings/invites", label: "Invite links", icon: Link2, needs: "members" },
   { href: "/settings/teams", label: "Teams", icon: UsersRound, needs: "teams" },
   { href: "/settings/labels", label: "Labels", icon: Tag, needs: "members" },
-  { href: "/settings/abilities", label: "Abilities", icon: KeyRound, needs: "leader" },
+  { href: "/settings/permissions", label: "Permissions", icon: KeyRound, needs: "leader" },
 ] as const satisfies readonly GroupSettingsSection[];
 
 export type GroupSettingsSectionHref = (typeof GROUP_SETTINGS_SECTIONS)[number]["href"];
 
 /** Whether this viewer opens the section at `href`. */
 export function opensGroupSettingsSection(
-  group: Pick<ActiveGroup, "role" | "abilities">,
+  group: Pick<ActiveGroup, "role" | "permissions">,
   href: GroupSettingsSectionHref,
 ): boolean {
   const section = GROUP_SETTINGS_SECTIONS.find((s) => s.href === href);
   return section !== undefined && opensGroupSettings(group, section.needs);
 }
 
-type Viewer = Pick<ActiveGroup, "id" | "role" | "abilities">;
+type Viewer = Pick<ActiveGroup, "id" | "role" | "permissions">;
 
-export function opensGroupSettings(group: Pick<ActiveGroup, "role" | "abilities">, needs: GroupSettingsNeeds): boolean {
+export function opensGroupSettings(group: Pick<ActiveGroup, "role" | "permissions">, needs: GroupSettingsNeeds): boolean {
   return needs === "leader" ? isGroupLeader(group) : can(group, needs);
 }
 

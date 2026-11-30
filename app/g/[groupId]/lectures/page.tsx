@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedLinks } from "@/components/ui/segmented";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can } from "@/lib/groups/abilities";
+import { can } from "@/lib/groups/permissions";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { LessonThumbnail } from "@/components/lessons/LessonThumbnail";
 import { formatLessonDate, lessonThumbnail, needsSummary, partNumbers } from "@/lib/lessons";
@@ -129,7 +129,7 @@ function Library({
   lessons: Lesson[];
   series: Series[];
   canManage: boolean;
-  /** A lesson's creator edits it without the lessons ability. */
+  /** A lesson's creator edits it without the lessons permission. */
   viewerId: string | null;
   shown: "series" | "all" | "needs-summary";
 }) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import {
   groupIdFromPath,
@@ -21,7 +21,7 @@ const group = (id: string, role: ActiveGroup["role"] = "member"): ActiveGroup =>
   name: `Group ${id.slice(0, 1)}`,
   color: GROUP_DEFAULT_COLOR,
   role,
-  abilities: role === "leader" ? [...GROUP_ABILITIES] : [],
+  permissions: role === "leader" ? [...GROUP_PERMISSIONS] : [],
 });
 
 const A = group(A_ID, "leader");

@@ -1,11 +1,11 @@
 ---
 title: Roles
-description: What a church admin, a leader, a team lead and a member can and cannot do in two42, and the abilities a leader gives members.
+description: What a church admin, a leader, a team lead and a member can and cannot do in two42, and the permissions a leader gives members.
 sources:
   - "lib/roles.ts"
   - "docs/security/roles-and-permissions.md"
   - "app/admin/members/memberRoles.ts"
-  - "lib/groups/abilities.ts"
+  - "lib/groups/permissions.ts"
   - "lib/groups/roleShortcuts.ts"
 ---
 
@@ -16,7 +16,7 @@ Each role covers one layer of the church:
 - **Church admin**: runs the church's people, households, groups and settings. Set on the person's profile.
 - **Leader**: runs one group. Set per group, so a person can lead one group and be a plain member of another. A group can have several leaders, each with the same rights.
 - **Team lead**: leads one serving team within a group.
-- **Member**: an approved person in the church. Inside a group, a member is anyone on its roster who is not a leader. A leader can give a member parts of a leader's job in that group, called [abilities](#abilities).
+- **Member**: an approved person in the church. Inside a group, a member is anyone on its roster who is not a leader. A leader can give a member parts of a leader's job in that group, called [permissions](#permissions).
 - **Pending**: someone who has signed in but whom the church has not approved yet, or whom a church admin moved back to pending.
 
 There is no role above church admin inside a church. The people who run the two42 service, called operators, set up churches and change their branding, but being an operator grants nothing inside a church. See [Add a church](/docs/run/add-a-church).
@@ -38,7 +38,7 @@ The church admin and leader roles don't overlap. A church admin sees every group
 | Add a group and name its leader | Yes, always | Only when the church lets members add groups, and they lead it themselves |
 | Approve or decline requests for a new group | Yes | No |
 | Name, replace and remove a group's leaders | Yes, for any group, from **Manage leaders** | Yes, in their own group, from the roster |
-| Give members abilities in a group | Only in a group they lead | Yes, from **Group settings** |
+| Give members permissions in a group | Only in a group they lead | Yes, from **Group settings** |
 | Approve or decline requests to join a group | Yes, for any group, from **Requests** | Yes, in their own group, from **Group settings** |
 | Open **Group settings** | Only for a group they lead | Yes |
 | Add and remove members of a group, and apply labels | Only in a group they lead | Yes |
@@ -52,7 +52,7 @@ The church admin and leader roles don't overlap. A church admin sees every group
 | Confirm a fund in "Needs review" or choose who receives one in "Needs a recipient" | Only in a group they lead | Yes |
 | Change the church's branding | No | No |
 
-A member a leader gives the matching [ability](#abilities) can also answer requests to join, add and remove members, apply labels, manage invite links and teams, add events, announcements, lessons and series, delete whole-group prayer requests and comments and confirm funds, in that group only. Naming leaders, giving abilities, turning the prayer team on or off and the rest of Group settings stay with leaders.
+A member a leader gives the matching [permission](#permissions) can also answer requests to join, add and remove members, apply labels, manage invite links and teams, add events, announcements, lessons and series, delete whole-group prayer requests and comments and confirm funds, in that group only. Naming leaders, giving permissions, turning the prayer team on or off and the rest of Group settings stay with leaders.
 
 A church admin who opens a group they aren't in from **Groups** sees its name, description and roster, with the note that its calendar, lessons and other pages stay with its members. To read or post in a group, a church admin joins it or makes themselves a leader of it from **Manage leaders**.
 
@@ -70,11 +70,11 @@ A leader can't:
 - Read requests shared with the prayer team, their comments or how many are praying, unless they're on the prayer team.
 - Remove the group's last leader or make them a member. Nobody can, a church admin included; the app says "A group needs at least one leader." Add another leader first.
 
-## Abilities
+## Permissions
 
-A leader can give a member parts of a leader's job in one group, from **Group settings** → **Abilities**. Abilities are set per group, so a person can hold one in one group and none in another. A leader always has every ability.
+A leader can give a member parts of a leader's job in one group, from **Group settings** → **Permissions**. Permissions are set per group, so a person can hold one in one group and none in another. A leader always has every permission.
 
-| Ability | What it allows | What it doesn't |
+| Permission | What it allows | What it doesn't |
 |---|---|---|
 | **Manage members** | Add and remove members, answer requests to join, make invite links, and create and assign directory labels. | Change anyone's role, or remove a leader. |
 | **Manage calendar** | Add, edit and delete events and calendars. | |
@@ -85,15 +85,15 @@ A leader can give a member parts of a leader's job in one group, from **Group se
 | **Moderate prayer** | Delete whole-group prayer requests and comments. | Edit someone else's request. Read or delete requests shared with the prayer team. |
 | **Manage giving** | Add, edit, retire and delete any of the group's giving funds and their payment methods. | Change **Members can add their own funds**, which is a church setting. |
 
-Only leaders make or remove leaders, give or take abilities, change the group's settings, and turn the prayer team on or off.
+Only leaders make or remove leaders, give or take permissions, change the group's settings, and turn the prayer team on or off.
 
-Whoever adds a lesson can edit it later, even without **Manage lessons**. Deleting it, or adding a series, still needs the ability.
+Whoever adds a lesson can edit it later, even without **Manage lessons**. Deleting it, or adding a series, still needs the permission.
 
 ### Role shortcuts
 
-In the Abilities dialog, **Start from a role** ticks a set of abilities. Roles are only shortcuts: they aren't saved, and choosing a second role adds its ticks to the ones already there. A role the ticks match shows as selected; choosing it again clears its abilities, keeping any that another selected role needs. Tick or clear any ability after.
+In the Permissions dialog, **Start from a role** ticks a set of permissions. Roles are only shortcuts: they aren't saved, and choosing a second role adds its ticks to the ones already there. A role the ticks match shows as selected; choosing it again clears its permissions, keeping any that another selected role needs. Tick or clear any permission after.
 
-| Role | Abilities it ticks |
+| Role | Permissions it ticks |
 |---|---|
 | **Co-leader** | All eight |
 | **Event planner** | Manage calendar, Manage announcements |
@@ -109,7 +109,7 @@ Ticking **Co-leader** doesn't make someone a leader: only a leader changes a per
 
 ### How a person's row reads
 
-Under **People with abilities**, each person's row names the roles whose ticks match theirs exactly, joined with " · ", such as "Event planner · Treasurer". When no set of roles matches, it lists the abilities by name instead, such as "Calendar, Giving". Every ability reads as **Co-leader**.
+Under **People with permissions**, each person's row names the roles whose ticks match theirs exactly, joined with " · ", such as "Event planner · Treasurer". When no set of roles matches, it lists the permissions by name instead, such as "Calendar, Giving". Every permission reads as **Co-leader**.
 
 ## Team leads
 

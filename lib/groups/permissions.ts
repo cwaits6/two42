@@ -2,13 +2,13 @@ import type { ActiveGroup } from "@/lib/groups/active";
 import { Constants, type Database } from "@/lib/supabase/database.types";
 
 // The parts of a leader's job a leader can give to a member, in the order of
-// the database's group_ability enum. The database decides every write; these
+// the database's group_permission enum. The database decides every write; these
 // only decide what the app shows.
-export const GROUP_ABILITIES = Constants.public.Enums.group_ability;
+export const GROUP_PERMISSIONS = Constants.public.Enums.group_permission;
 
-export type GroupAbility = Database["public"]["Enums"]["group_ability"];
+export type GroupPermission = Database["public"]["Enums"]["group_permission"];
 
-export const ABILITY_COPY: Record<GroupAbility, { name: string; label: string; description: string }> = {
+export const PERMISSION_COPY: Record<GroupPermission, { name: string; label: string; description: string }> = {
   members: {
     name: "Members",
     label: "Manage members",
@@ -52,14 +52,14 @@ export const ABILITY_COPY: Record<GroupAbility, { name: string; label: string; d
 };
 
 /**
- * Whether the viewer holds the ability in this group. A leader's list holds
- * every ability, because it comes from the database's has_group_ability().
+ * Whether the viewer holds the permission in this group. A leader's list holds
+ * every permission, because it comes from the database's has_group_permission().
  */
-export function can(group: Pick<ActiveGroup, "abilities">, ability: GroupAbility): boolean {
-  return group.abilities.includes(ability);
+export function can(group: Pick<ActiveGroup, "permissions">, permission: GroupPermission): boolean {
+  return group.permissions.includes(permission);
 }
 
-/** For the leader-only parts: leaders, abilities, group settings, the prayer team switch. */
+/** For the leader-only parts: leaders, permissions, group settings, the prayer team switch. */
 export function isGroupLeader(group: Pick<ActiveGroup, "role">): boolean {
   return group.role === "leader";
 }

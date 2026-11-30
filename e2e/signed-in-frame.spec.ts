@@ -42,7 +42,7 @@ const CASES: { persona: PersonaKey; path: string; nav: string; pages?: string[];
     persona: "leadsB",
     path: `/g/${GROUP_B}/settings/details`,
     nav: "Group settings navigation",
-    pages: ["Back to Group B", "Details", "Requests", "Privacy and joining", "Invite links", "Teams", "Labels", "Abilities"],
+    pages: ["Back to Group B", "Details", "Requests", "Privacy and joining", "Invite links", "Teams", "Labels", "Permissions"],
     rows: [...OWN, ...INFO],
   },
   { persona: "admin", path: "/admin", nav: "Admin navigation", rows: [...OWN, "Church admin", ...INFO] },

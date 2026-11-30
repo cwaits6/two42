@@ -14,7 +14,7 @@ const { default: GroupLayout } = await import("./layout");
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
 const B_ID = "22222222-2222-4222-8222-222222222222";
-const member: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] };
+const member: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "member", permissions: [] };
 
 function render(groupId: string) {
   const children = createElement("p", null, "group page");

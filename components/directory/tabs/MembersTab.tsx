@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
-import { can, isGroupLeader } from "@/lib/groups/abilities";
+import { can, isGroupLeader } from "@/lib/groups/permissions";
 import { displayName, initials } from "@/lib/names";
 import { BackLink } from "@/components/directory/BackLink";
 import { DirRow, DirSection, PhoneText } from "@/components/directory/DirRow";
@@ -72,7 +72,7 @@ function MembersTabInner() {
   // can reach it from the org-level directory too.
   const scopedGroupId = scope.kind === "group" ? scope.groupId : null;
   const scopedGroup = memberships.find((g) => g.id === scopedGroupId) ?? null;
-  // The members ability adds, removes and labels members; changing roles and
+  // The members permission adds, removes and labels members; changing roles and
   // removing a leader stay with leaders.
   const canManage = scopedGroup !== null && can(scopedGroup, "members");
   const isLeader = scopedGroup !== null && isGroupLeader(scopedGroup);

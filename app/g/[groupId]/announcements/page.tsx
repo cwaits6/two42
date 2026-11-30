@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { announcementStatus } from "@/lib/announcements";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can } from "@/lib/groups/abilities";
+import { can } from "@/lib/groups/permissions";
 import { readList } from "@/lib/supabase/readList";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOrgTimeZone } from "@/lib/time/orgZone";

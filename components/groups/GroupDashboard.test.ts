@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
@@ -60,8 +60,8 @@ const { StartingNowPanel } = await import("@/components/groups/home/StartingNowP
 const { HomePrayerCard } = await import("@/components/groups/home/HomePrayerCard");
 const { GroupDashboard } = await import("./GroupDashboard");
 
-const MEMBER: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", abilities: [] };
-const LEADER: ActiveGroup = { ...MEMBER, role: "leader", abilities: [...GROUP_ABILITIES] };
+const MEMBER: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", permissions: [] };
+const LEADER: ActiveGroup = { ...MEMBER, role: "leader", permissions: [...GROUP_PERMISSIONS] };
 
 const STUBS = new Set<unknown>([ErrorState, Link, RsvpControl, StartingNowPanel, HomePrayerCard]);
 

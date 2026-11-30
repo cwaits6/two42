@@ -18,42 +18,42 @@ import {
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/states/EmptyState";
-import { ABILITY_COPY, GROUP_ABILITIES, type GroupAbility } from "@/lib/groups/abilities";
-import { abilitySummary, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/lib/groups/roleShortcuts";
+import { PERMISSION_COPY, GROUP_PERMISSIONS, type GroupPermission } from "@/lib/groups/permissions";
+import { permissionSummary, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/lib/groups/roleShortcuts";
 import { createClient } from "@/lib/supabase/client";
-import { saveAbilities } from "./saveAbilities";
+import { savePermissions } from "./savePermissions";
 
-export type AbilityPerson = { id: string; name: string; abilities: GroupAbility[] };
+export type PermissionPerson = { id: string; name: string; permissions: GroupPermission[] };
 
-interface AbilitiesManagerProps {
+interface PermissionsManagerProps {
   groupId: string;
   /** The group's members who aren't leaders, with their ticks. */
-  people: AbilityPerson[];
+  people: PermissionPerson[];
 }
 
-export function AbilitiesManager({ groupId, people }: AbilitiesManagerProps) {
+export function PermissionsManager({ groupId, people }: PermissionsManagerProps) {
   const router = useRouter();
-  const [editing, setEditing] = useState<AbilityPerson | null>(null);
+  const [editing, setEditing] = useState<PermissionPerson | null>(null);
   const [choosing, setChoosing] = useState(false);
 
-  const holders = people.filter((p) => p.abilities.length > 0);
-  const candidates = people.filter((p) => p.abilities.length === 0);
+  const holders = people.filter((p) => p.permissions.length > 0);
+  const candidates = people.filter((p) => p.permissions.length === 0);
 
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <p className="text-base text-muted-foreground">Leaders have every ability.</p>
+        <p className="text-base text-muted-foreground">Leaders have every permission.</p>
         {candidates.length > 0 && (
           <Button size="lg" onClick={() => setChoosing(true)}>
             <Plus className="mr-2 h-5 w-5" />
-            Give abilities
+            Give permissions
           </Button>
         )}
       </div>
 
-      <h2 className="mb-4 text-2xl font-bold text-brand-primary-text">People with abilities</h2>
+      <h2 className="mb-4 text-2xl font-bold text-brand-primary-text">People with permissions</h2>
       {holders.length === 0 ? (
-        <EmptyState icon={KeyRound} message="No one has abilities yet." />
+        <EmptyState icon={KeyRound} message="No one has permissions yet." />
       ) : (
         <ul className="space-y-3">
           {holders.map((person) => (
@@ -62,9 +62,9 @@ export function AbilitiesManager({ groupId, people }: AbilitiesManagerProps) {
                 <CardContent className="flex flex-wrap items-center gap-4 pt-5 pb-5">
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{person.name}</p>
-                    <p className="text-base text-muted-foreground">{abilitySummary(person.abilities)}</p>
+                    <p className="text-base text-muted-foreground">{permissionSummary(person.permissions)}</p>
                   </div>
-                  <Button variant="outline" onClick={() => setEditing(person)} aria-label={`Edit abilities for ${person.name}`}>
+                  <Button variant="outline" onClick={() => setEditing(person)} aria-label={`Edit permissions for ${person.name}`}>
                     <Pencil aria-hidden="true" />
                     Edit
                   </Button>
@@ -86,7 +86,7 @@ export function AbilitiesManager({ groupId, people }: AbilitiesManagerProps) {
         />
       )}
       {editing && (
-        <AbilitiesDialog
+        <PermissionsDialog
           key={editing.id}
           groupId={groupId}
           person={editing}
@@ -107,9 +107,9 @@ function ChoosePersonDialog({
   onCancel,
   onChoose,
 }: {
-  candidates: AbilityPerson[];
+  candidates: PermissionPerson[];
   onCancel: () => void;
-  onChoose: (person: AbilityPerson) => void;
+  onChoose: (person: PermissionPerson) => void;
 }) {
   const [personId, setPersonId] = useState<string | null>(null);
   const items = candidates.map((p) => ({ value: p.id, label: p.name }));
@@ -119,14 +119,14 @@ function ChoosePersonDialog({
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Give abilities</DialogTitle>
+          <DialogTitle>Give permissions</DialogTitle>
         </DialogHeader>
         <div className="space-y-2 py-2">
-          <Label htmlFor="ability-person" className="text-base">
+          <Label htmlFor="permission-person" className="text-base">
             Member
           </Label>
           <Select items={items} value={personId} onValueChange={(v) => setPersonId(v as string | null)}>
-            <SelectTrigger id="ability-person" className="w-full">
+            <SelectTrigger id="permission-person" className="w-full">
               <SelectValue placeholder="Choose a member" />
             </SelectTrigger>
             <SelectContent>
@@ -151,7 +151,7 @@ function ChoosePersonDialog({
   );
 }
 
-function AbilitiesDialog({
+function PermissionsDialog({
   groupId,
   person,
   onClose,
@@ -159,35 +159,35 @@ function AbilitiesDialog({
   onFailed,
 }: {
   groupId: string;
-  person: AbilityPerson;
+  person: PermissionPerson;
   onClose: () => void;
   onSaved: () => void;
   /** A write may have landed before the one that failed, so the list is read again. */
   onFailed: () => void;
 }) {
   const supabase = useMemo(() => createClient(), []);
-  const [ticks, setTicks] = useState<Set<GroupAbility>>(() => new Set(person.abilities));
+  const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(person.permissions));
   const [saving, setSaving] = useState(false);
 
-  function toggle(ability: GroupAbility, on: boolean) {
+  function toggle(permission: GroupPermission, on: boolean) {
     setTicks((prev) => {
       const next = new Set(prev);
-      if (on) next.add(ability);
-      else next.delete(ability);
+      if (on) next.add(permission);
+      else next.delete(permission);
       return next;
     });
   }
 
   async function save() {
     setSaving(true);
-    const result = await saveAbilities(supabase, { groupId, personId: person.id, before: person.abilities, after: ticks });
+    const result = await savePermissions(supabase, { groupId, personId: person.id, before: person.permissions, after: ticks });
     setSaving(false);
     if (result === "failed") {
-      toast.error("Couldn't save the abilities. Reload the page and try again.");
+      toast.error("Couldn't save the permissions. Reload the page and try again.");
       onFailed();
       return;
     }
-    toast.success("Abilities saved.");
+    toast.success("Permissions saved.");
     onSaved();
   }
 
@@ -197,7 +197,7 @@ function AbilitiesDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Abilities</DialogTitle>
+          <DialogTitle>Permissions</DialogTitle>
           <DialogDescription className="text-base">{person.name}</DialogDescription>
         </DialogHeader>
 
@@ -217,29 +217,29 @@ function AbilitiesDialog({
               ))}
             </div>
             <p className="mt-3 text-base text-muted-foreground" aria-live="polite">
-              {ticks.size === 0 ? "Nothing ticked yet." : `Ticked: ${abilitySummary(ticks)}`}
+              {ticks.size === 0 ? "Nothing ticked yet." : `Ticked: ${permissionSummary(ticks)}`}
             </p>
           </fieldset>
 
           <fieldset className="space-y-1">
-            <legend className="mb-2 text-base font-medium">Abilities</legend>
-            {GROUP_ABILITIES.map((ability) => {
-              const id = `ability-${ability}`;
+            <legend className="mb-2 text-base font-medium">Permissions</legend>
+            {GROUP_PERMISSIONS.map((permission) => {
+              const id = `permission-${permission}`;
               return (
-                <div key={ability} className="flex items-start gap-3 py-2">
+                <div key={permission} className="flex items-start gap-3 py-2">
                   <Checkbox
                     id={id}
-                    checked={ticks.has(ability)}
-                    onCheckedChange={(on) => toggle(ability, on === true)}
+                    checked={ticks.has(permission)}
+                    onCheckedChange={(on) => toggle(permission, on === true)}
                     aria-describedby={`${id}-description`}
                     className="mt-0.5"
                   />
                   <div>
                     <Label htmlFor={id} className="text-base font-medium">
-                      {ABILITY_COPY[ability].label}
+                      {PERMISSION_COPY[permission].label}
                     </Label>
                     <p id={`${id}-description`} className="text-base text-muted-foreground">
-                      {ABILITY_COPY[ability].description}
+                      {PERMISSION_COPY[permission].description}
                     </p>
                   </div>
                 </div>
@@ -253,7 +253,7 @@ function AbilitiesDialog({
             Cancel
           </Button>
           <Button onClick={save} disabled={saving}>
-            {saving ? "Saving…" : "Save abilities"}
+            {saving ? "Saving…" : "Save permissions"}
           </Button>
         </DialogFooter>
       </DialogContent>

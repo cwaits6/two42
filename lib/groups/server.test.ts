@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 
@@ -54,7 +54,7 @@ const group = (id: string, role: ActiveGroup["role"] = "member"): ActiveGroup =>
   name: "G",
   color: GROUP_DEFAULT_COLOR,
   role,
-  abilities: role === "leader" ? [...GROUP_ABILITIES] : [],
+  permissions: role === "leader" ? [...GROUP_PERMISSIONS] : [],
 });
 const A = group(A_ID, "leader");
 const B = group(B_ID);
@@ -185,13 +185,13 @@ describe("requireGroupSettingsAccess", () => {
     expect(await requireGroupSettingsAccess(A_ID, "/settings/invites")).toBe(A);
   });
 
-  it("sends a member to its Home from a leader-only section, and from one whose ability they lack", async () => {
+  it("sends a member to its Home from a leader-only section, and from one whose permission they lack", async () => {
     await expect(requireGroupSettingsAccess(B_ID, "/settings/details")).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
     await expect(requireGroupSettingsAccess(B_ID, "/settings/teams")).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
   });
 
-  it("opens a section for a member holding the ability the section table names for it", async () => {
-    loadGroupMemberships.mockResolvedValue([A, { ...B, abilities: ["teams"] }]);
+  it("opens a section for a member holding the permission the section table names for it", async () => {
+    loadGroupMemberships.mockResolvedValue([A, { ...B, permissions: ["teams"] }]);
     expect(await requireGroupSettingsAccess(B_ID, "/settings/teams")).toMatchObject({ id: B_ID });
     await expect(requireGroupSettingsAccess(B_ID, "/settings/invites")).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
   });

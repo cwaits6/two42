@@ -11,7 +11,7 @@ import {
   resolveActiveGroup,
   type ActiveGroup,
 } from "@/lib/groups/active";
-import { can, type GroupAbility } from "@/lib/groups/abilities";
+import { can, type GroupPermission } from "@/lib/groups/permissions";
 import { opensGroupSettingsSection, type GroupSettingsSectionHref } from "@/lib/groups/settingsNav";
 import { logError } from "@/lib/log";
 
@@ -78,10 +78,10 @@ export async function requireGroupLeader(groupId: string): Promise<ActiveGroup> 
   return group;
 }
 
-/** For pages that do one part of a leader's job: a member without that ability gets a 404. */
-export async function requireGroupAbility(groupId: string, ability: GroupAbility): Promise<ActiveGroup> {
+/** For pages that do one part of a leader's job: a member without that permission gets a 404. */
+export async function requireGroupPermission(groupId: string, permission: GroupPermission): Promise<ActiveGroup> {
   const group = await requireActiveGroup(groupId);
-  if (!can(group, ability)) notFound();
+  if (!can(group, permission)) notFound();
   return group;
 }
 

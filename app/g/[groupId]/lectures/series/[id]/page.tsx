@@ -9,7 +9,7 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { Button } from "@/components/ui/button";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can } from "@/lib/groups/abilities";
+import { can } from "@/lib/groups/permissions";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { formatLessonDate, lessonsInOrder, partNumbers, seriesDateRange } from "@/lib/lessons";
 import { pageTitle } from "@/lib/pageTitle";

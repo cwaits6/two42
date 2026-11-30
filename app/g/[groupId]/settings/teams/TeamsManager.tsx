@@ -33,7 +33,7 @@ import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamRosterDialog } from "./TeamRosterDialog";
 import { RemoveTeamDialog } from "./RemoveTeamDialog";
-import { teamRosterAccess } from "@/lib/groups/abilities";
+import { teamRosterAccess } from "@/lib/groups/permissions";
 import { IconPicker } from "./IconPicker";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";

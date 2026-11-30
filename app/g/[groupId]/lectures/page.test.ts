@@ -20,7 +20,7 @@ vi.mock("@/lib/groups/server", () => ({
     id,
     name: "Grace",
     role: state.role,
-    abilities: state.role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+    permissions: state.role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
   }),
 }));
 vi.mock("@/lib/pageTitle", () => ({ groupPageTitle: () => async () => ({}) }));

@@ -25,11 +25,11 @@ _Avoid_: family (as the name of the thing)
 ### Roles
 
 **Leader**:
-A member who runs a group: approves requests to join it, publishes its content, and manages its teams. Say "group leader" only where "leader" alone is ambiguous. A group can have several leaders, each with the same rights. "Co-leader" is a role shortcut that gives a member every ability; it does not make them a leader.
+A member who runs a group: approves requests to join it, publishes its content, and manages its teams. Say "group leader" only where "leader" alone is ambiguous. A group can have several leaders, each with the same rights. "Co-leader" is a role shortcut that gives a member every permission; it does not make them a leader.
 _Avoid_: group admin, organizer, host, teacher. In a Supper club, host means the member whose home a table meets at; see **Host**.
 
-**Ability**:
-One part of a leader's job in one group (Manage members, Manage calendar, Manage announcements, Manage lessons, Manage teams, Manage Supper club, Moderate prayer, Manage giving) that a leader gives a member. A leader holds every ability. A role shortcut such as Event planner or Treasurer only ticks abilities; nothing stores a role.
+**Permission**:
+One part of a leader's job in one group (Manage members, Manage calendar, Manage announcements, Manage lessons, Manage teams, Manage Supper club, Moderate prayer, Manage giving) that a leader gives a member. A leader holds every permission. A role shortcut such as Event planner or Treasurer only ticks permissions; nothing stores a role.
 _Avoid_: permission, stored role
 
 **Prayer team**:

@@ -45,7 +45,7 @@ const AREAS: Record<Exclude<AreaKey, "groupSettings">, Area> = {
   },
 };
 
-type AreaGroup = Pick<ActiveGroup, "id" | "name" | "role" | "abilities">;
+type AreaGroup = Pick<ActiveGroup, "id" | "name" | "role" | "permissions">;
 
 function groupSettingsArea(group: AreaGroup): Area {
   return {

@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can, isGroupLeader, teamRosterAccess } from "@/lib/groups/abilities";
+import { can, isGroupLeader, teamRosterAccess } from "@/lib/groups/permissions";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { ownSignupLabel, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
 import {

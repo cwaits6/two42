@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { teamRosterAccess } from "@/lib/groups/abilities";
+import { teamRosterAccess } from "@/lib/groups/permissions";
 
 const viewer = { isLeader: false, managesTeams: false, isTeamLead: false };
 

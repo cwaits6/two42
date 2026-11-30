@@ -28,7 +28,7 @@ import {
 import type { SupperFormat } from "@/lib/supperClub/shuffle";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can } from "@/lib/groups/abilities";
+import { can } from "@/lib/groups/permissions";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";

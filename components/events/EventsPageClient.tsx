@@ -35,7 +35,7 @@ export type CalendarGroup = {
   id: string;
   name: string;
   color: string;
-  /** The viewer holds the calendar ability in this group. */
+  /** The viewer holds the calendar permission in this group. */
   canManage: boolean;
 };
 

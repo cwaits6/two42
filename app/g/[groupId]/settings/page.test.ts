@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 
 class RedirectSentinel extends Error {
@@ -30,10 +30,10 @@ const group = (over: Partial<ActiveGroup>): ActiveGroup => ({
   name: "Grace",
   color: GROUP_DEFAULT_COLOR,
   role: "member",
-  abilities: [],
+  permissions: [],
   ...over,
 });
-const leader = group({ role: "leader", abilities: [...GROUP_ABILITIES] });
+const leader = group({ role: "leader", permissions: [...GROUP_PERMISSIONS] });
 const params = Promise.resolve({ groupId: A_ID });
 
 beforeEach(() => {
@@ -49,13 +49,13 @@ describe("Group settings' own address", () => {
     expect(requireActiveGroup).toHaveBeenCalledWith(A_ID);
   });
 
-  it("opens on the first section a member's abilities reach", async () => {
-    requireActiveGroup.mockResolvedValue(group({ abilities: ["calendar", "teams"] }));
+  it("opens on the first section a member's permissions reach", async () => {
+    requireActiveGroup.mockResolvedValue(group({ permissions: ["calendar", "teams"] }));
     await expect(GroupSettingsPage({ params })).rejects.toMatchObject({ target: `/g/${A_ID}/settings/teams` });
   });
 
-  it("sends a member whose abilities reach no section to the group's Home", async () => {
-    requireActiveGroup.mockResolvedValue(group({ abilities: ["calendar"] }));
+  it("sends a member whose permissions reach no section to the group's Home", async () => {
+    requireActiveGroup.mockResolvedValue(group({ permissions: ["calendar"] }));
     await expect(GroupSettingsPage({ params })).rejects.toMatchObject({ target: `/g/${A_ID}/dashboard` });
   });
 });

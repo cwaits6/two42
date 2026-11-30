@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
-import { abilitySummary, addRole, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/lib/groups/roleShortcuts";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
+import { permissionSummary, addRole, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/lib/groups/roleShortcuts";
 
 describe("addRole", () => {
   it("adds a role's ticks to the ones already there", () => {
@@ -13,30 +13,30 @@ describe("addRole", () => {
   });
 });
 
-describe("abilitySummary", () => {
-  it("names every ability Co-leader", () => {
-    expect(abilitySummary(GROUP_ABILITIES)).toBe("Co-leader");
+describe("permissionSummary", () => {
+  it("names every permission Co-leader", () => {
+    expect(permissionSummary(GROUP_PERMISSIONS)).toBe("Co-leader");
   });
 
   it("names a single matching role", () => {
-    expect(abilitySummary(["announcements", "calendar"])).toBe("Event planner");
-    expect(abilitySummary(["giving"])).toBe("Treasurer");
+    expect(permissionSummary(["announcements", "calendar"])).toBe("Event planner");
+    expect(permissionSummary(["giving"])).toBe("Treasurer");
   });
 
   it("joins the roles that together match exactly, in list order", () => {
-    expect(abilitySummary(["members", "calendar", "announcements"])).toBe("Event planner · Welcomer");
+    expect(permissionSummary(["members", "calendar", "announcements"])).toBe("Event planner · Welcomer");
   });
 
   it("prefers fewer roles", () => {
-    expect(abilitySummary(["lessons", "announcements"])).toBe("Teacher");
+    expect(permissionSummary(["lessons", "announcements"])).toBe("Teacher");
   });
 
-  it("falls back to the ability names when no roles match exactly", () => {
-    expect(abilitySummary(["members", "calendar"])).toBe("Calendar, Members");
+  it("falls back to the permission names when no roles match exactly", () => {
+    expect(permissionSummary(["members", "calendar"])).toBe("Calendar, Members");
   });
 
-  it("says nothing for no abilities", () => {
-    expect(abilitySummary([])).toBe("");
+  it("says nothing for no permissions", () => {
+    expect(permissionSummary([])).toBe("");
   });
 
   it("never calls the Supper club role a host", () => {
@@ -50,7 +50,7 @@ describe("matchingRoles", () => {
     expect(matchingRoles(["calendar"])).toEqual([]);
     expect(matchingRoles(["calendar", "announcements", "giving"])).toEqual(["Event planner", "Treasurer"]);
     expect(matchingRoles([])).toEqual([]);
-    expect(matchingRoles(GROUP_ABILITIES)).toEqual(["Co-leader"]);
+    expect(matchingRoles(GROUP_PERMISSIONS)).toEqual(["Co-leader"]);
   });
 });
 

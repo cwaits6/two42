@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
-import { GROUP_ABILITIES } from "@/lib/groups/abilities";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 
 class GuardRefusal extends Error {}
@@ -16,7 +16,7 @@ const { LabelsManager } = await import("./LabelsManager");
 const { default: GroupLabelsSettingsPage } = await import("./page");
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
-const leader: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", abilities: [...GROUP_ABILITIES] };
+const leader: ActiveGroup = { id: A_ID, name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", permissions: [...GROUP_PERMISSIONS] };
 
 beforeEach(() => {
   requireGroupSettingsAccess.mockReset();

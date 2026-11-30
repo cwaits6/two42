@@ -34,7 +34,7 @@ vi.mock("@/lib/groups/server", () => ({
     id,
     name: "Grace",
     role: state.groupRole,
-    abilities: state.groupRole === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+    permissions: state.groupRole === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
   }),
 }));
 vi.mock("@/lib/storageRead", () => ({

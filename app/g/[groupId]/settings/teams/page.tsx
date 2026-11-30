@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { ErrorState } from "@/components/states/ErrorState";
 import { requireGroupSettingsAccess } from "@/lib/groups/server";
-import { isGroupLeader } from "@/lib/groups/abilities";
+import { isGroupLeader } from "@/lib/groups/permissions";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { getGroupSettings } from "@/lib/groups/settings";
 import { groupPageTitle } from "@/lib/pageTitle";

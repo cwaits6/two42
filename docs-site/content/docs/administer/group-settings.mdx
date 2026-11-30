@@ -1,6 +1,6 @@
 ---
 title: Group settings
-description: The settings a leader changes for one group, from its name to who can join, and the sections members with abilities open.
+description: The settings a leader changes for one group, from its name to who can join, and the sections members with permissions open.
 sources:
   - "app/g/[groupId]/settings/page.tsx"
   - "lib/groups/settingsNav.ts"
@@ -9,13 +9,13 @@ sources:
   - "app/g/[groupId]/settings/requests/**"
   - "app/g/[groupId]/settings/privacy/**"
   - "app/g/[groupId]/settings/labels/**"
-  - "app/g/[groupId]/settings/abilities/**"
+  - "app/g/[groupId]/settings/permissions/**"
   - "components/directory/roster/BulkLabelBar.tsx"
 ---
 
 ## Open Group settings
 
-**Group settings** is the last row of a group's page list, below a rule. It shows for the group's leaders, and for any member who can open at least one of its sections because a leader gave them an ability. People with **Manage members** also see the number of requests to join waiting. Group settings opens on the first section you can open. Anyone who opens a section they can't use lands on the group's Home.
+**Group settings** is the last row of a group's page list, below a rule. It shows for the group's leaders, and for any member who can open at least one of its sections because a leader gave them a permission. People with **Manage members** also see the number of requests to join waiting. Group settings opens on the first section you can open. Anyone who opens a section they can't use lands on the group's Home.
 
 The page list in Group settings starts with a way back to the group, named for it, then the sections you can open:
 
@@ -27,9 +27,9 @@ The page list in Group settings starts with a way back to the group, named for i
 | **Invite links** | Leaders and members with **Manage members** |
 | **Teams** | Leaders and members with **Manage teams** |
 | **Labels** | Leaders and members with **Manage members** |
-| **Abilities** | Leaders |
+| **Permissions** | Leaders |
 
-Changes on these pages apply to that group only. A church admin opens Group settings only for a group they lead. What each ability covers is in [Roles](/docs/administer/roles#abilities).
+Changes on these pages apply to that group only. A church admin opens Group settings only for a group they lead. What each permission covers is in [Roles](/docs/administer/roles#permissions).
 
 ## Edit the group's details
 
@@ -90,13 +90,13 @@ Each label lists **Edit** and **Delete**. Deleting a label removes it from every
 
 To put labels on people, open the group's Directory and choose **Label members** to label several at once, or **Edit members** and the pencil beside a person to set their labels one at a time. Anyone in the group can filter the roster by label. See [Groups](/docs/administer/groups#manage-the-roster).
 
-## Give members abilities
+## Give members permissions
 
-**Abilities** lets a leader give members parts of a leader's job in the group. Only leaders open it. Leaders have every ability, so only members are listed.
+**Permissions** lets a leader give members parts of a leader's job in the group. Only leaders open it. Leaders have every permission, so only members are listed.
 
-1. Choose **Give abilities**, pick the **Member**, and choose **Next**.
-2. Under **Start from a role**, choose a role to tick its abilities, such as **Event planner** or **Treasurer**. Choosing a second role adds its ticks to the ones already there. A role the ticks match shows as selected; choose it again to clear its abilities, keeping any that another selected role needs.
-3. Tick or clear any ability under **Abilities**.
-4. Choose **Save abilities**.
+1. Choose **Give permissions**, pick the **Member**, and choose **Next**.
+2. Under **Start from a role**, choose a role to tick its permissions, such as **Event planner** or **Treasurer**. Choosing a second role adds its ticks to the ones already there. A role the ticks match shows as selected; choose it again to clear its permissions, keeping any that another selected role needs.
+3. Tick or clear any permission under **Permissions**.
+4. Choose **Save permissions**.
 
-**People with abilities** lists everyone who has at least one, with the roles their ticks match, or the abilities themselves. Choose **Edit** beside a person to change theirs; clear every tick to take them all away. The abilities and role shortcuts are listed in [Roles](/docs/administer/roles#abilities).
+**People with permissions** lists everyone who has at least one, with the roles their ticks match, or the permissions themselves. Choose **Edit** beside a person to change theirs; clear every tick to take them all away. The permissions and role shortcuts are listed in [Roles](/docs/administer/roles#permissions).

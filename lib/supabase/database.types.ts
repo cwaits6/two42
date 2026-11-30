@@ -703,26 +703,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"group_member_abilities": {
+                },"group_member_permissions": {
                   Row: {
-                    "ability": Database["public"]['Enums']["group_ability"],"granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"profile_id": string
+                    "permission": Database["public"]['Enums']["group_permission"],"granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"profile_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "ability": Database["public"]['Enums']["group_ability"],"granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"profile_id": string
+                    "permission": Database["public"]['Enums']["group_permission"],"granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"profile_id": string
                   }
                   Update: {
-                    "ability"?: Database["public"]['Enums']["group_ability"],"granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"profile_id"?: string
+                    "permission"?: Database["public"]['Enums']["group_permission"],"granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"profile_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "group_member_abilities_member_fkey"
+      foreignKeyName: "group_member_permissions_member_fkey"
       columns: ["group_id","profile_id","org_id"]
 isOneToOne: false
       referencedRelation: "group_members"
       referencedColumns: ["group_id","profile_id","org_id"]
     },{
-      foreignKeyName: "group_member_abilities_org_id_fkey"
+      foreignKeyName: "group_member_permissions_org_id_fkey"
       columns: ["org_id"]
 isOneToOne: false
       referencedRelation: "organizations"
@@ -2925,8 +2925,8 @@ isOneToOne: false
 "group_request_approve":
 { Args: { "_request_id": string }; Returns: string
                            },
-"has_group_ability":
-{ Args: { "_ability": Database["public"]['Enums']["group_ability"],"_group_id": string }; Returns: boolean
+"has_group_permission":
+{ Args: { "_permission": Database["public"]['Enums']["group_permission"],"_group_id": string }; Returns: boolean
                            },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
@@ -2970,9 +2970,9 @@ isOneToOne: false
 "join_group_apply":
 { Args: { "_actor_id": string,"_group_id": string }; Returns: string
                            },
-"my_group_abilities":
+"my_group_permissions":
 { Args: { "_org_id": string }; Returns: {
-              "ability": Database["public"]['Enums']["group_ability"],"group_id": string
+              "permission": Database["public"]['Enums']["group_permission"],"group_id": string
             }[]
                            },
 "org_directory_visible":
@@ -3200,7 +3200,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "group_ability": "members"|"calendar"|"announcements"|"lessons"|"teams"|"supper_club"|"prayer"|"giving","org_domain_status": "pending"|"verified"|"failed"|"removing","org_status": "active"|"suspended","prayer_audience": "group"|"prayer_team","records_failure": "unauthorized"|"not_found"|"unreachable"|"not_provider"|"rejected","records_intake_state": "consented"|"withdrawn"|"sending"|"sent"|"failed"
+            "group_permission": "members"|"calendar"|"announcements"|"lessons"|"teams"|"supper_club"|"prayer"|"giving","org_domain_status": "pending"|"verified"|"failed"|"removing","org_status": "active"|"suspended","prayer_audience": "group"|"prayer_team","records_failure": "unauthorized"|"not_found"|"unreachable"|"not_provider"|"rejected","records_intake_state": "consented"|"withdrawn"|"sending"|"sent"|"failed"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -3316,7 +3316,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "group_ability": ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"],"org_domain_status": ["pending", "verified", "failed", "removing"],"org_status": ["active", "suspended"],"prayer_audience": ["group", "prayer_team"],"records_failure": ["unauthorized", "not_found", "unreachable", "not_provider", "rejected"],"records_intake_state": ["consented", "withdrawn", "sending", "sent", "failed"]
+            "group_permission": ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"],"org_domain_status": ["pending", "verified", "failed", "removing"],"org_status": ["active", "suspended"],"prayer_audience": ["group", "prayer_team"],"records_failure": ["unauthorized", "not_found", "unreachable", "not_provider", "rejected"],"records_intake_state": ["consented", "withdrawn", "sending", "sent", "failed"]
           }
         }
 } as const

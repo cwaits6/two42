@@ -14,7 +14,7 @@ import { formatAddress } from "@/lib/supperClub/ics";
 import { supperWhen, FORMAT_LABELS, howOftenLabel, partyName, STATUS_LABELS } from "@/lib/supperClub/labels";
 import { hostsNeeded, tooFewHosts } from "@/lib/supperClub/shuffle";
 import { groupPath, isUuid } from "@/lib/groups/active";
-import { requireGroupAbility } from "@/lib/groups/server";
+import { requireGroupPermission } from "@/lib/groups/server";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -29,7 +29,7 @@ function day(date: string): string {
 
 export default async function RotationPage({ params }: { params: Promise<{ groupId: string; rotationId: string }> }) {
   const { groupId, rotationId } = await params;
-  const group = await requireGroupAbility(groupId, "supper_club");
+  const group = await requireGroupPermission(groupId, "supper_club");
   if (!isUuid(rotationId)) notFound();
   const supabase = await createClient();
   const read = await loadRotation(supabase, group.id, rotationId);

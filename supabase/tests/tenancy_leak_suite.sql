@@ -64,7 +64,7 @@ begin
     values (_org, _group, _tag || ' label') returning id into _label;
   insert into public.group_member_labels (org_id, group_id, group_member_id, label_id)
     values (_org, _group, _group_member, _label);
-  insert into public.group_member_abilities (org_id, group_id, profile_id, ability, granted_by)
+  insert into public.group_member_permissions (org_id, group_id, profile_id, permission, granted_by)
     values (_org, _group, _owner, 'calendar', _owner);
   insert into public.group_requests (org_id, requested_by, name)
     values (_org, _owner, _tag || ' group request');
