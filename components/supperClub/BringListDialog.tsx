@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BRING_ITEM_MAX, BRING_OPTIONS, bringItem, suggestBringList } from "@/lib/supperClub/bringList";
 import { failureMessage } from "@/lib/errorCopy";
@@ -58,6 +58,7 @@ export function BringListDialog({
   const set = (partyId: string, next: Partial<Choice>) =>
     setChoices((c) => ({ ...c, [partyId]: { ...c[partyId], ...next } }));
   const invalid = guests.some((g) => choices[g.partyId]?.pick === OTHER && !bringItem(choices[g.partyId].text));
+  const typing = guests.some((g) => (choices[g.partyId] ?? choiceOf(g.item)).pick === OTHER);
 
   function start() {
     setChoices(Object.fromEntries(guests.map((g) => [g.partyId, choiceOf(g.item)])));
@@ -120,6 +121,7 @@ export function BringListDialog({
             <p className="text-lg">No guests at this supper yet.</p>
           ) : (
             <div className="space-y-5">
+              {typing && <RequiredLegend />}
               {guests.map((g) => {
                 const choice = choices[g.partyId] ?? choiceOf(g.item);
                 const id = `bring-${supper.id}-${g.partyId}`;
@@ -141,16 +143,20 @@ export function BringListDialog({
                       </SelectContent>
                     </Select>
                     {choice.pick === OTHER && (
-                      <Input
-                        aria-label={`What ${g.names} bring`}
-                        aria-required="true"
-                        placeholder="What they bring"
-                        maxLength={BRING_ITEM_MAX}
-                        value={choice.text}
-                        disabled={saving}
-                        className="h-12 text-lg"
-                        onChange={(e) => set(g.partyId, { text: e.target.value })}
-                      />
+                      <div className="space-y-2 pt-1">
+                        <Label htmlFor={`${id}-other`} className="text-base" required>
+                          What {g.names} bring
+                        </Label>
+                        <Input
+                          id={`${id}-other`}
+                          aria-required="true"
+                          maxLength={BRING_ITEM_MAX}
+                          value={choice.text}
+                          disabled={saving}
+                          className="h-12 text-lg"
+                          onChange={(e) => set(g.partyId, { text: e.target.value })}
+                        />
+                      </div>
                     )}
                   </div>
                 );
