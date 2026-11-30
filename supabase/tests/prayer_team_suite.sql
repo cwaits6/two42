@@ -239,6 +239,24 @@ select is(
   ],
   array['42501', 'rows:0'],
   'the church admin cannot change who is on the prayer team');
+
+-- A church admin outside the group reaches teams only through the admin arm,
+-- which can_change_team_members() withholds whenever is_prayer_team() is true.
+savepoint admin_outside;
+delete from public.group_members where group_id = pg_temp.fx('b') and profile_id = pg_temp.fx('admin');
+select is(pg_temp.val(pg_temp.fx('admin'), format($q$select public.is_prayer_team(%L)::text$q$, pg_temp.fx('team'))),
+  'true', 'is_prayer_team() answers true for a church admin outside the group');
+select is(
+  array[
+    pg_temp.try(pg_temp.fx('admin'), format($q$insert into public.team_members (team_id, profile_id) values (%L, %L)$q$, pg_temp.fx('team'), pg_temp.fx('caleb'))),
+    pg_temp.try(pg_temp.fx('admin'), format($q$delete from public.team_members where team_id = %L and profile_id = %L$q$, pg_temp.fx('team'), pg_temp.fx('leo')))
+  ],
+  array['42501', 'rows:0'],
+  'a church admin outside the group cannot change who is on the prayer team');
+select is(pg_temp.try(pg_temp.fx('admin'), format(
+  $q$insert into public.team_members (team_id, profile_id) values (%L, %L)$q$, pg_temp.fx('other_team'), pg_temp.fx('caleb'))),
+  'rows:1', 'non-vacuity: a church admin outside the group adds to an ordinary team');
+rollback to savepoint admin_outside;
 select is(
   array[
     pg_temp.try(pg_temp.fx('ruth'), format($q$insert into public.team_members (team_id, profile_id) values (%L, %L)$q$, pg_temp.fx('team'), pg_temp.fx('caleb'))),
