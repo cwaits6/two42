@@ -288,8 +288,9 @@ on exactly the events they can see; `serving_signups`,
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`
 — one FK hop, the shape `team_members` writes already used. The team-lead
-arms (`is_team_lead(team_id)`) stay beside the group-leader arms, and
-`serving_signup_create()` re-checks the same three arms before delegating.
+arms (`is_team_lead(team_id)`) stay beside the arms for holders of the
+group's `teams` ability (its leaders always), and `serving_signup_create()`
+re-checks the same three arms before delegating.
 Those arms are sound only because a team member is always a member of the
 team's group: `team_members_require_group_membership` refuses any other
 row (including an org admin enrolling themselves through the admin arm),
@@ -662,8 +663,8 @@ more than a member: they manage groups on Admin › Groups.
 default `app_current_org_id()`, the restrictive isolation floor, composite
 FKs `(group_id, org_id)` into `groups` and `(profile_id, org_id)` into
 `profiles`, one pending row per `(group_id, profile_id)` by partial unique
-index) has one permissive policy, SELECT for the requester, the group's
-leaders and org admins, and **no client write grant at all**: table-level
+index) has one permissive policy, SELECT for the requester, holders of the
+group's `members` ability (its leaders always) and org admins, and **no client write grant at all**: table-level
 INSERT, UPDATE and DELETE are revoked from `anon` and `authenticated`, so a
 direct write fails with `42501` rather than matching zero rows. Every write
 goes through:
@@ -682,14 +683,15 @@ goes through:
   (`GJ002`) and not already in it (`GJ003`).
 - `review_group_join_request(_request_id, _approve)` — org from the
   caller's own `profiles` row; the request is selected by id **and** that
-  org with `for update`, and the caller must lead its group or be an org
-  admin, else `GJ004` (the same as a missing id). Approve writes the
+  org with `for update`, and the caller must hold its group's `members`
+  ability (every leader does) or be an org admin, else `GJ004` (the same as a missing id). Approve writes the
   membership and marks the row in one transaction.
 
-`pending_group_join_requests(_group_id)` is the leader's list — the one
-place a leader reads the name and email of a profile they may not share a
-group with. It is scoped to pending requests for a group the caller leads
-(or any group, for an org admin), returns name, preferred name and email
+`pending_group_join_requests(_group_id)` is the list for holders of the
+group's `members` ability (its leaders always) — the one place they read the
+name and email of a profile they may not share a group with. It is scoped to
+pending requests for a group where the caller holds that ability (or any
+group, for an org admin), returns name, preferred name and email
 only, and honours `hide_email`. `supabase/tests/group_discovery_suite.sql`
 pins the grants, what a non-member, a member and an org admin each see,
 open vs approval joining, who may review, the org switch as a ceiling,
@@ -700,7 +702,7 @@ every direct write path and the cross-org floor;
 
 A group's Supper club (`20261205000000_supper_club.sql`) is a set of
 `supper_*` tables, each with `org_id` and the restrictive floor. The tables a
-leader policy reads by group (`supper_rotation_dates`, `supper_parties`,
+`supper_club` policy reads by group (`supper_rotation_dates`, `supper_parties`,
 `supper_party_members`, `supper_party_addresses`, `supper_party_notes`,
 `supper_party_unavailable_dates`, `supper_drafts`, `supper_tables`,
 `supper_seats`, `suppers` and `supper_contributions`) carry a
@@ -728,16 +730,16 @@ cannot hide one column:
   created only by `supper_tables_publish()`, so before publish no guest reads
   any address. Later writes only narrow or reschedule what publish made: a
   withdrawal sets `left_at` on the party's seats (`supper_party_withdrawn()`),
-  and the host or a leader may change a supper's start, host or
+  and the host or a holder of the group's `supper_club` ability may change a supper's start, host or
   `host_unavailable` under its RLS policy and column grant, checked by
   `suppers_guard()`.
-- **Allergies and food needs** (`supper_party_notes`): read by the party, the
-  leaders, and the host of a supper the party was seated in time for
+- **Allergies and food needs** (`supper_party_notes`): read by the party,
+  holders of the group's `supper_club` ability (its leaders always), and the host of a supper the party was seated in time for
   (`supper_food_note_party_ids()`).
 
 Neither has a church-admin arm: a church admin outside the group reads
-neither. Parties, seats, tables and suppers are read by the leaders and the
-parties at the same table; rotations by the group's members once out of draft.
+neither. Parties, seats, tables and suppers are read by holders of the group's
+`supper_club` ability (its leaders always) and the parties at the same table; rotations by the group's members once out of draft.
 The policies reach each other only through the six zero-argument definer
 helpers listed in `service-role-inventory.md`, so there is no policy cycle.
 The per-person calendar link (`supper_feed_tokens`) follows
