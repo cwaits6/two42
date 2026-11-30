@@ -35,10 +35,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
   const [error, setError] = useState<string | null>(null);
   const focusField = useFieldFocus();
 
-  /**
-   * Posts the name and email. "held" means the person was added but the
-   * setup email could not go out under the church's daily email limit.
-   */
+  /** Posts the name and email. "held" is a reply with `emailSent: false`; see JoinReply. */
   async function send(): Promise<"sent" | "held" | false> {
     setError(null);
     setSending(true);

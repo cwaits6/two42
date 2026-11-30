@@ -7,16 +7,23 @@ import { resolveEmailBranding } from "@/lib/email/identity";
 import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendGroupInviteEmail } from "@/lib/email/resend";
 import { isUuid } from "@/lib/groups/active";
-import { INVITE_INVALID_TEXT, JOIN_TRIES_TEXT, type JoinReply } from "@/lib/groups/invites";
+import {
+  INVITE_INVALID_TEXT,
+  JOIN_ATTEMPTS,
+  JOIN_TRIES_TEXT,
+  JOIN_WINDOW_MINUTES,
+  type JoinReply,
+} from "@/lib/groups/invites";
 import type { Database } from "@/lib/supabase/database.types";
 import { createServiceClient } from "@/lib/supabase/server";
 import { logError, logWarn } from "@/lib/log";
 
 const SIGNUP_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-const JOIN_ATTEMPTS = 5;
-const JOIN_WINDOW_MS = 10 * 60 * 1000;
-const joinAttempts = createAttemptLimiter({ limit: JOIN_ATTEMPTS, windowMs: JOIN_WINDOW_MS });
+const joinAttempts = createAttemptLimiter({
+  limit: JOIN_ATTEMPTS,
+  windowMs: JOIN_WINDOW_MINUTES * 60 * 1000,
+});
 
 // A Response body can be sent once, so the dead-link reply is built per request.
 function invalid() {
