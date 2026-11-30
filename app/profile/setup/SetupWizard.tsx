@@ -639,6 +639,7 @@ export function SetupWizard({
 
           {current === "About you" && (
             <>
+              {!nameLocked && <RequiredLegend />}
               <div className="flex flex-wrap items-center gap-5">
                 <Avatar className="h-20 w-20 shrink-0">
                   {avatarUrl && <AvatarImage src={avatarUrl} alt="Profile photo" />}
@@ -677,8 +678,6 @@ export function SetupWizard({
                   <LockedValue id="last_name" label="Last name" value={lastName} />
                 </div>
               ) : (
-                <>
-                <RequiredLegend />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="first_name" className="text-base" required>
@@ -719,7 +718,6 @@ export function SetupWizard({
                     <FieldError fieldId="last_name" message={errors.last_name} />
                   </div>
                 </div>
-                </>
               )}
 
               <div className="space-y-2">

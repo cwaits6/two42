@@ -226,7 +226,7 @@ export function SignUpForm({
           {!existing && lastRotation && (
             <p className="text-lg">Your answers from the last rotation are filled in. Change anything before you sign up.</p>
           )}
-          <RequiredLegend />
+          {(canHost || (!existing && who === OTHER)) && <RequiredLegend />}
           {existing ? (
             <p className="text-lg">{existing.partnerName ? `You and ${existing.partnerName}` : "Just you"}</p>
           ) : (
