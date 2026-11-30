@@ -32,6 +32,14 @@ describe("required field convention", () => {
     expect(offenders.map((f) => relative(root, f))).toEqual([]);
   });
 
+  it("shows a mark on every form whose control is announced as required", () => {
+    const offenders = files.filter((f) => {
+      const text = readFileSync(f, "utf8");
+      return /aria-required=/.test(text) && !REQUIRED_MARK.test(text);
+    });
+    expect(offenders.map((f) => relative(root, f))).toEqual([]);
+  });
+
   it("shows the legend only on a form with a required field", () => {
     const offenders = files.filter((f) => {
       const text = readFileSync(f, "utf8");

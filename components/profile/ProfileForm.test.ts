@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AvatarCropStepProps } from "@/components/profile/AvatarCropStep";
+import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
 import type { FamilyUnit, Profile } from "@/lib/types";
 import type { ProfileRecords } from "@/lib/integrations/records/labels";
 
@@ -628,5 +629,34 @@ describe("ProfileForm with details from the church's records", () => {
     await mount();
     expect(document.body.textContent).not.toContain("church's records");
     expect(document.body.textContent).not.toContain("Managed by your church");
+  });
+});
+
+describe("ProfileForm required fields", () => {
+  it("opens with the legend, above the photo, and announces each starred field", async () => {
+    await mount();
+    expectRequiredConvention();
+    expect(document.querySelector('[data-slot="required-legend"]')).not.toBeNull();
+  });
+
+  it("marks the email required for a church admin", async () => {
+    const form = await mount({}, { isAdmin: true });
+    expectRequiredConvention();
+    expect(form.field("email").getAttribute("aria-required")).toBe("true");
+  });
+
+  it("shows no legend when the church's records lock the name", async () => {
+    await mount(
+      {},
+      {
+        records: {
+          settings: { name: "locked" },
+          values: { name: { state: "records", churchValue: { first_name: "Ada", last_name: "Lovelace" } } },
+          noticeDue: false,
+        },
+      },
+    );
+    expectRequiredConvention();
+    expect(document.querySelector('[data-slot="required-legend"]')).toBeNull();
   });
 });

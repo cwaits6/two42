@@ -2,6 +2,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
 import type { FamilyMember, FamilyUnit } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -321,5 +322,12 @@ describe("a child's grade", () => {
     expect(document.body.textContent).not.toContain("Kindergarten");
     await click("Save changes");
     expect(savedBody()).toMatchObject({ relationship: "spouse", graduation_year: null });
+  });
+});
+
+describe("FamilyMemberForm required fields", () => {
+  it("opens with the legend, above the photo, and announces each starred field", async () => {
+    await mount(ADULT);
+    expectRequiredConvention();
   });
 });
