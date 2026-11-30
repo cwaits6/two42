@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { SETUP_LINK_STATUS } from "@/app/api/auth/setup-link";
 import { isUuid } from "@/lib/groups/active";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import type { RevokeInviteResponse } from "./response";
 
 const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 const failed = () => NextResponse.json({ error: "Couldn't revoke the link." }, { status: 500 });
@@ -63,7 +65,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ in
     .update({ token_expires_at: now })
     .eq("org_id", orgId)
     .eq("group_invite_id", inviteId)
-    .eq("status", "approved")
+    .eq("status", SETUP_LINK_STATUS)
     .not("signup_token", "is", null)
     .or(`token_expires_at.is.null,token_expires_at.gt.${now}`);
   if (expireError) {
@@ -71,5 +73,5 @@ export async function POST(_request: Request, { params }: { params: Promise<{ in
     return failed();
   }
 
-  return NextResponse.json({ revoked_at: revokedAt });
+  return NextResponse.json<RevokeInviteResponse>({ revoked_at: revokedAt });
 }

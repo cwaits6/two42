@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Link2, Plus } from "lucide-react";
 import { toast } from "sonner";
+import type { RevokeInviteResponse } from "@/app/api/group-invites/[inviteId]/revoke/response";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -189,7 +190,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
     try {
       const res = await fetch(`/api/group-invites/${revoking.id}/revoke`, { method: "POST" });
       if (!res.ok) throw new Error("revoke refused");
-      ({ revoked_at: revokedAt } = (await res.json()) as { revoked_at: string });
+      ({ revoked_at: revokedAt } = (await res.json()) as RevokeInviteResponse);
     } catch {
       toast.error("Couldn't revoke the link. Try again.");
       return;
@@ -376,7 +377,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
         title="Revoke this link?"
-        description="Anyone who has it can no longer use it."
+        description="Anyone who has it can no longer use it. Account setup links people got from it and haven't used yet stop working too."
         confirmLabel="Revoke link"
         pendingLabel="Revoking…"
         onConfirm={revokeLink}
