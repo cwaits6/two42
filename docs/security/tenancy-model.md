@@ -267,11 +267,14 @@ The permissive arms compose on the org floor as:
 
 **Org admins are not implicit members.** `is_admin()` appears in no content
 policy: an org admin reads a
-group's content only as a member of it and edits it only as a leader of it.
+group's content only as a member of it and edits it only by holding the
+group's ability for that content (its leaders always do).
 The admin arm survives on `groups`, `group_members`, `group_labels`,
 `group_member_labels`, `teams` and `team_members` only — the people layer.
 Org admins manage people from Admin; the only UI for teams and labels is
-Group settings, which a leader of the group reaches.
+Group settings, whose Teams section the holders of the group's `teams`
+ability reach and whose labels the holders of its `members` ability reach
+(its leaders always).
 
 **`content_editor` is retired.** `profiles_role_check` allows only `pending`,
 `member` and `admin`; the rows that held `content_editor` were moved to
@@ -299,7 +302,8 @@ teams, so no serving row stays reachable through a membership that no
 longer exists.
 
 Deleting a `serving_signups` row has no plain team-member arm: it is open to
-the team lead, a group leader, whoever signed up and anyone listed on the date,
+the team lead, holders of the group's `teams` ability (its leaders always),
+whoever signed up and anyone listed on the date,
 the last through `is_serving_signup_attendee(id)`, a row-dependent definer
 helper called bare, because a direct read of the attendee table from that
 policy recurses (42P17). The triggers above remove `team_members` rows, not
@@ -1025,7 +1029,8 @@ Provisioning seeds **no teams, no group, and nothing group-owned**: a
 calendar and an about page both belong to a group, and there is none at
 provisioning time; the group's calendar is created when its first event or
 color is saved. Teams are defined per group:
-its leaders create them in Group settings › Teams
+holders of the group's `teams` ability (its leaders always) create them in
+Group settings › Teams
 (`/g/<groupId>/settings/teams`) and designate capabilities per team
 (`is_serving_role`) and leadership per membership
 (`team_members.is_leader`). Nothing in the schema or app requires a team to

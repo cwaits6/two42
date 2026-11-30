@@ -269,7 +269,7 @@ until retention removes it or an operator deletes it. The script reports it as `
 every run from then on, and it no longer stops a body-key rotation.
 Hidden-name comments are rehashed and reported the same way: one whose writer
 is no longer in the church is `unmatched`, and stays, nobody's, until its
-request goes or the person who asked or a leader deletes it.
+request goes or the person who asked or whoever moderates the request deletes it.
 
 ## Losing a key
 
@@ -280,7 +280,7 @@ them; those comments lose "You" and their writers can no longer delete them.
 The text stays readable. Account deletion can no longer find them, so the
 requests stay until the church's retention period removes them or an operator
 deletes them (see "Deleting an orphaned request"), and the comments stay until
-their request goes or the person who asked or a leader deletes them.
+their request goes or the person who asked or whoever moderates the request deletes them.
 Set a new key; new anonymous requests work normally, and the script reports
 the old requests and hidden-name comments as `unmatched` on every run from
 then on, without failing. Any
@@ -308,7 +308,7 @@ the commit stays; their login is gone by then, so it cannot happen twice. A logi
 app, for example from the Supabase dashboard, leaves that person's hashed
 anonymous requests and hidden-name comments behind, unnamed, until retention
 removes the requests or an operator deletes them; a comment goes with its
-request, or sooner if the person who asked or a leader deletes it.
+request, or sooner if the person who asked or whoever moderates the request deletes it.
 
 ## Deleting an orphaned request
 

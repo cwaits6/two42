@@ -451,8 +451,8 @@ grant. It ran once inside that migration and was dropped by
 `supabase/tests/group_scope_suite.sql` pins the NOT NULL and composite FKs,
 the policy shapes and the member / leader / org-admin read and write matrix.
 
-The content policies themselves gate on `is_group_member(group_id)` /
-`is_group_leader(group_id)` — see "Group visibility" in
+The content policies themselves gate on `is_group_member(group_id)` for reads
+and `has_group_ability(group_id, <ability>)` for writes — see "Group visibility" in
 [`tenancy-model.md`](tenancy-model.md). `giving_can_manage_fund(_fund_id)`
 now resolves the fund's group and admits whoever holds the group's `giving`
 ability through `has_group_ability()` (its leaders always do) or (when
