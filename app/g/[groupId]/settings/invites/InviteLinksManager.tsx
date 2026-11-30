@@ -185,14 +185,12 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
 
   async function revokeLink() {
     if (!revoking) return;
-    const revokedAt = new Date().toISOString();
-    const { data, error } = await supabase
-      .from("group_invites")
-      .update({ revoked_at: revokedAt })
-      .eq("id", revoking.id)
-      .eq("group_id", groupId)
-      .select("id");
-    if (error || !data?.length) {
+    let revokedAt: string;
+    try {
+      const res = await fetch(`/api/group-invites/${revoking.id}/revoke`, { method: "POST" });
+      if (!res.ok) throw new Error("revoke refused");
+      ({ revoked_at: revokedAt } = (await res.json()) as { revoked_at: string });
+    } catch {
       toast.error("Couldn't revoke the link. Try again.");
       return;
     }
