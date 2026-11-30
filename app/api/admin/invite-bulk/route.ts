@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { requireOrgAdmin } from "@/lib/members/access";
 import { findExistingInvitees, sendMemberInvite } from "@/lib/members/invite";
 import { normalizeEmail } from "@/lib/members/invite-form";
-import { logError } from "@/lib/log";
+import {
+  BULK_INVITE_DAILY_LIMIT,
+  BULK_INVITE_TOO_MANY,
+  MAX_BULK_INVITES,
+} from "@/lib/members/inviteLimits";
+import { reserveEmailQuota } from "@/lib/email/quota";
+import { logError, logWarn } from "@/lib/log";
 
 export async function POST(request: Request) {
   const gate = await requireOrgAdmin();
@@ -32,6 +38,10 @@ export async function POST(request: Request) {
     );
   }
 
+  if (emails.length > MAX_BULK_INVITES) {
+    return NextResponse.json({ error: BULK_INVITE_TOO_MANY }, { status: 413 });
+  }
+
   const normalizedEmails = [...new Set(emails.map(normalizeEmail).filter(Boolean))];
 
   let existing;
@@ -46,16 +56,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to send invites." }, { status: 500 });
   }
 
+  const toSend = normalizedEmails.filter(
+    (email) => !existing.accounts.has(email) && !existing.invited.has(email)
+  );
+  const skipped = normalizedEmails.length - toSend.length;
+
+  if (!(await reserveEmailQuota(gate.orgId, toSend.length))) {
+    logWarn("invite-bulk: skipped, church hit its daily email limit", undefined, {
+      route: "/api/admin/invite-bulk",
+      ids: { org: gate.orgId, n: toSend.length },
+    });
+    return NextResponse.json(
+      { error: BULK_INVITE_DAILY_LIMIT, sent: 0, skipped },
+      { status: 429 }
+    );
+  }
+
   let sent = 0;
-  let skipped = 0;
   const errors: string[] = [];
 
-  for (const email of normalizedEmails) {
-    if (existing.accounts.has(email) || existing.invited.has(email)) {
-      skipped++;
-      continue;
-    }
-
+  for (const email of toSend) {
     const ok = await sendMemberInvite({
       orgId: gate.orgId,
       invitedBy: gate.user.id,

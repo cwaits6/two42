@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServiceClient } from "@/lib/members/inviteTestHelpers";
+import { INVITE_DAILY_LIMIT } from "@/lib/members/inviteLimits";
 
 const ORG = "org-1";
 
@@ -37,6 +38,11 @@ vi.mock("@/lib/email/identity", async (importOriginal) => {
   };
 });
 
+const reserveEmailQuota = vi.fn();
+vi.mock("@/lib/email/quota", () => ({
+  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
+}));
+
 const send = vi.fn();
 vi.mock("resend", () => ({
   Resend: class {
@@ -63,6 +69,7 @@ beforeEach(() => {
     orgId: ORG,
   });
   createServiceClient.mockReset();
+  reserveEmailQuota.mockReset().mockResolvedValue(true);
   send.mockReset().mockResolvedValue({ data: { id: "email-1" }, error: null });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -160,6 +167,7 @@ describe("POST /api/admin/members/invite", () => {
       fieldErrors: { email: "This email already has an account. No invite was sent." },
     });
     expect(fake.calls.some((c) => c.op === "insert")).toBe(false);
+    expect(reserveEmailQuota).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -231,6 +239,33 @@ describe("POST /api/admin/members/invite", () => {
       "family_members",
     ]);
     for (const del of deletes) expect(del.filters).toContainEqual(["eq", "org_id", ORG]);
+  });
+
+  it("reserves one email in the admin's org before sending", async () => {
+    createServiceClient.mockResolvedValue(fakeServiceClient().client);
+    reserveEmailQuota.mockImplementation(async () => {
+      expect(send).not.toHaveBeenCalled();
+      return true;
+    });
+
+    const res = await POST(inviteRequest(person));
+
+    expect(res.status).toBe(200);
+    expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 1);
+  });
+
+  it("writes and sends nothing when the daily limit refuses the email", async () => {
+    const fake = fakeServiceClient();
+    createServiceClient.mockResolvedValue(fake.client);
+    reserveEmailQuota.mockResolvedValue(false);
+
+    const res = await POST(inviteRequest(person));
+
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: INVITE_DAILY_LIMIT });
+    expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 1);
+    expect(fake.calls.some((c) => c.op === "insert")).toBe(false);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("refuses a caller who is not a church admin", async () => {
