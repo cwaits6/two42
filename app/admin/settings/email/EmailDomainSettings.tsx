@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -310,8 +310,9 @@ export function EmailDomainSettings() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleClaim} className="space-y-6">
+              <RequiredLegend />
               <div className="space-y-2">
-                <Label htmlFor="domain" className="text-lg">
+                <Label htmlFor="domain" className="text-lg" required>
                   Domain
                 </Label>
                 <Input

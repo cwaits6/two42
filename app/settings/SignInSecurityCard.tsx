@@ -7,7 +7,7 @@ import { normalizeEmail } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { failureMessage } from "@/lib/errorCopy";
 import { Check, KeyRound, Mail } from "lucide-react";
@@ -40,6 +40,7 @@ function PasswordInput({
       <Input
         id={id}
         type={show ? "text" : "password"}
+        aria-required="true"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         autoComplete={autoComplete}
@@ -203,8 +204,9 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
             noValidate
             className="mt-6 space-y-5 border-t border-border pt-6"
           >
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="current-password" className="text-base">
+              <Label htmlFor="current-password" className="text-base" required>
                 Current password
               </Label>
               <PasswordInput
@@ -227,7 +229,7 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="new-password" className="text-base">
+              <Label htmlFor="new-password" className="text-base" required>
                 New password
               </Label>
               <PasswordInput
@@ -246,7 +248,7 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="confirm-password" className="text-base">
+              <Label htmlFor="confirm-password" className="text-base" required>
                 Type your new password again
               </Label>
               <PasswordInput
@@ -281,14 +283,16 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
             noValidate
             className="mt-6 space-y-5 border-t border-border pt-6"
           >
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="new-email" className="text-base">
+              <Label htmlFor="new-email" className="text-base" required>
                 New email address
               </Label>
               <Input
                 id="new-email"
                 type="email"
                 autoComplete="email"
+                aria-required="true"
                 value={newEmail}
                 onChange={(e) => edit("new-email", setNewEmail)(e.target.value)}
                 className="h-12 text-base"

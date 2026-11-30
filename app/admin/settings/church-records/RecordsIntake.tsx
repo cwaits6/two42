@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend, RequiredMark } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -248,8 +248,9 @@ function IntakeForm({
   const needsKey = !current;
   return (
     <form onSubmit={save} className="space-y-6">
+      <RequiredLegend />
       <div className="space-y-2">
-        <Label htmlFor="intake-key" className="text-lg">
+        <Label htmlFor="intake-key" className="text-lg" required={needsKey}>
           {setup.keyLabel}
         </Label>
         {current && <p className="text-base text-muted-foreground">Leave it empty to keep the saved key.</p>}
@@ -266,7 +267,9 @@ function IntakeForm({
         <p className="text-base text-muted-foreground">{setup.keyHelp}</p>
       </div>
       <div className="space-y-3">
-        <p className="text-lg font-medium">Where new people go</p>
+        <p className="text-lg font-medium">
+          Where new people go <RequiredMark />
+        </p>
         <p className="text-base text-muted-foreground">{setup.destinationHelp}</p>
         <Button
           type="button"
@@ -311,6 +314,7 @@ function IntakeForm({
             inputMode="numeric"
             value={destinationId}
             onChange={(e) => setDestinationId(e.target.value.trim())}
+            aria-required="true"
             autoComplete="off"
             className="py-6 text-lg"
           />

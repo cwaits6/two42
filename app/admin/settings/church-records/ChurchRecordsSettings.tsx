@@ -5,7 +5,7 @@ import type { RecordsMode as Mode } from "@/supabase/functions/_shared/records-c
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -206,6 +206,7 @@ function ConnectForm({
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-6">
+          <RequiredLegend />
           {providers.length > 1 && (
             <div className="space-y-2">
               <p className="text-lg font-medium">Church software</p>
@@ -218,7 +219,7 @@ function ConnectForm({
             </div>
           )}
           <div className="space-y-2">
-            <Label htmlFor={`${provider.id}-address`} className="text-lg">
+            <Label htmlFor={`${provider.id}-address`} className="text-lg" required>
               {connect.addressLabel}
             </Label>
             <Input
@@ -233,7 +234,7 @@ function ConnectForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor={`${provider.id}-key`} className="text-lg">
+            <Label htmlFor={`${provider.id}-key`} className="text-lg" required>
               {connect.keyLabel}
             </Label>
             <Input

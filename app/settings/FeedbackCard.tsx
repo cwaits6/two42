@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Send } from "lucide-react";
@@ -72,6 +72,7 @@ export function FeedbackCard() {
         </p>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
+          <RequiredLegend />
           <div className="space-y-2">
             <Label className="text-base">What kind of feedback is this?</Label>
             <div>
@@ -85,13 +86,14 @@ export function FeedbackCard() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="feedback-message" className="text-base">
+            <Label htmlFor="feedback-message" className="text-base" required>
               Tell us what happened, or what you&apos;d like
             </Label>
             <Textarea
               id="feedback-message"
               rows={3}
               maxLength={2000}
+              aria-required="true"
               value={message}
               onChange={(e) => {
                 setMessage(e.target.value);
