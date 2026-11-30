@@ -7,6 +7,8 @@ type Result = { data?: unknown; error: unknown };
 /** A request client that answers each write with the next queued result. */
 function fakeClient(results: { insert?: Result; delete?: Result }, user: { id: string } | null = { id: "leader" }) {
   const writes: string[] = [];
+  const inserted: unknown[] = [];
+  const deleteFilters: [string, unknown][] = [];
   const client = {
     auth: { getUser: async () => ({ data: { user } }) },
     from: (table: string) => {
@@ -14,13 +16,20 @@ function fakeClient(results: { insert?: Result; delete?: Result }, user: { id: s
       return {
         insert: async (rows: unknown[]) => {
           writes.push(`insert ${rows.length}`);
+          inserted.push(...rows);
           return results.insert ?? { error: null };
         },
         delete: () => {
           writes.push("delete");
           const chain = {
-            eq: () => chain,
-            in: () => chain,
+            eq: (column: string, value: unknown) => {
+              deleteFilters.push([column, value]);
+              return chain;
+            },
+            in: (column: string, values: unknown) => {
+              deleteFilters.push([column, values]);
+              return chain;
+            },
             select: async () => results.delete ?? { data: [], error: null },
           };
           return chain;
@@ -28,7 +37,7 @@ function fakeClient(results: { insert?: Result; delete?: Result }, user: { id: s
       };
     },
   };
-  return { client: client as never, writes };
+  return { client: client as never, writes, inserted, deleteFilters };
 }
 
 const change = (before: GroupAbility[], after: GroupAbility[]) => ({
@@ -39,6 +48,24 @@ const change = (before: GroupAbility[], after: GroupAbility[]) => ({
 });
 
 describe("saveAbilities", () => {
+  it("writes only the changed abilities, for this person in this group", async () => {
+    const { client, inserted, deleteFilters } = fakeClient({
+      delete: { data: [{ ability: "calendar" }, { ability: "giving" }], error: null },
+    });
+    expect(await saveAbilities(client, change(["calendar", "giving", "lessons"], ["lessons", "members", "teams"]))).toBe(
+      "saved",
+    );
+    expect(inserted).toEqual([
+      { group_id: "g1", profile_id: "p1", ability: "members", granted_by: "leader" },
+      { group_id: "g1", profile_id: "p1", ability: "teams", granted_by: "leader" },
+    ]);
+    expect(deleteFilters).toEqual([
+      ["group_id", "g1"],
+      ["profile_id", "p1"],
+      ["ability", ["calendar", "giving"]],
+    ]);
+  });
+
   it("is saved when the database removes every ability taken away", async () => {
     const { client } = fakeClient({ delete: { data: [{ ability: "calendar" }], error: null } });
     expect(await saveAbilities(client, change(["calendar"], []))).toBe("saved");
