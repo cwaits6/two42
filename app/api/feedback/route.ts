@@ -86,8 +86,8 @@ export async function POST(request: Request) {
   }
 
   // Two submissions can both pass the first count. This one includes the
-  // row just written, so only the submissions within the limit go on to
-  // notify the admins; the extra row stays as the record.
+  // row just written, so at most one of them can pass; in a race both may
+  // be refused. A refused row stays stored and notifies no one.
   const afterInsert = await countRecent();
   if (afterInsert.error) {
     logError("Failed to recheck feedback rate limit", afterInsert.error, { route: "/api/feedback" });
