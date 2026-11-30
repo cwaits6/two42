@@ -24,10 +24,6 @@ function client(kind: Call["client"]) {
         is: (...args: unknown[]) => (call.filters.push(["is", ...args]), builder),
         not: (...args: unknown[]) => (call.filters.push(["not", ...args]), builder),
         or: (...args: unknown[]) => (call.filters.push(["or", ...args]), builder),
-        maybeSingle() {
-          calls.push(call);
-          return Promise.resolve(respond(call));
-        },
         then(resolve: (v: Result) => unknown) {
           calls.push(call);
           return Promise.resolve(respond(call)).then(resolve);
@@ -49,17 +45,14 @@ vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args
 const { POST } = await import("@/app/api/group-invites/[inviteId]/revoke/route");
 
 const INVITE = "11111111-1111-4111-8111-111111111111";
-const EARLIER = "2026-01-01T00:00:00.000Z";
 const revoke = (inviteId = INVITE) => POST(new Request("https://two42.example"), { params: Promise.resolve({ inviteId }) });
 
 const isRevoke = (c: Call) => c.client === "request" && c.table === "group_invites" && c.op === "update";
-const isRead = (c: Call) => c.client === "request" && c.table === "group_invites" && c.op === "select";
 const isExpire = (c: Call) => c.client === "service" && c.table === "access_requests" && c.op === "update";
 
-function responds(opts: { revoked?: Result; read?: Result; expire?: Result }) {
+function responds(opts: { revoked?: Result; expire?: Result }) {
   respond = (call) => {
     if (isRevoke(call)) return opts.revoked ?? { data: [{ revoked_at: (call.payload as { revoked_at: string }).revoked_at }], error: null };
-    if (isRead(call)) return opts.read ?? { data: null, error: null };
     if (isExpire(call)) return opts.expire ?? { data: null, error: null };
     throw new Error(`unexpected ${call.client} ${call.op} on ${call.table}`);
   };
@@ -83,7 +76,6 @@ describe("POST /api/group-invites/[inviteId]/revoke", () => {
     expect(revoked.filters).toEqual([
       ["eq", "id", INVITE],
       ["eq", "org_id", "org-a"],
-      ["is", "revoked_at", null],
     ]);
     const expired = calls.find(isExpire)!;
     expect(expired.payload).toEqual({ token_expires_at: revoked_at });
@@ -102,17 +94,16 @@ describe("POST /api/group-invites/[inviteId]/revoke", () => {
   });
 
   it("answers a link the caller cannot manage, or in another church, with a 404 and writes nothing with the service key", async () => {
-    responds({ revoked: { data: [], error: null }, read: { data: null, error: null } });
+    responds({ revoked: { data: [], error: null } });
     expect((await revoke()).status).toBe(404);
     expect(calls.some(isExpire)).toBe(false);
   });
 
-  it("expires the setup links again for a link already revoked, keeping its revoke time", async () => {
-    responds({ revoked: { data: [], error: null }, read: { data: { revoked_at: EARLIER }, error: null } });
-    const res = await revoke();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ revoked_at: EARLIER });
-    expect(calls.some(isExpire)).toBe(true);
+  it("revokes a link already revoked again and expires its setup links again", async () => {
+    expect((await revoke()).status).toBe(200);
+    expect((await revoke()).status).toBe(200);
+    expect(calls.filter(isRevoke)).toHaveLength(2);
+    expect(calls.filter(isExpire)).toHaveLength(2);
   });
 
   it("fails, and logs, when the setup links could not be expired", async () => {
