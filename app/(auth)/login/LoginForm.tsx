@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { failureMessage } from "@/lib/errorCopy";
 import Link from "next/link";
@@ -81,10 +81,12 @@ export function LoginForm() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-5">
+        <RequiredLegend />
         <div className="space-y-1.5">
           <Label
             htmlFor="email"
             className="font-sans text-lg font-semibold text-foreground"
+            required
           >
             Email
           </Label>
@@ -102,6 +104,7 @@ export function LoginForm() {
           <Label
             htmlFor="password"
             className="font-sans text-lg font-semibold text-foreground"
+            required
           >
             Password
           </Label>

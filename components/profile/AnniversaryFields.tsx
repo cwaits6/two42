@@ -60,7 +60,7 @@ export function AnniversaryFields({
           type="number"
           min="1900"
           placeholder="Year"
-          aria-label="Anniversary year (optional)"
+          aria-label="Anniversary year"
           value={year}
           onChange={(e) => onChange({ anniversary_year: e.target.value })}
           className="py-5 text-base"

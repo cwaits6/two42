@@ -20,7 +20,7 @@ import {
 } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -167,10 +167,6 @@ type FieldErrors = Partial<
 >;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
-
-function Optional() {
-  return <span className="font-normal text-muted-foreground">(optional)</span>;
-}
 
 export function ProfileForm({
   profile,
@@ -556,6 +552,8 @@ export function ProfileForm({
             </div>
           )}
 
+          {(!nameLocked || isAdmin) && <RequiredLegend />}
+
           {/* Name */}
           {nameLocked ? (
             <div className="grid gap-4 sm:grid-cols-2">
@@ -565,7 +563,7 @@ export function ProfileForm({
           ) : (
           <div className={familySurname ? "space-y-2" : "grid gap-4 sm:grid-cols-2"}>
             <div className="space-y-2">
-              <Label htmlFor="first_name" className="text-base">
+              <Label htmlFor="first_name" className="text-base" required>
                 First name
               </Label>
               <Input
@@ -599,7 +597,7 @@ export function ProfileForm({
             )}
             {(!familySurname || differentLastName) && (
               <div className="space-y-2">
-                <Label htmlFor="last_name" className="text-base">
+                <Label htmlFor="last_name" className="text-base" required>
                   Last name
                 </Label>
                 <Input
@@ -624,7 +622,7 @@ export function ProfileForm({
 
           <div className="space-y-2">
             <Label htmlFor="preferred_name" className="text-base">
-              Preferred name <Optional />
+              Preferred name
             </Label>
             <Input
               id="preferred_name"
@@ -646,7 +644,7 @@ export function ProfileForm({
             ) : (
             <div className="space-y-2">
               <Label htmlFor="title" className="text-base">
-                Title <Optional />
+                Title
               </Label>
               <Input
                 id="title"
@@ -665,7 +663,7 @@ export function ProfileForm({
             ) : (
             <div className="space-y-2">
               <Label htmlFor="suffix" className="text-base">
-                Suffix <Optional />
+                Suffix
               </Label>
               <Input
                 id="suffix"
@@ -691,7 +689,7 @@ export function ProfileForm({
           <div className="space-y-2">
             {canSeeEmail && (
               <>
-                <Label htmlFor="email" className="text-base">
+                <Label htmlFor="email" className="text-base" required={isAdmin}>
                   Email
                 </Label>
                 <Input
@@ -700,6 +698,7 @@ export function ProfileForm({
                   value={state.email}
                   onChange={(e) => update("email", e.target.value)}
                   disabled={!isAdmin}
+                  aria-required={isAdmin || undefined}
                   className="py-5 text-base"
                   {...invalidFieldProps("email", errors.email)}
                 />
@@ -718,7 +717,7 @@ export function ProfileForm({
           {/* Phones */}
           <div className="space-y-2">
             <Label htmlFor="phone_mobile" className="text-base">
-              Mobile phone <Optional />
+              Mobile phone
             </Label>
             <Input
               id="phone_mobile"
@@ -737,7 +736,7 @@ export function ProfileForm({
           </div>
           <div className="space-y-2">
             <Label htmlFor="phone_home" className="text-base">
-              Home phone <Optional />
+              Home phone
             </Label>
             <Input
               id="phone_home"
@@ -755,7 +754,7 @@ export function ProfileForm({
           </div>
           <div className="space-y-2">
             <Label htmlFor="phone_work" className="text-base">
-              Work phone <Optional />
+              Work phone
             </Label>
             <Input
               id="phone_work"
@@ -778,7 +777,7 @@ export function ProfileForm({
           {/* Birthday */}
           <div className="space-y-2">
             <Label className="text-base">
-              Birthday <Optional />
+              Birthday
             </Label>
             <div className="grid grid-cols-[1.6fr_1fr_1fr] gap-3">
               <MonthSelect
@@ -818,11 +817,11 @@ export function ProfileForm({
                 type="number"
                 min="1900"
                 max="2100"
-                placeholder="Year (optional)"
+                placeholder="Year"
                 value={state.birth_year}
                 onChange={(e) => update("birth_year", e.target.value)}
                 className="py-5 text-base"
-                aria-label="Year (optional)"
+                aria-label="Year"
                 {...invalidFieldProps("birth_year", errors.birth_year)}
               />
             </div>
@@ -874,7 +873,7 @@ export function ProfileForm({
             <>
               <div className="space-y-2">
                 <Label htmlFor="address_line1" className="text-base">
-                  Street address <Optional />
+                  Street address
                 </Label>
                 <Input
                   id="address_line1"
@@ -892,7 +891,7 @@ export function ProfileForm({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="address_line2" className="text-base">
-                  Apt / unit <Optional />
+                  Apt / unit
                 </Label>
                 <Input
                   id="address_line2"
@@ -911,7 +910,7 @@ export function ProfileForm({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">
                 <div className="space-y-2 sm:col-span-3">
                   <Label htmlFor="city" className="text-base">
-                    City <Optional />
+                    City
                   </Label>
                   <Input
                     id="city"
@@ -925,7 +924,7 @@ export function ProfileForm({
                 </div>
                 <div className="space-y-2 sm:col-span-1">
                   <Label htmlFor="state" className="text-base">
-                    State <Optional />
+                    State
                   </Label>
                   <Input
                     id="state"
@@ -942,7 +941,7 @@ export function ProfileForm({
                 </div>
                 <div className="space-y-2 sm:col-span-2">
                   <Label htmlFor="postal_code" className="text-base">
-                    ZIP <Optional />
+                    ZIP
                   </Label>
                   <Input
                     id="postal_code"
@@ -964,7 +963,7 @@ export function ProfileForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="occupation" className="text-base">
-                Occupation <Optional />
+                Occupation
               </Label>
               <Input
                 id="occupation"
@@ -976,7 +975,7 @@ export function ProfileForm({
             </div>
             <div className="space-y-2">
               <Label htmlFor="employer" className="text-base">
-                Employer <Optional />
+                Employer
               </Label>
               <Input
                 id="employer"

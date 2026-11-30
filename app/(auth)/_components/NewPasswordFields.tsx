@@ -20,7 +20,7 @@ export function NewPasswordFields({
   return (
     <>
       <div className="space-y-1.5">
-        <Label htmlFor="password" className={LABEL}>
+        <Label htmlFor="password" className={LABEL} required>
           {label}
         </Label>
         <Input
@@ -37,7 +37,7 @@ export function NewPasswordFields({
         <FieldError fieldId="password" message={errors.password} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="confirmPassword" className={LABEL}>
+        <Label htmlFor="confirmPassword" className={LABEL} required>
           Confirm password
         </Label>
         <Input

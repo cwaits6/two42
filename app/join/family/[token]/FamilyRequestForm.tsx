@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { failureMessage } from "@/lib/errorCopy";
 import { AccountAgeNotice } from "@/app/(auth)/_components/AccountAgeNotice";
@@ -87,12 +87,14 @@ export function FamilyRequestForm({ token, email }: FamilyRequestFormProps) {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-5">
+      <RequiredLegend />
       <div className="space-y-1.5">
-        <Label htmlFor="family-name" className={LABEL}>
+        <Label htmlFor="family-name" className={LABEL} required>
           Name
         </Label>
         <Input
           id="family-name"
+          aria-required="true"
           name="name"
           autoComplete="name"
           value={name}
@@ -114,7 +116,7 @@ export function FamilyRequestForm({ token, email }: FamilyRequestFormProps) {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="family-message" className={LABEL}>
-          Message (optional)
+          Message
         </Label>
         <Textarea
           id="family-message"

@@ -7,7 +7,7 @@ import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/uploadImage";
 import { relObjectPath } from "@/lib/storagePaths";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -794,10 +794,12 @@ export function HouseholdsManager() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="family_name">Household name</Label>
+              <Label htmlFor="family_name" required>Household name</Label>
               <Input
                 id="family_name"
+                aria-required="true"
                 value={form.family_name}
                 onChange={(e) =>
                   setForm({ ...form, family_name: e.target.value })
@@ -1074,13 +1076,16 @@ export function HouseholdsManager() {
                       <DirectoryNotice />
                       {memberIsChildWithoutAccount && <ChildListingNotice />}
 
+                      <RequiredLegend />
+
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
-                          <Label htmlFor="fm_first">
+                          <Label htmlFor="fm_first" required>
                             First name
                           </Label>
                           <Input
                             id="fm_first"
+                            aria-required="true"
                             value={memberForm.first_name}
                             onChange={(e) => {
                               setMemberForm({ ...memberForm, first_name: e.target.value });
@@ -1146,7 +1151,7 @@ export function HouseholdsManager() {
                       </div>
 
                       <div>
-                        <Label>Birthday (optional)</Label>
+                        <Label>Birthday</Label>
                         {editingMember?.claimed_profile_id && (
                           <p className="text-base text-muted-foreground mt-1">
                             The directory shows the birthday on {editingMember.first_name}&apos;s profile. Change that

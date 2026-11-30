@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -296,16 +296,18 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
         </Card>
       )}
 
+      <RequiredLegend />
       {/* Name */}
       <Card>
         <CardContent className="pt-6 space-y-5">
           <div className={familySurname ? "space-y-3" : "grid sm:grid-cols-2 gap-4"}>
             <div className="space-y-2">
-              <Label htmlFor="first_name" className="text-base">
+              <Label htmlFor="first_name" className="text-base" required>
                 First name
               </Label>
               <Input
                 id="first_name"
+                aria-required="true"
                 value={firstName}
                 onChange={(e) => {
                   setFirstName(e.target.value);
@@ -352,8 +354,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
 
           <div className="space-y-2">
             <Label htmlFor="preferred_name" className="text-base">
-              Preferred name{" "}
-              <span className="text-muted-foreground font-normal">(optional)</span>
+              Preferred name
             </Label>
             <Input
               id="preferred_name"
@@ -408,7 +409,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
           {relationship === "child" && (
             <div className="space-y-2">
               <Label htmlFor="grade" className="text-base">
-                Grade <span className="text-muted-foreground font-normal">(optional)</span>
+                Grade
               </Label>
               <Select
                 items={GRADE_ITEMS}
@@ -441,7 +442,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
       <Card>
         <CardContent className="pt-6 space-y-4">
           <p className="text-base font-semibold">
-            Birthday <span className="font-normal text-muted-foreground">(optional)</span>
+            Birthday
           </p>
           <div
             className={

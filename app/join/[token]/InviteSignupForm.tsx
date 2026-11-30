@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { INVITE_INVALID_TEXT } from "@/lib/groups/invites";
 import { AccountAgeNotice } from "@/app/(auth)/_components/AccountAgeNotice";
 import { useFieldFocus } from "@/app/(auth)/_components/useFieldFocus";
@@ -106,8 +106,9 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <RequiredLegend />
       <div className="space-y-1.5">
-        <Label htmlFor="invite-name" className={LABEL}>
+        <Label htmlFor="invite-name" className={LABEL} required>
           Name
         </Label>
         <Input
@@ -127,7 +128,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
         <FieldError fieldId="invite-name" message={nameError} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="invite-email" className={LABEL}>
+        <Label htmlFor="invite-email" className={LABEL} required>
           Email
         </Label>
         <Input

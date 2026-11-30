@@ -13,7 +13,7 @@ import {
 import { failureMessage } from "@/lib/errorCopy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -84,10 +84,6 @@ const ANNIVERSARY_PART: Record<AnniversaryField, "month" | "day" | "year"> = {
   anniversary_year: "year",
 };
 
-const optional = (
-  <span className="font-normal text-muted-foreground">(optional)</span>
-);
-
 function StepHeading({ name, intro }: { name: StepName; intro: string }) {
   return (
     <div>
@@ -149,7 +145,7 @@ function BirthdayFields({
             type="number"
             min="1900"
             placeholder="Year"
-            aria-label="Year (optional)"
+            aria-label="Year"
             value={year}
             onChange={(e) => onChange("birth_year", e.target.value)}
             className="py-5 text-base"
@@ -189,13 +185,15 @@ function PersonAddForm({
     <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
       <h3 className="text-xl">{label}</h3>
       {childWithoutAccount && <ChildListingNotice />}
+      <RequiredLegend />
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="add_first_name" className="text-base">
+          <Label htmlFor="add_first_name" className="text-base" required>
             First name
           </Label>
           <Input
             id="add_first_name"
+            aria-required="true"
             value={draft.first_name}
             onChange={(e) => setDraft((d) => ({ ...d, first_name: e.target.value }))}
             className="py-5 text-base"
@@ -205,7 +203,7 @@ function PersonAddForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor="add_last_name" className="text-base">
-            Last name {optional}
+            Last name
           </Label>
           <Input
             id="add_last_name"
@@ -219,7 +217,7 @@ function PersonAddForm({
         </div>
       </div>
       <div className="space-y-2">
-        <p className="text-base font-medium">Birthday {optional}</p>
+        <p className="text-base font-medium">Birthday</p>
         <BirthdayFields
           idPrefix="add_"
           month={draft.birth_month}
@@ -679,13 +677,16 @@ export function SetupWizard({
                   <LockedValue id="last_name" label="Last name" value={lastName} />
                 </div>
               ) : (
+                <>
+                <RequiredLegend />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor="first_name" className="text-base">
+                    <Label htmlFor="first_name" className="text-base" required>
                       First name
                     </Label>
                     <Input
                       id="first_name"
+                      aria-required="true"
                       value={firstName}
                       onChange={(e) => {
                         setFirstName(e.target.value);
@@ -699,11 +700,12 @@ export function SetupWizard({
                     <FieldError fieldId="first_name" message={errors.first_name} />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="last_name" className="text-base">
+                    <Label htmlFor="last_name" className="text-base" required>
                       Last name
                     </Label>
                     <Input
                       id="last_name"
+                      aria-required="true"
                       value={lastName}
                       onChange={(e) => {
                         setLastName(e.target.value);
@@ -717,11 +719,12 @@ export function SetupWizard({
                     <FieldError fieldId="last_name" message={errors.last_name} />
                   </div>
                 </div>
+                </>
               )}
 
               <div className="space-y-2">
                 <Label htmlFor="preferred_name" className="text-base">
-                  Preferred name {optional}
+                  Preferred name
                 </Label>
                 <Input
                   id="preferred_name"
@@ -743,7 +746,7 @@ export function SetupWizard({
               <Separator />
 
               <div className="space-y-2">
-                <p className="text-base font-medium">Birthday {optional}</p>
+                <p className="text-base font-medium">Birthday</p>
                 <BirthdayFields
                   idPrefix=""
                   month={birthMonth}
@@ -766,7 +769,7 @@ export function SetupWizard({
             <>
               <div className="space-y-2">
                 <Label htmlFor="phone_mobile" className="text-base">
-                  Mobile phone {optional}
+                  Mobile phone
                 </Label>
                 <Input
                   id="phone_mobile"
@@ -809,7 +812,7 @@ export function SetupWizard({
                   <Separator />
                   <div className="space-y-2">
                     <Label htmlFor="phone_home" className="text-base">
-                      Home phone {optional}
+                      Home phone
                     </Label>
                     <Input
                       id="phone_home"
@@ -828,7 +831,7 @@ export function SetupWizard({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="phone_work" className="text-base">
-                      Work phone {optional}
+                      Work phone
                     </Label>
                     <Input
                       id="phone_work"
@@ -982,7 +985,7 @@ export function SetupWizard({
 
                   {hasSpouse && (
                     <div className="space-y-2">
-                      <p className="text-base font-medium">Anniversary {optional}</p>
+                      <p className="text-base font-medium">Anniversary</p>
                       <AnniversaryFields
                         month={anniversary.month}
                         day={anniversary.day}
@@ -1039,7 +1042,7 @@ export function SetupWizard({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="occupation" className="text-base">
-                  Occupation {optional}
+                  Occupation
                 </Label>
                 <Input
                   id="occupation"
@@ -1051,7 +1054,7 @@ export function SetupWizard({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="employer" className="text-base">
-                  Employer {optional}
+                  Employer
                 </Label>
                 <Input
                   id="employer"
