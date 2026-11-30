@@ -3,7 +3,7 @@
 // created an account, and one invalid answer for everything else.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupUserId } from "../setup-link";
+import { SETUP_ROW_INVITE, setupUserId } from "../setup-link";
 import { SETUP_STATUS, type SetupLink } from "../setup-response";
 
 const createServiceClient = vi.fn();
@@ -35,6 +35,12 @@ const LIVE = {
 const EXPIRED = { ...LIVE, token_expires_at: new Date(Date.now() - 1000).toISOString() };
 const FROM_REVOKED_INVITE = { ...LIVE, group_invite: { revoked_at: new Date(Date.now() - 1000).toISOString() } };
 
+/** PostgREST returns the invite embed only when the select names it. */
+function withSelectedInvite(row: unknown, columns: string) {
+  if (!row || typeof row !== "object" || columns.includes(SETUP_ROW_INVITE)) return row ?? null;
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== "group_invite"));
+}
+
 function fakeService(opts: {
   row?: unknown;
   lookupError?: unknown;
@@ -47,10 +53,14 @@ function fakeService(opts: {
       ? { data: { user: { id, email: LIVE.email } }, error: null }
       : { data: { user: null }, error: { status: 404, code: "user_not_found", message: "nope" } };
   });
+  let columns = "";
   const chain = {
-    select: () => chain,
+    select: (selected: string) => {
+      columns = selected;
+      return chain;
+    },
     eq: () => chain,
-    maybeSingle: async () => ({ data: opts.row ?? null, error: opts.lookupError ?? null }),
+    maybeSingle: async () => ({ data: withSelectedInvite(opts.row, columns), error: opts.lookupError ?? null }),
   };
   createServiceClient.mockResolvedValue({ from: () => chain, auth: { admin: { getUserById } } });
   return { getUserById };

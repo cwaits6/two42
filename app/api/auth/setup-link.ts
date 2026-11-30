@@ -53,11 +53,18 @@ export async function findSetupAccount(
 /** The only status a setup link's access request may have for the link to work. */
 export const SETUP_LINK_STATUS = "approved" satisfies AccessRequestStatus;
 
+/**
+ * The invite link a setup token was issued from, for the token-row select of
+ * every route that classifies a setup row. Without it a revoked invite's link
+ * reads as live.
+ */
+export const SETUP_ROW_INVITE = "group_invite:group_invites!access_requests_group_invite_id_fkey(revoked_at)";
+
 type SetupRowFields = {
   org_id: string | null;
   token_expires_at: string | null;
-  /** The invite link the token was issued from. The untyped service client types the embed as a list. */
-  group_invite?: { revoked_at: string | null } | { revoked_at: string | null }[] | null;
+  /** Selected through SETUP_ROW_INVITE. The untyped service client types the embed as a list. */
+  group_invite: { revoked_at: string | null } | { revoked_at: string | null }[] | null;
 };
 
 export type SetupRowState<T> =

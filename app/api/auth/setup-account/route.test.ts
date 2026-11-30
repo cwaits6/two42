@@ -4,7 +4,7 @@
 // a link that a retry can finish. Mocks the service client and the logger.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupUserId } from "../setup-link";
+import { SETUP_ROW_INVITE, setupUserId } from "../setup-link";
 import { SETUP_STATUS } from "../setup-response";
 
 const createServiceClient = vi.fn();
@@ -60,11 +60,18 @@ const BASE_ROW: Row = {
 type Call = {
   table: string;
   op: "select" | "update";
+  columns?: string;
   payload?: unknown;
   eqs: [string, unknown][];
   ors?: string[];
 };
 type Result = { data: unknown; error: unknown };
+
+/** PostgREST returns the invite embed only when the select names it. */
+function withSelectedInvite(row: Row, columns: string | undefined) {
+  if (columns?.includes(SETUP_ROW_INVITE)) return row;
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== "group_invite"));
+}
 type AuthError = { status?: number; code?: string; message: string };
 
 const USER_NOT_FOUND: AuthError = { status: 404, code: "user_not_found", message: "User not found" };
@@ -85,7 +92,8 @@ function fakeService(opts: {
     const custom = opts.respond?.(call);
     if (custom) return custom;
     if (call.table === "access_requests" && call.op === "select") {
-      return { data: opts.row === undefined ? BASE_ROW : opts.row, error: opts.lookupError ?? null };
+      const row = opts.row === undefined ? BASE_ROW : opts.row;
+      return { data: row && withSelectedInvite(row, call.columns), error: opts.lookupError ?? null };
     }
     if (call.table === "family_invites" && call.op === "select") {
       return { data: opts.invite ?? null, error: null };
@@ -118,7 +126,8 @@ function fakeService(opts: {
     from(table: string) {
       const call: Call = { table, op: "select", eqs: [] };
       const builder = {
-        select() {
+        select(columns?: string) {
+          if (call.op === "select") call.columns = columns;
           return builder;
         },
         update(payload: unknown) {

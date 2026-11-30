@@ -33,7 +33,11 @@ describe("readSetupToken", () => {
 
 describe("classifySetupRow", () => {
   const now = new Date("2026-06-01T00:00:00Z");
-  const row = (token_expires_at: string | null, org_id: string | null = "org-1") => ({ org_id, token_expires_at });
+  const row = (token_expires_at: string | null, org_id: string | null = "org-1") => ({
+    org_id,
+    token_expires_at,
+    group_invite: null,
+  });
 
   it("calls a missing row or one without an org unknown", () => {
     expect(classifySetupRow(null, now).state).toBe("unknown");
