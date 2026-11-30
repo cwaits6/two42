@@ -454,8 +454,9 @@ the policy shapes and the member / leader / org-admin read and write matrix.
 The content policies themselves gate on `is_group_member(group_id)` /
 `is_group_leader(group_id)` — see "Group visibility" in
 [`tenancy-model.md`](tenancy-model.md). `giving_can_manage_fund(_fund_id)`
-now resolves the fund's group and admits its leaders or (when stewards may
-manage) its steward; the org admin arm is gone from it, as from every
+now resolves the fund's group and admits whoever holds the group's `giving`
+ability through `has_group_ability()` (its leaders always do) or (when
+stewards may manage) its steward; the org admin arm is gone from it, as from every
 content policy.
 
 The people layer's directory boundary
@@ -623,23 +624,24 @@ policy (members and admins only) cannot express without widening every
   invite-link wrapper that has validated its token may call it later and
   needs no further grant; if that wrapper runs on the service client it
   grants `service_role` EXECUTE on the core in its own migration.
-- `pending_group_join_requests(_group_id)` — the leader's review list.
+- `pending_group_join_requests(_group_id)` — the group's review list.
   Tenant anchor: the caller's own `profiles` row; rows only when the caller
-  leads the group (`is_group_leader()`) or is an org admin (`is_admin()`),
-  else empty. Returns id, created_at, first_name, last_name, preferred_name,
+  holds the group's `members` ability (`has_group_ability()`, which every
+  leader does) or is an org admin (`is_admin()`), else empty. Returns id, created_at, first_name, last_name, preferred_name,
   email (NULL when the requester set `hide_email`) and suffix for pending
   requests only; the current body is in `20261208000000_profile_fields.sql`.
   Read-only. EXECUTE: `authenticated` only.
 - `review_group_join_request(_request_id, _approve)` — approve or decline.
   Tenant anchor: the caller's own `profiles` row; the request is selected
-  by id **and** that org with `for update`, and the caller must lead its
-  group or be an org admin, so a foreign, missing, decided or
+  by id **and** that org with `for update`, and the caller must hold its
+  group's `members` ability or be an org admin, so a foreign, missing, decided or
   not-permitted id is the same `GJ004`. Approve asserts the requester is
   still an approved member (`GJ002`), inserts the membership and stamps
   the row in one transaction. EXECUTE: `authenticated` only.
 
 `group_join_requests` carries the restrictive isolation floor, one SELECT
-policy (the requester, the group's leaders, org admins) and **no client
+policy (the requester, holders of the group's `members` ability — its leaders
+always — and org admins) and **no client
 write grant** — table-level INSERT, UPDATE and DELETE are revoked from
 `anon` and `authenticated`, so a direct write fails with `42501` instead
 of matching zero rows; only the functions above write it. The org switch
@@ -704,7 +706,8 @@ assertions in their bodies are the tenant boundary; no lint sees them**.
   the one-group fallback.
 
 `group_invites` carries the restrictive isolation floor and three permissive
-policies for the group's leaders and org admins — SELECT, INSERT
+policies for holders of the group's `members` ability (its leaders always) and
+org admins — SELECT, INSERT
 (`created_by` must be the caller, `revoked_at` null) and UPDATE confined by
 column grant to `revoked_at`, whose `WITH CHECK` refuses to clear it again.
 No DELETE policy and no DELETE privilege, so a link stays as the audit trail
@@ -858,7 +861,7 @@ church from the signed-in person through `app_request_org_id()`, sets an empty
   the team reaches: an address on file, not pending, announcements on, the
   same rule `app/api/serving/broadcast/route.ts` sends by. The team row is
   read under the caller's org, and the count is NULL unless the caller leads
-  that team or its group. It returns a number and never an address.
+  that team or holds its group's `teams` ability (every leader does). It returns a number and never an address.
 
 The grant matrix, each arm, the mirror of the read policy and the second-church
 cases are pinned by `supabase/tests/hidden_email_suite.sql`, and all three are

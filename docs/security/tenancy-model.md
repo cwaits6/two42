@@ -157,7 +157,11 @@ org. Every permissive policy on the four group tables composes as
   (`profile_id = auth.uid()`) so a member can resolve their own memberships
   before any group context exists;
 - write: `org_id = (select app_request_org_id()) and (is_admin() or
-  is_group_leader(group_id))`; group *deletion* is org-admin only, and
+  is_group_leader(group_id))`, plus a `has_group_ability()` arm where a part
+  of the job reaches a table: `members` inserts and deletes `group_members`
+  rows whose `role = 'member'` (changing a role stays with leaders and org
+  admins) and writes the labels, `teams` writes `teams`, and `team_members`
+  goes through `can_change_team_members()`; group *deletion* is org-admin only, and
   creation goes through `group_create()` under the org's
   `group_creation_policy` (see "Group creation" below) — the "Admins can
   insert groups" policy stays but nothing in the app uses it.
@@ -711,8 +715,8 @@ calendar or the group's subscription.
 Two things are private, and each lives in its own table because a row policy
 cannot hide one column:
 
-- **A host's address** (`supper_party_addresses`): read by the party, the
-  group's leaders, and the parties seated at a table one of that party's
+- **A host's address** (`supper_party_addresses`): read by the party, whoever
+  holds the group's `supper_club` ability (its leaders always), and the parties seated at a table one of that party's
   suppers is at, while the host is still seated there and only for a supper
   the guest's own seat was in place for (`seated_at <= starts_at`,
   `supper_address_party_ids()` since
@@ -754,11 +758,12 @@ member and someone outside the group see, on the Supper club page and on Home.
 
 ### Group invite links
 
-A group's leaders and the org's admins mint links into that group
+Whoever holds a group's `members` ability (its leaders always) and the org's
+admins mint links into that group
 (`20261027000000_group_invites.sql`). `group_invites` (`org_id` default
 `app_current_org_id()`, the restrictive isolation floor, a composite FK into
 `groups`, a DB-minted plaintext `uuid` token, `expires_at`, `max_uses`,
-`revoked_at`) is read, created and revoked by the leaders and admins under
+`revoked_at`) is read, created and revoked by those holders and admins under
 three permissive policies; the UPDATE is confined by column grant to
 `revoked_at` and cannot clear it again, and there is no DELETE policy or
 privilege. `group_invite_uses` holds one row per redemption, is readable by
