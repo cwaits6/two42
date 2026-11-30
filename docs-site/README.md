@@ -21,7 +21,7 @@ npm run check:links   # every internal link and #heading in the content and the 
 npm run check:sources # every page lists sources, and every glob matches a tracked file
 npm run check:env     # every variable in .env.example, set or commented out, is on the Environment variables page
 npm test              # unit tests for the scripts in scripts/
-npm run build         # static export to out/
+npm run build         # older releases' docs from the tags, then the static export to out/
 ```
 
 CI runs all of them in `.github/workflows/docs-site.yml`.
@@ -58,6 +58,16 @@ When a change touches a listed file but nobody can see the difference, add the `
 ## Where things live
 
 - `content/docs/` holds the pages as MDX, one folder per section (`use`, `administer`, `run`, `develop`). Each folder's `meta.json` sets the page order.
+- `content/versions/<version>/` holds older releases' docs. It is generated and git-ignored; never edit it. The checks above read `content/docs/` only.
 - `public/docs/<section>/<old-slug>.html` keeps a moved page's old URL working. The site is a static export, so `redirects()` in `next.config.mjs` is not applied; when a page moves, add a stub here with a `<meta http-equiv="refresh">` and a canonical link to the new page.
 - `app/global.css` maps the two42 palette from `docs/design/DESIGN.md` onto the Fumadocs theme, light and dark.
 - `public/brand/` holds copies of the app's wordmark and mark SVGs (`public/brand/` in the app), and `app/icon.svg` is a copy of the app's `app/icon.svg`. Nothing keeps them in step: when the app's brand files or the palette in `docs/design/DESIGN.md` change, update these copies and `app/global.css` in the same change.
+
+## Older releases
+
+`npm run build` runs `scripts/build-versions.mjs` first. It takes the newest patch tag of each minor release from v0.33.0 up to, not including, the release being built (the version in the repository's `package.json`), and extracts each tag's `docs-site/content/docs` with `git archive` into `content/versions/v<major>.<minor>/`. `lib/versions.ts` reads that folder as a second Fumadocs collection with one loader per release, served at `/docs/v<major>.<minor>/...` beside the current docs at `/docs/...`.
+
+- With no release tags, as in CI's shallow checkout, the build logs one line and builds the current docs alone. The release workflow's docs job fetches every tag.
+- `DOCS_MAX_VERSIONS` caps how many older releases are built, newest first. Unset keeps the newest 25; older releases' docs stay readable on GitHub at their tag, under `docs-site/content/docs`.
+- An older page may use a component the site no longer has: it renders its children alone. A frontmatter field the current schema requires gets a default in the versions collection's schema (`lib/version-schema.mjs`).
+- Nothing needs setting up on Vercel: every release is part of the one static export, and `vercel.json` redirects `/docs/latest/...` to `/docs/...`.

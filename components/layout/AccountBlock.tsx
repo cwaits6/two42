@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOutHere } from "@/lib/signOut";
+import { APP_VERSION } from "@/lib/version";
 import type { Account } from "./account";
 
 // Clears the phone bar, which sits above the menu while the drawer is open.
@@ -95,6 +96,7 @@ export function AccountBlock({
           <LogOut className="h-5 w-5" aria-hidden="true" />
           Sign out
         </DropdownMenuItem>
+        <p className="px-2.5 pb-1 pt-2 text-sm text-muted-foreground">{APP_VERSION}</p>
       </DropdownMenuContent>
     </DropdownMenu>
   );

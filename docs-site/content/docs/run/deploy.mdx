@@ -16,6 +16,10 @@ sources:
   - "SECURITY.md"
   - "public/.well-known/security.txt"
   - "docs/legal/README.md"
+  - "lib/version.ts"
+  - "docs-site/scripts/build-versions.mjs"
+  - "docs-site/lib/versions.ts"
+  - "docs-site/components/site-footer.tsx"
 ---
 
 You need a Supabase project, a Resend account with a verified sending domain, a host for the Next.js app, and a domain. See [Requirements](/docs/run/requirements).
@@ -122,7 +126,7 @@ This repository deploys only from GitHub Actions. Pull requests get no deploymen
 Every push to `main` runs **Deploy staging** ([`.github/workflows/deploy-staging.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-staging.yml)). Two jobs start together:
 
 - `supabase db push` to the staging Supabase project, then `supabase functions deploy` to the same project.
-- `vercel pull --environment=preview`, `vercel build` and `vercel deploy --prebuilt` for the app. The new deployment takes no traffic yet.
+- `vercel pull --environment=preview`, `vercel build` and `vercel deploy --prebuilt` for the app. The new deployment takes no traffic yet. The build is given `BUILD_CHANNEL=staging` and the commit as `BUILD_COMMIT`, so the app shows its version as `v<version>+<commit>`, such as `v0.34.0+abc1234`, at the foot of signed-out pages and under **Sign out** in the account menu. The run stops before deploying if that value is missing from the build.
 
 When both succeed:
 
@@ -140,15 +144,31 @@ Run it by hand from `main` (Actions → Deploy staging → Run workflow) to depl
 Merging the release pull request is the only step. release-please tags `v<version>` and publishes the release, and **Deploy release** ([`.github/workflows/deploy-release.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-release.yml)) builds from that tag. Two jobs start together:
 
 - `supabase db push` to the production Supabase project, then `supabase functions deploy` to the same project.
-- `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod --skip-domain` for the app, which keeps the new deployment off the production domains.
+- `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod --skip-domain` for the app, which keeps the new deployment off the production domains. The build is given `BUILD_CHANNEL=production`, so the app shows its version as `v<version>`, such as `v0.34.0`.
 
-When both succeed, `vercel promote` puts the new app on the production domains, then the docs site deploys with `vercel deploy --prebuilt --prod`.
+When both succeed, `vercel promote` puts the new app on the production domains, then the docs site deploys with `vercel deploy --prebuilt --prod`. The docs build fetches every release tag and adds the docs of each older release ([Docs for older releases](#docs-for-older-releases)), and its footer shows the same version as the app. Each build stops before deploying if its version is missing from the build.
+
+Any other build, such as `npm run dev` or a local `npm run build`, shows `dev`.
 
 The run's summary names the tag, the commit and the addresses.
 
+### Docs for older releases
+
+The docs site keeps the docs of every earlier minor release beside the current ones:
+
+- `/docs/...` is the current release's docs, from `docs-site/content/docs`.
+- `/docs/v0.33/...` is each earlier minor release's docs, as of its newest patch tag. Releases from v0.33.0 on have docs.
+- `/docs/latest/...` redirects to `/docs/...` (`docs-site/vercel.json`).
+
+Before `next build`, `docs-site/scripts/build-versions.mjs` reads the release tags, keeps the newest patch tag of each minor release older than the one being built, and extracts each tag's `docs-site/content/docs` with `git archive` into `docs-site/content/versions/<version>/`. That folder is git-ignored and rebuilt by every build; nothing for a release is committed. With no tags, as in a shallow clone, the build logs one line and builds the current docs alone.
+
+A version picker at the top of the sidebar lists **Latest** and then each older release, newest first, and opens the same page in the chosen release, or its home page when the page didn't exist then. Every older page carries a banner linking to the current docs, is marked `noindex`, and names the current page as its canonical address. Search finds only pages in the release being read. The sitemap lists only the current docs.
+
+The site keeps the newest 25 older releases. To keep a different number, set the `DOCS_MAX_VERSIONS` variable on the `production` environment to the number of older releases to keep, newest first. A release older than that is still readable on GitHub: open the repository at its tag and go to `docs-site/content/docs`. Nothing needs setting up on Vercel: the versions are part of the one docs deployment.
+
 ### Put an older release back
 
-Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
+Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. The docs come back as that tag had them, listing only the releases before it. A release from before the app and the docs showed their version skips the check that the build shows it. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
 
 ### Set it up
 
@@ -158,7 +178,7 @@ Under the repository's Settings → Environments, create three environments.
 |---|---|---|---|
 | `staging` | any branch, since the pull request checks read it | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the staging project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | `STAGING_ALIAS`, such as `your-app-staging.vercel.app` |
 | `production-checks` | `main` only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and a `SUPABASE_ACCESS_TOKEN` for the production project limited to Project Settings read and Database read, for the scheduled-jobs check ([Edge functions](/docs/run/edge-functions)) | none |
-| `production` | `v*` tags only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the production project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; `VERCEL_DOCS_PROJECT_ID` for the docs site | optional `PRODUCTION_APP_URL`, `PRODUCTION_LANDING_URL`, `PRODUCTION_DOCS_URL`, shown in the run's summary |
+| `production` | `v*` tags only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the production project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; `VERCEL_DOCS_PROJECT_ID` for the docs site | optional `PRODUCTION_APP_URL`, `PRODUCTION_LANDING_URL`, `PRODUCTION_DOCS_URL`, shown in the run's summary (the docs build also uses `PRODUCTION_DOCS_URL` for its canonical addresses and sitemap; robots.txt allows crawling only at the address in `docs-site/lib/build-info.mjs`); optional `DOCS_MAX_VERSIONS` |
 
 Use a separate Supabase access token for each project, limited to that project. The repository also needs `APP_CLIENT_ID` and `APP_PRIVATE_KEY` for a GitHub App that commits the schema dump and lets release-please's release start **Deploy release**.
 
@@ -171,7 +191,7 @@ Then:
 5. Keep Vercel Authentication on, under Settings → Deployment Protection.
 6. After the first staging deploy, create the staging project's [Vault secrets](/docs/run/edge-functions#create-the-vault-secrets), then [add the first church admin](#add-the-first-church-admin) with an address and password used nowhere else, and add test people and groups through the app. `supabase/seed.sql` refuses to run there: it holds well-known development logins and runs only on the local stack.
 
-`vercel deploy --prebuilt` gives the build none of Vercel's system variables, so nothing the app reads at build time may depend on them.
+`vercel deploy --prebuilt` gives the build none of Vercel's system variables, so nothing the app reads at build time may depend on them. The workflows pass the values the builds need instead ([Build values](/docs/run/environment#build-values)).
 
 On pull requests the **Supabase** workflow lints the migrations against staging and lists what a merge would push, without changing anything. The workflows don't set the function secrets or the Vault secrets. Set those yourself once per project, as above.
 
@@ -182,4 +202,6 @@ Before offering your install to others, replace:
 - the two42 name and the files in `public/brand/` ([`TRADEMARK.md`](https://github.com/cwaits6/two42/blob/main/TRADEMARK.md));
 - the security contact in [`SECURITY.md`](https://github.com/cwaits6/two42/blob/main/SECURITY.md) and `public/.well-known/security.txt`;
 - the GitHub and contact links in `components/landing/sections.ts`;
+- the docs site's address, `PRODUCTION_DOCS_URL` in `docs-site/lib/build-info.mjs`, the only address whose robots.txt allows crawling;
+- the Privacy and Terms links in the docs site's footer (`docs-site/components/site-footer.tsx`), which point at two42.io;
 - the `/privacy` and `/terms` pages, whose text in `components/legal/privacy.ts` and `terms.ts` describes the hosted service at two42.io and names its operator ([`docs/legal/README.md`](https://github.com/cwaits6/two42/blob/main/docs/legal/README.md)).
