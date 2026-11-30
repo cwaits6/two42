@@ -6,6 +6,7 @@
 // route's per-address attempt limit only trips where a test means it to.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { JOIN_TRIES_TEXT } from "@/lib/groups/invites";
 
 const createServiceClient = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
@@ -189,7 +190,7 @@ describe("POST /api/join/[token]", () => {
 
     expect(refused.status).toBe(429);
     expect(await refused.json()).toEqual({
-      error: "Too many tries. Wait a few minutes, then try again.",
+      error: JOIN_TRIES_TEXT,
     });
     expect(rpc).toHaveBeenCalledTimes(5);
     expect((await post(body, TOKEN, "203.0.113.8")).status).toBe(200);

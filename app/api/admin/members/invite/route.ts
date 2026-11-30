@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 import { requireOrgAdmin } from "@/lib/members/access";
 import { findExistingInvitees, sendMemberInvite } from "@/lib/members/invite";
 import { validateInvitePerson } from "@/lib/members/invite-form";
-import { INVITE_DAILY_LIMIT } from "@/lib/members/inviteLimits";
+import { INVITE_NOT_SENT } from "@/lib/members/inviteLimits";
 import { reserveEmailQuota } from "@/lib/email/quota";
 import { logError, logWarn } from "@/lib/log";
 
@@ -70,11 +70,11 @@ export async function POST(request: Request) {
   }
 
   if (!(await reserveEmailQuota(gate.orgId, 1))) {
-    logWarn("members invite: skipped, church hit its daily email limit", undefined, {
+    logWarn("members invite: skipped, daily email limit reservation refused", undefined, {
       route: "/api/admin/members/invite",
       ids: { org: gate.orgId },
     });
-    return json({ error: INVITE_DAILY_LIMIT }, 429);
+    return json({ error: INVITE_NOT_SENT }, 429);
   }
 
   const sent = await sendMemberInvite({

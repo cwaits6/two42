@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServiceClient } from "@/lib/members/inviteTestHelpers";
-import { INVITE_DAILY_LIMIT } from "@/lib/members/inviteLimits";
+import { INVITE_NOT_SENT } from "@/lib/members/inviteLimits";
 
 const ORG = "org-1";
 
@@ -262,7 +262,7 @@ describe("POST /api/admin/members/invite", () => {
     const res = await POST(inviteRequest(person));
 
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ error: INVITE_DAILY_LIMIT });
+    expect(await res.json()).toEqual({ error: INVITE_NOT_SENT });
     expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 1);
     expect(fake.calls.some((c) => c.op === "insert")).toBe(false);
     expect(send).not.toHaveBeenCalled();

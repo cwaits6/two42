@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServiceClient } from "@/lib/members/inviteTestHelpers";
 import {
-  BULK_INVITE_DAILY_LIMIT,
+  BULK_INVITE_NOT_SENT,
   BULK_INVITE_TOO_MANY,
   MAX_BULK_INVITES,
 } from "@/lib/members/inviteLimits";
@@ -168,7 +168,7 @@ describe("POST /api/admin/invite-bulk", () => {
     );
 
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ error: BULK_INVITE_DAILY_LIMIT, sent: 0, skipped: 1 });
+    expect(await res.json()).toEqual({ error: BULK_INVITE_NOT_SENT, sent: 0, skipped: 1 });
     expect(reserveEmailQuota).toHaveBeenCalledWith("org-1", 2);
     expect(fake.calls.some((c) => c.op === "insert")).toBe(false);
     expect(send).not.toHaveBeenCalled();

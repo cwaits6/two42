@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
-import { INVITE_INVALID_TEXT } from "@/lib/groups/invites";
+import { INVITE_INVALID_TEXT, JOIN_TRIES_TEXT, type JoinReply } from "@/lib/groups/invites";
 import { AccountAgeNotice } from "@/app/(auth)/_components/AccountAgeNotice";
 import { useFieldFocus } from "@/app/(auth)/_components/useFieldFocus";
 
@@ -20,7 +20,7 @@ const MESSAGES: Record<number, string> = {
   400: "Enter your name and a valid email address.",
   404: INVITE_INVALID_TEXT,
   409: "We can't set up an account for that email address. If you already have an account, sign in and open this link again.",
-  429: "Too many tries. Wait a few minutes, then try again.",
+  429: JOIN_TRIES_TEXT,
 };
 const SEND_FAILED = "Couldn't send the email. Try again in a few minutes.";
 
@@ -37,7 +37,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
 
   /**
    * Posts the name and email. "held" means the person was added but the
-   * church's daily email limit kept the link from going out.
+   * setup email could not go out under the church's daily email limit.
    */
   async function send(): Promise<"sent" | "held" | false> {
     setError(null);
@@ -49,8 +49,8 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
         body: JSON.stringify({ name: name.trim(), email: email.trim() }),
       });
       if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        return data.emailSent === false ? "held" : "sent";
+        const data: JoinReply | null = await res.json().catch(() => null);
+        return data && "emailSent" in data && !data.emailSent ? "held" : "sent";
       }
       setError(MESSAGES[res.status] ?? SEND_FAILED);
     } catch {
@@ -85,11 +85,11 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
   if (sentTo && held) {
     return (
       <div className="space-y-3" role="status">
-        <p className="text-xl font-semibold text-foreground">We couldn&apos;t send your email today</p>
+        <p className="text-xl font-semibold text-foreground">We couldn&apos;t send your email</p>
         <p className="text-lg text-muted-foreground">
-          Your church has sent all the email it can for today, so we didn&apos;t send a link to{" "}
-          <span className="font-medium text-foreground">{sentTo}</span>. Open this invite link
-          again tomorrow and choose Continue to get it.
+          You&apos;re added, but we couldn&apos;t send a link to{" "}
+          <span className="font-medium text-foreground">{sentTo}</span> right now. Open this invite
+          link again later and choose Continue to get it.
         </p>
       </div>
     );
