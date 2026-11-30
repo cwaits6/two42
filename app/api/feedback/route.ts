@@ -87,11 +87,13 @@ export async function POST(request: Request) {
 
   // Two submissions can both pass the first count. This one includes the
   // row just written, so at most one of them can pass; in a race both may
-  // be refused. A refused row stays stored and notifies no one.
+  // be refused. A refused row stays stored and notifies no one. A failed
+  // recount also notifies no one, but answers ok: the row is saved, and an
+  // error would invite a duplicate resubmission.
   const afterInsert = await countRecent();
   if (afterInsert.error) {
     logError("Failed to recheck feedback rate limit", afterInsert.error, { route: "/api/feedback" });
-    return failed();
+    return NextResponse.json({ ok: true });
   }
   if ((afterInsert.count ?? 0) > RATE_LIMIT) return tooMany();
 

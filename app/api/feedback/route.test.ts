@@ -1,8 +1,9 @@
 // The feedback route's per-person hourly limit: a count before the insert
 // stops a steady stream, and a count after it (which includes the new row)
-// keeps simultaneous submissions from all getting through. Either count
-// failing refuses the submission. The fakes yield between steps so two
-// requests interleave the way they would against a real database.
+// keeps simultaneous submissions from all getting through. A failed first
+// count refuses the submission; a failed second one emails nobody. The fakes
+// yield between steps so two requests interleave the way they would against
+// a real database.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -131,12 +132,13 @@ describe("POST /api/feedback", () => {
     expect(afterTasks).toHaveLength(0);
   });
 
-  it("refuses and emails nobody when the count after the insert fails", async () => {
+  it("reports the stored row as saved but emails nobody when the count after the insert fails", async () => {
     countErrors = [null, { message: "connection reset" }];
 
     const res = await submit();
 
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(200);
+    expect(rows).toHaveLength(1);
     expect(afterTasks).toHaveLength(0);
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
   });
