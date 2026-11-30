@@ -50,24 +50,31 @@ export async function POST(request: Request) {
   }
 
   // Throttle per user. RLS only lets admins read feedback rows, so the
-  // count runs on the service client. Fails open — a broken count
-  // shouldn't block feedback.
+  // count runs on the service client. A count that errors refuses the
+  // submission rather than letting an unthrottled one through.
   const service = await createServiceClient();
   const windowStart = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-  const { count, error: countError } = await service
-    .from("feedback")
-    .select("id", { count: "exact", head: true })
-    .eq("profile_id", user.id)
-    .eq("org_id", profile.org_id)
-    .gte("created_at", windowStart);
-  if (countError) {
-    logError("Failed to check feedback rate limit", countError, { route: "/api/feedback" });
-  } else if ((count ?? 0) >= RATE_LIMIT) {
-    return NextResponse.json(
+  const countRecent = () =>
+    service
+      .from("feedback")
+      .select("id", { count: "exact", head: true })
+      .eq("profile_id", user.id)
+      .eq("org_id", profile.org_id)
+      .gte("created_at", windowStart);
+  const tooMany = () =>
+    NextResponse.json(
       { error: "Too many submissions — please try again later" },
       { status: 429 },
     );
+  const failed = () =>
+    NextResponse.json({ error: "Failed to save feedback" }, { status: 500 });
+
+  const before = await countRecent();
+  if (before.error) {
+    logError("Failed to check feedback rate limit", before.error, { route: "/api/feedback" });
+    return failed();
   }
+  if ((before.count ?? 0) >= RATE_LIMIT) return tooMany();
 
   const { error: insertError } = await supabase
     .from("feedback")
@@ -75,11 +82,18 @@ export async function POST(request: Request) {
 
   if (insertError) {
     logError("Failed to store feedback", insertError, { route: "/api/feedback" });
-    return NextResponse.json(
-      { error: "Failed to save feedback" },
-      { status: 500 },
-    );
+    return failed();
   }
+
+  // Two submissions can both pass the first count. This one includes the
+  // row just written, so only the submissions within the limit go on to
+  // notify the admins; the extra row stays as the record.
+  const afterInsert = await countRecent();
+  if (afterInsert.error) {
+    logError("Failed to recheck feedback rate limit", afterInsert.error, { route: "/api/feedback" });
+    return failed();
+  }
+  if ((afterInsert.count ?? 0) > RATE_LIMIT) return tooMany();
 
   // Email a copy to the admins — best effort, the row above is the record.
   // Runs after the response so a slow email provider never delays the user.
