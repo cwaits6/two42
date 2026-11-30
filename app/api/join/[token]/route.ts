@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
+import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/branding";
 import { siteConfig } from "@/lib/config";
 import { resolveEmailBranding } from "@/lib/email/identity";
@@ -9,9 +10,14 @@ import { isUuid } from "@/lib/groups/active";
 import { INVITE_INVALID_TEXT } from "@/lib/groups/invites";
 import type { Database } from "@/lib/supabase/database.types";
 import { createServiceClient } from "@/lib/supabase/server";
-import { logError } from "@/lib/log";
+import { logError, logWarn } from "@/lib/log";
 
 const SIGNUP_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+const JOIN_ATTEMPTS = 5;
+const JOIN_WINDOW_MS = 10 * 60 * 1000;
+const joinAttempts = createAttemptLimiter({ limit: JOIN_ATTEMPTS, windowMs: JOIN_WINDOW_MS });
+const TOO_MANY_TRIES = "Too many tries. Wait a few minutes, then try again.";
 
 // A Response body can be sent once, so the dead-link reply is built per request.
 function invalid() {
@@ -27,12 +33,18 @@ type RedeemedRow = Database["public"]["Functions"]["group_invite_redeem"]["Retur
  * POST /api/join/[token] — the new-person path of a group invite. The
  * redeem RPC writes the approved access request and the use row; this
  * route mints the signup token, mails it, and clears it again if the mail
- * never left, so the person can simply submit the form once more. The
- * address is never logged: it is the one piece of PII on this surface.
+ * never left, so the person can simply submit the form once more. When the
+ * church's daily email limit is used up the person stays added and the
+ * reply says `emailSent: false`. Neither the email address nor the network
+ * address is ever logged.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (!isUuid(token)) return invalid();
+  if (!joinAttempts.take(`${token}|${clientAddress(request)}`)) {
+    logWarn("Join route: too many tries from one address", undefined, { route: "/api/join/[token]" });
+    return NextResponse.json({ error: TOO_MANY_TRIES }, { status: 429 });
+  }
 
   let body: unknown;
   try {
@@ -102,10 +114,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
 
   if (!(await reserveEmailQuota(row.org_id, 1))) {
     await clearToken();
-    return NextResponse.json(
-      { error: "We couldn't send the email right now. Try again in a few minutes." },
-      { status: 503 },
-    );
+    logWarn("Join route: setup email skipped, church hit its daily email limit", undefined, {
+      route: "/api/join/[token]",
+      ids: { accessRequest: row.access_request_id, org: row.org_id },
+    });
+    return NextResponse.json({ success: true, emailSent: false });
   }
 
   try {
@@ -125,5 +138,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     );
   }
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, emailSent: true });
 }

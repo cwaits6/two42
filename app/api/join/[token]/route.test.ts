@@ -1,7 +1,9 @@
 // The new-person path of a group invite: the route mints the signup token,
 // hands it to group_invite_redeem(), reserves quota, mails the link, and
 // clears the token on (id, org_id) when the mail never left. Mocks the
-// service client, the sender, the branding and the quota directly.
+// service client, the sender, the branding and the quota directly. Each
+// request comes from its own address unless a test names one, so the
+// route's per-address attempt limit only trips where a test means it to.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,11 +63,13 @@ function makeClient(opts: {
   };
 }
 
-function post(body: unknown, token = TOKEN) {
+let nextAddress = 0;
+
+function post(body: unknown, token = TOKEN, address = `10.0.0.${++nextAddress}`) {
   return POST(
     new Request(`http://localhost/api/join/${token}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-forwarded-for": address },
       body: JSON.stringify(body),
     }),
     { params: Promise.resolve({ token }) },
@@ -94,6 +98,7 @@ describe("POST /api/join/[token]", () => {
     const res = await post({ name: "Ada", email: "ada@example.test" });
 
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, emailSent: true });
     const args = rpc.mock.calls[0] as unknown as [string, Record<string, string>];
     expect(args[0]).toBe("group_invite_redeem");
     expect(args[1]._token).toBe(TOKEN);
@@ -154,17 +159,40 @@ describe("POST /api/join/[token]", () => {
     expect(updateEqSpy).toHaveBeenCalledWith("org_id", "org-1");
   });
 
-  it("clears the token and returns 503 without sending when the org's quota refuses", async () => {
+  it("keeps the join and answers emailSent false when the daily limit is used up", async () => {
     const updateEqSpy = vi.fn();
-    const { client } = makeClient({ rpc: { data: [ROW], error: null }, updateEqSpy });
+    const { client, rpc } = makeClient({ rpc: { data: [ROW], error: null }, updateEqSpy });
     createServiceClient.mockResolvedValue(client);
     reserveEmailQuota.mockResolvedValue(false);
 
     const res = await post({ name: "Ada", email: "ada@example.test" });
 
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, emailSent: false });
+    expect(rpc).toHaveBeenCalledTimes(1);
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    // The token nobody received is cleared; the approved request and the use stay.
     expect(updateEqSpy).toHaveBeenCalledWith("id", "req-1");
     expect(updateEqSpy).toHaveBeenCalledWith("org_id", "org-1");
+  });
+
+  it("refuses a sixth try on one link from one address within the window", async () => {
+    const { client, rpc } = makeClient({ rpc: { data: [ROW], error: null } });
+    createServiceClient.mockResolvedValue(client);
+    const body = { name: "Ada", email: "ada@example.test" };
+    const otherToken = "22222222-2222-4222-8222-222222222222";
+
+    for (let i = 0; i < 5; i++) {
+      expect((await post(body, TOKEN, "203.0.113.7")).status).toBe(200);
+    }
+    const refused = await post(body, TOKEN, "203.0.113.7");
+
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({
+      error: "Too many tries. Wait a few minutes, then try again.",
+    });
+    expect(rpc).toHaveBeenCalledTimes(5);
+    expect((await post(body, TOKEN, "203.0.113.8")).status).toBe(200);
+    expect((await post(body, otherToken, "203.0.113.7")).status).toBe(200);
   });
 });

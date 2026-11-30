@@ -20,6 +20,7 @@ const MESSAGES: Record<number, string> = {
   400: "Enter your name and a valid email address.",
   404: INVITE_INVALID_TEXT,
   409: "We can't set up an account for that email address. If you already have an account, sign in and open this link again.",
+  429: "Too many tries. Wait a few minutes, then try again.",
 };
 const SEND_FAILED = "Couldn't send the email. Try again in a few minutes.";
 
@@ -28,13 +29,17 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const focusField = useFieldFocus();
 
-  /** Posts the name and email; true when the link was sent. */
-  async function send(): Promise<boolean> {
+  /**
+   * Posts the name and email. "held" means the person was added but the
+   * church's daily email limit kept the link from going out.
+   */
+  async function send(): Promise<"sent" | "held" | false> {
     setError(null);
     setSending(true);
     try {
@@ -43,7 +48,10 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), email: email.trim() }),
       });
-      if (res.ok) return true;
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return data.emailSent === false ? "held" : "sent";
+      }
       setError(MESSAGES[res.status] ?? SEND_FAILED);
     } catch {
       setError(SEND_FAILED);
@@ -60,12 +68,31 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
       focusField("invite-name");
       return;
     }
-    if (await send()) setSentTo(email.trim());
+    const result = await send();
+    if (!result) return;
+    setHeld(result === "held");
+    setSentTo(email.trim());
   }
 
   async function sendAgain() {
     setResent(false);
-    setResent(await send());
+    const result = await send();
+    if (!result) return;
+    setHeld(result === "held");
+    setResent(result === "sent");
+  }
+
+  if (sentTo && held) {
+    return (
+      <div className="space-y-3" role="status">
+        <p className="text-xl font-semibold text-foreground">We couldn&apos;t send your email today</p>
+        <p className="text-lg text-muted-foreground">
+          Your church has sent all the email it can for today, so we didn&apos;t send a link to{" "}
+          <span className="font-medium text-foreground">{sentTo}</span>. Open this invite link
+          again tomorrow and choose Continue to get it.
+        </p>
+      </div>
+    );
   }
 
   if (sentTo) {
