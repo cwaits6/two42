@@ -33,4 +33,4 @@ permissions:
 
 jobs:
   semgrep:
-    uses: krypsis-io/.github/.github/workflows/semgrep.yml@main
+    uses: krypsis-io/.github/.github/workflows/semgrep.yml@57b0c6de7b1734c8e3eac3d2cd085af249b7e4ab # main
