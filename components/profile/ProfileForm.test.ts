@@ -645,18 +645,22 @@ describe("ProfileForm required fields", () => {
     expect(form.field("email").getAttribute("aria-required")).toBe("true");
   });
 
+  const lockedName = {
+    settings: { name: "locked" },
+    values: { name: { state: "records", churchValue: { first_name: "Ada", last_name: "Lovelace" } } },
+    noticeDue: false,
+  } as const;
+
   it("shows no legend when the church's records lock the name", async () => {
-    await mount(
-      {},
-      {
-        records: {
-          settings: { name: "locked" },
-          values: { name: { state: "records", churchValue: { first_name: "Ada", last_name: "Lovelace" } } },
-          noticeDue: false,
-        },
-      },
-    );
+    await mount({}, { records: lockedName });
     expectRequiredConvention();
     expect(document.querySelector('[data-slot="required-legend"]')).toBeNull();
+  });
+
+  it("keeps the legend for a church admin's required email when the records lock the name", async () => {
+    const form = await mount({}, { isAdmin: true, records: lockedName });
+    expect(form.field("first_name").tagName).toBe("P");
+    expect(document.querySelector('[data-slot="required-legend"]')).not.toBeNull();
+    expectRequiredConvention();
   });
 });

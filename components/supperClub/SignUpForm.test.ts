@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
-import type { LastRotationPrefill } from "./SignUpForm";
+import type { ExistingSignUp, LastRotationPrefill } from "./SignUpForm";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,7 +21,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function mount(lastRotation: LastRotationPrefill | null = null) {
+async function mount(lastRotation: LastRotationPrefill | null = null, existing: ExistingSignUp | null = null) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -35,7 +35,7 @@ async function mount(lastRotation: LastRotationPrefill | null = null) {
         household: [],
         others: [{ value: "p2", label: "Ben Example" }],
         dates: [],
-        existing: null,
+        existing,
         prefill: ADDRESS,
         lastRotation,
       }),
@@ -70,6 +70,35 @@ describe("SignUpForm required fields", () => {
       foodNotes: "",
     });
     expect(legend()).not.toBeNull();
+    expectRequiredConvention(form);
+  });
+
+  it("shows no legend when editing a sign-up with someone else in the group, not hosting", async () => {
+    const last: LastRotationPrefill = {
+      partnerId: "p2",
+      canHost: false,
+      seats: null,
+      kidsWelcome: false,
+      accessNotes: "",
+      pets: "",
+      address: null,
+      foodNotes: "",
+    };
+    const form = await mount(last, {
+      partyId: "party1",
+      partnerName: "Ben Example",
+      canHost: false,
+      seats: null,
+      preferredDateId: null,
+      kidsWelcome: false,
+      accessNotes: "",
+      pets: "",
+      address: null,
+      foodNotes: "",
+      unavailable: [],
+    });
+    expect(form.textContent).toContain("You and Ben Example");
+    expect(legend()).toBeNull();
     expectRequiredConvention(form);
   });
 });
