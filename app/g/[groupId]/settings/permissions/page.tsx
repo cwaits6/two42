@@ -37,7 +37,7 @@ export default async function GroupPermissionsSettingsPage({
   ]);
 
   const header = (
-    <PageHeader title="Permissions" subtitle={`Give members parts of a leader's job in ${group.name}.`} />
+    <PageHeader title="Permissions" subtitle={`Give members parts of a leader's job in ${group.name}. Leaders have every permission.`} />
   );
   if (members.error || permissions.error) {
     logError("Failed to load permissions", members.error ?? permissions.error, {

@@ -33,25 +33,23 @@ interface PermissionsManagerProps {
 
 export function PermissionsManager({ groupId, people }: PermissionsManagerProps) {
   const router = useRouter();
-  const [editing, setEditing] = useState<PermissionPerson | null>(null);
-  const [choosing, setChoosing] = useState(false);
+  // null: closed; "new": giving someone their first permissions; else the person being edited.
+  const [open, setOpen] = useState<PermissionPerson | "new" | null>(null);
 
   const holders = people.filter((p) => p.permissions.length > 0);
   const candidates = people.filter((p) => p.permissions.length === 0);
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <p className="text-base text-muted-foreground">Leaders have every permission.</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-2xl font-bold text-brand-primary-text">People with permissions</h2>
         {candidates.length > 0 && (
-          <Button size="lg" onClick={() => setChoosing(true)}>
-            <Plus className="mr-2 h-5 w-5" />
+          <Button onClick={() => setOpen("new")}>
+            <Plus aria-hidden="true" />
             Give permissions
           </Button>
         )}
       </div>
-
-      <h2 className="mb-4 text-2xl font-bold text-brand-primary-text">People with permissions</h2>
       {holders.length === 0 ? (
         <EmptyState icon={KeyRound} message="No one has permissions yet." />
       ) : (
@@ -64,7 +62,7 @@ export function PermissionsManager({ groupId, people }: PermissionsManagerProps)
                     <p className="font-semibold">{person.name}</p>
                     <p className="text-base text-muted-foreground">{permissionSummary(person.permissions)}</p>
                   </div>
-                  <Button variant="outline" onClick={() => setEditing(person)} aria-label={`Edit permissions for ${person.name}`}>
+                  <Button variant="outline" onClick={() => setOpen(person)} aria-label={`Edit permissions for ${person.name}`}>
                     <Pencil aria-hidden="true" />
                     Edit
                   </Button>
@@ -75,24 +73,15 @@ export function PermissionsManager({ groupId, people }: PermissionsManagerProps)
         </ul>
       )}
 
-      {choosing && (
-        <ChoosePersonDialog
-          candidates={candidates}
-          onCancel={() => setChoosing(false)}
-          onChoose={(person) => {
-            setChoosing(false);
-            setEditing(person);
-          }}
-        />
-      )}
-      {editing && (
+      {open && (
         <PermissionsDialog
-          key={editing.id}
+          key={open === "new" ? "new" : open.id}
           groupId={groupId}
-          person={editing}
-          onClose={() => setEditing(null)}
+          person={open === "new" ? null : open}
+          candidates={candidates}
+          onClose={() => setOpen(null)}
           onSaved={() => {
-            setEditing(null);
+            setOpen(null);
             router.refresh();
           }}
           onFailed={() => router.refresh()}
@@ -102,71 +91,27 @@ export function PermissionsManager({ groupId, people }: PermissionsManagerProps)
   );
 }
 
-function ChoosePersonDialog({
-  candidates,
-  onCancel,
-  onChoose,
-}: {
-  candidates: PermissionPerson[];
-  onCancel: () => void;
-  onChoose: (person: PermissionPerson) => void;
-}) {
-  const [personId, setPersonId] = useState<string | null>(null);
-  const items = candidates.map((p) => ({ value: p.id, label: p.name }));
-  const chosen = candidates.find((p) => p.id === personId) ?? null;
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Give permissions</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-2 py-2">
-          <Label htmlFor="permission-person" className="text-base">
-            Member
-          </Label>
-          <Select items={items} value={personId} onValueChange={(v) => setPersonId(v as string | null)}>
-            <SelectTrigger id="permission-person" className="w-full">
-              <SelectValue placeholder="Choose a member" />
-            </SelectTrigger>
-            <SelectContent>
-              {items.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button disabled={!chosen} onClick={() => chosen && onChoose(chosen)}>
-            Next
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function PermissionsDialog({
   groupId,
-  person,
+  person: editing,
+  candidates,
   onClose,
   onSaved,
   onFailed,
 }: {
   groupId: string;
-  person: PermissionPerson;
+  /** The person being edited, or null to pick a member first. */
+  person: PermissionPerson | null;
+  candidates: PermissionPerson[];
   onClose: () => void;
   onSaved: () => void;
   /** A write may have landed before the one that failed, so the list is read again. */
   onFailed: () => void;
 }) {
   const supabase = useMemo(() => createClient(), []);
-  const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(person.permissions));
+  const [personId, setPersonId] = useState<string | null>(null);
+  const person = editing ?? candidates.find((p) => p.id === personId) ?? null;
+  const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(editing?.permissions ?? []));
   const [saving, setSaving] = useState(false);
 
   function toggle(permission: GroupPermission, on: boolean) {
@@ -179,6 +124,7 @@ function PermissionsDialog({
   }
 
   async function save() {
+    if (!person) return;
     setSaving(true);
     const result = await savePermissions(supabase, { groupId, personId: person.id, before: person.permissions, after: ticks });
     setSaving(false);
@@ -192,22 +138,49 @@ function PermissionsDialog({
   }
 
   const matched = matchingRoles(ticks);
+  const items = candidates.map((p) => ({ value: p.id, label: p.name }));
+  // A new person with nothing ticked would save nothing, so there is nothing to confirm yet.
+  const canSave = !!person && (editing !== null || ticks.size > 0);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Permissions</DialogTitle>
-          <DialogDescription className="text-base">{person.name}</DialogDescription>
+          <DialogTitle className="font-display text-xl leading-tight">
+            {editing ? `Permissions for ${editing.name}` : "Give permissions"}
+          </DialogTitle>
+          <DialogDescription className="text-base">Choose what they can do in this group.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-2">
+        <div className="-mx-4 flex-1 space-y-6 overflow-y-auto px-4 py-1">
+          {!editing && (
+            <div className="space-y-2">
+              <Label htmlFor="permission-person" className="text-base font-medium">
+                Member
+              </Label>
+              <Select items={items} value={personId} onValueChange={(v) => setPersonId(v as string | null)}>
+                <SelectTrigger id="permission-person" className="w-full">
+                  <SelectValue placeholder="Choose a member" />
+                </SelectTrigger>
+                <SelectContent>
+                  {items.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
           <fieldset>
             <legend className="mb-2 text-base font-medium">Start from a role</legend>
             <div className="flex flex-wrap gap-2">
               {ROLE_SHORTCUTS.map((role) => (
                 <Button
                   key={role.name}
+                  size="sm"
+                  className="text-base"
                   variant={matched.includes(role.name) ? "default" : "outline"}
                   aria-pressed={matched.includes(role.name)}
                   onClick={() => setTicks((prev) => toggleRole(prev, role.name))}
@@ -221,30 +194,32 @@ function PermissionsDialog({
             </p>
           </fieldset>
 
-          <fieldset className="space-y-1">
-            <legend className="mb-2 text-base font-medium">Permissions</legend>
-            {GROUP_PERMISSIONS.map((permission) => {
-              const id = `permission-${permission}`;
-              return (
-                <div key={permission} className="flex items-start gap-3 py-2">
-                  <Checkbox
-                    id={id}
-                    checked={ticks.has(permission)}
-                    onCheckedChange={(on) => toggle(permission, on === true)}
-                    aria-describedby={`${id}-description`}
-                    className="mt-0.5"
-                  />
-                  <div>
-                    <Label htmlFor={id} className="text-base font-medium">
-                      {PERMISSION_COPY[permission].label}
-                    </Label>
-                    <p id={`${id}-description`} className="text-base text-muted-foreground">
-                      {PERMISSION_COPY[permission].description}
-                    </p>
+          <fieldset>
+            <legend className="mb-1 text-base font-medium">Permissions</legend>
+            <div className="divide-y">
+              {GROUP_PERMISSIONS.map((permission) => {
+                const id = `permission-${permission}`;
+                return (
+                  <div key={permission} className="flex items-start gap-3 py-3">
+                    <Checkbox
+                      id={id}
+                      checked={ticks.has(permission)}
+                      onCheckedChange={(on) => toggle(permission, on === true)}
+                      aria-describedby={`${id}-description`}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <Label htmlFor={id} className="text-base font-medium">
+                        {PERMISSION_COPY[permission].label}
+                      </Label>
+                      <p id={`${id}-description`} className="text-base text-muted-foreground">
+                        {PERMISSION_COPY[permission].description}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </fieldset>
         </div>
 
@@ -252,7 +227,7 @@ function PermissionsDialog({
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={saving}>
+          <Button onClick={save} disabled={saving || !canSave}>
             {saving ? "Saving…" : "Save permissions"}
           </Button>
         </DialogFooter>
