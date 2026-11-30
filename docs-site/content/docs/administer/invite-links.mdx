@@ -6,6 +6,7 @@ sources:
   - "lib/groups/invites.ts"
   - "app/join/[token]/**"
   - "app/api/join/[token]/**"
+  - "app/api/group-invites/**"
   - "lib/groups/joining.ts"
 ---
 
@@ -39,7 +40,7 @@ Each link shows when it expires, how many times it was used, and who created it,
 1. Choose **Revoke link** on the link.
 2. Confirm with **Revoke link**.
 
-Anyone who has it can no longer use it. A revoked link can't be turned back on; add a new one instead.
+Anyone who has it can no longer use it. Account setup links that people got from it and haven't used yet stop working too; anyone who opens one sees "This link isn't valid anymore". A revoked link can't be turned back on; add a new one instead.
 
 Links that were revoked, have expired or are used up move to **Past links**, labeled **Revoked**, **Expired** or **Used up**. Anyone who opens one sees "This link isn't valid anymore" and is asked to get a new one from a leader of the group.
 
