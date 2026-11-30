@@ -23,6 +23,25 @@ COMMENT ON SCHEMA "public" IS 'standard public schema';
 
 
 
+CREATE TYPE "public"."group_permission" AS ENUM (
+    'members',
+    'calendar',
+    'announcements',
+    'lessons',
+    'teams',
+    'supper_club',
+    'prayer',
+    'giving'
+);
+
+
+ALTER TYPE "public"."group_permission" OWNER TO "postgres";
+
+
+COMMENT ON TYPE "public"."group_permission" IS 'A part of a leader''s job a leader can give a member of their group. The app reads this list from the generated types.';
+
+
+
 CREATE TYPE "public"."org_domain_status" AS ENUM (
     'pending',
     'verified',
@@ -41,6 +60,15 @@ CREATE TYPE "public"."org_status" AS ENUM (
 
 
 ALTER TYPE "public"."org_status" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."prayer_audience" AS ENUM (
+    'group',
+    'prayer_team'
+);
+
+
+ALTER TYPE "public"."prayer_audience" OWNER TO "postgres";
 
 
 CREATE TYPE "public"."records_failure" AS ENUM (
@@ -112,6 +140,57 @@ ALTER FUNCTION "public"."app_request_org_id"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."app_request_org_id"() IS 'Org of the calling principal (app_current_org_id()). NULL for anonymous and service callers — fail-closed. Kept as the policy-facing name; wrap call sites as (select public.app_request_org_id()).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.teams t
+    where t.id = _team_id
+      and t.org_id = public.app_current_org_id()
+      and case when public.is_prayer_team(t.id)
+        then public.is_group_leader(t.group_id)
+             or (public.is_team_lead(t.id) and not _row_is_lead)
+        else public.is_admin()
+             or public.has_group_permission(t.group_id, 'teams')
+             or (public.is_team_lead(t.id) and not _row_is_lead)
+      end
+  );
+$$;
+
+
+ALTER FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) IS 'True when the caller may add, change or remove a team_members row on the team (_row_is_lead: the row is or becomes a lead). The prayer team''s roster is the group leader''s and, for non-leads, the team lead''s only. Org resolved from auth.uid().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.prayer_requests r
+    where r.id = _request_id
+      and r.org_id = public.app_current_org_id()
+      and public.is_group_member(r.group_id)
+      and case r.audience
+        when 'group' then public.has_group_permission(r.group_id, 'prayer')
+        else public.is_prayer_team_member(r.group_id, r.prayer_team_id)
+             and public.is_team_lead(r.prayer_team_id)
+      end
+  );
+$$;
+
+
+ALTER FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") IS 'True when the caller may delete the request and its comments (only its author edits it): the prayer permission on a whole-group request, the prayer team''s lead on a prayer-team request. Org resolved from auth.uid().';
 
 
 
@@ -949,7 +1028,7 @@ CREATE OR REPLACE FUNCTION "public"."giving_can_manage_fund"("_fund_id" "uuid") 
     where f.id = _fund_id
       and f.org_id = public.app_current_org_id()
       and (
-        public.is_group_leader(f.group_id)
+        public.has_group_permission(f.group_id, 'giving')
         or (public.giving_stewards_can_manage()
             and f.steward_id = auth.uid()
             and public.is_group_member(f.group_id))
@@ -987,11 +1066,11 @@ begin
       new.co_steward_id := null;
     end if;
 
-    -- The group the fund was flagged in, or leading any other group and moving
+    -- The group the fund was flagged in, or managing giving in any other group and moving
     -- the fund there in the same write would clear it.
     if old.needs_review and not new.needs_review
-       and not public.is_group_leader(old.group_id) then
-      raise exception 'giving_funds: only a leader of the group can confirm fund %', old.id
+       and not public.has_group_permission(old.group_id, 'giving') then
+      raise exception 'giving_funds: only a giving manager of the group can confirm fund %', old.id
         using errcode = 'insufficient_privilege';
     end if;
   end if;
@@ -1422,6 +1501,50 @@ $$;
 ALTER FUNCTION "public"."group_member_removed_leaves_teams"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."group_members_keep_a_leader"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if old.role <> 'leader' then
+    return coalesce(new, old);
+  end if;
+  if tg_op = 'UPDATE' and new.role = 'leader' and new.group_id = old.group_id then
+    return new;
+  end if;
+  if tg_op = 'DELETE' and (
+    not exists (select 1 from public.groups g where g.id = old.group_id and g.org_id = old.org_id)
+    or not exists (select 1 from public.profiles p where p.id = old.profile_id and p.org_id = old.org_id)
+    or not exists (select 1 from public.organizations o where o.id = old.org_id)
+  ) then
+    return old;
+  end if;
+
+  -- Serialises two leaders demoting each other. NO KEY UPDATE leaves the
+  -- KEY SHARE locks that member inserts take alone.
+  perform 1 from public.groups g where g.id = old.group_id and g.org_id = old.org_id for no key update;
+
+  if not exists (
+    select 1 from public.group_members gm
+    where gm.group_id = old.group_id
+      and gm.org_id = old.org_id
+      and gm.id <> old.id
+      and gm.role = 'leader'
+  ) then
+    raise exception 'a group needs at least one leader' using errcode = 'GL001';
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."group_members_keep_a_leader"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."group_members_keep_a_leader"() IS 'Trigger on group_members: refuses removing or demoting a group''s last leader (GL001), for everyone. Tenant anchor: the row''s own org_id. A cascade from deleting the group, the person or the church passes.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."group_model_backfill"() RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -1713,6 +1836,30 @@ $$;
 ALTER FUNCTION "public"."handle_new_user"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.is_group_leader(_group_id)
+    or exists (
+      select 1 from public.group_member_permissions a
+      join public.profiles p on p.id = a.profile_id and p.org_id = a.org_id
+      where a.profile_id = auth.uid()
+        and a.group_id = _group_id
+        and a.permission = _permission
+        and a.org_id = public.app_current_org_id()
+        and p.role <> 'pending'
+    );
+$$;
+
+
+ALTER FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") IS 'True when the caller (auth.uid()) is a non-pending leader of the group or holds the permission in it. Caller and org resolved from auth.uid() only. The only reader of group_member_permissions that decides access: every policy, definer function and app check asks this, so permissions a team carries for its members are added here and nowhere else.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."household_visible"("_family_id" "uuid", "_is_admin" boolean, "_is_member" boolean, "_own_family_id" "uuid", "_directory_open" boolean, "_hidden_family_ids" "uuid"[]) RETURNS boolean
     LANGUAGE "sql" STABLE
     AS $$
@@ -1847,6 +1994,49 @@ $$;
 
 
 ALTER FUNCTION "public"."is_platform_admin"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."is_prayer_team"("_team_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.group_settings gs
+    where gs.prayer_team_id = _team_id
+      and gs.org_id = public.app_current_org_id()
+  );
+$$;
+
+
+ALTER FUNCTION "public"."is_prayer_team"("_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_prayer_team"("_team_id" "uuid") IS 'True when the team, in the caller''s own org, is its group''s prayer team. Org resolved from auth.uid().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."is_prayer_team_member"("_group_id" "uuid", "_team_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.group_settings gs
+    join public.team_members tm on tm.team_id = gs.prayer_team_id and tm.org_id = gs.org_id
+    join public.profiles p on p.id = tm.profile_id and p.org_id = tm.org_id
+    where gs.group_id = _group_id
+      and gs.prayer_team_id = _team_id
+      and gs.org_id = public.app_current_org_id()
+      and tm.profile_id = auth.uid()
+      and p.role <> 'pending'
+  );
+$$;
+
+
+ALTER FUNCTION "public"."is_prayer_team_member"("_group_id" "uuid", "_team_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_prayer_team_member"("_group_id" "uuid", "_team_id" "uuid") IS 'True when _team_id is the group''s prayer team and the caller (auth.uid(), non-pending) is on it. Leaders and church admins get no arm. Org resolved from auth.uid().';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."is_serving_signup_attendee"("_signup_id" "uuid") RETURNS boolean
@@ -1988,6 +2178,27 @@ ALTER FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" "uuid
 
 
 COMMENT ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" "uuid") IS 'The join_policy branch: open enrols _actor_id and returns joined; approval files a pending group_join_requests row and returns requested. No discovery or privacy gate and no client grant: reached only through join_group() today, and through an invite-link wrapper later. Org from the groups row; _actor_id must be an approved member of it (GJ002). GJ001 unknown group, GJ003 already a member.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."my_group_permissions"("_org_id" "uuid") RETURNS TABLE("group_id" "uuid", "permission" "public"."group_permission")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select gm.group_id, a.permission
+  from public.group_members gm
+  cross join unnest(enum_range(null::public.group_permission)) as a (permission)
+  where gm.profile_id = auth.uid()
+    and gm.org_id = _org_id
+    and _org_id = public.app_current_org_id()
+    and public.has_group_permission(gm.group_id, a.permission);
+$$;
+
+
+ALTER FUNCTION "public"."my_group_permissions"("_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") IS 'The caller''s permissions in each of their groups in _org_id, which must be their own org (otherwise no rows). Security invoker; every row is decided by has_group_permission().';
 
 
 
@@ -2145,7 +2356,7 @@ CREATE OR REPLACE FUNCTION "public"."pending_group_join_requests"("_group_id" "u
   where me.id = auth.uid() and me.role <> 'pending'
     and r.group_id = _group_id
     and r.status = 'pending'
-    and (public.is_admin() or public.is_group_leader(_group_id))
+    and (public.is_admin() or public.has_group_permission(_group_id, 'members'))
   order by r.created_at;
 $$;
 
@@ -2153,7 +2364,7 @@ $$;
 ALTER FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") IS 'Pending requests for a group with each requester''s name and email (NULL when hide_email), for the leader''s review list. Tenant anchor: the caller''s own profiles row; rows only when the caller leads the group or is an org admin, else empty.';
+COMMENT ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid") IS 'Pending requests for a group with each requester''s name and email (NULL when hide_email), for the review list. Tenant anchor: the caller''s own profiles row; rows only when the caller holds the members permission in the group (leaders hold it) or is an org admin, else empty.';
 
 
 
@@ -2240,6 +2451,23 @@ COMMENT ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "_o
 
 
 
+CREATE OR REPLACE FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    AS $$
+  select public.is_group_member(_group_id)
+    and (_audience = 'group'::public.prayer_audience
+      or _author_id = _viewer
+      or public.is_prayer_team_member(_group_id, _prayer_team_id));
+$$;
+
+
+ALTER FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") IS 'Whether the caller may read a prayer request with these columns (_viewer is the caller''s auth.uid(), so the author arm matches): a group member, and the request is whole-group, theirs, or for the group''s prayer team while they are on it. Leaders and church admins get no other arm. Security invoker; tenancy stays with the caller''s org predicate.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."prayer_request_visible_author"("_request_id" "uuid") RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -2249,7 +2477,8 @@ CREATE OR REPLACE FUNCTION "public"."prayer_request_visible_author"("_request_id
   join public.profiles p on p.id = r.author_id and p.org_id = r.org_id
   where r.id = _request_id
     and r.org_id = public.app_request_org_id()
-    and public.is_group_member(r.group_id)
+    and public.prayer_request_admits_reader(r.group_id, r.audience, r.author_id, r.prayer_team_id,
+      auth.uid())
     and (
       r.author_id = auth.uid()
       or (
@@ -4166,7 +4395,7 @@ begin
   select r.* into _req from public.group_join_requests r
   where r.id = _request_id and r.org_id = _org and r.status = 'pending'
   for update;
-  if not found or not (public.is_admin() or public.is_group_leader(_req.group_id)) then
+  if not found or not (public.is_admin() or public.has_group_permission(_req.group_id, 'members')) then
     raise exception 'review rejected: no pending join request %', _request_id using errcode = 'GJ004';
   end if;
 
@@ -4691,7 +4920,7 @@ begin
   -- (select ...) InitPlan rule applies to policy expressions only.
   if not (
     public.is_team_lead(_group_id)
-    or public.is_group_leader(_grp)
+    or public.has_group_permission(_grp, 'teams')
     or exists (
       select 1 from public.team_members tm
       join public.profiles p on p.id = tm.profile_id and p.org_id = tm.org_id
@@ -4714,7 +4943,7 @@ $$;
 ALTER FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) IS 'Authenticated serving signup entry point. Actor from auth.uid(); tenant anchor: the team''s org pinned against app_request_org_id(), fail-closed on NULL; the RLS INSERT-policy arms (non-pending team member, team lead, or a leader of the team''s group) are re-checked before delegating to serving_signup_apply().';
+COMMENT ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) IS 'Authenticated serving signup entry point. Actor from auth.uid(); tenant anchor: the team''s org pinned against app_request_org_id(), fail-closed on NULL; the RLS INSERT-policy arms (non-pending team member, team lead, or the teams permission in the team''s group) are re-checked before delegating to serving_signup_apply().';
 
 
 
@@ -4735,7 +4964,7 @@ CREATE OR REPLACE FUNCTION "public"."serving_team_email_count"("_team_id" "uuid"
   from public.teams t
   where t.id = _team_id
     and t.org_id = public.app_request_org_id()
-    and (public.is_team_lead(t.id) or public.is_group_leader(t.group_id));
+    and (public.is_team_lead(t.id) or public.has_group_permission(t.group_id, 'teams'));
 $$;
 
 
@@ -4940,7 +5169,7 @@ begin
         raise exception 'a party can only withdraw' using errcode = 'SC003';
       end if;
       new.withdrawn_at := pg_catalog.now();
-    elsif public.is_group_leader(old.group_id) then
+    elsif public.has_group_permission(old.group_id, 'supper_club') then
       if _status = 'ended' then
         raise exception 'an ended rotation keeps its parties' using errcode = 'SC003';
       end if;
@@ -4951,7 +5180,7 @@ begin
     return new;
   end if;
 
-  if public.is_group_leader(old.group_id) then
+  if public.has_group_permission(old.group_id, 'supper_club') then
     if _status not in ('draft', 'open') then
       raise exception 'a party at a published table withdraws instead' using errcode = 'SC003';
     end if;
@@ -4989,7 +5218,7 @@ begin
     raise exception 'no rotation' using errcode = 'SC001';
   end if;
 
-  _leader := public.is_group_leader(_rotation.group_id);
+  _leader := public.has_group_permission(_rotation.group_id, 'supper_club');
   if not _leader and not public.is_group_member(_rotation.group_id) then
     raise exception 'no rotation' using errcode = 'SC001';
   end if;
@@ -5040,7 +5269,7 @@ $$;
 ALTER FUNCTION "public"."supper_party_create"("_rotation_id" "uuid", "_profile_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."supper_party_create"("_rotation_id" "uuid", "_profile_ids" "uuid"[]) IS 'Signs up a party of one or two people for a rotation. Actor from auth.uid(); tenant anchor: the rotation row''s org, pinned against app_request_org_id(). A member must be in the party; a leader may sign up any member of the group. Raises SC001, SC002, SC003, or 23505 when someone is already in a party this rotation.';
+COMMENT ON FUNCTION "public"."supper_party_create"("_rotation_id" "uuid", "_profile_ids" "uuid"[]) IS 'Signs up a party of one or two people for a rotation. Actor from auth.uid(); tenant anchor: the rotation row''s org, pinned against app_request_org_id(). A member must be in the party; someone with the supper_club permission may sign up any member of the group. Raises SC001, SC002, SC003, or 23505 when someone is already in a party this rotation.';
 
 
 
@@ -5053,7 +5282,7 @@ declare
   _group uuid := coalesce(new.group_id, old.group_id);
 begin
   if current_user = 'authenticated' then
-    if public.is_group_leader(_group) then
+    if public.has_group_permission(_group, 'supper_club') then
       if exists (select 1 from public.supper_rotations s where s.id = _rotation and s.status = 'ended') then
         raise exception 'an ended rotation keeps its parties' using errcode = 'SC003';
       end if;
@@ -5125,7 +5354,7 @@ begin
     return _row;
   end if;
 
-  if not public.is_group_leader(_row.group_id) and not public.supper_signup_window_open(_row.rotation_id) then
+  if not public.has_group_permission(_row.group_id, 'supper_club') and not public.supper_signup_window_open(_row.rotation_id) then
     raise exception 'sign-ups are closed' using errcode = 'SC003';
   end if;
 
@@ -5638,7 +5867,7 @@ begin
   end if;
 
   select * into _rotation from public.supper_rotations s where s.id = _rotation_id for update;
-  if _rotation.id is null or _rotation.org_id is distinct from _org or not public.is_group_leader(_rotation.group_id) then
+  if _rotation.id is null or _rotation.org_id is distinct from _org or not public.has_group_permission(_rotation.group_id, 'supper_club') then
     raise exception 'no rotation' using errcode = 'SC001';
   end if;
   if _rotation.status not in ('open', 'published') then
@@ -5957,7 +6186,7 @@ $_$;
 ALTER FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") IS 'Publishes the rotation''s stored draft (supper_drafts) as its tables, seats and suppers in one transaction, and returns the people whose tables or hosts changed. Actor from auth.uid(), who must lead the group; tenant anchor: the rotation row''s org, pinned against app_request_org_id(). Raises SC001, SC002, SC003, or SC005 when the draft drops the table of a supper that has happened; a held supper keeps its host whatever the draft says.';
+COMMENT ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") IS 'Publishes the rotation''s stored draft (supper_drafts) as its tables, seats and suppers in one transaction, and returns the people whose tables or hosts changed. Actor from auth.uid(), who must hold the supper_club permission in the group; tenant anchor: the rotation row''s org, pinned against app_request_org_id(). Raises SC001, SC002, SC003, or SC005 when the draft drops the table of a supper that has happened; a held supper keeps its host whatever the draft says.';
 
 
 
@@ -6237,6 +6466,7 @@ CREATE OR REPLACE FUNCTION "public"."usage_page_patterns"() RETURNS "text"[]
     '/g/[groupId]/serving',
     '/g/[groupId]/serving/[teamId]',
     '/g/[groupId]/settings',
+    '/g/[groupId]/settings/permissions',
     '/g/[groupId]/settings/details',
     '/g/[groupId]/settings/invites',
     '/g/[groupId]/settings/labels',
@@ -6842,6 +7072,23 @@ CREATE TABLE IF NOT EXISTS "public"."group_member_labels" (
 ALTER TABLE "public"."group_member_labels" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."group_member_permissions" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "permission" "public"."group_permission" NOT NULL,
+    "granted_by" "uuid",
+    "granted_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."group_member_permissions" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."group_member_permissions" IS 'A permission a leader gave one member of their group. Leaving the group removes it. Leaders hold every permission without a row here. Decide access only through has_group_permission().';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."group_members" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -6896,6 +7143,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_settings" (
     "event_reminders_enabled" boolean DEFAULT true NOT NULL,
     "event_reminder_default_days" smallint DEFAULT 1 NOT NULL,
     "supper_club_enabled" boolean DEFAULT false NOT NULL,
+    "prayer_team_id" "uuid",
     CONSTRAINT "group_settings_event_reminder_default_days_check" CHECK (("event_reminder_default_days" = ANY (ARRAY[1, 2, 7]))),
     CONSTRAINT "group_settings_serving_link_mode_check" CHECK (("serving_link_mode" = ANY (ARRAY['signed'::"text", 'login'::"text"])))
 );
@@ -6929,6 +7177,10 @@ COMMENT ON COLUMN "public"."group_settings"."event_reminder_default_days" IS 'Wh
 
 
 COMMENT ON COLUMN "public"."group_settings"."supper_club_enabled" IS 'Shows the Supper club page in the group. Off hides it and sends no supper emails; every rotation and its rows stay.';
+
+
+
+COMMENT ON COLUMN "public"."group_settings"."prayer_team_id" IS 'The group''s prayer team; null means it is off. Deleting the team turns it off.';
 
 
 
@@ -7128,7 +7380,7 @@ CREATE TABLE IF NOT EXISTS "public"."prayer_comments" (
 ALTER TABLE "public"."prayer_comments" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."prayer_comments" IS 'Comments on prayer requests: text sealed by the server, a hidden-name writer stored only as a keyed hash. Read and written by the service key only, in server code that decides who sees each comment; goes with its request and, when named, with its writer.';
+COMMENT ON TABLE "public"."prayer_comments" IS 'Comments on prayer requests: text sealed by the server, a hidden-name writer stored only as a keyed hash. Clients read the comments on requests they can read (private ones only as their named writer or named asker) and write nothing; the server writes with the service key after reading the request as the signed-in person. Goes with its request and, when named, with its writer.';
 
 
 
@@ -7144,6 +7396,9 @@ CREATE TABLE IF NOT EXISTS "public"."prayer_requests" (
     "group_id" "uuid" NOT NULL,
     "body_ciphertext" "text",
     "author_hash" "text",
+    "audience" "public"."prayer_audience" DEFAULT 'group'::"public"."prayer_audience" NOT NULL,
+    "prayer_team_id" "uuid",
+    CONSTRAINT "prayer_requests_audience_shape" CHECK (((("audience" = 'group'::"public"."prayer_audience") AND ("prayer_team_id" IS NULL)) OR (("audience" = 'prayer_team'::"public"."prayer_audience") AND (NOT "is_anonymous") AND ("author_id" IS NOT NULL)))),
     CONSTRAINT "prayer_requests_body_check" CHECK ((("char_length"("body") >= 1) AND ("char_length"("body") <= 2000))),
     CONSTRAINT "prayer_requests_named_has_author" CHECK (("is_anonymous" OR ("author_id" IS NOT NULL))),
     CONSTRAINT "prayer_requests_one_author" CHECK (("num_nonnulls"("author_id", "author_hash") = 1)),
@@ -7152,6 +7407,10 @@ CREATE TABLE IF NOT EXISTS "public"."prayer_requests" (
 
 
 ALTER TABLE "public"."prayer_requests" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."prayer_requests"."audience" IS 'group: the whole group reads it. prayer_team: only the poster and the members of prayer_team_id while it is the group''s prayer team; always named.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."prayer_responses" (
@@ -7183,7 +7442,11 @@ CREATE OR REPLACE VIEW "public"."prayer_wall" WITH ("security_invoker"='true') A
     "r"."group_id",
     "r"."body_ciphertext",
     "r"."author_hash",
-    "p"."suffix"
+    "p"."suffix",
+    "r"."audience",
+    "r"."prayer_team_id",
+    "r"."updated_at",
+    "public"."can_moderate_prayer_request"("r"."id") AS "can_moderate"
    FROM ((("public"."prayer_requests" "r"
      CROSS JOIN LATERAL ( SELECT "public"."prayer_request_visible_author"("r"."id") AS "author_id"
          OFFSET 0) "a")
@@ -8369,6 +8632,11 @@ ALTER TABLE ONLY "public"."group_member_labels"
 
 
 
+ALTER TABLE ONLY "public"."group_member_permissions"
+    ADD CONSTRAINT "group_member_permissions_pkey" PRIMARY KEY ("group_id", "profile_id", "permission");
+
+
+
 ALTER TABLE ONLY "public"."group_members"
     ADD CONSTRAINT "group_members_group_profile_key" UNIQUE ("group_id", "profile_id");
 
@@ -8820,6 +9088,11 @@ ALTER TABLE ONLY "public"."team_members"
 
 
 ALTER TABLE ONLY "public"."teams"
+    ADD CONSTRAINT "teams_id_group_org_unique" UNIQUE ("id", "group_id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."teams"
     ADD CONSTRAINT "teams_id_org_unique" UNIQUE ("id", "org_id");
 
 
@@ -8999,6 +9272,10 @@ CREATE INDEX "group_member_labels_label_id_idx" ON "public"."group_member_labels
 
 
 CREATE INDEX "group_member_labels_org_id_idx" ON "public"."group_member_labels" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "group_member_permissions_profile_idx" ON "public"."group_member_permissions" USING "btree" ("profile_id", "org_id");
 
 
 
@@ -9501,6 +9778,10 @@ CREATE OR REPLACE TRIGGER "family_units_touch_updated_at" BEFORE UPDATE ON "publ
 
 
 CREATE OR REPLACE TRIGGER "giving_funds_keep_recipients_in_group" BEFORE INSERT OR UPDATE OF "steward_id", "co_steward_id", "group_id", "org_id", "needs_review" ON "public"."giving_funds" FOR EACH ROW EXECUTE FUNCTION "public"."giving_fund_recipients_guard"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_members_keep_a_leader" BEFORE DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_keep_a_leader"();
 
 
 
@@ -10025,6 +10306,21 @@ ALTER TABLE ONLY "public"."group_member_labels"
 
 
 
+ALTER TABLE ONLY "public"."group_member_permissions"
+    ADD CONSTRAINT "group_member_permissions_granted_by_fkey" FOREIGN KEY ("granted_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."group_member_permissions"
+    ADD CONSTRAINT "group_member_permissions_member_fkey" FOREIGN KEY ("group_id", "profile_id", "org_id") REFERENCES "public"."group_members"("group_id", "profile_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."group_member_permissions"
+    ADD CONSTRAINT "group_member_permissions_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."group_members"
     ADD CONSTRAINT "group_members_added_by_fkey" FOREIGN KEY ("added_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
 
@@ -10072,6 +10368,11 @@ ALTER TABLE ONLY "public"."group_settings"
 
 ALTER TABLE ONLY "public"."group_settings"
     ADD CONSTRAINT "group_settings_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."group_settings"
+    ADD CONSTRAINT "group_settings_prayer_team_fkey" FOREIGN KEY ("prayer_team_id", "group_id", "org_id") REFERENCES "public"."teams"("id", "group_id", "org_id") ON DELETE SET NULL ("prayer_team_id");
 
 
 
@@ -10177,6 +10478,11 @@ ALTER TABLE ONLY "public"."prayer_requests"
 
 ALTER TABLE ONLY "public"."prayer_requests"
     ADD CONSTRAINT "prayer_requests_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."prayer_requests"
+    ADD CONSTRAINT "prayer_requests_prayer_team_fkey" FOREIGN KEY ("prayer_team_id", "group_id", "org_id") REFERENCES "public"."teams"("id", "group_id", "org_id") ON DELETE SET NULL ("prayer_team_id");
 
 
 
@@ -10809,7 +11115,7 @@ CREATE POLICY "A person or their partner replies" ON "public"."supper_replies" T
 
 
 
-CREATE POLICY "Addresses read by party, its guests and leaders" ON "public"."supper_party_addresses" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id") OR ("party_id" = ANY (( SELECT "public"."supper_address_party_ids"() AS "supper_address_party_ids")::"uuid"[])))));
+CREATE POLICY "Addresses read by party, its guests and managers" ON "public"."supper_party_addresses" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("party_id" = ANY (( SELECT "public"."supper_address_party_ids"() AS "supper_address_party_ids")::"uuid"[])))));
 
 
 
@@ -10903,7 +11209,39 @@ CREATE POLICY "Admins manage org email domains" ON "public"."org_email_domains" 
 
 
 
+CREATE POLICY "Announcement managers can delete announcements" ON "public"."announcements" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'announcements'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Announcement managers can insert announcements" ON "public"."announcements" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'announcements'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Announcement managers can update announcements" ON "public"."announcements" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'announcements'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'announcements'::"public"."group_permission")));
+
+
+
 CREATE POLICY "Anon can read public settings" ON "public"."site_settings" FOR SELECT TO "authenticated", "anon" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "is_public"));
+
+
+
+CREATE POLICY "Calendar managers can delete events" ON "public"."events" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Calendar managers can insert event calendars" ON "public"."event_calendars" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Calendar managers can insert events" ON "public"."events" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Calendar managers can update event calendars" ON "public"."event_calendars" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Calendar managers can update events" ON "public"."events" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'calendar'::"public"."group_permission")));
 
 
 
@@ -10917,7 +11255,7 @@ CREATE POLICY "Contributions read with their supper" ON "public"."supper_contrib
 
 
 
-CREATE POLICY "Food notes read by party, its hosts and leaders" ON "public"."supper_party_notes" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id") OR ("party_id" = ANY (( SELECT "public"."supper_food_note_party_ids"() AS "supper_food_note_party_ids")::"uuid"[])))));
+CREATE POLICY "Food notes read by party, its hosts and managers" ON "public"."supper_party_notes" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("party_id" = ANY (( SELECT "public"."supper_food_note_party_ids"() AS "supper_food_note_party_ids")::"uuid"[])))));
 
 
 
@@ -10933,19 +11271,15 @@ CREATE POLICY "Fund managers can update methods" ON "public"."giving_fund_method
 
 
 
-CREATE POLICY "Group leaders and self-stewards can create funds" ON "public"."giving_funds" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("public"."is_group_leader"("group_id") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND "public"."is_group_member"("group_id") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid"))))));
+CREATE POLICY "Giving managers and self-stewards can create funds" ON "public"."giving_funds" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("public"."has_group_permission"("group_id", 'giving'::"public"."group_permission") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND "public"."is_group_member"("group_id") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid"))))));
 
 
 
-CREATE POLICY "Group leaders and stewards can delete funds" ON "public"."giving_funds" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_group_member"("group_id")))));
+CREATE POLICY "Giving managers and stewards can delete funds" ON "public"."giving_funds" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'giving'::"public"."group_permission") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_group_member"("group_id")))));
 
 
 
-CREATE POLICY "Group leaders and stewards can update funds" ON "public"."giving_funds" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_group_member"("group_id"))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id") AND ("public"."is_group_leader"("group_id") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid"))))));
-
-
-
-CREATE POLICY "Group leaders can delete announcements" ON "public"."announcements" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+CREATE POLICY "Giving managers and stewards can update funds" ON "public"."giving_funds" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'giving'::"public"."group_permission") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_group_member"("group_id"))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id") AND ("public"."has_group_permission"("group_id", 'giving'::"public"."group_permission") OR (( SELECT "public"."giving_stewards_can_manage"() AS "giving_stewards_can_manage") AND ("steward_id" = ( SELECT "auth"."uid"() AS "uid"))))));
 
 
 
@@ -10953,29 +11287,7 @@ CREATE POLICY "Group leaders can delete class teachers" ON "public"."class_teach
 
 
 
-CREATE POLICY "Group leaders can delete events" ON "public"."events" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can delete lectures" ON "public"."lectures" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can delete series" ON "public"."lecture_series" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can delete serving settings" ON "public"."serving_team_settings" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."is_group_leader"("t"."group_id"))))));
-
-
-
 CREATE POLICY "Group leaders can insert about page" ON "public"."about_page" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can insert announcements" ON "public"."announcements" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
 
 
 
@@ -10983,23 +11295,7 @@ CREATE POLICY "Group leaders can insert class teachers" ON "public"."class_teach
 
 
 
-CREATE POLICY "Group leaders can insert event calendars" ON "public"."event_calendars" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can insert events" ON "public"."events" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
 CREATE POLICY "Group leaders can insert group settings" ON "public"."group_settings" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can insert lectures" ON "public"."lectures" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can insert series" ON "public"."lecture_series" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
 
 
 
@@ -11007,19 +11303,7 @@ CREATE POLICY "Group leaders can update about page" ON "public"."about_page" FOR
 
 
 
-CREATE POLICY "Group leaders can update announcements" ON "public"."announcements" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
 CREATE POLICY "Group leaders can update class teachers" ON "public"."class_teachers" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can update event calendars" ON "public"."event_calendars" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can update events" ON "public"."events" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
 
 
 
@@ -11027,11 +11311,7 @@ CREATE POLICY "Group leaders can update group settings" ON "public"."group_setti
 
 
 
-CREATE POLICY "Group leaders can update lectures" ON "public"."lectures" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Group leaders can update series" ON "public"."lecture_series" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+CREATE POLICY "Group members and admins can view permissions" ON "public"."group_member_permissions" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_member"("group_id"))));
 
 
 
@@ -11077,7 +11357,7 @@ CREATE POLICY "Group members can view fund methods" ON "public"."giving_fund_met
 
 
 
-CREATE POLICY "Group members can view giving funds" ON "public"."giving_funds" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id") AND ((("steward_id" IS NOT NULL) AND (NOT "needs_review")) OR "public"."is_group_leader"("group_id") OR ("steward_id" = ( SELECT "auth"."uid"() AS "uid")))));
+CREATE POLICY "Group members can view giving funds" ON "public"."giving_funds" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id") AND ((("steward_id" IS NOT NULL) AND (NOT "needs_review")) OR "public"."has_group_permission"("group_id", 'giving'::"public"."group_permission") OR ("steward_id" = ( SELECT "auth"."uid"() AS "uid")))));
 
 
 
@@ -11085,7 +11365,7 @@ CREATE POLICY "Group members can view lectures" ON "public"."lectures" FOR SELEC
 
 
 
-CREATE POLICY "Group members can view prayer requests" ON "public"."prayer_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id")));
+CREATE POLICY "Group members can view prayer requests" ON "public"."prayer_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."prayer_request_admits_reader"("group_id", "audience", "author_id", "prayer_team_id", ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
@@ -11095,7 +11375,7 @@ CREATE POLICY "Group members can view prayer responses" ON "public"."prayer_resp
 
 
 
-CREATE POLICY "Group members can view published announcements" ON "public"."announcements" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id") AND ("is_published" OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Group members can view published announcements" ON "public"."announcements" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_member"("group_id") AND ("is_published" OR "public"."has_group_permission"("group_id", 'announcements'::"public"."group_permission"))));
 
 
 
@@ -11115,13 +11395,13 @@ CREATE POLICY "Group members can view serving signups" ON "public"."serving_sign
 
 
 
-CREATE POLICY "Host or leaders change a supper" ON "public"."suppers" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR ("host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[]))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR ("host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])))));
+CREATE POLICY "Host or managers change a supper" ON "public"."suppers" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[]))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])))));
 
 
 
-CREATE POLICY "Host or leaders set contributions" ON "public"."supper_contributions" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "Host or managers set contributions" ON "public"."supper_contributions" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR (EXISTS ( SELECT 1
    FROM "public"."suppers" "d"
-  WHERE (("d"."id" = "supper_contributions"."supper_id") AND ("d"."host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])))))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR (EXISTS ( SELECT 1
+  WHERE (("d"."id" = "supper_contributions"."supper_id") AND ("d"."host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])))))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR (EXISTS ( SELECT 1
    FROM "public"."suppers" "d"
   WHERE (("d"."id" = "supper_contributions"."supper_id") AND ("d"."host_party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[]))))))));
 
@@ -11135,58 +11415,6 @@ CREATE POLICY "Household members read their household's value sources" ON "publi
 
 
 
-CREATE POLICY "Leaders add rotation dates" ON "public"."supper_rotation_dates" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Leaders add rotations" ON "public"."supper_rotations" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
-
-
-
-CREATE POLICY "Leaders and admins can create group invites" ON "public"."group_invites" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("revoked_at" IS NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can delete group labels" ON "public"."group_labels" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can delete group member labels" ON "public"."group_member_labels" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can delete group members" ON "public"."group_members" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can delete teams" ON "public"."teams" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can insert group labels" ON "public"."group_labels" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can insert group member labels" ON "public"."group_member_labels" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can insert group members" ON "public"."group_members" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can insert teams" ON "public"."teams" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can revoke group invites" ON "public"."group_invites" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("revoked_at" IS NOT NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
-CREATE POLICY "Leaders and admins can update group labels" ON "public"."group_labels" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
-
-
-
 CREATE POLICY "Leaders and admins can update group members" ON "public"."group_members" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
 
 
@@ -11195,55 +11423,107 @@ CREATE POLICY "Leaders and admins can update groups" ON "public"."groups" FOR UP
 
 
 
-CREATE POLICY "Leaders and admins can update team members" ON "public"."team_members" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND ("t"."org_id" = "team_members"."org_id") AND "public"."is_group_leader"("t"."group_id"))))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND ("t"."org_id" = "team_members"."org_id") AND "public"."is_group_leader"("t"."group_id")))))));
+CREATE POLICY "Leaders can give permissions" ON "public"."group_member_permissions" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id") AND ("granted_by" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
-CREATE POLICY "Leaders and admins can update teams" ON "public"."teams" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Leaders can take permissions" ON "public"."group_member_permissions" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
 
 
 
-CREATE POLICY "Leaders and admins can view group invite uses" ON "public"."group_invite_uses" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Lesson managers and creators can update lectures" ON "public"."lectures" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission") OR (("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_group_member"("group_id"))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission") OR (("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_group_member"("group_id")))));
 
 
 
-CREATE POLICY "Leaders and admins can view group invites" ON "public"."group_invites" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Lesson managers can delete lectures" ON "public"."lectures" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders delete draft rotations" ON "public"."supper_rotations" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id") AND ("status" = 'draft'::"text")));
+CREATE POLICY "Lesson managers can delete series" ON "public"."lecture_series" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders delete rotation dates" ON "public"."supper_rotation_dates" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+CREATE POLICY "Lesson managers can insert lectures" ON "public"."lectures" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders edit rotation dates" ON "public"."supper_rotation_dates" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+CREATE POLICY "Lesson managers can insert series" ON "public"."lecture_series" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders edit rotations" ON "public"."supper_rotations" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+CREATE POLICY "Lesson managers can update series" ON "public"."lecture_series" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'lessons'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders keep drafts" ON "public"."supper_drafts" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+CREATE POLICY "Managers add rotation dates" ON "public"."supper_rotation_dates" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders, team leads and admins can delete team members" ON "public"."team_members" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND ("t"."org_id" = "team_members"."org_id") AND "public"."is_group_leader"("t"."group_id")))) OR ("public"."is_team_lead"("team_id") AND ("is_leader" = false)))));
+CREATE POLICY "Managers add rotations" ON "public"."supper_rotations" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")));
 
 
 
-CREATE POLICY "Leaders, team leads and admins can insert team members" ON "public"."team_members" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR (EXISTS ( SELECT 1
-   FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND ("t"."org_id" = "team_members"."org_id") AND "public"."is_group_leader"("t"."group_id")))) OR ("public"."is_team_lead"("team_id") AND ("is_leader" = false)))));
+CREATE POLICY "Managers delete draft rotations" ON "public"."supper_rotations" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") AND ("status" = 'draft'::"text")));
+
+
+
+CREATE POLICY "Managers delete rotation dates" ON "public"."supper_rotation_dates" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Managers edit rotation dates" ON "public"."supper_rotation_dates" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Managers edit rotations" ON "public"."supper_rotations" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Managers keep drafts" ON "public"."supper_drafts" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")));
+
+
+
+CREATE POLICY "Member managers and admins can create group invites" ON "public"."group_invites" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("revoked_at" IS NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can delete group labels" ON "public"."group_labels" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can delete group member labels" ON "public"."group_member_labels" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can delete group members" ON "public"."group_members" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id") OR (("role" = 'member'::"text") AND "public"."has_group_permission"("group_id", 'members'::"public"."group_permission")))));
+
+
+
+CREATE POLICY "Member managers and admins can insert group labels" ON "public"."group_labels" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can insert group member labels" ON "public"."group_member_labels" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can insert group members" ON "public"."group_members" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id") OR (("role" = 'member'::"text") AND "public"."has_group_permission"("group_id", 'members'::"public"."group_permission")))));
+
+
+
+CREATE POLICY "Member managers and admins can revoke group invites" ON "public"."group_invites" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("revoked_at" IS NOT NULL) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can update group labels" ON "public"."group_labels" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can view group invite uses" ON "public"."group_invite_uses" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Member managers and admins can view group invites" ON "public"."group_invites" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
 
 
 
@@ -11337,13 +11617,13 @@ CREATE POLICY "Members mark their own notice seen" ON "public"."records_person_s
 
 
 
-CREATE POLICY "Members read rotation dates" ON "public"."supper_rotation_dates" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR ("public"."is_group_member"("group_id") AND (EXISTS ( SELECT 1
+CREATE POLICY "Members read rotation dates" ON "public"."supper_rotation_dates" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("public"."is_group_member"("group_id") AND (EXISTS ( SELECT 1
    FROM "public"."supper_rotations" "s"
   WHERE (("s"."id" = "supper_rotation_dates"."rotation_id") AND ("s"."status" <> 'draft'::"text"))))))));
 
 
 
-CREATE POLICY "Members read rotations" ON "public"."supper_rotations" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR (("status" <> 'draft'::"text") AND "public"."is_group_member"("group_id")))));
+CREATE POLICY "Members read rotations" ON "public"."supper_rotations" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR (("status" <> 'draft'::"text") AND "public"."is_group_member"("group_id")))));
 
 
 
@@ -11363,45 +11643,45 @@ CREATE POLICY "Org readable within request org" ON "public"."organizations" FOR 
 
 
 
-CREATE POLICY "Owners, attendees, team leads and group leaders can delete serv" ON "public"."serving_signups" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_serving_signup_attendee"("id") OR "public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "Owners, attendees, team leads and team managers delete signups" ON "public"."serving_signups" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_serving_signup_attendee"("id") OR "public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_signups"."team_id") AND ("t"."org_id" = "serving_signups"."org_id") AND "public"."is_group_leader"("t"."group_id")))))));
+  WHERE (("t"."id" = "serving_signups"."team_id") AND ("t"."org_id" = "serving_signups"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission")))))));
 
 
 
-CREATE POLICY "Parties read by party, tablemates and leaders" ON "public"."supper_parties" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id") OR ("id" = ANY (( SELECT "public"."supper_tablemate_party_ids"() AS "supper_tablemate_party_ids")::"uuid"[])))));
+CREATE POLICY "Parties read by party, tablemates and managers" ON "public"."supper_parties" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("id" = ANY (( SELECT "public"."supper_tablemate_party_ids"() AS "supper_tablemate_party_ids")::"uuid"[])))));
 
 
 
-CREATE POLICY "Party members read by party, tablemates and leaders" ON "public"."supper_party_members" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id") OR ("party_id" = ANY (( SELECT "public"."supper_tablemate_party_ids"() AS "supper_tablemate_party_ids")::"uuid"[])))));
+CREATE POLICY "Party members read by party, tablemates and managers" ON "public"."supper_party_members" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("party_id" = ANY (( SELECT "public"."supper_tablemate_party_ids"() AS "supper_tablemate_party_ids")::"uuid"[])))));
 
 
 
-CREATE POLICY "Party or leaders add a party member" ON "public"."supper_party_members" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers add a party member" ON "public"."supper_party_members" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Party or leaders delete a party" ON "public"."supper_parties" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers delete a party" ON "public"."supper_parties" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Party or leaders edit a party" ON "public"."supper_parties" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers edit a party" ON "public"."supper_parties" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Party or leaders remove a party member" ON "public"."supper_party_members" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers remove a party member" ON "public"."supper_party_members" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Party or leaders write an address" ON "public"."supper_party_addresses" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers write an address" ON "public"."supper_party_addresses" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Party or leaders write food notes" ON "public"."supper_party_notes" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers write food notes" ON "public"."supper_party_notes" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Party or leaders write unavailable dates" ON "public"."supper_party_unavailable_dates" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Party or managers write unavailable dates" ON "public"."supper_party_unavailable_dates" TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission"))));
 
 
 
@@ -11419,6 +11699,12 @@ CREATE POLICY "Profiles are visible per access rules" ON "public"."profiles" FOR
 
 
 
+CREATE POLICY "Readers of a request read its comments" ON "public"."prayer_comments" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."prayer_requests" "r"
+  WHERE (("r"."id" = "prayer_comments"."request_id") AND ("r"."org_id" = "prayer_comments"."org_id")))) AND ((NOT "only_asker") OR ("writer_id" = ( SELECT "auth"."uid"() AS "uid")) OR ("public"."prayer_request_visible_author"("request_id") = ( SELECT "auth"."uid"() AS "uid")))));
+
+
+
 CREATE POLICY "Replies read with their supper" ON "public"."supper_replies" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."suppers" "d"
   WHERE ("d"."id" = "supper_replies"."supper_id")))));
@@ -11429,11 +11715,11 @@ CREATE POLICY "Requesters and admins can view group requests" ON "public"."group
 
 
 
-CREATE POLICY "Requesters, leaders and admins can view join requests" ON "public"."group_join_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id"))));
+CREATE POLICY "Requesters, member managers and admins can view join requests" ON "public"."group_join_requests" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
 
 
 
-CREATE POLICY "Seats read by their tables and leaders" ON "public"."supper_seats" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR ("table_id" = ANY (( SELECT "public"."supper_my_table_ids"() AS "supper_my_table_ids")::"uuid"[])))));
+CREATE POLICY "Seats read by their tables and managers" ON "public"."supper_seats" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("table_id" = ANY (( SELECT "public"."supper_my_table_ids"() AS "supper_my_table_ids")::"uuid"[])))));
 
 
 
@@ -11441,45 +11727,75 @@ CREATE POLICY "Signup owners can remove attendees" ON "public"."serving_signup_a
    FROM "public"."serving_signups" "s"
   WHERE (("s"."id" = "serving_signup_attendees"."signup_id") AND ("s"."org_id" = "serving_signup_attendees"."org_id") AND (("s"."created_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_team_lead"("s"."team_id") OR (EXISTS ( SELECT 1
            FROM "public"."teams" "t"
-          WHERE (("t"."id" = "s"."team_id") AND ("t"."org_id" = "s"."org_id") AND "public"."is_group_leader"("t"."group_id"))))))))));
+          WHERE (("t"."id" = "s"."team_id") AND ("t"."org_id" = "s"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission"))))))))));
 
 
 
-CREATE POLICY "Suppers read by their tables and leaders" ON "public"."suppers" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR ("table_id" = ANY (( SELECT "public"."supper_my_table_ids"() AS "supper_my_table_ids")::"uuid"[])))));
+CREATE POLICY "Suppers read by their tables and managers" ON "public"."suppers" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("table_id" = ANY (( SELECT "public"."supper_my_table_ids"() AS "supper_my_table_ids")::"uuid"[])))));
 
 
 
-CREATE POLICY "Tables read by their parties and leaders" ON "public"."supper_tables" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_group_leader"("group_id") OR ("id" = ANY (( SELECT "public"."supper_my_table_ids"() AS "supper_my_table_ids")::"uuid"[])))));
+CREATE POLICY "Tables read by their parties and managers" ON "public"."supper_tables" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("id" = ANY (( SELECT "public"."supper_my_table_ids"() AS "supper_my_table_ids")::"uuid"[])))));
 
 
 
-CREATE POLICY "Team leads and group leaders can insert serving settings" ON "public"."serving_team_settings" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "Team leads and team managers can insert serving settings" ON "public"."serving_team_settings" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."is_group_leader"("t"."group_id")))))));
+  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission")))))));
 
 
 
-CREATE POLICY "Team leads and group leaders can log serving broadcasts" ON "public"."serving_broadcasts" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("sent_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "Team leads and team managers can log serving broadcasts" ON "public"."serving_broadcasts" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("sent_by" = ( SELECT "auth"."uid"() AS "uid")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_broadcasts"."team_id") AND ("t"."org_id" = "serving_broadcasts"."org_id") AND "public"."is_group_leader"("t"."group_id")))))));
+  WHERE (("t"."id" = "serving_broadcasts"."team_id") AND ("t"."org_id" = "serving_broadcasts"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission")))))));
 
 
 
-CREATE POLICY "Team leads and group leaders can update serving settings" ON "public"."serving_team_settings" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "Team leads and team managers can update serving settings" ON "public"."serving_team_settings" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."is_group_leader"("t"."group_id"))))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
+  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission"))))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."is_group_leader"("t"."group_id")))))));
+  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission")))))));
 
 
 
-CREATE POLICY "Team leads and group leaders can view serving broadcasts" ON "public"."serving_broadcasts" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "Team leads and team managers can view serving broadcasts" ON "public"."serving_broadcasts" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("public"."is_team_lead"("team_id") OR (EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "serving_broadcasts"."team_id") AND ("t"."org_id" = "serving_broadcasts"."org_id") AND "public"."is_group_leader"("t"."group_id")))))));
+  WHERE (("t"."id" = "serving_broadcasts"."team_id") AND ("t"."org_id" = "serving_broadcasts"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission")))))));
 
 
 
-CREATE POLICY "Unavailable dates read by party, tablemates and leaders" ON "public"."supper_party_unavailable_dates" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."is_group_leader"("group_id") OR ("party_id" = ANY (( SELECT "public"."supper_tablemate_party_ids"() AS "supper_tablemate_party_ids")::"uuid"[])))));
+CREATE POLICY "Team managers and admins can delete teams" ON "public"."teams" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id") OR ("public"."has_group_permission"("group_id", 'teams'::"public"."group_permission") AND (NOT "public"."is_prayer_team"("id"))))));
+
+
+
+CREATE POLICY "Team managers and admins can insert teams" ON "public"."teams" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'teams'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Team managers and admins can update teams" ON "public"."teams" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'teams'::"public"."group_permission")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."has_group_permission"("group_id", 'teams'::"public"."group_permission"))));
+
+
+
+CREATE POLICY "Team managers and team leads can delete team members" ON "public"."team_members" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_change_team_members"("team_id", "is_leader")));
+
+
+
+CREATE POLICY "Team managers and team leads can insert team members" ON "public"."team_members" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_change_team_members"("team_id", "is_leader")));
+
+
+
+CREATE POLICY "Team managers can delete serving settings" ON "public"."serving_team_settings" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."teams" "t"
+  WHERE (("t"."id" = "serving_team_settings"."team_id") AND ("t"."org_id" = "serving_team_settings"."org_id") AND "public"."has_group_permission"("t"."group_id", 'teams'::"public"."group_permission"))))));
+
+
+
+CREATE POLICY "Team managers can update team members" ON "public"."team_members" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_change_team_members"("team_id", true))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."can_change_team_members"("team_id", true)));
+
+
+
+CREATE POLICY "Unavailable dates read by party, tablemates and managers" ON "public"."supper_party_unavailable_dates" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("party_id" = ANY (( SELECT "public"."supper_my_party_ids"() AS "supper_my_party_ids")::"uuid"[])) OR "public"."has_group_permission"("group_id", 'supper_club'::"public"."group_permission") OR ("party_id" = ANY (( SELECT "public"."supper_tablemate_party_ids"() AS "supper_tablemate_party_ids")::"uuid"[])))));
 
 
 
@@ -11541,6 +11857,9 @@ ALTER TABLE "public"."group_labels" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."group_member_labels" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."group_member_permissions" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."group_members" ENABLE ROW LEVEL SECURITY;
@@ -11638,6 +11957,10 @@ CREATE POLICY "org isolation" ON "public"."group_labels" AS RESTRICTIVE TO "auth
 
 
 CREATE POLICY "org isolation" ON "public"."group_member_labels" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."group_member_permissions" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -12067,6 +12390,18 @@ GRANT ALL ON FUNCTION "public"."app_request_org_id"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."create_own_household"("_family_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_own_household"("_family_name" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."create_own_household"("_family_name" "text") TO "service_role";
@@ -12208,6 +12543,11 @@ GRANT ALL ON FUNCTION "public"."group_member_removed_leaves_teams"() TO "service
 
 
 
+REVOKE ALL ON FUNCTION "public"."group_members_keep_a_leader"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_members_keep_a_leader"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."group_model_backfill"() FROM PUBLIC;
 
 
@@ -12232,6 +12572,12 @@ GRANT ALL ON FUNCTION "public"."handle_auth_user_email_change"() TO "service_rol
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "anon";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") TO "service_role";
 
 
 
@@ -12283,6 +12629,18 @@ GRANT ALL ON FUNCTION "public"."is_platform_admin"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."is_prayer_team"("_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_prayer_team"("_team_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_prayer_team"("_team_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."is_prayer_team_member"("_group_id" "uuid", "_team_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_prayer_team_member"("_group_id" "uuid", "_team_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_prayer_team_member"("_group_id" "uuid", "_team_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."is_serving_signup_attendee"("_signup_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."is_serving_signup_attendee"("_signup_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."is_serving_signup_attendee"("_signup_id" "uuid") TO "service_role";
@@ -12302,6 +12660,12 @@ GRANT ALL ON FUNCTION "public"."join_group"("_group_id" "uuid") TO "service_role
 
 
 REVOKE ALL ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") TO "service_role";
 
 
 
@@ -12345,6 +12709,12 @@ GRANT ALL ON FUNCTION "public"."pending_group_join_requests"("_group_id" "uuid")
 
 REVOKE ALL ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "_org_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."person_deletion_outcomes"("_person_id" "uuid", "_org_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."prayer_request_admits_reader"("_group_id" "uuid", "_audience" "public"."prayer_audience", "_author_id" "uuid", "_prayer_team_id" "uuid", "_viewer" "uuid") TO "service_role";
 
 
 
@@ -13165,6 +13535,11 @@ GRANT ALL ON TABLE "public"."group_member_labels" TO "service_role";
 
 
 
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."group_member_permissions" TO "authenticated";
+GRANT ALL ON TABLE "public"."group_member_permissions" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."group_members" TO "anon";
 GRANT ALL ON TABLE "public"."group_members" TO "authenticated";
 GRANT ALL ON TABLE "public"."group_members" TO "service_role";
@@ -13281,6 +13656,7 @@ GRANT ALL ON TABLE "public"."platform_admins" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."prayer_comments" TO "service_role";
+GRANT SELECT ON TABLE "public"."prayer_comments" TO "authenticated";
 
 
 
@@ -13337,6 +13713,16 @@ GRANT SELECT("body_ciphertext") ON TABLE "public"."prayer_requests" TO "authenti
 
 GRANT SELECT("author_hash") ON TABLE "public"."prayer_requests" TO "anon";
 GRANT SELECT("author_hash") ON TABLE "public"."prayer_requests" TO "authenticated";
+
+
+
+GRANT SELECT("audience") ON TABLE "public"."prayer_requests" TO "anon";
+GRANT SELECT("audience") ON TABLE "public"."prayer_requests" TO "authenticated";
+
+
+
+GRANT SELECT("prayer_team_id") ON TABLE "public"."prayer_requests" TO "anon";
+GRANT SELECT("prayer_team_id") ON TABLE "public"."prayer_requests" TO "authenticated";
 
 
 
