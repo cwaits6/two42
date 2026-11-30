@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildVersions, NO_TAGS, NO_VERSIONS_WANTED, parseMaxVersions, selectVersionTags } from './build-versions.mjs';
+import { buildVersions, DEFAULT_MAX_VERSIONS, NO_TAGS, NO_VERSIONS_WANTED, parseMaxVersions, selectVersionTags } from './build-versions.mjs';
 
 describe('selectVersionTags', () => {
   const tags = ['v0.31.0', 'v0.32.0', 'v0.33.0', 'v0.33.2', 'v0.33.1', 'v0.34.0', 'v0.35.0', 'v0.35.1'];
@@ -56,9 +56,10 @@ describe('selectVersionTags', () => {
 });
 
 describe('parseMaxVersions', () => {
-  it('keeps every version when unset or empty', () => {
-    assert.equal(parseMaxVersions(undefined), undefined);
-    assert.equal(parseMaxVersions(''), undefined);
+  it('keeps the newest 25 when unset or empty', () => {
+    assert.equal(DEFAULT_MAX_VERSIONS, 25);
+    assert.equal(parseMaxVersions(undefined), 25);
+    assert.equal(parseMaxVersions(''), 25);
   });
 
   it('reads a whole number', () => {

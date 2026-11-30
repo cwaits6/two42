@@ -68,6 +68,6 @@ When a change touches a listed file but nobody can see the difference, add the `
 `npm run build` runs `scripts/build-versions.mjs` first. It takes the newest patch tag of each minor release from v0.33.0 up to, not including, the release being built (the version in the repository's `package.json`), and extracts each tag's `docs-site/content/docs` with `git archive` into `content/versions/v<major>.<minor>/`. `lib/versions.ts` reads that folder as a second Fumadocs collection with one loader per release, served at `/docs/v<major>.<minor>/...` beside the current docs at `/docs/...`.
 
 - With no release tags, as in CI's shallow checkout, the build logs one line and builds the current docs alone. The release workflow's docs job fetches every tag.
-- `DOCS_MAX_VERSIONS` caps how many older releases are built, newest first. Unset keeps them all.
+- `DOCS_MAX_VERSIONS` caps how many older releases are built, newest first. Unset keeps the newest 25; older releases' docs stay readable on GitHub at their tag, under `docs-site/content/docs`.
 - An older page may use a component the site no longer has: it renders its children alone. A frontmatter field the current schema requires gets a default in the versions collection's schema (`lib/version-schema.mjs`).
 - Nothing needs setting up on Vercel: every release is part of the one static export, and `vercel.json` redirects `/docs/latest/...` to `/docs/...`.

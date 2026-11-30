@@ -276,7 +276,8 @@ jobs:
       - name: Deploy
         id: deploy
         run: |
-          url=$(vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN")
+          # One archive instead of a file per page: each older release adds a few hundred files.
+          url=$(vercel deploy --prebuilt --prod --archive=tgz --token "$VERCEL_TOKEN")
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
   summary:

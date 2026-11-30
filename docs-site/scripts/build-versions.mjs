@@ -42,14 +42,17 @@ export function selectVersionTags(tags, currentVersion, maxVersions) {
   return maxVersions === undefined ? sorted : sorted.slice(0, maxVersions);
 }
 
+// Older releases stay readable on GitHub at their tag, so the live site keeps a rolling window.
+export const DEFAULT_MAX_VERSIONS = 25;
+
 /**
  * @param {string | undefined} raw DOCS_MAX_VERSIONS
- * @returns {number | undefined} undefined keeps every version
+ * @returns {number}
  */
 export function parseMaxVersions(raw) {
-  if (raw === undefined || raw.trim() === '') return undefined;
+  if (raw === undefined || raw.trim() === '') return DEFAULT_MAX_VERSIONS;
   if (!/^\d+$/.test(raw.trim())) {
-    throw new Error(`DOCS_MAX_VERSIONS must be a whole number, or unset to keep every version; got "${raw}".`);
+    throw new Error(`DOCS_MAX_VERSIONS must be a whole number, or unset to keep the newest ${DEFAULT_MAX_VERSIONS}; got "${raw}".`);
   }
   return Number(raw.trim());
 }

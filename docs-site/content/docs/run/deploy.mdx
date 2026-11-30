@@ -164,7 +164,7 @@ Before `next build`, `docs-site/scripts/build-versions.mjs` reads the release ta
 
 A version picker at the top of the sidebar lists **Latest** and then each older release, newest first, and opens the same page in the chosen release, or its home page when the page didn't exist then. Every older page carries a banner linking to the current docs, is marked `noindex`, and names the current page as its canonical address. Search finds only pages in the release being read. The sitemap lists only the current docs.
 
-To keep fewer releases, set the `DOCS_MAX_VERSIONS` variable on the `production` environment to the number of older releases to keep, newest first. Unset keeps them all. Nothing needs setting up on Vercel: the versions are part of the one docs deployment.
+The site keeps the newest 25 older releases. To keep a different number, set the `DOCS_MAX_VERSIONS` variable on the `production` environment to the number of older releases to keep, newest first. A release older than that is still readable on GitHub: open the repository at its tag and go to `docs-site/content/docs`. Nothing needs setting up on Vercel: the versions are part of the one docs deployment.
 
 ### Put an older release back
 
