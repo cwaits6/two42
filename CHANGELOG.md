@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.1](https://github.com/cwaits6/two42/compare/v0.34.0...v0.34.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **church-records:** copy the household's anniversary to someone who joins it by invite ([#906](https://github.com/cwaits6/two42/issues/906)) ([144c082](https://github.com/cwaits6/two42/commit/144c082fded70e580f6c13e00e23189650fbccb6))
+* **church-records:** track the household anniversary once and keep every clear while records are connected ([#908](https://github.com/cwaits6/two42/issues/908)) ([4a87c07](https://github.com/cwaits6/two42/commit/4a87c0754ba2fb275c2a3fab3943f4b8e345fcf1))
+* **platform:** give the nightly cleanup job time to finish, and let a read-only token run the scheduled-jobs check ([#921](https://github.com/cwaits6/two42/issues/921)) ([b90578b](https://github.com/cwaits6/two42/commit/b90578b964bc32a40ccaab29d3e0ebb989f52143))
+
 ## [0.34.0](https://github.com/cwaits6/two42/compare/v0.33.0...v0.34.0) (2026-11-29)
 
 
