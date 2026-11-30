@@ -134,7 +134,7 @@ describe("FundForm", () => {
   it("ties the labels to the people pickers", async () => {
     await mount();
     expect(document.querySelector('label[for="fund-recipient"]')?.textContent).toBe(
-      "Who receives it? *"
+      "Who receives it?\u00a0*"
     );
     expect(document.getElementById("fund-recipient")?.tagName).toBe("INPUT");
     expect(document.getElementById("fund-second-person")?.tagName).toBe("INPUT");

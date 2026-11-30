@@ -42,9 +42,11 @@ function Label({
       {...props}
     >
       {required ? (
-        // One inline run, so a label that wraps keeps its mark beside the last word.
+        // One inline run joined by a no-break space, so a label that wraps keeps its mark beside the last word.
         <span>
-          {children} <RequiredMark />
+          {children}
+          {"\u00a0"}
+          <RequiredMark />
         </span>
       ) : (
         children
