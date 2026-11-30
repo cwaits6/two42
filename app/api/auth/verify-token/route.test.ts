@@ -33,6 +33,7 @@ const LIVE = {
   org_id: "11111111-1111-4111-8111-111111111111",
 };
 const EXPIRED = { ...LIVE, token_expires_at: new Date(Date.now() - 1000).toISOString() };
+const FROM_REVOKED_INVITE = { ...LIVE, group_invite: { revoked_at: new Date(Date.now() - 1000).toISOString() } };
 
 function fakeService(opts: {
   row?: unknown;
@@ -102,6 +103,25 @@ describe("POST /api/auth/verify-token", () => {
   it("answers an expired link that set up an account as already set up", async () => {
     fakeService({ row: EXPIRED, account: true });
     expect((await post({ token: TOKEN })).status).toBe(409);
+  });
+
+  it("answers a link from a revoked invite link as expired and shows nothing", async () => {
+    fakeService({ row: FROM_REVOKED_INVITE });
+    const res = await post({ token: TOKEN });
+    expect(res.status).toBe(410);
+    const body = JSON.stringify(await res.json());
+    expect(body).not.toContain(LIVE.name);
+    expect(body).not.toContain(LIVE.email);
+  });
+
+  it("answers a link from a revoked invite link that set up an account as already set up", async () => {
+    fakeService({ row: FROM_REVOKED_INVITE, account: true });
+    expect((await post({ token: TOKEN })).status).toBe(409);
+  });
+
+  it("still answers a link from an active invite link", async () => {
+    fakeService({ row: { ...LIVE, group_invite: { revoked_at: null } } });
+    expect((await post({ token: TOKEN })).status).toBe(200);
   });
 
   it("fails closed on a lookup error with the same answer as an unknown link", async () => {

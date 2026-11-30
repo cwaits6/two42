@@ -48,4 +48,15 @@ describe("classifySetupRow", () => {
     expect(classifySetupRow(row(null), now)).toEqual({ state: "live", row: row(null) });
     expect(classifySetupRow(row("2026-06-01T00:00:01Z"), now).state).toBe("live");
   });
+
+  it("calls a row from a revoked invite link expired, even before its own expiry", () => {
+    const revoked = { revoked_at: "2026-05-31T12:00:00Z" };
+    expect(classifySetupRow({ ...row(null), group_invite: revoked }, now).state).toBe("expired");
+    expect(classifySetupRow({ ...row("2026-06-02T00:00:00Z"), group_invite: [revoked] }, now).state).toBe("expired");
+  });
+
+  it("calls a row from no invite link, or from one still active, live", () => {
+    expect(classifySetupRow({ ...row(null), group_invite: null }, now).state).toBe("live");
+    expect(classifySetupRow({ ...row(null), group_invite: { revoked_at: null } }, now).state).toBe("live");
+  });
 });

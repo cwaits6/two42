@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   // "reads the same row".
   const { data, error } = await supabase
     .from("access_requests")
-    .select("name, email, status, token_expires_at, org_id")
+    .select("name, email, status, token_expires_at, org_id, group_invite:group_invites!access_requests_group_invite_id_fkey(revoked_at)")
     .eq("signup_token", token)
     .eq("status", SETUP_LINK_STATUS)
     .maybeSingle();

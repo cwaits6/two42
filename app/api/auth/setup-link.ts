@@ -53,7 +53,12 @@ export async function findSetupAccount(
 /** The only status a setup link's access request may have for the link to work. */
 export const SETUP_LINK_STATUS = "approved" satisfies AccessRequestStatus;
 
-type SetupRowFields = { org_id: string | null; token_expires_at: string | null };
+type SetupRowFields = {
+  org_id: string | null;
+  token_expires_at: string | null;
+  /** The invite link the token was issued from. The untyped service client types the embed as a list. */
+  group_invite?: { revoked_at: string | null } | { revoked_at: string | null }[] | null;
+};
 
 export type SetupRowState<T> =
   | { state: "live"; row: T & { org_id: string } }
@@ -63,13 +68,15 @@ export type SetupRowState<T> =
 /**
  * Whether the row a setup link resolved to still works. The form check and the
  * account creation both decide through this, so a link the form shows can
- * always be set up and one it calls dead never can.
+ * always be set up and one it calls dead never can. A link issued from an
+ * invite link that has since been revoked is dead.
  */
 export function classifySetupRow<T extends SetupRowFields>(
   row: T | null,
   now: Date = new Date(),
 ): SetupRowState<T> {
   if (!row || !row.org_id) return { state: "unknown" };
+  if ([row.group_invite].flat().some((invite) => invite?.revoked_at)) return { state: "expired" };
   if (row.token_expires_at && new Date(row.token_expires_at) < now) return { state: "expired" };
   return { state: "live", row: { ...row, org_id: row.org_id } };
 }

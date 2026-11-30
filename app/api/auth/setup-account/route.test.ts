@@ -43,6 +43,7 @@ type Row = {
   token_expires_at: string | null;
   invite_token: string | null;
   group_id: string | null;
+  group_invite: { revoked_at: string | null } | null;
 };
 
 const BASE_ROW: Row = {
@@ -53,6 +54,7 @@ const BASE_ROW: Row = {
   token_expires_at: new Date(Date.now() + 3_600_000).toISOString(),
   invite_token: null,
   group_id: null,
+  group_invite: null,
 };
 
 type Call = {
@@ -202,7 +204,7 @@ describe("POST /api/auth/setup-account — each invite kind", () => {
   });
 
   it("lands a group invite in its group", async () => {
-    fakeService({ row: { ...BASE_ROW, group_id: GROUP } });
+    fakeService({ row: { ...BASE_ROW, group_id: GROUP, group_invite: { revoked_at: null } } });
     const res = await post({ token: TOKEN, password: PASSWORD });
     expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
   });
@@ -312,6 +314,16 @@ describe("POST /api/auth/setup-account — dead and malformed links", () => {
     const res = await post({ token: TOKEN, password: PASSWORD });
     expect(res.status).toBe(410);
     expect(admin.createUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses a link from a revoked invite link without creating an account or consuming the link", async () => {
+    const { admin, calls } = fakeService({
+      row: { ...BASE_ROW, group_id: GROUP, group_invite: { revoked_at: new Date(Date.now() - 1000).toISOString() } },
+    });
+    const res = await post({ token: TOKEN, password: PASSWORD });
+    expect(res.status).toBe(410);
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.op === "update")).toEqual([]);
   });
 
   it("answers an expired link that set up an account as already set up", async () => {

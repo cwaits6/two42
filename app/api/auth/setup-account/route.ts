@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   // row returns it (docs/security/service-role-inventory.md).
   const { data: row, error: lookupError } = await service
     .from("access_requests")
-    .select("id, org_id, name, email, token_expires_at, invite_token, group_id")
+    .select("id, org_id, name, email, token_expires_at, invite_token, group_id, group_invite:group_invites!access_requests_group_invite_id_fkey(revoked_at)")
     .eq("signup_token", token)
     .eq("status", SETUP_LINK_STATUS)
     .maybeSingle();
