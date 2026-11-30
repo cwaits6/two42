@@ -30,6 +30,17 @@ describe("createAttemptLimiter", () => {
     expect(limiter.take("b", 0)).toBe(false);
     expect(limiter.take("a", 0)).toBe(true);
   });
+
+  it("keeps a refused key ahead of newer keys when it needs room", () => {
+    const limiter = createAttemptLimiter({ limit: 1, windowMs: 1000, maxKeys: 2 });
+    limiter.take("a", 0);
+    limiter.take("b", 0);
+    expect(limiter.take("a", 0)).toBe(false);
+    expect(limiter.take("c", 0)).toBe(true);
+    // "b" was used least recently, so it went instead of the refused "a".
+    expect(limiter.take("a", 0)).toBe(false);
+    expect(limiter.take("b", 0)).toBe(true);
+  });
 });
 
 describe("clientAddress", () => {

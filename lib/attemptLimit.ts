@@ -23,7 +23,7 @@ export function createAttemptLimiter({
     for (const [key, times] of attempts) {
       if (times[times.length - 1] <= now - windowMs) attempts.delete(key);
     }
-    // Map iteration follows insertion order, so the first key is the oldest.
+    // Map iteration follows insertion order, so the first key is the least recently used.
     while (attempts.size >= maxKeys) {
       const oldest = attempts.keys().next().value;
       if (oldest === undefined) break;
@@ -34,11 +34,14 @@ export function createAttemptLimiter({
   return {
     take(key, now = Date.now()) {
       const recent = (attempts.get(key) ?? []).filter((t) => t > now - windowMs);
+      // Re-inserting moves the key to the end of the eviction order, so a
+      // flood of new keys cannot evict a key that is still in use.
+      attempts.delete(key);
       if (recent.length >= limit) {
         attempts.set(key, recent);
         return false;
       }
-      if (!attempts.has(key) && attempts.size >= maxKeys) evict(now);
+      if (attempts.size >= maxKeys) evict(now);
       recent.push(now);
       attempts.set(key, recent);
       return true;
