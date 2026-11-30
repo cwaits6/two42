@@ -43,9 +43,10 @@ function Label({
     >
       {required ? (
         // One inline run joined by a no-break space, so a label that wraps keeps its mark beside the last word.
+        // The space is hidden with the mark so the control's accessible name stays exactly the field name.
         <span>
           {children}
-          {"\u00a0"}
+          <span aria-hidden="true">{"\u00a0"}</span>
           <RequiredMark />
         </span>
       ) : (
