@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 import { authorHash, encryptBody, type PrayerKeys } from "@/lib/prayer/crypto";
@@ -59,8 +60,8 @@ const { StartingNowPanel } = await import("@/components/groups/home/StartingNowP
 const { HomePrayerCard } = await import("@/components/groups/home/HomePrayerCard");
 const { GroupDashboard } = await import("./GroupDashboard");
 
-const MEMBER: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member" };
-const LEADER: ActiveGroup = { ...MEMBER, role: "leader" };
+const MEMBER: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", permissions: [] };
+const LEADER: ActiveGroup = { ...MEMBER, role: "leader", permissions: [...GROUP_PERMISSIONS] };
 
 const STUBS = new Set<unknown>([ErrorState, Link, RsvpControl, StartingNowPanel, HomePrayerCard]);
 
@@ -229,11 +230,6 @@ describe("GroupDashboard", () => {
   });
 
   it("filters every group-owned read on this group", async () => {
-    reads.prayer_requests = {
-      data: [{ id: "p2", updated_at: "2026-11-02T14:00:00Z" }],
-      error: null,
-    };
-
     await render(LEADER);
 
     const expectOnGroup = (tables: string[], column: string) => {
@@ -249,7 +245,6 @@ describe("GroupDashboard", () => {
         "group_members",
         "announcements",
         "prayer_wall",
-        "prayer_requests",
         "group_join_requests",
       ],
       "eq:group_id",
@@ -505,7 +500,6 @@ describe("GroupDashboard", () => {
   it("shows prayer as failed, never an empty section, when the server has no keys", async () => {
     prayerKeys = null;
     reads.prayer_wall = { data: [openPrayer], error: null };
-    reads.prayer_requests = { data: [{ id: "p1", updated_at: "2026-11-02T14:00:00Z" }], error: null };
 
     const tree = await render();
 
@@ -522,16 +516,12 @@ describe("GroupDashboard", () => {
     expect(card.key).toBe("p1");
   });
 
-  it("reads the answered time from prayer_requests and the text from the wall", async () => {
-    reads.prayer_requests = {
-      data: [{ id: "p2", updated_at: "2026-11-02T14:00:00Z" }],
-      error: null,
-    };
+  it("reads an answered request's time and text from the wall, which masks its author", async () => {
     reads.prayer_wall = (filters) =>
       filters["eq:is_answered"] === false
         ? { data: [], error: null }
         : {
-            data: [{ id: "p2", body: "Eli arrived safely.", is_anonymous: true }],
+            data: [{ id: "p2", body: "Eli arrived safely.", is_anonymous: true, updated_at: "2026-11-02T14:00:00Z" }],
             error: null,
           };
 
@@ -584,7 +574,6 @@ describe("GroupDashboard's failed reads", () => {
     ["team_members", "serving dates"],
     ["lectures", "what's new in the group"],
     ["announcements", "what's new in the group"],
-    ["prayer_requests", "prayer requests"],
   ])("shows a failed %s read as a failed section, not an empty one", async (table, thing) => {
     someContent();
     reads[table] = FAILED;

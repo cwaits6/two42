@@ -15,6 +15,7 @@ import { GiveList, type FundView } from "@/components/giving/GiveList";
 import { HiddenFunds, type HiddenFundRow } from "./HiddenFunds";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
 import type { GivingFund, GivingFundMethod } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -59,7 +60,7 @@ export default async function GivePage({
     .eq("id", user.id)
     .single();
   if (!profile || profile.role === "pending") redirect("/dashboard");
-  const isLeader = group.role === "leader";
+  const canManageGiving = can(group, "giving");
 
   const today = todayIn(await getOrgTimeZone());
 
@@ -83,7 +84,7 @@ export default async function GivePage({
   // Private buckets: exchange steward avatar URLs for signed URLs
   // before they reach GiveList's renders.
   const funds = await signStewardAvatars(fundRows ?? []);
-  const canCreate = isLeader || stewardsCanManage;
+  const canCreate = canManageGiving || stewardsCanManage;
 
   const methods =
     funds.length > 0
@@ -103,7 +104,7 @@ export default async function GivePage({
   const views: FundView[] = funds.flatMap((fund) => {
     if (!fund.steward || fundPaused(fund)) return [];
     const canManage =
-      isLeader || (stewardsCanManage && fund.steward_id === user.id);
+      canManageGiving || (stewardsCanManage && fund.steward_id === user.id);
     const resolved = resolveFundMethods(
       (methods ?? []).filter((m) => m.fund_id === fund.id)
     );
@@ -139,7 +140,7 @@ export default async function GivePage({
   // Retired and paused funds never reach the list above, and this is the one way
   // a leader can get back to them, or a recipient to a fund waiting on review.
   const shownIds = new Set(views.map((v) => v.id));
-  const [allFunds, allMethods] = isLeader || stewardsCanManage
+  const [allFunds, allMethods] = canManageGiving || stewardsCanManage
     ? await Promise.all([
         supabase
           .from("giving_funds")
@@ -160,7 +161,7 @@ export default async function GivePage({
       ])
     : [[], []];
   const hiddenFunds = allFunds?.filter(
-    (f) => !shownIds.has(f.id) && (isLeader || (f.steward_id === user.id && fundPaused(f)))
+    (f) => !shownIds.has(f.id) && (canManageGiving || (f.steward_id === user.id && fundPaused(f)))
   );
 
   const addFund = canCreate && (

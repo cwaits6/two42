@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, HandHeart, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { savePrayerResponse } from "@/components/prayer/savePrayerResponse";
 import { failureMessage } from "@/lib/errorCopy";
@@ -57,7 +58,10 @@ export function HomePrayerCard({
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <p className="font-sans text-lg font-semibold text-foreground">{prayerAuthorLabel(request)}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-sans text-lg font-semibold text-foreground">{prayerAuthorLabel(request)}</p>
+          {request.audience === "prayer_team" && <Badge variant="outline">Prayer team</Badge>}
+        </div>
         <p className="line-clamp-3 font-sans text-base text-foreground">{request.body}</p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Button variant="secondary" onClick={toggle} disabled={saving} aria-pressed={praying}>

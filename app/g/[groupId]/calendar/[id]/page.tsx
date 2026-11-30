@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Pencil } from "lucide-react";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
 import type { Event, RsvpStatus } from "@/lib/types";
 import { replyDateFilter, replyKey, replyOpen, repliesForDate } from "@/lib/events/replies";
 import { logError } from "@/lib/log";
@@ -100,7 +101,7 @@ export default async function EventDetailPage({
   const user = await getOptionalUser();
 
   // requireActiveGroup() admitted only an approved member of this group.
-  const isLeader = group.role === "leader";
+  const canManage = can(group, "calendar");
 
   // Formatting helpers.
   // When viewing a specific occurrence of a recurring series, shift the displayed
@@ -274,7 +275,7 @@ export default async function EventDetailPage({
         backHref={groupPath(group.id, "/calendar")}
         backLabel="Back to Calendar"
         actions={
-          isLeader && (
+          canManage && (
             <Button variant="outline" nativeButton={false} render={<Link href={editHref} />}>
               <Pencil aria-hidden="true" />
               Edit event

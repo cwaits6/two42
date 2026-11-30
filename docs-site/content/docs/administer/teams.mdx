@@ -1,6 +1,6 @@
 ---
 title: Teams
-description: How a leader sets up a group's serving teams, team leads, serving dates and serving emails.
+description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving emails, and who changes the prayer team.
 sources:
   - "app/g/[groupId]/settings/teams/**"
   - "app/g/[groupId]/settings/serving/**"
@@ -13,9 +13,9 @@ sources:
 
 ## What a team is
 
-A team is a set of members within a group who take turns serving. Teams belong to one group, and everyone on a team must be in that group. A leader manages them in **Group settings** → **Teams**.
+A team is a set of members within a group who take turns serving. Teams belong to one group, and everyone on a team must be in that group. Leaders, and members a leader gives **Manage teams**, manage them in **Group settings** → **Teams**. See [Permissions](/docs/administer/roles#permissions).
 
-A team that is a **Serving role** is listed on the group's **Serving** page with a roster everyone in the group can see. Once a leader or its team lead turns on **People can sign up**, its members take dates there. The **Serving** link shows in the sidebar only for people on a team that has sign-ups turned on. See [Serving](/docs/use/serving).
+A team that is a **Serving role** is listed on the group's **Serving** page with a roster everyone in the group can see. Once a leader, a member with **Manage teams** or its team lead turns on **People can sign up**, its members take dates there. The **Serving** link shows in the sidebar only for people on a team that has sign-ups turned on. See [Serving](/docs/use/serving).
 
 ## Add a team
 
@@ -39,11 +39,11 @@ Use **Move up** and **Move down** to set the order teams are listed in. Choose *
 
 To make someone the team's lead, choose the star beside their name. Choose it again to remove them as team lead. A team can have more than one team lead.
 
-A team lead can add members of the group to their own team and remove members who aren't team leads, from the team's page under **Serving**. Only a leader makes or removes a team lead. See [Roles](/docs/administer/roles#team-leads).
+A team lead can add members of the group to their own team and remove members who aren't team leads, from the team's page under **Serving**. Only a leader or a member with **Manage teams** makes or removes a team lead. See [Roles](/docs/administer/roles#team-leads).
 
 ## Set a team's serving dates and reminders
 
-**Team settings** shows on each serving-role team in **Teams**, and on the team's page under **Serving** for its team leads and the group's leaders.
+**Team settings** shows on each serving-role team in **Teams**, and on the team's page under **Serving** for its team leads, the group's leaders and members with **Manage teams**.
 
 - **People can sign up**: turns sign-ups on for the team.
 - **Serving dates**: dates fall on Sundays. **Next**, or **From** and **To**, are required for the one you choose.
@@ -57,9 +57,20 @@ Choose **Save settings**.
 
 Reminder emails go to the people on the next serving date. Sending them is the job of the scheduled edge functions; see [Edge functions](/docs/run/edge-functions).
 
+## The prayer team
+
+When a leader turns on the prayer team in [Group settings](/docs/administer/group-settings#turn-on-the-prayer-team), that team shows a **Prayer team** badge on **Teams**. Its roster has tighter rules than other teams':
+
+- Only a leader or the team's lead changes who is on it. A team lead can add members and remove members who aren't team leads; only a leader makes or removes its team leads.
+- A member with **Manage teams** who isn't a leader or the team's lead sees its roster read-only, on **Teams** and on the team's serving page, with the note "Only a leader or the team's lead changes who is on the prayer team." The team's lead adds and removes members there, without the team lead controls.
+- Only a leader sees **Remove team** on it.
+- If the prayer team can't be checked, a member with **Manage teams** who isn't a leader sees every roster read-only, except on teams they lead, with the note "Couldn't check which team is the prayer team. Reload the page to change who is on this team.", and no **Remove team**.
+
+The people on the prayer team read the requests shared with it. Its roster, on **Teams** and on the team's serving page, says so: "People on this team read requests shared with the prayer team." People on the team who aren't listed in the directory are counted under it, for example "1 on this team is not visible to you." See [Prayer](/docs/use/prayer#share-with-the-prayer-team).
+
 ## Choose how serving emails work
 
-Under **Serving emails** on **Teams**, **Let people respond from the email without signing in** decides whether the buttons in the group's serving emails work straight away. Turn it off to ask people to sign in first. Choose **Save setting**.
+Only leaders see this setting. Under **Serving emails** on **Teams**, **Let people respond from the email without signing in** decides whether the buttons in the group's serving emails work straight away. Turn it off to ask people to sign in first. Choose **Save setting**.
 
 ## See who has served
 

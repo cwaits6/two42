@@ -174,7 +174,7 @@ select is(
 select columns_are('public', 'prayer_wall', array[
   'id', 'body', 'is_anonymous', 'is_answered', 'created_at', 'mine', 'first_name', 'last_name',
   'preferred_name', 'avatar_url', 'praying_count', 'i_am_praying', 'org_id', 'group_id',
-  'body_ciphertext', 'author_hash', 'suffix'
+  'body_ciphertext', 'author_hash', 'suffix', 'audience', 'prayer_team_id', 'updated_at', 'can_moderate'
 ], 'prayer_wall keeps its columns and has no author column');
 select is(
   (select count(*)::int
@@ -573,8 +573,9 @@ select is(
     where n.nspname = 'public' and p.prosecdef
       and p.prosrc ~ 'prayer_(requests|responses|wall)'
       and has_function_privilege('authenticated', p.oid, 'execute')),
-  array['prayer_request_visible_author'],
-  'the helper is the only definer function a member can call that reads prayer rows');
+  -- can_moderate_prayer_request answers true only on a request the caller can already read.
+  array['can_moderate_prayer_request', 'prayer_request_visible_author'],
+  'the author helper and the moderation check are the only definer functions a member can call that read prayer rows');
 
 -- Home dates an answered prayer by this column, which prayer_wall does not carry.
 select matches(

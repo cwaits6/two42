@@ -2,6 +2,9 @@ import { source } from '@/lib/source';
 import { getMDXComponents } from '@/components/mdx';
 import { DocsBody } from 'fumadocs-ui/layouts/docs/page';
 import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 export default function HomePage() {
   const page = source.getPage([]);

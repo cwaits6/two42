@@ -66,9 +66,9 @@ export type SidebarInput = {
   /** Inside-a-group semantics (useActiveGroup): null at the church level. */
   activeGroup: ActiveGroup | null;
   discoveryOn: boolean;
-  /** The viewer leads the active group. */
-  isLeader: boolean;
-  /** Requests to join waiting on the active group, for its leader; null at zero or when not counted. */
+  /** The viewer opens at least one section of the active group's settings. */
+  opensSettings: boolean;
+  /** Requests to join waiting on the active group, for whoever answers them; null at zero or when not counted. */
   waitingRequests?: number | null;
   hasServingAccess: boolean;
   /** The viewer's groups whose leader turned the Supper club on. */
@@ -120,7 +120,7 @@ function groupPages(group: ActiveGroup, churchBase: string, input: SidebarInput)
     link(groupBase, "/give", "Give", "give"),
     link(groupBase, "/about", "About", "about")
   );
-  if (input.isLeader) {
+  if (input.opensSettings) {
     const settings = link(groupBase, "/settings", "Group settings", "group-settings");
     if (input.waitingRequests) settings.count = input.waitingRequests;
     items.push({ kind: "separator" }, settings);

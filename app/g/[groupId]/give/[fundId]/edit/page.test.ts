@@ -49,7 +49,12 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: state.groupRole }),
+  requireActiveGroup: async (id: string) => ({
+    id,
+    name: "Grace",
+    role: state.groupRole,
+    permissions: state.groupRole === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+  }),
 }));
 vi.mock("@/lib/storageRead", () => ({
   mintSignedUrls: async (urls: unknown[]) => urls.map(() => null),

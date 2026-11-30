@@ -6,12 +6,13 @@ import { testKeys } from "@/lib/prayer/testKeys";
 
 type Read = { data: unknown[] | null; error: { code: string; message: string } | null };
 let reads: Record<string, Read>;
-let calls: { table: string; method: string }[];
+let calls: { table: string; method: string; args: unknown[] }[];
 let role: "leader" | "member";
 let keys: PrayerKeys | null;
+let prayerTeam: { id: string; name: string } | null | "fails";
 
 function query(table: string) {
-  const record = (method: string) => calls.push({ table, method });
+  const record = (method: string, args: unknown[] = []) => calls.push({ table, method, args });
   const chain: Record<string, unknown> = {
     then: (resolve: (r: Read) => unknown) => Promise.resolve(resolve(reads[table])),
     single: () => {
@@ -19,9 +20,9 @@ function query(table: string) {
       return Promise.resolve({ data: { org_id: ORG, role: "member", first_name: "Ada" }, error: null });
     },
   };
-  for (const method of ["select", "eq", "in", "order", "range", "returns", "insert", "update", "upsert", "delete"]) {
-    chain[method] = () => {
-      record(method);
+  for (const method of ["select", "eq", "in", "or", "is", "order", "range", "returns", "insert", "update", "upsert", "delete"]) {
+    chain[method] = (...args: unknown[]) => {
+      record(method, args);
       return chain;
     };
   }
@@ -39,7 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => query(table),
     rpc: (fn: string) => {
-      calls.push({ table: fn, method: "rpc" });
+      calls.push({ table: fn, method: "rpc", args: [] });
       return Promise.resolve({ data: null, error: null });
     },
   }),
@@ -47,6 +48,12 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "u1" }) }));
 vi.mock("@/lib/groups/server", () => ({
   requireActiveGroup: async (id: string) => ({ id, name: "Grace", role }),
+}));
+vi.mock("@/lib/groups/prayerTeam", () => ({
+  getPrayerTeam: async () => {
+    if (prayerTeam === "fails") throw new Error("read failed");
+    return prayerTeam;
+  },
 }));
 vi.mock("@/lib/storageRead", () => ({
   mintSignedUrl: async () => null,
@@ -101,8 +108,10 @@ beforeEach(() => {
   calls = [];
   role = "member";
   keys = serverKeys;
+  prayerTeam = null;
   reads = {
     prayer_wall: { data: [goodRow], error: null },
+    prayer_comments: { data: [], error: null },
     "service:prayer_comments": { data: [], error: null },
     profiles: { data: [], error: null },
   };
@@ -119,7 +128,9 @@ describe("PrayerPage", () => {
   it("reads only the wall, its comments and the viewer's profile, and writes nothing, so no event is deleted", async () => {
     role = "leader";
     await render();
-    expect(new Set(calls.map((c) => c.table))).toEqual(new Set(["profiles", "prayer_wall", "service:prayer_comments"]));
+    expect(new Set(calls.map((c) => c.table))).toEqual(
+      new Set(["profiles", "prayer_wall", "prayer_comments", "service:prayer_comments"]),
+    );
     const writes = calls.filter((c) => ["insert", "update", "upsert", "delete", "rpc"].includes(c.method));
     expect(writes).toEqual([]);
   });
@@ -186,11 +197,8 @@ describe("PrayerPage", () => {
     });
 
     it("shows group comments with their writer, and someone else's private comment to no one else", async () => {
-      reads["service:prayer_comments"].data = [
-        comment("c1", "r1"),
-        comment("c2", "r1", { privately: true }),
-        comment("c3", "r1", { hidden: true }),
-      ];
+      reads.prayer_comments.data = [comment("c1", "r1"), comment("c3", "r1", { hidden: true })];
+      reads["service:prayer_comments"].data = [comment("c2", "r1", { privately: true, hidden: true })];
       reads.profiles.data = [{ id: "u2", first_name: "Ben", last_name: "Writer", preferred_name: null }];
       const html = await render();
       expect(html).toContain("Comment c1");
@@ -198,6 +206,46 @@ describe("PrayerPage", () => {
       expect(html).toContain("Comment c3");
       expect(html).not.toContain("Comment c2");
       expect(html).not.toContain("u2");
+    });
+
+    it("reads private comments on the service key only on the requests the wall returned, in the viewer's church", async () => {
+      reads.prayer_wall.data = [goodRow, sealedRow];
+      await render();
+      const service = calls.filter((c) => c.table === "service:prayer_comments");
+      expect(service).toContainEqual(expect.objectContaining({ method: "eq", args: ["org_id", ORG] }));
+      expect(service).toContainEqual(expect.objectContaining({ method: "eq", args: ["only_asker", true] }));
+      expect(service).toContainEqual(expect.objectContaining({ method: "in", args: ["request_id", ["r1", "r3"]] }));
+      expect(service).toContainEqual(
+        expect.objectContaining({ method: "or", args: ["writer_id.is.null,request_id.in.(r3)"] }),
+      );
+    });
+
+    it("never shows a comment on a request the wall didn't return", async () => {
+      reads["service:prayer_comments"].data = [comment("c6", "r-hidden", { privately: true, hidden: true, writer: "u1" })];
+      expect(await render()).not.toContain("Comment c6");
+    });
+
+    it("shows a comment both reads return once", async () => {
+      const mine = comment("c7", "r1", { privately: true, writer: "u1" });
+      reads.prayer_comments.data = [mine];
+      reads["service:prayer_comments"].data = [mine];
+      expect((await render()).match(/Comment c7/g)).toHaveLength(1);
+    });
+
+    it("offers the prayer team when posting only while the group has one", async () => {
+      expect(await render()).not.toContain("Share with");
+      prayerTeam = { id: "t1", name: "Care team" };
+      const html = await render();
+      expect(html).toContain("Share with");
+      expect(html).toContain("Care team");
+    });
+
+    it("holds back posting, rather than offering only the whole group, when the prayer team can't be read", async () => {
+      prayerTeam = "fails";
+      const html = await render();
+      expect(html).toContain("Couldn&#x27;t load who you can share with.");
+      expect(html).not.toContain("Share with</span>");
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Post request<\/button>/);
     });
 
     it("shows a private comment on the viewer's own anonymous request", async () => {

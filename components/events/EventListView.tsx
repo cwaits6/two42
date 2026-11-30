@@ -26,7 +26,7 @@ interface EventListViewProps {
   /** The viewer's replies; each date shows the one for that date. */
   replies: ReplyRow[];
   userId: string;
-  /** The create link for the empty state, when the viewer leads exactly one visible group. */
+  /** The create link for the empty state, when the viewer manages the calendar of exactly one visible group. */
   createHref: string | null;
   /** The org's zone, resolved by the server; every time here is its wall clock. */
   timeZone: string;
@@ -177,7 +177,7 @@ export function EventListView({
                       >
                         View
                       </Button>
-                      {group?.isLeader && (
+                      {group?.canManage && (
                         <Button
                           variant="outline"
                           size="sm"

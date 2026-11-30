@@ -159,8 +159,22 @@ jobs:
       - name: Pull staging settings
         run: vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
 
+      # The build reads these to show its version; --prebuilt deploys get
+      # none of Vercel's system variables.
       - name: Build
+        env:
+          BUILD_CHANNEL: staging
+          BUILD_COMMIT: ${{ github.sha }}
         run: vercel build --token "$VERCEL_TOKEN"
+
+      - name: Check the build shows its version
+        run: |
+          expected="v$(node -p "require('./package.json').version")+${GITHUB_SHA::7}"
+          # The quotes match the inlined string, not a package that shares the number.
+          if ! grep -rqF -- "\"$expected\"" .vercel/output; then
+            echo "::error::The build does not show its version, $expected."
+            exit 1
+          fi
 
       - name: Deploy
         id: deploy

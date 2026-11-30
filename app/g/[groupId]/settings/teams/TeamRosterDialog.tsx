@@ -30,6 +30,12 @@ interface TeamRosterDialogProps {
   team: MemberGroup | null;
   groupId: string;
   groupName: string;
+  /** Shows who is on the team without the controls to change it. */
+  readOnly?: boolean;
+  /** False for a team lead changing only the rows that aren't leads. */
+  canChangeLeads?: boolean;
+  /** Whether this is the group's prayer team; null when that couldn't be read. */
+  isPrayerTeam?: boolean | null;
   onClose: () => void;
   /** Called with the new member count whenever the roster changes */
   onCountChange: (teamId: string, count: number) => void;
@@ -45,6 +51,9 @@ export function TeamRosterDialog({
   team,
   groupId,
   groupName,
+  readOnly = false,
+  canChangeLeads = true,
+  isPrayerTeam = false,
   onClose,
   onCountChange,
 }: TeamRosterDialogProps) {
@@ -256,7 +265,7 @@ export function TeamRosterDialog({
               className="pl-10"
             />
           </div>
-          {mode === "roster" && (
+          {mode === "roster" && !readOnly && (
             <Button
               onClick={() => switchMode("add")}
               className="shrink-0"
@@ -266,6 +275,22 @@ export function TeamRosterDialog({
             </Button>
           )}
         </div>
+
+        {readOnly && isPrayerTeam === null && (
+          <p className="text-base text-muted-foreground shrink-0">
+            Couldn&apos;t check which team is the prayer team. Reload the page to change who is on this team.
+          </p>
+        )}
+        {readOnly && isPrayerTeam === true && (
+          <p className="text-base text-muted-foreground shrink-0">
+            Only a leader or the team&apos;s lead changes who is on the prayer team.
+          </p>
+        )}
+        {!readOnly && isPrayerTeam === true && (
+          <p className="text-base text-muted-foreground shrink-0">
+            People on this team read requests shared with the prayer team.
+          </p>
+        )}
 
         {!loading && mode === "roster" && hiddenCount > 0 && (
           <p className="text-base text-muted-foreground shrink-0">
@@ -306,39 +331,43 @@ export function TeamRosterDialog({
                       </span>
                     )}
                   </span>
-                  {mode === "roster" ? (
+                  {readOnly ? null : mode === "roster" ? (
                     <>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={busy === p.id}
-                        onClick={() => handleLeaderChange(p, !leaders.has(p.id))}
-                        aria-label={
-                          leaders.has(p.id)
-                            ? `Remove ${displayName(p)} as team lead of ${team?.name}`
-                            : `Make ${displayName(p)} team lead of ${team?.name}`
-                        }
-                        className={
-                          leaders.has(p.id)
-                            ? "text-brand-accent-text hover:text-muted-foreground"
-                            : "text-muted-foreground hover:text-brand-accent-text"
-                        }
-                      >
-                        <Star
-                          aria-hidden="true"
-                          fill={leaders.has(p.id) ? "currentColor" : "none"}
-                        />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={busy === p.id}
-                        onClick={() => handleChange(p, false)}
-                        aria-label={`Remove ${displayName(p)} from ${team?.name}`}
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        <X aria-hidden="true" />
-                      </Button>
+                      {canChangeLeads && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={busy === p.id}
+                          onClick={() => handleLeaderChange(p, !leaders.has(p.id))}
+                          aria-label={
+                            leaders.has(p.id)
+                              ? `Remove ${displayName(p)} as team lead of ${team?.name}`
+                              : `Make ${displayName(p)} team lead of ${team?.name}`
+                          }
+                          className={
+                            leaders.has(p.id)
+                              ? "text-brand-accent-text hover:text-muted-foreground"
+                              : "text-muted-foreground hover:text-brand-accent-text"
+                          }
+                        >
+                          <Star
+                            aria-hidden="true"
+                            fill={leaders.has(p.id) ? "currentColor" : "none"}
+                          />
+                        </Button>
+                      )}
+                      {(canChangeLeads || !leaders.has(p.id)) && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={busy === p.id}
+                          onClick={() => handleChange(p, false)}
+                          aria-label={`Remove ${displayName(p)} from ${team?.name}`}
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
+                      )}
                     </>
                   ) : (
                     <Button

@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { SegmentedLinks } from "@/components/ui/segmented";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
+import { getOptionalUser } from "@/lib/supabase/current-user";
 import { LessonThumbnail } from "@/components/lessons/LessonThumbnail";
 import { formatLessonDate, lessonThumbnail, needsSummary, partNumbers } from "@/lib/lessons";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -25,6 +27,7 @@ type Lesson = {
   lecture_date: string | null;
   summary: string | null;
   series_id: string | null;
+  created_by: string | null;
 };
 
 type Series = {
@@ -44,16 +47,16 @@ export default async function LessonsPage({
   const { groupId } = await params;
   const group = await requireActiveGroup(groupId);
   const libraryHref = groupPath(group.id, "/lectures");
-  const isLeader = group.role === "leader";
+  const canManage = can(group, "lessons");
   const { view, filter } = await searchParams;
-  const supabase = await createClient();
+  const [supabase, user] = await Promise.all([createClient(), getOptionalUser()]);
 
   const [lessons, series] = await Promise.all([
     // Undated lessons last, so one never shows as the most recent.
     supabase
       .from("lectures")
       .select(
-        "id, title, description, video_url, lecture_date, summary, series_id",
+        "id, title, description, video_url, lecture_date, summary, series_id, created_by",
       )
       .eq("group_id", group.id)
       .order("lecture_date", { ascending: false, nullsFirst: false })
@@ -66,7 +69,7 @@ export default async function LessonsPage({
       .then((read) => readList<Series>(read, "lesson series")),
   ]);
 
-  const addLesson = isLeader && (
+  const addLesson = canManage && (
     <Button nativeButton={false} render={<Link href={`${libraryHref}/new`} />}>
       <Plus aria-hidden="true" />
       Add lesson
@@ -82,7 +85,7 @@ export default async function LessonsPage({
         title="Lessons"
         subtitle={`Recordings and lesson summaries from ${group.name}.`}
         actions={
-          isLeader && (
+          canManage && (
             <>
               <Button
                 variant="outline"
@@ -105,8 +108,9 @@ export default async function LessonsPage({
           libraryHref={libraryHref}
           lessons={lessons}
           series={series}
-          isLeader={isLeader}
-          shown={isLeader && filter === "needs-summary" ? "needs-summary" : view === "all" ? "all" : "series"}
+          canManage={canManage}
+          viewerId={user?.id ?? null}
+          shown={canManage && filter === "needs-summary" ? "needs-summary" : view === "all" ? "all" : "series"}
         />
       )}
     </PageContainer>
@@ -117,13 +121,16 @@ function Library({
   libraryHref,
   lessons,
   series,
-  isLeader,
+  canManage,
+  viewerId,
   shown,
 }: {
   libraryHref: string;
   lessons: Lesson[];
   series: Series[];
-  isLeader: boolean;
+  canManage: boolean;
+  /** A lesson's creator edits it without the lessons permission. */
+  viewerId: string | null;
   shown: "series" | "all" | "needs-summary";
 }) {
   const parts = partNumbers(lessons);
@@ -134,7 +141,8 @@ function Library({
   const dateLabel = (lesson: Lesson) =>
     lesson.lecture_date ? formatLessonDate(lesson.lecture_date) : null;
 
-  const editHref = (lesson: Lesson) => (isLeader ? `${libraryHref}/${lesson.id}/edit` : undefined);
+  const editHref = (lesson: Lesson) =>
+    canManage || (viewerId !== null && lesson.created_by === viewerId) ? `${libraryHref}/${lesson.id}/edit` : undefined;
 
   const seriesName = (lesson: Lesson) =>
     series.find((s) => s.id === lesson.series_id)?.name;
@@ -170,7 +178,7 @@ function Library({
         options={[
           { href: libraryHref, label: "By series", current: shown === "series" },
           { href: `${libraryHref}?view=all`, label: "All lessons", current: shown === "all" },
-          ...(isLeader
+          ...(canManage
             ? [
                 {
                   href: `${libraryHref}?filter=needs-summary`,
@@ -219,7 +227,7 @@ function Library({
                     >
                       View series
                     </Button>
-                    {isLeader && (
+                    {canManage && (
                       <Button
                         variant="outline"
                         nativeButton={false}

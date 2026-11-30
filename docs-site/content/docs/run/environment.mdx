@@ -18,6 +18,9 @@ sources:
   - "instrumentation.node.ts"
   - "components/analytics/PageMeasurement.tsx"
   - "supabase/functions/_shared/service-key.ts"
+  - "next.config.ts"
+  - "docs-site/next.config.mjs"
+  - "docs-site/lib/build-info.mjs"
 ---
 
 Configuration lives in three places: the app's environment, the edge function secrets, and two Supabase Vault secrets. Never commit a value. `.env.local` is ignored by git, and `.env.example` holds placeholders only.
@@ -110,6 +113,17 @@ A church's accent color replaces `NEXT_PUBLIC_COLOR_PRIMARY`, not `NEXT_PUBLIC_C
 | `OTEL_SERVICE_NAME` | secret | no | The service name on spans. Defaults to the `package.json` name. |
 
 Spans hold timings, route patterns and status codes, never a real page address, query value or error text. A span for an outgoing request keeps the server it called. Details: [`docs/security/logging.md`](https://github.com/cwaits6/two42/blob/main/docs/security/logging.md).
+
+## Build values
+
+The deploy workflows set these on the build itself. They are not host variables: `vercel deploy --prebuilt` deploys what the build produced, so set them in the shell that runs the build.
+
+| Variable | Read by | What it does |
+|---|---|---|
+| `BUILD_CHANNEL` | the app and the docs site | `production` shows the version as `v<version>`, from `package.json`. `staging` adds the commit, as `v<version>+<commit>` (the app only). Unset, or any other value, shows `dev`. The app shows it at the foot of signed-out pages and in the account menu, and the docs site in its footer. |
+| `BUILD_COMMIT` | the app | The commit being built. With `BUILD_CHANNEL=staging`, its first 7 characters follow the version. |
+| `NEXT_PUBLIC_DOCS_URL` | the docs site | The docs site's origin, for canonical addresses and the sitemap. Default `https://docs.two42.io`. Any other value makes `robots.txt` block crawling of every page. A blocked page can still be listed in search if another site links to it. |
+| `DOCS_MAX_VERSIONS` | the docs site | How many older releases' docs to build, newest first. Unset keeps the newest 25; anything but a whole number fails the build. See [Docs for older releases](/docs/run/deploy#docs-for-older-releases). |
 
 ## Edge function secrets
 

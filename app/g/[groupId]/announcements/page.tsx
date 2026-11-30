@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { announcementStatus } from "@/lib/announcements";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
 import { readList } from "@/lib/supabase/readList";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
@@ -33,7 +34,7 @@ export default async function AnnouncementsPage({
 }) {
   const { groupId } = await params;
   const group = await requireActiveGroup(groupId);
-  const isLeader = group.role === "leader";
+  const canManage = can(group, "announcements");
   const listHref = groupPath(group.id, "/announcements");
   const supabase = await createClient();
   const now = new Date();
@@ -48,7 +49,7 @@ export default async function AnnouncementsPage({
       .lte("published_at", nowIso)
       .order("published_at", { ascending: false })
       .then((read) => readList(read, "announcements")),
-    isLeader
+    canManage
       ? supabase
           .from("announcements")
           .select("id, title, is_published, published_at, created_at")
@@ -60,7 +61,7 @@ export default async function AnnouncementsPage({
     getOrgTimeZone(),
   ]);
 
-  const addAnnouncement = isLeader && (
+  const addAnnouncement = canManage && (
     <Button nativeButton={false} render={<Link href={`${listHref}/new`} />}>
       <Plus aria-hidden="true" />
       Add announcement
@@ -123,7 +124,7 @@ export default async function AnnouncementsPage({
                   key={announcement.id}
                   announcement={announcement}
                   timeZone={timeZone}
-                  editHref={isLeader ? `${listHref}/${announcement.id}/edit` : undefined}
+                  editHref={canManage ? `${listHref}/${announcement.id}/edit` : undefined}
                 />
               ))}
             </div>

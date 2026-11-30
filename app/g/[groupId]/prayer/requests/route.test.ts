@@ -16,12 +16,45 @@ const STAMP = "2026-01-01T00:00:00.000000+00:00";
 
 type Row = Record<string, unknown>;
 let user: { id: string } | null;
-let role: "leader" | "member";
+/** What the database answers for can_moderate on every row the caller reads. */
+let moderates: boolean;
+/** Rows the database lets the caller read; everything by default. */
+let readable: (row: Row) => boolean;
+let prayerTeam: { id: string; name: string } | null;
 let env: Record<string, string>;
 let keys: PrayerKeys;
 let rows: Row[];
 let writes: { op: string; filters: string[]; values?: Row }[];
 let beforeWrite: () => void;
+
+/** prayer_wall as the request client reads it: the database's read rule, `mine` and `can_moderate`. */
+function fakeRequestClient() {
+  return {
+    from(table: string) {
+      if (table === "profiles") {
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { org_id: ORG }, error: null }) }) }) };
+      }
+      expect(table).toBe("prayer_wall");
+      const predicates: ((row: Row) => boolean)[] = [];
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => {
+          predicates.push((row) => row[column] === value);
+          return chain;
+        },
+        maybeSingle: async () => {
+          const found = rows.find((r) => readable(r) && predicates.every((p) => p(r)));
+          if (!found) return { data: null, error: null };
+          return {
+            data: { ...found, audience: found.audience ?? "group", mine: found.author_id === user?.id, can_moderate: moderates },
+            error: null,
+          };
+        },
+      };
+      return chain;
+    },
+  };
+}
 
 function fakeService() {
   return {
@@ -62,15 +95,14 @@ function fakeService() {
 }
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { org_id: ORG }, error: null }) }) }) }),
-  }),
+  createClient: async () => fakeRequestClient(),
   createServiceClient: async () => fakeService(),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => user }));
 vi.mock("@/lib/groups/server", () => ({
-  getGroupMemberships: async () => [{ id: GROUP, name: "Grace", color: null, role }],
+  getGroupMemberships: async () => [{ id: GROUP, name: "Grace", color: null, role: "member", permissions: [] }],
 }));
+vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => prayerTeam }));
 vi.mock("@/lib/prayer/keys", async () => {
   const { parsePrayerKeys } = await import("@/lib/prayer/crypto");
   return { loadPrayerKeys: () => parsePrayerKeys(env) };
@@ -93,7 +125,9 @@ const text = (r: Row) => decryptBody(keys, r.org_id as string, r.id as string, r
 
 beforeEach(() => {
   user = { id: ADA };
-  role = "member";
+  moderates = false;
+  readable = (r) => r.org_id === ORG;
+  prayerTeam = null;
   env = { PRAYER_BODY_KEY: newKey(), PRAYER_AUTHOR_KEY: newKey() };
   keys = testKeys(env);
   writes = [];
@@ -154,6 +188,26 @@ describe("posting", () => {
     const { id } = await (await post({ body: "Named.", is_anonymous: false })).json();
     expect(row(id)).toMatchObject({ is_anonymous: false, author_id: ADA, author_hash: null, body: null });
   });
+
+  it("shares a request with the whole group unless the poster picks the prayer team", async () => {
+    const { id } = await (await post({ body: "Named.", is_anonymous: false })).json();
+    expect(row(id)).toMatchObject({ audience: "group", prayer_team_id: null });
+  });
+
+  it("shares a request with the group's prayer team, by name", async () => {
+    prayerTeam = { id: "t1", name: "Care team" };
+    const { id } = await (await post({ body: "Just the team.", is_anonymous: false, share_with: "prayer_team" })).json();
+    expect(row(id)).toMatchObject({ audience: "prayer_team", prayer_team_id: "t1", author_id: ADA, is_anonymous: false });
+  });
+
+  it("refuses an anonymous request for the prayer team, and the prayer team while it is off", async () => {
+    prayerTeam = { id: "t1", name: "Care team" };
+    expect((await post({ body: "x", is_anonymous: true, share_with: "prayer_team" })).status).toBe(400);
+    expect((await post({ body: "x", is_anonymous: false, share_with: "everyone" })).status).toBe(400);
+    prayerTeam = null;
+    expect((await post({ body: "x", is_anonymous: false, share_with: "prayer_team" })).status).toBe(409);
+    expect(writes).toEqual([]);
+  });
 });
 
 describe("editing", () => {
@@ -180,34 +234,30 @@ describe("editing", () => {
     expect(isAuthor(keys, ORG, R_LEGACY, ADA, row(R_LEGACY).author_hash as string)).toBe(true);
   });
 
-  it("lets a leader mark someone's anonymous request answered, keeping its hash, but not unmask it", async () => {
+  it("never lets a moderator edit or unmask someone else's request, and writes nothing", async () => {
     user = { id: LEADER };
-    role = "leader";
-    const hash = row(R_HASHED).author_hash;
-    expect((await patch(R_HASHED, { is_answered: true })).status).toBe(200);
-    expect(row(R_HASHED)).toMatchObject({ is_answered: true, author_hash: hash, author_id: null });
-    expect((await patch(R_HASHED, { is_anonymous: false })).status).toBe(403);
-    expect((await patch(R_NAMED, { is_anonymous: true })).status).toBe(403);
-    expect(row(R_HASHED).is_anonymous).toBe(true);
+    moderates = true;
+    expect((await patch(R_HASHED, { is_answered: true })).status).toBe(404);
+    expect((await patch(R_NAMED, { body: "Rewritten." })).status).toBe(404);
+    expect((await patch(R_NAMED, { is_anonymous: true })).status).toBe(404);
+    expect((await patch(R_LEGACY, { is_answered: true })).status).toBe(404);
+    expect(writes).toEqual([]);
+    expect(row(R_HASHED)).toMatchObject({ is_answered: false, is_anonymous: true });
   });
 
-  it("keeps the author's name on a by-name request a leader marks answered", async () => {
+  it("gives someone the database won't let read the request a 404, moderator or not, and writes nothing", async () => {
     user = { id: LEADER };
-    role = "leader";
-    expect((await patch(R_NAMED, { is_answered: true })).status).toBe(200);
-    expect(row(R_NAMED)).toMatchObject({ is_answered: true, author_id: ADA, author_hash: null });
-    expect(text(row(R_NAMED))).toBe("Named");
+    moderates = true;
+    readable = () => false;
+    expect((await patch(R_NAMED, { is_answered: true })).status).toBe(404);
+    expect((await remove(R_NAMED)).status).toBe(404);
+    expect(writes).toEqual([]);
   });
 
-  it("hashes the author, not the leader, when a leader marks an unconverted anonymous request answered", async () => {
-    user = { id: LEADER };
-    role = "leader";
-    expect((await patch(R_LEGACY, { is_answered: true })).status).toBe(200);
-    const stored = row(R_LEGACY);
-    expect(stored).toMatchObject({ is_answered: true, is_anonymous: true, author_id: null, body: null });
-    expect(isAuthor(keys, ORG, R_LEGACY, ADA, stored.author_hash as string)).toBe(true);
-    expect(isAuthor(keys, ORG, R_LEGACY, LEADER, stored.author_hash as string)).toBe(false);
-    expect(text(stored)).toBe("Legacy");
+  it("keeps a prayer team request named", async () => {
+    row(R_NAMED).audience = "prayer_team";
+    expect((await patch(R_NAMED, { is_anonymous: true })).status).toBe(400);
+    expect(row(R_NAMED)).toMatchObject({ is_anonymous: false, author_id: ADA });
   });
 
   it("gives another member the same answer as a request that does not exist", async () => {
@@ -216,7 +266,7 @@ describe("editing", () => {
     expect((await patch(R_NAMED, { is_answered: true })).status).toBe(404);
     expect((await remove(R_HASHED)).status).toBe(404);
     expect((await patch(R_OTHER_ORG, { is_answered: true })).status).toBe(404);
-    expect(writes.filter((w) => w.op !== "select")).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   it("refuses a write that read the row before someone else changed it", async () => {
@@ -232,7 +282,7 @@ describe("editing", () => {
     env = { ...env, PRAYER_BODY_KEY: newKey() };
     expect((await patch(R_NAMED, { body: "Replaced." })).status).toBe(500);
     expect(row(R_NAMED).body_ciphertext).toBe(sealed);
-    expect(writes.filter((w) => w.op !== "select")).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   it("refuses an empty or malformed edit", async () => {
@@ -244,20 +294,21 @@ describe("editing", () => {
 });
 
 describe("deleting", () => {
-  it("lets the author delete their hashed request, and a leader delete anyone's", async () => {
+  it("lets the author delete their hashed request, and a moderator delete anyone's", async () => {
     expect((await remove(R_HASHED)).status).toBe(200);
     expect(rows.some((r) => r.id === R_HASHED)).toBe(false);
     user = { id: LEADER };
-    role = "leader";
+    moderates = true;
     expect((await remove(R_NAMED)).status).toBe(200);
   });
 });
 
 describe("tenancy", () => {
-  it("scopes every service read and write to the caller's church and group", async () => {
+  it("reads nothing on the service key, and scopes every service write to the caller's church and group", async () => {
     await post({ body: "x", is_anonymous: true });
     await patch(R_HASHED, { is_answered: true });
     await remove(R_HASHED);
+    expect(writes.some((w) => w.op === "select")).toBe(false);
     for (const w of writes) {
       if (w.op === "insert") expect(w.values).toMatchObject({ org_id: ORG, group_id: GROUP });
       else expect(w.filters).toEqual(expect.arrayContaining(["org_id", "group_id", "id"]));

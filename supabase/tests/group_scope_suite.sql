@@ -555,6 +555,8 @@ begin
   reset role;
   perform set_config('gs.tm_admin_self', err, true);
 
+  -- A second leader, so the owner can leave: a group keeps its last leader.
+  insert into public.group_members (org_id, group_id, profile_id, role) values (org, grp_a, leader_b, 'leader');
   insert into public.team_members (org_id, profile_id, team_id) values (org, owner, team_a);
   get diagnostics n = row_count;
   perform set_config('gs.tm_member_ok', n::text, true);
@@ -577,6 +579,7 @@ begin
   perform set_config('gs.tm_after_repoint', n::text, true);
   update public.group_members set group_id = grp_a
     where group_id = current_setting('gs.grp_b')::uuid and profile_id = owner;
+  delete from public.group_members where group_id = grp_a and profile_id = leader_b;
 end $$;
 select is(current_setting('gs.tm_outsider'), '23514', 'a profile outside the group cannot be put on its team');
 select is(current_setting('gs.tm_admin_self'), '23514', 'an org admin outside the group cannot enrol themselves on its team');

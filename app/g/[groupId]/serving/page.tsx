@@ -15,6 +15,7 @@ import { formatServingDate, teamServiceDates, todayIn } from "@/lib/serving/date
 import { personName } from "@/lib/serving/display";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
 import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { readList } from "@/lib/supabase/readList";
@@ -60,7 +61,7 @@ export default async function ServingPage({
 
   if (!user) redirect("/login");
 
-  const isLeader = group.role === "leader";
+  const managesTeams = can(group, "teams");
   const teamsHref = groupPath(group.id, "/settings/teams");
   const today = todayIn(await getOrgTimeZone());
 
@@ -171,7 +172,7 @@ export default async function ServingPage({
           icon={HandHelping}
           message="No teams are serving yet."
           action={
-            isLeader ? (
+            managesTeams ? (
               <div className="flex flex-col items-center gap-4">
                 <p className="text-base text-muted-foreground">
                   On Teams, edit a team and turn on Serving role, then let people sign up in its Team settings.
@@ -219,7 +220,7 @@ export default async function ServingPage({
                             {isMember && !isTeamLead && (
                               <p className="text-base text-muted-foreground">You&apos;re on this team</p>
                             )}
-                            {!isMember && !isLeader && (
+                            {!isMember && !managesTeams && (
                               <p className="text-base text-muted-foreground">Team members sign up</p>
                             )}
                           </div>
@@ -247,7 +248,7 @@ export default async function ServingPage({
             {rosterTeams.map((team) => {
               const members = rosters.get(team.id) ?? [];
               const isMember = membershipMap.has(team.id);
-              const canManage = isLeader || membershipMap.get(team.id) === true;
+              const canManage = managesTeams || membershipMap.get(team.id) === true;
               const card = (
                 <Card className={canManage ? "hover:border-brand-primary/50 transition-colors" : undefined}>
                   <CardContent className="py-5">

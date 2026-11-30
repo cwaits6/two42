@@ -557,26 +557,26 @@ select ok(exists (
       and indexdef like '%(profile_id, org_id)%'),
   'group_members is indexed on (profile_id, org_id)');
 
--- The serving policies reach is_group_leader() only through the team row
+-- The serving policies reach the group helpers only through the team row
 -- (t.group_id): a call on a bare column would be the old team-semantics
 -- helper under its new name.
 select is(
   (select count(*)::int from pg_policies
     where schemaname = 'public'
       and tablename in ('serving_signups', 'serving_signup_attendees', 'serving_broadcasts', 'serving_team_settings')
-      and (coalesce(qual, '') || coalesce(with_check, '')) ~ 'is_group_leader\((?!t\.group_id)'),
-  0, 'no serving policy calls is_group_leader() on anything but the team''s group');
+      and (coalesce(qual, '') || coalesce(with_check, '')) ~ '(is_group_leader|has_group_permission)\((?!t\.group_id)'),
+  0, 'no serving policy calls a group helper on anything but the team''s group');
 select is(
   (select count(*)::int from pg_policies
     where schemaname = 'public'
       and (qual like '%is_team_lead%' or with_check like '%is_team_lead%')
       and (tablename, policyname) in (
-        ('serving_signups', 'Owners, attendees, team leads and group leaders can delete serving signups'),
+        ('serving_signups', 'Owners, attendees, team leads and team managers delete signups'),
         ('serving_signup_attendees', 'Signup owners can remove attendees'),
-        ('serving_broadcasts', 'Team leads and group leaders can view serving broadcasts'),
-        ('serving_broadcasts', 'Team leads and group leaders can log serving broadcasts'),
-        ('serving_team_settings', 'Team leads and group leaders can insert serving settings'),
-        ('serving_team_settings', 'Team leads and group leaders can update serving settings'))),
+        ('serving_broadcasts', 'Team leads and team managers can view serving broadcasts'),
+        ('serving_broadcasts', 'Team leads and team managers can log serving broadcasts'),
+        ('serving_team_settings', 'Team leads and team managers can insert serving settings'),
+        ('serving_team_settings', 'Team leads and team managers can update serving settings'))),
   6, 'all six serving write/lead policies call is_team_lead()');
 select is(
   (select count(*)::int from pg_policies

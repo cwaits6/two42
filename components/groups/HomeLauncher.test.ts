@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import type { HomeData } from "@/lib/groups/home";
 
@@ -17,8 +18,8 @@ vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { HomeLauncher } = await import("./HomeLauncher");
 
-const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader" };
-const B: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member" };
+const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", permissions: [...GROUP_PERMISSIONS] };
+const B: ActiveGroup = { id: "b", name: "Hope", color: GROUP_DEFAULT_COLOR, role: "member", permissions: [] };
 
 function failedSections(node: ReactNode, out: string[] = []): string[] {
   if (Array.isArray(node)) {

@@ -35,7 +35,8 @@ export type CalendarGroup = {
   id: string;
   name: string;
   color: string;
-  isLeader: boolean;
+  /** The viewer holds the calendar permission in this group. */
+  canManage: boolean;
 };
 
 interface EventsPageClientProps {
@@ -130,14 +131,14 @@ export function EventsPageClient({ groups, allEvents, replies, userId, timeZone 
     [allEvents, visibleGroupIds, timeZone]
   );
 
-  // Add event targets a group the viewer leads. One such visible group is a
+  // Add event targets a group whose calendar the viewer manages. One such visible group is a
   // direct link; several are a choice.
-  const ledVisible = groups.filter((g) => g.isLeader && visibleGroupIds.has(g.id));
+  const managedVisible = groups.filter((g) => g.canManage && visibleGroupIds.has(g.id));
   const newEventHref = (groupId: string, date?: string) =>
     groupPath(groupId, `/calendar/new${date ? `?date=${date}` : ""}`);
   const onDateClick =
-    ledVisible.length === 1
-      ? (date: string) => router.push(newEventHref(ledVisible[0].id, date))
+    managedVisible.length === 1
+      ? (date: string) => router.push(newEventHref(managedVisible[0].id, date))
       : undefined;
 
   const subscribeMenu = (
@@ -179,12 +180,12 @@ export function EventsPageClient({ groups, allEvents, replies, userId, timeZone 
   );
 
   const addEventAction =
-    ledVisible.length === 1 ? (
-      <Button nativeButton={false} render={<Link href={newEventHref(ledVisible[0].id)} />}>
+    managedVisible.length === 1 ? (
+      <Button nativeButton={false} render={<Link href={newEventHref(managedVisible[0].id)} />}>
         <Plus aria-hidden="true" />
         Add event
       </Button>
-    ) : ledVisible.length > 1 ? (
+    ) : managedVisible.length > 1 ? (
       <DropdownMenu>
         <DropdownMenuTrigger render={
           <Button>
@@ -196,7 +197,7 @@ export function EventsPageClient({ groups, allEvents, replies, userId, timeZone 
         <DropdownMenuContent align="end" className="w-60 rounded-2xl">
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-base">Add to</DropdownMenuLabel>
-            {ledVisible.map((group) => (
+            {managedVisible.map((group) => (
               <DropdownMenuItem
                 key={group.id}
                 className="min-h-11 gap-2 text-base"
@@ -217,7 +218,7 @@ export function EventsPageClient({ groups, allEvents, replies, userId, timeZone 
     ) : null;
   // The list's empty state carries the single-group Add event link, so the
   // header leaves it out then.
-  const listCreateHref = ledVisible.length === 1 ? newEventHref(ledVisible[0].id) : null;
+  const listCreateHref = managedVisible.length === 1 ? newEventHref(managedVisible[0].id) : null;
   const listEmptyCarriesAdd =
     view === "list" && upcomingVisible.length === 0 && listCreateHref !== null;
 

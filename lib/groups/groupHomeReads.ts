@@ -44,18 +44,17 @@ async function withPrayerKeys<T>(
 }
 
 /**
- * Newly answered requests. prayer_wall has no updated_at, so the time comes
- * from prayer_requests and the text and author from the wall, which masks an
- * anonymous author. Editing an answered request moves its time.
+ * Newly answered requests, read from the wall, which masks an anonymous author.
+ * Editing an answered request moves its time.
  */
 async function loadAnsweredPrayers(
   { client, orgId, groupId, userId, keys }: PrayerReader,
   since: string,
 ): Promise<AnsweredPrayerRow[] | null> {
-  const answered = readList(
+  const wall = readList(
     await client
-      .from("prayer_requests")
-      .select("id, updated_at")
+      .from("prayer_wall")
+      .select(PRAYER_WALL_COLUMNS)
       .eq("org_id", orgId)
       .eq("group_id", groupId)
       .eq("is_answered", true)
@@ -64,22 +63,8 @@ async function loadAnsweredPrayers(
       .limit(3),
     "answered prayer requests",
   );
-  if (!answered) return null;
-  if (answered.length === 0) return [];
-  const wall = readList(
-    await client
-      .from("prayer_wall")
-      .select(PRAYER_WALL_COLUMNS)
-      .eq("org_id", orgId)
-      .eq("group_id", groupId)
-      .in(
-        "id",
-        answered.map((row) => row.id),
-      ),
-    "answered prayer text",
-  );
   if (!wall) return null;
-  const answeredAt = new Map(answered.map((row) => [row.id, row.updated_at]));
+  const answeredAt = new Map(wall.map((row) => [row.id, row.updated_at]));
   return openWallRows(wall, { viewerId: userId, keys }).map((row) => ({
     ...row,
     answered_at: answeredAt.get(row.id) ?? "",

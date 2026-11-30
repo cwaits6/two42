@@ -25,17 +25,39 @@ const row: PrayerWallRow = {
   avatar_url: null,
   praying_count: 0,
   i_am_praying: false,
+  audience: "group",
+  can_moderate: false,
 };
 
 describe("PrayerComposer", () => {
-  it("offers only the request text and the anonymous switch", () => {
+  it("offers only the request text and the anonymous switch while the prayer team is off", () => {
     const html = renderToStaticMarkup(
-      createElement(PrayerComposer, { me, groupName: "Grace", onPost: async () => true })
+      createElement(PrayerComposer, { me, groupName: "Grace", prayerTeam: null, onPost: async () => true })
     );
     expect(html).toContain("What can we pray with you about?");
     expect(html).toContain("Share anonymously");
     expect(html).toContain("Post request");
+    expect(html).not.toContain("Share with");
     expect(html).not.toMatch(/Category|Health|Family|Thanksgiving|Prodigal|Guidance|Grief/);
+  });
+
+  it("offers the whole group or the prayer team by the team's name, starting on the whole group", () => {
+    const html = renderToStaticMarkup(
+      createElement(PrayerComposer, { me, groupName: "Grace", prayerTeam: { name: "Care team" }, onPost: async () => true })
+    );
+    expect(html).toContain("Share with");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Whole group</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Care team</);
+    expect(html).toContain("Share anonymously");
+  });
+
+  it("holds back posting when the prayer team couldn't be read", () => {
+    const html = renderToStaticMarkup(
+      createElement(PrayerComposer, { me, groupName: "Grace", prayerTeam: "unavailable", onPost: async () => true })
+    );
+    expect(html).toContain("Couldn&#x27;t load who you can share with.");
+    expect(html).not.toContain("Whole group");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Post request<\/button>/);
   });
 });
 
@@ -82,11 +104,28 @@ describe("PrayerCard", () => {
     expect(html).not.toContain("Ada");
   });
 
-  it("offers Delete only on the viewer's own request, by name or anonymous", () => {
+  it("offers Delete on the viewer's own request and, to a moderator, on any whole-group request", () => {
     expect(render({ ...row, mine: true })).toContain("Delete");
     expect(render({ ...row, mine: true, is_anonymous: true })).toContain("Delete");
+    expect(render({ ...row, can_moderate: true })).toContain("Delete");
     expect(render(row)).not.toContain("Delete");
     expect(render({ ...row, is_anonymous: true })).not.toContain("Delete");
+  });
+
+  it("gives a moderator Delete but never Mark answered on someone else's request, and keeps an anonymous poster hidden", () => {
+    const html = render({ ...row, can_moderate: true, is_anonymous: true, first_name: null, last_name: null });
+    expect(html).toContain("Delete");
+    expect(html).not.toContain("Mark answered");
+    expect(html).toContain("Anonymous");
+  });
+
+  it("gives a prayer team's lead no Delete on the card of someone else's prayer-team request", () => {
+    expect(render({ ...row, audience: "prayer_team", can_moderate: true })).not.toContain(">Delete<");
+  });
+
+  it("marks a request shared with the prayer team", () => {
+    expect(render({ ...row, audience: "prayer_team" })).toContain("Prayer team");
+    expect(render(row)).not.toContain("Prayer team");
   });
 
   it("lists each comment under the request with its writer, and offers Delete only where allowed", () => {

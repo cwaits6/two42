@@ -91,4 +91,56 @@ describe("POST /api/admin/members/import", () => {
     expect(body.summary).toMatchObject({ rows: 1, update: 0, noChange: 1 });
     expect(body.rows[0].warnings).toContain("Name is managed by your church's records; left as it is.");
   });
+
+  describe("a prayer team", () => {
+    const roster = {
+      ...HIDDEN_ROSTER,
+      teams: [
+        { id: "t-care", name: "Care team" },
+        { id: "t-worship", name: "Worship" },
+      ],
+      team_members: [{ profile_id: "p1", team_id: "t-care", is_leader: false }],
+    };
+    const fileMovingToWorship = async () => {
+      asAdmin(
+        fakeRosterClient({ tables: roster, addresses: { data: [HIDDEN_ADDRESS], error: null }, prayerTeams: ["t-care"] })
+          .client,
+      );
+      return (await (await GET()).text()).replace("Care team", "Worship");
+    };
+
+    it("is left as it is on apply, with a warning on the row, instead of a write the database refuses", async () => {
+      const csv = await fileMovingToWorship();
+      const fake = fakeRosterClient({
+        tables: roster,
+        addresses: { data: [HIDDEN_ADDRESS], error: null },
+        prayerTeams: ["t-care"],
+      });
+      asAdmin(fake.client);
+
+      const res = await upload(csv, "apply");
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).rows[0].warnings).toContain(
+        "\"Care team\" is a prayer team, and only a leader of its group or the team's lead changes who is on it — this member's place on it was left as it is",
+      );
+      expect(fake.writes).toEqual(["insert team_members"]);
+    });
+
+    it("answers 500 and writes nothing when the prayer team can't be checked", async () => {
+      const csv = await fileMovingToWorship();
+      const fake = fakeRosterClient({
+        tables: roster,
+        addresses: { data: [HIDDEN_ADDRESS], error: null },
+        prayerTeams: { error: { code: "42501" } },
+      });
+      asAdmin(fake.client);
+
+      const res = await upload(csv, "apply");
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Failed to load member data" });
+      expect(fake.writes).toEqual([]);
+    });
+  });
 });

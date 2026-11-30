@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { authorHash, encryptBody } from "./crypto";
+import { authorHash, encryptBody, isAuthor, parsePrayerKeys } from "./crypto";
 import { PAGE_SIZE } from "@/lib/supabase/fetchAll";
-import { hashedCommentsOf, openComments, type SealedCommentRow } from "./commentThread";
-import { testKeys } from "./testKeys";
+import {
+  authorHashes,
+  hashedCommentsOf,
+  mergeCommentRows,
+  openComments,
+  HASH_ONLY_CHUNK,
+  readHashOnlyPrivateComments,
+  type SealedCommentRow,
+} from "./commentThread";
+import { newKey, testKeys } from "./testKeys";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
@@ -32,14 +40,14 @@ const PRIVATE = comment("c0000000-0000-4000-8000-000000000002", { privately: tru
 const HIDDEN_PRIVATE = comment("c0000000-0000-4000-8000-000000000003", { privately: true, hidden: true });
 const rows = [GROUP, PRIVATE, HIDDEN_PRIVATE];
 
-const view = (viewerId: string, opts: { asked?: boolean; isLeader?: boolean } = {}) =>
+const view = (viewerId: string, opts: { asked?: boolean; moderates?: boolean } = {}) =>
   openComments(rows, {
     viewerId,
     orgId: ORG,
     keys,
-    isLeader: opts.isLeader ?? false,
-    requests: new Map([[REQUEST, { mine: opts.asked ?? false }]]),
+    requests: new Map([[REQUEST, { mine: opts.asked ?? false, can_moderate: opts.moderates ?? false }]]),
   });
+const plain = { mine: false, can_moderate: false };
 const ids = (opened: ReturnType<typeof view>) => opened.map((c) => c.view.id);
 
 describe("openComments", () => {
@@ -49,9 +57,9 @@ describe("openComments", () => {
     expect(ids(view(ASKER, { asked: true }))).toEqual([GROUP.id, PRIVATE.id, HIDDEN_PRIVATE.id]);
   });
 
-  it("shows another member, a leader or a church admin only the group comment", () => {
+  it("shows another member, a moderator or a church admin only the group comment", () => {
     expect(ids(view(MEMBER))).toEqual([GROUP.id]);
-    expect(ids(view(MEMBER, { isLeader: true }))).toEqual([GROUP.id]);
+    expect(ids(view(MEMBER, { moderates: true }))).toEqual([GROUP.id]);
   });
 
   it("recognises the hidden-name writer by hash, and gives no writer id for their comment", () => {
@@ -61,24 +69,107 @@ describe("openComments", () => {
     expect(JSON.stringify(view(ASKER, { asked: true }).map((c) => c.view))).not.toContain(WRITER);
   });
 
-  it("lets the writer, the person who asked and a leader delete, and no one else", () => {
+  it("lets the writer, the person who asked and a moderator delete, and no one else", () => {
     const canDelete = (opened: ReturnType<typeof view>) => opened.map((c) => c.view.can_delete);
     expect(canDelete(view(WRITER))).toEqual([true, true, true]);
     expect(canDelete(view(ASKER, { asked: true }))).toEqual([true, true, true]);
-    expect(canDelete(view(MEMBER, { isLeader: true }))).toEqual([true]);
+    expect(canDelete(view(MEMBER, { moderates: true }))).toEqual([true]);
     expect(canDelete(view(MEMBER))).toEqual([false]);
   });
 
   it("opens the text, and drops comments on requests the viewer was not given", () => {
     expect(view(MEMBER)[0].view.body).toBe(`text of ${GROUP.id}`);
-    expect(openComments(rows, { viewerId: WRITER, orgId: ORG, keys, isLeader: true, requests: new Map() })).toEqual([]);
+    expect(openComments(rows, { viewerId: WRITER, orgId: ORG, keys, requests: new Map() })).toEqual([]);
   });
 
   it("throws when text it may show fails to open, but not for a comment it drops", () => {
     const sealedElsewhere = { ...GROUP, body_ciphertext: PRIVATE.body_ciphertext };
-    expect(() => openComments([sealedElsewhere], { viewerId: MEMBER, orgId: ORG, keys, isLeader: false, requests: new Map([[REQUEST, { mine: false }]]) })).toThrow();
+    expect(() => openComments([sealedElsewhere], { viewerId: MEMBER, orgId: ORG, keys, requests: new Map([[REQUEST, plain]]) })).toThrow();
     const brokenPrivate = { ...PRIVATE, body_ciphertext: "v1.x.y.z" };
-    expect(() => openComments([brokenPrivate], { viewerId: MEMBER, orgId: ORG, keys, isLeader: false, requests: new Map([[REQUEST, { mine: false }]]) })).not.toThrow();
+    expect(() => openComments([brokenPrivate], { viewerId: MEMBER, orgId: ORG, keys, requests: new Map([[REQUEST, plain]]) })).not.toThrow();
+  });
+});
+
+describe("readHashOnlyPrivateComments", () => {
+  function fakeClient() {
+    const calls: [string, unknown[]][] = [];
+    const chain = {
+      from: (...a: unknown[]) => (calls.push(["from", a]), chain),
+      select: () => chain,
+      eq: (...a: unknown[]) => (calls.push(["eq", a]), chain),
+      in: (...a: unknown[]) => (calls.push(["in", a]), chain),
+      or: (...a: unknown[]) => (calls.push(["or", a]), chain),
+      is: (...a: unknown[]) => (calls.push(["is", a]), chain),
+      order: () => chain,
+      range: () => chain,
+      returns: () => Promise.resolve({ data: [], error: null }),
+    };
+    return { client: chain as never, calls };
+  }
+
+  it("reads private comments only on the requests it was given, in the church it was given", async () => {
+    const { client, calls } = fakeClient();
+    await readHashOnlyPrivateComments(client, ORG, { requestIds: [REQUEST, "r2"], anonymousRequestIds: ["r2"] });
+    expect(calls).toContainEqual(["eq", ["org_id", ORG]]);
+    expect(calls).toContainEqual(["eq", ["only_asker", true]]);
+    expect(calls).toContainEqual(["in", ["request_id", [REQUEST, "r2"]]]);
+    expect(calls).toContainEqual(["or", ["writer_id.is.null,request_id.in.(r2)"]]);
+  });
+
+  it("reads only hidden-name ones when no request is anonymous", async () => {
+    const { client, calls } = fakeClient();
+    await readHashOnlyPrivateComments(client, ORG, { requestIds: [REQUEST], anonymousRequestIds: [] });
+    expect(calls).toContainEqual(["is", ["writer_id", null]]);
+    expect(calls.some(([name]) => name === "or")).toBe(false);
+  });
+
+  it("splits a long wall into bounded reads, each carrying only its own anonymous ids, and merges them", async () => {
+    const ids = Array.from({ length: HASH_ONLY_CHUNK * 2 + 1 }, (_, i) => `r${i}`);
+    const { client, calls } = fakeClient();
+    await readHashOnlyPrivateComments(client, ORG, { requestIds: ids, anonymousRequestIds: ["r0", ids.at(-1)!] });
+    const reads = calls.filter(([name, a]) => name === "in" && a[0] === "request_id").map(([, a]) => a[1] as string[]);
+    expect(reads).toEqual([ids.slice(0, HASH_ONLY_CHUNK), ids.slice(HASH_ONLY_CHUNK, -1), ids.slice(-1)]);
+    expect(calls.filter(([name]) => name === "or")).toEqual([
+      ["or", ["writer_id.is.null,request_id.in.(r0)"]],
+      ["or", [`writer_id.is.null,request_id.in.(${ids.at(-1)})`]],
+    ]);
+    expect(calls.filter(([name]) => name === "is")).toEqual([["is", ["writer_id", null]]]);
+  });
+
+  it("reads nothing when the wall is empty", async () => {
+    const { client, calls } = fakeClient();
+    expect(await readHashOnlyPrivateComments(client, ORG, { requestIds: [], anonymousRequestIds: [] })).toEqual({
+      data: [],
+      error: null,
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("authorHashes", () => {
+  it("lists every hash isAuthor accepts for the person, under each configured key", () => {
+    const old = testKeys();
+    const rotating = parsePrayerKeys({
+      PRAYER_BODY_KEY: newKey(),
+      PRAYER_AUTHOR_KEY: newKey(),
+      PRAYER_AUTHOR_KEY_PREVIOUS: old.author.current.toString("base64"),
+    })!;
+    const hashes = authorHashes(rotating, ORG, REQUEST, WRITER);
+    expect(hashes).toEqual([authorHash(rotating, ORG, REQUEST, WRITER), authorHash(old, ORG, REQUEST, WRITER)]);
+    expect(hashes.every((hash) => isAuthor(rotating, ORG, REQUEST, WRITER, hash))).toBe(true);
+    expect(hashes.some((hash) => isAuthor(rotating, ORG, REQUEST, MEMBER, hash))).toBe(false);
+    expect(authorHashes(keys, ORG, REQUEST, WRITER)).toEqual([authorHash(keys, ORG, REQUEST, WRITER)]);
+  });
+});
+
+describe("mergeCommentRows", () => {
+  it("keeps one of each comment, oldest first", () => {
+    const later = { ...PRIVATE, created_at: "2026-01-02T00:00:00Z" };
+    expect(mergeCommentRows([later, GROUP], [later, HIDDEN_PRIVATE]).map((c) => c.id)).toEqual([
+      GROUP.id,
+      HIDDEN_PRIVATE.id,
+      later.id,
+    ]);
   });
 });
 

@@ -370,7 +370,7 @@ trigger functions that write `giving_funds`, and a backfill function. All three
   recipient reaches it as `steward_id` going null, whichever path caused it:
   promotes a second person still in the group and not pending, empties the
   second slot and `steward_role`, and sets `needs_review`. Refuses clearing
-  `needs_review` unless `is_group_leader(old.group_id)`, which reads
+  `needs_review` unless `has_group_permission(old.group_id, 'giving')`, which reads
   `auth.uid()`; there is no exemption for a null `auth.uid()`, so the service
   role can't confirm a fund either. A check constraint,
   `giving_funds_no_recipient_needs_review`, keeps a fund with no recipient
@@ -395,7 +395,9 @@ the same rules through the composite foreign keys (`on delete set null
 The group model (`20260926000000_group_model_foundation.sql`) introduces the
 first within-org visibility boundary: rows on `groups`, `group_members`,
 `group_labels` and `group_member_labels` are readable by members of that
-group and writable by its leaders (org admins pass every arm). The RLS
+group and writable by its leaders (org admins pass every arm); the parts of
+the job a leader can give a member go through `has_group_permission()`, below
+under "Group permissions", which calls `is_group_leader()` first. The RLS
 policies resolve membership through three `SECURITY DEFINER` helpers, each
 `STABLE`, `set search_path = ''`, and resolving the caller from `auth.uid()`
 **only** — the id argument names the group or team, never the principal:
@@ -449,11 +451,12 @@ grant. It ran once inside that migration and was dropped by
 `supabase/tests/group_scope_suite.sql` pins the NOT NULL and composite FKs,
 the policy shapes and the member / leader / org-admin read and write matrix.
 
-The content policies themselves gate on `is_group_member(group_id)` /
-`is_group_leader(group_id)` — see "Group visibility" in
+The content policies themselves gate on `is_group_member(group_id)` for reads
+and `has_group_permission(group_id, <permission>)` for writes — see "Group visibility" in
 [`tenancy-model.md`](tenancy-model.md). `giving_can_manage_fund(_fund_id)`
-now resolves the fund's group and admits its leaders or (when stewards may
-manage) its steward; the org admin arm is gone from it, as from every
+now resolves the fund's group and admits whoever holds the group's `giving`
+permission through `has_group_permission()` (its leaders always do) or (when
+stewards may manage) its steward; the org admin arm is gone from it, as from every
 content policy.
 
 The people layer's directory boundary
@@ -493,6 +496,57 @@ The org comes from the same server-owned rows as before, never from the
 caller, and every inserted column carries it.
 `supabase/tests/directory_visibility_suite.sql` pins the one-group, the
 several-groups and the family-invite (pending) cases.
+
+## Group permissions — definer-function bypass surfaces
+
+`20261216000000_group_permissions.sql` adds `group_member_permissions` and these
+`SECURITY DEFINER` functions. Each is `stable` (the trigger aside), sets
+`search_path = ''`, schema-qualifies everything, resolves the caller from
+`auth.uid()` and the org from `app_current_org_id()`, takes no org parameter,
+and is revoked from `public` and `anon`. `SECURITY DEFINER` bypasses RLS, so
+**the org and membership checks in their bodies are the boundary, and no lint
+sees them.**
+
+- `has_group_permission(_group_id, _permission)` — true for a non-pending leader of
+  the group (`is_group_leader()`) or a non-pending member holding the permission
+  in a `group_member_permissions` row of the caller's org. The only reader of
+  that table that decides access: every policy, definer function and app check
+  for a part of a leader's job asks it, so permissions a team carries for its
+  members are added here alone. Granted to `authenticated` and `service_role`.
+- `is_prayer_team(_team_id)` — the team is some group's `prayer_team_id` in
+  the caller's org.
+- `is_prayer_team_member(_group_id, _team_id)` — `_team_id` is the group's
+  current prayer team and the caller (non-pending) is on it. No leader,
+  permission or church-admin arm: team membership is the only way to read a
+  prayer-team request.
+- `can_moderate_prayer_request(_request_id)` — the request is in the caller's
+  org and group; then the `prayer` permission on a whole-group request, or the
+  prayer team's lead (`is_prayer_team_member()` and `is_team_lead()`) on a
+  prayer-team request. It answers true only on a request the caller can
+  already read. `prayer_wall.can_moderate` carries it
+  to the prayer routes, which write on the service key only for a row the
+  request client returned.
+- `can_change_team_members(_team_id, _row_is_lead)` — the `team_members`
+  write policies' arm: on the group's prayer team, a group leader, or its lead
+  for a non-lead row; on any other team, a church admin, the `teams` permission or
+  the team's lead for a non-lead row.
+- `group_members_keep_a_leader()` — `BEFORE UPDATE OR DELETE` trigger on
+  `group_members`, revoked from every client role. Refuses (`GL001`) removing
+  or demoting a group's last leader, church admins and definer paths included;
+  it passes a cascade from deleting the group, the person or the church, whose
+  parent row is already gone. Its org is the row's own `org_id`.
+
+`my_group_permissions(_org_id)` is `SECURITY INVOKER`: the caller's own
+`group_members` rows in `_org_id`, which must equal `app_current_org_id()`,
+crossed with the eight permissions and kept where `has_group_permission()` is true.
+Granted to `authenticated` only; it is how the app learns its permissions.
+
+Giving and taking permissions is leader-only (`is_group_leader()` in the
+`group_member_permissions` insert and delete policies), and the `members`
+permission writes only `role = 'member'` rows of `group_members`, so no permission
+lets its holder grant a permission or leadership. Pinned by
+`supabase/tests/group_permissions_suite.sql` and
+`supabase/tests/prayer_team_suite.sql`.
 
 ## Group creation RPCs — a definer-function bypass surface
 
@@ -570,23 +624,24 @@ policy (members and admins only) cannot express without widening every
   invite-link wrapper that has validated its token may call it later and
   needs no further grant; if that wrapper runs on the service client it
   grants `service_role` EXECUTE on the core in its own migration.
-- `pending_group_join_requests(_group_id)` — the leader's review list.
+- `pending_group_join_requests(_group_id)` — the group's review list.
   Tenant anchor: the caller's own `profiles` row; rows only when the caller
-  leads the group (`is_group_leader()`) or is an org admin (`is_admin()`),
-  else empty. Returns id, created_at, first_name, last_name, preferred_name,
+  holds the group's `members` permission (`has_group_permission()`, which every
+  leader does) or is an org admin (`is_admin()`), else empty. Returns id, created_at, first_name, last_name, preferred_name,
   email (NULL when the requester set `hide_email`) and suffix for pending
   requests only; the current body is in `20261208000000_profile_fields.sql`.
   Read-only. EXECUTE: `authenticated` only.
 - `review_group_join_request(_request_id, _approve)` — approve or decline.
   Tenant anchor: the caller's own `profiles` row; the request is selected
-  by id **and** that org with `for update`, and the caller must lead its
-  group or be an org admin, so a foreign, missing, decided or
+  by id **and** that org with `for update`, and the caller must hold its
+  group's `members` permission or be an org admin, so a foreign, missing, decided or
   not-permitted id is the same `GJ004`. Approve asserts the requester is
   still an approved member (`GJ002`), inserts the membership and stamps
   the row in one transaction. EXECUTE: `authenticated` only.
 
 `group_join_requests` carries the restrictive isolation floor, one SELECT
-policy (the requester, the group's leaders, org admins) and **no client
+policy (the requester, holders of the group's `members` permission — its leaders
+always — and org admins) and **no client
 write grant** — table-level INSERT, UPDATE and DELETE are revoked from
 `anon` and `authenticated`, so a direct write fails with `42501` instead
 of matching zero rows; only the functions above write it. The org switch
@@ -609,8 +664,9 @@ involved anywhere in the feature.
 
 ## Group invite RPCs — a definer-function bypass surface
 
-Group invite links (`20261027000000_group_invites.sql`) let a leader or org
-admin mint a link into one group that a stranger redeems before they have
+Group invite links (`20261027000000_group_invites.sql`) let a holder of the
+group's `members` permission (its leaders always) or an org admin mint a link
+into one group that a stranger redeems before they have
 any session, and that a signed-in member follows to join. Both redemptions
 go through `SECURITY DEFINER` functions, so **the org resolution and the
 assertions in their bodies are the tenant boundary; no lint sees them**.
@@ -651,7 +707,8 @@ assertions in their bodies are the tenant boundary; no lint sees them**.
   the one-group fallback.
 
 `group_invites` carries the restrictive isolation floor and three permissive
-policies for the group's leaders and org admins — SELECT, INSERT
+policies for holders of the group's `members` permission (its leaders always) and
+org admins — SELECT, INSERT
 (`created_by` must be the caller, `revoked_at` null) and UPDATE confined by
 column grant to `revoked_at`, whose `WITH CHECK` refuses to clear it again.
 No DELETE policy and no DELETE privilege, so a link stays as the audit trail
@@ -732,10 +789,11 @@ the `service_role`-only grant, the grant-matrix and behaviour assertions in
 only through one `SECURITY DEFINER` function:
 
 - `prayer_request_visible_author(_request_id)` — returns the author only to
-  the author themselves, or, on a by-name request, to someone the `profiles`
-  read policy lets see that person: a church admin, their household, or a
-  member while the author is listed and either shares a group with them or the
-  church's directory is open. Otherwise NULL. Anonymous means NULL for every
+  the author themselves, or, on a by-name request the caller can read (a
+  whole-group request, or a prayer-team request while they are on the team),
+  to someone the `profiles` read policy lets see that person: a church admin,
+  their household, or a member while the author is listed and either shares a
+  group with them or the church's directory is open. Otherwise NULL. Anonymous means NULL for every
   other member, leader and church admin. EXECUTE: `authenticated` only; revoked
   from `public`, `anon` and `service_role`.
 
@@ -764,11 +822,14 @@ read or write `prayer_requests` are the two prayer request routes,
 `lib/account/deletion.ts`, `lib/account/export.ts`, the retention job in
 `supabase/functions/_shared/cleanup.ts`, and `scripts/encrypt-prayer-requests.mjs`.
 
-No client role holds any privilege on `prayer_comments`
-(`20261129000000_prayer_comments.sql`): who may read a private comment depends on
-a hidden-name writer's hash and an anonymous request's author hash, which only
-server code holding the keys can compute. The service-role clients that read or
-write it are the prayer page, the two prayer comment routes,
+`prayer_comments` (`20261129000000_prayer_comments.sql`) grants clients
+SELECT only (`20261216000000_group_permissions.sql`), through a policy that
+requires the request to be readable and keeps a private comment to its named
+writer and named asker. Who may read a private comment under a hidden name, or
+on an anonymous request, depends on hashes only server code holding the keys
+can compute. The service-role clients that read or write it are the prayer
+page (the read of those private comments only, on requests the request client
+returned), the two prayer comment routes (writes only),
 `lib/account/deletion.ts`, `lib/account/export.ts` and
 `scripts/encrypt-prayer-requests.mjs`; the retention job reaches it only through
 the request cascade. See [`prayer-encryption.md`](prayer-encryption.md).
@@ -801,7 +862,7 @@ church from the signed-in person through `app_request_org_id()`, sets an empty
   the team reaches: an address on file, not pending, announcements on, the
   same rule `app/api/serving/broadcast/route.ts` sends by. The team row is
   read under the caller's org, and the count is NULL unless the caller leads
-  that team or its group. It returns a number and never an address.
+  that team or holds its group's `teams` permission (every leader does). It returns a number and never an address.
 
 The grant matrix, each arm, the mirror of the read policy and the second-church
 cases are pinned by `supabase/tests/hidden_email_suite.sql`, and all three are
@@ -921,14 +982,14 @@ revoked from `public` and `anon`; none takes an org.
 - `supper_party_create(_rotation_id, _profile_ids)` — signs up a party of one
   or two. The org is the rotation row's own, compared with
   `app_request_org_id()` (NULL fails closed, `SC001`). A member must be in the
-  party; a leader of the group may sign up anyone in it. Every person must be
+  party; someone with the `supper_club` permission in the group may sign up anyone in it. Every person must be
   a non-pending `group_members` row of that group in that org, or `SC002`.
   The party and its people insert in one transaction; `(rotation_id,
   profile_id)` is unique, so a second party for a person is `23505`. Granted
   to `authenticated`.
 - `supper_tables_publish(_rotation_id)` — publishes the rotation's stored draft.
   The org is the rotation row's own, compared with `app_request_org_id()`; the
-  caller must lead the group. It reads the `supper_drafts` row, never a
+  caller must hold the `supper_club` permission in the group. It reads the `supper_drafts` row, never a
   payload, and checks every party, table, date and host id in it against the
   rotation and org before writing (`SC002`). Tables, seats and suppers are
   written in one transaction under locks on the rotation, its parties and the
@@ -1319,11 +1380,11 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/api/admin/email-domain/verify/route.ts` | 404s before auth while `CUSTOM_SENDING_DOMAINS_ENABLED` is false. POST handler: the `status`/`verified_at`/`last_checked_at` transition must not be writable by the admin's own client (same column grants as above) | The caller's own RLS-scoped `profiles.org_id`, read on the request client; target row fetched `.eq("org_id", orgId)` before any write | `org_email_domains` select `.eq("org_id", orgId)` + update on `(id, org_id)` |
 | `app/api/platform/organizations/[id]/email-cap/route.ts` | Daily email cap override (CWA-72): `org_email_limits` is platform-operator-owned with no permissive policy, so only a service-role write can reach it — an org that can raise its own cap does not have a cap | Platform-admin authority; org id from the route param, validated against an existing `organizations` row before the write | `organizations` `.eq("id", id)` (existence check); `org_email_limits` upsert carrying the validated `org_id`, zero-row-checked |
 | `app/api/platform/organizations/[id]/email-domain-cleanup/route.ts` | Platform-admin retry of a stuck Resend domain removal: the org's `org_email_domains` row is scoped to that org's own admins, so a platform operator finishing the cleanup from `/platform` needs the service client for both the read and the delete; the row's `cleanup_failed_at` is a server-set-only column besides | Platform-admin authority; org id from the route param, validated against an existing `organizations` row before any `org_email_domains` access | `organizations` `.eq("id", id)` (existence check); `org_email_domains` select `.eq("org_id", org.id)` (must be `cleanup_pending` with a `resend_domain_id`), update on `(id, org_id)` on a failed retry, delete on `(id, org_id)` zero-row-checked after Resend confirms removal |
-| `app/g/[groupId]/prayer/page.tsx` | Reads the comments on the group's requests. Comment text is sealed and no client role can read `prayer_comments`, because whether a private comment reaches the viewer depends on a hidden-name writer's hash and an anonymous request's author hash, which only the server can compute; `openComments()` in `lib/prayer/commentThread.ts` drops every comment the viewer may not read before its text is opened, and writer ids never leave the server | Caller's own RLS-scoped profile (`profiles.org_id`); the group from `requireActiveGroup()`, which turns away a non-member | `prayer_comments` via `readCommentRows(service, profile.org_id, group.id)`: `.eq("org_id")` and an inner embed on `prayer_requests` filtered to the group. Writer names are then read on the request client, so the profiles read policy decides which names show |
-| `app/g/[groupId]/prayer/requests/[requestId]/comments/route.ts` | POST posts a comment on a request. Only server code holding the prayer keys can seal the text and hash a hidden-name writer, so no client role writes `prayer_comments` | Caller's own RLS-scoped profile (`prayerWriter()` in `requests/context.ts`); the group from `getGroupMemberships()`, which 404s a non-member | `prayer_requests` read on `(id, org_id, group_id)`, which 404s a request outside the group; `prayer_comments` insert carrying that `org_id` and request id. The comment id is generated here and bound into the ciphertext and the writer hash |
-| `app/g/[groupId]/prayer/requests/[requestId]/comments/[commentId]/route.ts` | DELETE, for the comment's writer, the person who posted the request, or a group leader. A hidden-name writer and an anonymous request's author are recognised only by recomputing their hash with the key | Caller's own RLS-scoped profile, as above; anyone else gets the same 404 as a missing comment | `prayer_requests` read on `(id, org_id, group_id)`; `prayer_comments` read and delete on `(id, org_id, request_id)`, and a zero-row delete answers 404 |
-| `app/g/[groupId]/prayer/requests/route.ts` | POST posts a prayer request. Only server code holding the prayer keys can seal the text and hash an anonymous author, so no client role writes `prayer_requests` at all | Caller's own RLS-scoped profile (`prayerWriter()` in `requests/context.ts`); the group from `getGroupMemberships()`, which 404s a non-member | `prayer_requests` insert carrying `org_id` and the verified `group_id`; the id is generated here and bound into the ciphertext |
-| `app/g/[groupId]/prayer/requests/[requestId]/route.ts` | PATCH (mark answered, edit the text, switch between by-name and anonymous) and DELETE. The author of a hashed anonymous request is recognised only by recomputing the hash with the key, and the rewrite reseals the text | Caller's own RLS-scoped profile, as above; the author or a group leader may write, only the author may change `is_anonymous`, and anyone else gets the same 404 as a missing request | `prayer_requests` read, update and delete on `(id, org_id, group_id)`; the update is also guarded on the `updated_at` it read, so a write that read the row before a switch to anonymous cannot undo it |
+| `app/g/[groupId]/prayer/page.tsx` | Reads the private comments the database can't judge. Comment text is sealed, and every comment the database can judge is read on the request client, under the `prayer_comments` read policy that also applies the request's audience. Whether a private comment written under a hidden name, or posted on an anonymous request, reaches the viewer depends on hashes only the server can compute, so those alone are read here; `openComments()` in `lib/prayer/commentThread.ts` drops every comment the viewer may not read before its text is opened, and writer ids never leave the server | Caller's own RLS-scoped profile (`profiles.org_id`); the request ids are the wall rows the request client returned in the same render, so the database already decided the viewer can read each request | `prayer_comments` via `readHashOnlyPrivateComments(service, profile.org_id, …)`: `.eq("org_id")`, `.eq("only_asker", true)` and `.in("request_id", <the wall's ids>)`, with `writer_id is null` or the request anonymous; nothing is read when the wall is empty. Writer names are then read on the request client, so the profiles read policy decides which names show |
+| `app/g/[groupId]/prayer/requests/[requestId]/comments/route.ts` | POST posts a comment on a request. Only server code holding the prayer keys can seal the text and hash a hidden-name writer, so no client role writes `prayer_comments`. The request is read first on the request client (`prayer_wall`), so a caller the database won't let read it, a leader not on its prayer team included, gets a 404 before the service key is used | Caller's own RLS-scoped profile (`prayerWriter()` in `requests/context.ts`); the group from `getGroupMemberships()`, which 404s a non-member | `prayer_comments` insert carrying that `org_id` and the request id the request client returned. The comment id is generated here and bound into the ciphertext and the writer hash |
+| `app/g/[groupId]/prayer/requests/[requestId]/comments/[commentId]/route.ts` | DELETE, for the comment's writer, the person who posted the request, or whoever the database says moderates it (`prayer_wall.can_moderate`). A hidden-name writer and an anonymous request's author are recognised only by their hash with the key | Caller's own RLS-scoped profile, as above; the request is read on the request client, so anyone who can't read it gets the same 404 as a missing comment | No service read. `prayer_comments` delete on `(id, org_id, request_id)`, plus, unless the caller posted or moderates the request, `writer_id = caller or writer_hash in authorHashes(…)`; a zero-row delete answers 404 |
+| `app/g/[groupId]/prayer/requests/route.ts` | POST posts a prayer request, to the whole group or the group's prayer team. Only server code holding the prayer keys can seal the text and hash an anonymous author, so no client role writes `prayer_requests` at all | Caller's own RLS-scoped profile (`prayerWriter()` in `requests/context.ts`); the group from `getGroupMemberships()`, which 404s a non-member; the prayer team from `group_settings` read on the request client | `prayer_requests` insert carrying `org_id`, the verified `group_id` and, for the prayer team, its `audience` and `prayer_team_id`; the id is generated here and bound into the ciphertext |
+| `app/g/[groupId]/prayer/requests/[requestId]/route.ts` | PATCH (mark answered, edit the text, switch between by-name and anonymous), for the author only, and DELETE, for the author or a moderator. The author of a hashed anonymous request is recognised only by recomputing the hash with the key, and the rewrite reseals the text | Caller's own RLS-scoped profile, as above; the request is read on the request client (`prayer_wall`), so the database decides whether the caller sees it and whether they moderate it (`can_moderate`). Only the author may edit and the author or a moderator may delete; anyone else gets the same 404 as a missing request | No service read. `prayer_requests` update and delete on `(id, org_id, group_id)` with the id the request client returned; the update is also guarded on the `updated_at` it read, so a write that read the row before a switch to anonymous cannot undo it |
 
 ## Lib helpers (11 sites)
 
@@ -1344,7 +1405,7 @@ column below describes what a regression would cost, not a pending work item.
 | `lib/integrations/records/photo.ts` | `storeRecordsPhoto(orgId, profileId, bytes)` — stores a photo copied from a church's records during the church admin's Refresh now (`lib/integrations/records/refresh.ts`). There is no member session for the person whose photo it is, and the church admin's own storage write arm covers only their household | The client ignores the org partition on `storage.objects`, so a wrong prefix would write into another church's folder | The key is `orgObjectPath(orgId, relObjectPath("profiles", profileId, "records-photo"))` with `orgId` from `requireOrgAdmin()`, and `profileId` a linked profile read on that org. The chain carries an `org-anchor` marker because storage has no `org_id` column; the key's first segment is the boundary. `photo.test.ts` holds the key to the nightly function's `recordsPhotoKey()`. An added child's photo goes the same way to `orgObjectPath(orgId, relObjectPath("family-members", familyMemberId, "records-photo"))`, for a `family_members` row read on that org |
 | `lib/integrations/records/refresh.ts` | `refreshNow(orgId, loaded)` — the church admin's Refresh now (`app/api/admin/church-records/refresh`), the same refresh the nightly `refresh-church-records` runs. It writes other people's profiles and the service-only records tables | A dropped filter in the shared refresh would copy into, or list for review, another church's people | `orgId` is `requireOrgAdmin()`'s. The client goes only to `refreshOrg()` (`supabase/functions/_shared/records-refresh.ts`), whose every chain filters `.eq("org_id", orgId)`, carries `org_id` on each upsert, or passes `_org_id` to `records_apply_copy()` and the household functions; the guard's edge tier checks that file and `tests/records-refresh_test.ts` asserts the org on every chain against a recording fake |
 | `lib/members/invite.ts` | `findExistingInvitees(orgId, emails)` and `sendMemberInvite(invite)` — the one path a church admin's invitations take, one person from `/admin/members/invite` (`app/api/admin/members/invite`) or many from the importer (`app/api/admin/invite-bulk`). `access_requests` has no INSERT policy for any client role, so the approved request carrying the signup token can only be written server-side; the household rows (`family_members`, `family_invites`) and every rollback delete use the same client so a failed send leaves nothing behind (`family_invites` has no DELETE policy) | An unscoped existing-account read would report, or skip, another org's people; an insert without `org_id`, or a household id from another org, would admit the invitee to the wrong church | `orgId` is the caller's `requireOrgAdmin()` result — the admin's own RLS-scoped profile row — never a body field. The `profiles` / `access_requests` reads filter `.eq("org_id", orgId)`; every insert carries `org_id: orgId`; every rollback delete is on `(id or signup_token, org_id)`. The body's household id reaches only the `family_members` insert, whose composite `(family_id, org_id)` FK rejects a household outside `orgId` |
-| `lib/supperClub/notify.ts` | `notifyTablesPublished(orgId, rotationId, profileIds)`, `notifySuppersMoved(orgId, moves, actorId)` and `prepareDateDeletedEmails(orgId, dateId, actorId)` — the Supper club emails sent from the app (a person's tables once published, a supper's new date once moved, a supper that is off once its rotation date is deleted). The recipients' addresses are readable only on the service client | An email fan-out: an unscoped read here would mail another church's members, and the moved-supper email names a table's dates | `orgId` comes only from `resolveRequestOrgId()` on the cookie client in the publish, move and delete-date routes. Publish and move send after the write passed row security. The delete-date route reads its recipients first, because the delete takes the suppers and seats they come from, and sends only once the cookie client's delete has removed the date — row security keeps it to the group's leaders, so a caller who may not delete it gets nothing sent. Every chain is `.eq("org_id", orgId)`; recipients come only from the seats of the tables concerned (`supper_seats` of the rotation, or of the moved or deleted suppers' tables) and from the profile ids `supper_tables_publish()` returned, then drop pending people, no address and `email_supper_club` off. One `reserveEmailQuota(orgId, n)` per batch, which sends nothing when refused. Pinned as a Tier A fan-out (`supper_party_members`) in `scripts/check-service-role-org-scope.mjs` |
+| `lib/supperClub/notify.ts` | `notifyTablesPublished(orgId, rotationId, profileIds)`, `notifySuppersMoved(orgId, moves, actorId)` and `prepareDateDeletedEmails(orgId, dateId, actorId)` — the Supper club emails sent from the app (a person's tables once published, a supper's new date once moved, a supper that is off once its rotation date is deleted). The recipients' addresses are readable only on the service client | An email fan-out: an unscoped read here would mail another church's members, and the moved-supper email names a table's dates | `orgId` comes only from `resolveRequestOrgId()` on the cookie client in the publish, move and delete-date routes. Publish and move send after the write passed row security. The delete-date route reads its recipients first, because the delete takes the suppers and seats they come from, and sends only once the cookie client's delete has removed the date — row security keeps it to holders of the group's `supper_club` permission (its leaders always), so a caller who may not delete it gets nothing sent. Every chain is `.eq("org_id", orgId)`; recipients come only from the seats of the tables concerned (`supper_seats` of the rotation, or of the moved or deleted suppers' tables) and from the profile ids `supper_tables_publish()` returned, then drop pending people, no address and `email_supper_club` off. One `reserveEmailQuota(orgId, n)` per batch, which sends nothing when refused. Pinned as a Tier A fan-out (`supper_party_members`) in `scripts/check-service-role-org-scope.mjs` |
 
 `lib/branding.ts` is deliberately **not** a service-role site: `getOrgBranding()`
 uses the request-scoped `createClient()`, so RLS narrows `organizations` to the

@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can, isGroupLeader, teamRosterAccess } from "@/lib/groups/permissions";
+import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { ownSignupLabel, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
 import {
   DEFAULT_TEAM_DATES,
@@ -90,25 +92,36 @@ export default async function ServingSchedulePage({
   if (!profile || profile.role === "pending") redirect("/dashboard");
   if (!team) notFound();
 
-  const isLeader = group.role === "leader";
+  const managesTeams = can(group, "teams");
 
-  const { data: membership } = await supabase
-    .from("team_members")
-    .select("is_leader")
-    .eq("profile_id", user.id)
-    .eq("team_id", teamId)
-    .maybeSingle();
+  const [{ data: membership }, prayerTeam] = await Promise.all([
+    supabase
+      .from("team_members")
+      .select("is_leader")
+      .eq("profile_id", user.id)
+      .eq("team_id", teamId)
+      .maybeSingle(),
+    // getPrayerTeam logs its own failure; undefined is treated as this team.
+    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
+  ]);
 
   const isMember = !!membership;
   const isTeamLead = membership?.is_leader === true;
-  const canManageRoster = isLeader || isTeamLead;
+  const canManageServing = managesTeams || isTeamLead;
+  const canManageRoster =
+    teamRosterAccess({
+      isLeader: isGroupLeader(group),
+      managesTeams,
+      isTeamLead,
+      isPrayerTeam: prayerTeam === undefined ? undefined : prayerTeam?.id === teamId,
+    }) !== null;
   // A team with signups off is a roster only, so it is reachable only by the
   // people who can change that roster or turn signups on.
-  if (!settings?.enabled && !canManageRoster) redirect(servingHref);
+  if (!settings?.enabled && !canManageServing) redirect(servingHref);
 
   // Everyone can view the schedule/roster read-only; only team members,
-  // team leads, and group leaders can actually claim a date.
-  const canSignUp = isMember || isTeamLead || isLeader;
+  // team leads, and people who manage teams can actually claim a date.
+  const canSignUp = isMember || isTeamLead || managesTeams;
 
   const [{ data: memberRows, error: memberError }, { data: groupRows, error: groupError }] =
     await Promise.all([
@@ -133,7 +146,7 @@ export default async function ServingSchedulePage({
   // has an address; null when it could not say, and the dialog then names no
   // number rather than a guess from the roster.
   let emailReach: number | null = null;
-  if (canManageRoster) {
+  if (canManageServing) {
     const { data: reach, error: reachError } = await supabase.rpc("serving_team_email_count", {
       _team_id: teamId,
     });
@@ -145,6 +158,7 @@ export default async function ServingSchedulePage({
   // put on a team. A null embed is a profile RLS hides from the viewer.
   let rosterMembers: TeamRosterMember[] = [];
   let rosterCandidates: TeamRosterPerson[] = [];
+  let rosterHiddenCount = 0;
   if (canManageRoster && !rosterUnavailable) {
     const person = (p: RosterProfile): TeamRosterPerson => ({
       id: p.id,
@@ -159,7 +173,10 @@ export default async function ServingSchedulePage({
     const onTeam = new Set<string>();
     for (const row of memberRows ?? []) {
       const p = row.profiles as unknown as RosterProfile | null;
-      if (!p) continue;
+      if (!p) {
+        rosterHiddenCount += 1;
+        continue;
+      }
       onTeam.add(p.id);
       if (p.role === "pending") continue;
       rosterMembers.push({ ...person(p), is_leader: row.is_leader });
@@ -254,7 +271,7 @@ export default async function ServingSchedulePage({
   const spouseRow = await findSpouse(await createServiceClient(), profile, profile.org_id, teamId);
   const spouse = spouseRow ? { id: spouseRow.id, name: spouseFirstName(spouseRow) } : null;
 
-  const teamSettings = canManageRoster && (
+  const teamSettings = canManageServing && (
     <ServingSettingsDialog
       teamId={teamId}
       settings={
@@ -289,7 +306,7 @@ export default async function ServingSchedulePage({
         }
       />
 
-      {!settings?.enabled && canManageRoster && (
+      {!settings?.enabled && canManageServing && (
         <div className="mb-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-base text-foreground">
             Signing up is off for this team. Turn it on in Team settings.
@@ -308,7 +325,7 @@ export default async function ServingSchedulePage({
         <ErrorState thing="the schedule" />
       ) : (
         <>
-          {settings?.enabled && canManageRoster && (
+          {settings?.enabled && canManageServing && (
             <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
               <EmailTeamButton
                 teamId={teamId}
@@ -330,9 +347,17 @@ export default async function ServingSchedulePage({
             spouse={spouse}
             extraWeeks={settings?.extra_weeks ?? 0}
             canSignUp={canSignUp}
-            canManage={canManageRoster}
+            canManage={canManageServing}
           />
         </>
+      )}
+
+      {managesTeams && !canManageRoster && (
+        <p className="mt-10 text-base text-muted-foreground">
+          {prayerTeam === undefined
+            ? "Couldn't check which team is the prayer team. Reload the page to change who is on this team."
+            : "Only a leader or the team's lead changes who is on the prayer team."}
+        </p>
       )}
 
       {canManageRoster && rosterUnavailable && (
@@ -347,6 +372,8 @@ export default async function ServingSchedulePage({
             groupName={group.name}
             members={rosterMembers}
             candidates={rosterCandidates}
+            isPrayerTeam={prayerTeam?.id === teamId}
+            hiddenCount={rosterHiddenCount}
           />
         </div>
       )}

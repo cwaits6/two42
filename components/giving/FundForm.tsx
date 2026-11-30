@@ -62,7 +62,7 @@ interface FundFormProps {
   fund: (GivingFund & { methods: GivingFundMethod[] }) | null;
   members: MemberOption[];
   currentUserId: string;
-  isLeader: boolean;
+  canManageGiving: boolean;
   groupId: string;
   groupName: string;
   backHref: string;
@@ -79,7 +79,7 @@ export function FundForm({
   fund,
   members,
   currentUserId,
-  isLeader,
+  canManageGiving,
   groupId,
   groupName,
   backHref,
@@ -319,7 +319,7 @@ export function FundForm({
           <div className="rounded-2xl border border-border bg-brand-warm px-5 py-4">
             <p className="text-lg font-semibold text-foreground">{fundStatus(fund, today).text}</p>
             <p className="mt-1 text-base text-foreground">
-              {!isLeader
+              {!canManageGiving
                 ? "Members can't give to this fund until a leader confirms it. You can correct its payment methods."
                 : members.some((m) => m.id === fund.steward_id)
                   ? "Members can't give to this fund until a leader confirms it. Its payment methods may still pay the person who left, so check who receives it and each account."
@@ -362,7 +362,7 @@ export function FundForm({
 
         <div className="grid gap-6 sm:grid-cols-2">
           <div>
-            {isLeader ? (
+            {canManageGiving ? (
               <>
                 <Label htmlFor={FUND_RECIPIENT_FIELD} required>Who receives it?</Label>
                 <Combobox
@@ -530,7 +530,7 @@ export function FundForm({
         </fieldset>
 
         <div className="flex flex-wrap gap-3 border-t border-border pt-6">
-          {fund && paused && isLeader && (
+          {fund && paused && canManageGiving && (
             <Button
               disabled={saving}
               onClick={() => {
@@ -542,7 +542,7 @@ export function FundForm({
             </Button>
           )}
           <Button
-            variant={fund && paused && isLeader ? "outline" : "default"}
+            variant={fund && paused && canManageGiving ? "outline" : "default"}
             onClick={() => save()}
             disabled={saving}
           >

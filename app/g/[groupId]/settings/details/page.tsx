@@ -4,16 +4,25 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { getGroupCalendar, GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
-import { requireGroupSettingsLeader } from "@/lib/groups/server";
+import { requireGroupSettingsAccess } from "@/lib/groups/server";
 import { getGroupSettings } from "@/lib/groups/settings";
+import { getPrayerTeam } from "@/lib/groups/prayerTeam";
+import { displayName } from "@/lib/names";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
 import { groupReminders } from "@/lib/events/reminders";
 import { GroupDetailsForm } from "./GroupDetailsForm";
+import { PrayerTeamCard, type PrayerTeamOption } from "./PrayerTeamCard";
 import { logError } from "@/lib/log";
 
 export const generateMetadata = groupPageTitle("Details");
+
+type TeamRow = {
+  id: string;
+  name: string;
+  team_members: { profile_id: string; profiles: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null }[];
+};
 
 export default async function GroupDetailsSettingsPage({
   params,
@@ -21,7 +30,7 @@ export default async function GroupDetailsSettingsPage({
   params: Promise<{ groupId: string }>;
 }) {
   const { groupId } = await params;
-  const group = await requireGroupSettingsLeader(groupId);
+  const group = await requireGroupSettingsAccess(groupId, "/settings/details");
 
   const supabase = await createClient();
   const user = await getOptionalUser();
@@ -34,12 +43,27 @@ export default async function GroupDetailsSettingsPage({
     .single();
   if (!profile) redirect("/dashboard");
 
-  const [{ data: details, error }, calendar, settings] = await Promise.all([
+  const [{ data: details, error }, calendar, settings, prayerTeam, teamsRead] = await Promise.all([
     supabase.from("groups").select("name, description").eq("id", group.id).maybeSingle(),
     getGroupCalendar(supabase, profile.org_id, group.id),
     getGroupSettings(supabase, profile.org_id, group.id),
+    getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
+    supabase
+      .from("teams")
+      .select("id, name, team_members(profile_id, profiles(first_name, last_name, preferred_name, suffix))")
+      .eq("org_id", profile.org_id)
+      .eq("group_id", group.id)
+      .order("display_order"),
   ]);
   if (error) logError("Failed to load the group's details", error, { route: "/g/[groupId]/settings/details" });
+  if (teamsRead.error) logError("Failed to load the group's teams", teamsRead.error, { route: "/g/[groupId]/settings/details" });
+  const teams: PrayerTeamOption[] | null = teamsRead.error
+    ? null
+    : ((teamsRead.data ?? []) as unknown as TeamRow[]).map((t) => {
+        // An unlisted member's profile embeds as null for a leader who isn't a church admin.
+        const memberNames = t.team_members.flatMap((m) => (m.profiles ? [displayName(m.profiles)] : [])).sort();
+        return { id: t.id, name: t.name, memberNames, hiddenCount: t.team_members.length - memberNames.length };
+      });
 
   return (
     <PageContainer size="reading">
@@ -64,6 +88,18 @@ export default async function GroupDetailsSettingsPage({
       ) : (
         <ErrorState thing="this group's details" />
       )}
+      <div className="mt-8">
+        {teams && prayerTeam !== undefined ? (
+          <PrayerTeamCard
+            groupId={group.id}
+            teams={teams}
+            currentId={prayerTeam?.id ?? null}
+            teamsHref={groupPath(group.id, "/settings/teams")}
+          />
+        ) : (
+          <ErrorState thing="the prayer team setting" />
+        )}
+      </div>
     </PageContainer>
   );
 }

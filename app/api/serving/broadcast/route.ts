@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   const [
     { data: profile, error: profileError },
     { data: teamMembership, error: membershipError },
-    { data: groupLeadership, error: leadershipError },
+    { data: managesTeams, error: permissionError },
     { data: settings, error: settingsError },
   ] = await Promise.all([
     supabase
@@ -75,13 +75,7 @@ export async function POST(request: Request) {
       .eq("profile_id", user.id)
       .eq("team_id", groupId)
       .maybeSingle(),
-    supabase
-      .from("group_members")
-      .select("role")
-      .eq("group_id", group.group_id)
-      .eq("profile_id", user.id)
-      .eq("role", "leader")
-      .maybeSingle(),
+    supabase.rpc("has_group_permission", { _group_id: group.group_id, _permission: "teams" }),
     supabase
       .from("serving_team_settings")
       .select("enabled, schedule, window_weeks, date_from, date_to")
@@ -90,14 +84,14 @@ export async function POST(request: Request) {
   ]);
 
   // A failed read (including an RLS denial) must surface as a 500, not
-  // masquerade as "not a leader" (403) or "not enabled" (404) below.
+  // masquerade as "not allowed" (403) or "not enabled" (404) below.
   // PGRST116 is .single() finding zero rows — genuinely missing data, which
   // the existing checks below already handle.
   const lookupError = (
     [
       ["profile", profileError],
       ["membership", membershipError],
-      ["leadership", leadershipError],
+      ["permission", permissionError],
       ["settings", settingsError],
     ] as const
   ).find(([, e]) => e && e.code !== "PGRST116");
@@ -113,8 +107,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const isLeader = teamMembership?.is_leader === true || groupLeadership !== null;
-  if (!profile || !isLeader) {
+  const mayBroadcast = teamMembership?.is_leader === true || managesTeams === true;
+  if (!profile || !mayBroadcast) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   if (!settings?.enabled) {

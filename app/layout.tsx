@@ -20,6 +20,7 @@ import { getGroupCreationPolicy } from "@/lib/groups/creationPolicy";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { getWaitingRequestCount } from "@/lib/admin/requestCounts";
 import { getGroupWaitingRequestCounts } from "@/lib/groups/joinRequestCounts";
+import { GROUP_REQUESTS_SECTION, opensGroupSettingsSection } from "@/lib/groups/settingsNav";
 import { PROFILE_COLUMNS, type ProfileColumns } from "@/lib/profileColumns";
 import { mintSignedUrl } from "@/lib/storageRead";
 import type { ActiveGroup } from "@/lib/groups/active";
@@ -126,7 +127,7 @@ export default async function RootLayout({
     // layout does not re-run on client navigation between groups.
     const loadGroupWaitingRequests = () =>
       membershipsLoad
-        .then((groups) => getGroupWaitingRequestCounts(groups.filter((g) => g.role === "leader").map((g) => g.id)))
+        .then((groups) => getGroupWaitingRequestCounts(groups.filter((g) => opensGroupSettingsSection(g, GROUP_REQUESTS_SECTION)).map((g) => g.id)))
         .catch((e: unknown) => {
           logError("Layout: failed to load group waiting request counts", e);
           return {};

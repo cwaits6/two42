@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import type { RosterIndex } from "@/components/directory/rosterFilter";
 import type { GroupRole } from "@/lib/groups/active";
+import { LAST_LEADER, LAST_LEADER_MESSAGE } from "@/lib/groups/lastLeader";
 import { logError } from "@/lib/log";
 
 export interface RosterMembership {
@@ -248,6 +249,7 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
         .eq("id", membershipId)
         .eq("group_id", groupId)
         .select("id");
+      if (error?.code === LAST_LEADER) return LAST_LEADER_MESSAGE;
       if (error || !data?.length) return "Could not change the role.";
       await reload();
       return null;
@@ -264,6 +266,7 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
         .eq("id", membershipId)
         .eq("group_id", groupId)
         .select("id");
+      if (error?.code === LAST_LEADER) return LAST_LEADER_MESSAGE;
       if (error || !data?.length) return "Could not remove this member.";
       await reload();
       return null;

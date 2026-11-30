@@ -96,3 +96,5 @@ This documentation site lives in `docs-site/` and builds separately from the app
 cd docs-site
 npm ci && npm run build
 ```
+
+The build first adds the docs of older releases from the release tags in your clone (`git fetch --tags` to get them), and builds the current docs alone when it finds none. Set `DOCS_MAX_VERSIONS=0` to skip them.

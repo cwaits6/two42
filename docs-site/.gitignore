@@ -3,6 +3,8 @@
 
 # generated content
 .source
+# older releases' docs, extracted from release tags by scripts/build-versions.mjs
+/content/versions/
 
 # test & build
 /coverage

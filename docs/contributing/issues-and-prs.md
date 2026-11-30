@@ -100,7 +100,7 @@ PR       fix(directory): keep member rows on one line on phones
 ```
 
 - `<type>` comes from the ticket's Type label (table above).
-- `<scope>` is the area of the app: `directory`, `calendar`, `events`, `serving`, `giving`, `lessons`, `announcements`, `profile`, `auth`, `admin`, `platform`, `email`, `shell`, `ui`, `db`. Reuse an existing scope from `git log` before inventing one.
+- `<scope>` is the area of the app: `directory`, `calendar`, `events`, `serving`, `giving`, `lessons`, `announcements`, `profile`, `auth`, `admin`, `platform`, `email`, `shell`, `ui`, `db`, and `rbac` for who can do what in a group. Reuse an existing scope from `git log` before inventing one.
 - Breaking changes add `!` after the scope and a `BREAKING CHANGE:` footer.
 
 **Body** starts with `Closes T42-NN`.

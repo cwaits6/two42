@@ -34,7 +34,12 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: () => query() }),
 }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role }),
+  requireActiveGroup: async (id: string) => ({
+    id,
+    name: "Grace",
+    role: role,
+    permissions: role === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
+  }),
 }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));

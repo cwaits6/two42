@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import { loggedLines } from "@/lib/log/testing";
 
@@ -41,7 +42,7 @@ vi.mock("@/lib/groups/memberships", () => ({
   loadGroupMemberships: (...args: unknown[]) => loadGroupMemberships(...args),
 }));
 
-const { getActiveGroup, getGroupMemberships, requireActiveGroup, requireGroupLeader, requireGroupSettingsLeader } =
+const { getActiveGroup, getGroupMemberships, requireActiveGroup, requireGroupLeader, requireGroupSettingsAccess } =
   await import("@/lib/groups/server");
 
 const A_ID = "11111111-1111-4111-8111-111111111111";
@@ -53,6 +54,7 @@ const group = (id: string, role: ActiveGroup["role"] = "member"): ActiveGroup =>
   name: "G",
   color: GROUP_DEFAULT_COLOR,
   role,
+  permissions: role === "leader" ? [...GROUP_PERMISSIONS] : [],
 });
 const A = group(A_ID, "leader");
 const B = group(B_ID);
@@ -177,16 +179,24 @@ describe("requireGroupLeader", () => {
   });
 });
 
-describe("requireGroupSettingsLeader", () => {
-  it("returns the group for its leader", async () => {
-    expect(await requireGroupSettingsLeader(A_ID)).toBe(A);
+describe("requireGroupSettingsAccess", () => {
+  it("returns the group for its leader, on every section", async () => {
+    expect(await requireGroupSettingsAccess(A_ID, "/settings/details")).toBe(A);
+    expect(await requireGroupSettingsAccess(A_ID, "/settings/invites")).toBe(A);
   });
 
-  it("sends a member who does not lead the group to its Home", async () => {
-    await expect(requireGroupSettingsLeader(B_ID)).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
+  it("sends a member to its Home from a leader-only section, and from one whose permission they lack", async () => {
+    await expect(requireGroupSettingsAccess(B_ID, "/settings/details")).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
+    await expect(requireGroupSettingsAccess(B_ID, "/settings/teams")).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
+  });
+
+  it("opens a section for a member holding the permission the section table names for it", async () => {
+    loadGroupMemberships.mockResolvedValue([A, { ...B, permissions: ["teams"] }]);
+    expect(await requireGroupSettingsAccess(B_ID, "/settings/teams")).toMatchObject({ id: B_ID });
+    await expect(requireGroupSettingsAccess(B_ID, "/settings/invites")).rejects.toMatchObject({ target: `/g/${B_ID}/dashboard` });
   });
 
   it("404s a signed-in viewer who is not in the group", async () => {
-    await expect(requireGroupSettingsLeader(Z_ID)).rejects.toBeInstanceOf(NotFoundSentinel);
+    await expect(requireGroupSettingsAccess(Z_ID, "/settings/details")).rejects.toBeInstanceOf(NotFoundSentinel);
   });
 });

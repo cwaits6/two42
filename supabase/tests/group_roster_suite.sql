@@ -757,8 +757,9 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', owner_a)::text, true);
   perform set_config('request.headers', '{}', true);
 
+  -- The member, not the leader they added: a group keeps its last leader.
   delete from public.group_members
-    where id = current_setting('gr.admin_inserted_id')::uuid and group_id = grp_a2;
+    where id = current_setting('gr.m_a2')::uuid and group_id = grp_a2;
   get diagnostics removed = row_count;
 
   reset role;

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
 import { logError, stepOf } from "@/lib/log";
-import { wroteComment } from "@/lib/prayer/commentThread";
+import { authorHashes } from "@/lib/prayer/commentThread";
 import type { PrayerRequestSaved } from "@/lib/prayer/requests";
 import { createServiceClient } from "@/lib/supabase/server";
 import { prayerWriter, readPrayerRequest, wroteRequest } from "../../../context";
@@ -18,8 +18,9 @@ const failed = (step: string, error: unknown) => {
 };
 
 /**
- * Deletes a comment, for its writer, the person who posted the request, or a
- * leader of the group. Anyone else gets the same 404 as a missing comment.
+ * Deletes a comment, for its writer, the person who posted the request, or
+ * whoever the database says moderates the request. Anyone else, and anyone
+ * who can't read the request, gets the same 404 as a missing comment.
  */
 export async function DELETE(_request: Request, { params }: Params) {
   const { groupId, requestId, commentId } = await params;
@@ -27,31 +28,23 @@ export async function DELETE(_request: Request, { params }: Params) {
   if (writer instanceof Response) return writer;
   if (!isUuid(requestId) || !isUuid(commentId)) return notFound();
 
-  const service = await createServiceClient();
-  const { data: parent, error: requestError } = await readPrayerRequest(service, writer, groupId, requestId);
+  const { data: parent, error: requestError } = await readPrayerRequest(writer, groupId, requestId);
   if (requestError) return failed("request read", requestError);
   if (!parent) return notFound();
 
-  const { data: comment, error: commentError } = await service
-    .from("prayer_comments")
-    .select("id, writer_id, writer_hash")
-    .eq("org_id", writer.orgId)
-    .eq("request_id", parent.id)
-    .eq("id", commentId)
-    .maybeSingle();
-  if (commentError) return failed("comment read", commentError);
-  if (!comment) return notFound();
-  const allowed =
-    writer.isLeader || wroteRequest(writer, parent) || wroteComment(writer.keys, writer.orgId, writer.userId, comment);
-  if (!allowed) return notFound();
-
-  const { data: deleted, error } = await service
+  const service = await createServiceClient();
+  let remove = service
     .from("prayer_comments")
     .delete()
     .eq("org_id", writer.orgId)
     .eq("request_id", parent.id)
-    .eq("id", comment.id)
-    .select("id");
+    .eq("id", commentId);
+  // Otherwise only the writer's own comment, named or under a hidden name.
+  if (!parent.can_moderate && !wroteRequest(writer, parent)) {
+    const hashes = authorHashes(writer.keys, writer.orgId, commentId, writer.userId);
+    remove = remove.or(`writer_id.eq.${writer.userId},writer_hash.in.(${hashes.map((h) => `"${h}"`).join(",")})`);
+  }
+  const { data: deleted, error } = await remove.select("id");
   if (error) return failed("delete", error);
   if (!deleted?.length) return notFound();
   return NextResponse.json<PrayerRequestSaved>({ ok: true });

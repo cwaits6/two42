@@ -49,7 +49,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function mount(candidates: TeamRosterPerson[] = [zoe]) {
+async function mount(candidates: TeamRosterPerson[] = [zoe], isPrayerTeam = false, hiddenCount = 0) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -61,6 +61,8 @@ async function mount(candidates: TeamRosterPerson[] = [zoe]) {
         groupName: "Group B",
         members: [{ ...henry, is_leader: false }],
         candidates,
+        isPrayerTeam,
+        hiddenCount,
       }),
     ),
   );
@@ -163,5 +165,25 @@ describe("TeamRoster add-people search", () => {
     await search("dummy");
 
     expect(addButtons()).toEqual(["Add Zoe Dummyfield to Greeters"]);
+  });
+});
+
+describe("TeamRoster on the prayer team", () => {
+  const note = "People on this team read requests shared with the prayer team.";
+
+  it("tells whoever changes the roster that its people read prayer-team requests", async () => {
+    await mount([zoe], true);
+    expect(document.body.textContent).toContain(note);
+  });
+
+  it("says nothing of it on another team", async () => {
+    await mount();
+    expect(document.body.textContent).not.toContain(note);
+  });
+
+  it("counts the people on it who aren't listed, beside the names it shows", async () => {
+    await mount([zoe], true, 1);
+    expect(document.body.textContent).toContain("1 on this team is not visible to you.");
+    expect(document.body.textContent).toContain("Henry Mockingham");
   });
 });
