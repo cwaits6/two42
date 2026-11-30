@@ -5,6 +5,7 @@ sources:
   - "lib/email/identity.ts"
   - "lib/email/sendingDomains.ts"
   - "lib/email/quota.ts"
+  - "lib/members/inviteLimits.ts"
   - "supabase/functions/_shared/quota.ts"
   - "supabase/functions/_shared/branding.ts"
   - "lib/config.ts"
@@ -57,4 +58,10 @@ Resend's daily and monthly quotas are not retried. Once one is reached, emails f
 
 Each church can send a limited number of emails a day. The default is 500. An operator changes it on the church's page under **Daily email limit**: enter a number in **Emails per day** and select **Save limit**. Setting 0 stops the counted emails.
 
-Not counted against the limit: invites a church admin or a household member sends, approval emails, and the confirmation sent when someone signs up to serve.
+Counted against the limit, among others: invites a church admin sends from **Invite member** or **Import members**, and the setup email someone gets after joining with an invite link. Not counted: invites a household member sends, approval emails, and the confirmation sent when someone signs up to serve.
+
+When the limit is reached:
+
+- **Invite member** sends nothing and says "Your church has reached its daily email limit, so the invite wasn't sent. Try again tomorrow."
+- **Import members** sends none of the selected invites and says "Your church has reached its daily email limit, so no invites were sent. Try again tomorrow." It sends the whole batch or none of it. It also takes at most 100 people at a time; a larger batch sends nothing and says "Choose 100 people or fewer at a time. No invites were sent."
+- Someone who joins with an invite link is still added, but gets no setup email. The page tells them to open the invite link again tomorrow and choose **Continue** to get it.
