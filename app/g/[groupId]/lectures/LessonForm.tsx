@@ -36,17 +36,22 @@ function Optional() {
   return <span className="font-normal text-muted-foreground">(optional)</span>;
 }
 
-/** Adds a lesson, or edits one when `lesson` is given. */
+/**
+ * Adds a lesson, or edits one when `lesson` is given. Without the lessons
+ * permission its creator edits it but adds no series and can't delete it.
+ */
 export function LessonForm({
   groupId,
   series: initialSeries,
   initial,
   lesson,
+  canManage = true,
 }: {
   groupId: string;
   series: SeriesOption[];
   initial: LessonDraft;
   lesson?: { id: string; title: string };
+  canManage?: boolean;
 }) {
   const router = useRouter();
   const [form, setForm] = useState({ draft: initial, series: initialSeries });
@@ -160,10 +165,12 @@ export function LessonForm({
                     ))}
                   </SelectContent>
                 </Select>
-                <Button type="button" variant="outline" onClick={() => setAddingSeries(true)}>
-                  <Plus aria-hidden="true" />
-                  Add series
-                </Button>
+                {canManage && (
+                  <Button type="button" variant="outline" onClick={() => setAddingSeries(true)}>
+                    <Plus aria-hidden="true" />
+                    Add series
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -257,7 +264,7 @@ export function LessonForm({
         </CardContent>
       </Card>
 
-      {lesson && (
+      {lesson && canManage && (
         <div className="mt-8">
           <Button variant="destructive" size="lg" onClick={() => setConfirmingDelete(true)}>
             Delete lesson

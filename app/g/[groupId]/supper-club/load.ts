@@ -1,6 +1,6 @@
 // Server reads for the Supper club pages, on the cookie client: row security
 // decides what each person gets, so a member reads only their own party and
-// tables while a leader reads the whole rotation. Nothing here widens that.
+// tables while whoever manages the Supper club reads the whole rotation. Nothing here widens that.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSupperFormat, isRotationStatus, type RotationStatus } from "@/lib/supperClub/labels";
@@ -252,7 +252,7 @@ export function shuffleParties(data: RotationData): ShuffleParty[] {
 
 /**
  * The tables of the two rotations before this one, as each table's parties'
- * people, for the shuffle to keep tablemates apart. A leader reads every
+ * people, for the shuffle to keep tablemates apart. Whoever manages the Supper club reads every
  * rotation of the group; a rotation since deleted ends the chain. Null when a
  * read failed.
  */

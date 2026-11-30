@@ -11,6 +11,8 @@ import {
   resolveActiveGroup,
   type ActiveGroup,
 } from "@/lib/groups/active";
+import { can, type GroupPermission } from "@/lib/groups/permissions";
+import { opensGroupSettingsSection, type GroupSettingsSectionHref } from "@/lib/groups/settingsNav";
 import { logError } from "@/lib/log";
 
 /**
@@ -76,12 +78,23 @@ export async function requireGroupLeader(groupId: string): Promise<ActiveGroup> 
   return group;
 }
 
-/**
- * For Group settings pages: a member of the group who does not lead it is not
- * enumerating anything, so they land on the group's Home rather than a 404.
- */
-export async function requireGroupSettingsLeader(groupId: string): Promise<ActiveGroup> {
+/** For pages that do one part of a leader's job: a member without that permission gets a 404. */
+export async function requireGroupPermission(groupId: string, permission: GroupPermission): Promise<ActiveGroup> {
   const group = await requireActiveGroup(groupId);
-  if (group.role !== "leader") redirect(groupPath(group.id, "/dashboard"));
+  if (!can(group, permission)) notFound();
+  return group;
+}
+
+/**
+ * For Group settings pages: a member of the group who can't open the section
+ * is not enumerating anything, so they land on the group's Home rather than a
+ * 404.
+ */
+export async function requireGroupSettingsAccess(
+  groupId: string,
+  section: GroupSettingsSectionHref,
+): Promise<ActiveGroup> {
+  const group = await requireActiveGroup(groupId);
+  if (!opensGroupSettingsSection(group, section)) redirect(groupPath(group.id, "/dashboard"));
   return group;
 }

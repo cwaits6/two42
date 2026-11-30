@@ -28,6 +28,7 @@ import {
 import type { SupperFormat } from "@/lib/supperClub/shuffle";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
 import { groupPageTitle } from "@/lib/pageTitle";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { createClient } from "@/lib/supabase/server";
@@ -76,7 +77,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
   if (!user) redirect("/login");
   const supabase = await createClient();
   const zone = await getOrgTimeZone();
-  const isLeader = group.role === "leader";
+  const canManage = can(group, "supper_club");
   const rotationPath = (id: string) => groupPath(group.id, `/supper-club/rotations/${id}`);
 
   const rotations = await loadRotations(supabase, group.id);
@@ -100,7 +101,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
     return (
       <PageContainer>
         <PageHeader title="Supper club" subtitle="Suppers in members' homes, a rotation at a time." />
-        <EmptyState icon={UtensilsCrossed} message="No Supper club rotation yet" action={isLeader ? addRotation : undefined} />
+        <EmptyState icon={UtensilsCrossed} message="No Supper club rotation yet" action={canManage ? addRotation : undefined} />
       </PageContainer>
     );
   }
@@ -114,7 +115,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
       title={rotation.title}
       subtitle={`${statusLabel} · ${FORMAT_LABELS[format]}`}
       actions={
-        isLeader ? (
+        canManage ? (
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button size="lg" variant="outline" nativeButton={false} render={<Link href={rotationPath(rotation.id)} />}>
               Manage rotation
@@ -244,7 +245,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
   const firstNameOf = new Map(tablePeople.map((p) => [p.id, p.firstName]));
   const { data: feedToken } = await supabase.from("supper_feed_tokens").select("profile_id").eq("profile_id", user.id).maybeSingle();
 
-  const attention = isLeader
+  const attention = canManage
     ? rotationAttention({
         status,
         format,
@@ -387,7 +388,7 @@ export default async function SupperClubPage({ params }: { params: Promise<{ gro
         mine={[user.id, ...(partnerId ? [partnerId] : [])].map((id) => ({ id, name: firstNameOf.get(id) ?? UNNAMED }))}
         open={open}
         isHost={isHost}
-        canMove={open && (isHost || isLeader)}
+        canMove={open && (isHost || canManage)}
         foodNotes={foodNotes}
         bringing={bringOn && !isHost ? (data.contributions.find((c) => c.supper_id === d.id && c.party_id === myPartyId)?.item ?? null) : null}
         hostUnavailable={d.host_unavailable}

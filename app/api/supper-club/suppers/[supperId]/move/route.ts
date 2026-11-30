@@ -8,7 +8,7 @@ import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * Moves one supper. Row security lets its host or a leader of the group;
+ * Moves one supper. Row security lets its host or anyone who manages the group's Supper club;
  * the database clears its replies in the same write. Then the table hears.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ supperId: string }> }) {

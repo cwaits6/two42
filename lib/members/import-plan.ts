@@ -251,15 +251,18 @@ interface HouseholdResolution {
   warnings: string[];
 }
 
-/** People whose name the church's records lock: the database keeps the church's value, so an import leaves it alone. */
-export interface RecordsLocks {
+/** What an import leaves alone because the database would refuse the church admin's write. */
+export interface ImportLocks {
+  /** People whose name the church's records lock: the database keeps the church's value. */
   lockedNames: ReadonlySet<string>;
+  /** Teams that are a group's prayer team: only a leader of the group or the team's lead changes who is on one. */
+  prayerTeams: ReadonlySet<string>;
 }
 
 export function planImport(
   fileRows: MemberRow[],
   snapshot: OrgSnapshot,
-  locks: RecordsLocks = { lockedNames: new Set() }
+  locks: ImportLocks = { lockedNames: new Set(), prayerTeams: new Set() }
 ): ImportPlan {
   // Before anything reads a cell, so no branch below can store a hidden value.
   const stripped = fileRows.map(withoutHiddenValues);
@@ -1108,7 +1111,17 @@ export function planImport(
         result.action = "error";
         return;
       }
-      const current = membershipsByProfile.get(profile.id) ?? new Map();
+      const current = new Map(membershipsByProfile.get(profile.id) ?? []);
+      for (const id of locks.prayerTeams) {
+        if (desired.get(id) !== current.get(id)) {
+          const name = snapshot.groups.find((g) => g.id === id)?.name ?? "";
+          result.warnings.push(
+            `"${name}" is a prayer team, and only a leader of its group or the team's lead changes who is on it — this member's place on it was left as it is`
+          );
+        }
+        desired.delete(id);
+        current.delete(id);
+      }
       for (const [id, isLeader] of desired) {
         if (!current.has(id)) {
           groupWrites.push({

@@ -15,7 +15,7 @@ import type {
 } from "@/lib/prayer/requests";
 import { PrayerCard } from "@/components/prayer/PrayerCard";
 import { savePrayerResponse } from "@/components/prayer/savePrayerResponse";
-import { PrayerComposer } from "@/components/prayer/PrayerComposer";
+import { PrayerComposer, type PrayerTeamChoice } from "@/components/prayer/PrayerComposer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/states/EmptyState";
 import { Segmented } from "@/components/ui/segmented";
@@ -57,6 +57,7 @@ export function PrayerBoard({
   initialRequests,
   me,
   group,
+  prayerTeam,
   timeZone,
   initialComments,
 }: {
@@ -64,6 +65,8 @@ export function PrayerBoard({
   me: Me;
   /** The verified active group; every write names it. */
   group: PrayerGroup;
+  /** The group's prayer team, offered when posting; null when it is off. */
+  prayerTeam: PrayerTeamChoice;
   /** The church's zone, for each request's date. */
   timeZone: string;
   /** The comments the viewer may read, by request; null when they couldn't be read. */
@@ -102,6 +105,8 @@ export function PrayerBoard({
         avatar_url: me.avatarUrl,
         praying_count: 0,
         i_am_praying: false,
+        audience: draft.share_with ?? "group",
+        can_moderate: false,
       },
       ...prev,
     ]);
@@ -156,7 +161,7 @@ export function PrayerBoard({
   const handleDelete = async (row: PrayerWallRow) => {
     const sent = await sendJson<PrayerRequestSaved>(`${requestsUrl}/${row.id}`, "DELETE");
     if (!sent.ok) {
-      toast.error(failureMessage("delete your request", sent.failure));
+      toast.error(failureMessage("delete the request", sent.failure));
       return;
     }
     setRequests((prev) => prev.filter((r) => r.id !== row.id));
@@ -277,7 +282,7 @@ export function PrayerBoard({
     <div className="grid gap-8 lg:grid-cols-[1.55fr_1fr] lg:items-start">
       <div className="order-2 lg:order-1">{wall}</div>
       <div className="order-1 space-y-6 lg:sticky lg:top-6 lg:order-2">
-        <PrayerComposer me={me} groupName={group.name} onPost={handlePost} />
+        <PrayerComposer me={me} groupName={group.name} prayerTeam={prayerTeam} onPost={handlePost} />
       </div>
       <ConfirmDialog
         open={deleting !== null}

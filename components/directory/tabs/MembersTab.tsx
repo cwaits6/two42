@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { can, isGroupLeader } from "@/lib/groups/permissions";
 import { displayName, initials } from "@/lib/names";
 import { BackLink } from "@/components/directory/BackLink";
 import { DirRow, DirSection, PhoneText } from "@/components/directory/DirRow";
@@ -71,7 +72,10 @@ function MembersTabInner() {
   // can reach it from the org-level directory too.
   const scopedGroupId = scope.kind === "group" ? scope.groupId : null;
   const scopedGroup = memberships.find((g) => g.id === scopedGroupId) ?? null;
-  const isLeader = scopedGroup?.role === "leader";
+  // The members permission adds, removes and labels members; changing roles and
+  // removing a leader stay with leaders.
+  const canManage = scopedGroup !== null && can(scopedGroup, "members");
+  const isLeader = scopedGroup !== null && isGroupLeader(scopedGroup);
   const groupName = scopedGroup?.name ?? "this group";
   const roster = useGroupRoster(scopedGroupId);
 
@@ -236,7 +240,7 @@ function MembersTabInner() {
       {roster.error && (
         <p className="text-base text-muted-foreground">Could not load teams and labels.</p>
       )}
-      {isLeader && (mode === "list" || mode === "edit") && (
+      {canManage && (mode === "list" || mode === "edit") && (
         <div className="ml-auto flex flex-wrap gap-2">
           {roster.labels.length > 0 && (
             <Button variant="outline" onClick={() => setMode("select")}>
@@ -318,7 +322,8 @@ function MembersTabInner() {
                     const name = displayName(m);
                     const selecting = mode === "select";
                     const isSelf = m.id === currentUserId;
-                    const managing = isLeader && mode === "edit";
+                    const managing = canManage && mode === "edit";
+                    const removable = isLeader || roster.membershipByProfile.get(m.id)?.role !== "leader";
                     const selfNoteId = `remove-self-${m.id}`;
                     return (
                       <DirRow
@@ -342,7 +347,9 @@ function MembersTabInner() {
                               <LabelPills labels={labelsFor(m.id)} />
                               {managing && isSelf && (
                                 <span id={selfNoteId} className="mt-1 block text-base text-muted-foreground first:mt-0">
-                                  Another leader can remove you.
+                                  {isLeader
+                                    ? "Another leader can remove you."
+                                    : "A leader, or another member with Manage members, can remove you."}
                                 </span>
                               )}
                             </>
@@ -362,24 +369,29 @@ function MembersTabInner() {
                         actions={
                           managing ? (
                             <>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Edit ${name}`}
-                                onClick={() => setEditing(m)}
-                              >
-                                <Pencil aria-hidden="true" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Remove ${name} from ${groupName}`}
-                                disabled={isSelf}
-                                aria-describedby={isSelf ? selfNoteId : undefined}
-                                onClick={() => setRemoving(m)}
-                              >
-                                <X aria-hidden="true" />
-                              </Button>
+                              {/* Without leadership, Edit only applies labels. */}
+                              {(isLeader || roster.labels.length > 0) && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Edit ${name}`}
+                                  onClick={() => setEditing(m)}
+                                >
+                                  <Pencil aria-hidden="true" />
+                                </Button>
+                              )}
+                              {removable && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Remove ${name} from ${groupName}`}
+                                  disabled={isSelf}
+                                  aria-describedby={isSelf ? selfNoteId : undefined}
+                                  onClick={() => setRemoving(m)}
+                                >
+                                  <X aria-hidden="true" />
+                                </Button>
+                              )}
                             </>
                           ) : undefined
                         }
@@ -430,6 +442,7 @@ function MembersTabInner() {
           groupName={groupName}
           orgName={orgName}
           isSelf={editing.id === currentUserId}
+          canChangeRole={isLeader}
           onSave={saveEdit}
         />
       )}

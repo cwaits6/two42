@@ -69,7 +69,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from }) }));
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member" }),
+  requireActiveGroup: async (id: string) => ({ id, name: "Grace", role: "member", permissions: [] }),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({
   getOptionalUser: async () => ({ id: "u1", email: undefined }),

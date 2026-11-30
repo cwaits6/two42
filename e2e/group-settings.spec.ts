@@ -51,7 +51,7 @@ test.beforeAll(() => {
 });
 test.afterAll(() => psql(RESTORE_SQL));
 
-const SECTIONS = ["Details", "Requests", "Privacy and joining", "Invite links", "Teams", "Labels"];
+const SECTIONS = ["Details", "Requests", "Privacy and joining", "Invite links", "Teams", "Labels", "Permissions"];
 
 const settingsNav = (page: Page) => page.getByRole("navigation", { name: "Group settings navigation" });
 

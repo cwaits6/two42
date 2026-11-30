@@ -2,17 +2,15 @@ import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { logError } from "@/lib/log";
-import { wroteComment } from "@/lib/prayer/commentThread";
-import type { PrayerKeys } from "@/lib/prayer/crypto";
+import { isAuthor, type PrayerKeys } from "@/lib/prayer/crypto";
 import { loadPrayerKeys } from "@/lib/prayer/keys";
 import { getOptionalUser } from "@/lib/supabase/current-user";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 
 export interface PrayerWriter {
   userId: string;
   /** From the caller's own RLS-scoped profile; every service write filters on it. */
   orgId: string;
-  isLeader: boolean;
   keys: PrayerKeys;
 }
 
@@ -41,7 +39,7 @@ export async function prayerWriter(groupId: string): Promise<PrayerWriter | Resp
     return NextResponse.json({ error: "Unavailable" }, { status: 503 });
   }
 
-  return { userId: user.id, orgId: profile.org_id, isLeader: group.role === "leader", keys };
+  return { userId: user.id, orgId: profile.org_id, keys };
 }
 
 export async function jsonBody(request: Request): Promise<Record<string, unknown> | null> {
@@ -53,27 +51,31 @@ export async function jsonBody(request: Request): Promise<Record<string, unknown
   }
 }
 
-type ServiceClient = Awaited<ReturnType<typeof createServiceClient>>;
-
-/** The request, read on the writer's church and the group in the URL. */
-export async function readPrayerRequest(service: ServiceClient, writer: PrayerWriter, groupId: string, requestId: string) {
-  return service
-    .from("prayer_requests")
-    // "*" so a delete still works before the migration adds the sealed columns.
-    .select("*")
+/**
+ * The request as the signed-in person reads it, so the database alone decides
+ * whether they may see it: no row means a 404. Writes that follow stay on the
+ * service key, keyed to the id this returned.
+ */
+export async function readPrayerRequest(writer: PrayerWriter, groupId: string, requestId: string) {
+  const supabase = await createClient();
+  return supabase
+    .from("prayer_wall")
+    .select(
+      "id, body, body_ciphertext, author_hash, is_anonymous, is_answered, mine, audience, prayer_team_id, updated_at, can_moderate",
+    )
     .eq("org_id", writer.orgId)
     .eq("group_id", groupId)
     .eq("id", requestId)
     .maybeSingle();
 }
 
-export type StoredRequest = NonNullable<Awaited<ReturnType<typeof readPrayerRequest>>["data"]>;
+export type ReadableRequest = NonNullable<Awaited<ReturnType<typeof readPrayerRequest>>["data"]>;
 
 /** Whether the writer posted the request, by name or, on an anonymous one, by its author hash. */
-export function wroteRequest(writer: PrayerWriter, row: Pick<StoredRequest, "id" | "author_id" | "author_hash">): boolean {
-  return wroteComment(writer.keys, writer.orgId, writer.userId, {
-    id: row.id,
-    writer_id: row.author_id,
-    writer_hash: row.author_hash,
-  });
+export function wroteRequest(
+  writer: PrayerWriter,
+  row: Pick<ReadableRequest, "id" | "mine" | "is_anonymous" | "author_hash">,
+): boolean {
+  if (row.mine) return true;
+  return row.is_anonymous && !!row.author_hash && isAuthor(writer.keys, writer.orgId, row.id, writer.userId, row.author_hash);
 }

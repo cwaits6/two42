@@ -1,19 +1,26 @@
 // A stand-in for the church admin's request client on the roster routes: the
 // six snapshot reads answer from `tables`, the address read answers from
-// `addresses`, and every write is recorded so a test can assert none ran.
+// `addresses`, the prayer team check from `prayerTeams`, and every write is recorded so a test can assert none ran.
 
 export interface FakeRosterOptions {
   tables?: Record<string, unknown[]>;
   addresses: { data: { profile_id: string; email: string | null }[] | null; error: { code: string } | null };
   /** Rows the church records reads answer with, filtered on the columns they ask by. */
   records?: Record<string, Record<string, unknown>[]>;
+  /** Teams is_prayer_team answers true for; an error answers every call with it. */
+  prayerTeams?: string[] | { error: { code: string } };
 }
 
 export function fakeRosterClient(options: FakeRosterOptions) {
   const writes: string[] = [];
   const client = {
-    async rpc(fn: string) {
-      return fn === "admin_member_emails" ? options.addresses : { data: null, error: { code: "PGRST202" } };
+    async rpc(fn: string, args?: { _team_id?: string }) {
+      if (fn === "admin_member_emails") return options.addresses;
+      if (fn === "is_prayer_team") {
+        const teams = options.prayerTeams ?? [];
+        return Array.isArray(teams) ? { data: teams.includes(args?._team_id ?? ""), error: null } : { data: null, error: teams.error };
+      }
+      return { data: null, error: { code: "PGRST202" } };
     },
     from(table: string) {
       const matches: [string, unknown][] = [];

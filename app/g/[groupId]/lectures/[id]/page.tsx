@@ -8,6 +8,8 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { Button } from "@/components/ui/button";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
+import { getOptionalUser } from "@/lib/supabase/current-user";
 import {
   formatLessonDate,
   lessonEmbedUrl,
@@ -56,12 +58,12 @@ export default async function LessonPage({
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const libraryHref = groupPath(group.id, "/lectures");
-  const supabase = await createClient();
+  const [supabase, user] = await Promise.all([createClient(), getOptionalUser()]);
 
   const { data, error } = await supabase
     .from("lectures")
     .select(
-      "id, title, description, video_url, lecture_date, summary, series_id",
+      "id, title, description, video_url, lecture_date, summary, series_id, created_by",
     )
     .eq("id", id)
     .eq("group_id", group.id)
@@ -120,7 +122,7 @@ export default async function LessonPage({
         backLabel="Back to Lessons"
         className="mb-4"
         actions={
-          group.role === "leader" && (
+          (can(group, "lessons") || (user !== null && data.created_by === user.id)) && (
             <Button
               variant="outline"
               nativeButton={false}

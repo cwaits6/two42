@@ -135,7 +135,7 @@ The org exists to hold people; everything members do together belongs to a
 | Layer | Table(s) | Holds | Role |
 |---|---|---|---|
 | Org | `organizations`, `profiles`, households | people, membership approval, branding, the giving setting | org admin |
-| Group (a class or small group) | `groups`, `group_members`, `group_settings` and every content table | the content layer: calendar, announcements, lectures, about, prayer, giving, serving, roster | leader (`group_members.role = 'leader'`) |
+| Group (a class or small group) | `groups`, `group_members`, `group_settings`, `group_member_permissions` and every content table | the content layer: calendar, announcements, lectures, about, prayer, giving, serving, roster | leader (`group_members.role = 'leader'`), and permissions a leader gives members (`group_member_permissions`, asked through `has_group_permission()`) |
 | Team (inside one group) | `teams`, `team_members` | serving signups, reminders, `serving_team_settings` | team lead (`team_members.is_leader`) |
 | Label (inside one group) | `group_labels`, `group_member_labels` | a filter tag on a group membership | none — labels are attributes |
 
@@ -157,7 +157,11 @@ org. Every permissive policy on the four group tables composes as
   (`profile_id = auth.uid()`) so a member can resolve their own memberships
   before any group context exists;
 - write: `org_id = (select app_request_org_id()) and (is_admin() or
-  is_group_leader(group_id))`; group *deletion* is org-admin only, and
+  is_group_leader(group_id))`, plus a `has_group_permission()` arm where a part
+  of the job reaches a table: `members` inserts and deletes `group_members`
+  rows whose `role = 'member'` (changing a role stays with leaders and org
+  admins) and writes the labels, `teams` writes `teams`, and `team_members`
+  goes through `can_change_team_members()`; group *deletion* is org-admin only, and
   creation goes through `group_create()` under the org's
   `group_creation_policy` (see "Group creation" below) — the "Admins can
   insert groups" policy stays but nothing in the app uses it.
@@ -197,43 +201,80 @@ for the org, so NOT NULL is the guard — a write path that forgets the group
 fails with `23502` rather than landing in a wrong group.
 
 `prayer_comments` is the exception: it has no `group_id` and reaches its group
-only through `(request_id, org_id)` into `prayer_requests`. It grants clients
-nothing, so on its service-client reads the org filter is the only boundary
-the database applies; a read for one group must also filter the request's
+only through `(request_id, org_id)` into `prayer_requests`. Its read policy
+requires the request to be readable, so a request-client read follows the
+request's group and audience; a read for one group still filters the request's
 group, as `readCommentRows()` in `lib/prayer/commentThread.ts` does with
 `prayer_requests!inner(group_id)` and `.eq("prayer_requests.group_id", …)`.
+The one service-key read, of private comments the database can't judge, is
+filtered on the org and on request ids the request client already returned
+(`readHashOnlyPrivateComments()`).
+
+### Group permissions
+
+A leader can give a member any of eight permissions in a group
+(`group_member_permissions`: `members`, `calendar`, `announcements`, `lessons`,
+`teams`, `supper_club`, `prayer`, `giving`). `has_group_permission(group_id,
+permission)` is the only reader of that table that decides access: it is true for
+a leader of the group and for a member holding the permission, and every policy,
+definer function and app check that guards a part of the job asks it (the app
+through `my_group_permissions()`). Team-carried permissions, when they come, are
+added inside that function alone. Role names ("Event planner") are app
+shortcuts that tick permissions and are never stored or keyed on.
+
+Leader-only, through policies that still ask `is_group_leader()`: changing a
+membership's `role` (the `group_members` UPDATE policy), giving or taking
+permissions, `group_settings` (which holds the prayer team switch), `groups`,
+`about_page` and `class_teachers`. The `members` permission inserts and deletes
+`role = 'member'` rows only. A trigger, `group_members_keep_a_leader()`,
+refuses removing or demoting a group's last leader for everyone (`GL001`),
+except in a cascade from deleting the group, the person or the church.
+
+A group's prayer team is `group_settings.prayer_team_id`. A request with
+`audience = 'prayer_team'` is readable only by its poster and the members of
+`prayer_team_id` while that team is the group's prayer team
+(`is_prayer_team_member()`): no leader, permission or church admin arm. Its
+comments and praying count follow through the policies that require the
+request to be readable. `can_change_team_members()` keeps the prayer team's
+roster with a group leader and, for non-leads, the team's lead.
 
 The permissive arms compose on the org floor as:
 
 - read: `org_id = (select app_request_org_id()) and
   is_group_member(group_id)` — published announcements for members, drafts
-  for leaders; a prayer request is readable by every member of its group,
+  for the announcements permission; a whole-group prayer request is readable by
+  every member of its group and a prayer-team one by its poster and the team,
   except `author_id`, which no client role can read: `prayer_wall` reaches it
   only through `prayer_request_visible_author()`. Its text is stored sealed,
   and an anonymous request stores no author, only a keyed hash, so the server
   opens the text and recognises the author
   ([`prayer-encryption.md`](prayer-encryption.md));
 - write: `org_id = (select app_request_org_id()) and
-  is_group_leader(group_id)`, or the existing author rule
+  has_group_permission(group_id, <permission>)`, or the existing author rule
   (`prayer_responses`) or steward rule (`giving_funds`,
   `giving_fund_methods` through `giving_can_manage_fund()`, which now reads
   the fund's group). A fund with no recipient or `needs_review` set is the
   exception to the member read: its row and its methods are readable only by
-  a leader of the group and its recipient, so a paused fund's handles stay off
+  the giving permission in the group and its recipient, so a paused fund's handles stay off
   Give at the database (`20261115000000_fund_recipients_in_group.sql`).
   `prayer_requests` is the exception to the write arm: no client role writes
   it; the prayer request routes write it on the service client after sealing
-  the text. `prayer_comments` grants clients nothing at all: the prayer page
-  and the comment routes read and write it on the service client, because who
-  may read a private comment depends on hashes only the server can compute.
+  the text. `prayer_comments` grants clients SELECT only, through a policy
+  that requires the request to be readable; the comment routes write it on the
+  service client after reading the request with the request client, and the
+  prayer page reads on the service key only the private comments whose readers
+  are known by hash alone, on requests the request client returned.
 
 **Org admins are not implicit members.** `is_admin()` appears in no content
 policy: an org admin reads a
-group's content only as a member of it and edits it only as a leader of it.
+group's content only as a member of it and edits it only by holding the
+group's permission for that content (its leaders always do).
 The admin arm survives on `groups`, `group_members`, `group_labels`,
 `group_member_labels`, `teams` and `team_members` only — the people layer.
 Org admins manage people from Admin; the only UI for teams and labels is
-Group settings, which a leader of the group reaches.
+Group settings, whose Teams section the holders of the group's `teams`
+permission reach and whose labels the holders of its `members` permission reach
+(its leaders always).
 
 **`content_editor` is retired.** `profiles_role_check` allows only `pending`,
 `member` and `admin`; the rows that held `content_editor` were moved to
@@ -250,8 +291,9 @@ on exactly the events they can see; `serving_signups`,
 `serving_team_settings` through `exists (select 1 from teams t where t.id
 = <row>.team_id and t.org_id = <row>.org_id and is_group_member(t.group_id))`
 — one FK hop, the shape `team_members` writes already used. The team-lead
-arms (`is_team_lead(team_id)`) stay beside the group-leader arms, and
-`serving_signup_create()` re-checks the same three arms before delegating.
+arms (`is_team_lead(team_id)`) stay beside the arms for holders of the
+group's `teams` permission (its leaders always), and `serving_signup_create()`
+re-checks the same three arms before delegating.
 Those arms are sound only because a team member is always a member of the
 team's group: `team_members_require_group_membership` refuses any other
 row (including an org admin enrolling themselves through the admin arm),
@@ -260,7 +302,8 @@ teams, so no serving row stays reachable through a membership that no
 longer exists.
 
 Deleting a `serving_signups` row has no plain team-member arm: it is open to
-the team lead, a group leader, whoever signed up and anyone listed on the date,
+the team lead, holders of the group's `teams` permission (its leaders always),
+whoever signed up and anyone listed on the date,
 the last through `is_serving_signup_attendee(id)`, a row-dependent definer
 helper called bare, because a direct read of the attendee table from that
 policy recurses (42P17). The triggers above remove `team_members` rows, not
@@ -624,8 +667,8 @@ more than a member: they manage groups on Admin › Groups.
 default `app_current_org_id()`, the restrictive isolation floor, composite
 FKs `(group_id, org_id)` into `groups` and `(profile_id, org_id)` into
 `profiles`, one pending row per `(group_id, profile_id)` by partial unique
-index) has one permissive policy, SELECT for the requester, the group's
-leaders and org admins, and **no client write grant at all**: table-level
+index) has one permissive policy, SELECT for the requester, holders of the
+group's `members` permission (its leaders always) and org admins, and **no client write grant at all**: table-level
 INSERT, UPDATE and DELETE are revoked from `anon` and `authenticated`, so a
 direct write fails with `42501` rather than matching zero rows. Every write
 goes through:
@@ -644,14 +687,15 @@ goes through:
   (`GJ002`) and not already in it (`GJ003`).
 - `review_group_join_request(_request_id, _approve)` — org from the
   caller's own `profiles` row; the request is selected by id **and** that
-  org with `for update`, and the caller must lead its group or be an org
-  admin, else `GJ004` (the same as a missing id). Approve writes the
+  org with `for update`, and the caller must hold its group's `members`
+  permission (every leader does) or be an org admin, else `GJ004` (the same as a missing id). Approve writes the
   membership and marks the row in one transaction.
 
-`pending_group_join_requests(_group_id)` is the leader's list — the one
-place a leader reads the name and email of a profile they may not share a
-group with. It is scoped to pending requests for a group the caller leads
-(or any group, for an org admin), returns name, preferred name and email
+`pending_group_join_requests(_group_id)` is the list for holders of the
+group's `members` permission (its leaders always) — the one place they read the
+name and email of a profile they may not share a group with. It is scoped to
+pending requests for a group where the caller holds that permission (or any
+group, for an org admin), returns name, preferred name and email
 only, and honours `hide_email`. `supabase/tests/group_discovery_suite.sql`
 pins the grants, what a non-member, a member and an org admin each see,
 open vs approval joining, who may review, the org switch as a ceiling,
@@ -662,7 +706,7 @@ every direct write path and the cross-org floor;
 
 A group's Supper club (`20261205000000_supper_club.sql`) is a set of
 `supper_*` tables, each with `org_id` and the restrictive floor. The tables a
-leader policy reads by group (`supper_rotation_dates`, `supper_parties`,
+`supper_club` policy reads by group (`supper_rotation_dates`, `supper_parties`,
 `supper_party_members`, `supper_party_addresses`, `supper_party_notes`,
 `supper_party_unavailable_dates`, `supper_drafts`, `supper_tables`,
 `supper_seats`, `suppers` and `supper_contributions`) carry a
@@ -677,8 +721,8 @@ calendar or the group's subscription.
 Two things are private, and each lives in its own table because a row policy
 cannot hide one column:
 
-- **A host's address** (`supper_party_addresses`): read by the party, the
-  group's leaders, and the parties seated at a table one of that party's
+- **A host's address** (`supper_party_addresses`): read by the party, whoever
+  holds the group's `supper_club` permission (its leaders always), and the parties seated at a table one of that party's
   suppers is at, while the host is still seated there and only for a supper
   the guest's own seat was in place for (`seated_at <= starts_at`,
   `supper_address_party_ids()` since
@@ -690,16 +734,16 @@ cannot hide one column:
   created only by `supper_tables_publish()`, so before publish no guest reads
   any address. Later writes only narrow or reschedule what publish made: a
   withdrawal sets `left_at` on the party's seats (`supper_party_withdrawn()`),
-  and the host or a leader may change a supper's start, host or
+  and the host or a holder of the group's `supper_club` permission may change a supper's start, host or
   `host_unavailable` under its RLS policy and column grant, checked by
   `suppers_guard()`.
-- **Allergies and food needs** (`supper_party_notes`): read by the party, the
-  leaders, and the host of a supper the party was seated in time for
+- **Allergies and food needs** (`supper_party_notes`): read by the party,
+  holders of the group's `supper_club` permission (its leaders always), and the host of a supper the party was seated in time for
   (`supper_food_note_party_ids()`).
 
 Neither has a church-admin arm: a church admin outside the group reads
-neither. Parties, seats, tables and suppers are read by the leaders and the
-parties at the same table; rotations by the group's members once out of draft.
+neither. Parties, seats, tables and suppers are read by holders of the group's
+`supper_club` permission (its leaders always) and the parties at the same table; rotations by the group's members once out of draft.
 The policies reach each other only through the six zero-argument definer
 helpers listed in `service-role-inventory.md`, so there is no policy cycle.
 The per-person calendar link (`supper_feed_tokens`) follows
@@ -720,11 +764,12 @@ member and someone outside the group see, on the Supper club page and on Home.
 
 ### Group invite links
 
-A group's leaders and the org's admins mint links into that group
+Whoever holds a group's `members` permission (its leaders always) and the org's
+admins mint links into that group
 (`20261027000000_group_invites.sql`). `group_invites` (`org_id` default
 `app_current_org_id()`, the restrictive isolation floor, a composite FK into
 `groups`, a DB-minted plaintext `uuid` token, `expires_at`, `max_uses`,
-`revoked_at`) is read, created and revoked by the leaders and admins under
+`revoked_at`) is read, created and revoked by those holders and admins under
 three permissive policies; the UPDATE is confined by column grant to
 `revoked_at` and cannot clear it again, and there is no DELETE policy or
 privilege. `group_invite_uses` holds one row per redemption, is readable by
@@ -764,9 +809,9 @@ viewer who is not a member of a real group gets the same 404, never a 403
 or a redirect, so the response does not confirm the group exists. For
 leader-only pages, `requireGroupLeader()` 404s a member who does not lead
 the group; every Group settings page instead gates through
-`requireGroupSettingsLeader()`, which redirects such a member to the
-group's Home, because a member of the group is not enumerating anything
-there.
+`requireGroupSettingsAccess()`, which reads who opens the section from
+`GROUP_SETTINGS_SECTIONS` and redirects anyone else in the group to its
+Home, because a member of the group is not enumerating anything there.
 
 The `two42-group` cookie is a **preference, never an authority**. The
 middleware writes it on every `/g/<uuid>/…` response (server components
@@ -984,7 +1029,8 @@ Provisioning seeds **no teams, no group, and nothing group-owned**: a
 calendar and an about page both belong to a group, and there is none at
 provisioning time; the group's calendar is created when its first event or
 color is saved. Teams are defined per group:
-its leaders create them in Group settings › Teams
+holders of the group's `teams` permission (its leaders always) create them in
+Group settings › Teams
 (`/g/<groupId>/settings/teams`) and designate capabilities per team
 (`is_serving_role`) and leadership per membership
 (`team_members.is_leader`). Nothing in the schema or app requires a team to
@@ -1103,8 +1149,8 @@ table's own FK.
   decision: product feedback is about the app and read by org admins, and
   the giving setting is org policy. Storage event-image keys stay
   `<org_id>/events/<event_id>/…` — the event id resolves the group, and the
-  three event-image policies gate on `is_group_leader(e.group_id)` through
-  it.
+  three event-image policies gate on `has_group_permission(e.group_id,
+  'calendar')` through it.
 - `prayer_requests` has a column-level `select` grant that leaves out
   `author_id`, the same shape as `organizations`: a new column is unreadable to
   clients until it is listed. No client role writes the table; the two prayer
@@ -1115,10 +1161,13 @@ table's own FK.
   ([`prayer-encryption.md`](prayer-encryption.md)). Rows written before the
   conversion keep plaintext and `author_id` until
   `scripts/encrypt-prayer-requests.mjs` has run.
-- `prayer_comments` has the restrictive isolation policy and no client
-  privilege at all, like the email and reminder ledgers: the server seals
-  every comment and decides who reads a private one, so its rule is in
-  `lib/prayer/commentThread.ts`, not in a policy.
+- `prayer_comments` has the restrictive isolation policy, a client SELECT
+  grant and one read policy, which decides every comment whose writer and
+  asker the database knows and always applies the request's audience. Who
+  reads a private comment written under a hidden name, or posted on an
+  anonymous request, depends on hashes only the server can compute, so that
+  rule is in `lib/prayer/commentThread.ts`, applied to a service-key read
+  limited to requests the request client returned.
 - A team's dates (a rolling window or a set block) are one rule held in
   three places: `teamServiceDates()` in `lib/serving/dates.ts` for the
   screens and the two signup routes, its mirror in

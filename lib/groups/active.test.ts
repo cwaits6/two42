@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import { GROUP_DEFAULT_COLOR } from "@/lib/groups/calendar";
 import {
   groupIdFromPath,
@@ -20,6 +21,7 @@ const group = (id: string, role: ActiveGroup["role"] = "member"): ActiveGroup =>
   name: `Group ${id.slice(0, 1)}`,
   color: GROUP_DEFAULT_COLOR,
   role,
+  permissions: role === "leader" ? [...GROUP_PERMISSIONS] : [],
 });
 
 const A = group(A_ID, "leader");
@@ -151,9 +153,9 @@ describe("swapGroupInPath", () => {
     expect(swapGroupInPath(`/g/${A_ID}/give/new`, B)).toBe(`/g/${B_ID}/give/new`);
   });
 
-  it("keeps Group settings only when the target is led by the viewer", () => {
-    expect(swapGroupInPath(`/g/${B_ID}/settings`, A)).toBe(`/g/${A_ID}/settings`);
-    expect(swapGroupInPath(`/g/${A_ID}/settings`, B)).toBe(`/g/${B_ID}/dashboard`);
+  it("opens Group settings at its root, which picks the target's first section", () => {
+    expect(swapGroupInPath(`/g/${B_ID}/settings/requests`, A)).toBe(`/g/${A_ID}/settings`);
+    expect(swapGroupInPath(`/g/${A_ID}/settings/details`, B)).toBe(`/g/${B_ID}/settings`);
   });
 
   it("enters the target group's dashboard from the org level", () => {

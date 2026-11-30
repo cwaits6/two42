@@ -2,6 +2,8 @@
 // and the client frame. No React, no next/* imports, so every rule here is
 // testable without I/O.
 
+import type { GroupPermission } from "@/lib/groups/permissions";
+
 export type GroupRole = "leader" | "member";
 
 export type ActiveGroup = {
@@ -9,6 +11,8 @@ export type ActiveGroup = {
   name: string;
   color: string;
   role: GroupRole;
+  /** Every permission for a leader; for anyone else, the ones a leader gave them. */
+  permissions: GroupPermission[];
 };
 
 export const GROUP_COOKIE = "two42-group";
@@ -63,16 +67,18 @@ const KEPT_SUBPATHS: Record<string, ReadonlySet<string>> = {
   give: new Set(["new"]),
 };
 
-/** The switcher's target: the same page in another group. */
+/**
+ * The switcher's target: the same page in another group. Group settings opens
+ * at its root, which redirects to the first section the target lets the viewer
+ * open, or to Home when there is none.
+ */
 export function swapGroupInPath(pathname: string, target: ActiveGroup): string {
   const match = GROUP_PATH.exec(pathname);
   if (!match || !isUuid(match[1])) return groupPath(target.id, "/dashboard");
 
   const [section = "", sub] = (match[2] ?? "").split("/");
   if (section === "") return groupPath(target.id, "/dashboard");
-  if (section === "settings" && target.role !== "leader") {
-    return groupPath(target.id, "/dashboard");
-  }
+  if (section === "settings") return groupPath(target.id, "/settings");
   const kept = sub && KEPT_SUBPATHS[section]?.has(sub) ? `/${sub}` : "";
   return groupPath(target.id, `/${section}${kept}`);
 }

@@ -13,6 +13,8 @@ sources:
 
 A Supper club is a group's suppers in members' homes, run as **rotations**. Members sign up as a **party** of one or two, a leader shuffles the parties into **tables**, and each table has a **host** whose home it meets at for each **supper**. A church that wants a Supper club for everyone makes a group for it and uses the same page.
 
+A group's leaders run its Supper club, and so do members a leader gives **Manage Supper club**. Where this page says a leader, it means either. Only a leader turns Supper club on or off. See [Permissions](/docs/administer/roles#permissions).
+
 ## Turn it on
 
 In **Group settings › Details**, turn on **Supper club** and save. The group's menu gains **Supper club**, after Serving. It starts off for every group. Turning it off hides the page and keeps every rotation, so turning it on again brings them back.
@@ -46,7 +48,7 @@ A member can **Withdraw** while sign-ups are open, and **Withdraw from this rota
 
 ## Shuffle and publish
 
-On the rotation's page choose **Make tables**, then **Shuffle**. The shuffle keeps each party together, gives every table a host, keeps each table within its host's seats (the fewest seats of its hosts when they take turns), evens out the table sizes, and avoids leaving one single person alone among couples. When tables change each supper it also tries to keep apart people who already ate together this rotation; when the table stays the same, its people eat together at every supper. In a rotation started from an earlier one, it also keeps apart people who shared a table in the last two rotations, after its other rules: with enough people, nobody sits with the last rotation's tablemates. The draft is only for leaders. Change it with **Shuffle again**, **Move or swap** on a party, or **Host** on a table. Warnings show a table over its seats, a supper with no host, a repeat pairing and a host with two suppers in a row.
+On the rotation's page choose **Make tables**, then **Shuffle**. The shuffle keeps each party together, gives every table a host, keeps each table within its host's seats (the fewest seats of its hosts when they take turns), evens out the table sizes, and avoids leaving one single person alone among couples. When tables change each supper it also tries to keep apart people who already ate together this rotation; when the table stays the same, its people eat together at every supper. In a rotation started from an earlier one, it also keeps apart people who shared a table in the last two rotations, after its other rules: with enough people, nobody sits with the last rotation's tablemates. The draft is only for leaders and members with **Manage Supper club**. Change it with **Shuffle again**, **Move or swap** on a party, or **Host** on a table. Warnings show a table over its seats, a supper with no host, a repeat pairing and a host with two suppers in a row.
 
 **Publish tables** shows each member their own table and emails each person their suppers, dates and host. After publishing you can change the tables and choose **Publish changes**; only the people whose table or host changed get an email. A supper that has happened keeps its table and host, so once the first suppers have happened, change later tables by hand, not with **Shuffle again**. Emails count toward the church's daily email limit; if it is reached, the tables are still published and no email goes out.
 
@@ -90,10 +92,10 @@ On an ended rotation, **Start next rotation** opens **Add rotation** with the sa
 
 ## Who sees what
 
-- **A host's address**: the host, the group's leaders, and the people seated at that host's table, only after tables are published. A party seated partway through a rotation sees a host's address only if that host has a supper they're at, not one held before they joined.
-- **Allergies and food needs**: the person, their partner, the group's leaders, and the host of a supper they're at.
-- **Tables**: each member sees only their own. Leaders see every table.
-- **What guests bring**: each guest sees what their own party brings; the host and the group's leaders see the whole list for that supper. Nobody sees another table's list.
+- **A host's address**: the host, the group's leaders and members with **Manage Supper club**, and the people seated at that host's table, only after tables are published. A party seated partway through a rotation sees a host's address only if that host has a supper they're at, not one held before they joined.
+- **Allergies and food needs**: the person, their partner, the group's leaders and members with **Manage Supper club**, and the host of a supper they're at.
+- **Tables**: each member sees only their own. Leaders and members with **Manage Supper club** see every table.
+- **What guests bring**: each guest sees what their own party brings; the host, the group's leaders and members with **Manage Supper club** see the whole list for that supper. Nobody sees another table's list.
 - **The waiting list**: a waiting party sees no table, address or list until they're seated.
 
 A church admin who isn't in the group sees none of it.

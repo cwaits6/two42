@@ -36,6 +36,8 @@ export function PrayerCard({
 }) {
   const hasName = row.first_name || row.last_name || row.preferred_name;
   const showAvatar = !row.is_anonymous && hasName;
+  // A prayer-team request's lead moderates it through its comments only.
+  const canDelete = row.mine || (row.can_moderate && row.audience === "group");
 
   return (
     <article
@@ -66,6 +68,7 @@ export function PrayerCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-lg font-semibold text-foreground">{prayerAuthorLabel(row)}</span>
             {row.mine && <Badge variant="secondary">You</Badge>}
+            {row.audience === "prayer_team" && <Badge variant="outline">Prayer team</Badge>}
             {row.is_answered && (
               <Badge variant="outline">
                 <Check className="text-brand-success" aria-hidden="true" />
@@ -98,7 +101,7 @@ export function PrayerCard({
             </Button>
           )}
 
-          {row.mine && (
+          {canDelete && (
             <Button variant="outline" onClick={onDelete}>
               <Trash2 aria-hidden="true" />
               Delete

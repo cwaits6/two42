@@ -1,6 +1,6 @@
 ---
 title: Group settings
-description: The settings a leader changes for one group, from its name to who can join.
+description: The settings a leader changes for one group, from its name to who can join, and the sections members with permissions open.
 sources:
   - "app/g/[groupId]/settings/page.tsx"
   - "lib/groups/settingsNav.ts"
@@ -9,23 +9,27 @@ sources:
   - "app/g/[groupId]/settings/requests/**"
   - "app/g/[groupId]/settings/privacy/**"
   - "app/g/[groupId]/settings/labels/**"
+  - "app/g/[groupId]/settings/permissions/**"
   - "components/directory/roster/BulkLabelBar.tsx"
 ---
 
 ## Open Group settings
 
-**Group settings** is the last row of a group's page list, below a rule. It shows only for the group's leaders, with the number of requests to join waiting, and opens on **Details**. A member who isn't a leader and opens a Group settings address lands on the group's Home.
+**Group settings** is the last row of a group's page list, below a rule. It shows for the group's leaders, and for any member who can open at least one of its sections because a leader gave them a permission. People with **Manage members** also see the number of requests to join waiting. Group settings opens on the first section you can open. Anyone who opens a section they can't use lands on the group's Home.
 
-The page list in Group settings starts with a way back to the group, named for it, then:
+The page list in Group settings starts with a way back to the group, named for it, then the sections you can open:
 
-1. **Details**
-2. **Requests**
-3. **Privacy and joining**
-4. **Invite links**
-5. **Teams**
-6. **Labels**
+| Section | Who opens it |
+|---|---|
+| **Details** | Leaders |
+| **Requests** | Leaders and members with **Manage members** |
+| **Privacy and joining** | Leaders |
+| **Invite links** | Leaders and members with **Manage members** |
+| **Teams** | Leaders and members with **Manage teams** |
+| **Labels** | Leaders and members with **Manage members** |
+| **Permissions** | Leaders |
 
-Changes on these pages apply to that group only. A church admin opens Group settings only for a group they lead.
+Changes on these pages apply to that group only. A church admin opens Group settings only for a group they lead. What each permission covers is in [Roles](/docs/administer/roles#permissions).
 
 ## Edit the group's details
 
@@ -38,6 +42,18 @@ Changes on these pages apply to that group only. A church admin opens Group sett
 - **Supper club**: adds the Supper club page to the group's menu. It starts off. Turning it off hides the page and keeps every rotation. See [Supper club](/docs/administer/supper-club).
 
 Event reminders go to the people who answered Yes or Maybe for a date. Turning **Send event reminders** off stops them for the whole group without changing each event's own choice. See [Events](/docs/administer/events#set-a-reminder).
+
+## Turn on the prayer team
+
+The **Prayer team** card on **Details** lets members share a request with only the prayer team. It saves on its own, apart from **Save changes**. Only leaders turn the prayer team on or off.
+
+1. Add the team in **Teams** first, if the group has none. The card says so and links there.
+2. Under **Team**, choose the team.
+3. Choose **Turn on prayer team**. When the team has members, a confirmation lists them under "These people will see requests shared with the prayer team." People not listed in the directory are counted at the end of the list, for example "1 more person not listed in the directory". Choose **Turn on prayer team** again to confirm.
+
+The card then reads that the team is the prayer team. To stop, choose **Turn off prayer team** and confirm. Requests already shared with the prayer team stay, readable only by the people who posted them. The same happens if the team is removed.
+
+Only the poster and the team's members read prayer-team requests, their comments and how many are praying. Leaders who aren't on the team, and church admins, don't. Only a leader or the team's lead changes who is on the prayer team. See [Prayer](/docs/use/prayer#share-with-the-prayer-team) and [Teams](/docs/administer/teams#the-prayer-team).
 
 ## Review requests to join
 
@@ -56,15 +72,15 @@ When **How people join** is **Open**, people who find the group join at once, an
 
 ## Manage invite links
 
-**Invite links** lists the group's links and lets you add and revoke them. See [Invite links](/docs/administer/invite-links).
+**Invite links** lists the group's links and lets you add and revoke them. Leaders and members with **Manage members** open it. See [Invite links](/docs/administer/invite-links).
 
 ## Manage teams
 
-**Teams** holds the group's serving teams, their rosters and team leads, the serving email setting, and who has served. See [Teams](/docs/administer/teams).
+**Teams** holds the group's serving teams, their rosters and team leads, the serving email setting, and who has served. Members with **Manage teams** open it too, without the serving email setting, which only leaders see. See [Teams](/docs/administer/teams).
 
 ## Add labels
 
-Labels are ways to filter the members of a group, such as by table or by a shared interest. Labels belong to one group.
+Labels are ways to filter the members of a group, such as by table or by a shared interest. Labels belong to one group. Leaders and members with **Manage members** add and apply them.
 
 1. Open **Labels** and choose **Add label**.
 2. Enter a **Label name** and, if you like, choose a **Color**.
@@ -73,3 +89,14 @@ Labels are ways to filter the members of a group, such as by table or by a share
 Each label lists **Edit** and **Delete**. Deleting a label removes it from every member it was on.
 
 To put labels on people, open the group's Directory and choose **Label members** to label several at once, or **Edit members** and the pencil beside a person to set their labels one at a time. Anyone in the group can filter the roster by label. See [Groups](/docs/administer/groups#manage-the-roster).
+
+## Give members permissions
+
+**Permissions** lets a leader give members parts of a leader's job in the group. Only leaders open it. Leaders have every permission, so only members are listed.
+
+1. Choose **Give permissions** and pick the **Member**. To change someone who already has permissions, choose **Edit** beside them instead.
+2. Under **Start from a role**, choose a role to tick its permissions, such as **Event planner** or **Treasurer**. Choosing a second role adds its ticks to the ones already there. A role the ticks match shows as selected; choose it again to clear its permissions, keeping any that another selected role needs.
+3. Tick or clear any permission under **Permissions**.
+4. Choose **Save permissions**. It stays off until a new member has at least one tick.
+
+**People with permissions** lists everyone who has at least one, with the roles their ticks match, or the permissions themselves. Choose **Edit** beside a person to change theirs; clear every tick to take them all away. The permissions and role shortcuts are listed in [Roles](/docs/administer/roles#permissions).

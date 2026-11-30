@@ -1,3 +1,4 @@
+import type { PrayerAudience } from "@/lib/prayer/requests";
 import type { Tables } from "@/lib/supabase/database.types";
 import type { Relationship } from "@/supabase/functions/_shared/relationships";
 
@@ -432,6 +433,10 @@ export interface PrayerWallRow {
   avatar_url: string | null;
   praying_count: number;
   i_am_praying: boolean;
+  /** Shared with the whole group or only with the prayer team. */
+  audience: PrayerAudience;
+  /** The viewer may delete it and its comments without having posted it. */
+  can_moderate: boolean;
 }
 
 export interface SiteSetting {

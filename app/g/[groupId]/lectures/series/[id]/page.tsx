@@ -9,6 +9,8 @@ import { ErrorState } from "@/components/states/ErrorState";
 import { Button } from "@/components/ui/button";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
+import { can } from "@/lib/groups/permissions";
+import { getOptionalUser } from "@/lib/supabase/current-user";
 import { formatLessonDate, lessonsInOrder, partNumbers, seriesDateRange } from "@/lib/lessons";
 import { pageTitle } from "@/lib/pageTitle";
 import { readList } from "@/lib/supabase/readList";
@@ -21,6 +23,7 @@ type SeriesLesson = {
   description: string | null;
   lecture_date: string | null;
   series_id: string | null;
+  created_by: string | null;
 };
 
 export async function generateMetadata({
@@ -47,8 +50,8 @@ export default async function SeriesPage({
   const { groupId, id } = await params;
   const group = await requireActiveGroup(groupId);
   const libraryHref = groupPath(group.id, "/lectures");
-  const isLeader = group.role === "leader";
-  const supabase = await createClient();
+  const canManage = can(group, "lessons");
+  const [supabase, user] = await Promise.all([createClient(), getOptionalUser()]);
 
   const [seriesRead, lessonsRead] = await Promise.all([
     supabase
@@ -59,7 +62,7 @@ export default async function SeriesPage({
       .maybeSingle(),
     supabase
       .from("lectures")
-      .select("id, title, description, lecture_date, series_id")
+      .select("id, title, description, lecture_date, series_id, created_by")
       .eq("series_id", id)
       .eq("group_id", group.id),
   ]);
@@ -88,7 +91,7 @@ export default async function SeriesPage({
         backLabel="Back to Lessons"
         className="mb-4"
         actions={
-          isLeader && (
+          canManage && (
             <>
               <Button
                 variant="outline"
@@ -134,7 +137,8 @@ export default async function SeriesPage({
                 `Part ${parts.get(l.id)}`,
                 l.lecture_date && formatLessonDate(l.lecture_date),
               ],
-              editHref: isLeader ? `${libraryHref}/${l.id}/edit` : undefined,
+              editHref:
+                canManage || (user !== null && l.created_by === user.id) ? `${libraryHref}/${l.id}/edit` : undefined,
             }))}
         />
       )}

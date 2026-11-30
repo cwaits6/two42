@@ -65,8 +65,6 @@ function makeCookieClient(insertSpy: (payload: unknown) => { data: unknown; erro
   const tables: Record<string, { data: unknown; error: unknown }> = {
     profiles: { data: { id: "user-1" }, error: null },
     team_members: { data: { is_leader: false }, error: null },
-    // The caller leads the team's group, not the team itself.
-    group_members: { data: { role: "leader" }, error: null },
     teams: {
       data: { id: "group-1", name: "Greeters", org_id: "org-1", group_id: "grp-1" },
       error: null,
@@ -81,6 +79,8 @@ function makeCookieClient(insertSpy: (payload: unknown) => { data: unknown; erro
     auth: {
       getUser: async () => ({ data: { user: { id: "user-1" } } }),
     },
+    // The caller manages the team's group's teams, and does not lead the team itself.
+    rpc: async () => ({ data: true, error: null }),
     from(table: string) {
       if (table === "serving_broadcasts") {
         return { insert: (payload: unknown) => chain(insertSpy(payload)) };

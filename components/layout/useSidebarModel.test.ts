@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { GroupProvider } from "@/components/groups/GroupProvider";
 import type { ActiveGroup } from "@/lib/groups/active";
+import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
 import type { SidebarItem } from "@/lib/groups/nav";
 import { SidebarProvider } from "./SidebarContext";
 import { useSidebarModel } from "./useSidebarModel";
@@ -10,9 +11,9 @@ import { useSidebarModel } from "./useSidebarModel";
 let pathname = "/";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
-const B: ActiveGroup = { id: "c0000000-0000-0000-0000-00000000000b", name: "Group B", color: "#111111", role: "leader" };
-const C: ActiveGroup = { id: "c0000000-0000-0000-0000-00000000000c", name: "Group C", color: "#222222", role: "member" };
-const D: ActiveGroup = { id: "c0000000-0000-0000-0000-00000000000d", name: "Group D", color: "#333333", role: "leader" };
+const B: ActiveGroup = { id: "c0000000-0000-0000-0000-00000000000b", name: "Group B", color: "#111111", role: "leader", permissions: [...GROUP_PERMISSIONS] };
+const C: ActiveGroup = { id: "c0000000-0000-0000-0000-00000000000c", name: "Group C", color: "#222222", role: "member", permissions: [] };
+const D: ActiveGroup = { id: "c0000000-0000-0000-0000-00000000000d", name: "Group D", color: "#333333", role: "leader", permissions: [...GROUP_PERMISSIONS] };
 
 /** The page list the hook builds from the real providers, for a viewer on `path`. */
 function model(

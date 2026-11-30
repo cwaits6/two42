@@ -33,6 +33,7 @@ import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamRosterDialog } from "./TeamRosterDialog";
 import { RemoveTeamDialog } from "./RemoveTeamDialog";
+import { teamRosterAccess } from "@/lib/groups/permissions";
 import { IconPicker } from "./IconPicker";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -75,16 +76,43 @@ function memberCountText(n: number): string {
 interface TeamsManagerProps {
   groupId: string;
   groupName: string;
+  /**
+   * The group's prayer team: only a leader removes it or changes who is on it here.
+   * Undefined when it couldn't be read, so any team might be it.
+   */
+  prayerTeamId: string | null | undefined;
+  isLeader: boolean;
+  /** Teams the viewer leads. */
+  ledTeamIds: string[];
   /** The group's serving settings, shown under its teams. */
   children?: ReactNode;
 }
 
-export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps) {
+export function TeamsManager({
+  groupId,
+  groupName,
+  prayerTeamId,
+  isLeader,
+  ledTeamIds,
+  children,
+}: TeamsManagerProps) {
   const [teams, setTeams] = useState<MemberGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<MemberGroup | null>(null);
   const [rosterTeam, setRosterTeam] = useState<MemberGroup | null>(null);
+  const leaderOnly = (team: MemberGroup | null) =>
+    !isLeader && (prayerTeamId === undefined || team?.id === prayerTeamId);
+  // This page opens only for people with Manage teams.
+  const rosterAccess = (team: MemberGroup | null) =>
+    team
+      ? teamRosterAccess({
+          isLeader,
+          managesTeams: true,
+          isTeamLead: ledTeamIds.includes(team.id),
+          isPrayerTeam: prayerTeamId === undefined ? undefined : team.id === prayerTeamId,
+        })
+      : null;
   const [removing, setRemoving] = useState<MemberGroup | null>(null);
   const [form, setForm] = useState<TeamFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -300,7 +328,7 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
     <PageContainer>
       <PageHeader
         title="Teams"
-        subtitle={`Greeters, Prayer Team and other serving teams in ${groupName}.`}
+        subtitle={`Greeters, setup and other serving teams in ${groupName}.`}
         actions={
           <Button
             size="lg"
@@ -340,6 +368,11 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
                         <Badge variant="secondary" className="h-8 gap-1 text-base">
                           <HandHeart aria-hidden="true" />
                           Serving role
+                        </Badge>
+                      )}
+                      {team.id === prayerTeamId && (
+                        <Badge variant="secondary" className="h-8 text-base">
+                          Prayer team
                         </Badge>
                       )}
                     </div>
@@ -409,6 +442,9 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
         team={rosterTeam}
         groupId={groupId}
         groupName={groupName}
+        readOnly={rosterAccess(rosterTeam) === null}
+        canChangeLeads={rosterAccess(rosterTeam) === "full"}
+        isPrayerTeam={prayerTeamId === undefined ? null : rosterTeam?.id === prayerTeamId}
         onClose={() => setRosterTeam(null)}
         onCountChange={(teamId, count) =>
           setMemberCounts((prev) => ({ ...prev, [teamId]: count }))
@@ -505,7 +541,7 @@ export function TeamsManager({ groupId, groupName, children }: TeamsManagerProps
           </div>
 
           <DialogFooter className="flex sm:justify-between">
-            {editing && (
+            {editing && !leaderOnly(editing) && (
               <Button variant="destructive" onClick={() => openRemove(editing)}>
                 <Trash2 aria-hidden="true" />
                 Remove team
