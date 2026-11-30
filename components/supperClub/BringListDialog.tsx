@@ -143,6 +143,7 @@ export function BringListDialog({
                     {choice.pick === OTHER && (
                       <Input
                         aria-label={`What ${g.names} bring`}
+                        aria-required="true"
                         placeholder="What they bring"
                         maxLength={BRING_ITEM_MAX}
                         value={choice.text}

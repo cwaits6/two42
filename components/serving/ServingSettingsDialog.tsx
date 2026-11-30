@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import {
   Select,
@@ -150,6 +150,7 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
         </DialogHeader>
 
         <div className="space-y-6 py-2">
+          <RequiredLegend />
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor={enabledId} className="text-base">
               People can sign up
@@ -172,12 +173,13 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
             {schedule === "rolling" ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-3">
-                  <Label htmlFor={weeksId} className="text-base">
+                  <Label htmlFor={weeksId} className="text-base" required>
                     Next
                   </Label>
                   <Input
                     ref={weeksRef}
                     id={weeksId}
+                    aria-required="true"
                     type="number"
                     inputMode="numeric"
                     min={1}
@@ -195,12 +197,13 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor={fromId} className="text-base">
+                    <Label htmlFor={fromId} className="text-base" required>
                       From
                     </Label>
                     <Input
                       ref={fromRef}
                       id={fromId}
+                      aria-required="true"
                       type="date"
                       value={dateFrom}
                       onChange={(e) => setDateFrom(e.target.value)}
@@ -208,11 +211,12 @@ export function ServingSettingsDialog({ teamId, settings }: ServingSettingsDialo
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor={toId} className="text-base">
+                    <Label htmlFor={toId} className="text-base" required>
                       To
                     </Label>
                     <Input
                       id={toId}
+                      aria-required="true"
                       type="date"
                       value={dateTo}
                       onChange={(e) => setDateTo(e.target.value)}

@@ -134,10 +134,19 @@ describe("FundForm", () => {
   it("ties the labels to the people pickers", async () => {
     await mount();
     expect(document.querySelector('label[for="fund-recipient"]')?.textContent).toBe(
-      "Who receives it?"
+      "Who receives it?*"
     );
     expect(document.getElementById("fund-recipient")?.tagName).toBe("INPUT");
     expect(document.getElementById("fund-second-person")?.tagName).toBe("INPUT");
+  });
+
+  it("marks the required fields for assistive tech as well as by sight", async () => {
+    await mount();
+    expect(document.querySelector('[data-slot="required-legend"]')?.textContent).toBe("* Required");
+    expect(document.getElementById("fund-name")?.getAttribute("aria-required")).toBe("true");
+    expect(document.getElementById("fund-recipient")?.getAttribute("aria-required")).toBe("true");
+    expect(document.getElementById("fund-second-person")?.hasAttribute("aria-required")).toBe(false);
+    expect(document.querySelector('label[for="fund-second-person"]')?.textContent).toBe("Second person");
   });
 
   it("says in words whether each payment method is on or off", async () => {

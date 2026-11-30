@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AddressFieldset, addressRow, hostingErrors, SeatsField, type AddressFields } from "@/components/supperClub/HostingFields";
@@ -226,6 +226,7 @@ export function SignUpForm({
           {!existing && lastRotation && (
             <p className="text-lg">Your answers from the last rotation are filled in. Change anything before you sign up.</p>
           )}
+          <RequiredLegend />
           {existing ? (
             <p className="text-lg">{existing.partnerName ? `You and ${existing.partnerName}` : "Just you"}</p>
           ) : (
@@ -250,14 +251,14 @@ export function SignUpForm({
               </div>
               {who === OTHER && (
                 <div className="space-y-2">
-                  <Label htmlFor={ids.other} className="text-lg">
+                  <Label htmlFor={ids.other} className="text-lg" required>
                     Signing up with
                   </Label>
                   <Select items={others} value={other} disabled={partySaved} onValueChange={(next) => {
                       choosePartner(OTHER, next);
                       setErrors((x) => ({ ...x, other: undefined }));
                     }}>
-                    <SelectTrigger id={ids.other} className={`w-full ${FIELD}`} {...invalidFieldProps(ids.other, errors.other)}>
+                    <SelectTrigger id={ids.other} aria-required="true" className={`w-full ${FIELD}`} {...invalidFieldProps(ids.other, errors.other)}>
                       <SelectValue placeholder="Choose someone" />
                     </SelectTrigger>
                     <SelectContent>

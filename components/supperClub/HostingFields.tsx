@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredMark } from "@/components/ui/label";
 
 export interface AddressFields {
   address_line1: string;
@@ -59,7 +59,7 @@ export function SeatsField({
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id} className="text-lg">
+      <Label htmlFor={id} className="text-lg" required>
         Seats
       </Label>
       <Input
@@ -97,7 +97,9 @@ export function AddressFieldset({
   const line = (key: keyof AddressFields) => (e: React.ChangeEvent<HTMLInputElement>) => onChange(key, e.target.value);
   return (
     <fieldset className="space-y-3">
-      <legend className="text-lg font-medium">Address for the suppers</legend>
+      <legend className="text-lg font-medium">
+        Address for the suppers <RequiredMark />
+      </legend>
       {hint && <p className="text-base text-muted-foreground">{hint}</p>}
       <Input aria-label="Street address" aria-required="true" placeholder="Street address" maxLength={200} value={address.address_line1} className={FIELD} onChange={line("address_line1")} {...invalidFieldProps(line1Id, line1Error)} />
       <FieldError fieldId={line1Id} message={line1Error} />

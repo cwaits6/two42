@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { rotationDateStarts } from "@/lib/supperClub/dates";
 import {
@@ -167,15 +167,20 @@ export function RotationForm({
     router.refresh();
   }
 
-  const field = (key: keyof RotationValues) => ({ id: `rotation-${key}`, ...invalidFieldProps(`rotation-${key}`, errors[key]) });
+  const requiredField = (key: keyof RotationValues) => ({
+    id: `rotation-${key}`,
+    "aria-required": true,
+    ...invalidFieldProps(`rotation-${key}`, errors[key]),
+  });
 
   return (
     <form onSubmit={submit} noValidate className="space-y-6">
       <Card>
         <CardContent className="space-y-6 pt-6">
+          <RequiredLegend />
           <div className="space-y-2">
-            <Label htmlFor="rotation-title" className="text-lg">Title</Label>
-            <Input {...field("title")} value={values.title} maxLength={80} className={FIELD} onChange={(e) => set("title", e.target.value)}
+            <Label htmlFor="rotation-title" className="text-lg" required>Title</Label>
+            <Input {...requiredField("title")} value={values.title} maxLength={80} className={FIELD} onChange={(e) => set("title", e.target.value)}
               onBlur={() => setDraft((d) => settleTitle(d, takenTitles))}
             />
             <FieldError fieldId="rotation-title" message={errors.title} />
@@ -209,8 +214,8 @@ export function RotationForm({
         <CardContent className="space-y-6 pt-6">
           <div className="grid gap-6 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="rotation-startsOn" className="text-lg">Start date</Label>
-              <Input {...field("startsOn")} type="date" disabled={locked} value={values.startsOn} className={FIELD} onChange={(e) => set("startsOn", e.target.value)} />
+              <Label htmlFor="rotation-startsOn" className="text-lg" required>Start date</Label>
+              <Input {...requiredField("startsOn")} type="date" disabled={locked} value={values.startsOn} className={FIELD} onChange={(e) => set("startsOn", e.target.value)} />
               <FieldError fieldId="rotation-startsOn" message={errors.startsOn} />
             </div>
             <div className="space-y-2">
@@ -236,14 +241,14 @@ export function RotationForm({
           </div>
           {values.lengthMode === "months" ? (
             <div className="space-y-2">
-              <Label htmlFor="rotation-lengthMonths" className="text-lg">Number of months</Label>
-              <Input {...field("lengthMonths")} type="number" inputMode="numeric" min={1} max={MAX_LENGTH_MONTHS} disabled={locked} value={values.lengthMonths} className={`${FIELD} sm:w-40`} onChange={(e) => set("lengthMonths", e.target.value)} />
+              <Label htmlFor="rotation-lengthMonths" className="text-lg" required>Number of months</Label>
+              <Input {...requiredField("lengthMonths")} type="number" inputMode="numeric" min={1} max={MAX_LENGTH_MONTHS} disabled={locked} value={values.lengthMonths} className={`${FIELD} sm:w-40`} onChange={(e) => set("lengthMonths", e.target.value)} />
               <FieldError fieldId="rotation-lengthMonths" message={errors.lengthMonths} />
             </div>
           ) : (
             <div className="space-y-2">
-              <Label htmlFor="rotation-endsOn" className="text-lg">End date</Label>
-              <Input {...field("endsOn")} type="date" disabled={locked} value={values.endsOn} className={`${FIELD} sm:w-64`} onChange={(e) => set("endsOn", e.target.value)} />
+              <Label htmlFor="rotation-endsOn" className="text-lg" required>End date</Label>
+              <Input {...requiredField("endsOn")} type="date" disabled={locked} value={values.endsOn} className={`${FIELD} sm:w-64`} onChange={(e) => set("endsOn", e.target.value)} />
               <FieldError fieldId="rotation-endsOn" message={errors.endsOn} />
             </div>
           )}
@@ -271,8 +276,8 @@ export function RotationForm({
             </div>
             {values.repeatKind === "weeks" ? (
               <div className="space-y-2">
-                <Label htmlFor="rotation-repeatWeeks" className="text-lg">Every how many weeks</Label>
-                <Input {...field("repeatWeeks")} type="number" inputMode="numeric" min={1} max={12} disabled={locked} value={values.repeatWeeks} className={FIELD} onChange={(e) => set("repeatWeeks", e.target.value)} />
+                <Label htmlFor="rotation-repeatWeeks" className="text-lg" required>Every how many weeks</Label>
+                <Input {...requiredField("repeatWeeks")} type="number" inputMode="numeric" min={1} max={12} disabled={locked} value={values.repeatWeeks} className={FIELD} onChange={(e) => set("repeatWeeks", e.target.value)} />
                 <FieldError fieldId="rotation-repeatWeeks" message={errors.repeatWeeks} />
               </div>
             ) : (
@@ -311,8 +316,8 @@ export function RotationForm({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="rotation-startTime" className="text-lg">Start time</Label>
-              <Input {...field("startTime")} type="time" disabled={locked} value={values.startTime} className={FIELD} onChange={(e) => set("startTime", e.target.value)} />
+              <Label htmlFor="rotation-startTime" className="text-lg" required>Start time</Label>
+              <Input {...requiredField("startTime")} type="time" disabled={locked} value={values.startTime} className={FIELD} onChange={(e) => set("startTime", e.target.value)} />
               <FieldError fieldId="rotation-startTime" message={errors.startTime} />
             </div>
           </div>
@@ -326,12 +331,12 @@ export function RotationForm({
             <p className="text-base text-muted-foreground">How many people at a table, hosts included.</p>
             <div className="grid grid-cols-2 gap-4 sm:w-96">
               <div className="space-y-2">
-                <Label htmlFor="rotation-sizeMin" className="text-base">Fewest</Label>
-                <Input {...field("sizeMin")} type="number" inputMode="numeric" min={2} max={20} disabled={locked} value={values.sizeMin} className={FIELD} onChange={(e) => set("sizeMin", e.target.value)} />
+                <Label htmlFor="rotation-sizeMin" className="text-base" required>Fewest</Label>
+                <Input {...requiredField("sizeMin")} type="number" inputMode="numeric" min={2} max={20} disabled={locked} value={values.sizeMin} className={FIELD} onChange={(e) => set("sizeMin", e.target.value)} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="rotation-sizeMax" className="text-base">Most</Label>
-                <Input {...field("sizeMax")} type="number" inputMode="numeric" min={2} max={20} disabled={locked} value={values.sizeMax} className={FIELD} onChange={(e) => set("sizeMax", e.target.value)} />
+                <Label htmlFor="rotation-sizeMax" className="text-base" required>Most</Label>
+                <Input {...requiredField("sizeMax")} type="number" inputMode="numeric" min={2} max={20} disabled={locked} value={values.sizeMax} className={FIELD} onChange={(e) => set("sizeMax", e.target.value)} />
               </div>
             </div>
             <FieldError fieldId="rotation-sizeMin" message={errors.sizeMin} />
@@ -339,8 +344,8 @@ export function RotationForm({
           </fieldset>
 
           <div className="space-y-2">
-            <Label htmlFor="rotation-closesOn" className="text-lg">Sign-ups close</Label>
-            <Input {...field("closesOn")} type="date" value={values.closesOn} className={`${FIELD} sm:w-64`} onChange={(e) => set("closesOn", e.target.value)} />
+            <Label htmlFor="rotation-closesOn" className="text-lg" required>Sign-ups close</Label>
+            <Input {...requiredField("closesOn")} type="date" value={values.closesOn} className={`${FIELD} sm:w-64`} onChange={(e) => set("closesOn", e.target.value)} />
             <FieldError fieldId="rotation-closesOn" message={errors.closesOn} />
           </div>
 

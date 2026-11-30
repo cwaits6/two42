@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RequiredLegend } from "@/components/ui/label";
 import { AddressFieldset, addressRow, hostingErrors, NO_ADDRESS, SeatsField, type HostingErrors } from "@/components/supperClub/HostingFields";
 import { failureMessage } from "@/lib/errorCopy";
 import { createClient } from "@/lib/supabase/client";
@@ -71,6 +72,7 @@ export function HostingDetailsDialog({
               {party.names}: add these once they&apos;ve agreed to host. The people at their table see the address once you publish.
             </DialogDescription>
           </DialogHeader>
+          <RequiredLegend />
           <SeatsField id={ids.seats} value={seats} error={errors.seats} onChange={setSeats} />
           <AddressFieldset
             address={address}

@@ -164,7 +164,7 @@ function VenmoPhoneAction({ resolved, fundName }: { resolved: ResolvedMethod; fu
   return (
     <div className="mt-3 space-y-3">
       <div className="space-y-1.5">
-        <Label htmlFor={id}>Amount (optional)</Label>
+        <Label htmlFor={id}>Amount</Label>
         <div className="relative">
           <span
             aria-hidden="true"
