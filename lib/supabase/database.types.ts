@@ -703,32 +703,6 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"group_member_permissions": {
-                  Row: {
-                    "permission": Database["public"]['Enums']["group_permission"],"granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"profile_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "permission": Database["public"]['Enums']["group_permission"],"granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"profile_id": string
-                  }
-                  Update: {
-                    "permission"?: Database["public"]['Enums']["group_permission"],"granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"profile_id"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "group_member_permissions_member_fkey"
-      columns: ["group_id","profile_id","org_id"]
-isOneToOne: false
-      referencedRelation: "group_members"
-      referencedColumns: ["group_id","profile_id","org_id"]
-    },{
-      foreignKeyName: "group_member_permissions_org_id_fkey"
-      columns: ["org_id"]
-isOneToOne: false
-      referencedRelation: "organizations"
-      referencedColumns: ["id"]
-    }
-                  ]
                 },"group_member_labels": {
                   Row: {
                     "applied_at": string,"applied_by": string | null,"group_id": string,"group_member_id": string,"label_id": string,"org_id": string
@@ -755,6 +729,32 @@ isOneToOne: false
       referencedColumns: ["id","group_id","org_id"]
     },{
       foreignKeyName: "group_member_labels_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"group_member_permissions": {
+                  Row: {
+                    "granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"permission": Database["public"]['Enums']["group_permission"],"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"permission": Database["public"]['Enums']["group_permission"],"profile_id": string
+                  }
+                  Update: {
+                    "granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"],"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "group_member_permissions_member_fkey"
+      columns: ["group_id","profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "group_members"
+      referencedColumns: ["group_id","profile_id","org_id"]
+    },{
+      foreignKeyName: "group_member_permissions_org_id_fkey"
       columns: ["org_id"]
 isOneToOne: false
       referencedRelation: "organizations"
@@ -2926,7 +2926,7 @@ isOneToOne: false
 { Args: { "_request_id": string }; Returns: string
                            },
 "has_group_permission":
-{ Args: { "_permission": Database["public"]['Enums']["group_permission"],"_group_id": string }; Returns: boolean
+{ Args: { "_group_id": string,"_permission": Database["public"]['Enums']["group_permission"] }; Returns: boolean
                            },
 "household_visible":
 { Args: { "_directory_open": boolean,"_family_id": string,"_hidden_family_ids": (string)[],"_is_admin": boolean,"_is_member": boolean,"_own_family_id": string }; Returns: boolean
@@ -2972,7 +2972,7 @@ isOneToOne: false
                            },
 "my_group_permissions":
 { Args: { "_org_id": string }; Returns: {
-              "permission": Database["public"]['Enums']["group_permission"],"group_id": string
+              "group_id": string,"permission": Database["public"]['Enums']["group_permission"]
             }[]
                            },
 "org_directory_visible":

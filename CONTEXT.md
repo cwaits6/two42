@@ -30,7 +30,7 @@ _Avoid_: group admin, organizer, host, teacher. In a Supper club, host means the
 
 **Permission**:
 One part of a leader's job in one group (Manage members, Manage calendar, Manage announcements, Manage lessons, Manage teams, Manage Supper club, Moderate prayer, Manage giving) that a leader gives a member. A leader holds every permission. A role shortcut such as Event planner or Treasurer only ticks permissions; nothing stores a role.
-_Avoid_: permission, stored role
+_Avoid_: ability, capability, privilege, stored role
 
 **Prayer team**:
 The one team in a group that a leader picks to receive requests shared with the prayer team. Only the poster and the team's members read those requests; leaders who aren't on the team do not. It has no fixed name: it is whichever team the leader picks.
