@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { TriangleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { failureMessage } from "@/lib/errorCopy";
 import { createClient } from "@/lib/supabase/client";
@@ -138,8 +138,9 @@ export function SignUpList({
       {canChange &&
         (adding ? (
           <div className="space-y-4 rounded-xl border border-border p-4">
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor={firstId} className="text-lg">
+              <Label htmlFor={firstId} className="text-lg" required>
                 Person
               </Label>
               <Select
@@ -150,7 +151,7 @@ export function SignUpList({
                   if (next === second) setSecond(NO_ONE);
                 }}
               >
-                <SelectTrigger id={firstId} className="h-12 w-full text-lg">
+                <SelectTrigger id={firstId} aria-required="true" className="h-12 w-full text-lg">
                   <SelectValue placeholder="Choose someone" />
                 </SelectTrigger>
                 <SelectContent>

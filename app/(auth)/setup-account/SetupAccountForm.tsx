@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
@@ -248,6 +248,7 @@ export function SetupAccountForm() {
   return (
     <AuthShell title={TITLE} kicker="Choose a password to sign in with from now on.">
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <RequiredLegend />
         <div className="space-y-1.5">
           <Label
             htmlFor="email"

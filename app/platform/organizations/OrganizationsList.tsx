@@ -19,7 +19,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/emailAddress";
 import { NETWORK_ERROR, operatorMessage } from "@/lib/errorCopy";
 import type { Database } from "@/lib/supabase/database.types";
@@ -205,10 +205,12 @@ export function OrganizationsList({ initialOrgs }: OrganizationsListProps) {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="org-name">Name</Label>
+              <Label htmlFor="org-name" required>Name</Label>
               <Input
                 id="org-name"
+                aria-required="true"
                 value={form.name}
                 onChange={(e) => edit("org-name", { name: e.target.value })}
                 placeholder="e.g. Grace Chapel"
@@ -217,9 +219,10 @@ export function OrganizationsList({ initialOrgs }: OrganizationsListProps) {
               <FieldError fieldId="org-name" message={errors["org-name"]} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="org-owner-email">First admin&apos;s email</Label>
+              <Label htmlFor="org-owner-email" required>First admin&apos;s email</Label>
               <Input
                 id="org-owner-email"
+                aria-required="true"
                 type="email"
                 value={form.ownerEmail}
                 onChange={(e) => edit("org-owner-email", { ownerEmail: e.target.value })}

@@ -114,9 +114,9 @@ test.describe("a linked member", () => {
     await page.goto("/profile");
     await expect(page.getByText("Changed in two42")).toBeVisible();
     await page.getByRole("button", { name: "Use your church's value" }).click();
-    await expect(page.getByRole("textbox", { name: "Mobile phone (optional)" })).toHaveValue("(512) 555-0199");
+    await expect(page.getByRole("textbox", { name: "Mobile phone" })).toHaveValue("(512) 555-0199");
     await page.reload();
-    await expect(page.getByRole("textbox", { name: "Mobile phone (optional)" })).toHaveValue("(512) 555-0199");
+    await expect(page.getByRole("textbox", { name: "Mobile phone" })).toHaveValue("(512) 555-0199");
     await expect(page.getByText("From your church's records")).toBeVisible();
     await expect(page.getByText("Changed in two42")).toHaveCount(0);
   });

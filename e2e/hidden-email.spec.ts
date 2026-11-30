@@ -53,7 +53,7 @@ test.describe("the household primary", () => {
     await page.getByRole("button", { name: `Edit ${spouse.name}` }).click();
 
     await expect(page.getByRole("checkbox", { name: "Hide email from the directory" })).toBeChecked();
-    await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Email", exact: true })).toHaveCount(0);
     await expect(page.getByText(spouse.email)).toHaveCount(0);
   });
 });
@@ -63,7 +63,7 @@ test.describe("the person themselves", () => {
 
   test("still sees their own email on My profile", async ({ page }) => {
     await page.goto("/profile");
-    await expect(page.getByLabel("Email", { exact: true })).toHaveValue(spouse.email);
+    await expect(page.getByRole("textbox", { name: "Email", exact: true })).toHaveValue(spouse.email);
     await expect(page.getByRole("checkbox", { name: "Hide my email from the directory" })).toBeChecked();
   });
 });
@@ -79,7 +79,7 @@ test.describe("a church admin", () => {
 
   test("opens the person's edit page with the hidden email in its Email field", async ({ page }) => {
     await page.goto(`/admin/members/${CHLOE}`);
-    await expect(page.getByLabel("Email", { exact: true })).toHaveValue(spouse.email);
+    await expect(page.getByRole("textbox", { name: "Email", exact: true })).toHaveValue(spouse.email);
   });
 });
 

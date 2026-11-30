@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
 import type { Profile } from "@/lib/types";
 import type { ProfileRecords } from "@/lib/integrations/records/labels";
 
@@ -280,6 +281,8 @@ describe("details locked by the church's records", () => {
 
   it("shows the name and gender as managed by the church and leaves them out of the save", async () => {
     await mount({ ...PROFILE, gender: "female" }, LOCKED);
+    expectRequiredConvention();
+    expect(document.querySelector('[data-slot="required-legend"]')).toBeNull();
     expect(document.querySelector("input#first_name")).toBeNull();
     expect(document.body.textContent).toContain("Managed by your church");
     await click("Continue");
@@ -367,5 +370,13 @@ describe("sharing details with the church office in the setup wizard", () => {
     await finish();
     expect(toast.success).toHaveBeenCalledWith("Profile set up.");
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("required fields in the setup wizard", () => {
+  it("opens About you with the legend above the photo, and announces each starred field", async () => {
+    await mount();
+    expect(document.querySelector('[data-slot="required-legend"]')).not.toBeNull();
+    expectRequiredConvention();
   });
 });

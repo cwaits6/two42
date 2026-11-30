@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
@@ -241,8 +241,10 @@ export function NewEventForm({
       <Card>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            <RequiredLegend />
+
             <div className="space-y-2">
-              <Label htmlFor="title" className="text-lg">Title</Label>
+              <Label htmlFor="title" className="text-lg" required>Title</Label>
               <Input id="title" name="title" required className="text-lg" />
             </div>
 
@@ -349,10 +351,11 @@ export function NewEventForm({
 
                   {recurrenceEndMode === "count" && (
                     <div className="space-y-2">
-                      <Label htmlFor="recurrence_count" className="text-lg">Number of times</Label>
+                      <Label htmlFor="recurrence_count" className="text-lg" required>Number of times</Label>
                       <Input
                         id="recurrence_count"
                         type="number"
+                        aria-required="true"
                         inputMode="numeric"
                         value={recurrenceCount}
                         onChange={(e) => {
@@ -368,10 +371,11 @@ export function NewEventForm({
 
                   {recurrenceEndMode === "until" && (
                     <div className="space-y-2">
-                      <Label htmlFor="recurrence_until" className="text-lg">Repeat until</Label>
+                      <Label htmlFor="recurrence_until" className="text-lg" required>Repeat until</Label>
                       <Input
                         id="recurrence_until"
                         type="datetime-local"
+                        aria-required="true"
                         value={recurrenceUntil}
                         onChange={(e) => {
                           setRecurrenceUntil(e.target.value);

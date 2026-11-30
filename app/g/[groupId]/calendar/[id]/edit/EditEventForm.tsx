@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -291,6 +291,8 @@ export function EditEventForm({
       <Card>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            <RequiredLegend />
+
             {showScopeChoice && (
               <div className="space-y-3 rounded-2xl border border-brand-accent/50 bg-brand-bg-light/40 p-4">
                 <div>
@@ -323,7 +325,7 @@ export function EditEventForm({
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="title" className="text-lg">Title</Label>
+              <Label htmlFor="title" className="text-lg" required>Title</Label>
               <Input id="title" name="title" required defaultValue={event.title} className="text-lg" />
             </div>
 

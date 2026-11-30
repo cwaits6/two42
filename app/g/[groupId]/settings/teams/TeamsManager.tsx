@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -467,10 +467,12 @@ export function TeamsManager({
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="t_name">Team name</Label>
+              <Label htmlFor="t_name" required>Team name</Label>
               <Input
                 id="t_name"
+                aria-required="true"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="e.g. Prayer Team"
@@ -486,7 +488,6 @@ export function TeamsManager({
                   setForm({ ...form, description: e.target.value })
                 }
                 rows={2}
-                placeholder="Optional description"
               />
             </div>
 

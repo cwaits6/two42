@@ -391,7 +391,7 @@ export function AboutEditor({
           {editing && (
             <form onSubmit={handleEditDone} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="teacher-title" className="text-base">Title (optional)</Label>
+                <Label htmlFor="teacher-title" className="text-base">Title</Label>
                 <Input
                   id="teacher-title"
                   name="title"
@@ -401,7 +401,7 @@ export function AboutEditor({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="teacher-bio" className="text-base">Bio (optional)</Label>
+                <Label htmlFor="teacher-bio" className="text-base">Bio</Label>
                 <Textarea
                   id="teacher-bio"
                   name="bio"

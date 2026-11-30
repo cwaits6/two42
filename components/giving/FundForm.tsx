@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend, RequiredMark } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
@@ -327,10 +327,12 @@ export function FundForm({
             </p>
           </div>
         )}
+        <RequiredLegend />
         <div>
-          <Label htmlFor={FUND_NAME_FIELD}>Fund name</Label>
+          <Label htmlFor={FUND_NAME_FIELD} required>Fund name</Label>
           <Input
             id={FUND_NAME_FIELD}
+            aria-required="true"
             value={name}
             onChange={(e) => {
               setName(e.target.value);
@@ -347,7 +349,7 @@ export function FundForm({
         </div>
 
         <div>
-          <Label htmlFor="fund-desc">Short description (optional)</Label>
+          <Label htmlFor="fund-desc">Short description</Label>
           <Textarea
             id="fund-desc"
             value={description}
@@ -362,7 +364,7 @@ export function FundForm({
           <div>
             {canManageGiving ? (
               <>
-                <Label htmlFor={FUND_RECIPIENT_FIELD}>Who receives it?</Label>
+                <Label htmlFor={FUND_RECIPIENT_FIELD} required>Who receives it?</Label>
                 <Combobox
                   items={memberIds}
                   itemToStringLabel={memberLabel}
@@ -376,6 +378,7 @@ export function FundForm({
                 >
                   <ComboboxInput
                     id={FUND_RECIPIENT_FIELD}
+                    aria-required="true"
                     placeholder="Search members…"
                     className="mt-1.5 h-12"
                     {...invalidFieldProps(FUND_RECIPIENT_FIELD, errors[FUND_RECIPIENT_FIELD])}
@@ -408,7 +411,7 @@ export function FundForm({
             </p>
           </div>
           <div>
-            <Label htmlFor="fund-second-person">Second person (optional)</Label>
+            <Label htmlFor="fund-second-person">Second person</Label>
             <Combobox
               items={coMemberIds}
               itemToStringLabel={memberLabel}
@@ -439,7 +442,7 @@ export function FundForm({
 
         <div className="grid gap-6 sm:grid-cols-2">
           <div>
-            <Label htmlFor="fund-role">Their role (optional)</Label>
+            <Label htmlFor="fund-role">Their role</Label>
             <Input
               id="fund-role"
               value={stewardRole}
@@ -453,7 +456,7 @@ export function FundForm({
             </p>
           </div>
           <div>
-            <Label htmlFor="fund-retire">Retire on (optional)</Label>
+            <Label htmlFor="fund-retire">Retire on</Label>
             <Input
               id="fund-retire"
               type="date"
@@ -467,10 +470,10 @@ export function FundForm({
           </div>
         </div>
 
-        <fieldset>
-          <legend className="text-base font-medium">Payment methods</legend>
-          <p className="mt-1 text-base text-muted-foreground">
-            Turn on each way members can give, then enter the account to send to.
+        <fieldset aria-describedby="fund-methods-help">
+          <legend className="text-base font-medium">Payment methods <RequiredMark /></legend>
+          <p id="fund-methods-help" className="mt-1 text-base text-muted-foreground">
+            Turn on at least one way members can give, then enter the account to send to.
           </p>
           <div className="mt-2">
             <FieldError fieldId={METHODS_FIELD} message={errors[METHODS_FIELD]} />
@@ -504,9 +507,10 @@ export function FundForm({
                   </div>
                   {m.enabled && (
                     <div className="mt-1 pb-1.5">
-                      <Label htmlFor={accountField}>{meta.name} account</Label>
+                      <Label htmlFor={accountField} required>{meta.name} account</Label>
                       <Input
                         id={accountField}
+                        aria-required="true"
                         value={m.custom}
                         onChange={(e) => setMethod(key, { custom: e.target.value })}
                         placeholder={meta.placeholder}

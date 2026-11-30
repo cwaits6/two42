@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { useFieldFocus } from "@/app/(auth)/_components/useFieldFocus";
 import { ErrorState } from "@/components/states/ErrorState";
@@ -394,10 +394,12 @@ export function OrganizationDetail({
                 the confirmation sent when someone signs up to serve are not
                 counted. Set 0 to stop the counted emails.
               </p>
+              <RequiredLegend />
               <div className="space-y-2">
-                <Label htmlFor="email-daily-cap">Emails per day</Label>
+                <Label htmlFor="email-daily-cap" required>Emails per day</Label>
                 <Input
                   id="email-daily-cap"
+                  aria-required="true"
                   type="number"
                   min={0}
                   value={capInput}

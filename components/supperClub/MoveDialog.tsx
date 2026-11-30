@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import type { EmailOutcome } from "@/lib/supperClub/emailOutcome";
 import { isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
 
@@ -49,11 +49,12 @@ export function MoveDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="text-base">{description}</DialogDescription>
         </DialogHeader>
+        <RequiredLegend />
         <div className="space-y-2">
-          <Label htmlFor={id} className="text-lg">
+          <Label htmlFor={id} className="text-lg" required>
             New date and time
           </Label>
-          <Input id={id} type="datetime-local" value={value} className="h-12 text-lg" onChange={(e) => setValue(e.target.value)} />
+          <Input id={id} aria-required="true" type="datetime-local" value={value} className="h-12 text-lg" onChange={(e) => setValue(e.target.value)} />
         </div>
         <div className="flex flex-col gap-3 sm:flex-row-reverse">
           <Button size="lg" onClick={save} disabled={saving || !value}>

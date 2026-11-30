@@ -31,7 +31,7 @@ export function EventTimeFields({
     <div className="space-y-2">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="start_time" className="text-lg">Start time</Label>
+          <Label htmlFor="start_time" className="text-lg" required>Start time</Label>
           <Input
             id="start_time"
             name="start_time"

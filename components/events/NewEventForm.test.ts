@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,6 +15,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("date=2026-11-05"),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
 vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
 vi.mock("@/components/events/LocationInput", () => ({
   LocationInput: ({ id, name }: { id: string; name: string }) => createElement("input", { id, name }),
@@ -131,5 +133,21 @@ describe("NewEventForm", () => {
     expect(insert).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(input("end_time"));
     expect(input("end_time").getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
+describe("NewEventForm required fields", () => {
+  const pick = (label: string) =>
+    act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+
+  it("marks each required field, including the repeat end while it is shown", async () => {
+    const { input } = await mount();
+    expectRequiredConvention(mounted!.container);
+    await act(async () => input("is_recurring").click());
+    for (const ends of ["After a number of times", "On a date"]) {
+      await pick(ends);
+      expectRequiredConvention(mounted!.container);
+    }
+    expect(input("recurrence_until").getAttribute("aria-required")).toBe("true");
   });
 });

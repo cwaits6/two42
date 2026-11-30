@@ -123,9 +123,7 @@ export function EmailTeamButton({
           </ul>
 
           <div className="space-y-2">
-            <Label htmlFor="broadcast-message">
-              Add a personal note (optional)
-            </Label>
+            <Label htmlFor="broadcast-message">Add a personal note</Label>
             <Textarea
               id="broadcast-message"
               value={message}

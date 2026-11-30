@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -409,8 +409,9 @@ export function HouseholdClient({
         <CardContent>
           <form onSubmit={handleSaveInfo} noValidate className="space-y-4">
             <DirectoryNotice />
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="family_name" className="text-base">
+              <Label htmlFor="family_name" className="text-base" required>
                 Household name
               </Label>
               <Input
@@ -431,8 +432,7 @@ export function HouseholdClient({
 
             <div className="space-y-2">
               <Label htmlFor="address_line1" className="text-base">
-                Street address{" "}
-                <span className="text-muted-foreground font-normal">(optional)</span>
+                Street address
               </Label>
               <Input
                 id="address_line1"
@@ -448,8 +448,7 @@ export function HouseholdClient({
 
             <div className="space-y-2">
               <Label htmlFor="address_line2" className="text-base">
-                Apt / unit{" "}
-                <span className="text-muted-foreground font-normal">(optional)</span>
+                Apt / unit
               </Label>
               <Input
                 id="address_line2"
@@ -466,8 +465,7 @@ export function HouseholdClient({
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
               <div className="sm:col-span-3 space-y-2">
                 <Label htmlFor="city" className="text-base">
-                  City{" "}
-                  <span className="text-muted-foreground font-normal">(optional)</span>
+                  City
                 </Label>
                 <Input
                   id="city"
@@ -481,8 +479,7 @@ export function HouseholdClient({
               </div>
               <div className="sm:col-span-1 space-y-2">
                 <Label htmlFor="state" className="text-base">
-                  State{" "}
-                  <span className="text-muted-foreground font-normal">(optional)</span>
+                  State
                 </Label>
                 <Input
                   id="state"
@@ -497,8 +494,7 @@ export function HouseholdClient({
               </div>
               <div className="sm:col-span-2 space-y-2">
                 <Label htmlFor="postal_code" className="text-base">
-                  ZIP{" "}
-                  <span className="text-muted-foreground font-normal">(optional)</span>
+                  ZIP
                 </Label>
                 <Input
                   id="postal_code"
@@ -548,8 +544,7 @@ export function HouseholdClient({
             {info.phone_choice === SHARED_PHONE && (
               <div className="space-y-2">
                 <Label htmlFor="phone_home" className="text-base">
-                  Home phone{" "}
-                  <span className="text-muted-foreground font-normal">(optional)</span>
+                  Home phone
                 </Label>
                 <Input
                   id="phone_home"
@@ -573,8 +568,7 @@ export function HouseholdClient({
 
             <div className="space-y-2">
               <p className="text-base font-medium">
-                Anniversary{" "}
-                <span className="text-muted-foreground font-normal">(optional)</span>
+                Anniversary
               </p>
               <AnniversaryFields
                 month={info.anniversary_month}

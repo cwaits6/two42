@@ -2,6 +2,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,5 +112,21 @@ describe("BringListDialog save", () => {
     expect(calls).toEqual(["delete supper_contributions d1 a"]);
     expect(toast.error).toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("BringListDialog required fields", () => {
+  it("marks the box for something else, with the legend, only while it is shown", async () => {
+    await mount();
+    await click("What guests bring");
+    expectRequiredConvention();
+    expect(document.querySelector('[data-slot="required-legend"]')).toBeNull();
+
+    await click("Something else", 0);
+    const legend = document.querySelector('[data-slot="required-legend"]');
+    expect(legend).not.toBeNull();
+    // The dialog's own buttons sit outside the list of guests.
+    expectRequiredConvention(legend!.parentElement!);
+    expect(document.querySelector("label[for$='-other']")?.textContent).toContain("What they bring");
   });
 });

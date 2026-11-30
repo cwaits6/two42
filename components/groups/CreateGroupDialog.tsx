@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createClient } from "@/lib/supabase/client";
 import { displayName } from "@/lib/names";
@@ -213,8 +213,9 @@ export function CreateGroupDialog({
           </DialogHeader>
 
           <div className="space-y-5 py-2">
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="create-group-name" className="text-base">
+              <Label htmlFor="create-group-name" className="text-base" required>
                 Group name
               </Label>
               <Input

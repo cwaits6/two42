@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { EmptyState } from "@/components/states/EmptyState";
@@ -243,12 +243,14 @@ export function LabelsManager({ groupId, groupName }: LabelsManagerProps) {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <RequiredLegend />
             <div className="space-y-2">
-              <Label htmlFor="label-name" className="text-base">
+              <Label htmlFor="label-name" className="text-base" required>
                 Label name
               </Label>
               <Input
                 id="label-name"
+                aria-required="true"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="Tuesday table"

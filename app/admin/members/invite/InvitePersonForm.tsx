@@ -5,7 +5,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -115,6 +115,7 @@ export function InvitePersonForm({
         </p>
       )}
 
+      <RequiredLegend />
       <TextField
         id="invite-email"
         label="Email"
@@ -145,7 +146,7 @@ export function InvitePersonForm({
 
       <div className="space-y-2">
         <Label htmlFor="invite-household" className="text-lg">
-          Household (optional)
+          Household
         </Label>
         <Select
           items={householdItems}
@@ -211,12 +212,13 @@ function TextField({
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id} className="text-lg">
+      <Label htmlFor={id} className="text-lg" required>
         {label}
       </Label>
       <Input
         id={id}
         type={type}
+        aria-required="true"
         autoComplete={autoComplete}
         value={value}
         onChange={(e) => onChange(e.target.value)}

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
+import { RequiredLegend } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { failureMessage } from "@/lib/errorCopy";
 import { toast } from "sonner";
@@ -83,6 +84,7 @@ export function UpdatePasswordForm() {
   return (
     <AuthShell title={TITLE} kicker="Pick something you'll remember.">
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <RequiredLegend />
         <NewPasswordFields
           label="New password"
           errors={errors}

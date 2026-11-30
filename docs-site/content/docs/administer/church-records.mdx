@@ -40,7 +40,7 @@ Church records is off until the operator sets `RECORDS_KEY_SECRET`; see [Environ
 
 1. Make a key in your church software that can only read. For Rock RMS, follow [The read key](#the-read-key).
 2. On **Church settings**, under **Church records**, choose **Church records**.
-3. Enter the address and the key: for Rock RMS, the **Rock RMS address**, such as `https://rock.yourchurch.org`, and the **REST key**.
+3. Enter the address and the key: for Rock RMS, the **Rock RMS address**, such as `https://rock.yourchurch.org`, and the **REST key**. Both are required.
 4. Select **Connect Rock RMS**.
 
 Before it saves anything, two42 tries the key on everything a refresh reads, so a missing permission shows now, not at the first refresh. If it can't connect, it says why, such as **Rock RMS didn't accept the key. Check it is active and its user can view everything the key instructions list.** or **Couldn't reach Rock RMS at that address. Check the address and try again.** A key that can read some of what two42 needs but not all of it is told what's missing, such as **The key's role can't view Groups. Add View on Groups to its role.**
@@ -118,7 +118,7 @@ Only their first and last name, sign-in email and one phone (mobile, or home if 
 1. Make a second key, used only for sending new people, and choose where new people go. For Rock RMS, follow [The write key](#the-write-key).
 2. Select **Turn on**.
 3. Paste the **Write REST key**. two42 refuses the key it reads with: **Use a separate key for sending new people, not the key two42 reads with.**
-4. Under **Where new people go**, select **Find workflow types** and choose one, or type its number under **Or enter its id**.
+4. Under **Where new people go**, select **Find workflow types** and choose one, or type its number under **Or enter its id**. Fields marked \* are required: the **Write REST key** and **Where new people go**.
 5. Select **Save**. two42 checks where new people go and the key's permissions without sending anyone.
 
 If your records refuse, two42 says what's wrong instead of saving:
@@ -129,7 +129,7 @@ If your records refuse, two42 says what's wrong instead of saving:
 
 Once it's on, the card shows where new people go, the write key's last four characters, how many were **Sent** and how many two42 **Couldn't send**, and why the newest send failed, if it did. A send that fails isn't tried again, and never stops the person's sign-up; while any couldn't be sent, the card says **two42 doesn't send these people again. Add them in Rock RMS yourself.** If two42 started a send but couldn't record whether your records took it, the card adds **Not sure if sent** with a count and asks you to check your records for them; two42 doesn't send them again either. When the newest failure says the write key wasn't accepted but the key and its role are right, choose **Change** and enter the key again: two42 couldn't open the saved one.
 
-**Change** changes where new people go or the key; leave the key empty to keep the saved one. **Turn off** asks first, then removes the write key and every consent not yet sent; people already sent stay in your records.
+**Change** changes where new people go or the key; leave the key empty to keep the saved one, so there only **Where new people go** is required. **Turn off** asks first, then removes the write key and every consent not yet sent; people already sent stay in your records.
 
 What members see is in [Signing in](/docs/use/sign-in) and [Joining](/docs/use/joining).
 

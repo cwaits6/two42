@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { deletedNotice, movedNotice, type EmailOutcome } from "@/lib/supperClub/emailOutcome";
 import { supperWhen, type RotationStatus } from "@/lib/supperClub/labels";
 import { failureMessage } from "@/lib/errorCopy";
@@ -93,21 +93,24 @@ export function RotationDates({
       )}
 
       {editable && (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="space-y-2">
-            <Label htmlFor={addId} className="text-lg">
-              New date
-            </Label>
-            <Input id={addId} type="datetime-local" value={adding} disabled={addPending} className="h-12 text-lg" onChange={(e) => setAdding(e.target.value)} />
-          </div>
-          <Button size="lg" variant="outline" onClick={addDate} disabled={!adding || addPending}>
-            {addPending ? "Adding…" : "Add date"}
-          </Button>
-          {!published && (
-            <Button size="lg" variant="outline" onClick={() => setProposing(true)}>
-              Propose dates again
+        <div className="space-y-3">
+          <RequiredLegend />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="space-y-2">
+              <Label htmlFor={addId} className="text-lg" required>
+                New date
+              </Label>
+              <Input id={addId} aria-required="true" type="datetime-local" value={adding} disabled={addPending} className="h-12 text-lg" onChange={(e) => setAdding(e.target.value)} />
+            </div>
+            <Button size="lg" variant="outline" onClick={addDate} disabled={!adding || addPending}>
+              {addPending ? "Adding…" : "Add date"}
             </Button>
-          )}
+            {!published && (
+              <Button size="lg" variant="outline" onClick={() => setProposing(true)}>
+                Propose dates again
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
