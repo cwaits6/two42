@@ -126,8 +126,8 @@ export function BringListDialog({
                 const choice = choices[g.partyId] ?? choiceOf(g.item);
                 const id = `bring-${supper.id}-${g.partyId}`;
                 return (
-                  <div key={g.partyId} className="space-y-2">
-                    <Label htmlFor={id} className="text-lg">
+                  <div key={g.partyId} role="group" aria-labelledby={`${id}-name`} className="space-y-2">
+                    <Label id={`${id}-name`} htmlFor={id} className="text-lg">
                       {g.names}
                     </Label>
                     <Select items={ITEMS} value={choice.pick} disabled={saving} onValueChange={(next) => next && set(g.partyId, { pick: next })}>

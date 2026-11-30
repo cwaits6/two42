@@ -470,10 +470,10 @@ export function FundForm({
           </div>
         </div>
 
-        <fieldset>
+        <fieldset aria-describedby="fund-methods-help">
           <legend className="text-base font-medium">Payment methods <RequiredMark /></legend>
-          <p className="mt-1 text-base text-muted-foreground">
-            Turn on each way members can give, then enter the account to send to.
+          <p id="fund-methods-help" className="mt-1 text-base text-muted-foreground">
+            Turn on at least one way members can give, then enter the account to send to.
           </p>
           <div className="mt-2">
             <FieldError fieldId={METHODS_FIELD} message={errors[METHODS_FIELD]} />

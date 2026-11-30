@@ -266,11 +266,13 @@ function IntakeForm({
         />
         <p className="text-base text-muted-foreground">{setup.keyHelp}</p>
       </div>
-      <div className="space-y-3">
-        <p className="text-lg font-medium">
+      <fieldset className="space-y-3" aria-describedby="intake-destination-help">
+        <legend className="text-lg font-medium">
           Where new people go <RequiredMark />
+        </legend>
+        <p id="intake-destination-help" className="text-base text-muted-foreground">
+          {setup.destinationHelp}
         </p>
-        <p className="text-base text-muted-foreground">{setup.destinationHelp}</p>
         <Button
           type="button"
           size="lg"
@@ -292,7 +294,7 @@ function IntakeForm({
                 Choose a {setup.destinationLabel}
               </Label>
               <Select items={items} value={destinationId} onValueChange={(v) => setDestinationId(v ?? "")}>
-                <SelectTrigger id="intake-destination" className="h-12 w-full text-base">
+                <SelectTrigger id="intake-destination" aria-required="true" className="h-12 w-full text-base">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -319,7 +321,7 @@ function IntakeForm({
             className="py-6 text-lg"
           />
         </div>
-      </div>
+      </fieldset>
       <div className="flex flex-col gap-3 sm:flex-row">
         <Button
           type="submit"
