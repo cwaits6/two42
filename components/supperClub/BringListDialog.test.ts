@@ -127,6 +127,6 @@ describe("BringListDialog required fields", () => {
     expect(legend).not.toBeNull();
     // The dialog's own buttons sit outside the list of guests.
     expectRequiredConvention(legend!.parentElement!);
-    expect(document.querySelector("label[for$='-other']")?.textContent).toContain("What Ada bring");
+    expect(document.querySelector("label[for$='-other']")?.textContent).toContain("What they bring");
   });
 });

@@ -145,7 +145,7 @@ export function BringListDialog({
                     {choice.pick === OTHER && (
                       <div className="space-y-2 pt-1">
                         <Label htmlFor={`${id}-other`} className="text-base" required>
-                          What {g.names} bring
+                          What they bring
                         </Label>
                         <Input
                           id={`${id}-other`}
