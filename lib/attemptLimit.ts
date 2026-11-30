@@ -50,8 +50,9 @@ export function createAttemptLimiter({
 }
 
 /**
- * The caller's network address as the hosting platform reports it. Never
- * log or store it; it only keys an in-memory counter.
+ * The caller's network address as the hosting platform reports it. Trusts
+ * the first `X-Forwarded-For` entry, so the ingress must overwrite that header
+ * (Vercel does). Never log or store it; it only keys an in-memory counter.
  */
 export function clientAddress(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
