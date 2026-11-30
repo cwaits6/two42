@@ -86,7 +86,8 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
         <p className="text-lg text-muted-foreground">
           You&apos;re added, but we couldn&apos;t send a link to{" "}
           <span className="font-medium text-foreground">{sentTo}</span> right now. Open this invite
-          link again later and choose Continue to get it.
+          link again later and choose Continue to get it. If the link no longer works, ask a leader
+          of the group for a new one.
         </p>
       </div>
     );
