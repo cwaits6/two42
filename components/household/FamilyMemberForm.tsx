@@ -257,6 +257,8 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
       <DirectoryNotice />
       {childWithoutAccount && <ChildListingNotice />}
 
+      <RequiredLegend />
+
       {/* Avatar — only when editing an existing member */}
       {!isNew && (
         <Card>
@@ -296,7 +298,6 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
         </Card>
       )}
 
-      <RequiredLegend />
       {/* Name */}
       <Card>
         <CardContent className="pt-6 space-y-5">

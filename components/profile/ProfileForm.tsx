@@ -510,6 +510,8 @@ export function ProfileForm({
         <CardContent className="space-y-5 pt-6">
           {!isAdmin && <DirectoryNotice notShown="Title and gender aren't shown there." />}
 
+          {(!nameLocked || isAdmin) && <RequiredLegend />}
+
           {/* Photo — hidden for admins editing a profile they have no
               storage write arm for: not themselves, and not a household
               they lead (relationship primary/spouse) with the target.
@@ -551,8 +553,6 @@ export function ProfileForm({
               </div>
             </div>
           )}
-
-          {(!nameLocked || isAdmin) && <RequiredLegend />}
 
           {/* Name */}
           {nameLocked ? (
