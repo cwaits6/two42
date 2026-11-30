@@ -1,11 +1,11 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import type { SeriesDraft, SeriesFieldErrors } from "./lessonDraft";
 
-/** Name and teacher, shared by the series pages and the Add series dialog. */
+/** Name and teacher, shared by the series pages and the Add series dialog. Opens each of those forms, so it carries their legend. */
 export function SeriesFields({
   draft,
   errors,
@@ -22,12 +22,14 @@ export function SeriesFields({
   const teacherId = `${idPrefix}teacher`;
   return (
     <>
+      <RequiredLegend />
       <div className="space-y-2">
-        <Label htmlFor={nameId} className="text-lg">
+        <Label htmlFor={nameId} className="text-lg" required>
           Series name
         </Label>
         <Input
           id={nameId}
+          aria-required="true"
           value={draft.name}
           onChange={(e) => onChange({ ...draft, name: e.target.value })}
           className="text-lg py-6"
@@ -37,7 +39,7 @@ export function SeriesFields({
       </div>
       <div className="space-y-2">
         <Label htmlFor={teacherId} className="text-lg">
-          Teacher <span className="font-normal text-muted-foreground">(optional)</span>
+          Teacher
         </Label>
         <Input
           id={teacherId}

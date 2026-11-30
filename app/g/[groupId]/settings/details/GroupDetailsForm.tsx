@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { failureMessage } from "@/lib/errorCopy";
 import { groupPath } from "@/lib/groups/active";
@@ -153,12 +153,14 @@ export function GroupDetailsForm({
           <p className="text-base text-muted-foreground">
             What members see on Home and in the switcher.
           </p>
+          <RequiredLegend />
           <div className="space-y-2">
-            <Label htmlFor="group-name" className="text-base">
+            <Label htmlFor="group-name" className="text-base" required>
               Group name
             </Label>
             <Input
               id="group-name"
+              aria-required="true"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);

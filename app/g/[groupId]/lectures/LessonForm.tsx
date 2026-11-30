@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -31,10 +31,6 @@ import {
   type LessonFieldErrors,
   type SeriesOption,
 } from "./lessonDraft";
-
-function Optional() {
-  return <span className="font-normal text-muted-foreground">(optional)</span>;
-}
 
 /** Adds a lesson, or edits one when `lesson` is given. */
 export function LessonForm({
@@ -139,6 +135,8 @@ export function LessonForm({
       <Card>
         <CardContent>
           <form onSubmit={handleSubmit} noValidate className="space-y-6">
+            <RequiredLegend />
+
             <div className="space-y-2">
               <Label htmlFor="series_id" className="text-lg">
                 Series
@@ -168,11 +166,12 @@ export function LessonForm({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="title" className="text-lg">
+              <Label htmlFor="title" className="text-lg" required>
                 Title
               </Label>
               <Input
                 id="title"
+                aria-required="true"
                 value={draft.title}
                 onChange={(e) => update("title", e.target.value)}
                 className="text-lg py-6"
@@ -182,12 +181,13 @@ export function LessonForm({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="video_url" className="text-lg">
+              <Label htmlFor="video_url" className="text-lg" required>
                 Recording link
               </Label>
               <Input
                 id="video_url"
                 type="url"
+                aria-required="true"
                 inputMode="url"
                 value={draft.video_url}
                 onChange={(e) => update("video_url", e.target.value)}
@@ -200,7 +200,7 @@ export function LessonForm({
 
             <div className="space-y-2">
               <Label htmlFor="lecture_date" className="text-lg">
-                Date <Optional />
+                Date
               </Label>
               <Input
                 id="lecture_date"
@@ -213,7 +213,7 @@ export function LessonForm({
 
             <div className="space-y-2">
               <Label htmlFor="description" className="text-lg">
-                Description <Optional />
+                Description
               </Label>
               <Textarea
                 id="description"
@@ -227,7 +227,7 @@ export function LessonForm({
 
             <div className="space-y-2">
               <Label htmlFor="summary" className="text-lg">
-                Lesson summary <Optional />
+                Lesson summary
               </Label>
               <Textarea
                 id="summary"

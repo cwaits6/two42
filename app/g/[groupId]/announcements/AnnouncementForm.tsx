@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredLegend } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { BlockEditor } from "@/components/editor";
 import { parseStoredBlocks } from "@/components/editor/normalizeBlocks";
@@ -168,11 +168,14 @@ export function AnnouncementForm({
       <Card>
         <CardContent>
           <form onSubmit={handleSubmit} noValidate className="space-y-6">
+            <RequiredLegend />
+
             <div className="space-y-2">
-              <Label htmlFor="title" className="text-lg">Title</Label>
+              <Label htmlFor="title" className="text-lg" required>Title</Label>
               <Input
                 id="title"
                 name="title"
+                aria-required="true"
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
@@ -210,11 +213,12 @@ export function AnnouncementForm({
               />
               {choice === "schedule" && (
                 <div className="space-y-2 pt-2">
-                  <Label htmlFor="scheduled_at" className="text-lg">Publish on</Label>
+                  <Label htmlFor="scheduled_at" className="text-lg" required>Publish on</Label>
                   <Input
                     id="scheduled_at"
                     name="scheduled_at"
                     type="datetime-local"
+                    aria-required="true"
                     value={scheduledAt}
                     onChange={(e) => {
                       setScheduledAt(e.target.value);
