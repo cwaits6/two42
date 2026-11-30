@@ -188,6 +188,8 @@ A server page splits a list read three ways with `readList()` (`lib/supabase/rea
 
 **Form fields** that fail validation are marked where they are, never only in a toast: the control gets `aria-invalid`, the message sits right below it and is tied to it with `aria-describedby` (`FieldError` and `invalidFieldProps()` in `components/ui/field-error.tsx`), and submitting moves focus to the first invalid field. Messages say what to enter: "Enter a first name." `ProfileForm` is the reference.
 
+**Required fields** carry a `*` after their label and nothing marks an optional one: no "(optional)". A form with a required field starts with "\* Required" above its first field; a form with none shows no legend. A field is required only when the form refuses to save without it. Use `<Label required>` and `RequiredLegend` from `components/ui/label.tsx` (`RequiredMark` for a caption that isn't a `<Label>`, such as a fieldset legend), never a hand-typed asterisk. The asterisk is hidden from screen readers; the control carries `required` or `aria-required="true"` so it is announced as required instead. It is the destructive red `#B42318`, which holds 4.5:1 on every light ground (above), and it is never the only cue: the legend says what it means.
+
 **Confirmations** use `ConfirmDialog` (`components/ConfirmDialog.tsx`), never the browser's `confirm()`: the title asks the question and names the thing ("Delete General fund?"), the description is one sentence on what happens next, and the destructive button is named for the action — "Delete fund", never "OK".
 
 ---
