@@ -168,12 +168,17 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           FILE: lib/supabase/database.types.ts
           REGENERATED: ${{ runner.temp }}/database-types/database.types.ts
+        # Base64-encoded, the types file is past the kernel's per-argument
+        # limit, so the request body goes in through a file rather than -f.
         run: |
+          base64 -w0 "$REGENERATED" > "$RUNNER_TEMP/types.b64"
           current=$(gh api "repos/$GITHUB_REPOSITORY/contents/$FILE?ref=$HEAD_REF" --jq .sha)
-          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$FILE" \
-            -f message="chore(db): regenerate database types with the bumped Supabase CLI" \
-            -f branch="$HEAD_REF" -f sha="$current" \
-            -f content="$(base64 -w0 "$REGENERATED")" --jq .commit.sha
+          jq -n --arg message "chore(db): regenerate database types with the bumped Supabase CLI" \
+                --arg branch "$HEAD_REF" \
+                --arg sha "$current" \
+                --rawfile content "$RUNNER_TEMP/types.b64" \
+                '{message: $message, branch: $branch, sha: $sha, content: $content}' \
+            | gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$FILE" --input - --jq .commit.sha
           echo "Committed regenerated types; CI reruns on the new head"
 
   # Edge function unit tests. Pure units against the
