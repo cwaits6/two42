@@ -14,6 +14,10 @@ describe("Label", () => {
     );
   });
 
+  it("keeps the mark in one inline run with the text, so a wrapped label keeps it beside the last word", () => {
+    expect(label({ required: true })).toMatch(/<span>Name <span data-slot="required-mark"/);
+  });
+
   it("shows no marker on a field that is not required", () => {
     expect(label({})).not.toContain("*");
     expect(label({ required: false })).not.toContain("*");

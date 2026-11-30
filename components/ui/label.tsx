@@ -41,8 +41,14 @@ function Label({
       )}
       {...props}
     >
-      {children}
-      {required && <RequiredMark />}
+      {required ? (
+        // One inline run, so a label that wraps keeps its mark beside the last word.
+        <span>
+          {children} <RequiredMark />
+        </span>
+      ) : (
+        children
+      )}
     </label>
   )
 }
