@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { RequiredLegend } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { failureMessage } from "@/lib/errorCopy";
+import { logError } from "@/lib/log";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { AuthShell } from "../_components/AuthShell";
@@ -58,15 +59,23 @@ export function UpdatePasswordForm() {
 
     setLoading(true);
     const { error } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-
     if (error) {
+      setLoading(false);
       setFormError(
         PASSWORD_AUTH_ERRORS[error.code ?? ""] ??
           failureMessage("change your password", error.status),
       );
       return;
     }
+
+    // The password is changed either way, so a failure here is logged and never shown.
+    const others = await supabase.auth
+      .signOut({ scope: "others" })
+      .catch((thrown: unknown) => ({ error: thrown }));
+    if (others.error) {
+      logError("Signing out other sessions after a password change failed", others.error, { route: "/update-password" });
+    }
+    setLoading(false);
 
     toast.success("Password changed.");
     router.replace("/dashboard");

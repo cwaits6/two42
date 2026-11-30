@@ -127,13 +127,21 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
     }
 
     const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setBusy(false);
-
     if (error) {
+      setBusy(false);
       logError("Failed to change the password", error, { route: "/settings" });
       toast.error(failureMessage("change your password"));
       return;
     }
+
+    // The password is changed either way, so a failure here is logged and never shown.
+    const others = await supabase.auth
+      .signOut({ scope: "others" })
+      .catch((thrown: unknown) => ({ error: thrown }));
+    if (others.error) {
+      logError("Signing out other sessions after a password change failed", others.error, { route: "/settings" });
+    }
+    setBusy(false);
 
     setCurrentPassword("");
     setNewPassword("");
