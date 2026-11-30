@@ -179,8 +179,8 @@ export function RotationForm({
         <CardContent className="space-y-6 pt-6">
           <RequiredLegend />
           <div className="space-y-2">
-            <Label htmlFor="rotation-title" className="text-lg" required>Title</Label>
-            <Input {...requiredField("title")} value={values.title} maxLength={80} className={FIELD} onChange={(e) => set("title", e.target.value)}
+            <Label htmlFor="rotation-title" className="text-lg">Title</Label>
+            <Input id="rotation-title" {...invalidFieldProps("rotation-title", errors.title)} value={values.title} maxLength={80} className={FIELD} onChange={(e) => set("title", e.target.value)}
               onBlur={() => setDraft((d) => settleTitle(d, takenTitles))}
             />
             <FieldError fieldId="rotation-title" message={errors.title} />

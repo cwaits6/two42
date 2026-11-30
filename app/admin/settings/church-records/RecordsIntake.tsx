@@ -294,7 +294,7 @@ function IntakeForm({
                 Choose a {setup.destinationLabel}
               </Label>
               <Select items={items} value={destinationId} onValueChange={(v) => setDestinationId(v ?? "")}>
-                <SelectTrigger id="intake-destination" aria-required="true" className="h-12 w-full text-base">
+                <SelectTrigger id="intake-destination" className="h-12 w-full text-base">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
