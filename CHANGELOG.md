@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.35.0](https://github.com/cwaits6/two42/compare/v0.34.1...v0.35.0) (2026-11-30)
+
+
+### Features
+
+* **platform:** show the running version, and let readers open the docs for any release ([#926](https://github.com/cwaits6/two42/issues/926)) ([cd64ce8](https://github.com/cwaits6/two42/commit/cd64ce8694186ab311046f6da76d47d6badbb245))
+* **rbac:** let leaders give members parts of the job ([#925](https://github.com/cwaits6/two42/issues/925)) ([4b91da8](https://github.com/cwaits6/two42/commit/4b91da87189a236aa49586726cfafdce12796cd0))
+* **ui:** mark required form fields with an asterisk ([#927](https://github.com/cwaits6/two42/issues/927)) ([3676a16](https://github.com/cwaits6/two42/commit/3676a168b9b6b79ae2705442b79894e5438594b0))
+
 ## [0.34.1](https://github.com/cwaits6/two42/compare/v0.34.0...v0.34.1) (2026-11-29)
 
 
