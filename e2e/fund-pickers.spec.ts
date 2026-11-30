@@ -84,7 +84,7 @@ async function optionsIn(page: Page, label: string): Promise<string[]> {
 }
 
 const RECIPIENT = "Who receives it?";
-const SECOND_PERSON = "Second person (optional)";
+const SECOND_PERSON = "Second person";
 
 test("a leader of two groups is offered only the current group's members in both pickers", async ({ browser }) => {
   const baseURL = test.info().project.use.baseURL!;
