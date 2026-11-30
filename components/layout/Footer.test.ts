@@ -16,4 +16,8 @@ describe("Footer", () => {
     expect(html).toMatch(/two<span[^>]*>42<\/span>/);
     expect(html).toContain(`© ${new Date().getFullYear()} two42`);
   });
+
+  it("shows the running version beside the copyright", () => {
+    expect(html).toContain(`two42 · dev`);
+  });
 });
