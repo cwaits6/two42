@@ -38,9 +38,8 @@ export function expectRequiredConvention(root: ParentNode = document.body) {
       continue;
     }
     const fieldset = mark.closest("fieldset");
-    if (fieldset) {
-      const group = [fieldset, ...fieldset.querySelectorAll("*")];
-      expect(group.some(isRequired), `"${fieldset.querySelector("legend")?.textContent}" is starred but nothing in it is required`).toBe(true);
-    }
+    expect(fieldset, `mark in "${mark.parentElement?.textContent}" is in neither a label nor a fieldset`).not.toBeNull();
+    const group = [fieldset!, ...fieldset!.querySelectorAll("*")];
+    expect(group.some(isRequired), `"${fieldset!.querySelector("legend")?.textContent}" is starred but nothing in it is required`).toBe(true);
   }
 }
