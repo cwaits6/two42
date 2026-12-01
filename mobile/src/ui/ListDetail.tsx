@@ -1,4 +1,4 @@
-import { useRouter, type Href } from "expo-router";
+import { useIsFocused, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
@@ -15,19 +15,24 @@ export function useWide(): boolean {
  * Which item a list shows beside it on a wide window. On a narrow one, opening
  * an item pushes its own screen; and when a wide window narrows (a foldable
  * folding, Split View shrinking) the open item moves to its own screen
- * rather than disappearing.
+ * rather than disappearing. Tabs stay mounted, so only the tab in view moves
+ * its item; the others let theirs go.
  */
 export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
   const wide = useWide();
   const router = useRouter();
+  const focused = useIsFocused();
   const [selected, setSelected] = useState<T | null>(null);
   const moved = useRef<T | null>(null);
 
   useEffect(() => {
-    if (!wide && selected && moved.current !== selected) {
-      moved.current = selected;
-      router.push(hrefFor(selected));
+    if (wide || !selected || moved.current === selected) return;
+    if (!focused) {
+      setSelected(null);
+      return;
     }
+    moved.current = selected;
+    router.push(hrefFor(selected));
     // Only a change of width moves the open item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
