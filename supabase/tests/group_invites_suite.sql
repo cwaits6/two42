@@ -745,6 +745,8 @@ declare
   also_approved uuid := gen_random_uuid();
   live_after uuid := gen_random_uuid();
   only_revoked_err text := 'none';
+  two_orgs uuid := gen_random_uuid();
+  two_orgs_err text := 'none';
 begin
   perform set_config('request.headers', '{}', true);
   perform set_config('request.jwt.claims', '', true);
@@ -768,6 +770,21 @@ begin
   perform public.group_invite_redeem(tok, 'Live After', 'live-after@group-invites.example.test', 'tok-live-after', now() + interval '7 days');
   insert into auth.users (id, email) values (live_after, 'live-after@group-invites.example.test');
 
+  -- The same email approved in org B too: a signup created for org A must not
+  -- land in org B once org A's link is revoked.
+  insert into public.group_invites (org_id, group_id, created_by) values (org_a, grp_a2, leader_a2)
+    returning id, token into link, tok;
+  perform public.group_invite_redeem(tok, 'Two Orgs', 'two-orgs@group-invites.example.test', 'tok-two-orgs', now() + interval '7 days');
+  insert into public.access_requests (org_id, name, email, status)
+    values (current_setting('gi.org_b')::uuid, 'Two Orgs', 'two-orgs@group-invites.example.test', 'approved');
+  update public.group_invites set revoked_at = now() where id = link;
+  begin
+    insert into auth.users (id, email, raw_app_meta_data)
+      values (two_orgs, 'two-orgs@group-invites.example.test', jsonb_build_object('org_id', org_a));
+  exception when others then two_orgs_err := sqlstate; end;
+
+  perform set_config('gi.s6_two_orgs', two_orgs::text, true);
+  perform set_config('gi.s6_two_orgs_err', two_orgs_err, true);
   perform set_config('gi.s6_only_revoked', only_revoked::text, true);
   perform set_config('gi.s6_only_revoked_err', only_revoked_err, true);
   perform set_config('gi.s6_also_approved', also_approved::text, true);
@@ -790,6 +807,12 @@ select is(
   (select count(*)::int from public.group_members
      where group_id = current_setting('gi.grp_a2')::uuid and profile_id = current_setting('gi.s6_live_after')::uuid),
   1, 'positive control: a link that is not revoked still enrols its person');
+
+select is(current_setting('gi.s6_two_orgs_err'), 'TN001',
+  'a signup created for org A is refused, not moved to org B, once org A''s link is revoked');
+select is(
+  (select count(*)::int from public.profiles where id = current_setting('gi.s6_two_orgs')::uuid),
+  0, 'and no profile was written in either org');
 
 select * from finish();
 rollback;

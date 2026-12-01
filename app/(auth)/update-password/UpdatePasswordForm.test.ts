@@ -17,6 +17,7 @@ vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args
 const { UpdatePasswordForm } = await import("./UpdatePasswordForm");
 
 const SIGN_OUT_FAILED = "Signing out other sessions after a password change failed";
+const { SIGN_OUT_OTHERS_WAIT_MS } = await import("@/lib/auth/signOutOtherSessions");
 
 let root: Root;
 let container: HTMLElement;
@@ -68,6 +69,23 @@ describe("UpdatePasswordForm", () => {
     expect(toast.success).toHaveBeenCalledWith("Password changed.");
     expect(router.replace).toHaveBeenCalledWith("/dashboard");
     expect(logError).toHaveBeenCalledWith(SIGN_OUT_FAILED, expect.anything(), { route: "/update-password" });
+  });
+
+  it("finishes the password change, and logs, when signing out other sessions never answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      auth.signOut.mockReturnValue(new Promise(() => {}));
+      await setNewPassword();
+      expect(toast.success).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SIGN_OUT_OTHERS_WAIT_MS);
+      });
+      expect(toast.success).toHaveBeenCalledWith("Password changed.");
+    expect(router.replace).toHaveBeenCalledWith("/dashboard");
+      expect(logError).toHaveBeenCalledWith(SIGN_OUT_FAILED, expect.anything(), { route: "/update-password" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("signs nobody out when the password change fails", async () => {

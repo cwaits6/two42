@@ -6,9 +6,12 @@
 -- so the revoke's update waits for a signup already under way to commit.
 --
 -- A person whose only approval came from a revoked link is refused with TN001,
--- the same answer as no approval at all. Someone also approved another way is
--- admitted through that approval and is not enrolled in the revoked link's
--- group. Everything else in the function is unchanged.
+-- the same answer as no approval at all. Someone also approved another way in
+-- the same org (an approval, or a household invite) is admitted through that
+-- and is not enrolled in the revoked link's group. A caller that names an org
+-- in app_metadata.org_id is now refused when that org is not among the
+-- person's approvals, where before the hint was ignored: otherwise a revoke
+-- could move a signup into another org that also approved the same email.
 
 create or replace function public.handle_new_user() returns trigger
   language plpgsql security definer set search_path = ''
@@ -53,12 +56,18 @@ begin
     where lower(invite_email) = lower(new.email) and accepted_at is null
   ) matches;
 
-  -- Server-set disambiguator only: narrow within the resolved set, never
-  -- widen it. (jsonb ->> on a missing key is NULL; a malformed value should
-  -- fail the signup loudly rather than be ignored, so no exception handling
-  -- around the cast.)
+  -- Server-set: the org the caller is creating the account for. It narrows
+  -- within the resolved set and never widens it; an org outside the set means
+  -- the approval the caller relied on is gone (a link revoked mid-request), so
+  -- the signup is refused rather than landing in another org. (jsonb ->> on a
+  -- missing key is NULL; a malformed value should fail the signup loudly
+  -- rather than be ignored, so no exception handling around the cast.)
   _hint_org_id := nullif(new.raw_app_meta_data ->> 'org_id', '')::uuid;
-  if _hint_org_id is not null and _hint_org_id = any (_org_ids) then
+  if _hint_org_id is not null then
+    if not (_hint_org_id = any (_org_ids)) then
+      raise exception 'signup rejected: no approved access request or invite for % in the org it was created for', new.email
+        using errcode = 'TN001';
+    end if;
     _org_ids := array[_hint_org_id];
   end if;
 

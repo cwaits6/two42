@@ -730,7 +730,14 @@ the request client and then expires the setup links issued from that invite.
 revoked, so a revoke that skips the route still stops its links.
 `handle_new_user()` ignores an approval issued from a revoked link and takes a
 share lock on the person's invite links, so a revoke either lands before the
-account and refuses it, or waits for an account already being created.
+account or waits for an account already being created. A revoke that lands
+first refuses the account only when nothing else admits the person: an
+approved request or a pending household invite for the same email in the same
+org still does, and then the setup finishes without enrolling them in the
+revoked link's group. `setup-account` names its org in
+`app_metadata.org_id`, and the trigger refuses the signup when that org is not
+among the person's approvals, so a revoke cannot move the account into another
+org that approved the same email.
 
 ## Email quota RPC — a definer-function bypass surface
 

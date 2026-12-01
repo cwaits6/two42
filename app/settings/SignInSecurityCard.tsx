@@ -13,6 +13,7 @@ import { failureMessage } from "@/lib/errorCopy";
 import { Check, KeyRound, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { logError } from "@/lib/log";
+import { signOutOtherSessions } from "@/lib/auth/signOutOtherSessions";
 
 interface SignInSecurityCardProps {
   currentEmail: string;
@@ -135,9 +136,7 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
     }
 
     // The password is changed either way, so a failure here is logged and never shown.
-    const others = await supabase.auth
-      .signOut({ scope: "others" })
-      .catch((thrown: unknown) => ({ error: thrown }));
+    const others = await signOutOtherSessions(supabase.auth);
     if (others.error) {
       logError("Signing out other sessions after a password change failed", others.error, { route: "/settings" });
     }

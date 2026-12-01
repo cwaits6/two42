@@ -61,6 +61,7 @@ async function changePassword() {
 }
 
 const SIGN_OUT_FAILED = "Signing out other sessions after a password change failed";
+const { SIGN_OUT_OTHERS_WAIT_MS } = await import("@/lib/auth/signOutOtherSessions");
 
 describe("SignInSecurityCard password change", () => {
   beforeEach(() => {
@@ -90,6 +91,22 @@ describe("SignInSecurityCard password change", () => {
     await changePassword();
     expect(toast.success).toHaveBeenCalledWith("Password changed.");
     expect(logError).toHaveBeenCalledWith(SIGN_OUT_FAILED, expect.anything(), { route: "/settings" });
+  });
+
+  it("finishes the password change, and logs, when signing out other sessions never answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      auth.signOut.mockReturnValue(new Promise(() => {}));
+      await changePassword();
+      expect(toast.success).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SIGN_OUT_OTHERS_WAIT_MS);
+      });
+      expect(toast.success).toHaveBeenCalledWith("Password changed.");
+      expect(logError).toHaveBeenCalledWith(SIGN_OUT_FAILED, expect.anything(), { route: "/settings" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("signs nobody out when the password change fails", async () => {
