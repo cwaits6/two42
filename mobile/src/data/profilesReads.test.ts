@@ -1,21 +1,19 @@
 import { readdirSync, readFileSync } from "fs";
-import { join } from "path";
+import { pathToFileURL } from "url";
 
 import { PROFILE_COLUMNS } from "./profileColumns";
 
-const SRC = join(__dirname, "..");
+const SRC = new URL("../", pathToFileURL(`${__dirname}/`));
 
 // A member's address is read only through get_own_email() or the directory,
 // which honour hide_email; the profiles column grant leaves email out.
 const FORBIDDEN = new Set(["email", "*"]);
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
-  });
-}
+/** Every app source file under src/, relative to it. */
+const sourceFiles = () =>
+  readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter(
+    (path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path),
+  );
 
 const columnList = (select: string) => select.split(",").map((column) => column.trim());
 
@@ -44,8 +42,8 @@ describe("profile reads", () => {
   });
 
   it("select neither email nor every column anywhere in the app", () => {
-    const found = sourceFiles(SRC).flatMap((path) =>
-      profileSelects(readFileSync(path, "utf8")).map((select) => ({ path: path.slice(SRC.length + 1), select })),
+    const found = sourceFiles().flatMap((path) =>
+      profileSelects(readFileSync(new URL(path, SRC), "utf8")).map((select) => ({ path, select })),
     );
     expect(found.length).toBeGreaterThan(0);
     for (const { path, select } of found) {
