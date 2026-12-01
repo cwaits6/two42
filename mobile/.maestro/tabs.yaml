@@ -23,10 +23,11 @@ appId: app.two42.mobile
       - pressKey: Enter
       - inputText: "password123"
       - pressKey: Enter
+      # Home renders slowly on the first launch after an install.
       - extendedWaitUntil:
           visible:
             id: "group-chip"
-          timeout: 20000
+          timeout: 60000
 - takeScreenshot: ${SHOT}-1-home
 - tapOn:
     id: "group-chip"

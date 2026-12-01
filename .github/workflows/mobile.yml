@@ -112,12 +112,12 @@ jobs:
   # every screen shape. The Release build takes about 22 minutes even with the
   # Xcode cache restored, each new simulator spends about ten minutes on its
   # first boot (the first one overlaps the build), and run-flow.sh allows each
-  # flow six; the limits fit that worst case for one shape and for five.
+  # flow ten; the limits fit that worst case for one shape and for five.
   simulator:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
     if: github.event_name != 'push'
     runs-on: macos-26
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 150 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 75 || 190 }}
     env:
       SHAPES: ${{ github.event_name != 'pull_request' && '--all' || '' }}
       # The fixture backend: a simulator build with no database to sign in to.

@@ -7,9 +7,10 @@ set -euo pipefail
 
 udid=$1 label=$2 size=$3 out=$4
 flow="$(cd "$(dirname "$0")" && pwd)/tabs.yaml"
-# A whole flow takes about three minutes once the driver is up. When the
+# A whole flow takes about three minutes once the driver is up, but the first
+# launch after an install can take two more, plus a sign-in retry. When the
 # driver stops answering, the CLI can report the error and never exit.
-limit=360
+limit=600
 
 mkdir -p "$out/screenshots"
 xcrun simctl ui "$udid" content_size "$size"
