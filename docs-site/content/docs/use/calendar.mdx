@@ -14,6 +14,7 @@ sources:
   - "supabase/functions/send-event-reminders/**"
   - "supabase/functions/_shared/event-*.ts"
   - "supabase/functions/_shared/email-html.ts"
+  - "supabase/functions/_shared/expo-push.ts"
 ---
 
 ## Open the calendar
@@ -58,6 +59,8 @@ Whether you get one depends on three things:
 - **You**: turn off **Email me event reminders** in [Settings](/docs/use/settings#choose-which-emails-you-get) to stop all of them.
 
 An event that doesn't ask for replies has nobody to remind, so it sends no reminders.
+
+If you use the two42 phone app, each reminder also comes to your phone, with the event's name, date and place; tap it to open the event. Turn off **Event reminders** in the app's settings to stop them on that phone. The phone gets a reminder only when the email goes out, so turning off **Email me event reminders** stops both.
 
 If the email service asks two42 to slow down, the reminder waits a moment and is sent again, so nobody gets it twice. It can still fail to go out.
 
