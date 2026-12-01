@@ -15,6 +15,7 @@ on:
       - "components/profile/birthday.ts"
       - "lib/auth/signOutOtherSessions.ts"
       - "lib/events/replies.ts"
+      - "lib/log/core.ts"
       - "lib/meetings.ts"
       - "lib/nameField.ts"
       - "lib/names.ts"
@@ -29,6 +30,7 @@ on:
       - "supabase/functions/_shared/address-case.ts"
       - "supabase/functions/_shared/name-case.ts"
       - "supabase/functions/_shared/relationships.ts"
+      - "supabase/seed.sql"
   push:
     branches: [main]
     paths:
@@ -38,6 +40,7 @@ on:
       - "components/profile/birthday.ts"
       - "lib/auth/signOutOtherSessions.ts"
       - "lib/events/replies.ts"
+      - "lib/log/core.ts"
       - "lib/meetings.ts"
       - "lib/nameField.ts"
       - "lib/names.ts"
@@ -52,6 +55,7 @@ on:
       - "supabase/functions/_shared/address-case.ts"
       - "supabase/functions/_shared/name-case.ts"
       - "supabase/functions/_shared/relationships.ts"
+      - "supabase/seed.sql"
 
 permissions:
   contents: read

@@ -1,4 +1,4 @@
-// Generated from supabase/seed.sql: the seeded households, people and groups,
+// Hand copy of supabase/seed.sql: the seeded households, people and groups,
 // for the demo backend. Group A's id is a migration-made value in a real
 // database, so it is fixed here.
 import type { DemoGroup, DemoHousehold, DemoPerson } from "./types";

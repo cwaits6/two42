@@ -1,6 +1,7 @@
-// Mirror of lib/log/core.ts in the web app, with the same call shape and the
-// same rules about what may be written (docs/security/logging.md): never a
-// token, an address, or anything a person typed.
+// Copied from lib/log/core.ts in the web app; keep the two in step.
+// Holds only the members the app uses, and draws references from expo-crypto.
+// What may be written (docs/security/logging.md): never a token, an address,
+// or anything a person typed.
 import { getRandomValues } from "expo-crypto";
 
 export type LogLevel = "error" | "warn" | "info";

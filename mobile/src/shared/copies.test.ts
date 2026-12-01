@@ -22,6 +22,11 @@ const COPIES: Record<string, string> = {
   "shared/zone.ts": "lib/time/zone.ts",
 };
 
+// Copies that hold only some of their owner's members; each member they hold must match.
+const MEMBER_COPIES: Record<string, string> = {
+  "log.ts": "lib/log/core.ts",
+};
+
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
 
 /** Every app source file under src/, relative to it. */
@@ -39,6 +44,25 @@ function normalised(text: string): string {
 
 const read = (path: string, base: URL) => readFileSync(new URL(path, base), "utf8");
 
+/**
+ * Each top-level declaration by name, without comment lines. The platform's
+ * random source is the one expected difference: `crypto.` on the web, an
+ * import from expo-crypto in the app.
+ */
+function members(text: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const body = text
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line) && !/^import /.test(line))
+    .join("\n")
+    .replace(/\bcrypto\.getRandomValues/g, "getRandomValues");
+  for (const block of body.split(/\n(?=(?:export )?(?:const|function|type) )/)) {
+    const name = /^(?:export )?(?:const|function|type) (\w+)/.exec(block)?.[1];
+    if (name) found.set(name, block.replace(/\n\/\*\*[\s\S]*?\*\/\s*$/, "").trim());
+  }
+  return found;
+}
+
 describe("copies of web-app modules", () => {
   it("lists every file that says it is a copy, with the owner it names", () => {
     const declared = Object.fromEntries(
@@ -47,18 +71,25 @@ describe("copies of web-app modules", () => {
         return owner ? [[path, owner]] : [];
       }),
     );
-    expect(declared).toEqual({ ...COPIES, "data/profileColumns.ts": "lib/profileColumns.ts" });
+    expect(declared).toEqual({ ...COPIES, ...MEMBER_COPIES, "data/profileColumns.ts": "lib/profileColumns.ts" });
   });
 
   it("runs the mobile checks when an owner changes", () => {
     const workflow = read(".github/workflows/mobile.yml", REPO);
-    for (const owner of [...Object.values(COPIES), "lib/profileColumns.ts"]) {
+    for (const owner of [...Object.values(COPIES), ...Object.values(MEMBER_COPIES), "lib/profileColumns.ts"]) {
       expect(workflow.split(`- "${owner}"`)).toHaveLength(3);
     }
   });
 
   it.each(Object.entries(COPIES))("%s matches %s", (copy, owner) => {
     expect(normalised(read(copy, SRC))).toBe(normalised(read(owner, REPO)));
+  });
+
+  it.each(Object.entries(MEMBER_COPIES))("every member of %s matches %s", (copy, owner) => {
+    const web = members(read(owner, REPO));
+    const app = members(read(copy, SRC));
+    expect(app.size).toBeGreaterThan(0);
+    for (const [name, text] of app) expect([name, text]).toEqual([name, web.get(name)]);
   });
 
   it("reads the same profile columns as the web app", () => {
