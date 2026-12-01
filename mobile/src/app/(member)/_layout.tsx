@@ -12,7 +12,10 @@ function usePushTaps() {
   const router = useRouter();
   useEffect(() => {
     const open = (response: Notifications.NotificationResponse | null) => {
-      const target = pushTarget(response?.notification.request.content.data);
+      if (!response) return;
+      // Cleared once handled, or the next mount (another member's, after a sign-in) would open it again.
+      Notifications.clearLastNotificationResponse();
+      const target = pushTarget(response.notification.request.content.data);
       if (target) router.push(target as Href);
     };
     // A tap that launched the app arrives before this listener exists.
