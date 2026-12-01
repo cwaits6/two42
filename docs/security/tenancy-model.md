@@ -54,6 +54,21 @@ Rules that make these safe:
   of any kind, and `createClient()` takes no org argument. A session is the
   only thing that resolves an org through the helpers; the pre-login
   surfaces are the token rows above.
+- **The phone app's bearer token is the same session.** On a request with
+  no auth cookies, `createClient()` (`lib/supabase/server.ts`) forwards an
+  `Authorization: Bearer <Supabase access token>` header, but only after
+  `auth.getUser(token)` accepts it; an unknown, expired or signed-out token
+  builds an anonymous client, so the route's own sign-in check refuses it.
+  A token the Auth server failed to check is refused the same way (and
+  logged), so a 401 alone does not show the session has ended; a client
+  refreshes its session before treating it as signed out.
+  The token is the member's own JWT, so it resolves the same `auth.uid()`
+  and org as their cookie session and every route's org checks apply
+  unchanged. Cookies win when a request sends both. The proxy lets `/api/*`
+  through without a session (each route checks its own), and lets a
+  cookie-less request carrying a bearer header through to the prayer-request
+  routes under `/g/<id>/prayer/requests`, whose handlers check it through
+  `createClient()` the same way; every page still requires the cookie session.
 - The app-layer complement is **`resolveRequestOrgId()`** (`lib/org.ts`):
   the single fail-closed helper that resolves a request's org through
   `app_request_org_id()` for a caller that holds a session but no org id of

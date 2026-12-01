@@ -62,7 +62,8 @@ Full rationale, the helper inventory, and the deviations register: [`docs/securi
              supabase/functions/send-serving-reminders/index.ts \
              supabase/functions/clean-up-expired-data/index.ts \
              supabase/functions/send-supper-reminders/index.ts \
-             supabase/functions/refresh-church-records/index.ts
+             supabase/functions/refresh-church-records/index.ts \
+             supabase/functions/send-announcement-pushes/index.ts
   ```
 
 - **Every `index.ts` entry point is type-checked on every PR** (CWA-45 / #311). Their esm.sh import is pinned to an exact version (`@supabase/supabase-js@2.110.9`) with a `deno.lock` integrity entry, and the `deno-test` job in `.github/workflows/supabase.yml` runs `deno check --frozen` on all of them as a failing step (no `continue-on-error`). Every deno step in that job runs `--frozen`, so a stale `deno.lock` fails it instead of being rewritten in the runner. `deno.lock` covers only what the edge functions import: the job sets `DENO_NO_PACKAGE_JSON=1`, because otherwise Deno copies `package.json`'s dependency list into the lock and every npm bump would fail the job until the lock was refreshed by hand. With that set Deno has no automatic lockfile, so each command names it with `--lock=deno.lock`. Run the commands exactly as above: without the variable, Deno writes the `package.json` list back into the lock and the job fails on it. To refresh the lock after changing an edge-function import, run them once with `--frozen=false`. The job is a required check in `main`'s branch protection, so a red `Edge function unit tests` blocks the merge. Post-merge, `supabase functions deploy` compiles them again, after `supabase db push` and before the new app goes live, so a broken entry point that reached `main` stops the deploy with the schema already migrated and the old app still live. Run `deno check` on all of them yourself before pushing.

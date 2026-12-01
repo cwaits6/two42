@@ -25,6 +25,15 @@ create function pg_temp.answered(_at timestamptz, _status int, _timed_out boolea
   values (nextval('response_ids'), _status, _timed_out, _at + interval '40 seconds');
 $$;
 
+-- The announcement job fires every 5 minutes; a firing's window sees its
+-- runs at :00, :05 and :10.
+create function pg_temp.pushed(_at timestamptz) returns void language sql as $$
+  select pg_temp.ran('send-announcement-pushes', _at + m * interval '5 minutes')
+  from generate_series(0, 2) as m;
+  select pg_temp.answered(_at + m * interval '5 minutes', 200)
+  from generate_series(0, 2) as m;
+$$;
+
 create function pg_temp.problems(_now timestamptz) returns text language sql stable as $$
   select (private.scheduled_jobs_check(_now) -> 'problems')::text;
 $$;
@@ -37,6 +46,7 @@ begin
   for h in 4..9 loop
     perform pg_temp.ran('send-serving-reminders-hourly', make_timestamptz(2031, 3, 5, h, 0, 0, 'UTC'));
     perform pg_temp.answered(make_timestamptz(2031, 3, 5, h, 0, 0, 'UTC'), 200);
+    perform pg_temp.pushed(make_timestamptz(2031, 3, 5, h, 0, 0, 'UTC'));
   end loop;
   perform pg_temp.ran('clean-up-expired-data-nightly', '2031-03-05T09:00:00Z');
   perform pg_temp.answered('2031-03-05T09:00:00Z', 200);
@@ -45,14 +55,18 @@ end $$;
 select is(pg_temp.problems('2031-03-05T09:30:00Z'), '[]', 'a clean six hours reports no problem');
 select is(
   (select count(*)::int from jsonb_object_keys(private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'jobs')),
-  7, 'six hourly firings and the nightly cleanup are each checked');
+  13, 'six hourly firings, six announcement firings and the nightly cleanup are each checked');
 select is(
   private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'responses' -> '09:00',
-  '{"200": 2}'::jsonb, 'the 09:00 firing''s two responses are counted');
+  '{"200": 5}'::jsonb, 'the 09:00 firing''s five responses are counted');
 select is(
   private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'window',
   '{"from": "2031-03-05T04:00:00+00:00", "to": "2031-03-05T09:00:00+00:00"}'::jsonb,
   'the window is the six firings before the check');
+select is(
+  private.scheduled_jobs_check('2031-03-05T09:05:00Z') -> 'window' ->> 'to',
+  '2031-03-05T08:00:00+00:00',
+  'a firing whose 15 minutes are still open is not checked yet');
 select ok(private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%return_message%'
   and private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%content%',
   'the result names no return message or response body');
@@ -60,7 +74,11 @@ select ok(private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%
 -- A later window: the hourly job at 10:00 never ran, at 11:00 got a 500,
 -- at 12:00 answered nothing, and at 13:00 got a 401.
 do $$
+declare h int;
 begin
+  for h in 10..15 loop
+    perform pg_temp.pushed(make_timestamptz(2031, 3, 5, h, 0, 0, 'UTC'));
+  end loop;
   perform pg_temp.answered('2031-03-05T10:00:00Z', 200);
   perform pg_temp.ran('send-serving-reminders-hourly', '2031-03-05T11:00:00Z');
   perform pg_temp.answered('2031-03-05T11:00:00Z', 500);
@@ -84,18 +102,22 @@ select is(
     '1 response(s) at 13:00 were not 200',
     '1 response(s) at 15:00 were not 200',
     'a job at 13:00 got a 401, so the vault key may match none of the function''s keys',
-    'expected 1 response(s) at 12:00, found 0',
+    'expected 4 response(s) at 12:00, found 3',
     'send-serving-reminders-hourly at 10:00: job run is missing',
     'send-serving-reminders-hourly at 15:00: job run is failed'
   ),
   'a missing run, a 500, a missing response, a 401, a failed run and a timeout are each named with their hour');
 select is(
   private.scheduled_jobs_check('2031-03-05T15:30:00Z') -> 'responses' -> '15:00',
-  '{"200": 2, "timed out": 1}'::jsonb, 'a timed-out response is counted as such');
+  '{"200": 5, "timed out": 1}'::jsonb, 'a timed-out response is counted as such');
 
 -- The 1st of the month at 15:00 expects the monthly broadcast too.
 do $$
+declare h int;
 begin
+  for h in 10..15 loop
+    perform pg_temp.pushed(make_timestamptz(2031, 4, 1, h, 0, 0, 'UTC'));
+  end loop;
   perform pg_temp.ran('send-serving-reminders-hourly', '2031-04-01T15:00:00Z');
   perform pg_temp.ran('send-event-reminders-daily', '2031-04-01T15:00:00Z');
   perform pg_temp.ran('send-supper-reminders-daily', '2031-04-01T15:00:00Z');
@@ -108,19 +130,42 @@ end $$;
 select is(
   (select jsonb_agg(p order by p) from jsonb_array_elements_text(private.scheduled_jobs_check('2031-04-01T15:20:00Z') -> 'problems') p),
   jsonb_build_array(
-    'expected 1 response(s) at 10:00, found 0',
-    'expected 1 response(s) at 11:00, found 0',
-    'expected 1 response(s) at 12:00, found 0',
-    'expected 1 response(s) at 13:00, found 0',
-    'expected 1 response(s) at 14:00, found 0',
-    'expected 4 response(s) at 15:00, found 3',
+    'expected 4 response(s) at 10:00, found 3',
+    'expected 4 response(s) at 11:00, found 3',
+    'expected 4 response(s) at 12:00, found 3',
+    'expected 4 response(s) at 13:00, found 3',
+    'expected 4 response(s) at 14:00, found 3',
+    'expected 7 response(s) at 15:00, found 6',
     'send-serving-reminders-hourly at 10:00: job run is missing',
     'send-serving-reminders-hourly at 11:00: job run is missing',
     'send-serving-reminders-hourly at 12:00: job run is missing',
     'send-serving-reminders-hourly at 13:00: job run is missing',
     'send-serving-reminders-hourly at 14:00: job run is missing'
   ),
-  'on the 1st, four responses are expected at 15:00, and every hour with nothing is named');
+  'on the 1st, the monthly broadcast is expected at 15:00 too, and every hour with nothing is named');
+
+-- A clean window but for one announcement firing that never answered.
+do $$
+declare h int;
+begin
+  for h in 4..9 loop
+    perform pg_temp.ran('send-serving-reminders-hourly', make_timestamptz(2031, 6, 4, h, 0, 0, 'UTC'));
+    perform pg_temp.answered(make_timestamptz(2031, 6, 4, h, 0, 0, 'UTC'), 200);
+    perform pg_temp.ran('send-announcement-pushes', make_timestamptz(2031, 6, 4, h, 0, 0, 'UTC'));
+    perform pg_temp.answered(make_timestamptz(2031, 6, 4, h, 0, 0, 'UTC'), 200);
+    perform pg_temp.ran('send-announcement-pushes', make_timestamptz(2031, 6, 4, h, 5, 0, 'UTC'));
+    perform pg_temp.answered(make_timestamptz(2031, 6, 4, h, 5, 0, 'UTC'), 200);
+    perform pg_temp.ran('send-announcement-pushes', make_timestamptz(2031, 6, 4, h, 10, 0, 'UTC'));
+    if h <> 7 then
+      perform pg_temp.answered(make_timestamptz(2031, 6, 4, h, 10, 0, 'UTC'), 200);
+    end if;
+  end loop;
+  perform pg_temp.ran('clean-up-expired-data-nightly', '2031-06-04T09:00:00Z');
+  perform pg_temp.answered('2031-06-04T09:00:00Z', 200);
+end $$;
+
+select is(pg_temp.problems('2031-06-04T09:30:00Z'), '["expected 4 response(s) at 07:00, found 3"]',
+  'an announcement firing with no response is named with its hour');
 
 -- A job scheduled partway through a window: the hours before its first run
 -- are not expected, on a day earlier than any other run.
@@ -194,6 +239,40 @@ select is(
     'send-event-reminders-daily at 16:00: job run is missing'
   ),
   'a 16:00 firing missed after the job first ran at that hour is reported');
+
+-- The announcement job first runs whenever its migration lands, mostly
+-- partway through an hour. Its earlier runs are set aside so these are its
+-- first.
+create function pg_temp.first_pushes_from(_first timestamptz) returns void language plpgsql as $$
+declare h int;
+begin
+  delete from cron.job_run_details
+  where jobid = (select jobid from cron.job where jobname = 'send-announcement-pushes');
+  for h in 9..14 loop
+    perform pg_temp.ran('send-serving-reminders-hourly', make_timestamptz(2031, 7, 2, h, 0, 0, 'UTC'));
+    perform pg_temp.answered(make_timestamptz(2031, 7, 2, h, 0, 0, 'UTC'), 200);
+  end loop;
+  perform pg_temp.ran('clean-up-expired-data-nightly', '2031-07-02T09:00:00Z');
+  perform pg_temp.answered('2031-07-02T09:00:00Z', 200);
+  perform pg_temp.ran('send-announcement-pushes', _first + m * interval '5 minutes')
+  from generate_series(0, (extract(epoch from '2031-07-02T14:15:00Z'::timestamptz - _first) / 300)::int - 1) as m;
+  perform pg_temp.answered(_first + m * interval '5 minutes', 200)
+  from generate_series(0, (extract(epoch from '2031-07-02T14:15:00Z'::timestamptz - _first) / 300)::int - 1) as m;
+end $$;
+
+savepoint first_run;
+do $$ begin perform pg_temp.first_pushes_from('2031-07-02T11:40:00Z'); end $$;
+select is(pg_temp.problems('2031-07-02T14:30:00Z'), '[]',
+  'a job first run after its hour''s window is expected from the next hour');
+rollback to savepoint first_run;
+
+do $$ begin perform pg_temp.first_pushes_from('2031-07-02T11:05:00Z'); end $$;
+select is(pg_temp.problems('2031-07-02T14:30:00Z'), '[]',
+  'a job first run inside a window is expected there only as often as it ran');
+select is(
+  private.scheduled_jobs_check('2031-07-02T14:30:00Z') -> 'responses' -> '11:00',
+  '{"200": 3}'::jsonb, 'that window counts the hourly response and its two');
+rollback to savepoint first_run;
 
 -- The hosted check runs with a read-only token, as supabase_read_only_user.
 select ok(

@@ -1,13 +1,56 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { logWarn } from "@/lib/log";
 
+type NamedCookie = { name: string };
+
+export function hasAuthCookie(all: NamedCookie[]): boolean {
+  // A session cookie, possibly chunked (`.0`, `.1`); not the PKCE `-code-verifier`.
+  return all.some((c) => /-auth-token(\.\d+)?$/.test(c.name));
+}
+
+export function bearerToken(requestHeaders: Pick<Headers, "get">): string | null {
+  const match = /^Bearer\s+(\S+)$/i.exec(requestHeaders.get("authorization") ?? "");
+  return match ? match[1] : null;
+}
+
+const noCookies = { getAll: () => [], setAll: () => undefined };
+
+/**
+ * A request from the phone app carries the member's Supabase access token as
+ * `Authorization: Bearer`. Only a token the Auth server accepts is forwarded:
+ * an unknown, expired or signed-out one reads as an anonymous request, so the
+ * route's own sign-in check answers 401. So does a token that could not be
+ * checked because the Auth server failed, which is logged.
+ */
+async function verifiedBearer(): Promise<string | null> {
+  const token = bearerToken(await headers());
+  if (!token) return null;
+  const { data, error } = await createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { cookies: noCookies }
+  ).auth.getUser(token);
+  const rejected = typeof error?.status === "number" && error.status >= 400 && error.status < 500;
+  if (error && !rejected) {
+    logWarn("bearer token check failed", error);
+  }
+  return !error && data.user ? token : null;
+}
+
+/**
+ * The request client: the signed-in member's cookies, or, on a request with
+ * no auth cookies, a verified bearer token. Cookies win when both are sent.
+ */
 export async function createClient() {
   const cookieStore = await cookies();
+  const bearer = hasAuthCookie(cookieStore.getAll()) ? null : await verifiedBearer();
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      ...(bearer ? { global: { headers: { Authorization: `Bearer ${bearer}` } } } : {}),
       cookies: {
         getAll() {
           return cookieStore.getAll();

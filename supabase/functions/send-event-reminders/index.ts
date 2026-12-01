@@ -7,8 +7,11 @@
 //     17:00 UTC: remind the people who replied Yes or Maybe before each date
 //     of an event, as many days ahead as the event chose, recorded in
 //     event_reminder_passes / event_reminder_sends so a rerun never sends
-//     twice — see _shared/event-reminders.ts. The first firing sends; the
-//     other two finish what a failed or cut-off firing left. Scheduled by
+//     twice — see _shared/event-reminders.ts. Each reminder sent also goes
+//     to the person's phones with Event reminders on (_shared/expo-push.ts).
+//     The first firing sends; the other two finish the emails a failed or
+//     cut-off firing left. A push goes once, with its email: one Expo refuses
+//     is not retried, since the sent record already covers it. Scheduled by
 //     supabase/migrations/20261117000000_event_reminder_choices.sql.
 //   - before dates (no body, or a body with no mode): the mode the job ran
 //     with before it posted a mode, with no sent record and no reminder for the
@@ -43,11 +46,13 @@ import {
 } from "../_shared/event-recipients.ts";
 import {
   type EventReminder,
+  eventReminderNotice,
   type EventRemindersClient,
   reminderMode,
   runEventReminders,
 } from "../_shared/event-reminders.ts";
 import { localDay } from "../_shared/event-dates.ts";
+import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { formatReminderDate } from "../_shared/event-time.ts";
 import { listGroups, type GroupClient } from "../_shared/groups.ts";
 import { eventReminderEmail, greetingName } from "../_shared/email-html.ts";
@@ -67,6 +72,9 @@ import {
 import { logError, logInfo, logWarn } from "../_shared/log.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
+// Optional: Expo accepts unauthenticated sends unless the project requires
+// an access token.
+const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") || undefined;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SECRET_KEY = resolveServiceKey();
 
@@ -105,6 +113,10 @@ const BRANDING_DEFAULTS = {
 // limit and the 120 s pg_net timeout the job's migration sets, so the caller
 // records the response. What is left waits for the next firing of the cycle.
 const EVENT_BUDGET_MS = 90_000;
+// Pushes and their receipts stop here, so a date that settles late in the
+// budget still answers the caller in time. A reminder left unpushed is
+// reported as a failed push; its email has gone out.
+const PUSH_DEADLINE_MS = 110_000;
 // Resend allows 10 requests a second per team.
 const SEND_SPACING_MS = 110;
 
@@ -134,10 +146,15 @@ async function sendEmail(
 async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
   let lastSendAt = 0;
-  return await runEventReminders(supabase as unknown as EventRemindersClient, orgs, {
+  const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+    accessToken: EXPO_ACCESS_TOKEN,
+    remainingMs: () => PUSH_DEADLINE_MS - (Date.now() - startedAt),
+  });
+  const run = await runEventReminders(supabase as unknown as EventRemindersClient, orgs, {
     now: new Date(startedAt),
     elapsed: () => Date.now() - startedAt,
     budgetMs: EVENT_BUDGET_MS,
+    push: (org, sent) => pusher.push(org.id, "event_reminders", sent.map((r) => eventReminderNotice(r, org.timezone))),
     sender: (org) => {
       const branding = resolveEmailBranding(
         org.branding,
@@ -178,6 +195,8 @@ async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
       };
     },
   });
+  await pusher.finish();
+  return { ...run, pushes: pusher.totals };
 }
 
 // ── Before dates: per-org run ─────────────────────────────────────────────────
@@ -311,13 +330,19 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
     if (mode === "dates") {
       const run = await runDatesMode(supabase, orgs);
       // One line at most, and none for a firing that did nothing.
-      if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0) {
+      // A receipt error is only known after finish(), so it is not in failedItems.
+      const pushesFailed = run.pushes.failed > 0 || run.pushes.unknown > 0;
+      if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
         logInfo("dates run", {
           route: "send-event-reminders",
           ids: {
             due: run.due,
             sent: run.emailsSent,
             rejected: run.emailsFailed,
+            pushed: run.pushes.sent,
+            pushesFailed: run.pushes.failed,
+            pushesUnconfirmed: run.pushes.unknown,
+            phonesForgotten: run.pushes.forgotten,
             capped: run.capped,
             orgsFailed: run.failed.length,
             eventsFailed: run.failedItems.length,
@@ -329,7 +354,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
       // Running out of time or being rate limited is not a failure: the next
       // firing of the cycle picks up what is left through the sent record.
       return new Response(JSON.stringify({ mode, ...run }), {
-        status: run.failed.length > 0 || run.failedItems.length > 0 ? 500 : 200,
+        status: run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed ? 500 : 200,
         headers: { "Content-Type": "application/json" },
       });
     }

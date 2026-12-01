@@ -5,6 +5,8 @@ sources:
   - "app/g/[groupId]/announcements/**"
   - "components/announcements/**"
   - "lib/announcements.ts"
+  - "supabase/functions/send-announcement-pushes/**"
+  - "supabase/functions/_shared/announcement-pushes.ts"
 ---
 
 ## Read announcements
@@ -13,7 +15,7 @@ Select **Announcements** in the menu. The page lists the group's published annou
 
 Recent announcements also show under **New in the group** on the group's [Home](/docs/use/group-home#new-in-the-group).
 
-Announcements aren't emailed. Members see them in two42 only.
+Announcements aren't emailed. The two42 phone app isn't out yet. Once it is, members who use it will get each new announcement on their phone within 5 minutes of it being published, with its title and the group's name; tapping it will open the announcement. A scheduled announcement will come when it's published, and whoever added it won't get it. Turning off **Announcements** in the app's settings will stop them on that phone.
 
 ## Add an announcement
 

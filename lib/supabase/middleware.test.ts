@@ -219,6 +219,62 @@ describe("legacy group routes and the group cookie", () => {
     expect(location(await updateSession(get("/give-thanks")))).toBeNull();
   });
 
+  it("passes a bearer request with no cookies through to the API for the route to check", async () => {
+    const req = new NextRequest("https://two42.io/api/profile", {
+      headers: { host: "two42.io", authorization: "Bearer token" },
+    });
+    const res = await updateSession(req);
+    expect(location(res)).toBeNull();
+    expect(res.status).toBe(200);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("drops a bearer token on its way to a page, and keeps it for the API and prayer-request routes", async () => {
+    const forwarded = async (path: string) => {
+      const res = await updateSession(
+        new NextRequest(`https://two42.io${path}`, {
+          headers: { host: "two42.io", authorization: "Bearer token" },
+        })
+      );
+      return res.headers.get("x-middleware-request-authorization");
+    };
+    expect(await forwarded("/profile")).toBeNull();
+    expect(await forwarded("/settings")).toBeNull();
+    expect(await forwarded("/api/profile")).toBe("Bearer token");
+    expect(await forwarded(`/g/${A}/prayer/requests`)).toBe("Bearer token");
+  });
+
+  it("passes a cookie-less bearer request through to the prayer-request routes", async () => {
+    const bearer = (path: string, cookie?: string) =>
+      new NextRequest(`https://two42.io${path}`, {
+        method: "POST",
+        headers: { host: "two42.io", authorization: "Bearer token", ...(cookie ? { cookie } : {}) },
+      });
+    for (const path of [
+      `/g/${A}/prayer/requests`,
+      `/g/${A}/prayer/requests/${B}`,
+      `/g/${A}/prayer/requests/${B}/comments`,
+      `/g/${A}/prayer/requests/${B}/comments/${Z}`,
+    ]) {
+      const res = await updateSession(bearer(path));
+      expect(location(res)).toBeNull();
+      expect(res.status).toBe(200);
+    }
+    // Only the prayer-request routes, and only without auth cookies.
+    expect(location(await updateSession(bearer(`/g/${A}/prayer`)))).toBe(
+      `/login?redirect=%2Fg%2F${A}%2Fprayer`
+    );
+    expect(location(await updateSession(bearer(`/g/${A}/dashboard`)))).toBe(
+      `/login?redirect=%2Fg%2F${A}%2Fdashboard`
+    );
+    expect(
+      location(await updateSession(bearer(`/g/${A}/prayer/requests`, "sb-x-auth-token=expired")))
+    ).toBe(`/login?redirect=%2Fg%2F${A}%2Fprayer%2Frequests`);
+    expect(location(await updateSession(get(`/g/${A}/prayer/requests`)))).toBe(
+      `/login?redirect=%2Fg%2F${A}%2Fprayer%2Frequests`
+    );
+  });
+
   it("sends a signed-in visitor from the sign-in forms to Home", async () => {
     signedIn({ memberships: membershipRows });
     expect(location(await updateSession(get("/login?redirect=%2Fadmin")))).toBe("/dashboard");

@@ -210,6 +210,7 @@ repository's CI runs it against the hosted project every six hours.
 | `send-serving-reminders-hourly` | Every hour, on the hour | `send-serving-reminders` |
 | `send-serving-monthly-broadcast` | 15:00 on the 1st | `send-serving-reminders` |
 | `clean-up-expired-data-nightly` | 09:00 daily | `clean-up-expired-data` |
+| `send-announcement-pushes` | Every 5 minutes | `send-announcement-pushes` |
 
 `refresh-church-records`, which copies details from a connected church's
 records, has no migration schedule: an operator who turns church records on
@@ -228,12 +229,13 @@ migrations, deploy the functions and set their secrets:
 npx supabase login
 npx supabase link --project-ref <project-ref>
 npx supabase db push --remote
-npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records
+npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes
 npx supabase secrets set RESEND_API_KEY=<key> SITE_URL=https://your.domain \
   SERVING_LINK_SECRET=<secret> EMAIL_FROM='Your Church <noreply@your.domain>'
 ```
 
-Then create the two Vault secrets above. Repeat `db push --remote` and
+If the phone app's Expo project requires an access token for push, also set
+`EXPO_ACCESS_TOKEN`. Then create the two Vault secrets above. Repeat `db push --remote` and
 `functions deploy` after every update, in that order, then deploy the app.
 Each asks before it changes the project, unless `--yes` is passed or
 `SUPABASE_YES` is exported in the shell.

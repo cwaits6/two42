@@ -65,7 +65,8 @@ deno check --lock=deno.lock --frozen supabase/functions/send-event-reminders/ind
            supabase/functions/send-serving-reminders/index.ts \
            supabase/functions/clean-up-expired-data/index.ts \
            supabase/functions/send-supper-reminders/index.ts \
-           supabase/functions/refresh-church-records/index.ts
+           supabase/functions/refresh-church-records/index.ts \
+           supabase/functions/send-announcement-pushes/index.ts
 ```
 
 CI runs the same three steps in the `deno-test` job. After changing an edge function's imports, refresh the lock by running them once with `--frozen=false`.

@@ -53,7 +53,7 @@ jobs:
         run: npx supabase db push --remote --yes
 
       - name: Deploy edge functions
-        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records --yes
+        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes --yes
 
   schema-dump:
     name: Commit staging's schema dump
