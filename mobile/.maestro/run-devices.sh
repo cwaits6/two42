@@ -23,8 +23,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP_ID=app.two42.mobile
-WARM_UP_SECONDS=150
 
 runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
 
@@ -58,14 +56,6 @@ quiet_keyboard() {
   for key in KeyboardAutocorrection KeyboardPrediction KeyboardContinuousPathEnabled; do
     xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool false || return 1
   done
-}
-
-# The first launch after an install takes about two minutes on the runner.
-# Spending it here keeps it out of the first flow's time limit.
-warm_up() {
-  xcrun simctl launch "$1" "$APP_ID" >/dev/null || return 1
-  sleep "$WARM_UP_SECONDS"
-  xcrun simctl terminate "$1" "$APP_ID" || true
 }
 
 # One more attempt when a flow fails: the driver on a shared runner stalls now
@@ -130,7 +120,6 @@ for shape in "${shapes[@]}"; do
     echo "$slug: simulator setup failed" | tee -a "$OUT/devices.txt"
     failed=1
   else
-    warm_up "$udid" || echo "$slug: warm-up launch failed" | tee -a "$OUT/devices.txt"
     for size in large accessibility-extra-extra-extra-large; do
       label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
       run_flow "$udid" "$label" "$size" || failed=1

@@ -111,9 +111,9 @@ jobs:
   # On a pull request: one build, one standard iPhone. Weekly and on request:
   # every screen shape. The Release build takes about 22 minutes even with the
   # Xcode cache restored, each new simulator spends about ten minutes on its
-  # first boot (the first one overlaps the build), the warm-up launch takes
-  # two and a half, and each flow may run ten minutes twice. The limits fit
-  # that worst case for one shape (about 85 minutes) and for five (about 290).
+  # first boot (the first one overlaps the build), and each flow may run ten
+  # minutes twice. The limits fit that worst case for one shape (about 75
+  # minutes) and for five (about 275).
   simulator:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
     if: github.event_name != 'push'

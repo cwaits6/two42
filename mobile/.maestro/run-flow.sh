@@ -7,7 +7,8 @@ set -euo pipefail
 
 udid=$1 label=$2 size=$3 out=$4
 flow="$(cd "$(dirname "$0")" && pwd)/tabs.yaml"
-# A whole flow takes about three minutes once the driver is up, plus a sign-in
+# A whole flow takes about three minutes once the driver is up, plus about two
+# for its opening clearState launch, which reinstalls the app, and a sign-in
 # retry. When the driver stops answering, the CLI can report the error and
 # never exit.
 limit=600
