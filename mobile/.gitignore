@@ -41,6 +41,7 @@ example
 # generated native folders
 /ios
 /android
+/build
 
 # simulator screenshots taken by hand or downloaded from CI
 screenshots/

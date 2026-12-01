@@ -56,12 +56,17 @@ on:
       - "supabase/functions/_shared/name-case.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
+  # The full set of screen shapes, which takes over an hour, runs weekly and
+  # on request rather than on every pull request.
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: mobile-${{ github.ref }}
+  group: mobile-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -103,22 +108,26 @@ jobs:
           EXPO_PUBLIC_API_URL: https://two42.io
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
+  # On a pull request: one build, one standard iPhone. Weekly and on request:
+  # every screen shape. Each new simulator spends about ten minutes on its
+  # first boot, so the full set takes over an hour.
   simulator:
-    name: Mobile iOS simulator build and screenshots
+    name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
+    if: github.event_name != 'push'
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 120 }}
     env:
+      SHAPES: ${{ github.event_name != 'pull_request' && '--all' || '' }}
       # The fixture backend: a simulator build with no database to sign in to.
       # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
       EXPO_PUBLIC_DEMO_MODE: "1"
       EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
       EXPO_PUBLIC_API_URL: https://two42.io
+      # Keep in step with mobile/scripts/ios-local-check.sh.
       MAESTRO_VERSION: cli-2.13.0
       MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
-      # The default leaves too little room for the driver to start on a
-      # simulator that has just finished its first boot.
-      MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,8 +141,23 @@ jobs:
 
       - run: npm ci
 
+      - name: Restore the CocoaPods cache
+        id: pods
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts') }}
+
       - name: Generate the iOS project
         run: npx expo prebuild --platform ios --clean
+
+      - name: Restore the Xcode build cache
+        id: derived
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: derived-${{ hashFiles('mobile/package-lock.json', 'mobile/ios/Podfile.lock', 'mobile/app.config.ts') }}
+          restore-keys: derived-
 
       - name: Build for the simulator
         run: |
@@ -148,6 +172,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build | tail -n 200
 
+      # Saved before the flows run, so a failed flow still leaves the caches warm.
+      - name: Save the CocoaPods cache
+        if: steps.pods.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.pods.outputs.cache-primary-key }}
+
+      - name: Save the Xcode build cache
+        if: steps.derived.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: ${{ steps.derived.outputs.cache-primary-key }}
+
       - name: Install Maestro
         run: |
           curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
@@ -156,12 +195,11 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
-      # Each new simulator spends about ten minutes on its first boot; a flow
-      # that stops answering is cut off by run-devices.sh after ten minutes.
-      - name: Open every tab on each screen shape
-        timeout-minutes: 60
+      # run-flow.sh stops each flow after six minutes and counts it as failed.
+      - name: Open every tab at the default and the largest text size
         run: |
-          .maestro/run-devices.sh \
+          # shellcheck disable=SC2086 # SHAPES is empty or one flag
+          .maestro/run-devices.sh $SHAPES \
             "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" \
             "$RUNNER_TEMP/screens"
 

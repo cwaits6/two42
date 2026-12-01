@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs tabs.yaml once on a booted simulator at one text size and copies its
+# screenshots to OUT/screenshots. Usage: run-flow.sh UDID LABEL SIZE OUT
+# SIZE is a simctl content size: large is the default,
+# accessibility-extra-extra-extra-large the largest.
+set -euo pipefail
+
+udid=$1 label=$2 size=$3 out=$4
+flow="$(cd "$(dirname "$0")" && pwd)/tabs.yaml"
+# A whole flow takes about three minutes once the driver is up. When the
+# driver stops answering, the CLI can report the error and never exit.
+limit=360
+
+mkdir -p "$out/screenshots"
+xcrun simctl ui "$udid" content_size "$size"
+status=0
+perl -e "alarm $limit; exec @ARGV" \
+  maestro --device "$udid" test --test-output-dir "$out/maestro-$label" -e SHOT="$label" "$flow" || status=$?
+if [ "$status" -ne 0 ]; then
+  echo "$label: flow failed or ran past ${limit}s (status $status)" | tee -a "$out/devices.txt"
+  # The XCTest driver outlives a killed CLI on the simulator.
+  pkill -f "maestro-driver-ios" 2>/dev/null || true
+fi
+# Maestro keeps takeScreenshot output under the run's own output folder.
+find "$out/maestro-$label" -path '*/takeScreenshot/*.png' -exec cp {} "$out/screenshots/" \; 2>/dev/null || true
+exit "$status"

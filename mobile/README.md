@@ -60,12 +60,40 @@ LOCAL_SUPABASE_KEY=<publishable key from npx supabase status> \
   npx jest -c jest.local.config.js
 ```
 
-`.github/workflows/mobile.yml` runs the same checks on Linux, then builds the
-app for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml` on
-a standard iPhone and a large iPad, at the default and the largest
-accessibility text size. The screenshots are the run's `mobile-screenshots`
-artifact. Each run boots a new simulator, so adding a shape to the list in
-`.maestro/run-devices.sh` adds about fifteen minutes.
+`.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
+request it then builds the app once for the iOS Simulator on a macOS runner
+and runs `.maestro/tabs.yaml` on a standard iPhone (iPhone 17, or the closest
+the runner has) at the default and the largest accessibility text size; each
+flow is stopped after six minutes and counted as failed. Weekly, and when run
+by hand from the Actions tab, the same job covers every screen shape: an
+iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the
+widest iPhone the runner offers, and a 13-inch iPad. The screenshots are the
+run's `mobile-screenshots` artifact. The simulator job is not a required
+check.
+
+## Check it on the Simulator before pushing
+
+`scripts/ios-local-check.sh` runs the pull request's simulator check on this
+Mac. It needs:
+
+- Xcode, the full app. The script sets `DEVELOPER_DIR` to
+  `/Applications/Xcode.app/Contents/Developer` unless it is already set.
+- Java 21: `brew install openjdk@21`. The script points `JAVA_HOME` at it
+  unless it is already set.
+- `jq`: `brew install jq`.
+- A booted iPhone simulator: `open -a Simulator`.
+
+```bash
+cd mobile
+scripts/ios-local-check.sh
+```
+
+It downloads Maestro 2.13.0 once into `~/.cache/two42-maestro` and checks its
+SHA-256, generates the iOS project, makes a Release simulator build of the demo
+app, installs it on the booted iPhone, and runs `.maestro/tabs.yaml` at the
+default and the largest text size. Screenshots land in
+`build/ios-check/screenshots`. The simulator is set back to the default text
+size at the end.
 
 ## Run it on the Simulator
 
