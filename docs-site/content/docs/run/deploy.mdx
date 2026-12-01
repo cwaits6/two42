@@ -8,6 +8,7 @@ sources:
   - "lib/publicHost.ts"
   - "lib/supabase/middleware.ts"
   - "proxy.ts"
+  - "lib/attemptLimit.ts"
   - "components/layout/StagingBanner.tsx"
   - "app/api/auth/callback/route.ts"
   - "components/GoogleMapsScript.tsx"
@@ -60,6 +61,8 @@ Accounts are created on the server, already confirmed, from the setup link, so s
 1. Import the repository at [vercel.com/new](https://vercel.com/new), or into any host that runs a Next.js server on Node.js 26.
 2. Set the app variables from [Environment variables](/docs/run/environment#app-variables), with `NEXT_PUBLIC_SITE_URL` set to your production origin.
 3. Deploy, and attach your domain.
+
+On a host other than Vercel, the proxy or load balancer in front of the app must replace any `X-Forwarded-For` header the client sends with the client's real address. The invite link signup limit counts tries per address from that header, so a header passed through unchanged lets one person reset the limit on every try. Vercel already replaces it.
 
 The app answers only on the `NEXT_PUBLIC_SITE_URL` host, the `NEXT_PUBLIC_LANDING_URL` host when it is set ([One host or two](#one-host-or-two)), `localhost`, `127.0.0.1` and any `*.vercel.app` host. Every other host gets a 404.
 

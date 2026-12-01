@@ -8,6 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { failureMessage, NETWORK_ERROR } from "@/lib/errorCopy";
+import {
+  BULK_INVITE_NOT_SENT,
+  BULK_INVITE_TOO_MANY,
+  MAX_BULK_INVITES,
+} from "@/lib/members/inviteLimits";
 import type { MemberEmail } from "@/lib/profileColumns";
 import { Upload, Mail, AlertCircle, CheckCircle2 } from "lucide-react";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -157,6 +162,10 @@ export function ImportMembers() {
       toast.error("Select at least one member to invite.");
       return;
     }
+    if (selected.length > MAX_BULK_INVITES) {
+      toast.error(BULK_INVITE_TOO_MANY);
+      return;
+    }
 
     setSending(true);
     setResult(null);
@@ -169,7 +178,12 @@ export function ImportMembers() {
       });
 
       if (!res.ok) {
-        toast.error(failureMessage("send the invites", res.status));
+        toast.error(
+          failureMessage("send the invites", res.status, {
+            413: BULK_INVITE_TOO_MANY,
+            429: BULK_INVITE_NOT_SENT,
+          })
+        );
         return;
       }
 
@@ -276,6 +290,9 @@ export function ImportMembers() {
                 </p>
                 <p className="text-base text-muted-foreground">
                   Email column: <strong>{headers[emailColIdx]}</strong>
+                </p>
+                <p className="text-base text-muted-foreground">
+                  Send up to {MAX_BULK_INVITES} invites at a time.
                 </p>
               </div>
               <Button onClick={handleSendInvites} disabled={sending || selectedCount === 0}>

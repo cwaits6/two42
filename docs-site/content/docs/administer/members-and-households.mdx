@@ -8,6 +8,7 @@ sources:
   - "app/api/admin/members/invite/**"
   - "lib/members/invite.ts"
   - "lib/members/invite-form.ts"
+  - "lib/members/inviteLimits.ts"
   - "lib/members/invited.ts"
   - "app/api/admin/family-members/**"
   - "lib/account/deletion.ts"
@@ -36,7 +37,9 @@ Choose a person's name, or anywhere on their row, to open **Edit member**. The m
 
 They get an email with a link to set up their account. The link works for 14 days. When they set it up, they are a member of the church.
 
-An address that already has an account, an invite or a request to join can't be invited again: the form says no invite was sent. To invite many people at once, see [Imports](/docs/administer/imports).
+An address that already has an account, an invite or a request to join can't be invited again: the form says no invite was sent.
+
+Each invite counts against your church's daily email limit. When the invite would go over it, the form says "The invite wasn't sent. Your church may have reached its daily email limit. Try again later." To invite many people at once, see [Imports](/docs/administer/imports).
 
 ## Edit a person
 

@@ -104,6 +104,19 @@ export const HOUSEHOLD_INVITE_INVALID_TEXT = `${INVITE_INVALID_TITLE}. ${CHURCH_
 
 export const INVITE_OTHER_ACCOUNT_TEXT = "This invite link is for a different account.";
 
+/** POST /api/join/[token] allows this many tries per link and network address in each window. */
+export const JOIN_ATTEMPTS = 5;
+export const JOIN_WINDOW_MINUTES = 10;
+export const JOIN_TRIES_TEXT = `This link has been tried too many times from your network. Wait ${JOIN_WINDOW_MINUTES} minutes, then try again.`;
+
+/**
+ * What POST /api/join/[token] answers, shared with the signup form.
+ * `emailSent: false` means the person was added but the setup email was
+ * not sent because the daily-limit reservation was refused: the limit was
+ * used up or the check failed.
+ */
+export type JoinReply = { success: true; emailSent: boolean } | { error: string };
+
 const JOIN_ERROR_MESSAGES: Record<string, string> = {
   GI001: INVITE_INVALID_TEXT,
   GI006: INVITE_OTHER_ACCOUNT_TEXT,
