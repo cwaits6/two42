@@ -15,14 +15,13 @@ import type {
 import { expandOccurrences, expandUpcomingEvents } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
 
-import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE } from "./seedPeople";
+import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 
 // Content from supabase/seed.sql, with its times worked out the way the seed
 // does: relative to this week in the seed church's zone.
 const ZONE = "America/New_York";
 // The demo church never reaches a database; any id stands in for it.
 const ORG = "de000000-0000-0000-0000-000000000000";
-const SEED_PASSWORD = "password123";
 const [GROUP_A, GROUP_B, GROUP_C] = DEMO_GROUPS.map((group) => group.id);
 
 function weekday(offset: number, time: string): string {

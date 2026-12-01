@@ -3,6 +3,9 @@
 // is a migration-made value in a real database, so it is fixed here.
 import type { DemoGroup, DemoHousehold, DemoPerson } from "./types";
 
+/** Every seeded account's password. */
+export const SEED_PASSWORD = "password123";
+
 export const DEMO_GROUPS: DemoGroup[] = [
   { id: "c0000000-0000-0000-0000-00000000000a", name: "Group A", description: "Meets Thursday evenings." },
   { id: "c0000000-0000-0000-0000-00000000000b", name: "Group B", description: "Meets Tuesday evenings." },

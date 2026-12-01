@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE } from "./seedPeople";
+import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 
 const SEED = readFileSync(new URL("../../../supabase/seed.sql", `file://${__filename}`), "utf8");
 
@@ -71,6 +71,7 @@ describe("demo fixtures", () => {
     const flow = readFileSync(new URL("../../.maestro/tabs.yaml", `file://${__filename}`), "utf8");
     const [email, password] = [...flow.matchAll(/inputText: "([^"]*)"/g)].map(([, text]) => text);
     expect(DEMO_PEOPLE.map((p) => p.email)).toContain(email);
-    expect(SEED).toContain(`crypt('${password}'`);
+    expect(password).toBe(SEED_PASSWORD);
+    expect(SEED).toContain(`crypt('${SEED_PASSWORD}'`);
   });
 });
