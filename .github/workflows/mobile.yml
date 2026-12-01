@@ -106,7 +106,7 @@ jobs:
   simulator:
     name: Mobile iOS simulator build and screenshots
     runs-on: macos-26
-    timeout-minutes: 240
+    timeout-minutes: 100
     env:
       # The fixture backend: a simulator build with no database to sign in to.
       # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
@@ -156,7 +156,10 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
+      # Each new simulator spends about ten minutes on its first boot; a flow
+      # that stops answering is cut off by run-devices.sh after ten minutes.
       - name: Open every tab on each screen shape
+        timeout-minutes: 60
         run: |
           .maestro/run-devices.sh \
             "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" \

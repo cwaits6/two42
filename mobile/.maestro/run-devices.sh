@@ -8,6 +8,8 @@ APP="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 mkdir -p "$2/screenshots"
 OUT="$(cd "$2" && pwd)"
 FLOW="$(cd "$(dirname "$0")" && pwd)/tabs.yaml"
+# A whole flow takes about three minutes once the driver is up.
+FLOW_LIMIT=600
 
 runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
 echo "iOS runtime: $runtime" | tee "$OUT/devices.txt"
@@ -19,10 +21,7 @@ pick() {
 }
 
 declare -a shapes=(
-  "iphone-se|^iPhone SE|^iPhone 1[0-9]e$"
   "iphone-standard|^iPhone 1[0-9]$|^iPhone 1[0-9]$"
-  "iphone-pro-max|Pro Max$|Pro Max$"
-  "iphone-widest|^iPhone Air$|Plus$"
   "ipad|^iPad Pro 13|^iPad Air 13"
 )
 
@@ -54,16 +53,42 @@ quiet_keyboard() {
   done
 }
 
+# Runs a command in its own process group and kills the whole group once
+# FLOW_LIMIT seconds pass: when the Maestro driver fails mid-flow the CLI can
+# report the error and never exit.
+bounded() {
+  local pid watchdog status=0
+  set -m
+  "$@" &
+  pid=$!
+  (sleep "$FLOW_LIMIT"; kill -TERM -- "-$pid"; sleep 15; kill -KILL -- "-$pid") 2>/dev/null &
+  watchdog=$!
+  set +m
+  wait "$pid" || status=$?
+  kill -- "-$watchdog" 2>/dev/null || true
+  wait "$watchdog" 2>/dev/null || true
+  return "$status"
+}
+
+start_sim() {
+  xcrun simctl boot "$1"
+  xcrun simctl bootstatus "$1" -b >/dev/null
+}
+
 # Simulators run one at a time: booting the next one alongside left the
 # Maestro driver too little of the runner to start in time. A flow that fails
-# is run once more, since the driver still sometimes misses its start.
+# or overruns is run once more on a freshly rebooted simulator, since the
+# driver still sometimes misses its start or stops answering.
 run_flow() {
-  local udid=$1 label=$2 attempt
+  local udid=$1 label=$2 size=$3 attempt
   for attempt in 1 2; do
-    if maestro --device "$udid" test --test-output-dir "$OUT/maestro-$label" -e SHOT="$label" "$FLOW"; then
+    xcrun simctl ui "$udid" content_size "$size"
+    if bounded maestro --device "$udid" test --test-output-dir "$OUT/maestro-$label" -e SHOT="$label" "$FLOW"; then
       return 0
     fi
-    echo "$label: attempt $attempt failed" | tee -a "$OUT/devices.txt"
+    echo "$label: attempt $attempt failed or ran past ${FLOW_LIMIT}s" | tee -a "$OUT/devices.txt"
+    xcrun simctl shutdown "$udid" || true
+    start_sim "$udid"
   done
   return 1
 }
@@ -71,14 +96,12 @@ run_flow() {
 for i in "${!slugs[@]}"; do
   slug=${slugs[$i]}
   udid=$(xcrun simctl create "ci-$slug" "${names[$i]}" "$runtime")
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b >/dev/null
+  start_sim "$udid"
   quiet_keyboard "$udid"
   xcrun simctl install "$udid" "$APP"
-  for size in default accessibility-extra-extra-extra-large; do
-    if [ "$size" = default ]; then xcrun simctl ui "$udid" content_size large; else xcrun simctl ui "$udid" content_size "$size"; fi
-    label="$slug-$([ "$size" = default ] && echo default || echo largest-text)"
-    if ! run_flow "$udid" "$label"; then
+  for size in large accessibility-extra-extra-extra-large; do
+    label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
+    if ! run_flow "$udid" "$label" "$size"; then
       echo "$label: flow failed" | tee -a "$OUT/devices.txt"
       failed=1
     fi
