@@ -1,0 +1,28 @@
+// The payloads the push sender writes into a notification's data, shared with
+// the backend that sends them.
+export type PushPayload =
+  | { kind: "event_reminder"; groupId: string; eventId: string }
+  | { kind: "announcement"; groupId: string; announcementId: string };
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function id(value: unknown): string | null {
+  return typeof value === "string" && ID.test(value) ? value : null;
+}
+
+/** The screen a tapped notification opens, or null when its data names none this app knows. */
+export function pushTarget(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const fields = data as Record<string, unknown>;
+  const groupId = id(fields.groupId);
+  if (!groupId) return null;
+  if (fields.kind === "event_reminder") {
+    const eventId = id(fields.eventId);
+    return eventId ? `/g/${groupId}/calendar/${eventId}` : null;
+  }
+  if (fields.kind === "announcement") {
+    const announcementId = id(fields.announcementId);
+    return announcementId ? `/g/${groupId}/announcements/${announcementId}` : null;
+  }
+  return null;
+}
