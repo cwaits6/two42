@@ -35,6 +35,8 @@ const ROUTE = "/sign-in";
 export const messages = {
   badCredentials: "That email and password don't match. Try again, or reset your password.",
   unreachable: "Couldn't reach two42. Check your connection and try again.",
+  signInFailed: "Couldn't sign you in. Try again.",
+  signInRateLimited: "Couldn't sign you in. Wait a minute, then try again.",
   resetFailed: "Couldn't send the link. Try again in a few minutes.",
   linkExpired: "This link has expired or was already used. Send a new one.",
   passwordTooShort: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
@@ -126,7 +128,9 @@ export function createSessionStore(
       const { error } = await auth.signInWithPassword({ email: email.trim(), password });
       if (!error) return { ok: true };
       if (isNetworkFailure(error)) return { ok: false, message: messages.unreachable };
-      return { ok: false, message: messages.badCredentials };
+      if (error.code === "invalid_credentials") return { ok: false, message: messages.badCredentials };
+      logWarn("Sign in failed", error, { route: ROUTE });
+      return { ok: false, message: error.status === 429 ? messages.signInRateLimited : messages.signInFailed };
     },
 
     async signOut() {

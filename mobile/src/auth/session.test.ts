@@ -1,3 +1,5 @@
+import { logWarn } from "@/log";
+
 import { callbackParams, createSessionStore, messages, type AuthEvent, type AuthPort } from "./session";
 
 type Listener = (event: AuthEvent, session: { user: { id: string } } | null) => void;
@@ -66,6 +68,18 @@ describe("session store", () => {
     await store.start();
     expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message: messages.badCredentials });
     expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it.each([
+    [{ code: "over_request_rate_limit", status: 429 }, messages.signInRateLimited],
+    [{ code: "email_not_confirmed", status: 400 }, messages.signInFailed],
+    [{ code: "unexpected_failure", status: 500 }, messages.signInFailed],
+  ])("logs a failure that isn't wrong credentials and doesn't call it one (%o)", async (error, message) => {
+    const { auth } = fakeAuth();
+    auth.signInWithPassword.mockResolvedValueOnce({ error } as never);
+    const store = createSessionStore(auth, { redirectTo });
+    expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message });
+    expect(logWarn).toHaveBeenCalledWith("Sign in failed", error, { route: "/sign-in" });
   });
 
   it("tells a network failure apart from wrong credentials", async () => {
