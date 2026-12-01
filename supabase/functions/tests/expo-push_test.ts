@@ -26,13 +26,19 @@ function fakeClient(devices: Device[]) {
         const recorded: Recorded = { op, filters: [] };
         queries.push(recorded);
         const values = new Map<string, unknown>();
-        let window: [number, number] | null = null;
+        let limit: number | null = null;
+        let after: string | null = null;
         const chain = {
           order() {
             return chain;
           },
-          range(from: number, to: number) {
-            window = [from, to + 1];
+          limit(count: number) {
+            limit = count;
+            return chain;
+          },
+          gt(column: string, value: string) {
+            recorded.filters.push(`${column}>${value}`);
+            after = value;
             return chain;
           },
           eq(column: string, value: unknown) {
@@ -48,13 +54,16 @@ function fakeClient(devices: Device[]) {
           then(resolve: (v: unknown) => unknown) {
             if (op === "delete") return resolve({ error: null });
             const rows = devices.filter((d) =>
+              (after === null || d.token > after) &&
               d.org === values.get("org_id") &&
               (values.get("profile_id") as string[]).includes(d.profile) &&
               (!values.has("event_reminders") || (d.event_reminders ?? true)) &&
               (!values.has("announcements") || (d.announcements ?? true))
             );
-            const data = rows.map((d) => ({ profile_id: d.profile, expo_push_token: d.token }));
-            return resolve({ data: window ? data.slice(...window) : data, error: null });
+            const data = rows
+              .map((d) => ({ id: d.token, profile_id: d.profile, expo_push_token: d.token }))
+              .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+            return resolve({ data: limit === null ? data : data.slice(0, limit), error: null });
           },
         };
         return chain;
@@ -236,15 +245,35 @@ Deno.test("a send with no answer counts as unknown, not failed", async () => {
   assertEquals(pusher.totals, { sent: 0, failed: 0, unknown: 1, forgotten: 0 });
 });
 
-Deno.test("every page of a person's phones is read", async () => {
-  const many = Array.from({ length: 1001 }, (_, i) => ({ org: "org-a", profile: "ann", token: `ExponentPushToken[${i}]` }));
-  const { client } = fakeClient(many);
+Deno.test("every page of a person's phones is read, each page after the last phone read", async () => {
+  const many = Array.from({ length: 1001 }, (_, i) => ({ org: "org-a", profile: "ann", token: `ExponentPushToken[${String(i).padStart(4, "0")}]` }));
+  const { client, queries } = fakeClient(many);
   const { fetchFn, sends } = expo();
   const pusher = createExpoPusher(client, { fetch: fetchFn });
 
   await pusher.push("org-a", "announcements", [notice("ann")]);
 
   assertEquals(sends.flat().length, 1001);
+  assertEquals(queries[1].filters.at(-1), "id>ExponentPushToken[0999]");
+});
+
+Deno.test("a malformed ticket counts as unknown, and the batches before it keep their sends", async () => {
+  const devices = Array.from({ length: 101 }, (_, i) => ({ org: "org-a", profile: `p${i}`, token: `ExponentPushToken[${i}]` }));
+  const { client } = fakeClient(devices);
+  let batch = 0;
+  const fetchFn = ((url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string);
+    if (!url.endsWith("/push/send")) return Promise.resolve(Response.json({ data: {} }));
+    batch++;
+    const data = batch === 1 ? body.map((_: unknown, i: number) => ({ status: "ok", id: `t${i}` })) : [null];
+    return Promise.resolve(Response.json({ data }));
+  }) as unknown as typeof fetch;
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  assertEquals(
+    await pusher.push("org-a", "announcements", devices.map((d) => notice(d.profile))),
+    { sent: 100, failed: 0, unknown: 1 },
+  );
 });
 
 Deno.test("the access token is sent only when one is set", async () => {

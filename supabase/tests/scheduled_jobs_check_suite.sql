@@ -63,6 +63,10 @@ select is(
   private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'window',
   '{"from": "2031-03-05T04:00:00+00:00", "to": "2031-03-05T09:00:00+00:00"}'::jsonb,
   'the window is the six firings before the check');
+select is(
+  private.scheduled_jobs_check('2031-03-05T09:05:00Z') -> 'window' ->> 'to',
+  '2031-03-05T08:00:00+00:00',
+  'a firing whose 15 minutes are still open is not checked yet');
 select ok(private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%return_message%'
   and private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%content%',
   'the result names no return message or response body');

@@ -152,7 +152,9 @@ select private.schedule_edge_reminder(
 
 -- The check counts each expected job's responses in the first 15 minutes of
 -- every hourly firing: the announcement job fires three times in that window,
--- at :00, :05 and :10. A job first runs whenever its migration lands, so the
+-- at :00, :05 and :10. A firing whose window is still open is left to the
+-- next check, so a check early in the hour reports no shortage for it. A job
+-- first runs whenever its migration lands, so the
 -- window holding its first run expects only the runs it actually made, and an
 -- earlier window expects nothing of it.
 create or replace function private.scheduled_jobs_check(_now timestamptz) returns jsonb
@@ -164,7 +166,7 @@ as $$
     select t as at
     from generate_series(
       date_trunc('hour', _now - interval '6 hours') + interval '1 hour',
-      date_trunc('hour', _now),
+      date_trunc('hour', _now - interval '15 minutes'),
       interval '1 hour'
     ) as t
   ),

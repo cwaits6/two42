@@ -39,6 +39,7 @@ export interface PushNotice {
 
 type QueryError = { message: string } | null;
 interface DeviceRow {
+  id: string;
   profile_id: string;
   expo_push_token: string;
 }
@@ -46,8 +47,9 @@ interface DeviceRow {
 interface DevicesChain extends PromiseLike<{ data: DeviceRow[] | null; error: QueryError }> {
   eq(column: string, value: unknown): DevicesChain;
   in(column: string, values: readonly string[]): DevicesChain;
+  gt(column: string, value: string): DevicesChain;
   order(column: string): DevicesChain;
-  range(from: number, to: number): DevicesChain;
+  limit(count: number): DevicesChain;
 }
 
 interface ForgetChain extends PromiseLike<{ error: QueryError }> {
@@ -100,6 +102,12 @@ type Ticket =
 
 type Receipt = { status: "ok" } | { status: "error"; details?: { error?: string } };
 
+function isTicket(value: unknown): value is Ticket {
+  if (typeof value !== "object" || value === null) return false;
+  const ticket = value as { status?: unknown; id?: unknown };
+  return (ticket.status === "ok" && typeof ticket.id === "string") || ticket.status === "error";
+}
+
 function unregistered(answer: Ticket | Receipt | undefined): boolean {
   return answer?.status === "error" && answer.details?.error === "DeviceNotRegistered";
 }
@@ -149,19 +157,24 @@ export function createExpoPusher(
   async function readDevices(orgId: string, toggle: PushSwitch, profileIds: string[]): Promise<DeviceRow[]> {
     const rows: DeviceRow[] = [];
     for (const part of chunk(profileIds, IN_CHUNK)) {
-      for (let from = 0;; from += PAGE) {
-        const { data, error } = await supabase
+      // Keyset, not offset: a phone switched off between pages would shift
+      // the next page past a phone that is still on.
+      let after: string | null = null;
+      for (;;) {
+        let query = supabase
           .from("push_devices")
-          .select("profile_id, expo_push_token")
+          .select("id, profile_id, expo_push_token")
           .eq("org_id", orgId)
           .eq(toggle, true)
-          .in("profile_id", part)
-          .order("id")
-          .range(from, from + PAGE - 1);
+          .in("profile_id", part);
+        if (after !== null) query = query.gt("id", after);
+        const { data, error } = await query.order("id").limit(PAGE);
         if (error) logError("push_devices query failed", error, { ids: { org: orgId } });
         if (error) throw new Error(`push_devices query failed: ${error.message}`);
-        rows.push(...(data ?? []));
-        if (!data?.length) break;
+        const page = data ?? [];
+        rows.push(...page);
+        if (page.length < PAGE) break;
+        after = page[page.length - 1].id;
       }
     }
     return rows;
@@ -194,12 +207,15 @@ export function createExpoPusher(
           result.failed += batch.length;
           continue;
         }
-        if (tickets === "unknown" || tickets.length !== batch.length) {
+        if (tickets === "unknown" || !Array.isArray(tickets) || tickets.length !== batch.length) {
           result.unknown += batch.length;
           continue;
         }
         tickets.forEach((ticket, i) => {
-          if (ticket.status === "ok") {
+          // A malformed ticket may still stand for an accepted message.
+          if (!isTicket(ticket)) {
+            result.unknown++;
+          } else if (ticket.status === "ok") {
             result.sent++;
             pending.set(ticket.id, { orgId, token: batch[i].to });
           } else if (unregistered(ticket)) {

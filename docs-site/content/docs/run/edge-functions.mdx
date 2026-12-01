@@ -54,7 +54,7 @@ Each function works through every active church in turn and filters every query 
 
 Emails the people who replied Yes or Maybe to an event, before each date of the event, as many days ahead as the event chose. It records what it sent, so a rerun never sends twice. The 15:00 firing sends; the 16:00 and 17:00 firings finish what a failed or cut-off firing left.
 
-Each reminder it emails and records also goes to the person's phones that have the phone app's **Event reminders** switch on, through Expo's push service. See [Phone notifications](#phone-notifications).
+Each reminder it emails and records also goes to the person's phones that have the phone app's **Event reminders** switch on, through Expo's push service. The phone notice goes once, with the email: one Expo refuses fails the run but isn't sent again by the 16:00 or 17:00 firing, since the email already went. See [Phone notifications](#phone-notifications).
 
 ### send-announcement-pushes
 

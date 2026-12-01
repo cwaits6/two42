@@ -9,8 +9,9 @@
 //     event_reminder_passes / event_reminder_sends so a rerun never sends
 //     twice — see _shared/event-reminders.ts. Each reminder sent also goes
 //     to the person's phones with Event reminders on (_shared/expo-push.ts).
-//     The first firing sends; the other two finish what a failed or cut-off
-//     firing left. Scheduled by
+//     The first firing sends; the other two finish the emails a failed or
+//     cut-off firing left. A push goes once, with its email: one Expo refuses
+//     is not retried, since the sent record already covers it. Scheduled by
 //     supabase/migrations/20261117000000_event_reminder_choices.sql.
 //   - before dates (no body, or a body with no mode): the mode the job ran
 //     with before it posted a mode, with no sent record and no reminder for the

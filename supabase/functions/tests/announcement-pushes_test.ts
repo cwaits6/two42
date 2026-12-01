@@ -49,6 +49,8 @@ function fakeClient(options: FakeOptions = {}) {
     queries.push(recorded);
     const values = new Map<string, unknown>();
     let window: [number, number] | null = null;
+    let limit: number | null = null;
+    let after: string | null = null;
     const filter = (text: string, column: string, value: unknown) => {
       recorded.filters.push(text);
       values.set(column, value);
@@ -75,6 +77,15 @@ function fakeClient(options: FakeOptions = {}) {
         window = [from, to + 1];
         return chain;
       },
+      limit: (count: number) => {
+        limit = count;
+        return chain;
+      },
+      gt: (column: string, value: string) => {
+        recorded.filters.push(`${column}>${value}`);
+        after = value;
+        return chain;
+      },
       then(resolve: (v: unknown) => unknown) {
         const org = values.get("org_id") as string;
         if (table === "announcements") {
@@ -93,11 +104,18 @@ function fakeClient(options: FakeOptions = {}) {
         if (table === "group_members") {
           const group = values.get("group_id") as string;
           if (group === options.failMembersOf) return resolve({ data: null, error: { message: "members refused" } });
-          const all = (options.members?.[group] ?? []).map((profile_id) => ({ profile_id }));
-          return resolve({ data: window ? all.slice(...window) : all, error: null });
+          const all = (options.members?.[group] ?? [])
+            .filter((profile_id) => after === null || profile_id > after)
+            .sort()
+            .map((profile_id) => ({ profile_id }));
+          return resolve({ data: limit === null ? all : all.slice(0, limit), error: null });
         }
         const ids = values.get("id") as string[];
-        return resolve({ data: ids.filter((id) => !options.pending?.includes(id)).map((id) => ({ id })), error: null });
+        const excludesPending = recorded.filters.includes("role!=pending");
+        return resolve({
+          data: ids.filter((id) => !(excludesPending && options.pending?.includes(id))).map((id) => ({ id })),
+          error: null,
+        });
       },
     };
     return chain;
@@ -121,18 +139,25 @@ function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) =>
 
 Deno.test("every chain carries the church being run, and only the last day's published announcements are read", async () => {
   const { client, queries } = fakeClient({
-    announcements: { "org-a": [announcement("a1", "ga")], "org-b": [announcement("b1", "gb")] },
+    announcements: { "org-a": [announcement("a1", "ga"), announcement("a2", "ga")], "org-b": [announcement("b1", "gb")] },
     members: { ga: ["ann"], gb: ["bob"] },
   });
   const { pusher, pushes } = fakePusher();
   const run = await runAnnouncementPushes(client, [church("org-a"), church("org-b")], { now: NOW, pusher });
 
-  assertEquals(run.announcements, 2);
-  assertEquals(pushes.map((p) => [p.orgId, p.notices.map((n) => n.profileId)]), [["org-a", ["ann"]], ["org-b", ["bob"]]]);
-  const orgOf = (q: Recorded) =>
-    q.filters.find((f) => f.startsWith("org_id="))?.slice("org_id=".length) ??
-      q.rows?.[0]?.org_id;
-  assertEquals(queries.map(orgOf), ["org-a", "org-a", "org-a", "org-a", "org-a", "org-b", "org-b", "org-b", "org-b", "org-b"]);
+  assertEquals(run.announcements, 3);
+  assertEquals(
+    pushes.map((p) => [p.orgId, p.notices.map((n) => n.profileId)]),
+    [["org-a", ["ann"]], ["org-a", ["ann"]], ["org-b", ["bob"]]],
+  );
+  const orgOf = (q: Recorded) => {
+    if (q.rows) {
+      const orgs = [...new Set(q.rows.map((row) => row.org_id))];
+      return orgs.length === 1 ? orgs[0] : `mixed: ${orgs.join(",")}`;
+    }
+    return q.filters.find((f) => f.startsWith("org_id="))?.slice("org_id=".length);
+  };
+  assertEquals(queries.map(orgOf), [...Array(7).fill("org-a"), ...Array(5).fill("org-b")]);
   assertEquals(queries[0].filters, [
     "org_id=org-a",
     "is_published=true",

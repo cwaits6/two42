@@ -11,7 +11,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(36);
+select plan(37);
 
 do $$
 declare
@@ -178,7 +178,9 @@ select is(
 
 -- ── A token that moves ──────────────────────────────────────────────────────
 
-do $do$ begin perform pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$); end $do$;
+select is(
+  pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$),
+  'ok:1', 'the member registers the same phone again');
 select is(
   (select event_reminders from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
   false, 'registering again on the same phone keeps the member''s switches');

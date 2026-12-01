@@ -49,8 +49,9 @@ interface IdChain<Row> extends PromiseLike<{ data: Row[] | null; error: QueryErr
   eq(column: string, value: unknown): IdChain<Row>;
   neq(column: string, value: unknown): IdChain<Row>;
   in(column: string, values: readonly string[]): IdChain<Row>;
+  gt(column: string, value: string): IdChain<Row>;
   order(column: string): IdChain<Row>;
-  range(from: number, to: number): IdChain<Row>;
+  limit(count: number): IdChain<Row>;
 }
 
 interface ReleaseChain extends PromiseLike<{ error: QueryError }> {
@@ -73,7 +74,8 @@ export interface AnnouncementPushesClient {
 
 export interface AnnouncementPushesSummary {
   orgs: number;
-  /** Announcements claimed and pushed in this firing. */
+  /** Announcements claimed and handed to the pusher in this firing,
+   * including any none of whose members had a phone to receive it. */
   announcements: number;
   failed: Array<{ org: string; error: string }>;
   failedItems: Array<{ org: string; item: string; error: string }>;
@@ -85,18 +87,23 @@ async function readMembers(
   announcement: AnnouncementRow,
 ): Promise<string[]> {
   const members: string[] = [];
-  for (let from = 0;; from += PAGE) {
-    const { data, error } = await supabase
+  // Keyset, not offset: a member leaving between pages would shift the next
+  // page past someone, and the kept claim means no later firing reaches them.
+  let after: string | null = null;
+  for (;;) {
+    let query = supabase
       .from("group_members")
       .select("profile_id")
       .eq("org_id", orgId)
-      .eq("group_id", announcement.group_id)
-      .order("profile_id")
-      .range(from, from + PAGE - 1);
+      .eq("group_id", announcement.group_id);
+    if (after !== null) query = query.gt("profile_id", after);
+    const { data, error } = await query.order("profile_id").limit(PAGE);
     if (error) logError("group_members query failed", error, { ids: { org: orgId, announcement: announcement.id } });
     if (error) throw new Error(`group_members query failed: ${error.message}`);
-    members.push(...(data ?? []).map((m) => m.profile_id));
-    if ((data ?? []).length < PAGE) break;
+    const page = data ?? [];
+    members.push(...page.map((m) => m.profile_id));
+    if (page.length < PAGE) break;
+    after = page[page.length - 1].profile_id;
   }
 
   // The author wrote it, and a pending person cannot open it.
