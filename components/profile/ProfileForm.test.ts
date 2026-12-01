@@ -697,6 +697,7 @@ describe("ProfileForm Remove photo", () => {
     expect(toast.success).toHaveBeenCalledWith("Photo removed.");
     expect(document.getElementById("profile-photo")?.textContent).toContain("AL");
     expect(button("Remove photo")).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Change photo")));
     expect(refresh).toHaveBeenCalledOnce();
   });
 
