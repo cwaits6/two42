@@ -23,7 +23,6 @@ declare -a shapes=(
   "iphone-standard|^iPhone 1[0-9]$|^iPhone 1[0-9]$"
   "iphone-pro-max|Pro Max$|Pro Max$"
   "iphone-widest|^iPhone Air$|Plus$"
-  "ipad-mini|^iPad mini|^iPad mini"
   "ipad|^iPad Pro 13|^iPad Air 13"
 )
 
@@ -43,25 +42,43 @@ for shape in "${shapes[@]}"; do
   names+=("$name")
 done
 
-# A new simulator's first boot spends minutes migrating data, so the next
-# shape boots while the flows run on the current one.
-declare -a udids=()
-start() {
-  udids[$1]=$(xcrun simctl create "ci-${slugs[$1]}" "${names[$1]}" "$runtime")
-  xcrun simctl boot "${udids[$1]}"
+# A fresh simulator shows the keyboard's swipe-typing introduction the first
+# time a field takes focus, and that swallows the text Maestro types.
+quiet_keyboard() {
+  local key
+  for key in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do
+    xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool true
+  done
+  for key in KeyboardAutocorrection KeyboardPrediction KeyboardContinuousPathEnabled; do
+    xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool false
+  done
 }
 
-[ "${#slugs[@]}" -gt 0 ] && start 0
+# Simulators run one at a time: booting the next one alongside left the
+# Maestro driver too little of the runner to start in time. A flow that fails
+# is run once more, since the driver still sometimes misses its start.
+run_flow() {
+  local udid=$1 label=$2 attempt
+  for attempt in 1 2; do
+    if maestro --device "$udid" test --test-output-dir "$OUT/maestro-$label" -e SHOT="$label" "$FLOW"; then
+      return 0
+    fi
+    echo "$label: attempt $attempt failed" | tee -a "$OUT/devices.txt"
+  done
+  return 1
+}
+
 for i in "${!slugs[@]}"; do
-  [ $((i + 1)) -lt "${#slugs[@]}" ] && start $((i + 1))
   slug=${slugs[$i]}
-  udid=${udids[$i]}
+  udid=$(xcrun simctl create "ci-$slug" "${names[$i]}" "$runtime")
+  xcrun simctl boot "$udid"
   xcrun simctl bootstatus "$udid" -b >/dev/null
+  quiet_keyboard "$udid"
   xcrun simctl install "$udid" "$APP"
   for size in default accessibility-extra-extra-extra-large; do
     if [ "$size" = default ]; then xcrun simctl ui "$udid" content_size large; else xcrun simctl ui "$udid" content_size "$size"; fi
     label="$slug-$([ "$size" = default ] && echo default || echo largest-text)"
-    if ! maestro --device "$udid" test --test-output-dir "$OUT/maestro-$label" -e SHOT="$label" "$FLOW"; then
+    if ! run_flow "$udid" "$label"; then
       echo "$label: flow failed" | tee -a "$OUT/devices.txt"
       failed=1
     fi

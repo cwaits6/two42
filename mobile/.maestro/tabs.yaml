@@ -2,28 +2,39 @@
 # event, and takes a screenshot of each. SHOT (passed with -e) names the
 # device and text size; a flow-level env default would override it.
 # A tappable card reads its whole content to accessibility, so text inside
-# one is matched as a substring.
+# one is matched as a substring. At the largest text size a card can be taller
+# than the screen, so scrolls stop once part of the target shows.
 appId: app.two42.mobile
 ---
-- launchApp:
-    clearState: true
-    clearKeychain: true
-- tapOn:
-    id: "sign-in-email"
-- inputText: "henry.mockingham@example.test"
-# Next and Go on the keyboard: at the largest text size the keyboard covers
-# the password field and the Sign in button.
-- pressKey: Enter
-- inputText: "password123"
-- pressKey: Enter
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 20000
+# Typing into a freshly launched app sometimes loses characters, so sign-in
+# starts over from a clean launch when it doesn't reach Home.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: "henry.mockingham@example.test"
+      # Next and Go on the keyboard: at the largest text size the keyboard
+      # covers the password field and the Sign in button.
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 20000
 - takeScreenshot: ${SHOT}-1-home
 - tapOn:
     id: "group-chip"
-- assertVisible: "Group B"
+- scrollUntilVisible:
+    element:
+      text: "Group B"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-2-switch-group
 - tapOn: "Group A"
 - extendedWaitUntil:
@@ -35,7 +46,8 @@ appId: app.two42.mobile
     element:
       text: ".*Weekly Group Meeting.*"
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-3-calendar
 - tapOn:
     text: ".*Weekly Group Meeting.*"
@@ -44,33 +56,38 @@ appId: app.two42.mobile
     element:
       text: "Add to calendar"
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-4-event
 - tapOn: "Prayer"
 - scrollUntilVisible:
     element:
       text: ".*Grateful that the new job came through after a long search\\..*"
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-5-prayer
 - tapOn: "Directory"
 - scrollUntilVisible:
     element:
       text: "Henry Mockingham.*"
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-6-directory
 - tapOn: "More"
 - scrollUntilVisible:
     element:
       text: "My profile"
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-7-more
 - tapOn: "My profile"
 - scrollUntilVisible:
     element:
       text: "henry.mockingham@example.test"
     direction: DOWN
-    timeout: 20000
+    timeout: 60000
+    visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-8-profile

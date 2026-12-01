@@ -62,8 +62,8 @@ LOCAL_SUPABASE_KEY=<publishable key from npx supabase status> \
 
 `.github/workflows/mobile.yml` runs the same checks on Linux, then builds the
 app for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml` on
-an iPhone SE-sized phone, a standard iPhone, a Pro Max, the widest iPhone, an
-iPad mini and a large iPad, at the default and the largest accessibility text
+an iPhone SE-sized phone, a standard iPhone, a Pro Max, the widest iPhone
+and a large iPad, at the default and the largest accessibility text
 size. The screenshots are the run's `mobile-screenshots` artifact.
 
 ## Run it on the Simulator
