@@ -106,12 +106,16 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-more
+# The tab bar floats over the bottom of the page, and a tap lands on whatever
+# is on top at the target's centre. Scrolling until the row below a target is
+# wholly on screen keeps the target above the bar at the large text sizes that
+# need the scroll, where that row is taller than the bar.
 - scrollUntilVisible:
     element:
-      text: "My profile"
+      text: "Household"
     direction: DOWN
     timeout: 60000
-    visibilityPercentage: 10
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-7-more
 - tapOn: "My profile"
 - scrollUntilVisible:
@@ -127,10 +131,10 @@ appId: app.two42.mobile
     id: "BackButton"
 - scrollUntilVisible:
     element:
-      text: "Notifications"
+      text: "Settings.*"
     direction: DOWN
     timeout: 60000
-    visibilityPercentage: 10
+    visibilityPercentage: 100
 - tapOn: "Notifications"
 - tapOn:
     id: "BackButton"
