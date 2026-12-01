@@ -715,18 +715,35 @@ describe("ProfileForm Remove photo", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(button("Remove photo")));
   });
 
-  it("keeps the photo and says so when the stored image can't be deleted", async () => {
-    vi.mocked(deleteImage).mockRejectedValueOnce(new Error("refused"));
+  it("keeps the stored image and says so when the profile can't be cleared", async () => {
+    written.rows = null;
+    written.error = { code: "XX000" };
     await mount(withPhoto);
     await act(async () => button("Remove photo")!.click());
     await removePhoto();
 
-    expect(update).not.toHaveBeenCalled();
+    expect(deleteImage).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Couldn't remove the photo. Try again.");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it("leaves the church's photo stored so it can be brought back", async () => {
+  it("says so and lets the removal be retried when the stored image can't be deleted", async () => {
+    vi.mocked(deleteImage).mockRejectedValueOnce(new Error("refused")).mockResolvedValueOnce({ removed: true });
+    await mount(withPhoto);
+    await act(async () => button("Remove photo")!.click());
+    await removePhoto();
+
+    expect(toast.error).toHaveBeenCalledWith("Couldn't remove the photo. Try again.");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Remove photo")!;
+    await act(async () => confirm.click());
+
+    expect(deleteImage).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith("Photo removed.");
+  });
+
+  it("deletes only the person's own upload, never the church's photo", async () => {
     const records: ProfileRecords = {
       settings: { photo: "member" },
       values: { photo: { state: "records", churchValue: { avatar_url: "church.jpg" } } },
@@ -736,7 +753,7 @@ describe("ProfileForm Remove photo", () => {
     await act(async () => button("Remove photo")!.click());
     await removePhoto();
 
-    expect(deleteImage).not.toHaveBeenCalled();
+    expect(deleteImage).toHaveBeenCalledExactlyOnceWith("avatar", "profiles/p1/avatar");
     expect(update).toHaveBeenCalledWith({ avatar_url: null });
     expect(toast.success).toHaveBeenCalledWith("Photo removed.");
   });

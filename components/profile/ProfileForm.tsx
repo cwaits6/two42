@@ -322,16 +322,17 @@ export function ProfileForm({
   const removePhoto = async () => {
     setUploadingAvatar(true);
     try {
-      // The church's photo stays stored: "Use your church's value" brings it back.
-      if (recordsLabel(records, "photo")?.kind !== "records") {
-        await deleteImage("avatar", relObjectPath("profiles", profile.id, "avatar"));
-      }
+      // Cleared first, so a failed write never leaves the profile pointing at a deleted image;
+      // the dialog stays open on any failure, and confirming again retries both steps.
       const { data: saved, error } = await supabase
         .from("profiles")
         .update({ avatar_url: null })
         .eq("id", profile.id)
         .select("id");
       if (error || !saved?.length) throw error ?? new Error("No profile row updated");
+      // Only the person's own upload: the church's photo is stored under its own key,
+      // so "Use your church's value" can bring it back.
+      await deleteImage("avatar", relObjectPath("profiles", profile.id, "avatar"));
     } catch (err) {
       logError("Failed to remove the photo", err);
       toast.error(failureMessage("remove the photo"));
