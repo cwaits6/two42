@@ -8,7 +8,7 @@ const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
  * EAS_BUILD_PROFILE (and EAS_BUILD) on every build it runs, local or cloud,
  * so only a plain `expo prebuild` or `expo export` can carry the demo switch.
  */
-export function assertDemoModeAllowed(env: Record<string, string | undefined>): void {
+function assertDemoModeAllowed(env: Record<string, string | undefined>): void {
   if (!env[DEMO_MODE_VAR]) return;
   if (env.EAS_BUILD || env.EAS_BUILD_PROFILE) {
     throw new Error(`${DEMO_MODE_VAR} is for CI simulator builds only; unset it for EAS builds.`);
