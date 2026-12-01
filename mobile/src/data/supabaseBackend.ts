@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { webUrl } from "@/config";
-import { logError } from "@/log";
+import { logError, logWarn } from "@/log";
 import { colorOrDefault } from "@/shared/groups";
 import { toWallRow } from "@/shared/prayer";
 import { expandOccurrences, expandUpcomingEvents } from "@/shared/recurrence";
@@ -205,7 +205,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           .in("group_id", ids)
           .order("created_at")
           .order("id");
-        if (calendarError) fail("Group colours read failed", calendarError, "/", "event_calendars");
+        // A colour is decoration; without it every group shows the default.
+        if (calendarError) logWarn("Group colours read failed", calendarError, { route: "/", step: "event_calendars" });
         for (const calendar of calendars ?? []) {
           if (!colors.has(calendar.group_id)) colors.set(calendar.group_id, calendar.color);
         }
@@ -323,7 +324,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .eq("org_id", viewer.orgId)
         .eq("id", groupId)
         .maybeSingle();
-      if (groupError) fail("Group read failed", groupError, route, "groups");
+      // The group name is only the event's label; the event still shows without it.
+      if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
       const replies = event.is_rsvp_enabled ? await replySummary(viewer, event) : null;
       return { event, groupName: group?.name ?? "", replies };
     },
