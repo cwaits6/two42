@@ -109,13 +109,15 @@ jobs:
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
   # On a pull request: one build, one standard iPhone. Weekly and on request:
-  # every screen shape. Each new simulator spends about ten minutes on its
-  # first boot, so the full set takes over an hour.
+  # every screen shape. The Release build takes about 22 minutes even with the
+  # Xcode cache restored, each new simulator spends about ten minutes on its
+  # first boot, and run-flow.sh allows each flow six; the limits fit that worst
+  # case for one shape and for five.
   simulator:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
     if: github.event_name != 'push'
     runs-on: macos-26
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 120 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 150 }}
     env:
       SHAPES: ${{ github.event_name != 'pull_request' && '--all' || '' }}
       # The fixture backend: a simulator build with no database to sign in to.
