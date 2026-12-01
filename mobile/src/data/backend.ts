@@ -26,7 +26,8 @@ export class ReadError extends Error {
 /** What a write returns: the refusal message is shown as is, so it is always copy, never server text. */
 export type WriteResult = { ok: true } | { ok: false; message: string };
 
-export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | null };
+/** `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read. */
+export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | "unavailable" | null };
 
 /**
  * Everything the screens read and write. The Supabase backend runs as the

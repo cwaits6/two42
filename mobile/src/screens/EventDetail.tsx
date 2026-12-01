@@ -50,7 +50,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
   if (!state.data) return <Empty message="This event isn’t on the calendar any more." />;
 
   const detail = state.data;
-  const { event, replies } = detail;
+  const { event } = detail;
+  const replies = detail.replies === "unavailable" ? null : detail.replies;
   const zone = viewer.timeZone;
   const now = new Date();
   const joinState = getJoinState(now, event.start_time, event.end_time, event.meeting_lead_minutes);
@@ -146,6 +147,13 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
               {replies.goingNames.map((p) => displayName(p)).join(", ")}
             </Text>
           ) : null}
+        </Card>
+      ) : detail.replies === "unavailable" ? (
+        <Card>
+          <Text variant="heading">Are you going?</Text>
+          <Text variant="callout" color={colors.muted}>
+            Replies unavailable. Try again later.
+          </Text>
         </Card>
       ) : null}
 

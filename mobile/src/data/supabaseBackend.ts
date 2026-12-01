@@ -147,6 +147,17 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     };
   }
 
+  // A failed reply read still shows the event, which a reminder tap opens.
+  async function repliesOrUnavailable(viewer: Viewer, event: Event): Promise<EventDetail["replies"]> {
+    if (!event.is_rsvp_enabled) return null;
+    try {
+      return await replySummary(viewer, event);
+    } catch (error) {
+      if (error instanceof ReadError) return "unavailable";
+      throw error;
+    }
+  }
+
   return {
     auth: client.auth,
 
@@ -326,8 +337,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .maybeSingle();
       // The group name is only the event's label; the event still shows without it.
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
-      const replies = event.is_rsvp_enabled ? await replySummary(viewer, event) : null;
-      return { event, groupName: group?.name ?? "", replies };
+      return { event, groupName: group?.name ?? "", replies: await repliesOrUnavailable(viewer, event) };
     },
 
     async setReply(viewer, event, status): Promise<WriteResult> {
