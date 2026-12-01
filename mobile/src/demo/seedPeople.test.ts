@@ -66,4 +66,11 @@ describe("demo fixtures", () => {
       expect(SEED).toMatch(new RegExp(`${quoted(group.name)},\\s*(description = )?${quoted(group.description)}`));
     }
   });
+
+  it("hold the account the simulator flow signs in with", () => {
+    const flow = readFileSync(new URL("../../.maestro/tabs.yaml", `file://${__filename}`), "utf8");
+    const [email, password] = [...flow.matchAll(/inputText: "([^"]*)"/g)].map(([, text]) => text);
+    expect(DEMO_PEOPLE.map((p) => p.email)).toContain(email);
+    expect(SEED).toContain(`crypt('${password}'`);
+  });
 });
