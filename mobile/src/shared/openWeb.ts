@@ -1,4 +1,5 @@
 import * as WebBrowser from "expo-web-browser";
+import { Alert } from "react-native";
 
 import { webUrl } from "@/config";
 import { logWarn } from "@/log";
@@ -12,5 +13,6 @@ export async function openWeb(pathOrUrl: string): Promise<void> {
     await WebBrowser.openBrowserAsync(url, { controlsColor: "#8A4227" });
   } catch (error) {
     logWarn("Web page could not be opened", error, { route: "/more" });
+    Alert.alert("Couldn't open the page", "Check your connection and try again.");
   }
 }
