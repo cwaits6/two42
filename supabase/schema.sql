@@ -4424,6 +4424,43 @@ $$;
 ALTER FUNCTION "public"."records_sync_child_suggestions"("_org_id" "uuid", "_connection_id" "uuid", "_family_id" "uuid", "_external_family_id" "text", "_children" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."register_push_device"("p_token" "text", "p_platform" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _profile uuid := auth.uid();
+  _org uuid;
+begin
+  select p.org_id into _org
+  from public.profiles p
+  where p.id = _profile;
+
+  if _org is null then
+    raise exception 'push device rejected: no profile for the caller'
+      using errcode = '42501';
+  end if;
+
+  insert into public.push_devices (org_id, profile_id, expo_push_token, platform)
+  values (_org, _profile, p_token, p_platform)
+  on conflict (expo_push_token) do update
+    set org_id = excluded.org_id,
+        profile_id = excluded.profile_id,
+        platform = excluded.platform,
+        last_seen_at = now(),
+        event_reminders = case when push_devices.profile_id = excluded.profile_id
+                               then push_devices.event_reminders else true end,
+        announcements = case when push_devices.profile_id = excluded.profile_id
+                             then push_devices.announcements else true end,
+        created_at = case when push_devices.profile_id = excluded.profile_id
+                          then push_devices.created_at else now() end;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."register_push_device"("p_token" "text", "p_platform" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) RETURNS "text"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -6382,6 +6419,34 @@ COMMENT ON FUNCTION "public"."unlisted_household_ids"() IS 'The caller''s church
 
 
 
+CREATE OR REPLACE FUNCTION "public"."unregister_push_device"("p_token" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _profile uuid := auth.uid();
+  _org uuid;
+begin
+  select p.org_id into _org
+  from public.profiles p
+  where p.id = _profile;
+
+  if _org is null then
+    raise exception 'push device rejected: no profile for the caller'
+      using errcode = '42501';
+  end if;
+
+  delete from public.push_devices d
+  where d.expo_push_token = p_token
+    and d.profile_id = _profile
+    and d.org_id = _org;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."unregister_push_device"("p_token" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."usage_count_record"("_pattern" "text", "_kind" "text") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -6606,6 +6671,17 @@ COMMENT ON COLUMN "public"."access_requests"."approved_role" IS 'Role handle_new
 
 COMMENT ON COLUMN "public"."access_requests"."group_id" IS 'The group an invite link admits this person into. handle_new_user() enrols them there instead of falling back to the one-group rule.';
 
+
+
+CREATE TABLE IF NOT EXISTS "public"."announcement_push_sends" (
+    "announcement_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "claimed_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "attempted_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."announcement_push_sends" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."announcements" (
@@ -7549,6 +7625,24 @@ SELECT
 
 
 ALTER VIEW "public"."profiles_directory" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."push_devices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "expo_push_token" "text" NOT NULL,
+    "platform" "text" NOT NULL,
+    "event_reminders" boolean DEFAULT true NOT NULL,
+    "announcements" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "push_devices_expo_push_token_check" CHECK (("expo_push_token" ~ '^Expo(nent)?PushToken\[[^]]{1,200}\]$'::"text")),
+    CONSTRAINT "push_devices_platform_check" CHECK (("platform" = ANY (ARRAY['ios'::"text", 'android'::"text"])))
+);
+
+
+ALTER TABLE "public"."push_devices" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."records_child_suggestions" (
@@ -8501,6 +8595,16 @@ ALTER TABLE ONLY "public"."access_requests"
 
 
 
+ALTER TABLE ONLY "public"."announcement_push_sends"
+    ADD CONSTRAINT "announcement_push_sends_pkey" PRIMARY KEY ("announcement_id");
+
+
+
+ALTER TABLE ONLY "public"."announcements"
+    ADD CONSTRAINT "announcements_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
 ALTER TABLE ONLY "public"."announcements"
     ADD CONSTRAINT "announcements_pkey" PRIMARY KEY ("id");
 
@@ -8818,6 +8922,16 @@ ALTER TABLE ONLY "public"."profiles"
 
 ALTER TABLE ONLY "public"."profiles"
     ADD CONSTRAINT "profiles_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."push_devices"
+    ADD CONSTRAINT "push_devices_expo_push_token_key" UNIQUE ("expo_push_token");
+
+
+
+ALTER TABLE ONLY "public"."push_devices"
+    ADD CONSTRAINT "push_devices_pkey" PRIMARY KEY ("id");
 
 
 
@@ -9185,6 +9299,10 @@ CREATE INDEX "access_requests_org_id_idx" ON "public"."access_requests" USING "b
 
 
 
+CREATE INDEX "announcement_push_sends_org_id_idx" ON "public"."announcement_push_sends" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "announcements_group_id_idx" ON "public"."announcements" USING "btree" ("group_id");
 
 
@@ -9442,6 +9560,10 @@ CREATE INDEX "profiles_family_id_idx" ON "public"."profiles" USING "btree" ("fam
 
 
 CREATE INDEX "profiles_org_id_last_first_idx" ON "public"."profiles" USING "btree" ("org_id", "last_name", "first_name");
+
+
+
+CREATE INDEX "push_devices_org_profile_idx" ON "public"."push_devices" USING "btree" ("org_id", "profile_id");
 
 
 
@@ -10075,6 +10197,16 @@ ALTER TABLE ONLY "public"."access_requests"
 
 
 
+ALTER TABLE ONLY "public"."announcement_push_sends"
+    ADD CONSTRAINT "announcement_push_sends_announcement_fkey" FOREIGN KEY ("announcement_id", "org_id") REFERENCES "public"."announcements"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_push_sends"
+    ADD CONSTRAINT "announcement_push_sends_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."announcements"
     ADD CONSTRAINT "announcements_author_id_fkey" FOREIGN KEY ("author_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("author_id");
 
@@ -10577,6 +10709,16 @@ ALTER TABLE ONLY "public"."profiles"
 
 ALTER TABLE ONLY "public"."profiles"
     ADD CONSTRAINT "profiles_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."push_devices"
+    ADD CONSTRAINT "push_devices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."push_devices"
+    ADD CONSTRAINT "push_devices_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -11597,6 +11739,10 @@ CREATE POLICY "Members and admins can view groups" ON "public"."groups" FOR SELE
 
 
 
+CREATE POLICY "Members can change their own phones' switches" ON "public"."push_devices" FOR UPDATE TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid"))) WITH CHECK (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
 CREATE POLICY "Members can create own subscription token" ON "public"."calendar_subscription_tokens" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "auth"."uid"() AS "uid") = "user_id")));
 
 
@@ -11660,6 +11806,10 @@ CREATE POLICY "Members can view own subscription token" ON "public"."calendar_su
 CREATE POLICY "Members can view rsvps on visible events" ON "public"."rsvps" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."events" "e"
   WHERE (("e"."id" = "rsvps"."event_id") AND ("e"."org_id" = "rsvps"."org_id"))))));
+
+
+
+CREATE POLICY "Members can view their own phones" ON "public"."push_devices" FOR SELECT TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
 
 
 
@@ -11859,6 +12009,9 @@ ALTER TABLE "public"."about_page" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."access_requests" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."announcement_push_sends" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."announcements" ENABLE ROW LEVEL SECURITY;
 
 
@@ -11939,6 +12092,10 @@ CREATE POLICY "org isolation" ON "public"."about_page" AS RESTRICTIVE TO "authen
 
 
 CREATE POLICY "org isolation" ON "public"."access_requests" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."announcement_push_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -12079,6 +12236,10 @@ CREATE POLICY "org isolation" ON "public"."prayer_responses" AS RESTRICTIVE TO "
 
 
 CREATE POLICY "org isolation" ON "public"."profiles" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."push_devices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -12289,6 +12450,9 @@ ALTER TABLE "public"."prayer_responses" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."push_devices" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."records_child_suggestions" ENABLE ROW LEVEL SECURITY;
@@ -13013,6 +13177,12 @@ GRANT ALL ON FUNCTION "public"."records_sync_child_suggestions"("_org_id" "uuid"
 
 
 
+REVOKE ALL ON FUNCTION "public"."register_push_device"("p_token" "text", "p_platform" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."register_push_device"("p_token" "text", "p_platform" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_push_device"("p_token" "text", "p_platform" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) TO "service_role";
@@ -13241,6 +13411,12 @@ GRANT ALL ON FUNCTION "public"."unlisted_household_ids"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."unregister_push_device"("p_token" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."unregister_push_device"("p_token" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."unregister_push_device"("p_token" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."usage_count_record"("_pattern" "text", "_kind" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."usage_count_record"("_pattern" "text", "_kind" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."usage_count_record"("_pattern" "text", "_kind" "text") TO "service_role";
@@ -13272,6 +13448,10 @@ GRANT ALL ON TABLE "public"."about_page" TO "service_role";
 GRANT ALL ON TABLE "public"."access_requests" TO "anon";
 GRANT ALL ON TABLE "public"."access_requests" TO "authenticated";
 GRANT ALL ON TABLE "public"."access_requests" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."announcement_push_sends" TO "service_role";
 
 
 
@@ -13795,6 +13975,19 @@ GRANT ALL ON TABLE "public"."prayer_wall" TO "service_role";
 GRANT ALL ON TABLE "public"."profiles_directory" TO "anon";
 GRANT ALL ON TABLE "public"."profiles_directory" TO "authenticated";
 GRANT ALL ON TABLE "public"."profiles_directory" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."push_devices" TO "service_role";
+GRANT SELECT ON TABLE "public"."push_devices" TO "authenticated";
+
+
+
+GRANT UPDATE("event_reminders") ON TABLE "public"."push_devices" TO "authenticated";
+
+
+
+GRANT UPDATE("announcements") ON TABLE "public"."push_devices" TO "authenticated";
 
 
 
