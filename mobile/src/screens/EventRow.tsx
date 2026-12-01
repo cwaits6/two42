@@ -1,0 +1,61 @@
+import { StyleSheet, View } from "react-native";
+
+import type { Event } from "@/data/types";
+import { dateTile } from "@/shared/format";
+import { formatEventTime } from "@/shared/zone";
+import { colors, radius, space } from "@/theme/tokens";
+import { PressableCard } from "@/ui/Card";
+import { Text } from "@/ui/Text";
+
+export function eventSummary(event: Event, zone: string): string {
+  return [formatEventTime(event.start_time, zone), event.location].filter(Boolean).join(" · ");
+}
+
+/** A date tile, the event's title, and its time and place. */
+export function EventRow({
+  event,
+  zone,
+  onPress,
+  selected,
+  showTile = true,
+}: {
+  event: Event;
+  zone: string;
+  onPress: () => void;
+  selected?: boolean;
+  showTile?: boolean;
+}) {
+  const tile = dateTile(event.start_time, zone);
+  return (
+    <PressableCard onPress={onPress} selected={selected} style={styles.row} accessibilityHint="Opens the event">
+      {showTile ? (
+        <View style={styles.tile}>
+          <Text variant="eyebrow" color={colors.clayText} maxFontSizeMultiplier={1.3}>
+            {tile.weekday}
+          </Text>
+          <Text variant="heading" maxFontSizeMultiplier={1.3}>
+            {tile.day}
+          </Text>
+        </View>
+      ) : null}
+      <View style={styles.text}>
+        <Text variant="bodyStrong">{event.title}</Text>
+        <Text variant="callout" color={colors.muted}>
+          {eventSummary(event, zone)}
+        </Text>
+      </View>
+    </PressableCard>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: space.md },
+  tile: {
+    minWidth: 52,
+    paddingVertical: space.xs,
+    borderRadius: radius.sm,
+    backgroundColor: colors.panel,
+    alignItems: "center",
+  },
+  text: { flex: 1, gap: 2 },
+});

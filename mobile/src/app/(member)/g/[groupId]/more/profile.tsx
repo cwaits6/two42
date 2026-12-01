@@ -1,0 +1,93 @@
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { useGroup } from "@/member/GroupContext";
+import { useOwnProfile } from "@/screens/useOwnProfile";
+import { addressLines, monthDay } from "@/shared/format";
+import { displayName, initials } from "@/shared/names";
+import { openWeb } from "@/shared/openWeb";
+import { formatPhone } from "@/shared/sanitize";
+import { colors, space } from "@/theme/tokens";
+import { Avatar } from "@/ui/Avatar";
+import { Button } from "@/ui/Button";
+import { Row, RowGroup } from "@/ui/Row";
+import { Screen } from "@/ui/Screen";
+import { Empty, Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+export default function Profile() {
+  const { group } = useGroup();
+  const router = useRouter();
+  const { state, reload, refresh, refreshing } = useOwnProfile("/profile");
+
+  const seen = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (seen.current) refresh();
+      seen.current = true;
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
+  const data = state.status === "ready" ? state.data : null;
+  const profile = data?.profile;
+  const address = profile ? addressLines(profile) : "";
+  const birthday = profile ? monthDay(profile.birth_month, profile.birth_day) : "";
+  const work = profile ? [profile.occupation, profile.employer].filter(Boolean).join(" · ") : "";
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: "My profile",
+          headerRight: () =>
+            profile ? (
+              <Button kind="plain" label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/profile-edit` as Href)} />
+            ) : null,
+        }}
+      />
+      <Screen onRefresh={refresh} refreshing={refreshing}>
+        {state.status === "loading" ? <Loading rows={2} label="Loading your profile" /> : null}
+        {state.status === "failed" ? <Failed what="your profile" reference={state.reference} onRetry={reload} /> : null}
+        {state.status === "ready" && !profile ? <Empty message="Your profile isn’t set up yet. Finish it on the web." /> : null}
+        {data && profile ? (
+          <>
+            <View style={styles.head}>
+              <Avatar initials={initials(profile)} size={72} />
+              <Text variant="title">{displayName(profile)}</Text>
+              {data.household?.family_name ? (
+                <Text variant="callout" color={colors.muted}>{`${data.household.family_name} household`}</Text>
+              ) : null}
+            </View>
+            <RowGroup title="How others see you">
+              {profile.phone_mobile ? <Row label={formatPhone(profile.phone_mobile)} detail="mobile" /> : null}
+              {profile.phone_home ? <Row label={formatPhone(profile.phone_home)} detail="home" /> : null}
+              {profile.phone_work ? <Row label={formatPhone(profile.phone_work)} detail="work" /> : null}
+              {data.email ? (
+                <Row label={data.email} detail={profile.hide_email ? "email · hidden from the directory" : "email"} />
+              ) : null}
+              {address ? <Row label={address} detail="address" /> : null}
+              {birthday ? <Row label={birthday} detail="birthday" /> : null}
+              {work ? <Row label={work} detail="occupation" /> : null}
+              {profile.is_unlisted ? <Row label="Hidden from the directory" /> : null}
+            </RowGroup>
+            <RowGroup>
+              <Row
+                icon="house"
+                label="Household"
+                detail={data.household?.family_name ?? null}
+                onPress={() => router.push(`/g/${group.groupId}/more/household` as Href)}
+              />
+              <Row icon="key" label="Settings" detail="Change email or password" onPress={() => openWeb("/settings")} />
+            </RowGroup>
+          </>
+        ) : null}
+      </Screen>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { alignItems: "center", gap: space.sm },
+});
