@@ -24,10 +24,12 @@ export default function SwitchGroup() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      <Text variant="title">Switch group</Text>
       <RowGroup title="Your groups">
         {groups.map((group) => (
           <Row
             key={group.groupId}
+            testID={`group-row-${group.groupId}`}
             label={group.name}
             detail={group.isLeader ? "Leader" : null}
             selected={group.groupId === current}
@@ -53,7 +55,7 @@ export default function SwitchGroup() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.paper },
-  content: { padding: space.lg, gap: space.lg },
+  page: { flexGrow: 0, backgroundColor: colors.paper },
+  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
   tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
 });

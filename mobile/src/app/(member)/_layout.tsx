@@ -1,8 +1,8 @@
 import * as Notifications from "expo-notifications";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect } from "react";
-import { useWindowDimensions } from "react-native";
 
+import { logWarn } from "@/log";
 import { MemberProvider } from "@/member/MemberContext";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
 import { openTap } from "@/push/routing";
@@ -24,19 +24,19 @@ function usePushTaps() {
 function useRegistration() {
   const router = useRouter();
   useEffect(() => {
-    void registerIfAllowed(pushDevices);
+    registerIfAllowed(pushDevices).catch((error: unknown) =>
+      logWarn("Push registration failed", error, { route: "/" }),
+    );
     if (!pushDevices) return;
-    void shouldExplain().then((explain) => {
-      if (explain) router.push("/notifications-intro");
-    });
+    shouldExplain()
+      .then((explain) => {
+        if (explain) router.push("/notifications-intro");
+      })
+      .catch((error: unknown) => logWarn("Notification intro check failed", error, { route: "/" }));
   }, [router]);
 }
 
-// From this text size up, half a sheet holds about one group row.
-const LARGE_TEXT_SCALE = 1.5;
-
 function MemberStack() {
-  const { fontScale } = useWindowDimensions();
   usePushTaps();
   useRegistration();
   return (
@@ -49,10 +49,9 @@ function MemberStack() {
         name="switch-group"
         options={{
           presentation: "formSheet",
-          title: "Switch group",
-          headerLargeTitleEnabled: false,
-          sheetAllowedDetents: [0.5, 1],
-          sheetInitialDetentIndex: fontScale >= LARGE_TEXT_SCALE ? "last" : 0,
+          // The sheet sizes to its own content, which a native header is not part of.
+          headerShown: false,
+          sheetAllowedDetents: "fitToContents",
           sheetGrabberVisible: true,
         }}
       />

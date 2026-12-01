@@ -1,0 +1,11 @@
+# Opens the tab whose testID is TAB. On iOS 26 the tab bar shrinks to the
+# current tab while a page scrolls down and comes back when it scrolls up.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element:
+      id: ${TAB}
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: ${TAB}

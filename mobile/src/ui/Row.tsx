@@ -17,6 +17,7 @@ export function Row({
   accessibilityHint,
   selected,
   destructive,
+  testID,
 }: {
   label: string;
   detail?: string | null;
@@ -27,6 +28,7 @@ export function Row({
   accessibilityHint?: string;
   selected?: boolean;
   destructive?: boolean;
+  testID?: string;
 }) {
   const body = (
     <>
@@ -46,9 +48,15 @@ export function Row({
       {onPress && !trailing ? <SymbolView name="chevron.right" size={14} tintColor={colors.muted} /> : null}
     </>
   );
-  if (!onPress) return <View style={styles.row}>{body}</View>;
+  if (!onPress)
+    return (
+      <View style={styles.row} testID={testID}>
+        {body}
+      </View>
+    );
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={detail ? `${label}, ${detail}` : label}
       accessibilityHint={accessibilityHint}

@@ -38,25 +38,24 @@ export default function GroupTabs() {
 
   return (
     <GroupContext.Provider value={{ viewer, group }}>
-      {/* A minimised tab bar hides every tab but the current one, so the tabs stay labelled while a page scrolls. */}
-      <NativeTabs tintColor={colors.clay} minimizeBehavior="never">
-        <NativeTabs.Trigger name="(home)">
+      <NativeTabs tintColor={colors.clay} minimizeBehavior="onScrollDown">
+        <NativeTabs.Trigger name="(home)" testID="tab-home">
           <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="calendar">
+        <NativeTabs.Trigger name="calendar" testID="tab-calendar">
           <NativeTabs.Trigger.Icon sf="calendar" />
           <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="prayer">
+        <NativeTabs.Trigger name="prayer" testID="tab-prayer">
           <NativeTabs.Trigger.Icon sf={{ default: "hands.sparkles", selected: "hands.sparkles.fill" }} />
           <NativeTabs.Trigger.Label>Prayer</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="directory">
+        <NativeTabs.Trigger name="directory" testID="tab-directory">
           <NativeTabs.Trigger.Icon sf={{ default: "person.2", selected: "person.2.fill" }} />
           <NativeTabs.Trigger.Label>Directory</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="more">
+        <NativeTabs.Trigger name="more" testID="tab-more">
           <NativeTabs.Trigger.Icon sf="ellipsis.circle" />
           <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
