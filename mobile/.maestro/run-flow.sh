@@ -14,7 +14,7 @@ limit=360
 mkdir -p "$out/screenshots"
 xcrun simctl ui "$udid" content_size "$size"
 status=0
-perl -e "alarm $limit; exec @ARGV" \
+perl -e "alarm $limit; exec @ARGV or die \"cannot run \$ARGV[0]: \$!\\n\"" \
   maestro --device "$udid" test --test-output-dir "$out/maestro-$label" -e SHOT="$label" "$flow" || status=$?
 if [ "$status" -ne 0 ]; then
   echo "$label: flow failed or ran past ${limit}s (status $status)" | tee -a "$out/devices.txt"
