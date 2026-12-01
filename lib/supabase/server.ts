@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
+import { logWarn } from "@/lib/log";
 
 type NamedCookie = { name: string };
 
@@ -18,7 +19,8 @@ const noCookies = { getAll: () => [], setAll: () => undefined };
  * A request from the phone app carries the member's Supabase access token as
  * `Authorization: Bearer`. Only a token the Auth server accepts is forwarded:
  * an unknown, expired or signed-out one reads as an anonymous request, so the
- * route's own sign-in check answers 401.
+ * route's own sign-in check answers 401. So does a token that could not be
+ * checked because the Auth server failed, which is logged.
  */
 async function verifiedBearer(): Promise<string | null> {
   const token = bearerToken(await headers());
@@ -28,6 +30,9 @@ async function verifiedBearer(): Promise<string | null> {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     { cookies: noCookies }
   ).auth.getUser(token);
+  if (error && !(typeof error.status === "number" && error.status < 500)) {
+    logWarn("bearer token check failed", error);
+  }
   return !error && data.user ? token : null;
 }
 

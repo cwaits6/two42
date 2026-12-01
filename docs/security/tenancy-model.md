@@ -59,6 +59,9 @@ Rules that make these safe:
   `Authorization: Bearer <Supabase access token>` header, but only after
   `auth.getUser(token)` accepts it; an unknown, expired or signed-out token
   builds an anonymous client, so the route's own sign-in check refuses it.
+  A token the Auth server failed to check is refused the same way (and
+  logged), so a 401 alone does not show the session has ended; a client
+  refreshes its session before treating it as signed out.
   The token is the member's own JWT, so it resolves the same `auth.uid()`
   and org as their cookie session and every route's org checks apply
   unchanged. Cookies win when a request sends both. The proxy already lets

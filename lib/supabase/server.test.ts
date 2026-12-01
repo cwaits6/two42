@@ -29,6 +29,9 @@ const createServerClient = vi.fn<(url: string, key: string, config: ClientConfig
   })
 );
 
+const logWarn = vi.fn();
+vi.mock("@/lib/log", () => ({ logWarn: (...args: unknown[]) => logWarn(...args) }));
+
 vi.mock("@supabase/ssr", () => ({
   // Deferred call (not a direct reference) so the hoisted factory never
   // touches the const above before it initializes — mirrors
@@ -56,10 +59,11 @@ beforeEach(() => {
   requestHeaders = {};
   createServerClient.mockClear();
   getUser.mockReset();
+  logWarn.mockReset();
   getUser.mockImplementation(async (jwt?: string) => {
     if (jwt === GOOD) return { data: { user: { id: "bearer-user", email: "b@example.com" } }, error: null };
-    if (jwt === undefined) return { data: { user: null }, error: new Error("session missing") };
-    return { data: { user: null }, error: new Error("invalid JWT") };
+    if (jwt === undefined) return { data: { user: null }, error: Object.assign(new Error("session missing"), { status: 400 }) };
+    return { data: { user: null }, error: Object.assign(new Error("invalid JWT"), { status: 403 }) };
   });
 });
 
@@ -99,6 +103,15 @@ describe("createClient — who the request is", () => {
     await createClient();
     expect(getUser).toHaveBeenCalledWith(BAD);
     expect(requestClientConfig().global).toBeUndefined();
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
+  it("treats a token the Auth server failed to check as anonymous, and logs it", async () => {
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: Object.assign(new Error("upstream"), { status: 502 }) });
+    await createClient();
+    expect(requestClientConfig().global).toBeUndefined();
+    expect(logWarn).toHaveBeenCalledWith("bearer token check failed", expect.any(Error));
   });
 
   it("ignores an Authorization header that is not a bearer token", async () => {
