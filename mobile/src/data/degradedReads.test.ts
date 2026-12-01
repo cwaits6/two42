@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { colorOrDefault } from "@/shared/groups";
+
 import { createSupabaseBackend } from "./supabaseBackend";
 import type { Event, Viewer } from "./types";
 
@@ -72,5 +74,30 @@ describe("an event whose replies can't be read", () => {
   it("still fails the page when the event itself can't be read", async () => {
     const backend = createSupabaseBackend(stubClient({ events: failed }));
     await expect(backend.event(viewer, "g1", "e1", null)).rejects.toThrow("read failed");
+  });
+});
+
+describe("labels that can't be read", () => {
+  it("shows the event without its group's name", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({ events: ok({ ...event, is_rsvp_enabled: false }), groups: failed }),
+    );
+    expect(await backend.event(viewer, "g1", "e1", null)).toEqual({
+      event: { ...event, is_rsvp_enabled: false },
+      groupName: "",
+      replies: null,
+    });
+  });
+
+  it("lists the member's groups in the default colour", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({
+        group_members: ok([{ group_id: "g1", role: "leader", joined_at: "2026-01-01", groups: { name: "Tuesday group" } }]),
+        event_calendars: failed,
+      }),
+    );
+    expect(await backend.memberships(viewer)).toEqual([
+      { groupId: "g1", name: "Tuesday group", isLeader: true, color: colorOrDefault(null) },
+    ]);
   });
 });

@@ -1,18 +1,26 @@
+import Constants from "expo-constants";
+import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 
 import type { PushDevices, PushOutcome } from "./devices";
-import { unregisterThisDevice } from "./notifications";
+import { registerIfAllowed, unregisterThisDevice } from "./notifications";
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(),
   setItemAsync: jest.fn(),
   deleteItemAsync: jest.fn(),
 }));
-jest.mock("expo-notifications", () => ({ setNotificationHandler: jest.fn() }));
+jest.mock("expo-notifications", () => ({
+  setNotificationHandler: jest.fn(),
+  getPermissionsAsync: jest.fn(),
+  getExpoPushTokenAsync: jest.fn(),
+}));
 jest.mock("expo-device", () => ({ isDevice: true }));
 jest.mock("expo-constants", () => ({ expoConfig: {} }));
 
 const store = SecureStore as jest.Mocked<typeof SecureStore>;
+const notifications = Notifications as jest.Mocked<typeof Notifications>;
+const constants = Constants as { expoConfig: unknown };
 
 function devices(outcome: PushOutcome): PushDevices & { unregister: jest.Mock } {
   return { unregister: jest.fn(async () => outcome) } as unknown as PushDevices & { unregister: jest.Mock };
@@ -43,5 +51,55 @@ describe("unregisterThisDevice", () => {
     await expect(unregisterThisDevice(push)).resolves.toBe(true);
     expect(push.unregister).not.toHaveBeenCalled();
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("registerIfAllowed", () => {
+  function registering(outcome: PushOutcome): PushDevices & { register: jest.Mock } {
+    return { register: jest.fn(async () => outcome) } as unknown as PushDevices & { register: jest.Mock };
+  }
+
+  function allow(status: "granted" | "denied") {
+    notifications.getPermissionsAsync.mockResolvedValue({ status } as Notifications.NotificationPermissionsStatus);
+  }
+
+  beforeEach(() => {
+    constants.expoConfig = { extra: { eas: { projectId: "project-1" } } };
+    notifications.getExpoPushTokenAsync.mockResolvedValue({ type: "expo", data: "ExponentPushToken[new]" });
+  });
+
+  it("saves the token before registering it, so a later sign-out can stop pushes to this phone", async () => {
+    allow("granted");
+    const push = registering("ok");
+    push.register.mockImplementation(async () => {
+      expect(store.setItemAsync).toHaveBeenCalledWith("two42.pushToken", "ExponentPushToken[new]");
+      return "ok";
+    });
+    await expect(registerIfAllowed(push)).resolves.toBe("ok");
+    expect(notifications.getExpoPushTokenAsync).toHaveBeenCalledWith({ projectId: "project-1" });
+    expect(push.register).toHaveBeenCalledWith("ExponentPushToken[new]", "ios");
+  });
+
+  it("keeps the saved token when the server can't take it", async () => {
+    allow("granted");
+    await expect(registerIfAllowed(registering("unavailable"))).resolves.toBe("unavailable");
+    expect(store.setItemAsync).toHaveBeenCalledWith("two42.pushToken", "ExponentPushToken[new]");
+  });
+
+  it("does nothing when the member hasn't allowed notifications", async () => {
+    allow("denied");
+    const push = registering("ok");
+    await expect(registerIfAllowed(push)).resolves.toBe("off");
+    expect(notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+    expect(push.register).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the build has no EAS project id", async () => {
+    allow("granted");
+    constants.expoConfig = {};
+    const push = registering("ok");
+    await expect(registerIfAllowed(push)).resolves.toBe("off");
+    expect(store.setItemAsync).not.toHaveBeenCalled();
+    expect(push.register).not.toHaveBeenCalled();
   });
 });
