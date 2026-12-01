@@ -112,9 +112,10 @@ for shape in "${shapes[@]}"; do
     xcrun simctl boot "$udid" || true
   fi
   # A shape whose simulator will not boot or take the app fails on its own;
-  # the shapes after it still run.
+  # the shapes after it still run. A first boot takes about ten minutes, and a
+  # stalled one never returns.
   if [ -z "$udid" ] ||
-    ! xcrun simctl bootstatus "$udid" -b >/dev/null ||
+    ! perl -e 'alarm 900; exec @ARGV or die' xcrun simctl bootstatus "$udid" -b >/dev/null ||
     ! quiet_keyboard "$udid" ||
     ! xcrun simctl install "$udid" "$APP"; then
     echo "$slug: simulator setup failed" | tee -a "$OUT/devices.txt"
