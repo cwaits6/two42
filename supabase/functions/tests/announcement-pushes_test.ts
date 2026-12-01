@@ -48,6 +48,7 @@ function fakeClient(options: FakeOptions = {}) {
     const recorded: Recorded = { table, op: "select", filters: [] };
     queries.push(recorded);
     const values = new Map<string, unknown>();
+    let window: [number, number] | null = null;
     const filter = (text: string, column: string, value: unknown) => {
       recorded.filters.push(text);
       values.set(column, value);
@@ -69,6 +70,11 @@ function fakeClient(options: FakeOptions = {}) {
       gte: (column: string, value: string) => filter(`${column}>=${value}`, column, value),
       lte: (column: string, value: string) => filter(`${column}<=${value}`, column, value),
       in: (column: string, list: readonly string[]) => filter(`${column} in ${JSON.stringify(list)}`, column, list),
+      order: () => chain,
+      range: (from: number, to: number) => {
+        window = [from, to + 1];
+        return chain;
+      },
       then(resolve: (v: unknown) => unknown) {
         const org = values.get("org_id") as string;
         if (table === "announcements") return resolve({ data: options.announcements?.[org] ?? [], error: null });
@@ -84,7 +90,8 @@ function fakeClient(options: FakeOptions = {}) {
         if (table === "group_members") {
           const group = values.get("group_id") as string;
           if (group === options.failMembersOf) return resolve({ data: null, error: { message: "members refused" } });
-          return resolve({ data: (options.members?.[group] ?? []).map((profile_id) => ({ profile_id })), error: null });
+          const all = (options.members?.[group] ?? []).map((profile_id) => ({ profile_id }));
+          return resolve({ data: window ? all.slice(...window) : all, error: null });
         }
         const ids = values.get("id") as string[];
         return resolve({ data: ids.filter((id) => !options.pending?.includes(id)).map((id) => ({ id })), error: null });
@@ -222,4 +229,17 @@ Deno.test("an announcement some phones got keeps its claim and records the pushe
   assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "1 push(es) failed" }]);
   assertEquals([...claimed], ["a1"]);
   assertEquals(queries.filter((q) => q.op === "delete").length, 0);
+});
+
+Deno.test("a group larger than one PostgREST page is read to the end", async () => {
+  const everyone = Array.from({ length: 2500 }, (_, i) => `p${String(i).padStart(4, "0")}`);
+  const { client, queries } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: everyone },
+  });
+  const { pusher, pushes } = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(queries.filter((q) => q.table === "group_members").length, 3);
+  assertEquals(pushes[0].notices.map((n) => n.profileId), everyone);
 });

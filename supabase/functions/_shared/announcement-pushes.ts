@@ -24,6 +24,8 @@ import {
 // once, long after anyone needed it.
 export const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const IN_CHUNK = 100;
+/** PostgREST truncates a response at max_rows without an error. */
+const PAGE = 1000;
 
 type QueryError = { message: string } | null;
 
@@ -45,6 +47,8 @@ interface IdChain<Row> extends PromiseLike<{ data: Row[] | null; error: QueryErr
   eq(column: string, value: unknown): IdChain<Row>;
   neq(column: string, value: unknown): IdChain<Row>;
   in(column: string, values: readonly string[]): IdChain<Row>;
+  order(column: string): IdChain<Row>;
+  range(from: number, to: number): IdChain<Row>;
 }
 
 interface ReleaseChain extends PromiseLike<{ error: QueryError }> {
@@ -78,16 +82,23 @@ async function readMembers(
   orgId: string,
   announcement: AnnouncementRow,
 ): Promise<string[]> {
-  const { data: members, error } = await supabase
-    .from("group_members")
-    .select("profile_id")
-    .eq("org_id", orgId)
-    .eq("group_id", announcement.group_id);
-  if (error) logError("group_members query failed", error, { ids: { org: orgId, announcement: announcement.id } });
-  if (error) throw new Error(`group_members query failed: ${error.message}`);
+  const members: string[] = [];
+  for (let from = 0;; from += PAGE) {
+    const { data, error } = await supabase
+      .from("group_members")
+      .select("profile_id")
+      .eq("org_id", orgId)
+      .eq("group_id", announcement.group_id)
+      .order("profile_id")
+      .range(from, from + PAGE - 1);
+    if (error) logError("group_members query failed", error, { ids: { org: orgId, announcement: announcement.id } });
+    if (error) throw new Error(`group_members query failed: ${error.message}`);
+    members.push(...(data ?? []).map((m) => m.profile_id));
+    if ((data ?? []).length < PAGE) break;
+  }
 
   // The author wrote it, and a pending person cannot open it.
-  const ids = (members ?? []).map((m) => m.profile_id).filter((id) => id !== announcement.author_id);
+  const ids = members.filter((id) => id !== announcement.author_id);
   const people: string[] = [];
   for (const part of chunk(ids, IN_CHUNK)) {
     const { data, error: profilesError } = await supabase
