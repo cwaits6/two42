@@ -229,6 +229,21 @@ describe("legacy group routes and the group cookie", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
+  it("drops a bearer token on its way to a page, and keeps it for the API and prayer-request routes", async () => {
+    const forwarded = async (path: string) => {
+      const res = await updateSession(
+        new NextRequest(`https://two42.io${path}`, {
+          headers: { host: "two42.io", authorization: "Bearer token" },
+        })
+      );
+      return res.headers.get("x-middleware-request-authorization");
+    };
+    expect(await forwarded("/profile")).toBeNull();
+    expect(await forwarded("/settings")).toBeNull();
+    expect(await forwarded("/api/profile")).toBe("Bearer token");
+    expect(await forwarded(`/g/${A}/prayer/requests`)).toBe("Bearer token");
+  });
+
   it("passes a cookie-less bearer request through to the prayer-request routes", async () => {
     const bearer = (path: string, cookie?: string) =>
       new NextRequest(`https://two42.io${path}`, {
