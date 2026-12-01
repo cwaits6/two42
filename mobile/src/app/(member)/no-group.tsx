@@ -1,7 +1,7 @@
 import { Redirect } from "expo-router";
 
+import { signOutHere } from "@/auth/signOutHere";
 import { useMember } from "@/member/MemberContext";
-import { session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -21,7 +21,7 @@ export default function NoGroup() {
         </Text>
         <Button label="Find a group" onPress={() => openWeb("/find-a-group")} />
       </Card>
-      <Button kind="plain" label="Sign out" onPress={() => session.signOut()} />
+      <Button kind="plain" label="Sign out" onPress={() => void signOutHere()} />
     </Screen>
   );
 }

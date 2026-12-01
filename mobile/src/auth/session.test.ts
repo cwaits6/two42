@@ -14,7 +14,7 @@ function fakeAuth(saved: { user: { id: string } } | null = null) {
       listener("SIGNED_IN", { user: { id: "u1" } });
       return { error: null };
     }),
-    signOut: jest.fn(async (options?: { scope: "others" }) => {
+    signOut: jest.fn(async (options?: { scope: "others" | "local" }) => {
       if (options?.scope === "others") return { error: null };
       listener("SIGNED_OUT", null);
       return { error: null };
@@ -75,21 +75,51 @@ describe("session store", () => {
     expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message: messages.unreachable });
   });
 
-  it("runs the sign-out cleanup first and signs out even when it fails", async () => {
+  it("signs out once the cleanup has stopped this phone's notifications", async () => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
     const order: string[] = [];
     const beforeSignOut = jest.fn(async () => {
       order.push("cleanup");
-      throw new Error("offline");
+      return true;
     });
     auth.signOut.mockImplementationOnce((async () => {
       order.push("signOut");
-      return { error: { status: 500 } };
+      return { error: null };
     }) as never);
     const store = createSessionStore(auth, { redirectTo, beforeSignOut });
     await store.start();
-    await store.signOut();
+    expect(await store.signOut()).toEqual({ ok: true });
     expect(order).toEqual(["cleanup", "signOut"]);
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it.each([
+    ["answers false", async () => false],
+    ["throws", async () => Promise.reject(new Error("offline"))],
+  ])("signs out but says notifications may continue when the cleanup %s", async (_, beforeSignOut) => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    const store = createSessionStore(auth, { redirectTo, beforeSignOut });
+    await store.start();
+    expect(await store.signOut()).toEqual({ ok: false, message: messages.pushStillOn });
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("forgets the saved session on this phone when the server sign-out fails", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    auth.signOut.mockImplementationOnce((async () => ({ error: { name: "AuthRetryableFetchError", status: 0 } })) as never);
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.signOut()).toEqual({ ok: true });
+    expect(auth.signOut).toHaveBeenNthCalledWith(2, { scope: "local" });
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("is signed out on launch when reading the saved session throws", async () => {
+    const { auth } = fakeAuth();
+    auth.getSession.mockRejectedValueOnce(new Error("storage unavailable"));
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
     expect(store.get()).toEqual({ status: "signedOut" });
   });
 
@@ -162,5 +192,22 @@ describe("session store", () => {
 describe("callbackParams", () => {
   it("reads the query and the fragment", () => {
     expect(callbackParams("two42://auth/callback?code=a%2Bb#type=recovery")).toEqual({ code: "a+b", type: "recovery" });
+  });
+
+  it("drops a pair that won't decode", () => {
+    expect(callbackParams("two42://auth/callback?code=%E0%A4%A&type=recovery")).toEqual({ type: "recovery" });
+  });
+});
+
+describe("openAuthLink", () => {
+  it("calls a damaged link expired", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.openAuthLink("two42://auth/callback?code=%E0%A4%A")).toEqual({
+      ok: false,
+      message: messages.linkExpired,
+    });
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 });

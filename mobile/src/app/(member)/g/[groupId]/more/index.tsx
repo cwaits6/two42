@@ -1,8 +1,8 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { Alert } from "react-native";
 
+import { signOutHere } from "@/auth/signOutHere";
 import { useGroup } from "@/member/GroupContext";
-import { session } from "@/services";
 import { HELP_URL, openWeb } from "@/shared/openWeb";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -16,7 +16,7 @@ export default function More() {
   function signOut() {
     Alert.alert("Sign out of two42?", undefined, [
       { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: () => void session.signOut() },
+      { text: "Sign out", style: "destructive", onPress: () => void signOutHere() },
     ]);
   }
 

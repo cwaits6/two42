@@ -19,6 +19,9 @@ export type PushDb = {
 
 export type PushPlatform = "ios" | "android";
 
+/** unavailable: the server has no push devices yet, so there is nothing to register with or stop. */
+export type PushOutcome = "ok" | "unavailable" | "failed";
+
 // PostgREST and Postgres codes for a function or table the database doesn't have.
 const MISSING = new Set(["PGRST202", "PGRST205", "42883", "42P01"]);
 
@@ -28,6 +31,16 @@ function isMissing(error: DbError): boolean {
 
 const ROUTE = "/settings/notifications";
 
+function outcome(error: DbError, missingMessage: string, failedMessage: string): PushOutcome {
+  if (!error) return "ok";
+  if (isMissing(error)) {
+    logWarn(missingMessage, error, { route: ROUTE });
+    return "unavailable";
+  }
+  logError(failedMessage, error, { route: ROUTE });
+  return "failed";
+}
+
 /**
  * Every call to push_devices and its RPCs. Each one no-ops with a warning when
  * the database has not got them yet, so the app runs against a backend
@@ -35,16 +48,14 @@ const ROUTE = "/settings/notifications";
  */
 export function createPushDevices(db: PushDb) {
   return {
-    async register(token: string, platform: PushPlatform): Promise<void> {
+    async register(token: string, platform: PushPlatform): Promise<PushOutcome> {
       const { error } = await db.rpc("register_push_device", { p_token: token, p_platform: platform });
-      if (isMissing(error)) logWarn("Push registration skipped: the server has no push devices yet", error, { route: ROUTE });
-      else if (error) logError("Push registration failed", error, { route: ROUTE });
+      return outcome(error, "Push registration skipped: the server has no push devices yet", "Push registration failed");
     },
 
-    async unregister(token: string): Promise<void> {
+    async unregister(token: string): Promise<PushOutcome> {
       const { error } = await db.rpc("unregister_push_device", { p_token: token });
-      if (isMissing(error)) logWarn("Push unregistration skipped: the server has no push devices yet", error, { route: ROUTE });
-      else if (error) logError("Push unregistration failed", error, { route: ROUTE });
+      return outcome(error, "Push unregistration skipped: the server has no push devices yet", "Push unregistration failed");
     },
 
     /** This phone's switches, or null when the server can't store them. */

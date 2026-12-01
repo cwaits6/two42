@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 
 import { logWarn } from "@/log";
 
-import type { PushDevices } from "./devices";
+import type { PushDevices, PushOutcome } from "./devices";
 
 const TOKEN_KEY = "two42.pushToken";
 const EXPLAINED_KEY = "two42.pushExplained";
@@ -55,13 +55,16 @@ async function expoToken(): Promise<string | null> {
   }
 }
 
+/** off: notifications aren't allowed, or this phone has no push token to register. */
+export type Registration = PushOutcome | "off";
+
 /** Registers this phone when the member has allowed notifications. Safe to call on every launch. */
-export async function registerIfAllowed(push: PushDevices | null): Promise<void> {
-  if (!push || (await permission()) !== "granted") return;
+export async function registerIfAllowed(push: PushDevices | null): Promise<Registration> {
+  if (!push || (await permission()) !== "granted") return "off";
   const token = await expoToken();
-  if (!token) return;
+  if (!token) return "off";
   await SecureStore.setItemAsync(TOKEN_KEY, token);
-  await push.register(token, Platform.OS === "android" ? "android" : "ios");
+  return push.register(token, Platform.OS === "android" ? "android" : "ios");
 }
 
 /** Shows the system prompt, then registers when allowed. */
@@ -76,10 +79,11 @@ export async function registeredToken(): Promise<string | null> {
   return SecureStore.getItemAsync(TOKEN_KEY);
 }
 
-/** Stops pushes to this phone for the member signing out. */
-export async function unregisterThisDevice(push: PushDevices | null): Promise<void> {
+/** Stops pushes to this phone for the member signing out. False when the server refused or couldn't be reached. */
+export async function unregisterThisDevice(push: PushDevices | null): Promise<boolean> {
   const token = await registeredToken();
-  if (!push || !token) return;
-  await push.unregister(token);
+  if (!push || !token) return true;
+  if ((await push.unregister(token)) === "failed") return false;
   await SecureStore.deleteItemAsync(TOKEN_KEY);
+  return true;
 }

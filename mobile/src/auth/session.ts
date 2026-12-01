@@ -19,7 +19,7 @@ export type AuthPort = {
     callback: (event: AuthEvent, session: { user: { id: string } } | null) => void,
   ): { data: { subscription: { unsubscribe(): void } } };
   signInWithPassword(credentials: { email: string; password: string }): Promise<{ error: AuthError }>;
-  signOut(options?: { scope: "others" }): Promise<{ error: unknown }>;
+  signOut(options?: { scope: "others" | "local" }): Promise<{ error: unknown }>;
   resetPasswordForEmail(email: string, options: { redirectTo: string }): Promise<{ error: AuthError }>;
   exchangeCodeForSession(code: string): Promise<{ error: AuthError }>;
   setSession(tokens: { access_token: string; refresh_token: string }): Promise<{ error: AuthError }>;
@@ -39,6 +39,8 @@ export const messages = {
   linkExpired: "This link has expired or was already used. Send a new one.",
   passwordTooShort: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
   passwordsDiffer: "The passwords don't match.",
+  pushStillOn:
+    "You're signed out, but this phone may still get that account's notifications. To stop them, turn off notifications for two42 in Settings.",
   passwordSaveFailed: "Couldn't save your password. Try again.",
   samePassword: "Choose a password you haven't used here before.",
   weakPassword: "Choose a stronger password: longer, with letters and numbers.",
@@ -48,7 +50,8 @@ export type SessionStore = Store<SessionState> & {
   /** Restores a saved session and follows sign-in changes. Returns the unsubscribe. */
   start(): Promise<() => void>;
   signIn(email: string, password: string): Promise<Result>;
-  signOut(): Promise<void>;
+  /** Always signs out of this phone; fails only to say its notifications may still arrive. */
+  signOut(): Promise<Result>;
   sendPasswordReset(email: string): Promise<Result>;
   /** Signs in from a two42://auth/callback link. */
   openAuthLink(url: string): Promise<Result>;
@@ -60,6 +63,11 @@ function isNetworkFailure(error: AuthError): boolean {
 }
 
 /** Query and fragment parameters of a callback URL, which carries either a PKCE code or tokens. */
+/**
+ * Query and fragment parameters of a callback URL, which carries either a PKCE
+ * code or tokens. A pair that won't decode is dropped, so a damaged link reads
+ * as expired instead of throwing.
+ */
 export function callbackParams(url: string): Record<string, string> {
   const params: Record<string, string> = {};
   const [beforeHash, hash = ""] = url.split("#", 2);
@@ -68,7 +76,11 @@ export function callbackParams(url: string): Record<string, string> {
     for (const pair of part.split("&")) {
       if (!pair) continue;
       const [key, value = ""] = pair.split("=", 2);
-      params[decodeURIComponent(key)] = decodeURIComponent(value.replace(/\+/g, " "));
+      try {
+        params[decodeURIComponent(key)] = decodeURIComponent(value.replace(/\+/g, " "));
+      } catch {
+        continue;
+      }
     }
   }
   return params;
@@ -76,7 +88,8 @@ export function callbackParams(url: string): Record<string, string> {
 
 export function createSessionStore(
   auth: AuthPort,
-  options: { redirectTo: string; beforeSignOut?: () => Promise<void> },
+  /** beforeSignOut answers false when this phone's notifications could not be stopped. */
+  options: { redirectTo: string; beforeSignOut?: () => Promise<boolean> },
 ): SessionStore {
   const store = createStore<SessionState>({ status: "loading" });
   let recovering = false;
@@ -97,9 +110,15 @@ export function createSessionStore(
           store.set({ status: "signedOut" });
         }
       });
-      const { data, error } = await auth.getSession();
-      if (error) logWarn("Saved session could not be restored", error, { route: ROUTE });
-      if (data.session) signedIn(data.session.user.id);
+      let saved: { user: { id: string } } | null = null;
+      try {
+        const { data, error } = await auth.getSession();
+        if (error) logWarn("Saved session could not be restored", error, { route: ROUTE });
+        saved = data.session;
+      } catch (error) {
+        logError("Saved session could not be read", error, { route: ROUTE });
+      }
+      if (saved) signedIn(saved.user.id);
       else if (store.get().status === "loading") store.set({ status: "signedOut" });
       return () => listener.subscription.unsubscribe();
     },
@@ -112,16 +131,23 @@ export function createSessionStore(
     },
 
     async signOut() {
+      let pushStopped = true;
       try {
-        await options.beforeSignOut?.();
+        pushStopped = (await options.beforeSignOut?.()) ?? true;
       } catch (error) {
+        pushStopped = false;
         logWarn("Sign-out cleanup failed", error, { route: ROUTE });
       }
       const { error } = await auth.signOut();
-      if (error) logWarn("Sign out failed on the server", error, { route: ROUTE });
+      if (error) {
+        // A failed revoke leaves the saved session in place, so forget it on this phone regardless.
+        logWarn("Sign out failed on the server", error, { route: ROUTE });
+        const local = await auth.signOut({ scope: "local" });
+        if (local.error) logError("Sign out failed on this phone", local.error, { route: ROUTE });
+      }
       recovering = false;
-      // Signed out on this phone even when the server call failed: the saved session is gone.
       store.set({ status: "signedOut" });
+      return pushStopped ? { ok: true } : { ok: false, message: messages.pushStillOn };
     },
 
     async sendPasswordReset(email) {

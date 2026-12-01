@@ -3,7 +3,14 @@ import { useState } from "react";
 import { Alert, Linking } from "react-native";
 
 import type { PushSettings } from "@/data/types";
-import { askAndRegister, permission, registeredToken, type Permission } from "@/push/notifications";
+import {
+  askAndRegister,
+  permission,
+  registerIfAllowed,
+  registeredToken,
+  type Permission,
+  type Registration,
+} from "@/push/notifications";
 import { pushDevices } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors } from "@/theme/tokens";
@@ -14,15 +21,22 @@ import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
-type Loaded = { permission: Permission; token: string | null; settings: PushSettings | null };
+type Loaded = {
+  permission: Permission;
+  registration: Registration;
+  token: string | null;
+  settings: PushSettings | null;
+};
 
 export default function Notifications() {
   const { state, reload, refresh, refreshing, setData } = useLoad<Loaded>(
     async () => {
       const allowed = await permission();
+      // Registering again on every open is how a phone the server refused earlier gets another try.
+      const registration = allowed === "granted" ? await registerIfAllowed(pushDevices) : "off";
       const token = allowed === "granted" ? await registeredToken() : null;
       const settings = token && pushDevices ? await pushDevices.settings(token) : null;
-      return { permission: allowed, token, settings };
+      return { permission: allowed, registration, token, settings };
     },
     [],
     "/settings/notifications",
@@ -88,7 +102,11 @@ export default function Notifications() {
               disabled={!data.settings || saving}
               onChange={(value) => change(data, "announcements", value)}
             />
-            {!data.settings ? (
+            {data.registration === "failed" ? (
+              <Text variant="caption" color={colors.muted}>
+                Couldn’t set up notifications on this phone. Pull down to try again.
+              </Text>
+            ) : !data.settings ? (
               <Text variant="caption" color={colors.muted}>
                 These switches aren’t available yet. Pull down to try again.
               </Text>

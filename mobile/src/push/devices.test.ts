@@ -22,8 +22,8 @@ describe("push devices", () => {
   it("registers and unregisters through the shared RPCs", async () => {
     const { db, rpc } = fakeDb(null);
     const devices = createPushDevices(db);
-    await devices.register("ExponentPushToken[x]", "ios");
-    await devices.unregister("ExponentPushToken[x]");
+    expect(await devices.register("ExponentPushToken[x]", "ios")).toBe("ok");
+    expect(await devices.unregister("ExponentPushToken[x]")).toBe("ok");
     expect(rpc).toHaveBeenNthCalledWith(1, "register_push_device", { p_token: "ExponentPushToken[x]", p_platform: "ios" });
     expect(rpc).toHaveBeenNthCalledWith(2, "unregister_push_device", { p_token: "ExponentPushToken[x]" });
     expect(logWarn).not.toHaveBeenCalled();
@@ -32,16 +32,17 @@ describe("push devices", () => {
 
   it.each(["PGRST202", "42883"])("warns and carries on when the RPC is missing (%s)", async (code) => {
     const devices = createPushDevices(fakeDb({ code }).db);
-    await expect(devices.register("t", "ios")).resolves.toBeUndefined();
-    await expect(devices.unregister("t")).resolves.toBeUndefined();
+    expect(await devices.register("t", "ios")).toBe("unavailable");
+    expect(await devices.unregister("t")).toBe("unavailable");
     expect(logWarn).toHaveBeenCalledTimes(2);
     expect(logError).not.toHaveBeenCalled();
   });
 
-  it("logs any other failure as an error", async () => {
+  it("reports any other failure, so the caller can say so", async () => {
     const devices = createPushDevices(fakeDb({ code: "42501" }).db);
-    await devices.register("t", "ios");
-    expect(logError).toHaveBeenCalledTimes(1);
+    expect(await devices.register("t", "ios")).toBe("failed");
+    expect(await devices.unregister("t")).toBe("failed");
+    expect(logError).toHaveBeenCalledTimes(2);
   });
 
   it("reads this phone's switches, on unless turned off", async () => {

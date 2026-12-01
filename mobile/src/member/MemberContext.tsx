@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { signOutHere } from "@/auth/signOutHere";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { backend, session } from "@/services";
 import { useStore } from "@/shared/store";
@@ -46,7 +47,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
         ) : (
           <>
             <Failed what="your groups" reference={loaded.reference} onRetry={reload} />
-            <Button kind="plain" label="Sign out" onPress={() => session.signOut()} />
+            <Button kind="plain" label="Sign out" onPress={() => void signOutHere()} />
           </>
         )}
       </View>
