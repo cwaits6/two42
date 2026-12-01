@@ -86,7 +86,6 @@ function fakeService(opts: {
   users?: Map<string, { email: string }>;
   createError?: AuthError;
   getUserError?: AuthError;
-  deleteError?: AuthError;
   /** One answer per read of the invite link's revoke stamp, in order; the last repeats. */
   inviteReads?: Result[];
 }) {
@@ -128,11 +127,6 @@ function fakeService(opts: {
       return { data: { user: { id: attrs.id } }, error: null };
     }),
     updateUserById: vi.fn(async () => ({ data: { user: {} }, error: null })),
-    deleteUser: vi.fn(async (id: string) => {
-      if (opts.deleteError) return { data: null, error: opts.deleteError };
-      users.delete(id);
-      return { data: {}, error: null };
-    }),
   };
 
   const client = {
@@ -434,8 +428,8 @@ describe("POST /api/auth/setup-account — a revoke that lands mid-request", () 
     const { calls } = fakeService({ row: GROUP_ROW });
     expect((await post({ token: TOKEN, password: PASSWORD })).status).toBe(200);
     const reads = calls.filter((c) => c.table === "group_invites");
-    expect(reads).toHaveLength(2);
-    for (const read of reads) expect(read.eqs).toEqual([["id", INVITE], ["org_id", ORG]]);
+    expect(reads).toHaveLength(1);
+    expect(reads[0].eqs).toEqual([["id", INVITE], ["org_id", ORG]]);
   });
 
   it("creates nothing and leaves the link alone when the revoke lands during the account lookup", async () => {
@@ -448,24 +442,18 @@ describe("POST /api/auth/setup-account — a revoke that lands mid-request", () 
     expect(consumeCalls(calls)).toHaveLength(0);
   });
 
-  it("removes the account it created when the revoke lands before the link is consumed", async () => {
-    const { admin, users } = fakeService({ row: GROUP_ROW, inviteReads: [LIVE, REVOKED] });
+  it("answers expired, not failed, when the signup trigger refuses a link revoked after the check", async () => {
+    const { calls, admin } = fakeService({
+      row: GROUP_ROW,
+      inviteReads: [LIVE, REVOKED],
+      createError: { status: 500, code: "unexpected_failure", message: "Database error creating new user" },
+    });
     const res = await post({ token: TOKEN, password: PASSWORD });
 
     expect(res.status).toBe(410);
     expect(admin.createUser).toHaveBeenCalledTimes(1);
-    expect(admin.deleteUser).toHaveBeenCalledWith(USER_ID);
-    expect(users.has(USER_ID)).toBe(false);
+    expect(consumeCalls(calls)).toHaveLength(0);
     expect(recordConsent).not.toHaveBeenCalled();
-  });
-
-  it("never removes an account an earlier submit created", async () => {
-    const users = new Map([[USER_ID, { email: BASE_ROW.email.toLowerCase() }]]);
-    const { admin } = fakeService({ row: GROUP_ROW, users, inviteReads: [LIVE, REVOKED] });
-    const res = await post({ token: TOKEN, password: PASSWORD });
-
-    expect(res.status).toBe(410);
-    expect(admin.deleteUser).not.toHaveBeenCalled();
   });
 
   it("fails closed without creating an account when the stamp cannot be read", async () => {
@@ -475,18 +463,6 @@ describe("POST /api/auth/setup-account — a revoke that lands mid-request", () 
     expect(res.status).toBe(500);
     expect(admin.createUser).not.toHaveBeenCalled();
     expect(consumeCalls(calls)).toHaveLength(0);
-  });
-
-  it("answers 500 and logs it when the account cannot be removed", async () => {
-    fakeService({ row: GROUP_ROW, inviteReads: [LIVE, REVOKED], deleteError: { message: "down" } });
-    const res = await post({ token: TOKEN, password: PASSWORD });
-
-    expect(res.status).toBe(500);
-    expect(logError).toHaveBeenCalledWith(
-      "Setup account: removing an account set up from a revoked invite link failed",
-      expect.anything(),
-      expect.anything(),
-    );
   });
 
   it("never reads the stamp for a link no invite link issued", async () => {
