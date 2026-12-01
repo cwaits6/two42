@@ -59,17 +59,22 @@ export interface PushDevicesClient {
   };
 }
 
-export interface PushTotals {
+/** What one push() call delivered. */
+export interface PushResult {
   /** Messages Expo accepted. */
   sent: number;
-  /** Messages Expo refused, or that never reached it. */
+  /** Messages Expo refused, or that never reached it. A phone Expo reports
+   * gone is forgotten, not failed. */
   failed: number;
+}
+
+export interface PushTotals extends PushResult {
   /** Phones forgotten because Expo reported them no longer registered. */
   forgotten: number;
 }
 
 export interface ExpoPusher {
-  push(orgId: string, toggle: PushSwitch, notices: PushNotice[]): Promise<void>;
+  push(orgId: string, toggle: PushSwitch, notices: PushNotice[]): Promise<PushResult>;
   finish(): Promise<void>;
   readonly totals: PushTotals;
 }
@@ -152,7 +157,8 @@ export function createExpoPusher(
     totals,
 
     async push(orgId, toggle, notices) {
-      if (notices.length === 0) return;
+      const result: PushResult = { sent: 0, failed: 0 };
+      if (notices.length === 0) return result;
       const devices = await readDevices(orgId, toggle, [...new Set(notices.map((n) => n.profileId))]);
       const tokensOf = new Map<string, string[]>();
       for (const device of devices) {
@@ -171,19 +177,23 @@ export function createExpoPusher(
       for (const batch of chunk(messages, SEND_BATCH)) {
         const tickets = await post<Ticket[]>(SEND_URL, batch);
         if (!tickets || tickets.length !== batch.length) {
-          totals.failed += batch.length;
+          result.failed += batch.length;
           continue;
         }
         tickets.forEach((ticket, i) => {
           if (ticket.status === "ok") {
-            totals.sent++;
+            result.sent++;
             pending.set(ticket.id, { orgId, token: batch[i].to });
+          } else if (unregistered(ticket)) {
+            forget(orgId, batch[i].to);
           } else {
-            totals.failed++;
-            if (unregistered(ticket)) forget(orgId, batch[i].to);
+            result.failed++;
           }
         });
       }
+      totals.sent += result.sent;
+      totals.failed += result.failed;
+      return result;
     },
 
     async finish() {

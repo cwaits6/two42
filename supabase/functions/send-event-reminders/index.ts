@@ -45,6 +45,7 @@ import {
 } from "../_shared/event-recipients.ts";
 import {
   type EventReminder,
+  eventReminderNotice,
   type EventRemindersClient,
   reminderMode,
   runEventReminders,
@@ -145,16 +146,7 @@ async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
     now: new Date(startedAt),
     elapsed: () => Date.now() - startedAt,
     budgetMs: EVENT_BUDGET_MS,
-    push: (org, sent) =>
-      pusher.push(org.id, "event_reminders", sent.map((r) => {
-        const when = formatReminderDate(r.date.startIso, org.timezone);
-        return {
-          profileId: r.profileId,
-          title: r.date.title,
-          body: r.date.location ? `${when} · ${r.date.location}` : when,
-          data: { kind: "event_reminder", groupId: r.date.groupId, eventId: r.date.replyEventId ?? r.date.recordEventId },
-        };
-      })),
+    push: (org, sent) => pusher.push(org.id, "event_reminders", sent.map((r) => eventReminderNotice(r, org.timezone))),
     sender: (org) => {
       const branding = resolveEmailBranding(
         org.branding,

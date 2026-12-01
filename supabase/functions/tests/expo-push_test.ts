@@ -158,7 +158,7 @@ Deno.test("nobody with a phone sends nothing", async () => {
   assertEquals(sends.length, 0);
 });
 
-Deno.test("receipts are read at the end, and a phone Expo reports gone is forgotten in its own church", async () => {
+Deno.test("receipts are read at the end, and a phone Expo reports gone is forgotten in its own church, not failed", async () => {
   const { client, queries } = fakeClient([
     { org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" },
     { org: "org-b", profile: "bob", token: "ExponentPushToken[bob]" },
@@ -181,7 +181,7 @@ Deno.test("receipts are read at the end, and a phone Expo reports gone is forgot
   assertEquals(receiptRequests, [["t-ExponentPushToken[ann]-0", "t-ExponentPushToken[bob]-1"]]);
   const deletes = queries.filter((q) => q.op === "delete").map((q) => q.filters);
   assertEquals(deletes, [["org_id=org-b", 'expo_push_token in ["ExponentPushToken[cat]","ExponentPushToken[bob]"]']]);
-  assertEquals(pusher.totals, { sent: 2, failed: 1, forgotten: 2 });
+  assertEquals(pusher.totals, { sent: 2, failed: 0, forgotten: 2 });
 });
 
 Deno.test("a refused batch counts as failed and the run goes on", async () => {
@@ -189,7 +189,7 @@ Deno.test("a refused batch counts as failed and the run goes on", async () => {
   const { fetchFn, receiptRequests } = expo({ sendStatus: 503 });
   const pusher = createExpoPusher(client, { fetch: fetchFn });
 
-  await pusher.push("org-a", "event_reminders", [notice("ann")]);
+  assertEquals(await pusher.push("org-a", "event_reminders", [notice("ann")]), { sent: 0, failed: 1 });
   await pusher.finish();
 
   assertEquals(pusher.totals, { sent: 0, failed: 1, forgotten: 0 });

@@ -136,12 +136,20 @@ export async function runAnnouncementPushes(
     for (const announcement of recent.filter((a) => mine.has(a.id))) {
       try {
         const people = await readMembers(supabase, org.id, announcement);
-        await deps.pusher.push(org.id, "announcements", people.map((profileId) => ({
+        const pushed = await deps.pusher.push(org.id, "announcements", people.map((profileId) => ({
           profileId,
           title: announcement.title,
           body: announcement.groups ? `New announcement in ${announcement.groups.name}` : "New announcement",
           data: { kind: "announcement", groupId: announcement.group_id, announcementId: announcement.id },
         })));
+        if (pushed.failed > 0 && pushed.sent === 0) {
+          throw new Error(`Expo accepted none of ${pushed.failed} push(es)`);
+        }
+        // Some phones have it, so the claim stays: a retry would push it to
+        // them again.
+        if (pushed.failed > 0) {
+          itemFailures.push({ item: announcement.id, error: `${pushed.failed} push(es) failed` });
+        }
         sent++;
       } catch (err) {
         // Nothing was pushed, so the claim is released for the next firing.

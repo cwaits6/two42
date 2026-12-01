@@ -18,6 +18,8 @@ import {
   LONGEST_DAYS_BEFORE,
   type ReminderEventRow,
 } from "./event-reminder-due.ts";
+import { formatReminderDate } from "./event-time.ts";
+import type { PushNotice, PushResult } from "./expo-push.ts";
 import { reserveEmailQuota } from "./quota.ts";
 import {
   forEachOrg,
@@ -103,6 +105,21 @@ export interface EventReminder {
   preferredName: string | null;
 }
 
+/**
+ * The phone notification for one reminder. A date edited on its own opens
+ * its own row; any other date opens the event the record is kept under.
+ */
+export function eventReminderNotice(reminder: EventReminder, timeZone: string): PushNotice {
+  const { date } = reminder;
+  const when = formatReminderDate(date.startIso, timeZone);
+  return {
+    profileId: reminder.profileId,
+    title: date.title,
+    body: date.location ? `${when} · ${date.location}` : when,
+    data: { kind: "event_reminder", groupId: date.groupId, eventId: date.replyEventId ?? date.recordEventId },
+  };
+}
+
 export interface EventRemindersDeps {
   now: Date;
   /** Milliseconds since the firing started. */
@@ -112,7 +129,7 @@ export interface EventRemindersDeps {
   /** Per church, the function that mails one reminder. */
   sender(org: Org): (reminder: EventReminder) => Promise<SendOutcome>;
   /** Sends one date's settled reminders to the people's phones. */
-  push(org: Org, sent: EventReminder[]): Promise<void>;
+  push(org: Org, sent: EventReminder[]): Promise<PushResult>;
 }
 
 export interface EventRemindersSummary extends ReturnType<typeof summarize> {
@@ -321,7 +338,8 @@ export async function runEventReminders(
       await settle({ claimed_at: null }, releasedIds);
 
       try {
-        await deps.push(org, mailed.filter((r) => settled.has(r.profileId)));
+        const pushed = await deps.push(org, mailed.filter((r) => settled.has(r.profileId)));
+        if (pushed.failed > 0) throw new Error(`${pushed.failed} push(es) failed`);
       } catch (err) {
         itemFailures.push({
           item: date.recordEventId,

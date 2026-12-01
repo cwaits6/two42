@@ -9,6 +9,7 @@ import {
   type EventClaimRow,
   type EventReminder,
   type EventRemindersClient,
+  eventReminderNotice,
   reminderMode,
   runEventReminders,
 } from "../_shared/event-reminders.ts";
@@ -158,7 +159,7 @@ function deps(
       },
       push: (org: Org, sent: EventReminder[]) => {
         pushed.push(sent.map((r) => `${org.id}:${r.date.recordEventId}:${r.profileId}`));
-        return Promise.resolve();
+        return Promise.resolve({ sent: sent.length, failed: 0 });
       },
     },
   };
@@ -426,4 +427,46 @@ Deno.test("a push that fails is recorded for its event and the emails still coun
   const summary = await runEventReminders(client, [church("o")], d);
   assertEquals(summary.emailsSent, 1);
   assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: push_devices query failed" }]);
+});
+
+Deno.test("pushes Expo did not accept are recorded for their event", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
+  const { deps: d } = deps();
+  d.push = () => Promise.resolve({ sent: 0, failed: 2 });
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals(summary.emailsSent, 1);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: 2 push(es) failed" }]);
+});
+
+Deno.test("a reminder notification opens a date edited on its own, or else the event its record is kept under", () => {
+  const reminder = (replyEventId: string | null, location: string | null): EventReminder => ({
+    orgId: "o",
+    profileId: "ann",
+    email: "ann@example.test",
+    firstName: "Ann",
+    preferredName: null,
+    date: {
+      groupId: "g1",
+      recordEventId: "series",
+      occurrenceDate: "2026-11-10",
+      replyEventId,
+      linkPath: "/events/series?date=2026-11-10",
+      startIso: "2026-11-11T01:00:00Z",
+      title: "Bible study",
+      location,
+    },
+  });
+
+  assertEquals(eventReminderNotice(reminder(null, "Fellowship hall"), "America/Chicago"), {
+    profileId: "ann",
+    title: "Bible study",
+    body: "Tuesday, November 10 at 7:00 PM · Fellowship hall",
+    data: { kind: "event_reminder", groupId: "g1", eventId: "series" },
+  });
+  assertEquals(eventReminderNotice(reminder("edited-date", null), "America/Chicago"), {
+    profileId: "ann",
+    title: "Bible study",
+    body: "Tuesday, November 10 at 7:00 PM",
+    data: { kind: "event_reminder", groupId: "g1", eventId: "edited-date" },
+  });
 });

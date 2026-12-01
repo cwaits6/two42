@@ -9,7 +9,7 @@ import {
   LOOKBACK_MS,
   runAnnouncementPushes,
 } from "../_shared/announcement-pushes.ts";
-import type { ExpoPusher, PushNotice, PushSwitch } from "../_shared/expo-push.ts";
+import type { ExpoPusher, PushNotice, PushResult, PushSwitch } from "../_shared/expo-push.ts";
 import type { Org } from "../_shared/orgs.ts";
 
 const church = (id: string): Org => ({ id, name: id, timezone: "America/Chicago", branding: null, org_email_domains: [] });
@@ -96,13 +96,13 @@ function fakeClient(options: FakeOptions = {}) {
   return { client: { from } as unknown as AnnouncementPushesClient, queries, claimed };
 }
 
-function fakePusher() {
+function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) => ({ sent: notices.length, failed: 0 })) {
   const pushes: Array<{ orgId: string; toggle: PushSwitch; notices: PushNotice[] }> = [];
   const pusher: ExpoPusher = {
     totals: { sent: 0, failed: 0, forgotten: 0 },
     push: (orgId, toggle, notices) => {
       pushes.push({ orgId, toggle, notices });
-      return Promise.resolve();
+      return Promise.resolve(answer(notices));
     },
     finish: () => Promise.resolve(),
   };
@@ -191,4 +191,35 @@ Deno.test("a church with no recent announcement claims nothing", async () => {
 
   assertEquals(queries.map((q) => q.table), ["announcements"]);
   assertEquals(pushes.length, 0);
+});
+
+Deno.test("an announcement Expo accepted none of is released for the next firing", async () => {
+  const { client, queries, claimed } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann", "bob"] },
+  });
+  const { pusher } = fakePusher((notices) => ({ sent: 0, failed: notices.length }));
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(run.announcements, 0);
+  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "Expo accepted none of 2 push(es)" }]);
+  assertEquals([...claimed], []);
+  assertEquals(
+    queries.filter((q) => q.op === "delete").map((q) => q.filters),
+    [["org_id=o", "announcement_id=a1"]],
+  );
+});
+
+Deno.test("an announcement some phones got keeps its claim and records the pushes that failed", async () => {
+  const { client, queries, claimed } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann", "bob"] },
+  });
+  const { pusher } = fakePusher(() => ({ sent: 1, failed: 1 }));
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(run.announcements, 1);
+  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "1 push(es) failed" }]);
+  assertEquals([...claimed], ["a1"]);
+  assertEquals(queries.filter((q) => q.op === "delete").length, 0);
 });
