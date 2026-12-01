@@ -38,7 +38,7 @@ export default function GroupTabs() {
 
   return (
     <GroupContext.Provider value={{ viewer, group }}>
-      <NativeTabs tintColor={colors.clay} minimizeBehavior="onScrollDown">
+      <NativeTabs tintColor={colors.clay}>
         <NativeTabs.Trigger name="(home)" testID="tab-home">
           <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
