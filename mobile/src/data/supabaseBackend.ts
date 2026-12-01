@@ -4,11 +4,12 @@ import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { colorOrDefault } from "@/shared/groups";
 import { toWallRow } from "@/shared/prayer";
-import { expandOccurrences, expandUpcomingEvents } from "@/shared/recurrence";
+import { expandOccurrences } from "@/shared/recurrence";
 import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
+import { currentAndUpcomingEvents } from "./currentEvents";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type {
   Announcement,
@@ -277,7 +278,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .order("start_time")
         .limit(500);
       if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
-      return expandUpcomingEvents((data ?? []) as Event[], viewer.timeZone, now, yearAhead);
+      return currentAndUpcomingEvents((data ?? []) as Event[], viewer.timeZone, now, yearAhead);
     },
 
     async event(viewer, groupId, eventId, occurrence): Promise<EventDetail | null> {
@@ -296,23 +297,32 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
 
       if (event.recurrence_frequency) {
         const now = new Date();
-        const dates = expandOccurrences(event, viewer.timeZone, undefined, undefined, now);
+        // A date edited on its own is its own row; show that row in place of the series date.
+        // A cancelled date's row removes that date from the series.
+        const { data: edited, error: editedError } = await client
+          .from("events")
+          .select(EVENT_COLUMNS)
+          .eq("org_id", viewer.orgId)
+          .eq("series_id", event.id);
+        if (editedError) fail("Edited event dates read failed", editedError, route, "events");
+        const editedRows = (edited ?? []) as Event[];
+        const cancelledDays = new Set(
+          editedRows
+            .filter((row) => row.is_cancelled && row.series_occurrence_date)
+            .map((row) => dayKey(row.series_occurrence_date!, viewer.timeZone)),
+        );
+        const dates = expandOccurrences(event, viewer.timeZone, cancelledDays, undefined, now);
         const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
         const shown =
           (wanted && dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)) ||
           dates.find((date) => new Date(date.start_time) >= now) ||
           event;
-        // A date edited on its own is its own row; show that row in place of the series date.
-        const { data: edited, error: editedError } = await client
-          .from("events")
-          .select(EVENT_COLUMNS)
-          .eq("org_id", viewer.orgId)
-          .eq("series_id", event.id)
-          .eq("is_cancelled", false);
-        if (editedError) fail("Edited event dates read failed", editedError, route, "events");
         const shownDay = dayKey(shown.start_time, viewer.timeZone);
-        const replacement = ((edited ?? []) as Event[]).find(
-          (row) => row.series_occurrence_date && dayKey(row.series_occurrence_date, viewer.timeZone) === shownDay,
+        const replacement = editedRows.find(
+          (row) =>
+            !row.is_cancelled &&
+            row.series_occurrence_date &&
+            dayKey(row.series_occurrence_date, viewer.timeZone) === shownDay,
         );
         event = replacement ?? shown;
       }

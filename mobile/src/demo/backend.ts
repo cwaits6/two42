@@ -2,6 +2,7 @@ import { DateTime } from "luxon";
 
 import type { AuthEvent, AuthPort } from "@/auth/session";
 import type { Backend } from "@/data/backend";
+import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -12,7 +13,7 @@ import type {
   PrayerWallRow,
   RsvpStatus,
 } from "@/data/types";
-import { expandOccurrences, expandUpcomingEvents } from "@/shared/recurrence";
+import { expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
 
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
@@ -316,7 +317,7 @@ export function createDemoBackend(): Backend {
 
     async upcomingEvents(_viewer, groupId) {
       const end = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000);
-      return expandUpcomingEvents(
+      return currentAndUpcomingEvents(
         events.filter((e) => e.group_id === groupId),
         ZONE,
         new Date(),

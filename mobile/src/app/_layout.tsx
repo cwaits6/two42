@@ -12,7 +12,7 @@ import { stackOptions } from "@/ui/stackOptions";
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({ Fraunces_600SemiBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
+  const [fontsLoaded, fontError] = useFonts({ Fraunces_600SemiBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const state = useStore(session);
 
   useEffect(() => {
@@ -23,7 +23,8 @@ export default function RootLayout() {
     return () => stop?.();
   }, []);
 
-  const ready = fontsLoaded && state.status !== "loading";
+  // Text falls back to the system font when a bundled font fails to load.
+  const ready = (fontsLoaded || fontError !== null) && state.status !== "loading";
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
