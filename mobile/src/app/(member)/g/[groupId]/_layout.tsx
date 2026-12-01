@@ -38,7 +38,8 @@ export default function GroupTabs() {
 
   return (
     <GroupContext.Provider value={{ viewer, group }}>
-      <NativeTabs tintColor={colors.clay} minimizeBehavior="onScrollDown">
+      {/* A minimised tab bar hides every tab but the current one, so the tabs stay labelled while a page scrolls. */}
+      <NativeTabs tintColor={colors.clay} minimizeBehavior="never">
         <NativeTabs.Trigger name="(home)">
           <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

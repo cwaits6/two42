@@ -36,6 +36,13 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-2-switch-group
+# Scrolling down for Group B can leave Group A under the sheet's header,
+# where a tap lands on the header instead.
+- scrollUntilVisible:
+    element:
+      text: "(?i)your groups"
+    direction: UP
+    timeout: 30000
 - tapOn: "Group A"
 - extendedWaitUntil:
     visible:
