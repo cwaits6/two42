@@ -76,9 +76,10 @@ interface SettingsChain extends PromiseLike<{ data: Array<{ group_id: string }> 
   eq(column: string, value: unknown): SettingsChain;
 }
 
-interface SettleChain extends PromiseLike<{ error: QueryError }> {
+interface SettleChain {
   eq(column: string, value: unknown): SettleChain;
   in(column: string, values: readonly unknown[]): SettleChain;
+  select(columns: string): PromiseLike<{ data: Array<{ profile_id: string }> | null; error: QueryError }>;
 }
 
 /** The narrow slice of the Supabase client this module needs. */
@@ -316,20 +317,23 @@ export async function runEventReminders(
       const settle = async (values: Record<string, unknown>, ids: string[]): Promise<Set<string>> => {
         const settled = new Set<string>();
         for (const part of chunk(ids, SETTLE_CHUNK)) {
-          const { error: settleError } = await supabase
+          // Only the rows the update returns are settled: an event deleted
+          // since the claim cascades its rows away, and must not be pushed.
+          const { data: rows, error: settleError } = await supabase
             .from("event_reminder_sends")
             .update(values)
             .eq("org_id", org.id)
             .eq("event_id", date.recordEventId)
             .eq("occurrence_date", date.occurrenceDate)
-            .in("profile_id", part);
+            .in("profile_id", part)
+            .select("profile_id");
           if (settleError) {
             itemFailures.push({
               item: date.recordEventId,
               error: `event_reminder_sends update failed: ${settleError.message}`,
             });
           } else {
-            for (const id of part) settled.add(id);
+            for (const row of rows ?? []) settled.add(row.profile_id);
           }
         }
         return settled;

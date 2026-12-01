@@ -71,6 +71,8 @@ interface FakeOptions {
   failEvents?: boolean;
   failGroupSettings?: boolean;
   failSettle?: boolean;
+  /** Events deleted after their claim: a settle matches none of their rows. */
+  deletedEvents?: string[];
   /** How many more reminders the church's daily email cap allows; unlimited when absent. */
   capLeft?: number;
 }
@@ -118,7 +120,11 @@ function fakeClient(options: FakeOptions = {}) {
           if (options.failGroupSettings) return resolve({ data: null, error: { message: "settings refused", code: "57014" } });
           return resolve({ data: (options.groupsOff?.[org] ?? []).map((group_id) => ({ group_id })), error: null });
         }
-        return resolve({ error: options.failSettle ? { message: "settle refused" } : null });
+        if (options.failSettle) return resolve({ data: null, error: { message: "settle refused" } });
+        const event = recorded.filters.find((f) => f.startsWith("event_id="))?.slice("event_id=".length) ?? "";
+        const ids = recorded.filters.find((f) => f.startsWith("profile_id in "))?.slice("profile_id in ".length);
+        const matched = options.deletedEvents?.includes(event) ? [] : JSON.parse(ids ?? "[]") as string[];
+        return resolve({ data: matched.map((profile_id) => ({ profile_id })), error: null });
       },
     };
     return chain;
@@ -415,6 +421,13 @@ Deno.test("a second firing whose claim returns nothing pushes nothing new", asyn
 
 Deno.test("a reminder whose sent record failed to settle is not pushed, so a later firing cannot push it twice", async () => {
   const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, failSettle: true });
+  const { deps: d, pushed } = deps();
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed.flat(), []);
+});
+
+Deno.test("a reminder for an event deleted before it settled is not pushed", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, deletedEvents: ["e"] });
   const { deps: d, pushed } = deps();
   await runEventReminders(client, [church("o")], d);
   assertEquals(pushed.flat(), []);
