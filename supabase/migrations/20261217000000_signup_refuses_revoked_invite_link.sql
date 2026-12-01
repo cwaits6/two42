@@ -8,10 +8,11 @@
 -- A person whose only approval came from a revoked link is refused with TN001,
 -- the same answer as no approval at all. Someone also approved another way in
 -- the same org (an approval, or a household invite) is admitted through that
--- and is not enrolled in the revoked link's group. A caller that names an org
--- in app_metadata.org_id is now refused when that org is not among the
--- person's approvals, where before the hint was ignored: otherwise a revoke
--- could move a signup into another org that also approved the same email.
+-- and is not enrolled in the revoked link's group, including by the one-group
+-- fallback. A caller that names an org in app_metadata.org_id is now refused
+-- when that org is not among the person's approvals, where before the hint was
+-- ignored: otherwise a revoke could move a signup into another org that also
+-- approved the same email.
 
 create or replace function public.handle_new_user() returns trigger
   language plpgsql security definer set search_path = ''
@@ -30,8 +31,22 @@ declare
   _voucher uuid;
 begin
   -- An approval issued from an invite link that has been revoked admits
-  -- nobody. Locking those links first makes a concurrent revoke wait for this
-  -- signup to commit, or makes this signup see the revoke: never both.
+  -- nobody. Every link the reads below can use is share-locked until this
+  -- signup commits, so a concurrent revoke waits for it or is seen by it:
+  -- never both. Links, then requests, then links again: the same order as
+  -- group_invite_redeem(), which locks its link before the request. The
+  -- request lock stops a redemption swapping in another link mid-signup, and
+  -- the second link lock covers a swap that committed between the first two.
+  perform 1
+  from public.group_invites gi
+  join public.access_requests ar
+    on ar.group_invite_id = gi.id and ar.org_id = gi.org_id
+  where lower(ar.email) = lower(new.email) and ar.status = 'approved'
+  for share of gi;
+  perform 1
+  from public.access_requests ar
+  where lower(ar.email) = lower(new.email) and ar.status = 'approved'
+  for share;
   perform 1
   from public.group_invites gi
   join public.access_requests ar
@@ -148,6 +163,18 @@ begin
     select _org_id, g.id, new.id, 'member'
     from public.groups g
     where g.org_id = _org_id
+      -- Never into the group of a link this person's approval was revoked from.
+      and not exists (
+        select 1
+        from public.access_requests ar
+        join public.group_invites gi
+          on gi.id = ar.group_invite_id and gi.org_id = ar.org_id
+        where lower(ar.email) = lower(new.email)
+          and ar.status = 'approved'
+          and ar.org_id = _org_id
+          and gi.group_id = g.id
+          and gi.revoked_at is not null
+      )
     on conflict (group_id, profile_id) do nothing;
   end if;
 

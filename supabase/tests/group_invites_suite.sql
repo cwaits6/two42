@@ -814,5 +814,41 @@ select is(
   (select count(*)::int from public.profiles where id = current_setting('gi.s6_two_orgs')::uuid),
   0, 'and no profile was written in either org');
 
+-- ── 7. The one-group fallback never enrols through a revoked link ───────────
+do $$
+declare
+  org_c uuid := current_setting('gi.org_c')::uuid;
+  grp_c1 uuid := current_setting('gi.grp_c1')::uuid;
+  owner_c uuid := (select id from public.profiles where email = 'owner-c@group-invites.example.test');
+  link uuid; tok uuid;
+  fallback_revoked uuid := gen_random_uuid();
+  fallback_plain uuid := gen_random_uuid();
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.group_invites (org_id, group_id, created_by) values (org_c, grp_c1, owner_c)
+    returning id, token into link, tok;
+  perform public.group_invite_redeem(tok, 'Fallback Revoked', 'fallback-revoked@group-invites.example.test', 'tok-fallback-revoked', now() + interval '7 days');
+  insert into public.access_requests (org_id, name, email, status) values
+    (org_c, 'Fallback Revoked', 'fallback-revoked@group-invites.example.test', 'approved'),
+    (org_c, 'Fallback Plain', 'fallback-plain@group-invites.example.test', 'approved');
+  update public.group_invites set revoked_at = now() where id = link;
+
+  insert into auth.users (id, email) values
+    (fallback_revoked, 'fallback-revoked@group-invites.example.test'),
+    (fallback_plain, 'fallback-plain@group-invites.example.test');
+
+  perform set_config('gi.s7_revoked', fallback_revoked::text, true);
+  perform set_config('gi.s7_plain', fallback_plain::text, true);
+end $$;
+
+select is(
+  (select count(*)::int from public.group_members where profile_id = current_setting('gi.s7_revoked')::uuid),
+  0, 'the one-group fallback does not enrol a person into the group their link was revoked from');
+select is(
+  (select count(*)::int from public.group_members
+     where group_id = current_setting('gi.grp_c1')::uuid and profile_id = current_setting('gi.s7_plain')::uuid),
+  1, 'positive control: the one-group fallback still enrols an ordinary approved signup');
+
 select * from finish();
 rollback;
