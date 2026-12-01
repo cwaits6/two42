@@ -69,6 +69,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"announcement_push_sends": {
+                  Row: {
+                    "announcement_id": string,"claimed_at": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "announcement_id": string,"claimed_at"?: string,"org_id"?: string
+                  }
+                  Update: {
+                    "announcement_id"?: string,"claimed_at"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "announcement_push_sends_announcement_fkey"
+      columns: ["announcement_id","org_id"]
+isOneToOne: false
+      referencedRelation: "announcements"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_push_sends_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"announcements": {
                   Row: {
                     "author_id": string | null,"content": string,"created_at": string,"group_id": string,"id": string,"is_published": boolean,"org_id": string,"published_at": string | null,"title": string
@@ -1261,6 +1287,38 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"push_devices": {
+                  Row: {
+                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"last_seen_at": string,"org_id": string,"platform": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"last_seen_at"?: string,"org_id"?: string,"platform": string,"profile_id": string
+                  }
+                  Update: {
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"last_seen_at"?: string,"org_id"?: string,"platform"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "push_devices_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "push_devices_profile_id_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "push_devices_profile_id_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
     }
                   ]
                 },"records_child_suggestions": {
@@ -3097,6 +3155,9 @@ isOneToOne: false
 "records_sync_child_suggestions":
 { Args: { "_children": Json,"_connection_id": string,"_external_family_id": string,"_family_id": string,"_org_id": string }; Returns: number
                            },
+"register_push_device":
+{ Args: { "p_platform": string,"p_token": string }; Returns: undefined
+                           },
 "review_group_join_request":
 { Args: { "_approve": boolean,"_request_id": string }; Returns: string
                            },
@@ -3183,6 +3244,9 @@ isOneToOne: false
                            },
 "unlisted_household_ids":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
+"unregister_push_device":
+{ Args: { "p_token": string }; Returns: undefined
                            },
 "usage_count_record":
 { Args: { "_kind": string,"_pattern": string }; Returns: boolean

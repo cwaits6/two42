@@ -48,6 +48,7 @@ declare
   _supper_party uuid;
   _supper_table uuid;
   _supper uuid;
+  _announcement uuid;
 begin
   -- provisioning already seeded: organizations, site_settings,
   -- access_requests (owner), and the owner's profiles row via signup.
@@ -92,7 +93,12 @@ begin
     values (_org, _tag || ' requester', _tag || '-req@leak.example.test', 'pending', _invite_token);
 
   insert into public.announcements (org_id, group_id, title, content, is_published, author_id)
-    values (_org, _group, _tag || ' announcement', 'body', true, _owner);
+    values (_org, _group, _tag || ' announcement', 'body', true, _owner) returning id into _announcement;
+  insert into public.push_devices (org_id, profile_id, expo_push_token, platform)
+    values (_org, _owner, 'ExponentPushToken[' || _tag || '-leak]', 'ios');
+  -- The announcement push record is service-role-only, like the reminders'.
+  insert into public.announcement_push_sends (org_id, announcement_id)
+    values (_org, _announcement);
   insert into public.about_page (org_id, group_id, body)
     values (_org, _group, _tag || ' about');
   insert into public.group_settings (org_id, group_id, serving_link_mode)
@@ -442,7 +448,8 @@ begin
                          'records_household_links', 'records_household_suggestions',
                          'records_intake_settings', 'records_intake_requests',
                          'records_pending_person_clears', 'records_pending_household_clears',
-                         'supper_reminder_passes', 'supper_reminder_sends') then
+                         'supper_reminder_passes', 'supper_reminder_sends',
+                         'announcement_push_sends') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -452,7 +459,7 @@ begin
       -- records_household_suggestions / records_intake_settings /
       -- records_intake_requests / records_pending_person_clears /
       -- records_pending_household_clears / supper_reminder_passes /
-      -- supper_reminder_sends): a privilege denial is the intended,
+      -- supper_reminder_sends / announcement_push_sends): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.

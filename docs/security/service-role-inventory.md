@@ -986,6 +986,30 @@ has nothing to check there. The grant matrix, every refusal, the org taken from
 the profile and the state left when the member later joins another household are
 pinned by `supabase/tests/create_own_household_suite.sql`.
 
+## Phone registration RPCs — definer-function bypass surfaces
+
+`public.register_push_device(p_token, p_platform)` and
+`public.unregister_push_device(p_token)`
+(`supabase/migrations/20261218000000_push_devices.sql`) are how the phone app
+records and forgets a phone's Expo push token on `push_devices`. Members have
+no INSERT or DELETE grant on the table, only SELECT of their own rows and
+UPDATE of the `event_reminders` and `announcements` columns on them, so every
+other write goes through these two.
+
+Tenant anchor: the caller's own `profiles` row (`auth.uid()`), which resolves
+the org and the person; no parameter names either, and the only
+caller-supplied values are the token and the platform, both checked by the
+table (`23514`). A caller with no profile is refused (`42501`).
+`register_push_device` upserts on the token, which is unique: a token already
+on file is one phone that someone else signed in on, so it moves to the
+caller's person and org and both switches go back on. `unregister_push_device`
+deletes only a row carrying the caller's own `profile_id` and org.
+`search_path = ''`; EXECUTE revoked from `public, anon` and granted to
+`authenticated` only. Neither is called from the web app, so the guard has
+nothing to check. The grants, the org and person taken from the profile, own
+rows only, cross-church invisibility, the token move and anonymous refusal are
+pinned by `supabase/tests/push_devices_suite.sql`.
+
 ## Supper club RPCs and policy helpers — definer-function bypass surfaces
 
 `supabase/migrations/20261205000000_supper_club.sql` adds two callable
