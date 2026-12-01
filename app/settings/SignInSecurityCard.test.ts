@@ -138,28 +138,19 @@ const alertText = () => document.querySelector('[role="alert"]')?.textContent ??
 describe("SignInSecurityCard password reset", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    rpc.mockResolvedValue({ data: "ada.profile@example.test", error: null });
     auth.resetPasswordForEmail.mockResolvedValue({ error: null });
   });
 
-  it("emails the reset link to the address on the account and confirms in place", async () => {
+  it("emails the reset link to the sign-in address and confirms in place", async () => {
     await open("Change password");
     await selectReset();
-    expect(rpc).toHaveBeenCalledWith("get_own_email");
+    expect(rpc).not.toHaveBeenCalled();
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
-    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada.profile@example.test", {
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada@example.test", {
       redirectTo: `${window.location.origin}/api/auth/callback?next=/update-password`,
     });
     expect(statusText()).toBe(RESET_SENT);
     expect(alertText()).toBeNull();
-  });
-
-  it("uses the sign-in address when the person has no profile", async () => {
-    rpc.mockResolvedValue({ data: null, error: null });
-    await open("Change password");
-    await selectReset();
-    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada@example.test", expect.anything());
-    expect(statusText()).toBe(RESET_SENT);
   });
 
   it("refuses a second send within a minute, and sends again after it", async () => {
@@ -169,8 +160,8 @@ describe("SignInSecurityCard password reset", () => {
       await selectReset();
       await selectReset();
       expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
-      expect(alertText()).toBe(RESET_TOO_SOON);
-      expect(statusText()).toBeNull();
+      expect(statusText()).toBe(RESET_TOO_SOON);
+      expect(alertText()).toBeNull();
 
       vi.advanceTimersByTime(RESET_RESEND_WAIT_MS);
       await selectReset();
@@ -185,8 +176,8 @@ describe("SignInSecurityCard password reset", () => {
     auth.resetPasswordForEmail.mockResolvedValue({ error: { status: 429 } });
     await open("Change password");
     await selectReset();
-    expect(alertText()).toBe(RESET_TOO_SOON);
-    expect(statusText()).toBeNull();
+    expect(statusText()).toBe(RESET_TOO_SOON);
+    expect(alertText()).toBeNull();
   });
 
   it("shows an error when the send fails, and sends on the next try", async () => {
@@ -205,13 +196,5 @@ describe("SignInSecurityCard password reset", () => {
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
     expect(statusText()).toBe(RESET_SENT);
     expect(alertText()).toBeNull();
-  });
-
-  it("sends nothing when the address can't be read", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "down" } });
-    await open("Change password");
-    await selectReset();
-    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
-    expect(alertText()).toBe("Couldn't send the reset link. Try again.");
   });
 });

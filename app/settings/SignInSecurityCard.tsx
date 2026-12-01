@@ -21,7 +21,7 @@ export const RESET_SENT = "We've emailed you a link to reset your password.";
 export const RESET_TOO_SOON =
   "We just emailed you a link. Check your email, or wait a minute before asking for another.";
 
-type ResetNotice = { kind: "sent" | "notSent"; text: string } | null;
+type ResetNotice = { kind: "sent" | "wait" | "notSent"; text: string } | null;
 
 interface SignInSecurityCardProps {
   currentEmail: string;
@@ -117,27 +117,19 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
 
   const sendResetLink = async () => {
     if (resetSentAt !== null && Date.now() - resetSentAt < RESET_RESEND_WAIT_MS) {
-      setResetNotice({ kind: "notSent", text: RESET_TOO_SOON });
+      setResetNotice({ kind: "wait", text: RESET_TOO_SOON });
       return;
     }
     setResetBusy(true);
     setResetNotice(null);
-    const own = await supabase.rpc("get_own_email");
-    if (own.error) {
-      setResetBusy(false);
-      logError("Failed to read the address for a password reset", own.error, { route: "/settings" });
-      setResetNotice({ kind: "notSent", text: failureMessage("send the reset link") });
-      return;
-    }
-    // An operator who belongs to no church has no profile row; their sign-in
-    // address is the one on the page.
-    const email = own.data ?? currentEmail;
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    // Auth sends the link to the account with this address, so it must be the
+    // sign-in address; an admin edit can leave the profile address different.
+    const { error } = await supabase.auth.resetPasswordForEmail(currentEmail, {
       redirectTo: passwordResetRedirect(window.location.origin),
     });
     setResetBusy(false);
     if (error?.status === 429) {
-      setResetNotice({ kind: "notSent", text: RESET_TOO_SOON });
+      setResetNotice({ kind: "wait", text: RESET_TOO_SOON });
       return;
     }
     if (error) {
@@ -285,6 +277,11 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
               </p>
               {resetNotice?.kind === "sent" && (
                 <p role="status" className="text-base font-semibold text-foreground">
+                  {resetNotice.text}
+                </p>
+              )}
+              {resetNotice?.kind === "wait" && (
+                <p role="status" className="text-base text-foreground">
                   {resetNotice.text}
                 </p>
               )}

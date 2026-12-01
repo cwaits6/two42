@@ -294,8 +294,8 @@ export function ProfileForm({
       .update(value)
       .eq("id", profile.id)
       .select("id");
-    setRestoring(false);
     if (error || !saved?.length) {
+      setRestoring(false);
       if (error) logError("Failed to use the church's value", error);
       toast.error(failureMessage("use your church's value"));
       return;
@@ -313,7 +313,9 @@ export function ProfileForm({
     if (familySurname && FIELD_COLUMNS[field].includes("last_name")) {
       setDifferentLastName(text("last_name") !== familySurname);
     }
+    // Still restoring until the photo shows, so Remove photo can't run in between.
     if (field === "photo") setAvatarUrl(await mintSignedUrl(text("avatar_url")));
+    setRestoring(false);
     if (claimed?.kept) toast.info(`Your church's value is back. ${CLAIMED_BIRTHDAY_KEPT}`);
     else toast.success("Your church's value is back.");
     router.refresh();
@@ -560,7 +562,7 @@ export function ProfileForm({
                   type="button"
                   variant="outline"
                   onClick={() => setConfirmingRemovePhoto(true)}
-                  disabled={uploadingAvatar}
+                  disabled={uploadingAvatar || restoring}
                 >
                   <Trash2 className="mr-2 h-5 w-5" aria-hidden="true" />
                   Remove photo
