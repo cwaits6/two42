@@ -27,17 +27,27 @@ const SUPABASE_SECRET_KEY = resolveServiceKey();
 // Optional: Expo accepts unauthenticated sends unless the project requires
 // an access token.
 const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") || undefined;
+// Inside the 120 s pg_net timeout the job's migration sets, so the caller
+// records the response. An announcement not yet attempted by then is left
+// for a later firing.
+const DEADLINE_MS = 110_000;
 
 Deno.serve(serviceKeyCallerOnly(async () => {
   try {
+    const startedAt = Date.now();
+    const remainingMs = () => DEADLINE_MS - (Date.now() - startedAt);
     const supabase = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY);
     // Cast: a structural check of the full client trips TS2589 (excessively
     // deep instantiation), as in send-event-reminders.
     const orgs = await listActiveOrgs(supabase as unknown as OrgListClient);
-    const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, { accessToken: EXPO_ACCESS_TOKEN });
+    const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+      accessToken: EXPO_ACCESS_TOKEN,
+      remainingMs,
+    });
     const run = await runAnnouncementPushes(supabase as unknown as AnnouncementPushesClient, orgs, {
-      now: new Date(),
+      now: new Date(startedAt),
       pusher,
+      remainingMs,
     });
     await pusher.finish();
 

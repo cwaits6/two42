@@ -4,6 +4,11 @@
 // Announcements on. The claim is what makes a rerun, or a firing that
 // overlaps the last, push nothing twice.
 //
+// A claim is marked attempted just before its push is sent. One a firing
+// never got to attempt (it stopped, or ran out of time) is taken over by a
+// later firing once it is stale; an attempted one never is, since its push
+// may have reached Expo.
+//
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
 // import so it can be unit tested offline against the structural types.
@@ -24,6 +29,8 @@ import {
 // once, long after anyone needed it.
 export const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const IN_CHUNK = 100;
+// Longer than any firing runs, so a claim this old has no firing behind it.
+export const STALE_CLAIM_MS = 10 * 60 * 1000;
 /** PostgREST truncates a response at max_rows without an error. */
 const PAGE = 1000;
 
@@ -59,6 +66,14 @@ interface ReleaseChain extends PromiseLike<{ error: QueryError }> {
   eq(column: string, value: unknown): ReleaseChain;
 }
 
+interface ClaimUpdateChain {
+  eq(column: string, value: unknown): ClaimUpdateChain;
+  is(column: string, value: null): ClaimUpdateChain;
+  lt(column: string, value: string): ClaimUpdateChain;
+  in(column: string, values: readonly string[]): ClaimUpdateChain;
+  select(columns: string): PromiseLike<{ data: Array<{ announcement_id: string }> | null; error: QueryError }>;
+}
+
 /** The narrow slice of the Supabase client this module needs. */
 export interface AnnouncementPushesClient {
   from(table: "announcements"): { select(columns: string): AnnouncementsChain };
@@ -67,6 +82,7 @@ export interface AnnouncementPushesClient {
       rows: Array<{ org_id: string; announcement_id: string }>,
       options: { onConflict: string; ignoreDuplicates: boolean },
     ): { select(columns: string): PromiseLike<{ data: Array<{ announcement_id: string }> | null; error: QueryError }> };
+    update(values: { claimed_at: string } | { attempted_at: string }): ClaimUpdateChain;
     delete(): ReleaseChain;
   };
   from(table: "group_members"): { select(columns: string): IdChain<{ profile_id: string }> };
@@ -127,7 +143,7 @@ async function readMembers(
 export async function runAnnouncementPushes(
   supabase: AnnouncementPushesClient,
   orgs: Org[],
-  deps: { now: Date; pusher: ExpoPusher },
+  deps: { now: Date; pusher: ExpoPusher; remainingMs?: () => number },
 ): Promise<AnnouncementPushesSummary> {
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
     const recent: AnnouncementRow[] = [];
@@ -164,11 +180,39 @@ export async function runAnnouncementPushes(
     if (claimError) throw new Error(`announcement_push_sends claim failed: ${claimError.message}`);
 
     const mine = new Set((claimed ?? []).map((row) => row.announcement_id));
+    for (const part of chunk(recent.map((a) => a.id), IN_CHUNK)) {
+      // Concurrent firings cannot both take one over: the second re-reads
+      // claimed_at after the first's update and no longer finds it stale.
+      const { data: takenOver, error: takeOverError } = await supabase
+        .from("announcement_push_sends")
+        .update({ claimed_at: deps.now.toISOString() })
+        .eq("org_id", org.id)
+        .is("attempted_at", null)
+        .lt("claimed_at", new Date(deps.now.getTime() - STALE_CLAIM_MS).toISOString())
+        .in("announcement_id", part)
+        .select("announcement_id");
+      if (takeOverError) logError("announcement_push_sends take-over failed", takeOverError, { ids: { org: org.id } });
+      if (takeOverError) throw new Error(`announcement_push_sends take-over failed: ${takeOverError.message}`);
+      for (const row of takenOver ?? []) mine.add(row.announcement_id);
+    }
+
     let sent = 0;
     const itemFailures: ItemFailure[] = [];
     for (const announcement of recent.filter((a) => mine.has(a.id))) {
+      // What is left keeps an unattempted claim for a later firing.
+      if (deps.remainingMs && deps.remainingMs() <= 0) break;
       try {
         const people = await readMembers(supabase, org.id, announcement);
+        const { data: attempt, error: attemptError } = await supabase
+          .from("announcement_push_sends")
+          .update({ attempted_at: deps.now.toISOString() })
+          .eq("org_id", org.id)
+          .eq("announcement_id", announcement.id)
+          .is("attempted_at", null)
+          .select("announcement_id");
+        if (attemptError) logError("announcement_push_sends attempt failed", attemptError, { ids: { org: org.id } });
+        if (attemptError) throw new Error(`announcement_push_sends attempt failed: ${attemptError.message}`);
+        if (!attempt?.length) continue;
         const pushed = await deps.pusher.push(org.id, "announcements", people.map((profileId) => ({
           profileId,
           title: announcement.title,
@@ -189,6 +233,8 @@ export async function runAnnouncementPushes(
         sent++;
       } catch (err) {
         // Nothing was pushed, so the claim is released for the next firing.
+        // A claim left by a release that fails before the attempt is still
+        // taken over once it is stale.
         const { error: releaseError } = await supabase
           .from("announcement_push_sends")
           .delete()

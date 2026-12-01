@@ -117,7 +117,9 @@ grant execute on function public.unregister_push_device(text) to authenticated;
 -- ── announcement_push_sends ─────────────────────────────────────────────────
 -- One row per announcement send-announcement-pushes has claimed. The job
 -- inserts the row before it pushes, so a rerun or an overlapping firing
--- never pushes the same announcement twice. Service key only.
+-- never pushes the same announcement twice, and sets attempted_at just before
+-- the push goes out: a later firing takes over a stale claim only while
+-- attempted_at is null. Service key only.
 alter table public.announcements
   add constraint announcements_id_org_unique unique (id, org_id);
 
@@ -126,6 +128,7 @@ create table public.announcement_push_sends (
   org_id uuid not null default public.app_current_org_id()
     references public.organizations (id) on delete cascade,
   claimed_at timestamptz not null default now(),
+  attempted_at timestamptz,
   constraint announcement_push_sends_announcement_fkey
     foreign key (announcement_id, org_id) references public.announcements (id, org_id) on delete cascade
 );

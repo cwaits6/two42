@@ -1586,6 +1586,9 @@ there is skipped, so nothing is pushed twice), reads each claimed
 announcement's `group_members` on `org_id` + `group_id` and their non-pending
 `profiles` on `org_id`, and pushes through `_shared/expo-push.ts` to the
 phones with `announcements = true`, on the same terms as the event reminders.
+It also takes over claims older than ten minutes that were never attempted,
+with an update on `org_id` + `announcement_id` guarded on `attempted_at is
+null`, and marks each claim attempted, on the same keys, just before its push.
 An announcement whose recipients cannot be read is released with a delete on
 `org_id` + `announcement_id` and retried at the next firing.
 `tests/announcement-pushes_test.ts` and `tests/expo-push_test.ts` assert the

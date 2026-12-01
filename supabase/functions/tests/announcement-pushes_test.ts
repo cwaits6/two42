@@ -8,6 +8,7 @@ import {
   type AnnouncementRow,
   LOOKBACK_MS,
   runAnnouncementPushes,
+  STALE_CLAIM_MS,
 } from "../_shared/announcement-pushes.ts";
 import type { ExpoPusher, PushNotice, PushResult, PushSwitch } from "../_shared/expo-push.ts";
 import type { Org } from "../_shared/orgs.ts";
@@ -29,6 +30,7 @@ interface Recorded {
   op: string;
   filters: string[];
   rows?: Array<Record<string, unknown>>;
+  values?: Record<string, unknown>;
 }
 
 interface FakeOptions {
@@ -38,11 +40,17 @@ interface FakeOptions {
   members?: Record<string, string[]>;
   pending?: string[];
   failMembersOf?: string;
+  /** Claims an earlier firing left stale and never attempted. */
+  staleClaims?: string[];
+  /** Claims an earlier firing attempted. */
+  attemptedClaims?: string[];
 }
 
 function fakeClient(options: FakeOptions = {}) {
   const queries: Recorded[] = [];
-  const claimed = new Set<string>();
+  const claimed = new Set<string>([...(options.staleClaims ?? []), ...(options.attemptedClaims ?? [])]);
+  const stale = new Set<string>(options.staleClaims ?? []);
+  const attempted = new Set<string>(options.attemptedClaims ?? []);
 
   function from(table: string) {
     const recorded: Recorded = { table, op: "select", filters: [] };
@@ -66,6 +74,13 @@ function fakeClient(options: FakeOptions = {}) {
         recorded.op = "delete";
         return chain;
       },
+      update: (update: Record<string, unknown>) => {
+        recorded.op = "update";
+        recorded.values = update;
+        return chain;
+      },
+      is: (column: string, value: null) => filter(`${column} is ${String(value)}`, column, value),
+      lt: (column: string, value: string) => filter(`${column}<${value}`, column, value),
       eq: (column: string, value: unknown) => filter(`${column}=${String(value)}`, column, value),
       neq: (column: string, value: unknown) => filter(`${column}!=${String(value)}`, column, value),
       gte: (column: string, value: string) => filter(`${column}>=${value}`, column, value),
@@ -96,7 +111,19 @@ function fakeClient(options: FakeOptions = {}) {
         }
         if (table === "announcement_push_sends" && recorded.op === "delete") {
           claimed.delete(values.get("announcement_id") as string);
+          attempted.delete(values.get("announcement_id") as string);
           return resolve({ error: null });
+        }
+        if (table === "announcement_push_sends" && recorded.op === "update" && "claimed_at" in recorded.values!) {
+          const taken = (values.get("announcement_id") as string[]).filter((id) => stale.has(id) && !attempted.has(id));
+          taken.forEach((id) => stale.delete(id));
+          return resolve({ data: taken.map((announcement_id) => ({ announcement_id })), error: null });
+        }
+        if (table === "announcement_push_sends" && recorded.op === "update") {
+          const id = values.get("announcement_id") as string;
+          if (!claimed.has(id) || attempted.has(id)) return resolve({ data: [], error: null });
+          attempted.add(id);
+          return resolve({ data: [{ announcement_id: id }], error: null });
         }
         if (table === "group_members") {
           const group = values.get("group_id") as string;
@@ -118,7 +145,7 @@ function fakeClient(options: FakeOptions = {}) {
     return chain;
   }
 
-  return { client: { from } as unknown as AnnouncementPushesClient, queries, claimed };
+  return { client: { from } as unknown as AnnouncementPushesClient, queries, claimed, attempted };
 }
 
 function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) => ({ sent: notices.length, failed: 0, unknown: 0 })) {
@@ -154,7 +181,7 @@ Deno.test("every chain carries the church being run, and only the last day's pub
     }
     return q.filters.find((f) => f.startsWith("org_id="))?.slice("org_id=".length);
   };
-  assertEquals(queries.map(orgOf), [...Array(6).fill("org-a"), ...Array(4).fill("org-b")]);
+  assertEquals(queries.map(orgOf), [...Array(9).fill("org-a"), ...Array(6).fill("org-b")]);
   assertEquals(queries[0].filters, [
     "org_id=org-a",
     "is_published=true",
@@ -292,4 +319,59 @@ Deno.test("more announcements than one PostgREST page are read by id, each claim
   assertEquals(reads.length, 2);
   assertEquals(reads[1].filters.at(-1), "id>a0999");
   assertEquals(pushes.length, 1500);
+});
+
+Deno.test("a stale claim no firing attempted is taken over and pushed, and an attempted one never is", async () => {
+  const { client, queries } = fakeClient({
+    announcements: { o: [announcement("a1", "g1"), announcement("a2", "g1")] },
+    members: { g1: ["ann"] },
+    staleClaims: ["a1"],
+    attemptedClaims: ["a2"],
+  });
+  const { pusher, pushes } = fakePusher();
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(run.announcements, 1);
+  assertEquals(pushes.map((p) => p.notices[0].data), [{ kind: "announcement", groupId: "g1", announcementId: "a1" }]);
+  const takeOver = queries.find((q) => q.op === "update" && q.values && "claimed_at" in q.values)!;
+  assertEquals(takeOver.filters, [
+    "org_id=o",
+    "attempted_at is null",
+    `claimed_at<${new Date(NOW.getTime() - STALE_CLAIM_MS).toISOString()}`,
+    'announcement_id in ["a1","a2"]',
+  ]);
+});
+
+Deno.test("each claim is marked attempted before its push, so a later firing cannot take it over", async () => {
+  const { client, attempted } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann"] },
+  });
+  let attemptedAtPush = false;
+  const { pusher } = fakePusher((notices) => {
+    attemptedAtPush = attempted.has("a1");
+    return { sent: notices.length, failed: 0, unknown: 0 };
+  });
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(attemptedAtPush, true);
+});
+
+Deno.test("out of time, the announcements not yet attempted keep their claim for a later firing", async () => {
+  const { client, claimed, attempted } = fakeClient({
+    announcements: { o: [announcement("a1", "g1"), announcement("a2", "g1")] },
+    members: { g1: ["ann"] },
+  });
+  const { pusher, pushes } = fakePusher();
+  let left = 1;
+  const run = await runAnnouncementPushes(client, [church("o")], {
+    now: NOW,
+    pusher: { ...pusher, push: (...args) => { left = 0; return pusher.push(...args); } },
+    remainingMs: () => left,
+  });
+
+  assertEquals(run.announcements, 1);
+  assertEquals(pushes.length, 1);
+  assertEquals([...claimed].sort(), ["a1", "a2"]);
+  assertEquals([...attempted], ["a1"]);
 });

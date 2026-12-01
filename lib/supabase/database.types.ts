@@ -71,14 +71,14 @@ isOneToOne: false
                   ]
                 },"announcement_push_sends": {
                   Row: {
-                    "announcement_id": string,"claimed_at": string,"org_id": string
+                    "announcement_id": string,"attempted_at": string | null,"claimed_at": string,"org_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "announcement_id": string,"claimed_at"?: string,"org_id"?: string
+                    "announcement_id": string,"attempted_at"?: string | null,"claimed_at"?: string,"org_id"?: string
                   }
                   Update: {
-                    "announcement_id"?: string,"claimed_at"?: string,"org_id"?: string
+                    "announcement_id"?: string,"attempted_at"?: string | null,"claimed_at"?: string,"org_id"?: string
                   }
                   Relationships: [
                     {
