@@ -1734,25 +1734,59 @@ declare
   _invite_id uuid;
   _voucher uuid;
 begin
+  -- An approval issued from an invite link that has been revoked admits
+  -- nobody. Every link the reads below can use is share-locked until this
+  -- signup commits, so a concurrent revoke waits for it or is seen by it:
+  -- never both. Links, then requests, then links again: the same order as
+  -- group_invite_redeem(), which locks its link before the request. The
+  -- request lock stops a redemption swapping in another link mid-signup, and
+  -- the second link lock covers a swap that committed between the first two.
+  perform 1
+  from public.group_invites gi
+  join public.access_requests ar
+    on ar.group_invite_id = gi.id and ar.org_id = gi.org_id
+  where lower(ar.email) = lower(new.email) and ar.status = 'approved'
+  for share of gi;
+  perform 1
+  from public.access_requests ar
+  where lower(ar.email) = lower(new.email) and ar.status = 'approved'
+  for share;
+  perform 1
+  from public.group_invites gi
+  join public.access_requests ar
+    on ar.group_invite_id = gi.id and ar.org_id = gi.org_id
+  where lower(ar.email) = lower(new.email) and ar.status = 'approved'
+  for share of gi;
+
   -- Email matches are case-insensitive: GoTrue lowercases auth emails while
   -- access_requests / family_invites store them as typed, so an exact
   -- comparison would raise TN001 for anyone whose request was entered with
   -- capitals — locking them out of signup entirely.
   select coalesce(array_agg(distinct org_id), '{}') into _org_ids
   from (
-    select org_id from public.access_requests
-    where lower(email) = lower(new.email) and status = 'approved'
+    select ar.org_id from public.access_requests ar
+    where lower(ar.email) = lower(new.email) and ar.status = 'approved'
+    and not exists (
+      select 1 from public.group_invites gi
+      where gi.id = ar.group_invite_id and gi.org_id = ar.org_id and gi.revoked_at is not null
+    )
     union
     select org_id from public.family_invites
     where lower(invite_email) = lower(new.email) and accepted_at is null
   ) matches;
 
-  -- Server-set disambiguator only: narrow within the resolved set, never
-  -- widen it. (jsonb ->> on a missing key is NULL; a malformed value should
-  -- fail the signup loudly rather than be ignored, so no exception handling
-  -- around the cast.)
+  -- Server-set: the org the caller is creating the account for. It narrows
+  -- within the resolved set and never widens it; an org outside the set means
+  -- the approval the caller relied on is gone (a link revoked mid-request), so
+  -- the signup is refused rather than landing in another org. (jsonb ->> on a
+  -- missing key is NULL; a malformed value should fail the signup loudly
+  -- rather than be ignored, so no exception handling around the cast.)
   _hint_org_id := nullif(new.raw_app_meta_data ->> 'org_id', '')::uuid;
-  if _hint_org_id is not null and _hint_org_id = any (_org_ids) then
+  if _hint_org_id is not null then
+    if not (_hint_org_id = any (_org_ids)) then
+      raise exception 'signup rejected: no approved access request or invite for % in the org it was created for', new.email
+        using errcode = 'TN001';
+    end if;
     _org_ids := array[_hint_org_id];
   end if;
 
@@ -1777,6 +1811,10 @@ begin
   where lower(ar.email) = lower(new.email)
     and ar.status = 'approved'
     and ar.org_id = _org_id
+    and not exists (
+      select 1 from public.group_invites gi
+      where gi.id = ar.group_invite_id and gi.org_id = ar.org_id and gi.revoked_at is not null
+    )
   order by ar.approved_role is null, ar.created_at desc
   limit 1;
   _role := coalesce(_role, 'pending');
@@ -1802,6 +1840,10 @@ begin
   where lower(ar.email) = lower(new.email)
     and ar.status = 'approved'
     and ar.org_id = _org_id
+    and not exists (
+      select 1 from public.group_invites gi
+      where gi.id = ar.group_invite_id and gi.org_id = ar.org_id and gi.revoked_at is not null
+    )
   order by ar.group_id is null, ar.created_at desc
   limit 1;
 
@@ -1825,6 +1867,18 @@ begin
     select _org_id, g.id, new.id, 'member'
     from public.groups g
     where g.org_id = _org_id
+      -- Never into the group of a link this person's approval was revoked from.
+      and not exists (
+        select 1
+        from public.access_requests ar
+        join public.group_invites gi
+          on gi.id = ar.group_invite_id and gi.org_id = ar.org_id
+        where lower(ar.email) = lower(new.email)
+          and ar.status = 'approved'
+          and ar.org_id = _org_id
+          and gi.group_id = g.id
+          and gi.revoked_at is not null
+      )
     on conflict (group_id, profile_id) do nothing;
   end if;
 
