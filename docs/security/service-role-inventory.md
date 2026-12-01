@@ -1456,15 +1456,15 @@ whatever the session resolves, and an anonymous request resolves none.
 authenticated session before ever calling `getOrgBranding()` so an anonymous
 request is branded with the platform defaults without a query.
 
-## Edge Functions (5 sites)
+## Edge Functions (6 sites)
 
-All five run with no session context and resolve the service key
+All six run with no session context and resolve the service key
 from configured environment variables: a manual `SUPABASE_SECRET_KEY` override
 (local/self-host only — the hosted platform reserves the prefix), then the
 platform-injected `SUPABASE_SECRET_KEYS` map, then the legacy
 `SUPABASE_SERVICE_ROLE_KEY` (see `resolveServiceKey()` in
-`supabase/functions/_shared/service-key.ts`, shared by all five), not
-`createServiceClient()`. All five are meant to run on a schedule; four are
+`supabase/functions/_shared/service-key.ts`, shared by all six), not
+`createServiceClient()`. All six are meant to run on a schedule; five are
 scheduled by migrations, and `refresh-church-records` is scheduled by the
 operator.
 
@@ -1496,7 +1496,12 @@ email cap just before it is mailed, carries an `Idempotency-Key` built from
 the record's key, and is settled on `event_reminder_sends` with `org_id`
 (again `org.id`), `event_id`, `occurrence_date` and `profile_id`. A firing
 stops starting sends at a time budget and releases what it claimed; the
-16:00 and 17:00 firings finish it. `tests/event-reminders_test.ts` asserts
+16:00 and 17:00 firings finish it. A reminder whose sent record settled also
+goes to the person's phones: `_shared/expo-push.ts` reads `push_devices` on
+`org_id` (the same `org.id`), `event_reminders = true` and the settled
+`profile_id`s, sends through Expo, and at the end of the firing deletes the
+phones Expo reported as no longer registered with `.eq("org_id", …)` bound
+to the church the phone was pushed for. `tests/event-reminders_test.ts` asserts
 the org on every chain and call against a recording fake, and
 `tests/event-reminder-due_test.ts` the due rules on both sides of each
 bound and across both clock changes.
@@ -1568,12 +1573,26 @@ outside its scan set entirely, so these calls are covered by review and by
 |------|--------------------------|-------------------------|------------|
 | `supabase/functions/send-event-reminders/index.ts` | Cron job; reads events and sends reminders with no user session | Reminder fan-out iterates all rows across orgs | Refuses any caller but a service key. **Implemented (Phase 3, #212):** iterates active orgs via `_shared/orgs.ts`, every query filtered on `org_id`, per-org failures isolated so one org cannot suppress another's send. **Dates mode:** events read on `org_id`, the dates due worked out in pure code, and each date's recipients chosen and claimed in `event_reminder_claim()` with `_org_id` from the same iteration; per-event failures in `failedItems[]`. **Deploy-window mode** (a body with no mode): org → group iteration, events on `group_id`, recipients gated on current group membership, per-group failures in `failedItems[]`. **Branding (CWA-56, #322):** `organizations.branding` rides along on the already-org-anchored `listActiveOrgs()` select — no new service-role call site, no new unscoped query — and is validated by `_shared/branding.ts` (a mirror of `lib/branding.ts` + `lib/email/identity.ts`) before reaching any CSS or RFC 5322 sink. **Link origin:** every link is built on the one canonical host (the `SITE_URL` function secret) — no query. **Time zone:** `organizations.timezone` rides along on the same `listActiveOrgs()` select and formats the reminder's event time |
 | `supabase/functions/send-serving-reminders/index.ts` | Cron job; reads serving signups and emails assignees with no user session | Same as `send-event-reminders` | Refuses any caller but a service key. **Implemented (Phase 3, #212):** same per-org iteration and `org_id` filters; `resolveCanSign` org-scoped; `serving_broadcasts` audit rows stamped with the processed row's org, not a constant. **Branding (CWA-56, #322):** same `listActiveOrgs()` ride-along, validated by `_shared/branding.ts`. **Link origin:** the same canonical `SITE_URL`, threaded into every cancel/signup/team-page link. **Per-team isolation (CWA-50, #316):** a failing team is recorded in the run summary's `failedItems[]` keyed by `team_id` — ids, never org-defined team names, in operator diagnostics. **Group scope:** the link mode is per group (`group_settings` through `_shared/groups.ts`), every `serving_*` query is on `team_id`, and links open `/g/<group_id>/serving/<team_id>` |
+| `supabase/functions/send-announcement-pushes/index.ts` | Cron job; pushes each new announcement to the phones of its group's members, with no user session. Sends with `EXPO_ACCESS_TOKEN` when the secret is set | A dropped filter would push one church's announcement to another church's phones | Refuses any caller but a service key. Iterates active orgs through `forEachOrg()`; the announcements, `group_members` and `profiles` reads are each `.eq("org_id", org.id)`, the claim inserts carry the same `org_id`, and the `push_devices` read and delete in `_shared/expo-push.ts` filter on it too. The only announcement details sent are its title, its group's name and its ids |
 | `supabase/functions/clean-up-expired-data/index.ts` | Cron job; deletes expired requests, invites, feedback, serving, event and supper reminder passes older than 35 days (through `serving_reminder_passes_prune()`, `event_reminder_passes_prune()` and `supper_reminder_passes_prune()`, at most 500 per call, their sends through the foreign key), usage counts older than 13 months (through `usage_counts_prune()`, the same way) and, for a church that opted in, prayer requests, with no user session | A delete missing its filter removes another church's data for good | Refuses any caller but a service key. Iterates active orgs, one org-filtered delete per rule, failures isolated per step and per org. The rules and their boundaries are unit-tested in `tests/retention_test.ts` and `tests/cleanup_test.ts` |
 | `supabase/functions/send-supper-reminders/index.ts` | Cron job; emails each Supper club table the day before its supper, with no user session | The email carries the host's address, so a recipient from the wrong table or church would learn a home address | Refuses any caller but a service key. Iterates active orgs through `forEachOrg()`; `_shared/supper-reminders.ts` reads `group_settings` (Supper club on), `supper_rotations` (published) and `suppers` in a UTC window, each `.eq("org_id", org.id)` — the `suppers` read is pinned as a Tier A fan-out. Recipients come only from `supper_reminder_claim()`, called with the same `_org_id`, which reads the seats of that supper's table in that org. The email's details (`supper_seats`, `supper_party_members`, `profiles`, `supper_replies`, `supper_party_addresses`, and `supper_contributions` when the rotation's bring list is on) are each `.eq("org_id", org.id)` and keyed on the claimed supper. Settles `supper_reminder_sends` on `org_id` plus its key. One `reserveEmailQuota` per send. Links use `SITE_URL` only. Pure due-date logic in `_shared/supper-reminder-due.ts` |
 | `supabase/functions/refresh-church-records/index.ts` | Nightly; copies details from each connected church's records into two42 and lists people for review, with no user session. Needs `RECORDS_KEY_SECRET` (and `RECORDS_KEY_SECRET_PREVIOUS` during a rotation) in the function's secrets to open each church's key; without it the run does nothing | A dropped filter would copy one church's people into another's profiles, or open a church's key for another | Refuses any caller but a service key. Before opening any key, `assertAddressGuard()` proves the runtime refuses a loopback address, or the run stops. Iterates active orgs through `forEachOrg()`; reads `records_connections` `.eq("org_id", org.id)` and opens the key with `openKey(secrets, org.id, …)`, which fails for a key sealed for another church. `refreshOrg()` (`_shared/records-refresh.ts`) filters every read on `org_id` and carries it on every write, and copies through `records_apply_copy()` with `_org_id` bound to the same `org.id`; photos go to `<org.id>/profiles/<profile>/records-photo.jpg` and an added child's to `<org.id>/family-members/<id>/records-photo.jpg` (`_shared/records-photo.ts`). Households are written only through the service-key household functions with `_org_id` bound to the same `org.id`. Nothing read from the records is logged; the response names failed orgs by id only |
 
-All five check their own caller first, because each acts unattended: the
-reminder jobs send email that cannot be recalled, the cleanup job deletes
+`send-announcement-pushes` runs every 5 minutes. Per church from
+`listActiveOrgs()`, `_shared/announcement-pushes.ts` reads the announcements
+published in the last day on `org_id`, claims them by inserting
+`announcement_push_sends` rows that carry the same `org_id` (a row already
+there is skipped, so nothing is pushed twice), reads each claimed
+announcement's `group_members` on `org_id` + `group_id` and their non-pending
+`profiles` on `org_id`, and pushes through `_shared/expo-push.ts` to the
+phones with `announcements = true`, on the same terms as the event reminders.
+An announcement whose recipients cannot be read is released with a delete on
+`org_id` + `announcement_id` and retried at the next firing.
+`tests/announcement-pushes_test.ts` and `tests/expo-push_test.ts` assert the
+org on every chain against recording fakes.
+
+All six check their own caller first, because each acts unattended: the
+reminder jobs send email and pushes that cannot be recalled, the cleanup job deletes
 data that cannot be restored, and the records refresh writes members' profiles. The gateway's JWT check does not stand in for this,
 since it also passes tokens that are not the scheduler's. Each handler is wrapped in
 `serviceKeyCallerOnly()` (`_shared/caller-auth.ts`), so nothing in it runs until

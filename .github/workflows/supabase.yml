@@ -232,4 +232,5 @@ jobs:
                               supabase/functions/send-serving-reminders/index.ts \
                               supabase/functions/clean-up-expired-data/index.ts \
                               supabase/functions/send-supper-reminders/index.ts \
-                              supabase/functions/refresh-church-records/index.ts
+                              supabase/functions/refresh-church-records/index.ts \
+                              supabase/functions/send-announcement-pushes/index.ts

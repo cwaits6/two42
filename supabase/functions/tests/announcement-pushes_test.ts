@@ -1,0 +1,194 @@
+// The announcement push run against a recording fake: the church every
+// chain carries, the claim that keeps each announcement to one push, and who
+// in the group it goes to.
+
+import { assertEquals } from "jsr:@std/assert@1";
+import {
+  type AnnouncementPushesClient,
+  type AnnouncementRow,
+  LOOKBACK_MS,
+  runAnnouncementPushes,
+} from "../_shared/announcement-pushes.ts";
+import type { ExpoPusher, PushNotice, PushSwitch } from "../_shared/expo-push.ts";
+import type { Org } from "../_shared/orgs.ts";
+
+const church = (id: string): Org => ({ id, name: id, timezone: "America/Chicago", branding: null, org_email_domains: [] });
+
+const NOW = new Date("2026-12-02T15:05:00Z");
+
+const announcement = (id: string, group: string, author: string | null = null): AnnouncementRow => ({
+  id,
+  group_id: group,
+  title: `Title ${id}`,
+  author_id: author,
+  groups: { name: `Group ${group}` },
+});
+
+interface Recorded {
+  table: string;
+  op: string;
+  filters: string[];
+  rows?: Array<Record<string, unknown>>;
+}
+
+interface FakeOptions {
+  /** Per org, the announcements the window read returns. */
+  announcements?: Record<string, AnnouncementRow[]>;
+  /** Per group, its members' profile ids. */
+  members?: Record<string, string[]>;
+  pending?: string[];
+  failMembersOf?: string;
+}
+
+function fakeClient(options: FakeOptions = {}) {
+  const queries: Recorded[] = [];
+  const claimed = new Set<string>();
+
+  function from(table: string) {
+    const recorded: Recorded = { table, op: "select", filters: [] };
+    queries.push(recorded);
+    const values = new Map<string, unknown>();
+    const filter = (text: string, column: string, value: unknown) => {
+      recorded.filters.push(text);
+      values.set(column, value);
+      return chain;
+    };
+    const chain = {
+      select: () => chain,
+      upsert: (rows: Array<Record<string, unknown>>) => {
+        recorded.op = "upsert";
+        recorded.rows = rows;
+        return chain;
+      },
+      delete: () => {
+        recorded.op = "delete";
+        return chain;
+      },
+      eq: (column: string, value: unknown) => filter(`${column}=${String(value)}`, column, value),
+      neq: (column: string, value: unknown) => filter(`${column}!=${String(value)}`, column, value),
+      gte: (column: string, value: string) => filter(`${column}>=${value}`, column, value),
+      lte: (column: string, value: string) => filter(`${column}<=${value}`, column, value),
+      in: (column: string, list: readonly string[]) => filter(`${column} in ${JSON.stringify(list)}`, column, list),
+      then(resolve: (v: unknown) => unknown) {
+        const org = values.get("org_id") as string;
+        if (table === "announcements") return resolve({ data: options.announcements?.[org] ?? [], error: null });
+        if (table === "announcement_push_sends" && recorded.op === "upsert") {
+          const fresh = recorded.rows!.map((r) => r.announcement_id as string).filter((id) => !claimed.has(id));
+          fresh.forEach((id) => claimed.add(id));
+          return resolve({ data: fresh.map((announcement_id) => ({ announcement_id })), error: null });
+        }
+        if (table === "announcement_push_sends" && recorded.op === "delete") {
+          claimed.delete(values.get("announcement_id") as string);
+          return resolve({ error: null });
+        }
+        if (table === "group_members") {
+          const group = values.get("group_id") as string;
+          if (group === options.failMembersOf) return resolve({ data: null, error: { message: "members refused" } });
+          return resolve({ data: (options.members?.[group] ?? []).map((profile_id) => ({ profile_id })), error: null });
+        }
+        const ids = values.get("id") as string[];
+        return resolve({ data: ids.filter((id) => !options.pending?.includes(id)).map((id) => ({ id })), error: null });
+      },
+    };
+    return chain;
+  }
+
+  return { client: { from } as unknown as AnnouncementPushesClient, queries, claimed };
+}
+
+function fakePusher() {
+  const pushes: Array<{ orgId: string; toggle: PushSwitch; notices: PushNotice[] }> = [];
+  const pusher: ExpoPusher = {
+    totals: { sent: 0, failed: 0, forgotten: 0 },
+    push: (orgId, toggle, notices) => {
+      pushes.push({ orgId, toggle, notices });
+      return Promise.resolve();
+    },
+    finish: () => Promise.resolve(),
+  };
+  return { pusher, pushes };
+}
+
+Deno.test("every chain carries the church being run, and only the last day's published announcements are read", async () => {
+  const { client, queries } = fakeClient({
+    announcements: { "org-a": [announcement("a1", "ga")], "org-b": [announcement("b1", "gb")] },
+    members: { ga: ["ann"], gb: ["bob"] },
+  });
+  const { pusher, pushes } = fakePusher();
+  const run = await runAnnouncementPushes(client, [church("org-a"), church("org-b")], { now: NOW, pusher });
+
+  assertEquals(run.announcements, 2);
+  assertEquals(pushes.map((p) => [p.orgId, p.notices.map((n) => n.profileId)]), [["org-a", ["ann"]], ["org-b", ["bob"]]]);
+  const orgOf = (q: Recorded) =>
+    q.filters.find((f) => f.startsWith("org_id="))?.slice("org_id=".length) ??
+      q.rows?.[0]?.org_id;
+  assertEquals(queries.map(orgOf), ["org-a", "org-a", "org-a", "org-a", "org-b", "org-b", "org-b", "org-b"]);
+  assertEquals(queries[0].filters, [
+    "org_id=org-a",
+    "is_published=true",
+    `published_at<=${NOW.toISOString()}`,
+    `published_at>=${new Date(NOW.getTime() - LOOKBACK_MS).toISOString()}`,
+  ]);
+});
+
+Deno.test("an announcement goes to its group's members with Announcements on, but not its author or a pending person", async () => {
+  const { client } = fakeClient({
+    announcements: { o: [announcement("a1", "g1", "leader")] },
+    members: { g1: ["leader", "ann", "pat"] },
+    pending: ["pat"],
+  });
+  const { pusher, pushes } = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(pushes.length, 1);
+  assertEquals(pushes[0].toggle, "announcements");
+  assertEquals(pushes[0].notices, [{
+    profileId: "ann",
+    title: "Title a1",
+    body: "New announcement in Group g1",
+    data: { kind: "announcement", groupId: "g1", announcementId: "a1" },
+  }]);
+});
+
+Deno.test("a second firing pushes nothing new", async () => {
+  const { client, claimed } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann"] },
+  });
+  const first = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher: first.pusher });
+  const second = fakePusher();
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher: second.pusher });
+
+  assertEquals(first.pushes.length, 1);
+  assertEquals(second.pushes.length, 0);
+  assertEquals(run.announcements, 0);
+  assertEquals([...claimed], ["a1"]);
+});
+
+Deno.test("an announcement that fails is released for the next firing and the others still go", async () => {
+  const { client, queries, claimed } = fakeClient({
+    announcements: { o: [announcement("a1", "g1"), announcement("a2", "g2")] },
+    members: { g2: ["bob"] },
+    failMembersOf: "g1",
+  });
+  const { pusher, pushes } = fakePusher();
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "group_members query failed: members refused" }]);
+  assertEquals(pushes.map((p) => p.notices[0].data), [{ kind: "announcement", groupId: "g2", announcementId: "a2" }]);
+  assertEquals([...claimed], ["a2"]);
+  assertEquals(
+    queries.filter((q) => q.op === "delete").map((q) => q.filters),
+    [["org_id=o", "announcement_id=a1"]],
+  );
+});
+
+Deno.test("a church with no recent announcement claims nothing", async () => {
+  const { client, queries } = fakeClient();
+  const { pusher, pushes } = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(queries.map((q) => q.table), ["announcements"]);
+  assertEquals(pushes.length, 0);
+});

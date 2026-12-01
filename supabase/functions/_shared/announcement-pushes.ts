@@ -1,0 +1,170 @@
+// The announcement push run. Each firing finds a church's announcements
+// published in the last day, claims each one in announcement_push_sends
+// before anything is pushed, and pushes it to the group's members with
+// Announcements on. The claim is what makes a rerun, or a firing that
+// overlaps the last, push nothing twice.
+//
+// Runs on the service key, so every chain here carries the org_id the
+// listActiveOrgs() read resolved. Deliberately free of any supabase-js
+// import so it can be unit tested offline against the structural types.
+
+import { chunk } from "./chunk.ts";
+import type { ExpoPusher } from "./expo-push.ts";
+import { logError } from "./log.ts";
+import {
+  forEachOrg,
+  type ItemFailure,
+  type Org,
+  type OrgRunCounts,
+  summarize,
+} from "./orgs.ts";
+
+// Older announcements are never pushed: when this job first runs, and after
+// an outage, every announcement already published would otherwise go out at
+// once, long after anyone needed it.
+export const LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const IN_CHUNK = 100;
+
+type QueryError = { message: string } | null;
+
+export interface AnnouncementRow {
+  id: string;
+  group_id: string;
+  title: string;
+  author_id: string | null;
+  groups: { name: string } | null;
+}
+
+interface AnnouncementsChain extends PromiseLike<{ data: AnnouncementRow[] | null; error: QueryError }> {
+  eq(column: string, value: unknown): AnnouncementsChain;
+  gte(column: string, value: string): AnnouncementsChain;
+  lte(column: string, value: string): AnnouncementsChain;
+}
+
+interface IdChain<Row> extends PromiseLike<{ data: Row[] | null; error: QueryError }> {
+  eq(column: string, value: unknown): IdChain<Row>;
+  neq(column: string, value: unknown): IdChain<Row>;
+  in(column: string, values: readonly string[]): IdChain<Row>;
+}
+
+interface ReleaseChain extends PromiseLike<{ error: QueryError }> {
+  eq(column: string, value: unknown): ReleaseChain;
+}
+
+/** The narrow slice of the Supabase client this module needs. */
+export interface AnnouncementPushesClient {
+  from(table: "announcements"): { select(columns: string): AnnouncementsChain };
+  from(table: "announcement_push_sends"): {
+    upsert(
+      rows: Array<{ org_id: string; announcement_id: string }>,
+      options: { onConflict: string; ignoreDuplicates: boolean },
+    ): { select(columns: string): PromiseLike<{ data: Array<{ announcement_id: string }> | null; error: QueryError }> };
+    delete(): ReleaseChain;
+  };
+  from(table: "group_members"): { select(columns: string): IdChain<{ profile_id: string }> };
+  from(table: "profiles"): { select(columns: string): IdChain<{ id: string }> };
+}
+
+export interface AnnouncementPushesSummary {
+  orgs: number;
+  /** Announcements claimed and pushed in this firing. */
+  announcements: number;
+  failed: Array<{ org: string; error: string }>;
+  failedItems: Array<{ org: string; item: string; error: string }>;
+}
+
+async function readMembers(
+  supabase: AnnouncementPushesClient,
+  orgId: string,
+  announcement: AnnouncementRow,
+): Promise<string[]> {
+  const { data: members, error } = await supabase
+    .from("group_members")
+    .select("profile_id")
+    .eq("org_id", orgId)
+    .eq("group_id", announcement.group_id);
+  if (error) logError("group_members query failed", error, { ids: { org: orgId, announcement: announcement.id } });
+  if (error) throw new Error(`group_members query failed: ${error.message}`);
+
+  // The author wrote it, and a pending person cannot open it.
+  const ids = (members ?? []).map((m) => m.profile_id).filter((id) => id !== announcement.author_id);
+  const people: string[] = [];
+  for (const part of chunk(ids, IN_CHUNK)) {
+    const { data, error: profilesError } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("org_id", orgId)
+      .neq("role", "pending")
+      .in("id", part);
+    if (profilesError) logError("profiles query failed", profilesError, { ids: { org: orgId, announcement: announcement.id } });
+    if (profilesError) throw new Error(`profiles query failed: ${profilesError.message}`);
+    people.push(...(data ?? []).map((p) => p.id));
+  }
+  return people;
+}
+
+export async function runAnnouncementPushes(
+  supabase: AnnouncementPushesClient,
+  orgs: Org[],
+  deps: { now: Date; pusher: ExpoPusher },
+): Promise<AnnouncementPushesSummary> {
+  const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
+    const { data: recent, error } = await supabase
+      .from("announcements")
+      .select("id, group_id, title, author_id, groups(name)")
+      .eq("org_id", org.id)
+      .eq("is_published", true)
+      .lte("published_at", deps.now.toISOString())
+      .gte("published_at", new Date(deps.now.getTime() - LOOKBACK_MS).toISOString());
+    if (error) logError("announcements query failed", error, { ids: { org: org.id } });
+    if (error) throw new Error(`announcements query failed: ${error.message}`);
+    if (!recent?.length) return { sent: 0, sendFailures: 0 };
+
+    const { data: claimed, error: claimError } = await supabase
+      .from("announcement_push_sends")
+      .upsert(recent.map((a) => ({ org_id: org.id, announcement_id: a.id })), {
+        onConflict: "announcement_id",
+        ignoreDuplicates: true,
+      })
+      .select("announcement_id");
+    if (claimError) logError("announcement_push_sends claim failed", claimError, { ids: { org: org.id } });
+    if (claimError) throw new Error(`announcement_push_sends claim failed: ${claimError.message}`);
+
+    const mine = new Set((claimed ?? []).map((row) => row.announcement_id));
+    let sent = 0;
+    const itemFailures: ItemFailure[] = [];
+    for (const announcement of recent.filter((a) => mine.has(a.id))) {
+      try {
+        const people = await readMembers(supabase, org.id, announcement);
+        await deps.pusher.push(org.id, "announcements", people.map((profileId) => ({
+          profileId,
+          title: announcement.title,
+          body: announcement.groups ? `New announcement in ${announcement.groups.name}` : "New announcement",
+          data: { kind: "announcement", groupId: announcement.group_id, announcementId: announcement.id },
+        })));
+        sent++;
+      } catch (err) {
+        // Nothing was pushed, so the claim is released for the next firing.
+        const { error: releaseError } = await supabase
+          .from("announcement_push_sends")
+          .delete()
+          .eq("org_id", org.id)
+          .eq("announcement_id", announcement.id);
+        if (releaseError) logError("announcement_push_sends release failed", releaseError, { ids: { org: org.id } });
+        itemFailures.push({
+          item: announcement.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return { sent, sendFailures: 0, itemFailures };
+  });
+
+  const summary = summarize(results);
+  return {
+    orgs: summary.orgs,
+    announcements: summary.emailsSent,
+    failed: summary.failed,
+    failedItems: summary.failedItems,
+  };
+}
