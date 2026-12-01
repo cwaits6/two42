@@ -15,6 +15,7 @@ import { publicHostRedirect } from "@/lib/publicHost";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
 import { isMemberRole } from "@/lib/roles";
+import { bearerToken, hasAuthCookie } from "@/lib/supabase/server";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -145,7 +146,14 @@ export async function updateSession(request: NextRequest) {
   const isPlatform = pathname.startsWith("/platform");
   const isLegacy = isLegacyGroupPath(pathname);
 
-  if ((isProtected || isAdmin || isPlatform) && !user) {
+  // The phone app posts prayer requests with a bearer token and no cookies;
+  // the route verifies the token itself and answers 401 when it fails.
+  const isBearerPrayerRequest =
+    /^\/g\/[^/]+\/prayer\/requests(\/|$)/.test(pathname) &&
+    !hasAuthCookie(request.cookies.getAll()) &&
+    bearerToken(request.headers) !== null;
+
+  if ((isProtected || isAdmin || isPlatform) && !user && !isBearerPrayerRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("redirect", pathname);

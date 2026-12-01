@@ -64,9 +64,11 @@ Rules that make these safe:
   refreshes its session before treating it as signed out.
   The token is the member's own JWT, so it resolves the same `auth.uid()`
   and org as their cookie session and every route's org checks apply
-  unchanged. Cookies win when a request sends both. The proxy already lets
-  `/api/*` through without a session (each route checks its own), so it
-  needs no bearer branch; pages still require the cookie session.
+  unchanged. Cookies win when a request sends both. The proxy lets `/api/*`
+  through without a session (each route checks its own), and lets a
+  cookie-less request carrying a bearer header through to the prayer-request
+  routes under `/g/<id>/prayer/requests`, whose handlers check it through
+  `createClient()` the same way; every page still requires the cookie session.
 - The app-layer complement is **`resolveRequestOrgId()`** (`lib/org.ts`):
   the single fail-closed helper that resolves a request's org through
   `app_request_org_id()` for a caller that holds a session but no org id of
