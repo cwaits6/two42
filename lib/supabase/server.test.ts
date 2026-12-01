@@ -106,9 +106,12 @@ describe("createClient — who the request is", () => {
     expect(logWarn).not.toHaveBeenCalled();
   });
 
-  it("treats a token the Auth server failed to check as anonymous, and logs it", async () => {
+  it.each([
+    ["answered with a server error", 502],
+    ["could not be reached", 0],
+  ])("treats a token the Auth server %s for as anonymous, and logs it", async (_case, status) => {
     requestHeaders = { authorization: `Bearer ${GOOD}` };
-    getUser.mockResolvedValueOnce({ data: { user: null }, error: Object.assign(new Error("upstream"), { status: 502 }) });
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: Object.assign(new Error("upstream"), { status }) });
     await createClient();
     expect(requestClientConfig().global).toBeUndefined();
     expect(logWarn).toHaveBeenCalledWith("bearer token check failed", expect.any(Error));

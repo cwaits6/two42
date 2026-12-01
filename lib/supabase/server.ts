@@ -30,7 +30,8 @@ async function verifiedBearer(): Promise<string | null> {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     { cookies: noCookies }
   ).auth.getUser(token);
-  if (error && !(typeof error.status === "number" && error.status < 500)) {
+  const rejected = typeof error?.status === "number" && error.status >= 400 && error.status < 500;
+  if (error && !rejected) {
     logWarn("bearer token check failed", error);
   }
   return !error && data.user ? token : null;
