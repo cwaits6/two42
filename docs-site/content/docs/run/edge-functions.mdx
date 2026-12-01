@@ -7,6 +7,9 @@ sources:
   - "supabase/functions/send-serving-reminders/**"
   - "supabase/functions/clean-up-expired-data/**"
   - "supabase/functions/refresh-church-records/**"
+  - "supabase/functions/send-announcement-pushes/**"
+  - "supabase/functions/_shared/announcement-pushes.ts"
+  - "supabase/functions/_shared/expo-push.ts"
   - "supabase/functions/_shared/records-refresh.ts"
   - "supabase/functions/_shared/records-fetch.ts"
   - "supabase/functions/_shared/event-reminder-due.ts"
@@ -39,6 +42,7 @@ The source lives in `supabase/functions/`. Each function is called by a `pg_cron
 | `send-serving-reminders-hourly` | Every hour, on the hour | `send-serving-reminders` |
 | `send-serving-monthly-broadcast` | 15:00 on the 1st | `send-serving-reminders` |
 | `clean-up-expired-data-nightly` | 09:00 daily | `clean-up-expired-data` |
+| `send-announcement-pushes` | Every 5 minutes | `send-announcement-pushes` |
 
 Each job waits up to 120 seconds for its function to answer. A call that takes longer is recorded in `net._http_response` with no status code, even though the function carries on.
 
@@ -49,6 +53,18 @@ Each function works through every active church in turn and filters every query 
 ### send-event-reminders
 
 Emails the people who replied Yes or Maybe to an event, before each date of the event, as many days ahead as the event chose. It records what it sent, so a rerun never sends twice. The 15:00 firing sends; the 16:00 and 17:00 firings finish what a failed or cut-off firing left.
+
+Each reminder it emails and records also goes to the person's phones that have the phone app's **Event reminders** switch on, through Expo's push service. The phone notice goes once, with the email: one Expo refuses fails the run but isn't sent again by the 16:00 or 17:00 firing, since the email already went. See [Phone notifications](#phone-notifications).
+
+### send-announcement-pushes
+
+Every 5 minutes, sends each announcement published in the last day to the phones of its group's members that have the phone app's **Announcements** switch on. It leaves out the announcement's author and anyone whose account is still pending. It records each announcement before sending it, so a rerun or an overlapping firing never sends one twice. An announcement whose members can't be read, or that Expo refused for every one of its phones, is tried again at the next firing. One whose send to Expo got no answer, a timeout for example, is not, since Expo may have accepted it. One the job recorded but stopped before sending, because it ran out of time or the run was cut off, is sent by a firing at least 10 minutes later. Announcements published more than a day ago are never sent, so the first run after an upgrade doesn't send every old one.
+
+The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
+
+### Phone notifications
+
+Both functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` as `failed` and logged, and the run answers 500. A push whose send got no answer is counted as `unknown`, and the run answers 500 too. A push whose receipt reports an error is counted as failed rather than sent and logged, and the run answers 500; a phone Expo reports as no longer registered is forgotten, not counted as refused.
 
 ### send-supper-reminders
 
@@ -167,7 +183,7 @@ The same check, as one query, is [`scripts/check-scheduled-jobs.sql`](https://gi
 ## Deploy the functions
 
 ```bash
-npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records
+npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes
 ```
 
-Deploy them on every update, before applying the migrations. That is the order this repository's CI uses; see [Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions).
+Deploy them on every update, after applying the migrations. That is the order this repository's CI uses; see [Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions).

@@ -9,6 +9,7 @@ import {
   type EventClaimRow,
   type EventReminder,
   type EventRemindersClient,
+  eventReminderNotice,
   reminderMode,
   runEventReminders,
 } from "../_shared/event-reminders.ts";
@@ -70,6 +71,8 @@ interface FakeOptions {
   failEvents?: boolean;
   failGroupSettings?: boolean;
   failSettle?: boolean;
+  /** Events deleted after their claim: a settle matches none of their rows. */
+  deletedEvents?: string[];
   /** How many more reminders the church's daily email cap allows; unlimited when absent. */
   capLeft?: number;
 }
@@ -117,7 +120,11 @@ function fakeClient(options: FakeOptions = {}) {
           if (options.failGroupSettings) return resolve({ data: null, error: { message: "settings refused", code: "57014" } });
           return resolve({ data: (options.groupsOff?.[org] ?? []).map((group_id) => ({ group_id })), error: null });
         }
-        return resolve({ error: options.failSettle ? { message: "settle refused" } : null });
+        if (options.failSettle) return resolve({ data: null, error: { message: "settle refused" } });
+        const event = recorded.filters.find((f) => f.startsWith("event_id="))?.slice("event_id=".length) ?? "";
+        const ids = recorded.filters.find((f) => f.startsWith("profile_id in "))?.slice("profile_id in ".length);
+        const matched = options.deletedEvents?.includes(event) ? [] : JSON.parse(ids ?? "[]") as string[];
+        return resolve({ data: matched.map((profile_id) => ({ profile_id })), error: null });
       },
     };
     return chain;
@@ -143,9 +150,11 @@ function deps(
   budget: { budgetMs: number; elapsed: () => number } = { budgetMs: 90_000, elapsed: () => 0 },
 ) {
   const mailed: EventReminder[] = [];
+  const pushed: string[][] = [];
   const answers = [...outcomes];
   return {
     mailed,
+    pushed,
     deps: {
       now: NOW,
       ...budget,
@@ -153,6 +162,10 @@ function deps(
         mailed.push(reminder);
         const answer = answers.shift() ?? "sent";
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+      push: (org: Org, sent: EventReminder[]) => {
+        pushed.push(sent.map((r) => `${org.id}:${r.date.recordEventId}:${r.profileId}`));
+        return Promise.resolve({ sent: sent.length, failed: 0, unknown: 0 });
       },
     },
   };
@@ -384,4 +397,89 @@ Deno.test("a long list is settled in parts", async () => {
   const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [people] } });
   await runEventReminders(client, [church("o")], deps().deps);
   assertEquals(settles(queries).length, 2);
+});
+
+Deno.test("each date's reminders that were sent and recorded go to the phones, and nothing else does", async () => {
+  const { client } = fakeClient({
+    events: { o: [event("e", 3), event("f", 4)] },
+    claims: { e: [[claim("ann"), claim("bob")]], f: [[claim("cat")]] },
+  });
+  const { deps: d, pushed } = deps(["sent", "retry", "sent"]);
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed, [["o:e:ann"], ["o:f:cat"]]);
+});
+
+Deno.test("a second firing whose claim returns nothing pushes nothing new", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")], []] } });
+  const first = deps();
+  await runEventReminders(client, [church("o")], first.deps);
+  const second = deps();
+  await runEventReminders(client, [church("o")], second.deps);
+  assertEquals(first.pushed, [["o:e:ann"]]);
+  assertEquals(second.pushed.flat(), []);
+});
+
+Deno.test("a reminder whose sent record failed to settle is not pushed, so a later firing cannot push it twice", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, failSettle: true });
+  const { deps: d, pushed } = deps();
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed.flat(), []);
+});
+
+Deno.test("a reminder for an event deleted before it settled is not pushed", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, deletedEvents: ["e"] });
+  const { deps: d, pushed } = deps();
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed.flat(), []);
+});
+
+Deno.test("a push that fails is recorded for its event and the emails still count", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
+  const { deps: d } = deps();
+  d.push = () => Promise.reject(new Error("push_devices query failed"));
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals(summary.emailsSent, 1);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: push_devices query failed" }]);
+});
+
+Deno.test("pushes Expo did not accept are recorded for their event", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
+  const { deps: d } = deps();
+  d.push = () => Promise.resolve({ sent: 0, failed: 2, unknown: 0 });
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals(summary.emailsSent, 1);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: 2 push(es) failed, 0 unconfirmed" }]);
+});
+
+Deno.test("a reminder notification opens a date edited on its own, or else the event its record is kept under", () => {
+  const reminder = (replyEventId: string | null, location: string | null): EventReminder => ({
+    orgId: "o",
+    profileId: "ann",
+    email: "ann@example.test",
+    firstName: "Ann",
+    preferredName: null,
+    date: {
+      groupId: "g1",
+      recordEventId: "series",
+      occurrenceDate: "2026-11-10",
+      replyEventId,
+      linkPath: "/events/series?date=2026-11-10",
+      startIso: "2026-11-11T01:00:00Z",
+      title: "Bible study",
+      location,
+    },
+  });
+
+  assertEquals(eventReminderNotice(reminder(null, "Fellowship hall"), "America/Chicago"), {
+    profileId: "ann",
+    title: "Bible study",
+    body: "Tuesday, November 10 at 7:00 PM · Fellowship hall",
+    data: { kind: "event_reminder", groupId: "g1", eventId: "series" },
+  });
+  assertEquals(eventReminderNotice(reminder("edited-date", null), "America/Chicago"), {
+    profileId: "ann",
+    title: "Bible study",
+    body: "Tuesday, November 10 at 7:00 PM",
+    data: { kind: "event_reminder", groupId: "g1", eventId: "edited-date" },
+  });
 });

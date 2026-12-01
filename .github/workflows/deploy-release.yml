@@ -135,7 +135,7 @@ jobs:
           fi
 
       - name: Deploy edge functions
-        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records --yes
+        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes --yes
 
   # Runs alongside migrate. --skip-domain keeps the new deployment off the
   # production domains until the promote job, after migrate succeeds.

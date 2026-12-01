@@ -3,7 +3,8 @@
 // each date's reminders through event_reminder_claim() before anything is
 // mailed. The sent record keeps it to one reminder per person per date; a
 // firing that fails or runs out of time leaves the rest to the next firing
-// of the cycle.
+// of the cycle. Each reminder whose sent record is settled also goes to the
+// person's phones, so the record keeps the push to one as well.
 //
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
@@ -17,6 +18,8 @@ import {
   LONGEST_DAYS_BEFORE,
   type ReminderEventRow,
 } from "./event-reminder-due.ts";
+import { formatReminderDate } from "./event-time.ts";
+import type { PushNotice, PushResult } from "./expo-push.ts";
 import { reserveEmailQuota } from "./quota.ts";
 import {
   forEachOrg,
@@ -73,9 +76,10 @@ interface SettingsChain extends PromiseLike<{ data: Array<{ group_id: string }> 
   eq(column: string, value: unknown): SettingsChain;
 }
 
-interface SettleChain extends PromiseLike<{ error: QueryError }> {
+interface SettleChain {
   eq(column: string, value: unknown): SettleChain;
   in(column: string, values: readonly unknown[]): SettleChain;
+  select(columns: string): PromiseLike<{ data: Array<{ profile_id: string }> | null; error: QueryError }>;
 }
 
 /** The narrow slice of the Supabase client this module needs. */
@@ -102,6 +106,21 @@ export interface EventReminder {
   preferredName: string | null;
 }
 
+/**
+ * The phone notification for one reminder. A date edited on its own opens
+ * its own row; any other date opens the event the record is kept under.
+ */
+export function eventReminderNotice(reminder: EventReminder, timeZone: string): PushNotice {
+  const { date } = reminder;
+  const when = formatReminderDate(date.startIso, timeZone);
+  return {
+    profileId: reminder.profileId,
+    title: date.title,
+    body: date.location ? `${when} · ${date.location}` : when,
+    data: { kind: "event_reminder", groupId: date.groupId, eventId: date.replyEventId ?? date.recordEventId },
+  };
+}
+
 export interface EventRemindersDeps {
   now: Date;
   /** Milliseconds since the firing started. */
@@ -110,6 +129,8 @@ export interface EventRemindersDeps {
   budgetMs: number;
   /** Per church, the function that mails one reminder. */
   sender(org: Org): (reminder: EventReminder) => Promise<SendOutcome>;
+  /** Sends one date's settled reminders to the people's phones. */
+  push(org: Org, sent: EventReminder[]): Promise<PushResult>;
 }
 
 export interface EventRemindersSummary extends ReturnType<typeof summarize> {
@@ -238,7 +259,7 @@ export async function runEventReminders(
       }
 
       const queue = claimed ?? [];
-      const sentIds: string[] = [];
+      const mailed: EventReminder[] = [];
       const releasedIds: string[] = [];
       let sendFailed = false;
       for (const [index, row] of queue.entries()) {
@@ -256,16 +277,17 @@ export async function runEventReminders(
           releasedIds.push(...queue.slice(index).map((rest) => rest.profile_id));
           break;
         }
+        const reminder: EventReminder = {
+          orgId: org.id,
+          date,
+          profileId: row.profile_id,
+          email: row.email,
+          firstName: row.first_name,
+          preferredName: row.preferred_name,
+        };
         let outcome: SendOutcome;
         try {
-          outcome = await send({
-            orgId: org.id,
-            date,
-            profileId: row.profile_id,
-            email: row.email,
-            firstName: row.first_name,
-            preferredName: row.preferred_name,
-          });
+          outcome = await send(reminder);
         } catch (err) {
           // A sender that throws fails this one reminder: it is released,
           // the event is recorded once, and the rest go on.
@@ -280,7 +302,7 @@ export async function runEventReminders(
         }
         if (outcome === "sent") {
           sent++;
-          sentIds.push(row.profile_id);
+          mailed.push(reminder);
         } else {
           if (outcome === "rate_limited") rateLimited = true;
           else sendFailures++;
@@ -290,26 +312,46 @@ export async function runEventReminders(
 
       // A settle that fails leaves the row claimed; a later firing claims it
       // again once it is stale, and the idempotency key keeps Resend from
-      // sending it twice.
-      const settle = async (values: Record<string, unknown>, ids: string[]) => {
+      // sending it twice. Push has no such key, so only settled reminders
+      // are pushed.
+      const settle = async (values: Record<string, unknown>, ids: string[]): Promise<Set<string>> => {
+        const settled = new Set<string>();
         for (const part of chunk(ids, SETTLE_CHUNK)) {
-          const { error: settleError } = await supabase
+          // Only the rows the update returns are settled: an event deleted
+          // since the claim cascades its rows away, and must not be pushed.
+          const { data: rows, error: settleError } = await supabase
             .from("event_reminder_sends")
             .update(values)
             .eq("org_id", org.id)
             .eq("event_id", date.recordEventId)
             .eq("occurrence_date", date.occurrenceDate)
-            .in("profile_id", part);
+            .in("profile_id", part)
+            .select("profile_id");
           if (settleError) {
             itemFailures.push({
               item: date.recordEventId,
               error: `event_reminder_sends update failed: ${settleError.message}`,
             });
+          } else {
+            for (const row of rows ?? []) settled.add(row.profile_id);
           }
         }
+        return settled;
       };
-      await settle({ sent_at: deps.now.toISOString() }, sentIds);
+      const settled = await settle({ sent_at: deps.now.toISOString() }, mailed.map((r) => r.profileId));
       await settle({ claimed_at: null }, releasedIds);
+
+      try {
+        const pushed = await deps.push(org, mailed.filter((r) => settled.has(r.profileId)));
+        if (pushed.failed > 0 || pushed.unknown > 0) {
+          throw new Error(`${pushed.failed} push(es) failed, ${pushed.unknown} unconfirmed`);
+        }
+      } catch (err) {
+        itemFailures.push({
+          item: date.recordEventId,
+          error: `push failed: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     }
 
     return { sent, sendFailures, itemFailures };

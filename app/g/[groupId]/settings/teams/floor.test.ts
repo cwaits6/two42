@@ -30,7 +30,7 @@ describe("teams manager floor", () => {
     expect(files).toEqual(
       expect.arrayContaining([
         "IconPicker.tsx",
-        "RemoveTeamDialog.tsx",
+        "DeleteTeamDialog.tsx",
         "TeamRosterDialog.tsx",
         "TeamsManager.tsx",
         "page.tsx",
@@ -50,8 +50,8 @@ describe("teams manager floor", () => {
     expect(sources[file]).not.toMatch(/\b(window\.)?(confirm|alert)\(/);
   });
 
-  it("confirms removing a team through the shared dialog", () => {
-    expect(sources["TeamsManager.tsx"]).toContain("<RemoveTeamDialog");
+  it("confirms deleting a team through the shared dialog", () => {
+    expect(sources["TeamsManager.tsx"]).toContain("<DeleteTeamDialog");
   });
 });
 

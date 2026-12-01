@@ -7,7 +7,8 @@ Run by `.github/workflows/scheduled-jobs-check.yml` every six hours, at 03:30,
 the production project's credentials and only `main` can use. It runs the
 script from the newest release tag, the code production is running, not from
 `main`. Each run covers every firing in the six hours
-before it: the hourly `send-serving-reminders-hourly` job, the nightly
+before it: the hourly `send-serving-reminders-hourly` job, the
+`send-announcement-pushes` job's three firings at :00, :05 and :10 of each hour, the nightly
 `clean-up-expired-data-nightly` job at 09:00 UTC, the
 `send-event-reminders-daily` and `send-supper-reminders-daily` jobs at 15:00, 16:00 and 17:00 UTC and, on the
 1st, the monthly serving broadcast. The workflow fails, and GitHub emails the maintainer, if a job

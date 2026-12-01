@@ -5,8 +5,10 @@
 -- The rules live in private.scheduled_jobs_check() (a migration), so pgTAP
 -- can run them against made-up firings. It covers every hourly firing in the
 -- last six hours, which is how long pg_net keeps responses, so this has to
--- run at least that often. Set scheduled_check.now to check an earlier
--- window by hand.
+-- run at least that often. Each firing's window is its first 15 minutes, so
+-- send-announcement-pushes, which runs every 5 minutes, is checked at :00,
+-- :05 and :10 of each hour. A firing is checked once its window has closed.
+-- Set scheduled_check.now to check an earlier window by hand.
 select private.scheduled_jobs_check(
   coalesce(nullif(current_setting('scheduled_check.now', true), ''), now()::text)::timestamptz
 ) as result;

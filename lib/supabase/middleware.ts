@@ -15,6 +15,7 @@ import { publicHostRedirect } from "@/lib/publicHost";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
 import { isMemberRole } from "@/lib/roles";
+import { bearerToken, hasAuthCookie } from "@/lib/supabase/server";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -38,6 +39,12 @@ const supabaseConnectSources = supabaseOrigin
   ? ` ${supabaseOrigin} ${supabaseOrigin.replace(/^http/, "ws")}`
   : "";
 
+const PRAYER_REQUEST_ROUTES = /^\/g\/[^/]+\/prayer\/requests(\/|$)/;
+
+function acceptsBearer(pathname: string): boolean {
+  return pathname.startsWith("/api/") || PRAYER_REQUEST_ROUTES.test(pathname);
+}
+
 export async function updateSession(request: NextRequest) {
   const rawHost =
     request.headers.get("host") ?? request.headers.get("x-forwarded-host") ?? "";
@@ -60,6 +67,10 @@ export async function updateSession(request: NextRequest) {
   // Create request headers with nonce for downstream RSC access
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // A bearer token is how the phone app signs in to the API and the
+  // prayer-request routes; pages render only for a cookie session, so the
+  // header is dropped before any other route sees it.
+  if (!acceptsBearer(request.nextUrl.pathname)) requestHeaders.delete("authorization");
 
   // Build CSP dynamically with nonce instead of unsafe-inline
   const cspHeader = [
@@ -145,7 +156,14 @@ export async function updateSession(request: NextRequest) {
   const isPlatform = pathname.startsWith("/platform");
   const isLegacy = isLegacyGroupPath(pathname);
 
-  if ((isProtected || isAdmin || isPlatform) && !user) {
+  // The phone app posts prayer requests with a bearer token and no cookies;
+  // the route verifies the token itself and answers 401 when it fails.
+  const isBearerPrayerRequest =
+    PRAYER_REQUEST_ROUTES.test(pathname) &&
+    !hasAuthCookie(request.cookies.getAll()) &&
+    bearerToken(request.headers) !== null;
+
+  if ((isProtected || isAdmin || isPlatform) && !user && !isBearerPrayerRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("redirect", pathname);

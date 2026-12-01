@@ -138,6 +138,7 @@ Set once per Supabase project with `npx supabase secrets set NAME=value`, or und
 | `SERVING_LINK_MODE` | no | Same meaning as the app's. |
 | `APP_NAME`, `BRAND_COLOR` | no | Fallbacks for the email branding when a church's branding is empty. |
 | `RECORDS_KEY_SECRET` | no | The same value as the app's. `refresh-church-records` opens each church's key with it; unset, that function does nothing. |
+| `EXPO_ACCESS_TOKEN` | no | Sent with every push to Expo by `send-event-reminders` and `send-announcement-pushes`. Needed only when the Expo project requires an access token for push; unset, pushes are sent without one. |
 | `RECORDS_KEY_SECRET_PREVIOUS` | no | The same value as the app's, set only while rotating the records secret. Set but not a 32-byte base64 key, `refresh-church-records` answers 500 and refreshes nothing. |
 
 Supabase injects `SUPABASE_URL` and the service key (`SUPABASE_SECRET_KEYS` on hosted projects, `SUPABASE_SERVICE_ROLE_KEY` on the local stack). Do not set them.

@@ -53,7 +53,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
-vi.mock("@/lib/uploadImage", () => ({ mintSignedUrl: vi.fn(), uploadImage: vi.fn() }));
+vi.mock("@/lib/uploadImage", () => ({ mintSignedUrl: vi.fn(), uploadImage: vi.fn(), deleteImage: vi.fn() }));
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 vi.mock("sonner", () => ({ toast }));
 // Canvas and image decoding do not run in jsdom; the stand-in hands back a
@@ -73,7 +73,7 @@ vi.mock("@/components/profile/AvatarCropStep", async () => {
 });
 
 const { ProfileForm } = await import("./ProfileForm");
-const { uploadImage } = await import("@/lib/uploadImage");
+const { deleteImage, uploadImage } = await import("@/lib/uploadImage");
 
 const profile: Profile = {
   id: "p1",
@@ -662,5 +662,101 @@ describe("ProfileForm required fields", () => {
     expect(form.field("first_name").tagName).toBe("P");
     expect(document.querySelector('[data-slot="required-legend"]')).not.toBeNull();
     expectRequiredConvention();
+  });
+});
+
+describe("ProfileForm Remove photo", () => {
+  const withPhoto = { avatar_url: "https://example.test/signed/avatar.jpg" };
+  const button = (label: string) =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+
+  async function removePhoto() {
+    await act(async () => button("Remove photo")!.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Remove your photo?");
+    const confirm = [...dialog!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Remove photo")!;
+    await act(async () => confirm.click());
+  }
+
+  it("offers nothing to remove when there is no photo", async () => {
+    await mount();
+    expect(button("Change photo")).toBeDefined();
+    expect(button("Remove photo")).toBeUndefined();
+  });
+
+  it("asks first, then deletes the stored image, clears the profile's photo and shows initials", async () => {
+    vi.mocked(deleteImage).mockResolvedValueOnce({ removed: true });
+    await mount(withPhoto);
+
+    await act(async () => button("Remove photo")!.click());
+    expect(deleteImage).not.toHaveBeenCalled();
+    await removePhoto();
+
+    expect(deleteImage).toHaveBeenCalledExactlyOnceWith("avatar", "profiles/p1/avatar");
+    expect(update).toHaveBeenCalledWith({ avatar_url: null });
+    expect(toast.success).toHaveBeenCalledWith("Photo removed.");
+    expect(document.getElementById("profile-photo")?.textContent).toContain("AL");
+    expect(button("Remove photo")).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Change photo")));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus to Remove photo when the removal is cancelled", async () => {
+    await mount(withPhoto);
+    const remove = button("Remove photo")!;
+    remove.focus();
+    await act(async () => remove.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const cancel = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    await act(async () => cancel.click());
+
+    expect(deleteImage).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Remove photo")));
+  });
+
+  it("keeps the stored image and says so when the profile can't be cleared", async () => {
+    written.rows = null;
+    written.error = { code: "XX000" };
+    await mount(withPhoto);
+    await act(async () => button("Remove photo")!.click());
+    await removePhoto();
+
+    expect(deleteImage).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't remove the photo. Try again.");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("says so and lets the removal be retried when the stored image can't be deleted", async () => {
+    vi.mocked(deleteImage).mockRejectedValueOnce(new Error("refused")).mockResolvedValueOnce({ removed: true });
+    await mount(withPhoto);
+    await act(async () => button("Remove photo")!.click());
+    await removePhoto();
+
+    expect(toast.error).toHaveBeenCalledWith("Couldn't remove the photo. Try again.");
+    expect(document.getElementById("profile-photo")?.textContent).toContain("AL");
+    expect(refresh).toHaveBeenCalledOnce();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Remove photo")!;
+    await act(async () => confirm.click());
+
+    expect(deleteImage).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith("Photo removed.");
+  });
+
+  it("deletes only the person's own upload, never the church's photo", async () => {
+    const records: ProfileRecords = {
+      settings: { photo: "member" },
+      values: { photo: { state: "records", churchValue: { avatar_url: "church.jpg" } } },
+      noticeDue: false,
+    };
+    await mount(withPhoto, { records });
+    await act(async () => button("Remove photo")!.click());
+    await removePhoto();
+
+    expect(deleteImage).toHaveBeenCalledExactlyOnceWith("avatar", "profiles/p1/avatar");
+    expect(update).toHaveBeenCalledWith({ avatar_url: null });
+    expect(toast.success).toHaveBeenCalledWith("Photo removed.");
   });
 });
