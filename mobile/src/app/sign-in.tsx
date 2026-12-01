@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { Link } from "expo-router";
-import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { session } from "@/services";
@@ -16,6 +16,7 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const passwordField = useRef<TextInputInstance>(null);
 
   async function submit() {
     if (!email.trim() || !password) {
@@ -50,9 +51,12 @@ export default function SignIn() {
               keyboardType="email-address"
               textContentType="username"
               returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordField.current?.focus()}
               testID="sign-in-email"
             />
             <Field
+              ref={passwordField}
               label="Password"
               value={password}
               onChangeText={setPassword}

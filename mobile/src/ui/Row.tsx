@@ -50,6 +50,7 @@ export function Row({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={detail ? `${label}, ${detail}` : label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected: !!selected }}
       onPress={onPress}

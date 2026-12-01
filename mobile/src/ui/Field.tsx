@@ -1,4 +1,5 @@
-import { StyleSheet, TextInput, View, type TextInputProps } from "react-native";
+import type { Ref } from "react";
+import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 
 import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
 
@@ -10,14 +11,16 @@ export function Field({
   hint,
   style,
   multiline,
+  ref,
   ...props
-}: TextInputProps & { label: string; error?: string | null; hint?: string }) {
+}: TextInputProps & { label: string; error?: string | null; hint?: string; ref?: Ref<TextInputInstance> }) {
   return (
       <View style={styles.wrap}>
         <Text variant="label" color={colors.subtle}>
           {label}
         </Text>
         <TextInput
+          ref={ref}
           accessibilityLabel={label}
           accessibilityHint={error ?? hint}
           placeholderTextColor={colors.muted}
