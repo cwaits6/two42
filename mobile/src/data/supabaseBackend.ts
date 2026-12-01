@@ -276,14 +276,19 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         const replacement = ((edited ?? []) as Event[]).find(
           (row) => row.series_occurrence_date && dayKey(row.series_occurrence_date, viewer.timeZone) === shownDay,
         );
-        event = replacement
-          ? {
-              ...replacement,
-              meeting_url: event.meeting_url,
-              meeting_id: event.meeting_id,
-              meeting_passcode: event.meeting_passcode,
-            }
-          : shown;
+        event = replacement ?? shown;
+      }
+
+      if (event.series_id && !event.recurrence_frequency) {
+        // A date edited on its own keeps its series' meeting details.
+        const { data: series, error: seriesError } = await client
+          .from("events")
+          .select("meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes")
+          .eq("org_id", viewer.orgId)
+          .eq("id", event.series_id)
+          .maybeSingle();
+        if (seriesError) fail("Event series read failed", seriesError, route, "events");
+        if (series) event = { ...event, ...series };
       }
 
       const { data: group, error: groupError } = await client
