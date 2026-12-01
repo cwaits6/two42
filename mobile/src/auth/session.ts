@@ -62,7 +62,6 @@ function isNetworkFailure(error: AuthError): boolean {
   return !!error && (error.name === "AuthRetryableFetchError" || error.status === 0);
 }
 
-/** Query and fragment parameters of a callback URL, which carries either a PKCE code or tokens. */
 /**
  * Query and fragment parameters of a callback URL, which carries either a PKCE
  * code or tokens. A pair that won't decode is dropped, so a damaged link reads
