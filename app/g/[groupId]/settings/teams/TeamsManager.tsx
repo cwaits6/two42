@@ -32,7 +32,7 @@ import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamRosterDialog } from "./TeamRosterDialog";
-import { RemoveTeamDialog } from "./RemoveTeamDialog";
+import { DeleteTeamDialog } from "./DeleteTeamDialog";
 import { teamRosterAccess } from "@/lib/groups/permissions";
 import { IconPicker } from "./IconPicker";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -77,7 +77,7 @@ interface TeamsManagerProps {
   groupId: string;
   groupName: string;
   /**
-   * The group's prayer team: only a leader removes it or changes who is on it here.
+   * The group's prayer team: only a leader deletes it or changes who is on it here.
    * Undefined when it couldn't be read, so any team might be it.
    */
   prayerTeamId: string | null | undefined;
@@ -113,7 +113,7 @@ export function TeamsManager({
           isPrayerTeam: prayerTeamId === undefined ? undefined : team.id === prayerTeamId,
         })
       : null;
-  const [removing, setRemoving] = useState<MemberGroup | null>(null);
+  const [deleting, setDeleting] = useState<MemberGroup | null>(null);
   const [form, setForm] = useState<TeamFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
@@ -254,33 +254,33 @@ export function TeamsManager({
     loadTeams();
   }
 
-  // The remove confirmation takes the edit dialog's place; cancelling returns
+  // The delete confirmation takes the edit dialog's place; cancelling returns
   // to the edit dialog with the form untouched.
-  function openRemove(team: MemberGroup) {
+  function openDelete(team: MemberGroup) {
     setDialogOpen(false);
-    setRemoving(team);
+    setDeleting(team);
   }
 
-  function cancelRemove() {
-    setRemoving(null);
+  function cancelDelete() {
+    setDeleting(null);
     setDialogOpen(true);
   }
 
-  async function handleRemove() {
-    if (!removing) return;
+  async function handleDelete() {
+    if (!deleting) return;
     const { data, error } = await supabase
       .from("teams")
       .delete()
-      .eq("id", removing.id)
+      .eq("id", deleting.id)
       .eq("group_id", groupId)
       .select("id");
 
     if (error || !data?.length) {
-      toast.error(failureMessage("remove the team"));
+      toast.error(failureMessage("delete the team"));
       return;
     }
-    toast.success("Team removed.");
-    setRemoving(null);
+    toast.success("Team deleted.");
+    setDeleting(null);
     setEditing(null);
     loadTeams();
   }
@@ -451,11 +451,11 @@ export function TeamsManager({
         }
       />
 
-      <RemoveTeamDialog
-        team={removing}
-        memberCount={removing ? memberCounts[removing.id] || 0 : 0}
-        onCancel={cancelRemove}
-        onConfirm={handleRemove}
+      <DeleteTeamDialog
+        team={deleting}
+        memberCount={deleting ? memberCounts[deleting.id] || 0 : 0}
+        onCancel={cancelDelete}
+        onConfirm={handleDelete}
       />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -543,9 +543,9 @@ export function TeamsManager({
 
           <DialogFooter className="flex sm:justify-between">
             {editing && !leaderOnly(editing) && (
-              <Button variant="destructive" onClick={() => openRemove(editing)}>
+              <Button variant="destructive" onClick={() => openDelete(editing)}>
                 <Trash2 aria-hidden="true" />
-                Remove team
+                Delete team
               </Button>
             )}
             <div className="flex gap-2 sm:ml-auto">

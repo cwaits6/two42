@@ -3,7 +3,7 @@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { MemberGroup } from "@/lib/types";
 
-interface RemoveTeamDialogProps {
+interface DeleteTeamDialogProps {
   team: MemberGroup | null;
   memberCount: number;
   onCancel: () => void;
@@ -15,20 +15,20 @@ function membersText(n: number): string {
   return `${n} member${n === 1 ? "" : "s"} will be taken off this team.`;
 }
 
-export function RemoveTeamDialog({
+export function DeleteTeamDialog({
   team,
   memberCount,
   onCancel,
   onConfirm,
-}: RemoveTeamDialogProps) {
+}: DeleteTeamDialogProps) {
   return (
     <ConfirmDialog
       open={team !== null}
       onOpenChange={(open) => !open && onCancel()}
-      title={team === null ? "" : `Remove ${team.name}?`}
+      title={team === null ? "" : `Delete ${team.name}?`}
       description={membersText(memberCount)}
-      confirmLabel="Remove team"
-      pendingLabel="Removing…"
+      confirmLabel="Delete team"
+      pendingLabel="Deleting…"
       onConfirm={onConfirm}
     />
   );
