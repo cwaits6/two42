@@ -1,8 +1,9 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { GroupContext } from "@/member/GroupContext";
+import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
 import { activeGroup } from "@/services";
 import { colors } from "@/theme/tokens";
@@ -21,6 +22,13 @@ export default function GroupTabs() {
     // A notification can open another of the member's groups; it becomes the active one.
     if (group) void activeGroup.select(group.groupId);
   }, [group]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const chosen = groupSwitch.take();
+      if (chosen && chosen !== groupId) router.replace(`/g/${chosen}` as Href);
+    }, [groupId, router]),
+  );
 
   if (!viewer || !group) {
     return (

@@ -1,7 +1,8 @@
-import { useNavigation } from "expo-router";
+import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
 import { activeGroup } from "@/services";
 import { groupInitials } from "@/shared/groups";
@@ -11,22 +12,15 @@ import { colors, radius, space } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
-/** The member stack, narrowed to the one call this sheet makes on it. */
-type MemberStack = {
-  reset(state: { index: number; routes: { name: "g/[groupId]"; params: { groupId: string } }[] }): void;
-};
-
 export default function SwitchGroup() {
   const { groups } = useMember();
   const current = useStore(activeGroup);
-  const navigation = useNavigation<MemberStack>();
+  const router = useRouter();
 
   async function choose(groupId: string) {
     await activeGroup.select(groupId);
-    // One reset of the member stack closes the sheet and drops the old group together.
-    // A dismiss followed by a replace could leave the sheet open when a tab's own
-    // stack held history, because each action resolved its target navigator on its own.
-    navigation.reset({ index: 0, routes: [{ name: "g/[groupId]", params: { groupId } }] });
+    groupSwitch.choose(groupId);
+    router.back();
   }
 
   return (
