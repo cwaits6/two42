@@ -41,7 +41,7 @@ const DIRECTORY_COLUMNS =
 
 const HOUSEHOLD_COLUMNS = "id, family_name, phone_home, address_line1, address_line2, city, state, postal_code";
 
-const MEMBER_ROLES: readonly UserRole[] = ["member", "admin", "content_editor"];
+const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
 
 function fail(what: string, error: unknown, route: string, step: string): never {
   throw new ReadError(logError(what, error, { route, step }));
@@ -170,7 +170,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         groups: { name: string } | null;
       }[];
       const ids = rows.map((row) => row.group_id);
-      const colors = new Map<string, string>();
+      const colors = new Map<string, string | null>();
       if (ids.length > 0) {
         const { data: calendars, error: calendarError } = await client
           .from("event_calendars")

@@ -1,13 +1,13 @@
-// Row shapes the app reads, taken from the web app's lib/types.ts. Only the
-// columns the app selects are listed.
+// Row shapes the app reads, taken from the web app's lib/types.ts; types.test.ts
+// keeps the shared ones in step. Only the columns the app selects are listed.
 
 export type RsvpStatus = "yes" | "no" | "maybe";
 
-export type UserRole = "pending" | "member" | "admin" | "content_editor";
+export type UserRole = "pending" | "member" | "admin";
 
 export interface EventCalendar {
   id: string;
-  color: string;
+  color: string | null;
 }
 
 export interface Event {
@@ -90,7 +90,7 @@ export interface Announcement {
   group_id: string;
   title: string;
   /** Editor blocks as JSON, or older HTML; read through announcementParagraphs(). */
-  content: string | null;
+  content: string;
   published_at: string | null;
   created_at: string;
 }
