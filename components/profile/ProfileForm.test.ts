@@ -701,6 +701,20 @@ describe("ProfileForm Remove photo", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("returns focus to Remove photo when the removal is cancelled", async () => {
+    await mount(withPhoto);
+    const remove = button("Remove photo")!;
+    remove.focus();
+    await act(async () => remove.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const cancel = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    await act(async () => cancel.click());
+
+    expect(deleteImage).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Remove photo")));
+  });
+
   it("keeps the photo and says so when the stored image can't be deleted", async () => {
     vi.mocked(deleteImage).mockRejectedValueOnce(new Error("refused"));
     await mount(withPhoto);

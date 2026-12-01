@@ -572,7 +572,7 @@ export function ProfileForm({
                 confirmLabel="Remove photo"
                 pendingLabel="Removing…"
                 onConfirm={removePhoto}
-                finalFocus={avatarButtonRef}
+                finalFocus={avatarUrl ? undefined : avatarButtonRef}
               />
               <div className="basis-full">
                 <RecordsNote records={records} field="photo" onUseChurchValue={useChurchValue} busy={restoring || saving} />
