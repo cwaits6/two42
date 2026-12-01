@@ -100,7 +100,14 @@ PR       fix(directory): keep member rows on one line on phones
 ```
 
 - `<type>` comes from the ticket's Type label (table above).
-- `<scope>` is the area of the app: `directory`, `calendar`, `events`, `serving`, `giving`, `lessons`, `announcements`, `profile`, `auth`, `admin`, `platform`, `email`, `shell`, `ui`, `db`, and `rbac` for who can do what in a group. Reuse an existing scope from `git log` before inventing one.
+- `<scope>` is the area of the product the change belongs to, so the changelog groups changes the way people use the app. One scope per PR, from this list:
+  - Member and leader areas: `announcements`, `calendar`, `events`, `prayer`, `directory`, `profile`, `settings`, `groups`, `serving`, `giving`, `lessons`, `supper-club`, `church-records`, `email`.
+  - Access: `auth`, `rbac` for who can do what in a group, `admin` for church admin, `security`.
+  - The phone app: `mobile`, for everything in `mobile/` and for backend work that exists only for the app, such as push notifications, phone registration and the app's sign-in token. There is no `ios` or `android` scope: the app is one codebase for both. When a change affects only one platform, name it in the description.
+  - Foundation: `ui`, `shell`, `platform`, `db`, `deps`.
+  - `ci:` commits name the pipeline they change, such as `ci(supabase)` or `ci(e2e)`.
+
+  A new area gets a new scope, added to this list in the same PR. Retired scopes: `dinner-club` and `members`. Use `supper-club` and `directory` or `profile` instead.
 - Breaking changes add `!` after the scope and a `BREAKING CHANGE:` footer.
 
 **Body** starts with `Closes T42-NN`.
