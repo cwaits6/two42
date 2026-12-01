@@ -7,6 +7,7 @@ import {
   passwordFieldErrors,
 } from "@/app/(auth)/_components/passwordRules";
 import {
+  EXPIRED_LINK,
   INVALID_LINK,
   SETUP_LINK_STATUS,
   SETUP_ROW_INVITE,
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
   // row returns it (docs/security/service-role-inventory.md).
   const { data: row, error: lookupError } = await service
     .from("access_requests")
-    .select(`id, org_id, name, email, token_expires_at, invite_token, group_id, ${SETUP_ROW_INVITE}`)
+    .select(`id, org_id, name, email, token_expires_at, invite_token, group_id, group_invite_id, ${SETUP_ROW_INVITE}`)
     .eq("signup_token", token)
     .eq("status", SETUP_LINK_STATUS)
     .maybeSingle();
@@ -226,12 +227,38 @@ export async function POST(request: Request) {
     return true;
   }
 
+  // The revoke route stamps the invite and then expires its links, so a revoke
+  // can land while this request runs. Reads only the stamp, never the row's
+  // copy of it from the first lookup.
+  const inviteId: string | null = link.row.group_invite_id;
+  async function inviteRevoked(): Promise<boolean | "error"> {
+    if (!inviteId) return false;
+    const { data, error } = await service
+      .from("group_invites")
+      .select("revoked_at")
+      .eq("id", inviteId)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    if (error) {
+      logError("Setup account: invite link lookup failed", error, { route: "/api/auth/setup-account", ids });
+      return "error";
+    }
+    return !data || Boolean(data.revoked_at);
+  }
+
   let account = await findSetupAccount(service.auth.admin, token);
   if (account.kind === "error") {
     logError("Setup account: account lookup failed", account.error, { route: "/api/auth/setup-account", ids });
     return failed();
   }
 
+  const revokedBeforeCreate = await inviteRevoked();
+  if (revokedBeforeCreate === "error") return failed();
+  if (revokedBeforeCreate) {
+    return deadLinkResponse(service.auth.admin, token, true, logAccountLookup);
+  }
+
+  let createdHere = false;
   if (account.kind === "none") {
     const { error: createError } = await service.auth.admin.createUser({
       id: userId,
@@ -241,6 +268,7 @@ export async function POST(request: Request) {
       user_metadata: { full_name: link.row.name },
       app_metadata: { org_id: orgId },
     });
+    createdHere = !createError;
     if (createError) {
       // A concurrent submit of the same link may have created it first.
       account = await findSetupAccount(service.auth.admin, token);
@@ -284,6 +312,29 @@ export async function POST(request: Request) {
   }
   if (!(await consumeLink(true))) {
     return failed();
+  }
+
+  // A revoke whose stamp is not visible here started after the link was
+  // consumed, so it cannot be one this setup ran past. One that is visible
+  // wins: the account this request created is removed.
+  const revokedAfterConsume = await inviteRevoked();
+  if (revokedAfterConsume === "error") return failed();
+  if (revokedAfterConsume) {
+    if (createdHere) {
+      const { error: deleteError } = await service.auth.admin.deleteUser(userId);
+      if (deleteError) {
+        logError("Setup account: removing an account set up from a revoked invite link failed", deleteError, {
+          route: "/api/auth/setup-account",
+          ids,
+        });
+        return failed();
+      }
+    }
+    logWarn("Setup account: invite link revoked while the account was being set up", undefined, {
+      route: "/api/auth/setup-account",
+      ids,
+    });
+    return NextResponse.json<SetupAccountResponse>(EXPIRED_LINK, { status: 410 });
   }
 
   if (share && recordsIntegrationEnabled()) {

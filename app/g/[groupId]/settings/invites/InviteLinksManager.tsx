@@ -192,7 +192,10 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
       if (!res.ok) throw new Error("revoke refused");
       ({ revoked_at: revokedAt } = (await res.json()) as RevokeInviteResponse);
     } catch {
+      // A 500 can come after the revoke itself was saved, so the list is
+      // reloaded; the dialog stays open for a retry, which finishes the rest.
       toast.error("Couldn't revoke the link. Try again.");
+      load();
       return;
     }
     setInvites((prev) => prev.map((i) => (i.id === revoking.id ? { ...i, revoked_at: revokedAt } : i)));

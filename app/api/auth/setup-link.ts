@@ -89,6 +89,7 @@ export function classifySetupRow<T extends SetupRowFields>(
 }
 
 export const INVALID_LINK = { error: "Invalid or expired token" } as const;
+export const EXPIRED_LINK = { error: "Token has expired" } as const;
 
 export const setUpResponse = () =>
   NextResponse.json<SetupAccountResponse>({ status: SETUP_STATUS.setUp }, { status: 409 });
@@ -114,6 +115,6 @@ export async function deadLinkResponse(
     logLookupFailure(account.error);
   }
   return expired
-    ? NextResponse.json({ error: "Token has expired" }, { status: 410 })
+    ? NextResponse.json(EXPIRED_LINK, { status: 410 })
     : NextResponse.json(INVALID_LINK, { status: 404 });
 }
