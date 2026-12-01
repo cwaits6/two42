@@ -1,0 +1,54 @@
+import { useState } from "react";
+
+import { MIN_PASSWORD_LENGTH } from "@/auth/session";
+import { session } from "@/services";
+import { colors } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Field } from "@/ui/Field";
+import { Screen } from "@/ui/Screen";
+import { Text } from "@/ui/Text";
+
+export default function UpdatePassword() {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const result = await session.updatePassword(password, confirm);
+    setBusy(false);
+    // On success the session leaves recovery and the app opens the member's group.
+    if (!result.ok) setError(result.message);
+  }
+
+  return (
+    <Screen>
+      <Text variant="body" color={colors.subtle}>
+        Pick something you’ll remember.
+      </Text>
+      <Field
+        label="New password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="new-password"
+        textContentType="newPassword"
+        hint={`At least ${MIN_PASSWORD_LENGTH} characters`}
+      />
+      <Field
+        label="Confirm password"
+        value={confirm}
+        onChangeText={setConfirm}
+        secureTextEntry
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="done"
+        onSubmitEditing={save}
+        error={error}
+      />
+      <Button label="Save password" busy={busy} onPress={save} />
+    </Screen>
+  );
+}

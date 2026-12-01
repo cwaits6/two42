@@ -1,0 +1,468 @@
+import { DateTime } from "luxon";
+
+import type { AuthEvent, AuthPort } from "@/auth/session";
+import type { Backend } from "@/data/backend";
+import type {
+  Announcement,
+  DirectoryHousehold,
+  DirectoryPerson,
+  Event,
+  HouseholdPerson,
+  OwnProfile,
+  PrayerWallRow,
+  RsvpStatus,
+} from "@/data/types";
+import { expandOccurrences, expandUpcomingEvents } from "@/shared/recurrence";
+import { dayKey } from "@/shared/zone";
+
+import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE } from "./seedPeople";
+
+// Content from supabase/seed.sql, with its times worked out the way the seed
+// does: relative to this week in the seed church's zone.
+const ZONE = "America/New_York";
+// The demo church never reaches a database; any id stands in for it.
+const ORG = "de000000-0000-0000-0000-000000000000";
+const SEED_PASSWORD = "password123";
+const [GROUP_A, GROUP_B, GROUP_C] = DEMO_GROUPS.map((group) => group.id);
+
+function weekday(offset: number, time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  return DateTime.now().setZone(ZONE).startOf("week").plus({ days: offset }).set({ hour, minute }).toUTC().toISO()!;
+}
+
+function daysFromToday(days: number, time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  return DateTime.now().setZone(ZONE).startOf("day").plus({ days }).set({ hour, minute }).toUTC().toISO()!;
+}
+
+function event(fields: Partial<Event> & Pick<Event, "id" | "group_id" | "title" | "start_time">): Event {
+  return {
+    description: null,
+    location: null,
+    end_time: null,
+    calendar_id: null,
+    is_rsvp_enabled: true,
+    recurrence_frequency: null,
+    recurrence_interval: 1,
+    recurrence_end_mode: null,
+    recurrence_count: null,
+    recurrence_until: null,
+    series_id: null,
+    series_occurrence_date: null,
+    is_cancelled: false,
+    meeting_url: null,
+    meeting_id: null,
+    meeting_passcode: null,
+    meeting_show_on_dashboard: false,
+    meeting_lead_minutes: 15,
+    reminder_days_before: 1,
+    ...fields,
+  };
+}
+
+function seedEvents(): Event[] {
+  return [
+    event({
+      id: "e0000000-0000-0000-0000-000000000001",
+      group_id: GROUP_A,
+      title: "Weekly Group Meeting",
+      description: "Study and prayer. Bring your questions from this week's reading.",
+      location: "The Sampleton home",
+      start_time: weekday(3, "19:00"),
+      end_time: weekday(3, "20:30"),
+      recurrence_frequency: "weekly",
+      recurrence_end_mode: "never",
+      meeting_url: "https://example.zoom.us/j/00000000000",
+      meeting_id: "000 0000 0000",
+      meeting_passcode: "000000",
+    }),
+    event({
+      id: "e0000000-0000-0000-0000-000000000002",
+      group_id: GROUP_B,
+      title: "Sunday Class",
+      description: "Teaching hour before the service.",
+      location: "Room 242",
+      start_time: weekday(6, "09:30"),
+      end_time: weekday(6, "10:30"),
+      recurrence_frequency: "weekly",
+      recurrence_end_mode: "never",
+    }),
+    event({
+      id: "e0000000-0000-0000-0000-000000000003",
+      group_id: GROUP_A,
+      title: "Potluck Dinner",
+      description: "Bring a dish to share. Drinks and plates provided.",
+      location: "Fellowship Hall",
+      start_time: daysFromToday(16, "18:00"),
+      end_time: daysFromToday(16, "20:00"),
+    }),
+    event({
+      id: "e0000000-0000-0000-0000-000000000004",
+      group_id: GROUP_C,
+      title: "Sunday Afternoon Meeting",
+      description: "Discussion and prayer over coffee.",
+      location: "The Demoski home",
+      start_time: weekday(6, "15:00"),
+      end_time: weekday(6, "16:30"),
+      recurrence_frequency: "weekly",
+      recurrence_end_mode: "never",
+    }),
+  ];
+}
+
+function seedAnnouncements(): Announcement[] {
+  const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  return [
+    {
+      id: "a1000000-0000-0000-0000-000000000001",
+      group_id: GROUP_A,
+      title: "Potluck sign-up is open",
+      content: "RSVP on the calendar so we know how many tables to set. Main dishes are the biggest need this time.",
+      published_at: ago(2),
+      created_at: ago(2),
+    },
+    {
+      id: "a1000000-0000-0000-0000-000000000002",
+      group_id: GROUP_B,
+      title: "Parking lot repaving next week",
+      content:
+        "The north lot is closed Monday through Wednesday. Use the street entrance and allow a few extra minutes.",
+      published_at: ago(6),
+      created_at: ago(6),
+    },
+  ];
+}
+
+const person = (id: string) => DEMO_PEOPLE.find((p) => p.id === id)!;
+
+function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
+  const row = (
+    id: string,
+    groupId: string,
+    authorId: string,
+    body: string,
+    anonymous: boolean,
+    hoursAgo: number,
+  ): PrayerWallRow & { authorId: string } => {
+    const author = person(authorId);
+    return {
+      id,
+      group_id: groupId,
+      authorId,
+      body,
+      is_anonymous: anonymous,
+      is_answered: false,
+      created_at: new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString(),
+      mine: false,
+      first_name: anonymous ? null : author.first_name,
+      last_name: anonymous ? null : author.last_name,
+      preferred_name: null,
+      suffix: null,
+      avatar_url: null,
+      praying_count: 0,
+      i_am_praying: false,
+      audience: "group",
+      can_moderate: false,
+    };
+  };
+  return [
+    row(
+      "b1000000-0000-0000-0000-000000000001",
+      GROUP_B,
+      "a0000000-0000-0000-0000-000000000116",
+      "Ruth has a follow-up appointment Thursday after last month's fall. Pray for a clear scan and steady steps.",
+      false,
+      5,
+    ),
+    row(
+      "b1000000-0000-0000-0000-000000000002",
+      GROUP_A,
+      "a0000000-0000-0000-0000-000000000105",
+      "Grateful that the new job came through after a long search.",
+      false,
+      26,
+    ),
+    row(
+      "b1000000-0000-0000-0000-000000000003",
+      GROUP_C,
+      "a0000000-0000-0000-0000-000000000124",
+      "Deciding whether to take a transfer out of state. Wisdom for the family.",
+      true,
+      50,
+    ),
+  ];
+}
+
+type Session = { user: { id: string } };
+
+function demoAuth(state: { session: Session | null }): AuthPort {
+  const listeners = new Set<(event: AuthEvent, session: Session | null) => void>();
+  const emit = (event: AuthEvent) => listeners.forEach((listener) => listener(event, state.session));
+  const ok = { error: null };
+  return {
+    getSession: async () => ({ data: { session: state.session }, error: null }),
+    onAuthStateChange(callback) {
+      listeners.add(callback);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
+    },
+    async signInWithPassword({ email, password }) {
+      const match = DEMO_PEOPLE.find((p) => p.email === email.toLowerCase());
+      if (!match || password !== SEED_PASSWORD) return { error: { code: "invalid_credentials", status: 400 } };
+      state.session = { user: { id: match.id } };
+      emit("SIGNED_IN");
+      return ok;
+    },
+    async signOut(options) {
+      if (options?.scope === "others") return ok;
+      state.session = null;
+      emit("SIGNED_OUT");
+      return ok;
+    },
+    resetPasswordForEmail: async () => ok,
+    exchangeCodeForSession: async () => ({ error: { code: "otp_expired", status: 403 } }),
+    setSession: async () => ({ error: { code: "otp_expired", status: 403 } }),
+    updateUser: async () => ok,
+  };
+}
+
+function directoryPerson(p: (typeof DEMO_PEOPLE)[number]): DirectoryPerson {
+  const household = DEMO_HOUSEHOLDS.find((h) => h.id === p.family_id)!;
+  return {
+    id: p.id,
+    first_name: p.first_name,
+    last_name: p.last_name,
+    preferred_name: null,
+    suffix: null,
+    relationship: p.relationship,
+    family_id: p.family_id,
+    email: p.email,
+    phone_mobile: null,
+    phone_home: household.phone_home,
+    phone_work: null,
+    address_line1: household.address_line1,
+    address_line2: null,
+    city: household.city,
+    state: household.state,
+    postal_code: household.postal_code,
+    birth_month: p.birth_month,
+    birth_day: p.birth_day,
+    occupation: null,
+    employer: null,
+    groups: p.groups.map((g) => ({ id: g.id, name: DEMO_GROUPS.find((group) => group.id === g.id)!.name })),
+  };
+}
+
+function householdPerson(p: (typeof DEMO_PEOPLE)[number]): HouseholdPerson {
+  return {
+    id: p.id,
+    first_name: p.first_name,
+    last_name: p.last_name,
+    preferred_name: null,
+    relationship: p.relationship,
+    birth_month: p.birth_month,
+    birth_day: p.birth_day,
+    noAccount: !p.email,
+  };
+}
+
+/** Fixture data for the simulator checks in CI, which have no database to sign in to. */
+export function createDemoBackend(): Backend {
+  const state: { session: Session | null } = { session: null };
+  const events = seedEvents();
+  const announcements = seedAnnouncements();
+  const prayer = seedPrayer();
+  const replies = new Map<string, RsvpStatus>();
+  const praying = new Map<string, Set<string>>();
+  const profileEdits = new Map<string, Partial<OwnProfile>>();
+  const householdEdits = new Map<string, Partial<DirectoryHousehold>>();
+
+  const me = () => person(state.session!.user.id);
+  const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
+  const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
+
+  return {
+    auth: demoAuth(state),
+
+    async viewer() {
+      if (!state.session) return null;
+      const self = me();
+      return {
+        userId: self.id,
+        orgId: ORG,
+        role: "member",
+        firstName: profileEdits.get(self.id)?.first_name ?? self.first_name,
+        preferredName: profileEdits.get(self.id)?.preferred_name ?? null,
+        timeZone: ZONE,
+        churchName: "Sample Organization",
+      };
+    },
+
+    async memberships() {
+      return me().groups.map((g) => ({
+        groupId: g.id,
+        name: DEMO_GROUPS.find((group) => group.id === g.id)!.name,
+        isLeader: g.leader,
+        color: "#B85C38",
+      }));
+    },
+
+    async announcements(_viewer, groupId, limit) {
+      const list = announcements.filter((a) => a.group_id === groupId);
+      return limit ? list.slice(0, limit) : list;
+    },
+
+    async announcement(_viewer, groupId, id) {
+      return announcements.find((a) => a.group_id === groupId && a.id === id) ?? null;
+    },
+
+    async upcomingEvents(_viewer, groupId) {
+      const end = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000);
+      return expandUpcomingEvents(
+        events.filter((e) => e.group_id === groupId),
+        ZONE,
+        new Date(),
+        end,
+      );
+    },
+
+    async event(_viewer, groupId, eventId, occurrence) {
+      const anchor = events.find((e) => e.group_id === groupId && e.id === eventId);
+      if (!anchor) return null;
+      const now = new Date();
+      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, undefined, undefined, now) : [anchor];
+      const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
+      const shown =
+        (wanted && dates.find((d) => dayKey(d.start_time, ZONE) === wanted)) ||
+        dates.find((d) => new Date(d.start_time) >= now) ||
+        anchor;
+      const mine = replies.get(replyId(shown)) ?? null;
+      // The seed's three going and the rest maybe, as its rsvps insert sets them.
+      const seededGoing = anchor.id === "e0000000-0000-0000-0000-000000000003" ? 3 : 0;
+      return {
+        event: shown,
+        groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
+        replies: {
+          going: seededGoing + (mine === "yes" ? 1 : 0),
+          maybe: (anchor.id === "e0000000-0000-0000-0000-000000000003" ? 2 : 0) + (mine === "maybe" ? 1 : 0),
+          goingNames: inGroup(groupId)
+            .filter((p) => p.relationship === "primary")
+            .slice(0, seededGoing)
+            .map((p) => ({ first_name: p.first_name, last_name: p.last_name, preferred_name: null })),
+          mine,
+        },
+      };
+    },
+
+    async setReply(_viewer, e, status) {
+      if (status) replies.set(replyId(e), status);
+      else replies.delete(replyId(e));
+      return { ok: true };
+    },
+
+    async prayerWall(viewer, groupId) {
+      return prayer
+        .filter((row) => row.group_id === groupId)
+        .map(({ authorId, ...row }) => {
+          const people = praying.get(row.id) ?? new Set();
+          return {
+            ...row,
+            mine: authorId === viewer.userId && !row.is_anonymous,
+            praying_count: people.size,
+            i_am_praying: people.has(viewer.userId),
+          };
+        });
+    },
+
+    async setPraying(viewer, request, on) {
+      const people = praying.get(request.id) ?? new Set<string>();
+      if (on) people.add(viewer.userId);
+      else people.delete(viewer.userId);
+      praying.set(request.id, people);
+      return { ok: true };
+    },
+
+    async addPrayerRequest(groupId, body, anonymous) {
+      const self = me();
+      prayer.unshift({
+        ...seedPrayer()[0],
+        id: `b1000000-0000-0000-0000-${String(prayer.length + 1).padStart(12, "0")}`,
+        group_id: groupId,
+        authorId: self.id,
+        body,
+        is_anonymous: anonymous,
+        created_at: new Date().toISOString(),
+        first_name: anonymous ? null : self.first_name,
+        last_name: anonymous ? null : self.last_name,
+      });
+      return { ok: true };
+    },
+
+    async people(_viewer, groupId) {
+      return inGroup(groupId)
+        .map(directoryPerson)
+        .sort((a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""));
+    },
+
+    async households(_viewer, groupId) {
+      const ids = new Set(inGroup(groupId).map((p) => p.family_id));
+      return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id)).map((h) => ({
+        ...h,
+        address_line2: null,
+        ...householdEdits.get(h.id),
+        people: DEMO_PEOPLE.filter((p) => p.family_id === h.id).map(householdPerson),
+      }));
+    },
+
+    async ownProfile() {
+      const self = me();
+      const household = DEMO_HOUSEHOLDS.find((h) => h.id === self.family_id)!;
+      const profile: OwnProfile = {
+        id: self.id,
+        first_name: self.first_name,
+        last_name: self.last_name,
+        preferred_name: null,
+        phone_mobile: null,
+        phone_home: null,
+        phone_work: null,
+        address_line1: household.address_line1,
+        address_line2: null,
+        city: household.city,
+        state: household.state,
+        postal_code: household.postal_code,
+        birth_month: self.birth_month,
+        birth_day: self.birth_day,
+        birth_year: null,
+        occupation: null,
+        employer: null,
+        family_id: self.family_id,
+        relationship: self.relationship,
+        hide_email: false,
+        is_unlisted: false,
+        ...profileEdits.get(self.id),
+      };
+      return { profile, email: self.email };
+    },
+
+    async saveProfile(viewer, update) {
+      profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), ...update });
+      return { ok: true };
+    },
+
+    async ownHousehold(viewer, profile) {
+      const household = DEMO_HOUSEHOLDS.find((h) => h.id === profile.family_id);
+      if (!household) return null;
+      return {
+        ...household,
+        address_line2: null,
+        ...householdEdits.get(household.id),
+        people: DEMO_PEOPLE.filter((p) => p.family_id === household.id && p.id !== viewer.userId).map(householdPerson),
+        canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
+      };
+    },
+
+    async saveHousehold(_viewer, householdId, update) {
+      householdEdits.set(householdId, { ...householdEdits.get(householdId), ...update });
+      return { ok: true };
+    },
+  };
+}

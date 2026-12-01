@@ -1,0 +1,166 @@
+import { callbackParams, createSessionStore, messages, type AuthEvent, type AuthPort } from "./session";
+
+type Listener = (event: AuthEvent, session: { user: { id: string } } | null) => void;
+
+function fakeAuth(saved: { user: { id: string } } | null = null) {
+  let listener: Listener = () => {};
+  const auth = {
+    getSession: jest.fn(async () => ({ data: { session: saved }, error: null })),
+    onAuthStateChange: jest.fn((callback: Listener) => {
+      listener = callback;
+      return { data: { subscription: { unsubscribe: jest.fn() } } };
+    }),
+    signInWithPassword: jest.fn(async () => {
+      listener("SIGNED_IN", { user: { id: "u1" } });
+      return { error: null };
+    }),
+    signOut: jest.fn(async (options?: { scope: "others" }) => {
+      if (options?.scope === "others") return { error: null };
+      listener("SIGNED_OUT", null);
+      return { error: null };
+    }),
+    resetPasswordForEmail: jest.fn(async () => ({ error: null })),
+    exchangeCodeForSession: jest.fn(async () => {
+      listener("SIGNED_IN", { user: { id: "u1" } });
+      return { error: null };
+    }),
+    setSession: jest.fn(async () => {
+      listener("SIGNED_IN", { user: { id: "u1" } });
+      return { error: null };
+    }),
+    updateUser: jest.fn(async () => ({ error: null })),
+  } satisfies AuthPort;
+  return { auth, emit: (event: AuthEvent, session: { user: { id: string } } | null) => listener(event, session) };
+}
+
+const redirectTo = "two42://auth/callback";
+
+describe("session store", () => {
+  it("restores a saved session on launch", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    const store = createSessionStore(auth, { redirectTo });
+    expect(store.get()).toEqual({ status: "loading" });
+    await store.start();
+    expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: false });
+  });
+
+  it("is signed out on launch with nothing saved", async () => {
+    const store = createSessionStore(fakeAuth().auth, { redirectTo });
+    await store.start();
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("signs in, trimming the email", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.signIn("  maya@example.com ", "pw")).toEqual({ ok: true });
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "maya@example.com", password: "pw" });
+    expect(store.get()).toMatchObject({ status: "signedIn", userId: "u1" });
+  });
+
+  it("says the credentials don't match without saying which", async () => {
+    const { auth } = fakeAuth();
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { code: "invalid_credentials", status: 400 } } as never);
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message: messages.badCredentials });
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("tells a network failure apart from wrong credentials", async () => {
+    const { auth } = fakeAuth();
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { name: "AuthRetryableFetchError", status: 0 } } as never);
+    const store = createSessionStore(auth, { redirectTo });
+    expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message: messages.unreachable });
+  });
+
+  it("runs the sign-out cleanup first and signs out even when it fails", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    const order: string[] = [];
+    const beforeSignOut = jest.fn(async () => {
+      order.push("cleanup");
+      throw new Error("offline");
+    });
+    auth.signOut.mockImplementationOnce((async () => {
+      order.push("signOut");
+      return { error: { status: 500 } };
+    }) as never);
+    const store = createSessionStore(auth, { redirectTo, beforeSignOut });
+    await store.start();
+    await store.signOut();
+    expect(order).toEqual(["cleanup", "signOut"]);
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("sends the reset link back into the app", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    expect(await store.sendPasswordReset(" maya@example.com")).toEqual({ ok: true });
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("maya@example.com", { redirectTo });
+  });
+
+  it("opens a PKCE reset link into Set password", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.openAuthLink("two42://auth/callback?code=abc")).toEqual({ ok: true });
+    expect(auth.exchangeCodeForSession).toHaveBeenCalledWith("abc");
+    expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: true });
+  });
+
+  it("opens a token reset link into Set password", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    await store.openAuthLink("two42://auth/callback#access_token=a&refresh_token=r&type=recovery");
+    expect(auth.setSession).toHaveBeenCalledWith({ access_token: "a", refresh_token: "r" });
+    expect(store.get()).toMatchObject({ recovering: true });
+  });
+
+  it("refuses a link with neither a code nor tokens, or one the server rejects", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.openAuthLink("two42://auth/callback?error=access_denied")).toEqual({
+      ok: false,
+      message: messages.linkExpired,
+    });
+    auth.exchangeCodeForSession.mockResolvedValueOnce({ error: { code: "otp_expired", status: 403 } } as never);
+    expect(await store.openAuthLink("two42://auth/callback?code=old")).toEqual({
+      ok: false,
+      message: messages.linkExpired,
+    });
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("checks a new password before saving it, then leaves recovery", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    await store.openAuthLink("two42://auth/callback?code=abc");
+    expect(await store.updatePassword("short", "short")).toEqual({ ok: false, message: messages.passwordTooShort });
+    expect(await store.updatePassword("long enough", "long enougj")).toEqual({
+      ok: false,
+      message: messages.passwordsDiffer,
+    });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(await store.updatePassword("long enough", "long enough")).toEqual({ ok: true });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: false });
+  });
+
+  it("marks a recovery the auth client reports itself", async () => {
+    const { auth, emit } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    emit("PASSWORD_RECOVERY", { user: { id: "u1" } });
+    expect(store.get()).toMatchObject({ recovering: true });
+  });
+});
+
+describe("callbackParams", () => {
+  it("reads the query and the fragment", () => {
+    expect(callbackParams("two42://auth/callback?code=a%2Bb#type=recovery")).toEqual({ code: "a+b", type: "recovery" });
+  });
+});

@@ -1,0 +1,177 @@
+import { logError, logWarn } from "@/log";
+import { signOutOtherSessions } from "@/shared/signOutOtherSessions";
+import { createStore, type Store } from "@/shared/store";
+
+export type SessionState =
+  | { status: "loading" }
+  | { status: "signedOut" }
+  /** recovering: opened from a password reset link, so the next screen is Set password. */
+  | { status: "signedIn"; userId: string; recovering: boolean };
+
+export type AuthEvent = "SIGNED_IN" | "SIGNED_OUT" | "PASSWORD_RECOVERY" | "TOKEN_REFRESHED" | "USER_UPDATED" | "INITIAL_SESSION" | string;
+
+type AuthError = { code?: string; status?: number; name?: string } | null;
+
+/** The part of the Supabase auth client the app uses, so tests and the demo can stand in for it. */
+export type AuthPort = {
+  getSession(): Promise<{ data: { session: { user: { id: string } } | null }; error: AuthError }>;
+  onAuthStateChange(
+    callback: (event: AuthEvent, session: { user: { id: string } } | null) => void,
+  ): { data: { subscription: { unsubscribe(): void } } };
+  signInWithPassword(credentials: { email: string; password: string }): Promise<{ error: AuthError }>;
+  signOut(options?: { scope: "others" }): Promise<{ error: unknown }>;
+  resetPasswordForEmail(email: string, options: { redirectTo: string }): Promise<{ error: AuthError }>;
+  exchangeCodeForSession(code: string): Promise<{ error: AuthError }>;
+  setSession(tokens: { access_token: string; refresh_token: string }): Promise<{ error: AuthError }>;
+  updateUser(attributes: { password: string }): Promise<{ error: AuthError }>;
+};
+
+export type Result = { ok: true } | { ok: false; message: string };
+
+export const MIN_PASSWORD_LENGTH = 8;
+
+const ROUTE = "/sign-in";
+
+export const messages = {
+  badCredentials: "That email and password don't match. Try again, or reset your password.",
+  unreachable: "Couldn't reach two42. Check your connection and try again.",
+  resetFailed: "Couldn't send the link. Try again in a few minutes.",
+  linkExpired: "This link has expired or was already used. Send a new one.",
+  passwordTooShort: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
+  passwordsDiffer: "The passwords don't match.",
+  passwordSaveFailed: "Couldn't save your password. Try again.",
+  samePassword: "Choose a password you haven't used here before.",
+  weakPassword: "Choose a stronger password: longer, with letters and numbers.",
+} as const;
+
+export type SessionStore = Store<SessionState> & {
+  /** Restores a saved session and follows sign-in changes. Returns the unsubscribe. */
+  start(): Promise<() => void>;
+  signIn(email: string, password: string): Promise<Result>;
+  signOut(): Promise<void>;
+  sendPasswordReset(email: string): Promise<Result>;
+  /** Signs in from a two42://auth/callback link. */
+  openAuthLink(url: string): Promise<Result>;
+  updatePassword(password: string, confirm: string): Promise<Result>;
+};
+
+function isNetworkFailure(error: AuthError): boolean {
+  return !!error && (error.name === "AuthRetryableFetchError" || error.status === 0);
+}
+
+/** Query and fragment parameters of a callback URL, which carries either a PKCE code or tokens. */
+export function callbackParams(url: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  const [beforeHash, hash = ""] = url.split("#", 2);
+  const query = beforeHash.includes("?") ? beforeHash.slice(beforeHash.indexOf("?") + 1) : "";
+  for (const part of [query, hash]) {
+    for (const pair of part.split("&")) {
+      if (!pair) continue;
+      const [key, value = ""] = pair.split("=", 2);
+      params[decodeURIComponent(key)] = decodeURIComponent(value.replace(/\+/g, " "));
+    }
+  }
+  return params;
+}
+
+export function createSessionStore(
+  auth: AuthPort,
+  options: { redirectTo: string; beforeSignOut?: () => Promise<void> },
+): SessionStore {
+  const store = createStore<SessionState>({ status: "loading" });
+  let recovering = false;
+
+  function signedIn(userId: string) {
+    store.set({ status: "signedIn", userId, recovering });
+  }
+
+  return {
+    ...store,
+
+    async start() {
+      const { data: listener } = auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY") recovering = true;
+        if (session) signedIn(session.user.id);
+        else {
+          recovering = false;
+          store.set({ status: "signedOut" });
+        }
+      });
+      const { data, error } = await auth.getSession();
+      if (error) logWarn("Saved session could not be restored", error, { route: ROUTE });
+      if (data.session) signedIn(data.session.user.id);
+      else if (store.get().status === "loading") store.set({ status: "signedOut" });
+      return () => listener.subscription.unsubscribe();
+    },
+
+    async signIn(email, password) {
+      const { error } = await auth.signInWithPassword({ email: email.trim(), password });
+      if (!error) return { ok: true };
+      if (isNetworkFailure(error)) return { ok: false, message: messages.unreachable };
+      return { ok: false, message: messages.badCredentials };
+    },
+
+    async signOut() {
+      try {
+        await options.beforeSignOut?.();
+      } catch (error) {
+        logWarn("Sign-out cleanup failed", error, { route: ROUTE });
+      }
+      const { error } = await auth.signOut();
+      if (error) logWarn("Sign out failed on the server", error, { route: ROUTE });
+      recovering = false;
+      // Signed out on this phone even when the server call failed: the saved session is gone.
+      store.set({ status: "signedOut" });
+    },
+
+    async sendPasswordReset(email) {
+      const { error } = await auth.resetPasswordForEmail(email.trim(), { redirectTo: options.redirectTo });
+      if (!error) return { ok: true };
+      logError("Password reset email failed", error, { route: "/forgot-password" });
+      return { ok: false, message: isNetworkFailure(error) ? messages.unreachable : messages.resetFailed };
+    },
+
+    async openAuthLink(url) {
+      const params = callbackParams(url);
+      let error: AuthError = null;
+      if (params.code) {
+        ({ error } = await auth.exchangeCodeForSession(params.code));
+      } else if (params.access_token && params.refresh_token) {
+        ({ error } = await auth.setSession({
+          access_token: params.access_token,
+          refresh_token: params.refresh_token,
+        }));
+      } else {
+        return { ok: false, message: messages.linkExpired };
+      }
+      if (error) {
+        logWarn("Auth link could not be used", error, { route: "/auth/callback" });
+        return { ok: false, message: isNetworkFailure(error) ? messages.unreachable : messages.linkExpired };
+      }
+      // Reset links are the only links this app sends, so the next step is always Set password.
+      recovering = true;
+      const state = store.get();
+      if (state.status === "signedIn") signedIn(state.userId);
+      return { ok: true };
+    },
+
+    async updatePassword(password, confirm) {
+      if (password.length < MIN_PASSWORD_LENGTH) return { ok: false, message: messages.passwordTooShort };
+      if (password !== confirm) return { ok: false, message: messages.passwordsDiffer };
+      const { error } = await auth.updateUser({ password });
+      if (error) {
+        logError("Password update failed", error, { route: "/update-password" });
+        if (error.code === "same_password") return { ok: false, message: messages.samePassword };
+        if (error.code === "weak_password") return { ok: false, message: messages.weakPassword };
+        return { ok: false, message: isNetworkFailure(error) ? messages.unreachable : messages.passwordSaveFailed };
+      }
+      // The password is changed either way, so a failure here is logged and never shown.
+      const others = await signOutOtherSessions(auth);
+      if (others.error) logError("Signing out other sessions after a password change failed", others.error, { route: "/update-password" });
+      recovering = false;
+      const state = store.get();
+      if (state.status === "signedIn") signedIn(state.userId);
+      return { ok: true };
+    },
+  };
+}

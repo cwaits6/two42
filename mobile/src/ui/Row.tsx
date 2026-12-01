@@ -1,0 +1,99 @@
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { SymbolView, type SFSymbol } from "expo-symbols";
+
+import { colors, MIN_TARGET, space } from "@/theme/tokens";
+
+import { Text } from "./Text";
+
+/** One line of a grouped list: a label, an optional detail, and a chevron when it opens something. */
+export function Row({
+  label,
+  detail,
+  icon,
+  leading,
+  trailing,
+  onPress,
+  accessibilityHint,
+  selected,
+  destructive,
+}: {
+  label: string;
+  detail?: string | null;
+  icon?: SFSymbol;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  onPress?: () => void;
+  accessibilityHint?: string;
+  selected?: boolean;
+  destructive?: boolean;
+}) {
+  const body = (
+    <>
+      {leading}
+      {icon ? <SymbolView name={icon} size={22} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
+      <View style={styles.text}>
+        <Text variant="body" color={destructive ? colors.danger : colors.espresso}>
+          {label}
+        </Text>
+        {detail ? (
+          <Text variant="caption" color={colors.muted}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
+      {trailing}
+      {onPress && !trailing ? <SymbolView name="chevron.right" size={14} tintColor={colors.muted} /> : null}
+    </>
+  );
+  if (!onPress) return <View style={styles.row}>{body}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ selected: !!selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, (pressed || selected) && styles.pressed]}
+    >
+      {body}
+    </Pressable>
+  );
+}
+
+/** Rows on one card, with hairlines between them. */
+export function RowGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <View style={styles.groupWrap}>
+      {title ? (
+        <Text variant="eyebrow" color={colors.marigoldText} style={styles.groupTitle}>
+          {title.toUpperCase()}
+        </Text>
+      ) : null}
+      <View style={styles.group}>{children}</View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    minHeight: MIN_TARGET + 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.hairline,
+  },
+  pressed: { backgroundColor: colors.panel },
+  text: { flex: 1, gap: 2 },
+  groupWrap: { gap: space.sm },
+  groupTitle: { paddingHorizontal: space.xs },
+  group: {
+    backgroundColor: colors.card,
+    borderRadius: 22,
+    overflow: "hidden",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.hairline,
+  },
+});

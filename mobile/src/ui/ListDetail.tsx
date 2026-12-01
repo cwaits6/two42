@@ -1,0 +1,86 @@
+import { useRouter, type Href } from "expo-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+
+import { colors, space, WIDE_BREAKPOINT } from "@/theme/tokens";
+
+import { Text } from "./Text";
+
+/** Laid out from the window's width, never the device model, so Split View and folding both work. */
+export function useWide(): boolean {
+  return useWindowDimensions().width >= WIDE_BREAKPOINT;
+}
+
+/**
+ * Which item a list shows beside it on a wide window. On a narrow one, opening
+ * an item pushes its own screen; and when a wide window narrows (a foldable
+ * folding, Split View shrinking) the open item moves to its own screen
+ * rather than disappearing.
+ */
+export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
+  const wide = useWide();
+  const router = useRouter();
+  const [selected, setSelected] = useState<T | null>(null);
+  const moved = useRef<T | null>(null);
+
+  useEffect(() => {
+    if (!wide && selected && moved.current !== selected) {
+      moved.current = selected;
+      router.push(hrefFor(selected));
+    }
+    // Only a change of width moves the open item.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide]);
+
+  return {
+    wide,
+    selected: wide ? selected : null,
+    open: (id: T) => {
+      moved.current = null;
+      if (wide) setSelected(id);
+      else router.push(hrefFor(id));
+    },
+    clear: () => setSelected(null),
+  };
+}
+
+/** The list, and on a wide window the open item beside it. */
+export function ListDetail({
+  wide,
+  list,
+  detail,
+  placeholder,
+}: {
+  wide: boolean;
+  list: ReactNode;
+  detail: ReactNode | null;
+  placeholder: string;
+}) {
+  if (!wide) return <>{list}</>;
+  return (
+    <View style={styles.split}>
+      <View style={styles.list}>{list}</View>
+      <View style={styles.detail}>
+        {detail ?? (
+          <View style={styles.placeholder}>
+            <Text variant="body" color={colors.muted}>
+              {placeholder}
+            </Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+export function DetailPane({ children }: { children: ReactNode }) {
+  return <View style={styles.pane}>{children}</View>;
+}
+
+const styles = StyleSheet.create({
+  split: { flexDirection: "row", gap: space.xl, alignItems: "flex-start" },
+  list: { flexBasis: 360, flexGrow: 0, flexShrink: 1, minWidth: 300, gap: space.md },
+  detail: { flex: 1, gap: space.lg },
+  placeholder: { padding: space.xl, alignItems: "center" },
+  pane: { gap: space.lg },
+});

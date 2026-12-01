@@ -1,0 +1,48 @@
+import type { ReactNode } from "react";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+
+import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
+
+/**
+ * A scrolling page on Warm Paper, held to a readable width on wide windows.
+ * The native header above it handles the safe area at the top.
+ */
+export function Screen({
+  children,
+  refreshing,
+  onRefresh,
+  wide = false,
+}: {
+  children: ReactNode;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  /** Use the whole width, for list-and-detail layouts that split it themselves. */
+  wide?: boolean;
+}) {
+  return (
+    <ScrollView
+      style={styles.page}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.content}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.clay} />
+        ) : undefined
+      }
+    >
+      <View style={[styles.inner, !wide && styles.readable]}>{children}</View>
+    </ScrollView>
+  );
+}
+
+export const pageStyles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.paper },
+});
+
+const styles = StyleSheet.create({
+  page: pageStyles.page,
+  content: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xxl * 2 },
+  inner: { gap: space.lg, width: "100%", alignSelf: "center" },
+  readable: { maxWidth: READABLE_WIDTH },
+});

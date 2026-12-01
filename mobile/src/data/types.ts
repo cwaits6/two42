@@ -1,0 +1,208 @@
+// Row shapes the app reads, taken from the web app's lib/types.ts. Only the
+// columns the app selects are listed.
+
+export type RsvpStatus = "yes" | "no" | "maybe";
+
+export type UserRole = "pending" | "member" | "admin" | "content_editor";
+
+export interface EventCalendar {
+  id: string;
+  color: string;
+}
+
+export interface Event {
+  id: string;
+  group_id: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  start_time: string;
+  end_time: string | null;
+  calendar_id: string | null;
+  is_rsvp_enabled: boolean;
+  recurrence_frequency: "daily" | "weekly" | "monthly" | "yearly" | null;
+  recurrence_interval: number;
+  recurrence_end_mode: "never" | "count" | "until" | null;
+  recurrence_count: number | null;
+  recurrence_until: string | null;
+  series_id: string | null;
+  series_occurrence_date: string | null;
+  is_cancelled: boolean;
+  meeting_url: string | null;
+  meeting_id: string | null;
+  meeting_passcode: string | null;
+  meeting_show_on_dashboard: boolean;
+  meeting_lead_minutes: number;
+  reminder_days_before: number;
+}
+
+export interface Rsvp {
+  id: string;
+  event_id: string;
+  user_id: string;
+  status: RsvpStatus;
+  occurrence_date: string | null;
+  created_at: string;
+}
+
+export type PrayerAudience = "group" | "prayer_team";
+
+export interface PrayerWallRow {
+  id: string;
+  group_id: string;
+  /** Empty when the request is stored encrypted, which only the web app can read. */
+  body: string;
+  is_anonymous: boolean;
+  is_answered: boolean;
+  created_at: string;
+  mine: boolean;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
+  praying_count: number;
+  i_am_praying: boolean;
+  audience: PrayerAudience;
+  can_moderate: boolean;
+}
+
+/** The signed-in member's own standing in their church. */
+export interface Viewer {
+  userId: string;
+  orgId: string;
+  role: UserRole;
+  firstName: string | null;
+  preferredName: string | null;
+  timeZone: string;
+  churchName: string | null;
+}
+
+export interface GroupMembership {
+  groupId: string;
+  name: string;
+  isLeader: boolean;
+  color: string;
+}
+
+export interface Announcement {
+  id: string;
+  group_id: string;
+  title: string;
+  /** Editor blocks as JSON, or older HTML; read through announcementParagraphs(). */
+  content: string | null;
+  published_at: string | null;
+  created_at: string;
+}
+
+export interface ReplySummary {
+  going: number;
+  maybe: number;
+  /** Names of the people going, for the avatar row. */
+  goingNames: { first_name: string | null; last_name: string | null; preferred_name: string | null }[];
+  mine: RsvpStatus | null;
+}
+
+/** One person from profiles_directory, which applies each person's hide settings. */
+export interface DirectoryPerson {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  relationship: string | null;
+  family_id: string | null;
+  email: string | null;
+  phone_mobile: string | null;
+  phone_home: string | null;
+  phone_work: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  birth_month: number | null;
+  birth_day: number | null;
+  occupation: string | null;
+  employer: string | null;
+  groups: { id: string; name: string }[];
+}
+
+export interface HouseholdPerson {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  relationship: string | null;
+  phone_mobile?: string | null;
+  birth_month?: number | null;
+  birth_day?: number | null;
+  /** True for a person listed without an account of their own. */
+  noAccount: boolean;
+}
+
+export interface DirectoryHousehold {
+  id: string;
+  family_name: string | null;
+  phone_home: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  people: HouseholdPerson[];
+}
+
+/** The editable part of the member's own profile (named columns, never email). */
+export interface OwnProfile {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  phone_mobile: string | null;
+  phone_home: string | null;
+  phone_work: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  birth_month: number | null;
+  birth_day: number | null;
+  birth_year: number | null;
+  occupation: string | null;
+  employer: string | null;
+  family_id: string | null;
+  relationship: string | null;
+  hide_email: boolean;
+  is_unlisted: boolean;
+}
+
+export type ProfileUpdate = Partial<Omit<OwnProfile, "id" | "family_id" | "relationship">>;
+
+export interface OwnHousehold {
+  id: string;
+  family_name: string | null;
+  phone_home: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  /** Everyone else in the household, with and without an account. */
+  people: HouseholdPerson[];
+  /** Only the primary and spouse may edit the household's details. */
+  canEdit: boolean;
+}
+
+export type HouseholdUpdate = Partial<
+  Pick<OwnHousehold, "family_name" | "phone_home" | "address_line1" | "address_line2" | "city" | "state" | "postal_code">
+> & {
+  /** Cleared when a typed home phone replaces a spouse's own number. */
+  phone_profile_id?: null;
+};
+
+export interface PushSettings {
+  event_reminders: boolean;
+  announcements: boolean;
+}

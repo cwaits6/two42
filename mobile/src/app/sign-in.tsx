@@ -1,0 +1,100 @@
+import { Image } from "expo-image";
+import { Link } from "expo-router";
+import { useState } from "react";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { session } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Field } from "@/ui/Field";
+import { Text } from "@/ui/Text";
+
+export default function SignIn() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    if (!email.trim() || !password) {
+      setError("Enter your email and password.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await session.signIn(email, password);
+    setBusy(false);
+    if (!result.ok) setError(result.message);
+  }
+
+  return (
+    <SafeAreaView style={styles.page}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.page}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.form}>
+            <Image
+              source={require("../../assets/wordmark.svg")}
+              style={styles.wordmark}
+              contentFit="contain"
+              accessibilityLabel="two42"
+            />
+            <Text variant="largeTitle">Sign in</Text>
+            <Field
+              label="Email"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              textContentType="username"
+              returnKeyType="next"
+              testID="sign-in-email"
+            />
+            <Field
+              label="Password"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={submit}
+              testID="sign-in-password"
+            />
+            {error ? (
+              <Text variant="callout" color={colors.danger} accessibilityLiveRegion="polite" accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+            <Button label="Sign in" busy={busy} onPress={submit} testID="sign-in-submit" />
+            <Link href="/forgot-password" style={styles.link}>
+              <Text variant="bodyStrong" color={colors.clayText}>
+                Forgot your password?
+              </Text>
+            </Link>
+            <Text variant="callout" color={colors.muted}>
+              No account yet? Use an invite link. Group invite: enter your name and email, and we’ll email you a link
+              to set up your account. Household invite: ask for an account, and a church admin emails you that link
+              once they approve it.
+            </Text>
+            <View style={styles.footer}>
+              <Button kind="plain" label="Privacy" onPress={() => openWeb("/privacy")} />
+              <Button kind="plain" label="Terms" onPress={() => openWeb("/terms")} />
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.paper },
+  content: { flexGrow: 1, justifyContent: "center", padding: space.xl },
+  form: { gap: space.lg, width: "100%", maxWidth: 440, alignSelf: "center" },
+  wordmark: { width: 132, height: 44 },
+  link: { minHeight: MIN_TARGET, paddingVertical: space.md, alignSelf: "center" },
+  footer: { flexDirection: "row", justifyContent: "center", gap: space.md },
+});
