@@ -111,8 +111,8 @@ jobs:
   # On a pull request: one build, one standard iPhone. Weekly and on request:
   # every screen shape. The Release build takes about 22 minutes even with the
   # Xcode cache restored, each new simulator spends about ten minutes on its
-  # first boot, and run-flow.sh allows each flow six; the limits fit that worst
-  # case for one shape and for five.
+  # first boot (the first one overlaps the build), and run-flow.sh allows each
+  # flow six; the limits fit that worst case for one shape and for five.
   simulator:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
     if: github.event_name != 'push'
@@ -130,6 +130,7 @@ jobs:
       MAESTRO_VERSION: cli-2.13.0
       MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
+      MAESTRO_CLI_NO_ANALYTICS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,6 +161,12 @@ jobs:
           path: ${{ runner.temp }}/derived
           key: derived-${{ hashFiles('mobile/package-lock.json', 'mobile/ios/Podfile.lock', 'mobile/app.config.ts') }}
           restore-keys: derived-
+
+      # The first boot of a new simulator runs while the app builds.
+      - name: Start the first simulator
+        run: |
+          # shellcheck disable=SC2086 # SHAPES is empty or one flag
+          .maestro/run-devices.sh $SHAPES --boot "$RUNNER_TEMP/prebooted"
 
       - name: Build for the simulator
         run: |
@@ -201,7 +208,7 @@ jobs:
       - name: Open every tab at the default and the largest text size
         run: |
           # shellcheck disable=SC2086 # SHAPES is empty or one flag
-          .maestro/run-devices.sh $SHAPES \
+          .maestro/run-devices.sh $SHAPES --prebooted "$RUNNER_TEMP/prebooted" \
             "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" \
             "$RUNNER_TEMP/screens"
 

@@ -3,21 +3,28 @@
 # screen shape, and runs the tab flow at the default and the largest
 # accessibility text size. Screenshots land in OUT/screenshots; devices.txt
 # records the simulator each shape ran on.
-# Usage: run-devices.sh [--all] APP OUT
+# With --boot, it only creates and starts booting the first shape's simulator
+# and records it in STATE, so a run given --prebooted STATE skips that boot;
+# the first boot of a new simulator takes about ten minutes, which then
+# overlaps the app build.
+# Usage: run-devices.sh [--all] --boot STATE
+#        run-devices.sh [--all] [--prebooted STATE] APP OUT
 set -euo pipefail
 
 all=false
-if [ "${1:-}" = --all ]; then
-  all=true
-  shift
-fi
-APP="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-mkdir -p "$2"
-OUT="$(cd "$2" && pwd)"
+boot=
+prebooted=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --all) all=true; shift ;;
+    --boot) boot=$2; shift 2 ;;
+    --prebooted) prebooted=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
-echo "iOS runtime: $runtime" | tee "$OUT/devices.txt"
 
 # The newest device type whose name matches, among those the runtime supports.
 pick() {
@@ -51,6 +58,29 @@ quiet_keyboard() {
   done
 }
 
+if [ -n "$boot" ]; then
+  IFS='|' read -r slug want fallback <<<"${shapes[0]}"
+  name=$(pick "$want")
+  [ -n "$name" ] || name=$(pick "$fallback")
+  [ -n "$name" ] || exit 0
+  udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime")
+  xcrun simctl boot "$udid"
+  echo "$slug $udid" >"$boot"
+  echo "$slug: booting $name"
+  exit 0
+fi
+
+APP="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+mkdir -p "$2"
+OUT="$(cd "$2" && pwd)"
+echo "iOS runtime: $runtime" | tee "$OUT/devices.txt"
+
+ready_slug=
+ready_udid=
+if [ -n "$prebooted" ] && [ -s "$prebooted" ]; then
+  read -r ready_slug ready_udid <"$prebooted"
+fi
+
 # Simulators run one at a time: booting the next one alongside left the
 # Maestro driver too little of the runner to start in time.
 failed=0
@@ -64,8 +94,12 @@ for shape in "${shapes[@]}"; do
     continue
   fi
   echo "$slug: $name" | tee -a "$OUT/devices.txt"
-  udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime")
-  xcrun simctl boot "$udid"
+  if [ "$slug" = "$ready_slug" ]; then
+    udid=$ready_udid
+  else
+    udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime")
+    xcrun simctl boot "$udid"
+  fi
   xcrun simctl bootstatus "$udid" -b >/dev/null
   quiet_keyboard "$udid"
   xcrun simctl install "$udid" "$APP"
