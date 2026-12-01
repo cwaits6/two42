@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, Linking } from "react-native";
 
 import type { PushSettings } from "@/data/types";
+import { logWarn } from "@/log";
 import {
   askAndRegister,
   permission,
@@ -44,8 +45,11 @@ export default function Notifications() {
   const [saving, setSaving] = useState(false);
 
   async function turnOn() {
-    const result = await askAndRegister(pushDevices);
-    if (result === "denied") void Linking.openSettings();
+    try {
+      if ((await askAndRegister(pushDevices)) === "denied") void Linking.openSettings();
+    } catch (error) {
+      logWarn("Turning on notifications failed", error, { route: "/settings/notifications" });
+    }
     reload();
   }
 

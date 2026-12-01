@@ -37,7 +37,7 @@ export default function GroupHome() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = `/g/${group.groupId}`;
-  const { state, refresh, refreshing, reload, setData } = useLoad(
+  const { state, refresh, refreshing, reload, updateData } = useLoad(
     async () => {
       const [events, announcements, prayer] = await Promise.all([
         backend.upcomingEvents(viewer, group.groupId),
@@ -51,7 +51,7 @@ export default function GroupHome() {
   );
   const data = state.status === "ready" ? state.data : null;
   const openPrayer = (data?.prayer ?? []).filter((r) => !r.is_answered).slice(0, 1);
-  const praying = usePraying(viewer, data?.prayer ?? [], (prayer) => data && setData({ ...data, prayer }));
+  const praying = usePraying(viewer, (change) => updateData((home) => ({ ...home, prayer: change(home.prayer) })));
 
   const now = new Date();
   const thisWeek = (data?.events ?? []).filter((e) => new Date(e.start_time).getTime() < now.getTime() + WEEK_MS).slice(0, 3);
@@ -118,7 +118,7 @@ export default function GroupHome() {
                 key={request.id}
                 request={request}
                 zone={viewer.timeZone}
-                busy={praying.busyId === request.id}
+                busy={praying.busy(request.id)}
                 onTogglePraying={() => praying.toggle(request)}
                 onPress={() => router.navigate(`${base}/prayer/${request.id}` as Href)}
               />

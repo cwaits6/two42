@@ -3,6 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { logWarn } from "@/log";
 import { askAndRegister, markExplained } from "@/push/notifications";
 import { pushDevices } from "@/services";
 import { colors, space } from "@/theme/tokens";
@@ -13,14 +14,15 @@ import { Text } from "@/ui/Text";
 export default function NotificationsIntro() {
   const router = useRouter();
 
-  async function allow() {
-    await askAndRegister(pushDevices);
-    router.back();
-  }
-
-  async function later() {
-    await markExplained();
-    router.back();
+  // The screen can't be swiped away, so a failure here must still close it.
+  async function close(step: () => Promise<unknown>) {
+    try {
+      await step();
+    } catch (error) {
+      logWarn("Notification intro step failed", error, { route: "/notifications-intro" });
+    } finally {
+      router.back();
+    }
   }
 
   return (
@@ -36,8 +38,8 @@ export default function NotificationsIntro() {
         </Text>
       </View>
       <View style={styles.actions}>
-        <Button label="Turn on notifications" onPress={allow} />
-        <Button kind="plain" label="Not now" onPress={later} />
+        <Button label="Turn on notifications" onPress={() => close(() => askAndRegister(pushDevices))} />
+        <Button kind="plain" label="Not now" onPress={() => close(markExplained)} />
       </View>
     </SafeAreaView>
   );

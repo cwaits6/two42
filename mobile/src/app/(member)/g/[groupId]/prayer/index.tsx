@@ -36,13 +36,13 @@ export default function Prayer() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
-  const { state, refresh, refreshing, reload, setData } = useLoad(
+  const { state, refresh, refreshing, reload, updateData } = useLoad(
     () => backend.prayerWall(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/prayer",
   );
   const rows = state.status === "ready" ? state.data : [];
-  const praying = usePraying(viewer, rows, setData);
+  const praying = usePraying(viewer, updateData);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
 
   // Coming back from Add request shows the new one.
@@ -94,7 +94,7 @@ export default function Prayer() {
                 request={request}
                 zone={viewer.timeZone}
                 selected={request.id === selection.selected}
-                busy={praying.busyId === request.id}
+                busy={praying.busy(request.id)}
                 onTogglePraying={() => praying.toggle(request)}
                 onPress={() => selection.open(request.id)}
               />
@@ -105,7 +105,7 @@ export default function Prayer() {
                   <PrayerDetail
                     request={open}
                     zone={viewer.timeZone}
-                    busy={praying.busyId === open.id}
+                    busy={praying.busy(open.id)}
                     onTogglePraying={() => praying.toggle(open)}
                   />
                 </DetailPane>

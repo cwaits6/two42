@@ -11,13 +11,13 @@ import { Empty, Failed, Loading } from "@/ui/States";
 export default function PrayerRequest() {
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
   const { viewer, group } = useGroup();
-  const { state, reload, setData } = useLoad(
+  const { state, reload, updateData } = useLoad(
     () => backend.prayerWall(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/prayer/[id]",
   );
   const rows = state.status === "ready" ? state.data : [];
-  const praying = usePraying(viewer, rows, setData);
+  const praying = usePraying(viewer, updateData);
   const request = rows.find((row) => row.id === requestId);
 
   return (
@@ -31,7 +31,7 @@ export default function PrayerRequest() {
           <PrayerDetail
             request={request}
             zone={viewer.timeZone}
-            busy={praying.busyId === request.id}
+            busy={praying.busy(request.id)}
             onTogglePraying={() => praying.toggle(request)}
           />
         ) : null}

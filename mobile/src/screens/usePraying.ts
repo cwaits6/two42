@@ -4,27 +4,40 @@ import { Alert } from "react-native";
 import type { PrayerWallRow, Viewer } from "@/data/types";
 import { backend } from "@/services";
 
+type Rows = (change: (rows: PrayerWallRow[]) => PrayerWallRow[]) => void;
+
 /** "I'm praying" on a list of requests: flips the row at once, and back if the save fails. */
-export function usePraying(viewer: Viewer, rows: PrayerWallRow[], setRows: (rows: PrayerWallRow[]) => void) {
-  const [busyId, setBusyId] = useState<string | null>(null);
+export function usePraying(viewer: Viewer, updateRows: Rows) {
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+
+  // Each toggle changes only its own row, against the list as it stands, so
+  // saves on other requests in flight at the same time keep their result.
+  const flip = (id: string, on: boolean) =>
+    updateRows((list) =>
+      list.map((row) =>
+        row.id === id ? { ...row, i_am_praying: on, praying_count: Math.max(0, row.praying_count + (on ? 1 : -1)) } : row,
+      ),
+    );
+
+  const setBusy = (id: string, busy: boolean) =>
+    setBusyIds((ids) => {
+      const next = new Set(ids);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
   async function toggle(request: PrayerWallRow) {
     const praying = !request.i_am_praying;
-    const flip = (list: PrayerWallRow[], on: boolean) =>
-      list.map((row) =>
-        row.id === request.id
-          ? { ...row, i_am_praying: on, praying_count: Math.max(0, row.praying_count + (on ? 1 : -1)) }
-          : row,
-      );
-    setBusyId(request.id);
-    setRows(flip(rows, praying));
+    setBusy(request.id, true);
+    flip(request.id, praying);
     const result = await backend.setPraying(viewer, request, praying);
-    setBusyId(null);
+    setBusy(request.id, false);
     if (!result.ok) {
-      setRows(rows);
+      flip(request.id, !praying);
       Alert.alert("Not saved", result.message);
     }
   }
 
-  return { busyId, toggle };
+  return { busy: (id: string) => busyIds.has(id), toggle };
 }
