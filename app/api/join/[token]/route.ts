@@ -47,7 +47,8 @@ type RedeemedRow = Database["public"]["Functions"]["group_invite_redeem"]["Retur
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (!isUuid(token)) return invalid();
-  if (!joinAttempts.take(`${token}|${clientAddress(request)}`)) {
+  // A uuid matches in any letter case, so the key must not give each case variant its own count.
+  if (!joinAttempts.take(`${token.toLowerCase()}|${clientAddress(request)}`)) {
     logWarn("Join route: too many tries from one address", undefined, { route: "/api/join/[token]" });
     return NextResponse.json<JoinReply>({ error: JOIN_TRIES_TEXT }, { status: 429 });
   }

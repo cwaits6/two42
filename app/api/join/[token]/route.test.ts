@@ -196,4 +196,20 @@ describe("POST /api/join/[token]", () => {
     expect((await post(body, TOKEN, "203.0.113.8")).status).toBe(200);
     expect((await post(body, otherToken, "203.0.113.7")).status).toBe(200);
   });
+
+  it("counts every letter-case spelling of one link against the same tries", async () => {
+    const { client, rpc } = makeClient({ rpc: { data: [ROW], error: null } });
+    createServiceClient.mockResolvedValue(client);
+    const body = { name: "Ada", email: "ada@example.test" };
+    const mixed = "AAAAAAAA-aaaa-4AAA-8aaa-AAAAAAAAAAAA";
+    const variants = [mixed, mixed.toLowerCase(), mixed.toUpperCase(), "aaaaaaaa-AAAA-4aaa-8AAA-aaaaaaaaaaaa", "Aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"];
+
+    for (const variant of variants) {
+      expect((await post(body, variant, "203.0.113.9")).status).toBe(200);
+    }
+    const refused = await post(body, "aAaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "203.0.113.9");
+
+    expect(refused.status).toBe(429);
+    expect(rpc).toHaveBeenCalledTimes(5);
+  });
 });
