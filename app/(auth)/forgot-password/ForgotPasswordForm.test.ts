@@ -77,6 +77,9 @@ describe("ForgotPasswordForm", () => {
     expect(container.textContent).toContain("Check your email");
     expect(container.textContent).toContain("ada@example.com");
     expect(alertText()).toBeNull();
+    expect(resetPasswordForEmail).toHaveBeenCalledWith("ada@example.com", {
+      redirectTo: `${window.location.origin}/api/auth/callback?next=/update-password`,
+    });
   });
 
   it("confirms a resend only when it was not lost to an outage", async () => {
