@@ -102,7 +102,7 @@ jobs:
   simulator:
     name: Mobile iOS simulator build and screenshots
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       # The fixture backend: a simulator build with no database to sign in to.
       # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
@@ -112,6 +112,9 @@ jobs:
       EXPO_PUBLIC_API_URL: https://two42.io
       MAESTRO_VERSION: cli-2.13.0
       MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
+      # The default leaves too little room for the driver to start on a
+      # simulator that has just booted beside another one.
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

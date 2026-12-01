@@ -1,8 +1,9 @@
 # Signs in to the demo build as a seeded member, opens every tab and one
-# event, and takes a screenshot of each. SHOT names the device and text size.
+# event, and takes a screenshot of each. SHOT (passed with -e) names the
+# device and text size; a flow-level env default would override it.
+# A tappable card reads its whole content to accessibility, so text inside
+# one is matched as a substring.
 appId: app.two42.mobile
-env:
-  SHOT: device
 ---
 - launchApp:
     clearState: true
@@ -10,11 +11,11 @@ env:
 - tapOn:
     id: "sign-in-email"
 - inputText: "henry.mockingham@example.test"
-- tapOn:
-    id: "sign-in-password"
+# Next and Go on the keyboard: at the largest text size the keyboard covers
+# the password field and the Sign in button.
+- pressKey: Enter
 - inputText: "password123"
-- tapOn:
-    id: "sign-in-submit"
+- pressKey: Enter
 - extendedWaitUntil:
     visible:
       id: "group-chip"
@@ -32,12 +33,12 @@ env:
 - tapOn: "Calendar"
 - scrollUntilVisible:
     element:
-      text: "Weekly Group Meeting"
+      text: ".*Weekly Group Meeting.*"
     direction: DOWN
     timeout: 20000
 - takeScreenshot: ${SHOT}-3-calendar
 - tapOn:
-    text: "Weekly Group Meeting"
+    text: ".*Weekly Group Meeting.*"
     index: 0
 - scrollUntilVisible:
     element:
@@ -48,14 +49,14 @@ env:
 - tapOn: "Prayer"
 - scrollUntilVisible:
     element:
-      text: "Grateful that the new job came through after a long search."
+      text: ".*Grateful that the new job came through after a long search\\..*"
     direction: DOWN
     timeout: 20000
 - takeScreenshot: ${SHOT}-5-prayer
 - tapOn: "Directory"
 - scrollUntilVisible:
     element:
-      text: "Henry Mockingham"
+      text: "Henry Mockingham.*"
     direction: DOWN
     timeout: 20000
 - takeScreenshot: ${SHOT}-6-directory

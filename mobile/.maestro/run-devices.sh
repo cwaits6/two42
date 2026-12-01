@@ -15,7 +15,7 @@ echo "iOS runtime: $runtime" | tee "$OUT/devices.txt"
 # The newest device type whose name matches, among those the runtime supports.
 pick() {
   xcrun simctl list runtimes -j | jq -r --arg rt "$runtime" --arg re "$1" \
-    '.runtimes[] | select(.identifier == $rt) | [.supportedDeviceTypes[] | select(.name | test($re))] | last | .name // empty'
+    '.runtimes[] | select(.identifier == $rt) | [.supportedDeviceTypes[] | select(.name | test($re))] | sort_by(.name) | last | .name // empty'
 }
 
 declare -a shapes=(
@@ -28,6 +28,7 @@ declare -a shapes=(
 )
 
 failed=0
+declare -a slugs=() names=()
 for shape in "${shapes[@]}"; do
   IFS='|' read -r slug want fallback <<<"$shape"
   name=$(pick "$want")
@@ -38,18 +39,34 @@ for shape in "${shapes[@]}"; do
     continue
   fi
   echo "$slug: $name" | tee -a "$OUT/devices.txt"
-  udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime")
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b
+  slugs+=("$slug")
+  names+=("$name")
+done
+
+# A new simulator's first boot spends minutes migrating data, so the next
+# shape boots while the flows run on the current one.
+declare -a udids=()
+start() {
+  udids[$1]=$(xcrun simctl create "ci-${slugs[$1]}" "${names[$1]}" "$runtime")
+  xcrun simctl boot "${udids[$1]}"
+}
+
+[ "${#slugs[@]}" -gt 0 ] && start 0
+for i in "${!slugs[@]}"; do
+  [ $((i + 1)) -lt "${#slugs[@]}" ] && start $((i + 1))
+  slug=${slugs[$i]}
+  udid=${udids[$i]}
+  xcrun simctl bootstatus "$udid" -b >/dev/null
   xcrun simctl install "$udid" "$APP"
   for size in default accessibility-extra-extra-extra-large; do
     if [ "$size" = default ]; then xcrun simctl ui "$udid" content_size large; else xcrun simctl ui "$udid" content_size "$size"; fi
     label="$slug-$([ "$size" = default ] && echo default || echo largest-text)"
-    # takeScreenshot writes to the working directory.
-    if ! (cd "$OUT/screenshots" && maestro --device "$udid" test --test-output-dir "$OUT/maestro-$label" -e SHOT="$label" "$FLOW"); then
+    if ! maestro --device "$udid" test --test-output-dir "$OUT/maestro-$label" -e SHOT="$label" "$FLOW"; then
       echo "$label: flow failed" | tee -a "$OUT/devices.txt"
       failed=1
     fi
+    # Maestro keeps takeScreenshot output under the run's own output folder.
+    find "$OUT/maestro-$label" -path '*/takeScreenshot/*.png' -exec cp {} "$OUT/screenshots/" \;
   done
   xcrun simctl shutdown "$udid" || true
   xcrun simctl delete "$udid" || true
