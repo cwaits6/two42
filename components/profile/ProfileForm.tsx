@@ -4,7 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { mintSignedUrl, uploadImage } from "@/lib/uploadImage";
+import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/uploadImage";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { relObjectPath } from "@/lib/storagePaths";
 import {
   titleCaseName,
@@ -37,7 +38,7 @@ import { initials } from "@/lib/names";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { nameAffixError, nameFieldError } from "@/lib/nameField";
 import { GenderChoice } from "@/components/profile/GenderChoice";
-import { Camera, Check } from "lucide-react";
+import { Camera, Check, Trash2 } from "lucide-react";
 import { CheckRow } from "@/components/profile/CheckRow";
 import { EmailChangeHint } from "@/components/profile/EmailChangeHint";
 import { birthdayColumns, birthdayErrors } from "@/components/profile/birthday";
@@ -208,6 +209,7 @@ export function ProfileForm({
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [confirmingRemovePhoto, setConfirmingRemovePhoto] = useState(false);
   const nameLocked = isLocked(records, "name");
   const titleLocked = isLocked(records, "title");
   const suffixLocked = isLocked(records, "suffix");
@@ -319,18 +321,26 @@ export function ProfileForm({
 
   const removePhoto = async () => {
     setUploadingAvatar(true);
-    const { data: saved, error } = await supabase
-      .from("profiles")
-      .update({ avatar_url: null })
-      .eq("id", profile.id)
-      .select("id");
-    setUploadingAvatar(false);
-    if (error || !saved?.length) {
-      if (error) logError("Failed to remove the photo", error);
+    try {
+      // The church's photo stays stored: "Use your church's value" brings it back.
+      if (recordsLabel(records, "photo")?.kind !== "records") {
+        await deleteImage("avatar", relObjectPath("profiles", profile.id, "avatar"));
+      }
+      const { data: saved, error } = await supabase
+        .from("profiles")
+        .update({ avatar_url: null })
+        .eq("id", profile.id)
+        .select("id");
+      if (error || !saved?.length) throw error ?? new Error("No profile row updated");
+    } catch (err) {
+      logError("Failed to remove the photo", err);
       toast.error(failureMessage("remove the photo"));
       return;
+    } finally {
+      setUploadingAvatar(false);
     }
     setAvatarUrl(null);
+    setConfirmingRemovePhoto(false);
     toast.success("Photo removed.");
     router.refresh();
   };
@@ -543,11 +553,26 @@ export function ProfileForm({
                 className="hidden"
               />
               {avatarCropStep}
-              {recordsLabel(records, "photo")?.kind === "records" && avatarUrl && (
-                <Button type="button" variant="outline" onClick={removePhoto} disabled={uploadingAvatar}>
+              {avatarUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmingRemovePhoto(true)}
+                  disabled={uploadingAvatar}
+                >
+                  <Trash2 className="mr-2 h-5 w-5" aria-hidden="true" />
                   Remove photo
                 </Button>
               )}
+              <ConfirmDialog
+                open={confirmingRemovePhoto}
+                onOpenChange={setConfirmingRemovePhoto}
+                title={someoneElse ? "Remove this photo?" : "Remove your photo?"}
+                description="Initials show in its place."
+                confirmLabel="Remove photo"
+                pendingLabel="Removing…"
+                onConfirm={removePhoto}
+              />
               <div className="basis-full">
                 <RecordsNote records={records} field="photo" onUseChurchValue={useChurchValue} busy={restoring || saving} />
               </div>
