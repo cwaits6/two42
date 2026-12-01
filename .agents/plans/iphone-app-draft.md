@@ -71,6 +71,31 @@ it, follow this summary:
   high contrast. Never describe the audience by age, in copy or comments.
 - Copy is plain and functional, verb + noun labels, product words from `CONTEXT.md`.
 
+## 4a. Every screen shape
+
+The app must lay out correctly on every iPhone the installed Expo SDK supports, plus iPad, without a
+separate code path per device. Sizes to design and test for:
+
+| Shape | Example | What to handle |
+|---|---|---|
+| Small iPhone | iPhone SE (4.7-inch) | Nothing clipped at the largest text sizes; lists scroll instead of squeezing |
+| Standard and large iPhone | iPhone 17 / 18, Pro Max | Notch or Dynamic Island safe areas, home indicator |
+| iPhone Duo, folded | 5.4-inch outer display | Same as a small iPhone |
+| iPhone Duo, unfolded | 7.6-inch inner display, near-square | Wide layout; survives folding and unfolding mid-use without losing the screen or scroll position; Split View next to another app |
+| iPad | Any current iPad, full screen and Split View | Same wide layout as the unfolded Duo |
+
+Rules:
+
+- Lay out from the window's width (`useWindowDimensions`), never from a device model or a fixed width.
+- Below about 600 points wide: one column, as in the mockups. From about 600 points: list and detail
+  side by side for Calendar, Prayer, Directory and Announcements, and content held to a readable
+  maximum width elsewhere. The exact breakpoint is your call.
+- Allow both orientations on the unfolded Duo and iPad; portrait only is fine on standard iPhones.
+- Set `ios.supportsTablet: true` so iPad and the Duo's large screen get the real layout, not a scaled
+  iPhone app.
+- Respect safe areas everywhere (`react-native-safe-area-context`), including the Duo's side Dynamic
+  Island in landscape.
+
 ## 5. Data: read what the web app reads
 
 The app talks to Supabase directly as the signed-in member, so row-level security does the tenancy
@@ -121,7 +146,9 @@ Commit after each milestone. Each has a check you run before moving on.
    request; Directory with members, tap to call, text or email; Profile and household, view and edit
    your own. Routes mirror the web: `/g/[groupId]/...`. Empty, loading and error states on every list.
    - Check: every screen loads seed data in the Simulator; screenshots of each saved to
-     `mobile/screenshots/` (git-ignored) and attached to the PR.
+     `mobile/screenshots/` (git-ignored) and attached to the PR, taken on an iPhone SE, a standard
+     iPhone, the iPhone Duo unfolded (or the closest wide simulator Xcode offers, named in the PR) and
+     an iPad, at default and the largest accessibility text size.
 4. **Push in the app.** A short screen explaining notifications before the system prompt;
    registration and sign-out unregistration through `mobile/src/push/devices.ts`; Notifications screen
    in More with Event reminders and Announcements switches; tap routing per section 1.
