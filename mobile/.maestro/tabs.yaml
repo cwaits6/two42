@@ -1,0 +1,75 @@
+# Signs in to the demo build as a seeded member, opens every tab and one
+# event, and takes a screenshot of each. SHOT names the device and text size.
+appId: app.two42.mobile
+env:
+  SHOT: device
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- tapOn:
+    id: "sign-in-email"
+- inputText: "henry.mockingham@example.test"
+- tapOn:
+    id: "sign-in-password"
+- inputText: "password123"
+- tapOn:
+    id: "sign-in-submit"
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 20000
+- takeScreenshot: ${SHOT}-1-home
+- tapOn:
+    id: "group-chip"
+- assertVisible: "Group B"
+- takeScreenshot: ${SHOT}-2-switch-group
+- tapOn: "Group A"
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 10000
+- tapOn: "Calendar"
+- scrollUntilVisible:
+    element:
+      text: "Weekly Group Meeting"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: ${SHOT}-3-calendar
+- tapOn:
+    text: "Weekly Group Meeting"
+    index: 0
+- scrollUntilVisible:
+    element:
+      text: "Add to calendar"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: ${SHOT}-4-event
+- tapOn: "Prayer"
+- scrollUntilVisible:
+    element:
+      text: "Grateful that the new job came through after a long search."
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: ${SHOT}-5-prayer
+- tapOn: "Directory"
+- scrollUntilVisible:
+    element:
+      text: "Henry Mockingham"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: ${SHOT}-6-directory
+- tapOn: "More"
+- scrollUntilVisible:
+    element:
+      text: "My profile"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: ${SHOT}-7-more
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      text: "henry.mockingham@example.test"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: ${SHOT}-8-profile
