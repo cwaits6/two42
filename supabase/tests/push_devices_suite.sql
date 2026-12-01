@@ -87,7 +87,7 @@ select is_definer('public', 'register_push_device', array['text', 'text'],
 select is_definer('public', 'unregister_push_device', array['text'],
   'unregister_push_device is SECURITY DEFINER');
 select ok(
-  (select bool_and('search_path=""' = any (proconfig)) from pg_proc
+  (select bool_and(coalesce('search_path=""' = any (proconfig), false)) from pg_proc
     where oid in ('public.register_push_device(text, text)'::regprocedure,
                   'public.unregister_push_device(text)'::regprocedure)),
   'both functions pin an empty search_path');
