@@ -152,7 +152,9 @@ select private.schedule_edge_reminder(
 
 -- The check counts each expected job's responses in the first 15 minutes of
 -- every hourly firing: the announcement job fires three times in that window,
--- at :00, :05 and :10.
+-- at :00, :05 and :10. A job first runs whenever its migration lands, so the
+-- window holding its first run expects only the runs it actually made, and an
+-- earlier window expects nothing of it.
 create or replace function private.scheduled_jobs_check(_now timestamptz) returns jsonb
   language sql
   stable
@@ -167,7 +169,14 @@ as $$
     ) as t
   ),
   expected as (
-    select f.at, j.jobname, j.responses
+    select f.at, j.jobname,
+      case when s.first_run > f.at then (
+        select count(*)::int
+        from cron.job cj
+        join cron.job_run_details d using (jobid)
+        where cj.jobname = j.jobname
+          and d.start_time >= f.at and d.start_time < f.at + interval '15 minutes'
+      ) else j.responses end as responses
     from firing f
     cross join lateral (values
       ('send-serving-reminders-hourly', null::int, false, 1),
@@ -181,11 +190,10 @@ as $$
       ('send-supper-reminders-daily', 17, false, 1),
       ('send-serving-monthly-broadcast', 15, true, 1)
     ) as j(jobname, hour, first_of_month_only, responses)
-    where (j.hour is null or j.hour = extract(hour from f.at at time zone 'UTC'))
-      and (not j.first_of_month_only or extract(day from f.at at time zone 'UTC') = 1)
-      and f.at >= coalesce(
+    cross join lateral (
+      select coalesce(
         (
-          select date_trunc('hour', min(d.start_time))
+          select min(d.start_time)
           from cron.job cj
           join cron.job_run_details d using (jobid)
           where cj.jobname = j.jobname
@@ -200,8 +208,12 @@ as $$
             where cj.jobname = j.jobname
           )
         ),
-        f.at
-      )
+        '-infinity'::timestamptz
+      ) as first_run
+    ) s
+    where (j.hour is null or j.hour = extract(hour from f.at at time zone 'UTC'))
+      and (not j.first_of_month_only or extract(day from f.at at time zone 'UTC') = 1)
+      and s.first_run < f.at + interval '15 minutes'
   ),
   runs as (
     select e.at, e.jobname, (

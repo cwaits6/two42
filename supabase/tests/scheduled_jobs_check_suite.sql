@@ -236,6 +236,40 @@ select is(
   ),
   'a 16:00 firing missed after the job first ran at that hour is reported');
 
+-- The announcement job first runs whenever its migration lands, mostly
+-- partway through an hour. Its earlier runs are set aside so these are its
+-- first.
+create function pg_temp.first_pushes_from(_first timestamptz) returns void language plpgsql as $$
+declare h int;
+begin
+  delete from cron.job_run_details
+  where jobid = (select jobid from cron.job where jobname = 'send-announcement-pushes');
+  for h in 9..14 loop
+    perform pg_temp.ran('send-serving-reminders-hourly', make_timestamptz(2031, 7, 2, h, 0, 0, 'UTC'));
+    perform pg_temp.answered(make_timestamptz(2031, 7, 2, h, 0, 0, 'UTC'), 200);
+  end loop;
+  perform pg_temp.ran('clean-up-expired-data-nightly', '2031-07-02T09:00:00Z');
+  perform pg_temp.answered('2031-07-02T09:00:00Z', 200);
+  perform pg_temp.ran('send-announcement-pushes', _first + m * interval '5 minutes')
+  from generate_series(0, (extract(epoch from '2031-07-02T14:15:00Z'::timestamptz - _first) / 300)::int - 1) as m;
+  perform pg_temp.answered(_first + m * interval '5 minutes', 200)
+  from generate_series(0, (extract(epoch from '2031-07-02T14:15:00Z'::timestamptz - _first) / 300)::int - 1) as m;
+end $$;
+
+savepoint first_run;
+do $$ begin perform pg_temp.first_pushes_from('2031-07-02T11:40:00Z'); end $$;
+select is(pg_temp.problems('2031-07-02T14:30:00Z'), '[]',
+  'a job first run after its hour''s window is expected from the next hour');
+rollback to savepoint first_run;
+
+do $$ begin perform pg_temp.first_pushes_from('2031-07-02T11:05:00Z'); end $$;
+select is(pg_temp.problems('2031-07-02T14:30:00Z'), '[]',
+  'a job first run inside a window is expected there only as often as it ran');
+select is(
+  private.scheduled_jobs_check('2031-07-02T14:30:00Z') -> 'responses' -> '11:00',
+  '{"200": 3}'::jsonb, 'that window counts the hourly response and its two');
+rollback to savepoint first_run;
+
 -- The hosted check runs with a read-only token, as supabase_read_only_user.
 select ok(
   has_function_privilege('supabase_read_only_user', 'private.scheduled_jobs_check(timestamptz)', 'execute'),

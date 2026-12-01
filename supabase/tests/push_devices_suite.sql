@@ -128,8 +128,8 @@ select is(
   row(current_setting('push.org_a')::uuid, current_setting('push.member_a')::uuid, 'ios', true, true)::text,
   'the phone carries the caller''s own org and person, with both switches on');
 
-select pg_temp.run_as(current_setting('push.member_a2'), $$select public.register_push_device('ExponentPushToken[phone-a2]', 'android')$$);
-select pg_temp.run_as(current_setting('push.member_b'), $$select public.register_push_device('ExponentPushToken[phone-b]', 'ios')$$);
+do $do$ begin perform pg_temp.run_as(current_setting('push.member_a2'), $$select public.register_push_device('ExponentPushToken[phone-a2]', 'android')$$); end $do$;
+do $do$ begin perform pg_temp.run_as(current_setting('push.member_b'), $$select public.register_push_device('ExponentPushToken[phone-b]', 'ios')$$); end $do$;
 
 select is(
   pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'watch')$$),
@@ -178,7 +178,7 @@ select is(
 
 -- ── A token that moves ──────────────────────────────────────────────────────
 
-select pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$);
+do $do$ begin perform pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$); end $do$;
 select is(
   (select event_reminders from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
   false, 'registering again on the same phone keeps the member''s switches');
@@ -206,10 +206,10 @@ select is(
 
 -- ── Unregistration ──────────────────────────────────────────────────────────
 
-select pg_temp.run_as(current_setting('push.member_a'), $$select public.unregister_push_device('ExponentPushToken[phone-a2]')$$);
+do $do$ begin perform pg_temp.run_as(current_setting('push.member_a'), $$select public.unregister_push_device('ExponentPushToken[phone-a2]')$$); end $do$;
 select is((select count(*)::int from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a2]'),
   1, 'a member cannot unregister another member''s phone');
-select pg_temp.run_as(current_setting('push.member_a2'), $$select public.unregister_push_device('ExponentPushToken[phone-a2]')$$);
+do $do$ begin perform pg_temp.run_as(current_setting('push.member_a2'), $$select public.unregister_push_device('ExponentPushToken[phone-a2]')$$); end $do$;
 select is((select count(*)::int from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a2]'),
   0, 'a member unregisters their own phone');
 
