@@ -56,7 +56,14 @@ export default function Household() {
           <>
             <Text variant="title">{household.family_name ?? "Household"}</Text>
             <RowGroup title="Household details">
-              <Row label={household.phone_home ? formatPhone(household.phone_home) : "None"} detail="shared home phone" />
+              {household.phoneOwner ? (
+                <Row
+                  label={household.phoneOwner.phone_mobile ? formatPhone(household.phoneOwner.phone_mobile) : "None"}
+                  detail={household.phoneOwner.label}
+                />
+              ) : (
+                <Row label={household.phone_home ? formatPhone(household.phone_home) : "None"} detail="shared home phone" />
+              )}
               <Row label={address || "None"} detail="address" />
             </RowGroup>
             <RowGroup title="Members with an account">

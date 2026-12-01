@@ -39,7 +39,7 @@ const PRAYER_WALL_COLUMNS =
 const DIRECTORY_COLUMNS =
   "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer";
 
-const HOUSEHOLD_COLUMNS = "id, family_name, phone_home, address_line1, address_line2, city, state, postal_code";
+const HOUSEHOLD_COLUMNS = "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code";
 
 const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
 
@@ -60,6 +60,21 @@ type JsonPerson = {
   birth_day?: number | null;
   claimed_profile_id?: string | null;
 };
+
+export function phoneOwner(
+  ownerId: string | null,
+  viewerId: string,
+  self: OwnProfile,
+  others: { id: string; first_name: string | null; preferred_name: string | null; phone_mobile: string | null }[],
+): OwnHousehold["phoneOwner"] {
+  if (!ownerId) return null;
+  if (ownerId === viewerId) return { label: "Your mobile", phone_mobile: self.phone_mobile };
+  const owner = others.find((p) => p.id === ownerId);
+  return {
+    label: `${owner?.preferred_name || owner?.first_name || "Spouse"}’s mobile`,
+    phone_mobile: owner?.phone_mobile ?? null,
+  };
+}
 
 export function householdPeople(members: unknown, others: unknown): HouseholdPerson[] {
   const list = (value: unknown): JsonPerson[] => (Array.isArray(value) ? (value as JsonPerson[]) : []);
@@ -442,7 +457,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!household) return null;
       const { data: others, error: othersError } = await client
         .from("profiles")
-        .select("id, first_name, last_name, preferred_name, relationship")
+        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile")
         .eq("org_id", viewer.orgId)
         .eq("family_id", profile.family_id)
         .neq("id", viewer.userId)
@@ -456,8 +471,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .is("claimed_profile_id", null)
         .order("relationship");
       if (listedError) fail("Household people read failed", listedError, route, "family_members");
+      const { phone_profile_id, ...details } = household as Omit<OwnHousehold, "people" | "canEdit" | "phoneOwner"> & {
+        phone_profile_id: string | null;
+      };
       return {
-        ...(household as Omit<OwnHousehold, "people" | "canEdit">),
+        ...details,
+        phoneOwner: phoneOwner(phone_profile_id, viewer.userId, profile, others ?? []),
         people: householdPeople(others, listed),
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };

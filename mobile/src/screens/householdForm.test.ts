@@ -11,6 +11,7 @@ const household: OwnHousehold = {
   city: "Springfield",
   state: "IL",
   postal_code: "62703",
+  phoneOwner: null,
   people: [],
   canEdit: true,
 };
@@ -25,6 +26,17 @@ describe("householdUpdate", () => {
     expect(
       householdUpdate({ ...householdForm(household), city: "chatham", state: "il", phone_home: "217 555 0199" }, household, USER),
     ).toEqual({ update: { city: "Chatham", state: "IL", phone_home: "+12175550199", phone_profile_id: null } });
+  });
+
+  it("leaves a spouse's mobile as the household phone when other details change", () => {
+    const linked: OwnHousehold = {
+      ...household,
+      phone_home: null,
+      phoneOwner: { label: "Olivia’s mobile", phone_mobile: "+12175550112" },
+    };
+    expect(householdUpdate({ ...householdForm(linked), city: "Chatham" }, linked, USER)).toEqual({
+      update: { city: "Chatham" },
+    });
   });
 
   it("refuses a bad ZIP code and an empty household name", () => {

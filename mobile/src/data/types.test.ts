@@ -10,7 +10,7 @@ const WEB = join(REPO, "lib", "types.ts");
 const ALIASES: Record<string, { owner: string; appFields: string[] }> = {
   OwnProfile: { owner: "Profile", appFields: [] },
   DirectoryPerson: { owner: "DirectoryProfile", appFields: ["groups"] },
-  OwnHousehold: { owner: "FamilyUnit", appFields: ["people", "canEdit"] },
+  OwnHousehold: { owner: "FamilyUnit", appFields: ["people", "canEdit", "phoneOwner"] },
   DirectoryHousehold: { owner: "FamilyDirectoryFull", appFields: ["people"] },
 };
 

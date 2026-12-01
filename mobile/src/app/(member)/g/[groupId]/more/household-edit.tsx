@@ -46,7 +46,13 @@ function Form({ household }: { household: OwnHousehold }) {
     <>
       <Card>
         {field("family_name", "Household name *")}
-        {field("phone_home", "Shared home phone", { keyboardType: "phone-pad" })}
+        {household.phoneOwner ? (
+          <Text variant="callout" color={colors.muted}>
+            {`Household phone: ${household.phoneOwner.label}. Change it on the web.`}
+          </Text>
+        ) : (
+          field("phone_home", "Shared home phone", { keyboardType: "phone-pad" })
+        )}
       </Card>
       <Card>
         <Text variant="heading">Address</Text>

@@ -454,6 +454,7 @@ export function createDemoBackend(): Backend {
       return {
         ...household,
         address_line2: null,
+        phoneOwner: null,
         ...householdEdits.get(household.id),
         people: DEMO_PEOPLE.filter((p) => p.family_id === household.id && p.id !== viewer.userId).map(householdPerson),
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",

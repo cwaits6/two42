@@ -191,6 +191,8 @@ export interface OwnHousehold {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  /** Set when the household phone is a spouse's mobile, which only that spouse changes. */
+  phoneOwner: { label: string; phone_mobile: string | null } | null;
   /** Everyone else in the household, with and without an account. */
   people: HouseholdPerson[];
   /** Only the primary and spouse may edit the household's details. */
