@@ -1,51 +1,132 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const headersMock = vi.fn();
-const cookiesMock = vi.fn(() => ({
-  getAll: () => [],
-  get: () => undefined,
-  set: () => undefined,
-}));
+type Cookie = { name: string; value: string };
+type ClientConfig = { global?: { headers?: Record<string, string> } };
+type GetUserResult = { data: { user: { id: string; email?: string } | null }; error: unknown };
+
+let requestCookies: Cookie[] = [];
+let requestHeaders: Record<string, string> = {};
 
 vi.mock("next/headers", () => ({
-  headers: () => headersMock(),
-  cookies: () => cookiesMock(),
+  headers: () => ({ get: (name: string) => requestHeaders[name.toLowerCase()] ?? null }),
+  cookies: () => ({
+    getAll: () => requestCookies,
+    get: () => undefined,
+    set: () => undefined,
+  }),
 }));
 
-const createServerClient = vi.fn<
-  (
-    url: string,
-    key: string,
-    config: { global?: { headers?: Record<string, string> } }
-  ) => unknown
->(() => ({}));
+const getUser = vi.fn<(jwt?: string) => Promise<GetUserResult>>();
+const getClaims = vi.fn(async () => ({ data: { claims: { sub: "cookie-user", email: "c@example.com" } } }));
+// A client built with a forwarded bearer header sends it on a bare getUser().
+const createServerClient = vi.fn<(url: string, key: string, config: ClientConfig) => unknown>(
+  (_url, _key, config) => ({
+    auth: {
+      getUser: (jwt?: string) =>
+        getUser(jwt ?? config.global?.headers?.Authorization?.replace(/^Bearer /, "")),
+      getClaims,
+    },
+  })
+);
 
 vi.mock("@supabase/ssr", () => ({
   // Deferred call (not a direct reference) so the hoisted factory never
   // touches the const above before it initializes — mirrors
   // lib/supabase/middleware.test.ts's mock shape.
-  createServerClient: (
-    url: string,
-    key: string,
-    config: { global?: { headers?: Record<string, string> } }
-  ) => createServerClient(url, key, config),
+  createServerClient: (url: string, key: string, config: ClientConfig) =>
+    createServerClient(url, key, config),
 }));
 
-// vi.mock is hoisted, so this import sees the mocks above.
+// vi.mock is hoisted, so these imports see the mocks above.
 const { createClient } = await import("@/lib/supabase/server");
+const { getOptionalUser } = await import("@/lib/supabase/current-user");
+
+const AUTH_COOKIE = { name: "sb-127-auth-token", value: "base64-session" };
+const GOOD = "good.access.token";
+const BAD = "expired.access.token";
+
+/** The config of the client createClient() handed back: its last construction. */
+function requestClientConfig(): ClientConfig {
+  const calls = createServerClient.mock.calls;
+  return calls[calls.length - 1][2];
+}
+
+beforeEach(() => {
+  requestCookies = [];
+  requestHeaders = {};
+  createServerClient.mockClear();
+  getUser.mockReset();
+  getUser.mockImplementation(async (jwt?: string) => {
+    if (jwt === GOOD) return { data: { user: { id: "bearer-user", email: "b@example.com" } }, error: null };
+    if (jwt === undefined) return { data: { user: null }, error: new Error("session missing") };
+    return { data: { user: null }, error: new Error("invalid JWT") };
+  });
+});
 
 describe("createClient — org resolution", () => {
-  beforeEach(() => {
-    headersMock.mockReset();
-    createServerClient.mockClear();
+  it("sends no x-two42-org header and ignores one on the request", async () => {
+    requestHeaders = { "x-two42-org": "grace" };
+    await createClient();
+    expect(requestClientConfig().global?.headers?.["x-two42-org"]).toBeUndefined();
+  });
+});
+
+describe("createClient — who the request is", () => {
+  it("uses the auth cookies alone when there is no bearer token", async () => {
+    requestCookies = [AUTH_COOKIE];
+    await createClient();
+    expect(getUser).not.toHaveBeenCalled();
+    expect(requestClientConfig().global).toBeUndefined();
   });
 
-  it("sends no x-two42-org header and ignores one on the request", async () => {
-    headersMock.mockReturnValue({
-      get: (name: string) => (name === "x-two42-org" ? "grace" : null),
-    });
+  it("forwards a bearer token the Auth server accepts on a request with no auth cookies", async () => {
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
     await createClient();
-    const config = createServerClient.mock.calls[0][2];
-    expect(config.global?.headers?.["x-two42-org"]).toBeUndefined();
+    expect(getUser).toHaveBeenCalledWith(GOOD);
+    expect(requestClientConfig().global?.headers?.Authorization).toBe(`Bearer ${GOOD}`);
+  });
+
+  it("lets the cookies win when a request carries both", async () => {
+    requestCookies = [AUTH_COOKIE];
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
+    await createClient();
+    expect(getUser).not.toHaveBeenCalled();
+    expect(requestClientConfig().global).toBeUndefined();
+  });
+
+  it("treats a bad or expired bearer token as anonymous", async () => {
+    requestHeaders = { authorization: `Bearer ${BAD}` };
+    await createClient();
+    expect(getUser).toHaveBeenCalledWith(BAD);
+    expect(requestClientConfig().global).toBeUndefined();
+  });
+
+  it("ignores an Authorization header that is not a bearer token", async () => {
+    requestHeaders = { authorization: `Basic ${GOOD}` };
+    await createClient();
+    expect(getUser).not.toHaveBeenCalled();
+    expect(requestClientConfig().global).toBeUndefined();
+  });
+});
+
+describe("getOptionalUser", () => {
+  it("reads the cookie session's claims", async () => {
+    requestCookies = [AUTH_COOKIE];
+    expect(await getOptionalUser()).toEqual({ id: "cookie-user", email: "c@example.com" });
+  });
+
+  it("returns the bearer token's user", async () => {
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
+    expect(await getOptionalUser()).toEqual({ id: "bearer-user", email: "b@example.com" });
+  });
+
+  it("returns no one for a bad bearer token, so a route answers 401", async () => {
+    requestHeaders = { authorization: `Bearer ${BAD}` };
+    expect(await getOptionalUser()).toBeNull();
+  });
+
+  it("makes no auth call for an anonymous request", async () => {
+    expect(await getOptionalUser()).toBeNull();
+    expect(createServerClient).not.toHaveBeenCalled();
   });
 });
