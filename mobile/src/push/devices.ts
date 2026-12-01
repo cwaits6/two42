@@ -31,6 +31,9 @@ function isMissing(error: DbError): boolean {
 
 const ROUTE = "/settings/notifications";
 
+// The push_devices column that holds this phone's push token.
+const TOKEN = "expo_push_token";
+
 function outcome(error: DbError, missingMessage: string, failedMessage: string): PushOutcome {
   if (!error) return "ok";
   if (isMissing(error)) {
@@ -63,7 +66,7 @@ export function createPushDevices(db: PushDb) {
       const { data, error } = await db
         .from("push_devices")
         .select("event_reminders, announcements")
-        .eq("token", token)
+        .eq(TOKEN, token)
         .maybeSingle();
       if (isMissing(error)) {
         logWarn("Notification settings unavailable: the server has no push devices yet", error, { route: ROUTE });
@@ -78,7 +81,7 @@ export function createPushDevices(db: PushDb) {
     },
 
     async saveSettings(token: string, settings: PushSettings): Promise<WriteResult> {
-      const { data, error } = await db.from("push_devices").update(settings).eq("token", token).select("token");
+      const { data, error } = await db.from("push_devices").update(settings).eq(TOKEN, token).select(TOKEN);
       if (!error && data && data.length > 0) return { ok: true };
       if (isMissing(error)) logWarn("Notification settings not saved: the server has no push devices yet", error, { route: ROUTE });
       else logError("Notification settings save failed", error ?? { code: "no_rows" }, { route: ROUTE });

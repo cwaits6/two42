@@ -4,16 +4,15 @@ import { createPushDevices, type PushDb } from "./devices";
 
 function fakeDb(error: { code?: string } | null, row: unknown = null, updated: unknown[] = []) {
   const rpc = jest.fn(async () => ({ error }));
-  const eqUpdate = jest.fn(() => ({ select: async () => ({ data: error ? null : updated, error }) }));
+  const selectUpdated = jest.fn(async () => ({ data: error ? null : updated, error }));
+  const eqUpdate = jest.fn(() => ({ select: selectUpdated }));
   const update = jest.fn(() => ({ eq: eqUpdate }));
+  const eqRead = jest.fn(() => ({ maybeSingle: async () => ({ data: row, error }) }));
   const db = {
     rpc,
-    from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error }) }) }),
-      update,
-    }),
+    from: () => ({ select: () => ({ eq: eqRead }), update }),
   } as unknown as PushDb;
-  return { db, rpc, update, eqUpdate };
+  return { db, rpc, update, eqUpdate, selectUpdated, eqRead };
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -45,9 +44,10 @@ describe("push devices", () => {
     expect(logError).toHaveBeenCalledTimes(2);
   });
 
-  it("reads this phone's switches, on unless turned off", async () => {
-    const devices = createPushDevices(fakeDb(null, { event_reminders: false, announcements: null }).db);
-    expect(await devices.settings("t")).toEqual({ event_reminders: false, announcements: true });
+  it("reads this phone's switches by its push token, on unless turned off", async () => {
+    const fake = fakeDb(null, { event_reminders: false, announcements: null });
+    expect(await createPushDevices(fake.db).settings("t")).toEqual({ event_reminders: false, announcements: true });
+    expect(fake.eqRead).toHaveBeenCalledWith("expo_push_token", "t");
   });
 
   it("has no switches while the table is missing", async () => {
@@ -57,11 +57,12 @@ describe("push devices", () => {
   });
 
   it("saves the switches on this phone's row and reports a refusal", async () => {
-    const saved = fakeDb(null, null, [{ token: "t" }]);
+    const saved = fakeDb(null, null, [{ expo_push_token: "t" }]);
     const settings = { event_reminders: true, announcements: false };
     expect(await createPushDevices(saved.db).saveSettings("t", settings)).toEqual({ ok: true });
     expect(saved.update).toHaveBeenCalledWith(settings);
-    expect(saved.eqUpdate).toHaveBeenCalledWith("token", "t");
+    expect(saved.eqUpdate).toHaveBeenCalledWith("expo_push_token", "t");
+    expect(saved.selectUpdated).toHaveBeenCalledWith("expo_push_token");
 
     const refused = fakeDb(null, null, []);
     expect(await createPushDevices(refused.db).saveSettings("t", settings)).toMatchObject({ ok: false });
