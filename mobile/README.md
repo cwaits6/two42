@@ -37,7 +37,8 @@ environment variables for builds:
 | `EAS_PROJECT_ID` | From `eas init`; push tokens need it |
 
 `EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
-`supabase/seed.sql`. Only the simulator checks in CI use it, and
+`supabase/seed.sql`; a unit test fails when the two drift apart. Only the
+simulator checks in CI use it, and
 `app.config.ts` refuses it in any EAS build.
 
 ## Checks
