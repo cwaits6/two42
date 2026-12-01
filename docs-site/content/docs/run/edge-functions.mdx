@@ -58,13 +58,13 @@ Each reminder it emails and records also goes to the person's phones that have t
 
 ### send-announcement-pushes
 
-Every 5 minutes, sends each announcement published in the last day to the phones of its group's members that have the phone app's **Announcements** switch on. It leaves out the announcement's author and anyone whose account is still pending. It records each announcement before sending it, so a rerun or an overlapping firing never sends one twice. An announcement whose members can't be read is tried again at the next firing. Announcements published more than a day ago are never sent, so the first run after an upgrade doesn't send every old one.
+Every 5 minutes, sends each announcement published in the last day to the phones of its group's members that have the phone app's **Announcements** switch on. It leaves out the announcement's author and anyone whose account is still pending. It records each announcement before sending it, so a rerun or an overlapping firing never sends one twice. An announcement whose members can't be read, or that Expo accepted for none of its phones, is tried again at the next firing. Announcements published more than a day ago are never sent, so the first run after an upgrade doesn't send every old one.
 
 The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
 
 ### Phone notifications
 
-Both functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` and logged, and doesn't fail the run.
+Both functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` and logged, and the run answers 500; a phone Expo reports as no longer registered is forgotten, not counted as refused.
 
 ### send-supper-reminders
 
