@@ -61,7 +61,7 @@ type JsonPerson = {
   claimed_profile_id?: string | null;
 };
 
-function householdPeople(members: unknown, others: unknown): HouseholdPerson[] {
+export function householdPeople(members: unknown, others: unknown): HouseholdPerson[] {
   const list = (value: unknown): JsonPerson[] => (Array.isArray(value) ? (value as JsonPerson[]) : []);
   const person = (p: JsonPerson, noAccount: boolean): HouseholdPerson => ({
     id: p.id ?? "",
