@@ -1,0 +1,211 @@
+// The Expo push sender against a mocked fetch and a recording fake client:
+// batches, the phone switches, the church every chain carries, and phones
+// Expo reports gone.
+
+import { assertEquals } from "jsr:@std/assert@1";
+import { createExpoPusher, type PushDevicesClient, type PushNotice } from "../_shared/expo-push.ts";
+
+interface Device {
+  org: string;
+  profile: string;
+  token: string;
+  event_reminders?: boolean;
+  announcements?: boolean;
+}
+
+interface Recorded {
+  op: "select" | "delete";
+  filters: string[];
+}
+
+function fakeClient(devices: Device[]) {
+  const queries: Recorded[] = [];
+  const client = {
+    from() {
+      const start = (op: Recorded["op"]) => {
+        const recorded: Recorded = { op, filters: [] };
+        queries.push(recorded);
+        const values = new Map<string, unknown>();
+        const chain = {
+          eq(column: string, value: unknown) {
+            recorded.filters.push(`${column}=${String(value)}`);
+            values.set(column, value);
+            return chain;
+          },
+          in(column: string, list: readonly string[]) {
+            recorded.filters.push(`${column} in ${JSON.stringify(list)}`);
+            values.set(column, list);
+            return chain;
+          },
+          then(resolve: (v: unknown) => unknown) {
+            if (op === "delete") return resolve({ error: null });
+            const rows = devices.filter((d) =>
+              d.org === values.get("org_id") &&
+              (values.get("profile_id") as string[]).includes(d.profile) &&
+              (!values.has("event_reminders") || (d.event_reminders ?? true)) &&
+              (!values.has("announcements") || (d.announcements ?? true))
+            );
+            return resolve({ data: rows.map((d) => ({ profile_id: d.profile, expo_push_token: d.token })), error: null });
+          },
+        };
+        return chain;
+      };
+      return { select: () => start("select"), delete: () => start("delete") };
+    },
+  } as unknown as PushDevicesClient;
+  return { client, queries };
+}
+
+type Ticket = { status: "ok"; id: string } | { status: "error"; details: { error: string } };
+
+/**
+ * Expo's two endpoints. `ticket` answers each sent message; `receipts` names
+ * the ticket ids whose receipt says the phone is gone.
+ */
+function expo(opts: {
+  ticket?: (to: string, n: number) => Ticket;
+  receiptsGone?: string[];
+  sendStatus?: number;
+} = {}) {
+  const sends: Array<Array<{ to: string; title: string; body: string; data: unknown }>> = [];
+  const receiptRequests: string[][] = [];
+  const headers: Headers[] = [];
+  let n = 0;
+  const fetchFn = ((url: string, init: RequestInit) => {
+    headers.push(new Headers(init.headers));
+    const body = JSON.parse(init.body as string);
+    if (url.endsWith("/push/send")) {
+      sends.push(body);
+      if (opts.sendStatus) return Promise.resolve(new Response("{}", { status: opts.sendStatus }));
+      const data = body.map((m: { to: string }) => {
+        const ticket = opts.ticket?.(m.to, n) ?? { status: "ok", id: `t-${m.to}-${n}` };
+        n++;
+        return ticket;
+      });
+      return Promise.resolve(Response.json({ data }));
+    }
+    receiptRequests.push(body.ids);
+    const data = Object.fromEntries(
+      (body.ids as string[]).map((id) => [
+        id,
+        opts.receiptsGone?.includes(id)
+          ? { status: "error", details: { error: "DeviceNotRegistered" } }
+          : { status: "ok" },
+      ]),
+    );
+    return Promise.resolve(Response.json({ data }));
+  }) as unknown as typeof fetch;
+  return { fetchFn, sends, receiptRequests, headers };
+}
+
+const notice = (profileId: string): PushNotice => ({
+  profileId,
+  title: "Supper",
+  body: "Tomorrow at 6:00 PM",
+  data: { kind: "event_reminder", groupId: "g1", eventId: "e1" },
+});
+
+Deno.test("messages go to Expo in batches of 100", async () => {
+  const devices = Array.from({ length: 250 }, (_, i) => ({ org: "org-a", profile: `p${i}`, token: `ExponentPushToken[${i}]` }));
+  const { client } = fakeClient(devices);
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "event_reminders", devices.map((d) => notice(d.profile)));
+
+  assertEquals(sends.map((batch) => batch.length), [100, 100, 50]);
+  assertEquals(pusher.totals, { sent: 250, failed: 0, forgotten: 0 });
+});
+
+Deno.test("each phone a person has gets the notice, with its data for the app", async () => {
+  const { client } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann-1]" },
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann-2]" },
+  ]);
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "event_reminders", [notice("ann"), notice("bob")]);
+
+  assertEquals(sends[0].map((m) => m.to), ["ExponentPushToken[ann-1]", "ExponentPushToken[ann-2]"]);
+  assertEquals(sends[0][0].data, { kind: "event_reminder", groupId: "g1", eventId: "e1" });
+  assertEquals(sends[0][0].title, "Supper");
+});
+
+Deno.test("a phone with the kind's switch off gets nothing, and the other switch does not matter", async () => {
+  const { client, queries } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann]", event_reminders: false },
+    { org: "org-a", profile: "bob", token: "ExponentPushToken[bob]", announcements: false },
+  ]);
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "event_reminders", [notice("ann"), notice("bob")]);
+
+  assertEquals(sends.flat().map((m) => m.to), ["ExponentPushToken[bob]"]);
+  assertEquals(queries[0].filters, ["org_id=org-a", "event_reminders=true", 'profile_id in ["ann","bob"]']);
+});
+
+Deno.test("nobody with a phone sends nothing", async () => {
+  const { client } = fakeClient([]);
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "announcements", [notice("ann")]);
+  await pusher.push("org-a", "announcements", []);
+  await pusher.finish();
+
+  assertEquals(sends.length, 0);
+});
+
+Deno.test("receipts are read at the end, and a phone Expo reports gone is forgotten in its own church", async () => {
+  const { client, queries } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" },
+    { org: "org-b", profile: "bob", token: "ExponentPushToken[bob]" },
+    { org: "org-b", profile: "cat", token: "ExponentPushToken[cat]" },
+  ]);
+  const { fetchFn, receiptRequests } = expo({
+    receiptsGone: ["t-ExponentPushToken[bob]-1"],
+    ticket: (to, n) =>
+      to === "ExponentPushToken[cat]"
+        ? { status: "error", details: { error: "DeviceNotRegistered" } }
+        : { status: "ok", id: `t-${to}-${n}` },
+  });
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "announcements", [notice("ann")]);
+  await pusher.push("org-b", "announcements", [notice("bob"), notice("cat")]);
+  assertEquals(receiptRequests.length, 0);
+  await pusher.finish();
+
+  assertEquals(receiptRequests, [["t-ExponentPushToken[ann]-0", "t-ExponentPushToken[bob]-1"]]);
+  const deletes = queries.filter((q) => q.op === "delete").map((q) => q.filters);
+  assertEquals(deletes, [["org_id=org-b", 'expo_push_token in ["ExponentPushToken[cat]","ExponentPushToken[bob]"]']]);
+  assertEquals(pusher.totals, { sent: 2, failed: 1, forgotten: 2 });
+});
+
+Deno.test("a refused batch counts as failed and the run goes on", async () => {
+  const { client, queries } = fakeClient([{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" }]);
+  const { fetchFn, receiptRequests } = expo({ sendStatus: 503 });
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "event_reminders", [notice("ann")]);
+  await pusher.finish();
+
+  assertEquals(pusher.totals, { sent: 0, failed: 1, forgotten: 0 });
+  assertEquals(receiptRequests.length, 0);
+  assertEquals(queries.filter((q) => q.op === "delete").length, 0);
+});
+
+Deno.test("the access token is sent only when one is set", async () => {
+  const { client } = fakeClient([{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" }]);
+  const withToken = expo();
+  await createExpoPusher(client, { fetch: withToken.fetchFn, accessToken: "expo-secret" })
+    .push("org-a", "event_reminders", [notice("ann")]);
+  const without = expo();
+  await createExpoPusher(client, { fetch: without.fetchFn })
+    .push("org-a", "event_reminders", [notice("ann")]);
+
+  assertEquals(withToken.headers[0].get("Authorization"), "Bearer expo-secret");
+  assertEquals(without.headers[0].get("Authorization"), null);
+});

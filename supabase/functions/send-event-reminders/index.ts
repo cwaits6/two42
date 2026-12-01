@@ -7,8 +7,10 @@
 //     17:00 UTC: remind the people who replied Yes or Maybe before each date
 //     of an event, as many days ahead as the event chose, recorded in
 //     event_reminder_passes / event_reminder_sends so a rerun never sends
-//     twice — see _shared/event-reminders.ts. The first firing sends; the
-//     other two finish what a failed or cut-off firing left. Scheduled by
+//     twice — see _shared/event-reminders.ts. Each reminder sent also goes
+//     to the person's phones with Event reminders on (_shared/expo-push.ts).
+//     The first firing sends; the other two finish what a failed or cut-off
+//     firing left. Scheduled by
 //     supabase/migrations/20261117000000_event_reminder_choices.sql.
 //   - before dates (no body, or a body with no mode): the mode the job ran
 //     with before it posted a mode, with no sent record and no reminder for the
@@ -48,6 +50,7 @@ import {
   runEventReminders,
 } from "../_shared/event-reminders.ts";
 import { localDay } from "../_shared/event-dates.ts";
+import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
 import { formatReminderDate } from "../_shared/event-time.ts";
 import { listGroups, type GroupClient } from "../_shared/groups.ts";
 import { eventReminderEmail, greetingName } from "../_shared/email-html.ts";
@@ -67,6 +70,9 @@ import {
 import { logError, logInfo, logWarn } from "../_shared/log.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
+// Optional: Expo accepts unauthenticated sends unless the project requires
+// an access token.
+const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") || undefined;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SECRET_KEY = resolveServiceKey();
 
@@ -134,10 +140,21 @@ async function sendEmail(
 async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
   let lastSendAt = 0;
-  return await runEventReminders(supabase as unknown as EventRemindersClient, orgs, {
+  const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, { accessToken: EXPO_ACCESS_TOKEN });
+  const run = await runEventReminders(supabase as unknown as EventRemindersClient, orgs, {
     now: new Date(startedAt),
     elapsed: () => Date.now() - startedAt,
     budgetMs: EVENT_BUDGET_MS,
+    push: (org, sent) =>
+      pusher.push(org.id, "event_reminders", sent.map((r) => {
+        const when = formatReminderDate(r.date.startIso, org.timezone);
+        return {
+          profileId: r.profileId,
+          title: r.date.title,
+          body: r.date.location ? `${when} · ${r.date.location}` : when,
+          data: { kind: "event_reminder", groupId: r.date.groupId, eventId: r.date.replyEventId ?? r.date.recordEventId },
+        };
+      })),
     sender: (org) => {
       const branding = resolveEmailBranding(
         org.branding,
@@ -178,6 +195,8 @@ async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
       };
     },
   });
+  await pusher.finish();
+  return { ...run, pushes: pusher.totals };
 }
 
 // ── Before dates: per-org run ─────────────────────────────────────────────────
@@ -318,6 +337,9 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
             due: run.due,
             sent: run.emailsSent,
             rejected: run.emailsFailed,
+            pushed: run.pushes.sent,
+            pushesFailed: run.pushes.failed,
+            phonesForgotten: run.pushes.forgotten,
             capped: run.capped,
             orgsFailed: run.failed.length,
             eventsFailed: run.failedItems.length,

@@ -143,9 +143,11 @@ function deps(
   budget: { budgetMs: number; elapsed: () => number } = { budgetMs: 90_000, elapsed: () => 0 },
 ) {
   const mailed: EventReminder[] = [];
+  const pushed: string[][] = [];
   const answers = [...outcomes];
   return {
     mailed,
+    pushed,
     deps: {
       now: NOW,
       ...budget,
@@ -153,6 +155,10 @@ function deps(
         mailed.push(reminder);
         const answer = answers.shift() ?? "sent";
         return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+      push: (org: Org, sent: EventReminder[]) => {
+        pushed.push(sent.map((r) => `${org.id}:${r.date.recordEventId}:${r.profileId}`));
+        return Promise.resolve();
       },
     },
   };
@@ -384,4 +390,40 @@ Deno.test("a long list is settled in parts", async () => {
   const { client, queries } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [people] } });
   await runEventReminders(client, [church("o")], deps().deps);
   assertEquals(settles(queries).length, 2);
+});
+
+Deno.test("each date's reminders that were sent and recorded go to the phones, and nothing else does", async () => {
+  const { client } = fakeClient({
+    events: { o: [event("e", 3), event("f", 4)] },
+    claims: { e: [[claim("ann"), claim("bob")]], f: [[claim("cat")]] },
+  });
+  const { deps: d, pushed } = deps(["sent", "retry", "sent"]);
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed, [["o:e:ann"], ["o:f:cat"]]);
+});
+
+Deno.test("a second firing whose claim returns nothing pushes nothing new", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")], []] } });
+  const first = deps();
+  await runEventReminders(client, [church("o")], first.deps);
+  const second = deps();
+  await runEventReminders(client, [church("o")], second.deps);
+  assertEquals(first.pushed, [["o:e:ann"]]);
+  assertEquals(second.pushed.flat(), []);
+});
+
+Deno.test("a reminder whose sent record failed to settle is not pushed, so a later firing cannot push it twice", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] }, failSettle: true });
+  const { deps: d, pushed } = deps();
+  await runEventReminders(client, [church("o")], d);
+  assertEquals(pushed.flat(), []);
+});
+
+Deno.test("a push that fails is recorded for its event and the emails still count", async () => {
+  const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
+  const { deps: d } = deps();
+  d.push = () => Promise.reject(new Error("push_devices query failed"));
+  const summary = await runEventReminders(client, [church("o")], d);
+  assertEquals(summary.emailsSent, 1);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: push_devices query failed" }]);
 });
