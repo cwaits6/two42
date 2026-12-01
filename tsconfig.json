@@ -31,5 +31,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "supabase/functions", "docs-site"]
+  "exclude": ["node_modules", "supabase/functions", "docs-site", "mobile"]
 }

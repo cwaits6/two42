@@ -1,0 +1,14 @@
+// Expo inlines EXPO_PUBLIC_ variables at bundle time, and only when they are
+// read as literal property accesses, so each one is spelled out here.
+export const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
+export const SUPABASE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
+/** The web app's origin, for API calls and for the pages that stay on the web. */
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === "1";
+
+/** Where the password reset email sends the member back to. Shared with the web app's allow list. */
+export const RESET_REDIRECT = "two42://auth/callback";
+
+export function webUrl(path: string): string {
+  return `${API_URL}${path}`;
+}
