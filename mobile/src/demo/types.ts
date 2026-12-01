@@ -1,3 +1,5 @@
+import type { FamilyMemberRelationship } from "../data/types";
+
 export type DemoGroup = { id: string; name: string; description: string };
 
 export type DemoHousehold = {
@@ -14,7 +16,7 @@ export type DemoPerson = {
   id: string;
   first_name: string;
   last_name: string;
-  relationship: string;
+  relationship: FamilyMemberRelationship;
   family_id: string;
   /** Null for a person listed on a household without an account. */
   email: string | null;

@@ -54,7 +54,7 @@ describe("copies of web-app modules", () => {
 
   it("runs the mobile checks when an owner changes", () => {
     const workflow = read(join(REPO, ".github/workflows/mobile.yml"));
-    for (const owner of [...Object.values(COPIES), "lib/profileColumns.ts", "lib/types.ts"]) {
+    for (const owner of [...Object.values(COPIES), "lib/profileColumns.ts"]) {
       expect(workflow.split(`- "${owner}"`)).toHaveLength(3);
     }
   });

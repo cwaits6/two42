@@ -1,9 +1,11 @@
 // Row shapes the app reads, taken from the web app's lib/types.ts; types.test.ts
-// keeps the shared ones in step. Only the columns the app selects are listed.
+// keeps each in step or lists it as the app's own. Only the columns the app selects are listed.
 
 export type RsvpStatus = "yes" | "no" | "maybe";
 
 export type UserRole = "pending" | "member" | "admin";
+
+export type FamilyMemberRelationship = "primary" | "spouse" | "child" | "parent" | "sibling" | "other";
 
 export interface EventCalendar {
   id: string;
@@ -110,7 +112,7 @@ export interface DirectoryPerson {
   last_name: string | null;
   preferred_name: string | null;
   suffix: string | null;
-  relationship: string | null;
+  relationship: FamilyMemberRelationship;
   family_id: string | null;
   email: string | null;
   phone_mobile: string | null;
@@ -143,7 +145,7 @@ export interface HouseholdPerson {
 
 export interface DirectoryHousehold {
   id: string;
-  family_name: string | null;
+  family_name: string;
   phone_home: string | null;
   address_line1: string | null;
   address_line2: string | null;
@@ -173,7 +175,7 @@ export interface OwnProfile {
   occupation: string | null;
   employer: string | null;
   family_id: string | null;
-  relationship: string | null;
+  relationship: FamilyMemberRelationship;
   hide_email: boolean;
   is_unlisted: boolean;
 }
@@ -182,7 +184,7 @@ export type ProfileUpdate = Partial<Omit<OwnProfile, "id" | "family_id" | "relat
 
 export interface OwnHousehold {
   id: string;
-  family_name: string | null;
+  family_name: string;
   phone_home: string | null;
   address_line1: string | null;
   address_line2: string | null;
