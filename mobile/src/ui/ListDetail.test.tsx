@@ -48,4 +48,15 @@ describe("a wide list narrowing", () => {
     await hook.rerender({});
     expect(hook.result.current.selected).toBe("a");
   });
+
+  it("moves the item when that tab is in view at a later narrowing", async () => {
+    const hook = await openThenNarrow(false);
+    setWidth(700);
+    await hook.rerender({});
+    focused.mockReturnValue(true);
+    await hook.rerender({});
+    setWidth(390);
+    await hook.rerender({});
+    expect(push).toHaveBeenCalledWith("/item/a");
+  });
 });

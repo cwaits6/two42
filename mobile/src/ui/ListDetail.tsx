@@ -26,9 +26,9 @@ export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
   const moved = useRef<T | null>(null);
 
   useEffect(() => {
-    if (wide || !selected || moved.current === selected) return;
+    if (wide || !selected || !focused || moved.current === selected) return;
     moved.current = selected;
-    if (focused) router.push(hrefFor(selected));
+    router.push(hrefFor(selected));
     // Only a change of width moves the open item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
