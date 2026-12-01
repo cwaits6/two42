@@ -69,6 +69,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      types-drift: ${{ steps.drift.outputs.changed }}
     env:
       RENOVATE_PR: >-
         ${{ github.event_name == 'pull_request'
@@ -103,40 +105,81 @@ jobs:
       - name: Regenerate types
         run: npm run db:types
 
+      - name: Detect types drift
+        id: drift
+        run: |
+          if git diff --quiet -- lib/supabase/database.types.ts; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # Renovate bumps the CLI but cannot run it, so types drift on its branch
-      # is the new CLI's output: commit it there. The App token makes the
-      # commit signed and re-triggers CI; GITHUB_TOKEN would do neither.
+      # is the new CLI's output: hand it to commit-types, which commits it
+      # without ever running this job's installed tooling next to the App key.
+      - name: Upload regenerated types for the Renovate branch
+        if: env.RENOVATE_PR == 'true' && steps.drift.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: database-types
+          path: lib/supabase/database.types.ts
+          if-no-files-found: error
+          retention-days: 1
+
+      # Fails on a Renovate branch too, so its head stays red: automerge must
+      # wait for the head commit-types pushes, where the committed file passes.
+      - name: Check generated types are up to date
+        run: git diff --exit-code -- lib/supabase/database.types.ts
+
+  # The only job in this workflow that reads the App key. It installs and runs
+  # nothing from the repository: it downloads pgtap's file and commits it
+  # through the contents API. The App token makes the commit signed and
+  # re-triggers CI; GITHUB_TOKEN would do neither.
+  commit-types:
+    name: Commit regenerated types (Renovate only)
+    needs: pgtap
+    # !cancelled(): pgtap fails whenever there is drift to commit.
+    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'renovate[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.pgtap.outputs.types-drift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Download regenerated types
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: database-types
+          path: ${{ runner.temp }}/database-types
+
       - name: Generate app token
-        if: env.RENOVATE_PR == 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
-      # Exits non-zero after committing so this head stays red: automerge
-      # must wait for the new head, where the committed file passes the check.
       - name: Commit regenerated types to the Renovate branch
-        if: env.RENOVATE_PR == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           FILE: lib/supabase/database.types.ts
+          REGENERATED: ${{ runner.temp }}/database-types/database.types.ts
+        # Base64-encoded, the types file is past the kernel's per-argument
+        # limit, so the request body goes in through a file rather than -f.
         run: |
-          if git diff --quiet -- "$FILE"; then
-            echo "Types already in sync"
-            exit 0
-          fi
+          base64 -w0 "$REGENERATED" > "$RUNNER_TEMP/types.b64"
           current=$(gh api "repos/$GITHUB_REPOSITORY/contents/$FILE?ref=$HEAD_REF" --jq .sha)
-          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$FILE" \
-            -f message="chore(db): regenerate database types with the bumped Supabase CLI" \
-            -f branch="$HEAD_REF" -f sha="$current" \
-            -f content="$(base64 -w0 "$FILE")" --jq .commit.sha
+          jq -n --arg message "chore(db): regenerate database types with the bumped Supabase CLI" \
+                --arg branch "$HEAD_REF" \
+                --arg sha "$current" \
+                --rawfile content "$RUNNER_TEMP/types.b64" \
+                '{message: $message, branch: $branch, sha: $sha, content: $content}' \
+            | gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$FILE" --input - --jq .commit.sha
           echo "Committed regenerated types; CI reruns on the new head"
-          exit 1
-
-      - name: Check generated types are up to date
-        run: git diff --exit-code -- lib/supabase/database.types.ts
 
   # Edge function unit tests. Pure units against the
   # _shared/ modules — no network, no database.
