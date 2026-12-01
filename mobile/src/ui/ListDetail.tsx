@@ -16,7 +16,7 @@ export function useWide(): boolean {
  * an item pushes its own screen; and when a wide window narrows (a foldable
  * folding, Split View shrinking) the open item moves to its own screen
  * rather than disappearing. Tabs stay mounted, so only the tab in view moves
- * its item; the others let theirs go.
+ * its item; the others show theirs again only if the window widens.
  */
 export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
   const wide = useWide();
@@ -27,12 +27,8 @@ export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
 
   useEffect(() => {
     if (wide || !selected || moved.current === selected) return;
-    if (!focused) {
-      setSelected(null);
-      return;
-    }
     moved.current = selected;
-    router.push(hrefFor(selected));
+    if (focused) router.push(hrefFor(selected));
     // Only a change of width moves the open item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);

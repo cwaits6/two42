@@ -37,11 +37,15 @@ describe("a wide list narrowing", () => {
     expect(push).toHaveBeenCalledWith("/item/a");
   });
 
-  it("lets the open item go in a tab out of view, and keeps it closed when widened again", async () => {
+  it("leaves the open item in a tab out of view where it was, without opening it", async () => {
     const hook = await openThenNarrow(false);
+    expect(push).not.toHaveBeenCalled();
+    expect(hook.result.current.selected).toBeNull();
+    focused.mockReturnValue(true);
+    await hook.rerender({});
     expect(push).not.toHaveBeenCalled();
     setWidth(700);
     await hook.rerender({});
-    expect(hook.result.current.selected).toBeNull();
+    expect(hook.result.current.selected).toBe("a");
   });
 });
