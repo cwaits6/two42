@@ -38,7 +38,7 @@ export default function RootLayout() {
       <Stack screenOptions={stackOptions}>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-          <Stack.Screen name="forgot-password" options={{ title: "Reset your password", headerLargeTitleEnabled: false }} />
+          <Stack.Screen name="forgot-password" options={{ title: "Reset your password" }} />
         </Stack.Protected>
         <Stack.Protected guard={recovering}>
           <Stack.Screen name="update-password" options={{ title: "Choose a new password", headerBackVisible: false }} />

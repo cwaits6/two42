@@ -62,7 +62,7 @@ export default function GroupHome() {
 
   return (
     <>
-      <Stack.Screen options={{ headerTitle: () => <GroupChip />, headerLargeTitleEnabled: false, title: "Home" }} />
+      <Stack.Screen options={{ headerTitle: () => <GroupChip />, title: "Home" }} />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}

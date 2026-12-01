@@ -36,7 +36,7 @@ export default function AddPrayerRequest() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Share a request", headerLargeTitleEnabled: false, presentation: "modal" }} />
+      <Stack.Screen options={{ title: "Share a request", presentation: "modal" }} />
       <Screen>
         <Field
           label="Request"

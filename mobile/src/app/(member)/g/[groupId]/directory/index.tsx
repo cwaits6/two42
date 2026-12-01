@@ -1,6 +1,7 @@
 import { Stack, type Href } from "expo-router";
 import { useState } from "react";
 
+import { GroupChip } from "@/screens/GroupChip";
 import { useGroup } from "@/member/GroupContext";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { householdOf, useDirectory } from "@/screens/useDirectory";
@@ -69,7 +70,7 @@ export default function Directory() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Directory" }} />
+      <Stack.Screen options={{ title: "Directory", headerTitle: () => <GroupChip /> }} />
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Segmented
           options={VIEWS}

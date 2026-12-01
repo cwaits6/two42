@@ -109,7 +109,7 @@ export default function EditProfile() {
   const { state, reload } = useOwnProfile("/profile/edit");
   return (
     <>
-      <Stack.Screen options={{ title: "Edit profile", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "Edit profile" }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={3} label="Loading your profile" /> : null}
         {state.status === "failed" ? <Failed what="your profile" reference={state.reference} onRetry={reload} /> : null}

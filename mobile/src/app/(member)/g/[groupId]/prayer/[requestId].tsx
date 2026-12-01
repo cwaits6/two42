@@ -22,7 +22,7 @@ export default function PrayerRequest() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Request", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "Request" }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={1} label="Loading the request" /> : null}
         {state.status === "failed" ? <Failed what="the request" reference={state.reference} onRetry={reload} /> : null}

@@ -11,7 +11,7 @@ export default function HouseholdScreen() {
   const household = state.status === "ready" ? state.data.households.find((h) => h.id === householdId) : undefined;
   return (
     <>
-      <Stack.Screen options={{ title: "Household", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "Household" }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading the household" /> : null}
         {state.status === "failed" ? <Failed what="the household" reference={state.reference} onRetry={reload} /> : null}

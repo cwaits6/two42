@@ -7,7 +7,7 @@ export default function EventScreen() {
   const { eventId, occurrence } = useLocalSearchParams<{ eventId: string; occurrence?: string }>();
   return (
     <>
-      <Stack.Screen options={{ title: "Event", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "Event" }} />
       <Screen>
         <EventDetail eventId={eventId} occurrence={occurrence ?? null} />
       </Screen>

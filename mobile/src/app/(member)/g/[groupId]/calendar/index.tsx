@@ -2,6 +2,7 @@ import { Stack, type Href } from "expo-router";
 import { Fragment, useState } from "react";
 
 import type { Event } from "@/data/types";
+import { GroupChip } from "@/screens/GroupChip";
 import { useGroup } from "@/member/GroupContext";
 import { EventDetail } from "@/screens/EventDetail";
 import { EventRow } from "@/screens/EventRow";
@@ -64,7 +65,7 @@ export default function Calendar() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Calendar" }} />
+      <Stack.Screen options={{ title: "Calendar", headerTitle: () => <GroupChip /> }} />
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         {state.status === "loading" ? <Loading label="Loading the calendar" /> : null}
         {state.status === "failed" ? <Failed what="the calendar" reference={state.reference} onRetry={reload} /> : null}

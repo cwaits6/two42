@@ -17,7 +17,7 @@ export default function AnnouncementScreen() {
   );
   return (
     <>
-      <Stack.Screen options={{ title: "Announcement", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "Announcement" }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={1} label="Loading the announcement" /> : null}
         {state.status === "failed" ? <Failed what="the announcement" reference={state.reference} onRetry={reload} /> : null}

@@ -81,6 +81,9 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-prayer
+# The header names the group on every list tab, not only on Home.
+- assertVisible:
+    id: "group-chip"
 - scrollUntilVisible:
     element:
       text: ".*Grateful that the new job came through after a long search\\..*"

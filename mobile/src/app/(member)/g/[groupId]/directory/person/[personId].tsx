@@ -12,7 +12,7 @@ export default function PersonScreen() {
   const person = directory?.people.find((p) => p.id === personId);
   return (
     <>
-      <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "" }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading their details" /> : null}
         {state.status === "failed" ? <Failed what="their details" reference={state.reference} onRetry={reload} /> : null}

@@ -80,7 +80,7 @@ export default function EditHousehold() {
   const household = state.status === "ready" ? state.data?.household : null;
   return (
     <>
-      <Stack.Screen options={{ title: "Edit household", headerLargeTitleEnabled: false }} />
+      <Stack.Screen options={{ title: "Edit household" }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading your household" /> : null}
         {state.status === "failed" ? <Failed what="your household" reference={state.reference} onRetry={reload} /> : null}
