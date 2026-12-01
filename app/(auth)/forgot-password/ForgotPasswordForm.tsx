@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { failureMessage } from "@/lib/errorCopy";
 import { AuthShell } from "../_components/AuthShell";
 import { logError } from "@/lib/log";
+import { passwordResetRedirect } from "@/lib/auth/passwordReset";
 
 const BACK_TO_SIGN_IN = {
   altPrompt: "Remembered it?",
@@ -28,7 +29,7 @@ export function ForgotPasswordForm() {
     setLoading(true);
     setSendError(null);
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/api/auth/callback?next=/update-password`,
+      redirectTo: passwordResetRedirect(window.location.origin),
     });
     setLoading(false);
     if (error) logError("Failed to send the password link", error, { route: "/forgot-password" });

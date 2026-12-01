@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,6 +24,8 @@ interface ConfirmDialogProps {
   /** For a confirmation that destroys nothing. */
   confirmVariant?: "destructive" | "default";
   onConfirm: () => Promise<void>;
+  /** Where focus goes on close, when the control that opened the dialog may no longer exist. */
+  finalFocus?: RefObject<HTMLElement | null>;
 }
 
 // The caller closes the dialog once its action succeeds; a failed action
@@ -41,6 +43,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   confirmVariant = "destructive",
   onConfirm,
+  finalFocus,
 }: ConfirmDialogProps) {
   const [pending, setPending] = useState(false);
 
@@ -61,7 +64,7 @@ export function ConfirmDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && (

@@ -4,7 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { mintSignedUrl, uploadImage } from "@/lib/uploadImage";
+import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/uploadImage";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { relObjectPath } from "@/lib/storagePaths";
 import {
   titleCaseName,
@@ -37,7 +38,7 @@ import { initials } from "@/lib/names";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { nameAffixError, nameFieldError } from "@/lib/nameField";
 import { GenderChoice } from "@/components/profile/GenderChoice";
-import { Camera, Check } from "lucide-react";
+import { Camera, Check, Trash2 } from "lucide-react";
 import { CheckRow } from "@/components/profile/CheckRow";
 import { EmailChangeHint } from "@/components/profile/EmailChangeHint";
 import { birthdayColumns, birthdayErrors } from "@/components/profile/birthday";
@@ -208,6 +209,7 @@ export function ProfileForm({
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [confirmingRemovePhoto, setConfirmingRemovePhoto] = useState(false);
   const nameLocked = isLocked(records, "name");
   const titleLocked = isLocked(records, "title");
   const suffixLocked = isLocked(records, "suffix");
@@ -292,8 +294,8 @@ export function ProfileForm({
       .update(value)
       .eq("id", profile.id)
       .select("id");
-    setRestoring(false);
     if (error || !saved?.length) {
+      setRestoring(false);
       if (error) logError("Failed to use the church's value", error);
       toast.error(failureMessage("use your church's value"));
       return;
@@ -311,7 +313,9 @@ export function ProfileForm({
     if (familySurname && FIELD_COLUMNS[field].includes("last_name")) {
       setDifferentLastName(text("last_name") !== familySurname);
     }
+    // Still restoring until the photo shows, so Remove photo can't run in between.
     if (field === "photo") setAvatarUrl(await mintSignedUrl(text("avatar_url")));
+    setRestoring(false);
     if (claimed?.kept) toast.info(`Your church's value is back. ${CLAIMED_BIRTHDAY_KEPT}`);
     else toast.success("Your church's value is back.");
     router.refresh();
@@ -319,20 +323,30 @@ export function ProfileForm({
 
   const removePhoto = async () => {
     setUploadingAvatar(true);
-    const { data: saved, error } = await supabase
-      .from("profiles")
-      .update({ avatar_url: null })
-      .eq("id", profile.id)
-      .select("id");
-    setUploadingAvatar(false);
-    if (error || !saved?.length) {
-      if (error) logError("Failed to remove the photo", error);
+    try {
+      // Cleared first, so a failed write never leaves the profile pointing at a deleted image;
+      // the dialog stays open on any failure, and confirming again retries both steps.
+      const { data: saved, error } = await supabase
+        .from("profiles")
+        .update({ avatar_url: null })
+        .eq("id", profile.id)
+        .select("id");
+      if (error || !saved?.length) throw error ?? new Error("No profile row updated");
+      // The profile no longer shows the photo even if the delete below fails.
+      setAvatarUrl(null);
+      router.refresh();
+      // Only the person's own upload: the church's photo is stored under its own key,
+      // so "Use your church's value" can bring it back.
+      await deleteImage("avatar", relObjectPath("profiles", profile.id, "avatar"));
+    } catch (err) {
+      logError("Failed to remove the photo", err);
       toast.error(failureMessage("remove the photo"));
       return;
+    } finally {
+      setUploadingAvatar(false);
     }
-    setAvatarUrl(null);
+    setConfirmingRemovePhoto(false);
     toast.success("Photo removed.");
-    router.refresh();
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -543,11 +557,27 @@ export function ProfileForm({
                 className="hidden"
               />
               {avatarCropStep}
-              {recordsLabel(records, "photo")?.kind === "records" && avatarUrl && (
-                <Button type="button" variant="outline" onClick={removePhoto} disabled={uploadingAvatar}>
+              {avatarUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmingRemovePhoto(true)}
+                  disabled={uploadingAvatar || restoring}
+                >
+                  <Trash2 className="mr-2 h-5 w-5" aria-hidden="true" />
                   Remove photo
                 </Button>
               )}
+              <ConfirmDialog
+                open={confirmingRemovePhoto}
+                onOpenChange={setConfirmingRemovePhoto}
+                title={someoneElse ? "Remove this photo?" : "Remove your photo?"}
+                description="Initials show in its place."
+                confirmLabel="Remove photo"
+                pendingLabel="Removing…"
+                onConfirm={removePhoto}
+                finalFocus={avatarUrl ? undefined : avatarButtonRef}
+              />
               <div className="basis-full">
                 <RecordsNote records={records} field="photo" onUseChurchValue={useChurchValue} busy={restoring || saving} />
               </div>

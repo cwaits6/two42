@@ -29,7 +29,7 @@ vi.mock("@/components/ui/dialog", () => {
   return { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription };
 });
 
-const { RemoveTeamDialog } = await import("./RemoveTeamDialog");
+const { DeleteTeamDialog } = await import("./DeleteTeamDialog");
 
 const greeters = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -40,7 +40,7 @@ const greeters = {
 
 function render(team: MemberGroup | null, memberCount: number) {
   return renderToStaticMarkup(
-    createElement(RemoveTeamDialog, {
+    createElement(DeleteTeamDialog, {
       team,
       memberCount,
       onCancel: () => {},
@@ -51,7 +51,7 @@ function render(team: MemberGroup | null, memberCount: number) {
 
 beforeEach(() => {
   vi.stubGlobal("confirm", () => {
-    throw new Error("the remove flow must not fall back to window.confirm");
+    throw new Error("the delete flow must not fall back to window.confirm");
   });
 });
 
@@ -59,12 +59,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("RemoveTeamDialog", () => {
-  it("names the team and offers Remove team and Cancel", () => {
+describe("DeleteTeamDialog", () => {
+  it("names the team and offers Delete team and Cancel", () => {
     const html = render(greeters, 3);
     expect(html).toContain('role="dialog"');
-    expect(html).toContain("Remove Greeters?");
-    expect(html).toContain(">Remove team<");
+    expect(html).toContain("Delete Greeters?");
+    expect(html).toContain(">Delete team<");
     expect(html).toContain(">Cancel<");
   });
 
