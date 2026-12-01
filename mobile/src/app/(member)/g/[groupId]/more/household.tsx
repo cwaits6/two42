@@ -9,7 +9,7 @@ import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
-import { Button } from "@/ui/Button";
+import { Button, HeaderButton } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -44,7 +44,7 @@ export default function Household() {
           title: "Household",
           headerRight: () =>
             household?.canEdit ? (
-              <Button kind="plain" label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/household-edit` as Href)} />
+              <HeaderButton label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/household-edit` as Href)} />
             ) : null,
         }}
       />

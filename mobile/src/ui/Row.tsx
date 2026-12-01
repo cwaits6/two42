@@ -4,6 +4,7 @@ import { SymbolView, type SFSymbol } from "expo-symbols";
 
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 
+import { AdaptiveRow, adaptiveText } from "./AdaptiveRow";
 import { Text } from "./Text";
 
 /** One line of a grouped list: a label, an optional detail, and a chevron when it opens something. */
@@ -32,18 +33,20 @@ export function Row({
 }) {
   const body = (
     <>
-      {leading}
-      {icon ? <SymbolView name={icon} size={22} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
-      <View style={styles.text}>
-        <Text variant="body" color={destructive ? colors.danger : colors.espresso}>
-          {label}
-        </Text>
-        {detail ? (
-          <Text variant="caption" color={colors.muted}>
-            {detail}
+      <AdaptiveRow style={styles.main}>
+        {leading}
+        {icon ? <SymbolView name={icon} size={22} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
+        <View style={styles.text}>
+          <Text variant="body" color={destructive ? colors.danger : colors.espresso}>
+            {label}
           </Text>
-        ) : null}
-      </View>
+          {detail ? (
+            <Text variant="caption" color={colors.muted}>
+              {detail}
+            </Text>
+          ) : null}
+        </View>
+      </AdaptiveRow>
       {trailing}
       {onPress && !trailing ? <SymbolView name="chevron.right" size={14} tintColor={colors.muted} /> : null}
     </>
@@ -95,7 +98,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.hairline,
   },
   pressed: { backgroundColor: colors.panel },
-  text: { flex: 1, gap: 2 },
+  main: { ...adaptiveText, gap: space.md },
+  text: { ...adaptiveText, gap: 2 },
   groupWrap: { gap: space.sm },
   groupTitle: { paddingHorizontal: space.xs },
   group: {

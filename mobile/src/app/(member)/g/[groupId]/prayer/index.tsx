@@ -9,6 +9,7 @@ import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
@@ -58,6 +59,7 @@ export default function Prayer() {
     filter === "mine" ? row.mine : filter === "answered" ? row.is_answered : true,
   );
   const open = rows.find((row) => row.id === selection.selected) ?? null;
+  const stacked = useStacked();
 
   return (
     <>
@@ -70,7 +72,7 @@ export default function Prayer() {
           accessibilityRole="button"
           accessibilityLabel="Add a prayer request"
           onPress={() => router.push(`/g/${group.groupId}/prayer/new` as Href)}
-          style={({ pressed }) => [cardStyles.card, styles.composer, pressed && cardStyles.pressed]}
+          style={({ pressed }) => [cardStyles.card, styles.composer, adaptiveRowStyle(stacked), pressed && cardStyles.pressed]}
           testID="prayer-add"
         >
           <Avatar initials={(viewer.preferredName || viewer.firstName || "?").slice(0, 1).toUpperCase()} size={36} />
@@ -117,6 +119,6 @@ export default function Prayer() {
 }
 
 const styles = StyleSheet.create({
-  composer: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TARGET + 16 },
-  prompt: { flex: 1 },
+  composer: { gap: space.md, minHeight: MIN_TARGET + 16 },
+  prompt: adaptiveText,
 });

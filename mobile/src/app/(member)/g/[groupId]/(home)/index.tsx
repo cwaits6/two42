@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { Linking, StyleSheet, View } from "react-native";
+import { Linking, StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
@@ -13,6 +13,7 @@ import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventTime } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -23,12 +24,12 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function SectionHead({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
-    <View style={styles.sectionHead}>
+    <AdaptiveRow style={styles.sectionHead}>
       <Text variant="heading" style={styles.sectionTitle}>
         {title}
       </Text>
       {action && onAction ? <Button kind="plain" label={action} onPress={onAction} /> : null}
-    </View>
+    </AdaptiveRow>
   );
 }
 
@@ -130,7 +131,7 @@ export default function GroupHome() {
 }
 
 const styles = StyleSheet.create({
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", marginTop: space.sm },
-  sectionTitle: { flexShrink: 1 },
+  sectionHead: { justifyContent: "space-between", marginTop: space.sm },
+  sectionTitle: adaptiveText,
   live: { borderColor: colors.success, borderWidth: 1 },
 });

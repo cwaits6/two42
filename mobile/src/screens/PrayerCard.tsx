@@ -4,6 +4,7 @@ import type { PrayerWallRow } from "@/data/types";
 import { initials } from "@/shared/names";
 import { prayerAuthorLabel, timeAgo } from "@/shared/prayer";
 import { colors, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { PressableCard } from "@/ui/Card";
@@ -30,7 +31,7 @@ export function PrayerCard({
   const named = !request.is_anonymous && (request.first_name || request.last_name);
   return (
     <PressableCard onPress={onPress} selected={selected} accessibilityHint="Opens the request">
-      <View style={styles.head}>
+      <AdaptiveRow style={styles.head}>
         <Avatar initials={named ? initials(request) : "?"} size={36} />
         <Text variant="bodyStrong" style={styles.author}>
           {request.mine ? `${author} (you)` : author}
@@ -38,7 +39,7 @@ export function PrayerCard({
         <Text variant="caption" color={colors.muted}>
           {timeAgo(request.created_at, zone)}
         </Text>
-      </View>
+      </AdaptiveRow>
       {request.is_answered ? (
         <Text variant="eyebrow" color={colors.success}>
           ANSWERED
@@ -63,9 +64,7 @@ export function PrayerCard({
 }
 
 const styles = StyleSheet.create({
-  // At large text sizes in a narrow list column, the time moves under the name
-  // instead of squeezing it to a letter per line.
-  head: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  author: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  head: { gap: space.sm },
+  author: adaptiveText,
   foot: { flexDirection: "row", alignItems: "center", gap: space.md, flexWrap: "wrap" },
 });

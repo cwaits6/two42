@@ -5,6 +5,7 @@ import { initials } from "@/shared/names";
 import { openWeb } from "@/shared/openWeb";
 import { prayerAuthorLabel, timeAgo } from "@/shared/prayer";
 import { colors, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -28,7 +29,7 @@ export function PrayerDetail({
   return (
     <View style={styles.stack}>
       <Card>
-        <View style={styles.head}>
+        <AdaptiveRow style={styles.head}>
           <Avatar initials={named ? initials(request) : "?"} />
           <View style={styles.who}>
             <Text variant="bodyStrong">{request.mine ? "You" : prayerAuthorLabel(request)}</Text>
@@ -36,7 +37,7 @@ export function PrayerDetail({
               {timeAgo(request.created_at, zone)}
             </Text>
           </View>
-        </View>
+        </AdaptiveRow>
         {request.is_answered ? (
           <Text variant="eyebrow" color={colors.success}>
             ANSWERED
@@ -68,6 +69,6 @@ export function PrayerDetail({
 
 const styles = StyleSheet.create({
   stack: { gap: space.lg },
-  head: { flexDirection: "row", alignItems: "center", gap: space.md },
-  who: { flex: 1 },
+  head: { gap: space.md },
+  who: adaptiveText,
 });

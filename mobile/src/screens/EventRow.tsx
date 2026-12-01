@@ -4,6 +4,7 @@ import type { Event } from "@/data/types";
 import { dateTile } from "@/shared/format";
 import { formatEventTime } from "@/shared/zone";
 import { colors, radius, space } from "@/theme/tokens";
+import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { PressableCard } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
@@ -26,8 +27,9 @@ export function EventRow({
   showTile?: boolean;
 }) {
   const tile = dateTile(event.start_time, zone);
+  const stacked = useStacked();
   return (
-    <PressableCard onPress={onPress} selected={selected} style={styles.row} accessibilityHint="Opens the event">
+    <PressableCard onPress={onPress} selected={selected} style={[styles.row, adaptiveRowStyle(stacked)]} accessibilityHint="Opens the event">
       {showTile ? (
         <View style={styles.tile}>
           <Text variant="eyebrow" color={colors.clayText} maxFontSizeMultiplier={1.3}>
@@ -49,7 +51,7 @@ export function EventRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: space.md },
+  row: { gap: space.md },
   tile: {
     minWidth: 52,
     paddingVertical: space.xs,
@@ -57,5 +59,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.panel,
     alignItems: "center",
   },
-  text: { flex: 1, gap: 2 },
+  text: { ...adaptiveText, gap: 2 },
 });

@@ -10,7 +10,7 @@ import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
-import { Button } from "@/ui/Button";
+import { HeaderButton } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -43,7 +43,7 @@ export default function Profile() {
           title: "My profile",
           headerRight: () =>
             profile ? (
-              <Button kind="plain" label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/profile-edit` as Href)} />
+              <HeaderButton label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/profile-edit` as Href)} />
             ) : null,
         }}
       />

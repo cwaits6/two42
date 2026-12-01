@@ -12,12 +12,14 @@ export function Button({
   busy = false,
   disabled,
   style,
+  maxFontSizeMultiplier,
   ...props
 }: Omit<PressableProps, "children" | "style"> & {
   label: string;
   kind?: Kind;
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
+  maxFontSizeMultiplier?: number;
 }) {
   const inactive = disabled || busy;
   return (
@@ -38,12 +40,21 @@ export function Button({
     >
       <View style={styles.row}>
         {busy ? <ActivityIndicator color={kind === "primary" ? colors.white : colors.clayText} /> : null}
-        <Text variant="bodyStrong" color={labelColor[kind]} style={styles.label}>
+        <Text variant="bodyStrong" color={labelColor[kind]} style={styles.label} maxFontSizeMultiplier={maxFontSizeMultiplier}>
           {label}
         </Text>
       </View>
     </Pressable>
   );
+}
+
+// The navigation bar keeps one height at every text size, as the system's own
+// header buttons do.
+const HEADER_MAX_SCALE = 1.2;
+
+/** A text button for a screen's navigation bar. */
+export function HeaderButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return <Button kind="plain" label={label} onPress={onPress} maxFontSizeMultiplier={HEADER_MAX_SCALE} />;
 }
 
 const labelColor: Record<Kind, string> = {
