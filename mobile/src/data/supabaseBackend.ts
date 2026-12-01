@@ -444,10 +444,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (listedError) fail("Household people read failed", listedError, route, "family_members");
       return {
         ...(household as Omit<OwnHousehold, "people" | "canEdit">),
-        people: [
-          ...(others ?? []).map((p) => ({ ...p, noAccount: false })),
-          ...(listed ?? []).map((p) => ({ ...p, noAccount: true })),
-        ],
+        people: householdPeople(others, listed),
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
     },

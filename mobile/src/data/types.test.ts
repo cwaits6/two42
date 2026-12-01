@@ -19,7 +19,7 @@ const APP_ONLY: Record<string, string> = {
   Viewer: "assembled from the profile and organization reads",
   GroupMembership: "assembled from group_members and groups",
   ReplySummary: "counted from event replies",
-  HouseholdPerson: "built field by field from two lists by householdPeople()",
+  HouseholdPerson: "built field by field by householdPeople() from the people and listed-people reads of both household screens",
   ProfileUpdate: "derived from OwnProfile",
   HouseholdUpdate: "derived from OwnHousehold",
   PushSettings: "the push_devices switches, which the web app does not read",
