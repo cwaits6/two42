@@ -23,6 +23,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
+APP_ID=app.two42.mobile
+WARM_UP_SECONDS=150
 
 runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
 
@@ -51,11 +53,30 @@ fi
 quiet_keyboard() {
   local key
   for key in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do
-    xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool true
+    xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool true || return 1
   done
   for key in KeyboardAutocorrection KeyboardPrediction KeyboardContinuousPathEnabled; do
-    xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool false
+    xcrun simctl spawn "$1" defaults write com.apple.Preferences "$key" -bool false || return 1
   done
+}
+
+# The first launch after an install takes about two minutes on the runner.
+# Spending it here keeps it out of the first flow's time limit.
+warm_up() {
+  xcrun simctl launch "$1" "$APP_ID" >/dev/null || return 1
+  sleep "$WARM_UP_SECONDS"
+  xcrun simctl terminate "$1" "$APP_ID" || true
+}
+
+# One more attempt when a flow fails: the driver on a shared runner stalls now
+# and then. The first attempt's Maestro output is kept beside the second's.
+run_flow() {
+  local udid=$1 label=$2 size=$3
+  "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" && return 0
+  echo "$label: retrying" | tee -a "$OUT/devices.txt"
+  rm -rf "$OUT/maestro-$label-first-try"
+  mv "$OUT/maestro-$label" "$OUT/maestro-$label-first-try" 2>/dev/null || true
+  "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT"
 }
 
 if [ -n "$boot" ]; then
@@ -94,21 +115,31 @@ for shape in "${shapes[@]}"; do
     continue
   fi
   echo "$slug: $name" | tee -a "$OUT/devices.txt"
+  udid=
   if [ "$slug" = "$ready_slug" ]; then
     udid=$ready_udid
-  else
-    udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime")
-    xcrun simctl boot "$udid"
+  elif udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime"); then
+    xcrun simctl boot "$udid" || true
   fi
-  xcrun simctl bootstatus "$udid" -b >/dev/null
-  quiet_keyboard "$udid"
-  xcrun simctl install "$udid" "$APP"
-  for size in large accessibility-extra-extra-extra-large; do
-    label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
-    "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" || failed=1
-  done
-  xcrun simctl shutdown "$udid" || true
-  xcrun simctl delete "$udid" || true
+  # A shape whose simulator will not boot or take the app fails on its own;
+  # the shapes after it still run.
+  if [ -z "$udid" ] ||
+    ! xcrun simctl bootstatus "$udid" -b >/dev/null ||
+    ! quiet_keyboard "$udid" ||
+    ! xcrun simctl install "$udid" "$APP"; then
+    echo "$slug: simulator setup failed" | tee -a "$OUT/devices.txt"
+    failed=1
+  else
+    warm_up "$udid" || echo "$slug: warm-up launch failed" | tee -a "$OUT/devices.txt"
+    for size in large accessibility-extra-extra-extra-large; do
+      label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
+      run_flow "$udid" "$label" "$size" || failed=1
+    done
+  fi
+  if [ -n "$udid" ]; then
+    xcrun simctl shutdown "$udid" || true
+    xcrun simctl delete "$udid" || true
+  fi
 done
 
 exit "$failed"

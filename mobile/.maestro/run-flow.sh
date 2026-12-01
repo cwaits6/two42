@@ -7,9 +7,9 @@ set -euo pipefail
 
 udid=$1 label=$2 size=$3 out=$4
 flow="$(cd "$(dirname "$0")" && pwd)/tabs.yaml"
-# A whole flow takes about three minutes once the driver is up, but the first
-# launch after an install can take two more, plus a sign-in retry. When the
-# driver stops answering, the CLI can report the error and never exit.
+# A whole flow takes about three minutes once the driver is up, plus a sign-in
+# retry. When the driver stops answering, the CLI can report the error and
+# never exit.
 limit=600
 
 mkdir -p "$out/screenshots"
@@ -23,5 +23,11 @@ if [ "$status" -ne 0 ]; then
   pkill -f "maestro-driver-ios" 2>/dev/null || true
 fi
 # Maestro keeps takeScreenshot output under the run's own output folder.
-find "$out/maestro-$label" -path '*/takeScreenshot/*.png' -exec cp {} "$out/screenshots/" \; 2>/dev/null || true
+shots=$(find "$out/maestro-$label" -path '*/takeScreenshot/*.png' 2>/dev/null || true)
+if [ -n "$shots" ]; then
+  while IFS= read -r shot; do cp "$shot" "$out/screenshots/"; done <<<"$shots"
+elif [ "$status" -eq 0 ]; then
+  echo "$label: flow passed but left no screenshots" | tee -a "$out/devices.txt"
+  status=1
+fi
 exit "$status"
