@@ -2,7 +2,12 @@
 // and calls finish() once at its end: Expo answers a send with a ticket per
 // message and only later with its receipt, so reading the receipts last gives
 // them the most time. A receipt Expo has not written yet is not read again;
-// the phone's next DeviceNotRegistered answer forgets it then.
+// the phone's next DeviceNotRegistered answer forgets it then. A receipt
+// lookup that fails leaves its messages unconfirmed rather than sent.
+//
+// A run with a response deadline passes remainingMs: no request outlasts it,
+// a batch it leaves no time for is not sent and counts as failed, and the
+// receipts it leaves no time for count as unconfirmed.
 //
 // Runs on the service key, so every push_devices chain carries the org_id
 // of the church it pushes for. Deliberately free of any supabase-js import
@@ -52,9 +57,10 @@ interface DevicesChain extends PromiseLike<{ data: DeviceRow[] | null; error: Qu
   limit(count: number): DevicesChain;
 }
 
-interface ForgetChain extends PromiseLike<{ error: QueryError }> {
+interface ForgetChain {
   eq(column: string, value: unknown): ForgetChain;
   in(column: string, values: readonly string[]): ForgetChain;
+  select(columns: string): PromiseLike<{ data: Array<{ expo_push_token: string }> | null; error: QueryError }>;
 }
 
 /** The narrow slice of the Supabase client this module needs. */
@@ -73,7 +79,8 @@ export interface PushResult {
    * failed. */
   failed: number;
   /** Messages whose send got no readable answer (a timeout, a dropped
-   * connection): Expo may have accepted them, so they must not be resent. */
+   * connection), or, after finish(), whose receipt could not be read: Expo
+   * may have delivered them, so they must not be resent. */
   unknown: number;
 }
 
@@ -114,9 +121,10 @@ function unregistered(answer: Ticket | Receipt | undefined): boolean {
 
 export function createExpoPusher(
   supabase: PushDevicesClient,
-  opts: { accessToken?: string; fetch?: typeof fetch } = {},
+  opts: { accessToken?: string; fetch?: typeof fetch; remainingMs?: () => number } = {},
 ): ExpoPusher {
   const fetchFn = opts.fetch ?? fetch;
+  const remaining = () => opts.remainingMs?.() ?? Infinity;
   const totals: PushTotals = { sent: 0, failed: 0, unknown: 0, forgotten: 0 };
   // Every phone a ticket or receipt can still report gone, by church.
   const pending = new Map<string, { orgId: string; token: string }>();
@@ -129,8 +137,11 @@ export function createExpoPusher(
   };
 
   /** "refused" when Expo answered with an error status, "unknown" when no
-   * readable answer came back. */
-  async function post<T>(url: string, body: unknown): Promise<T | "refused" | "unknown"> {
+   * readable answer came back, "late" when the run's deadline left no time
+   * to ask. */
+  async function post<T>(url: string, body: unknown): Promise<T | "refused" | "unknown" | "late"> {
+    const left = remaining();
+    if (left <= 0) return "late";
     try {
       const response = await fetchFn(url, {
         method: "POST",
@@ -140,7 +151,7 @@ export function createExpoPusher(
           ...(opts.accessToken ? { Authorization: `Bearer ${opts.accessToken}` } : {}),
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, left)),
       });
       if (!response.ok) {
         logWarn("Expo push request refused", undefined, { ids: { status: response.status } });
@@ -158,7 +169,8 @@ export function createExpoPusher(
     const rows: DeviceRow[] = [];
     for (const part of chunk(profileIds, IN_CHUNK)) {
       // Keyset, not offset: a phone switched off between pages would shift
-      // the next page past a phone that is still on.
+      // the next page past a phone that is still on. Only an empty page ends
+      // it, since a project can set max_rows below PAGE.
       let after: string | null = null;
       for (;;) {
         let query = supabase
@@ -173,11 +185,34 @@ export function createExpoPusher(
         if (error) throw new Error(`push_devices query failed: ${error.message}`);
         const page = data ?? [];
         rows.push(...page);
-        if (page.length < PAGE) break;
+        if (page.length === 0) break;
         after = page[page.length - 1].id;
       }
     }
     return rows;
+  }
+
+  /** The profile each of these phones belongs to now, among those in the
+   * church with the switch still on. */
+  async function currentOwners(orgId: string, toggle: PushSwitch, tokens: string[]): Promise<Map<string, string>> {
+    const owners = new Map<string, string>();
+    let after: string | null = null;
+    for (;;) {
+      let query = supabase
+        .from("push_devices")
+        .select("id, profile_id, expo_push_token")
+        .eq("org_id", orgId)
+        .eq(toggle, true)
+        .in("expo_push_token", tokens);
+      if (after !== null) query = query.gt("id", after);
+      const { data, error } = await query.order("id").limit(PAGE);
+      if (error) logError("push_devices query failed", error, { ids: { org: orgId } });
+      if (error) throw new Error(`push_devices query failed: ${error.message}`);
+      const page = data ?? [];
+      for (const row of page) owners.set(row.expo_push_token, row.profile_id);
+      if (page.length === 0) return owners;
+      after = page[page.length - 1].id;
+    }
   }
 
   return {
@@ -191,19 +226,33 @@ export function createExpoPusher(
       for (const device of devices) {
         tokensOf.set(device.profile_id, [...(tokensOf.get(device.profile_id) ?? []), device.expo_push_token]);
       }
-      const messages: Message[] = notices.flatMap((notice) =>
+      const messages = notices.flatMap((notice) =>
         (tokensOf.get(notice.profileId) ?? []).map((to) => ({
-          to,
-          title: notice.title,
-          body: notice.body,
-          data: notice.data,
-          sound: "default" as const,
+          profileId: notice.profileId,
+          message: {
+            to,
+            title: notice.title,
+            body: notice.body,
+            data: notice.data,
+            sound: "default" as const,
+          } satisfies Message,
         }))
       );
 
-      for (const batch of chunk(messages, SEND_BATCH)) {
+      for (const addressed of chunk(messages, SEND_BATCH)) {
+        // A phone can move to another person or church, or turn the switch
+        // off, while earlier batches are sent; a sent push cannot be recalled.
+        let owners: Map<string, string>;
+        try {
+          owners = await currentOwners(orgId, toggle, [...new Set(addressed.map((a) => a.message.to))]);
+        } catch {
+          result.failed += addressed.length;
+          continue;
+        }
+        const batch = addressed.filter((a) => owners.get(a.message.to) === a.profileId).map((a) => a.message);
+        if (batch.length === 0) continue;
         const tickets = await post<Ticket[]>(SEND_URL, batch);
-        if (tickets === "refused") {
+        if (tickets === "refused" || tickets === "late") {
           result.failed += batch.length;
           continue;
         }
@@ -234,12 +283,17 @@ export function createExpoPusher(
     async finish() {
       let undelivered = 0;
       let goneAfterSend = 0;
+      let unread = 0;
       for (const ids of chunk([...pending.keys()], RECEIPT_BATCH)) {
         const answer = await post<Record<string, Receipt>>(RECEIPTS_URL, { ids });
-        const receipts = typeof answer === "string" ? null : answer;
+        if (typeof answer === "string") {
+          unread += ids.length;
+          continue;
+        }
+        const receipts = answer;
         for (const id of ids) {
           const ticket = pending.get(id)!;
-          const receipt = receipts?.[id];
+          const receipt = receipts[id];
           if (unregistered(receipt)) {
             forget(ticket.orgId, ticket.token);
             goneAfterSend++;
@@ -248,6 +302,11 @@ export function createExpoPusher(
       }
       pending.clear();
       totals.sent -= goneAfterSend;
+      if (unread > 0) {
+        totals.sent -= unread;
+        totals.unknown += unread;
+        logWarn("Expo push receipts could not be read", undefined, { ids: { count: unread } });
+      }
       if (undelivered > 0) {
         // Expo accepted these, then the phone's push service refused them
         // (bad credentials, rate limits, oversized messages).
@@ -258,13 +317,16 @@ export function createExpoPusher(
 
       for (const [orgId, tokens] of gone) {
         for (const part of chunk([...tokens], IN_CHUNK)) {
-          const { error } = await supabase
+          // Counted by the rows deleted: a phone that moved to another church
+          // since is not this church's to forget.
+          const { data, error } = await supabase
             .from("push_devices")
             .delete()
             .eq("org_id", orgId)
-            .in("expo_push_token", part);
+            .in("expo_push_token", part)
+            .select("expo_push_token");
           if (error) logError("push_devices delete failed", error, { ids: { org: orgId } });
-          else totals.forgotten += part.length;
+          else totals.forgotten += data?.length ?? 0;
         }
       }
       gone.clear();

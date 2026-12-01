@@ -113,6 +113,10 @@ const BRANDING_DEFAULTS = {
 // limit and the 120 s pg_net timeout the job's migration sets, so the caller
 // records the response. What is left waits for the next firing of the cycle.
 const EVENT_BUDGET_MS = 90_000;
+// Pushes and their receipts stop here, so a date that settles late in the
+// budget still answers the caller in time. A reminder left unpushed is
+// reported as a failed push; its email has gone out.
+const PUSH_DEADLINE_MS = 110_000;
 // Resend allows 10 requests a second per team.
 const SEND_SPACING_MS = 110;
 
@@ -142,7 +146,10 @@ async function sendEmail(
 async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
   let lastSendAt = 0;
-  const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, { accessToken: EXPO_ACCESS_TOKEN });
+  const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
+    accessToken: EXPO_ACCESS_TOKEN,
+    remainingMs: () => PUSH_DEADLINE_MS - (Date.now() - startedAt),
+  });
   const run = await runEventReminders(supabase as unknown as EventRemindersClient, orgs, {
     now: new Date(startedAt),
     elapsed: () => Date.now() - startedAt,

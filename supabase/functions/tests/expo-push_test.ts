@@ -18,7 +18,8 @@ interface Recorded {
   filters: string[];
 }
 
-function fakeClient(devices: Device[]) {
+/** `maxRows` stands in for a project's PostgREST row cap. */
+function fakeClient(devices: Device[], opts: { maxRows?: number } = {}) {
   const queries: Recorded[] = [];
   const client = {
     from() {
@@ -51,19 +52,28 @@ function fakeClient(devices: Device[]) {
             values.set(column, list);
             return chain;
           },
+          select() {
+            return chain;
+          },
           then(resolve: (v: unknown) => unknown) {
-            if (op === "delete") return resolve({ error: null });
+            if (op === "delete") {
+              const tokens = values.get("expo_push_token") as string[];
+              const deleted = devices.filter((d) => d.org === values.get("org_id") && tokens.includes(d.token));
+              return resolve({ data: deleted.map((d) => ({ expo_push_token: d.token })), error: null });
+            }
             const rows = devices.filter((d) =>
               (after === null || d.token > after) &&
               d.org === values.get("org_id") &&
-              (values.get("profile_id") as string[]).includes(d.profile) &&
+              (!values.has("profile_id") || (values.get("profile_id") as string[]).includes(d.profile)) &&
+              (!values.has("expo_push_token") || (values.get("expo_push_token") as string[]).includes(d.token)) &&
               (!values.has("event_reminders") || (d.event_reminders ?? true)) &&
               (!values.has("announcements") || (d.announcements ?? true))
             );
             const data = rows
               .map((d) => ({ id: d.token, profile_id: d.profile, expo_push_token: d.token }))
               .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-            return resolve({ data: limit === null ? data : data.slice(0, limit), error: null });
+            const cap = Math.min(limit ?? Infinity, opts.maxRows ?? Infinity);
+            return resolve({ data: data.slice(0, cap), error: null });
           },
         };
         return chain;
@@ -287,4 +297,79 @@ Deno.test("the access token is sent only when one is set", async () => {
 
   assertEquals(withToken.headers[0].get("Authorization"), "Bearer expo-secret");
   assertEquals(without.headers[0].get("Authorization"), null);
+});
+
+Deno.test("a row cap below the page size still reads every phone", async () => {
+  const many = Array.from({ length: 5 }, (_, i) => ({ org: "org-a", profile: "ann", token: `ExponentPushToken[${i}]` }));
+  const { client } = fakeClient(many, { maxRows: 2 });
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "announcements", [notice("ann")]);
+
+  assertEquals(sends.flat().length, 5);
+});
+
+Deno.test("a phone that changes hands while earlier batches go out is not sent the old notice", async () => {
+  const devices = Array.from({ length: 101 }, (_, i) => ({ org: "org-a", profile: `p${i}`, token: `ExponentPushToken[${String(i).padStart(3, "0")}]` }));
+  const { client } = fakeClient(devices);
+  const inner = expo();
+  const fetchFn = ((url: string, init: RequestInit) => {
+    const answer = inner.fetchFn(url, init);
+    // The last phone signs in as someone else once the first batch is out.
+    devices[100].profile = "someone-else";
+    return answer;
+  }) as unknown as typeof fetch;
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  const result = await pusher.push("org-a", "event_reminders", devices.map((d) => notice(d.profile)));
+
+  assertEquals(inner.sends.map((batch) => batch.length), [100]);
+  assertEquals(result, { sent: 100, failed: 0, unknown: 0 });
+});
+
+Deno.test("receipts that cannot be read leave their pushes unconfirmed, not sent", async () => {
+  const { client } = fakeClient([{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" }]);
+  const inner = expo();
+  const fetchFn = ((url: string, init: RequestInit) =>
+    url.endsWith("/push/send")
+      ? inner.fetchFn(url, init)
+      : Promise.resolve(new Response("{}", { status: 503 }))) as unknown as typeof fetch;
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "announcements", [notice("ann")]);
+  await pusher.finish();
+
+  assertEquals(pusher.totals, { sent: 0, failed: 0, unknown: 1, forgotten: 0 });
+});
+
+Deno.test("a gone phone that has since moved to another church is not counted as forgotten", async () => {
+  const devices = [{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" }];
+  const { client } = fakeClient(devices);
+  const { fetchFn } = expo({ receiptsGone: ["t-ExponentPushToken[ann]-0"] });
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", "announcements", [notice("ann")]);
+  devices[0].org = "org-b";
+  await pusher.finish();
+
+  assertEquals(pusher.totals, { sent: 0, failed: 0, unknown: 0, forgotten: 0 });
+});
+
+Deno.test("past the run's deadline a batch is not sent and counts as failed, and receipts are left unconfirmed", async () => {
+  const { client } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" },
+  ]);
+  const { fetchFn, sends, receiptRequests } = expo();
+  let left = 1_000;
+  const pusher = createExpoPusher(client, { fetch: fetchFn, remainingMs: () => left });
+
+  await pusher.push("org-a", "announcements", [notice("ann")]);
+  left = 0;
+  assertEquals(await pusher.push("org-a", "announcements", [notice("ann")]), { sent: 0, failed: 1, unknown: 0 });
+  await pusher.finish();
+
+  assertEquals(sends.length, 1);
+  assertEquals(receiptRequests.length, 0);
+  assertEquals(pusher.totals, { sent: 0, failed: 1, unknown: 1, forgotten: 0 });
 });
