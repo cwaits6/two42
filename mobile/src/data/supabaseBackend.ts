@@ -83,6 +83,16 @@ export function householdPeople(members: unknown, others: unknown): HouseholdPer
   ];
 }
 
+async function postedId(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json();
+    const id = body && typeof body === "object" ? (body as { id?: unknown }).id : null;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createSupabaseBackend(client: SupabaseClient): Backend {
   async function groupMemberIds(viewer: Viewer, groupId: string): Promise<string[]> {
     const { data, error } = await client
@@ -126,7 +136,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     auth: client.auth,
 
     async viewer() {
-      const { data: auth } = await client.auth.getSession();
+      const { data: auth, error: sessionError } = await client.auth.getSession();
+      if (sessionError) fail("Session read failed", sessionError, "/", "auth_session");
       const userId = auth.session?.user.id;
       if (!userId) return null;
       const { data: profile, error } = await client
@@ -347,7 +358,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       // Requests are stored encrypted with a key only the web app holds, so they are posted through it.
       const route = "/g/[groupId]/prayer/requests";
       try {
-        const { data } = await client.auth.getSession();
+        const { data, error } = await client.auth.getSession();
+        if (error) throw error;
         const token = data.session?.access_token;
         if (!token) return { ok: false, message: "Sign in again to post your request." };
         const response = await fetch(webUrl(`/g/${groupId}/prayer/requests`), {
@@ -355,7 +367,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({ body, is_anonymous: anonymous, share_with: "group" }),
         });
-        if (response.ok) return { ok: true };
+        // A request the web app does not accept as signed in is redirected to its sign-in page, which fetch
+        // follows to a 200; only the posted request's id proves the post.
+        if (response.ok && (await postedId(response))) return { ok: true };
         logError("Prayer request post refused", { status: response.status }, { route });
       } catch (error) {
         logError("Prayer request post failed", error, { route });
