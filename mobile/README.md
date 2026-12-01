@@ -36,7 +36,7 @@ environment variables for builds:
 | `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; More opens its pages, and Add request posts through it |
 | `EAS_PROJECT_ID` | From `eas init`; push tokens need it |
 
-`EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend built from
+`EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
 `supabase/seed.sql`. Only the simulator checks in CI use it, and
 `app.config.ts` refuses it in any EAS build.
 
