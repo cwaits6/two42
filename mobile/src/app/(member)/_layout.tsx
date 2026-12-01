@@ -1,6 +1,7 @@
 import * as Notifications from "expo-notifications";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect } from "react";
+import { useWindowDimensions } from "react-native";
 
 import { MemberProvider } from "@/member/MemberContext";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
@@ -31,7 +32,11 @@ function useRegistration() {
   }, [router]);
 }
 
+// From this text size up, half a sheet holds about one group row.
+const LARGE_TEXT_SCALE = 1.5;
+
 function MemberStack() {
+  const { fontScale } = useWindowDimensions();
   usePushTaps();
   useRegistration();
   return (
@@ -47,6 +52,7 @@ function MemberStack() {
           title: "Switch group",
           headerLargeTitleEnabled: false,
           sheetAllowedDetents: [0.5, 1],
+          sheetInitialDetentIndex: fontScale >= LARGE_TEXT_SCALE ? "last" : 0,
           sheetGrabberVisible: true,
         }}
       />

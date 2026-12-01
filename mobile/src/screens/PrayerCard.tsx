@@ -63,7 +63,9 @@ export function PrayerCard({
 }
 
 const styles = StyleSheet.create({
-  head: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  author: { flex: 1 },
+  // At large text sizes in a narrow list column, the time moves under the name
+  // instead of squeezing it to a letter per line.
+  head: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+  author: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   foot: { flexDirection: "row", alignItems: "center", gap: space.md, flexWrap: "wrap" },
 });
