@@ -4,6 +4,7 @@ import { logError } from "@/lib/log";
 import {
   INVALID_LINK,
   SETUP_LINK_STATUS,
+  SETUP_ROW_INVITE,
   classifySetupRow,
   deadLinkResponse,
   readSetupToken,
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
   // "reads the same row".
   const { data, error } = await supabase
     .from("access_requests")
-    .select("name, email, status, token_expires_at, org_id")
+    .select(`name, email, status, token_expires_at, org_id, ${SETUP_ROW_INVITE}`)
     .eq("signup_token", token)
     .eq("status", SETUP_LINK_STATUS)
     .maybeSingle();

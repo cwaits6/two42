@@ -732,5 +732,123 @@ end $$;
 select is(current_setting('gi.s5_mint_err'), '42501', 'org B''s admin cannot mint a link into an org A group (RLS 42501)');
 select is(current_setting('gi.s5_revoke_rows')::int, 0, 'org B''s admin revokes zero org A links');
 
+-- ── 6. A revoked link admits nobody at signup ───────────────────────────────
+-- The setup route checks the revoke before it creates the account; the
+-- signup trigger is the check a revoke landing after that cannot slip past.
+do $$
+declare
+  org_a uuid := current_setting('gi.org_a')::uuid;
+  grp_a2 uuid := current_setting('gi.grp_a2')::uuid;
+  leader_a2 uuid := current_setting('gi.leader_a2')::uuid;
+  link uuid; tok uuid;
+  only_revoked uuid := gen_random_uuid();
+  also_approved uuid := gen_random_uuid();
+  live_after uuid := gen_random_uuid();
+  only_revoked_err text := 'none';
+  two_orgs uuid := gen_random_uuid();
+  two_orgs_err text := 'none';
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.group_invites (org_id, group_id, created_by) values (org_a, grp_a2, leader_a2)
+    returning id, token into link, tok;
+  perform public.group_invite_redeem(tok, 'Only Revoked', 'only-revoked@group-invites.example.test', 'tok-only-revoked', now() + interval '7 days');
+  perform public.group_invite_redeem(tok, 'Also Approved', 'also-approved@group-invites.example.test', 'tok-also-approved', now() + interval '7 days');
+  insert into public.access_requests (org_id, name, email, status)
+    values (org_a, 'Also Approved', 'also-approved@group-invites.example.test', 'approved');
+
+  update public.group_invites set revoked_at = now() where id = link;
+
+  begin
+    insert into auth.users (id, email) values (only_revoked, 'only-revoked@group-invites.example.test');
+  exception when others then only_revoked_err := sqlstate; end;
+  insert into auth.users (id, email) values (also_approved, 'also-approved@group-invites.example.test');
+
+  -- Positive control: a link that is not revoked still admits its person.
+  insert into public.group_invites (org_id, group_id, created_by) values (org_a, grp_a2, leader_a2)
+    returning id, token into link, tok;
+  perform public.group_invite_redeem(tok, 'Live After', 'live-after@group-invites.example.test', 'tok-live-after', now() + interval '7 days');
+  insert into auth.users (id, email) values (live_after, 'live-after@group-invites.example.test');
+
+  -- The same email approved in org B too: a signup created for org A must not
+  -- land in org B once org A's link is revoked.
+  insert into public.group_invites (org_id, group_id, created_by) values (org_a, grp_a2, leader_a2)
+    returning id, token into link, tok;
+  perform public.group_invite_redeem(tok, 'Two Orgs', 'two-orgs@group-invites.example.test', 'tok-two-orgs', now() + interval '7 days');
+  insert into public.access_requests (org_id, name, email, status)
+    values (current_setting('gi.org_b')::uuid, 'Two Orgs', 'two-orgs@group-invites.example.test', 'approved');
+  update public.group_invites set revoked_at = now() where id = link;
+  begin
+    insert into auth.users (id, email, raw_app_meta_data)
+      values (two_orgs, 'two-orgs@group-invites.example.test', jsonb_build_object('org_id', org_a));
+  exception when others then two_orgs_err := sqlstate; end;
+
+  perform set_config('gi.s6_two_orgs', two_orgs::text, true);
+  perform set_config('gi.s6_two_orgs_err', two_orgs_err, true);
+  perform set_config('gi.s6_only_revoked', only_revoked::text, true);
+  perform set_config('gi.s6_only_revoked_err', only_revoked_err, true);
+  perform set_config('gi.s6_also_approved', also_approved::text, true);
+  perform set_config('gi.s6_live_after', live_after::text, true);
+end $$;
+
+select is(current_setting('gi.s6_only_revoked_err'), 'TN001',
+  'signup from a revoked link''s only approval is refused like no approval at all (TN001)');
+select is(
+  (select count(*)::int from public.profiles where id = current_setting('gi.s6_only_revoked')::uuid),
+  0, 'and no profile was written for them');
+select is(
+  (select org_id from public.profiles where id = current_setting('gi.s6_also_approved')::uuid),
+  current_setting('gi.org_a')::uuid, 'a person approved another way still signs up');
+select is(
+  (select count(*)::int from public.group_members
+     where group_id = current_setting('gi.grp_a2')::uuid and profile_id = current_setting('gi.s6_also_approved')::uuid),
+  0, 'but is not enrolled in the revoked link''s group');
+select is(
+  (select count(*)::int from public.group_members
+     where group_id = current_setting('gi.grp_a2')::uuid and profile_id = current_setting('gi.s6_live_after')::uuid),
+  1, 'positive control: a link that is not revoked still enrols its person');
+
+select is(current_setting('gi.s6_two_orgs_err'), 'TN001',
+  'a signup created for org A is refused, not moved to org B, once org A''s link is revoked');
+select is(
+  (select count(*)::int from public.profiles where id = current_setting('gi.s6_two_orgs')::uuid),
+  0, 'and no profile was written in either org');
+
+-- ── 7. The one-group fallback never enrols through a revoked link ───────────
+do $$
+declare
+  org_c uuid := current_setting('gi.org_c')::uuid;
+  grp_c1 uuid := current_setting('gi.grp_c1')::uuid;
+  owner_c uuid := (select id from public.profiles where email = 'owner-c@group-invites.example.test');
+  link uuid; tok uuid;
+  fallback_revoked uuid := gen_random_uuid();
+  fallback_plain uuid := gen_random_uuid();
+begin
+  perform set_config('request.headers', '{}', true);
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.group_invites (org_id, group_id, created_by) values (org_c, grp_c1, owner_c)
+    returning id, token into link, tok;
+  perform public.group_invite_redeem(tok, 'Fallback Revoked', 'fallback-revoked@group-invites.example.test', 'tok-fallback-revoked', now() + interval '7 days');
+  insert into public.access_requests (org_id, name, email, status) values
+    (org_c, 'Fallback Revoked', 'fallback-revoked@group-invites.example.test', 'approved'),
+    (org_c, 'Fallback Plain', 'fallback-plain@group-invites.example.test', 'approved');
+  update public.group_invites set revoked_at = now() where id = link;
+
+  insert into auth.users (id, email) values
+    (fallback_revoked, 'fallback-revoked@group-invites.example.test'),
+    (fallback_plain, 'fallback-plain@group-invites.example.test');
+
+  perform set_config('gi.s7_revoked', fallback_revoked::text, true);
+  perform set_config('gi.s7_plain', fallback_plain::text, true);
+end $$;
+
+select is(
+  (select count(*)::int from public.group_members where profile_id = current_setting('gi.s7_revoked')::uuid),
+  0, 'the one-group fallback does not enrol a person into the group their link was revoked from');
+select is(
+  (select count(*)::int from public.group_members
+     where group_id = current_setting('gi.grp_c1')::uuid and profile_id = current_setting('gi.s7_plain')::uuid),
+  1, 'positive control: the one-group fallback still enrols an ordinary approved signup');
+
 select * from finish();
 rollback;

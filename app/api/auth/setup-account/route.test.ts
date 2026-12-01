@@ -4,7 +4,7 @@
 // a link that a retry can finish. Mocks the service client and the logger.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupUserId } from "../setup-link";
+import { SETUP_ROW_INVITE, setupUserId } from "../setup-link";
 import { SETUP_STATUS } from "../setup-response";
 
 const createServiceClient = vi.fn();
@@ -43,6 +43,8 @@ type Row = {
   token_expires_at: string | null;
   invite_token: string | null;
   group_id: string | null;
+  group_invite: { revoked_at: string | null } | null;
+  group_invite_id?: string | null;
 };
 
 const BASE_ROW: Row = {
@@ -53,16 +55,24 @@ const BASE_ROW: Row = {
   token_expires_at: new Date(Date.now() + 3_600_000).toISOString(),
   invite_token: null,
   group_id: null,
+  group_invite: null,
 };
 
 type Call = {
   table: string;
   op: "select" | "update";
+  columns?: string;
   payload?: unknown;
   eqs: [string, unknown][];
   ors?: string[];
 };
 type Result = { data: unknown; error: unknown };
+
+/** PostgREST returns the invite embed only when the select names it. */
+function withSelectedInvite(row: Row, columns: string | undefined) {
+  if (columns?.includes(SETUP_ROW_INVITE)) return row;
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== "group_invite"));
+}
 type AuthError = { status?: number; code?: string; message: string };
 
 const USER_NOT_FOUND: AuthError = { status: 404, code: "user_not_found", message: "User not found" };
@@ -76,14 +86,22 @@ function fakeService(opts: {
   users?: Map<string, { email: string }>;
   createError?: AuthError;
   getUserError?: AuthError;
+  /** One answer per read of the invite link's revoke stamp, in order; the last repeats. */
+  inviteReads?: Result[];
 }) {
+  let inviteRead = 0;
   const calls: Call[] = [];
   const users = opts.users ?? new Map<string, { email: string }>();
   const respond = (call: Call): Result => {
     const custom = opts.respond?.(call);
     if (custom) return custom;
     if (call.table === "access_requests" && call.op === "select") {
-      return { data: opts.row === undefined ? BASE_ROW : opts.row, error: opts.lookupError ?? null };
+      const row = opts.row === undefined ? BASE_ROW : opts.row;
+      return { data: row && withSelectedInvite(row, call.columns), error: opts.lookupError ?? null };
+    }
+    if (call.table === "group_invites" && call.op === "select") {
+      const reads = opts.inviteReads ?? [{ data: { revoked_at: null }, error: null }];
+      return reads[Math.min(inviteRead++, reads.length - 1)];
     }
     if (call.table === "family_invites" && call.op === "select") {
       return { data: opts.invite ?? null, error: null };
@@ -116,7 +134,8 @@ function fakeService(opts: {
     from(table: string) {
       const call: Call = { table, op: "select", eqs: [] };
       const builder = {
-        select() {
+        select(columns?: string) {
+          if (call.op === "select") call.columns = columns;
           return builder;
         },
         update(payload: unknown) {
@@ -202,7 +221,7 @@ describe("POST /api/auth/setup-account — each invite kind", () => {
   });
 
   it("lands a group invite in its group", async () => {
-    fakeService({ row: { ...BASE_ROW, group_id: GROUP } });
+    fakeService({ row: { ...BASE_ROW, group_id: GROUP, group_invite: { revoked_at: null } } });
     const res = await post({ token: TOKEN, password: PASSWORD });
     expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
   });
@@ -314,6 +333,16 @@ describe("POST /api/auth/setup-account — dead and malformed links", () => {
     expect(admin.createUser).not.toHaveBeenCalled();
   });
 
+  it("refuses a link from a revoked invite link without creating an account or consuming the link", async () => {
+    const { admin, calls } = fakeService({
+      row: { ...BASE_ROW, group_id: GROUP, group_invite: { revoked_at: new Date(Date.now() - 1000).toISOString() } },
+    });
+    const res = await post({ token: TOKEN, password: PASSWORD });
+    expect(res.status).toBe(410);
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.op === "update")).toEqual([]);
+  });
+
   it("answers an expired link that set up an account as already set up", async () => {
     fakeService({
       row: { ...BASE_ROW, token_expires_at: new Date(Date.now() - 1000).toISOString() },
@@ -387,6 +416,59 @@ describe("POST /api/auth/setup-account — dead and malformed links", () => {
       error: "Enter a password of at least 8 characters.",
     });
     expect(createServiceClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/auth/setup-account — a revoke that lands mid-request", () => {
+  const LIVE = { data: { revoked_at: null }, error: null };
+  const REVOKED = { data: { revoked_at: new Date().toISOString() }, error: null };
+  const GROUP_ROW: Row = { ...BASE_ROW, group_id: GROUP, group_invite_id: INVITE, group_invite: { revoked_at: null } };
+
+  it("reads the stamp scoped to the link's invite and org", async () => {
+    const { calls } = fakeService({ row: GROUP_ROW });
+    expect((await post({ token: TOKEN, password: PASSWORD })).status).toBe(200);
+    const reads = calls.filter((c) => c.table === "group_invites");
+    expect(reads).toHaveLength(1);
+    expect(reads[0].eqs).toEqual([["id", INVITE], ["org_id", ORG]]);
+  });
+
+  it("creates nothing and leaves the link alone when the revoke lands during the account lookup", async () => {
+    const { calls, admin } = fakeService({ row: GROUP_ROW, inviteReads: [REVOKED] });
+    const res = await post({ token: TOKEN, password: PASSWORD });
+
+    expect(res.status).toBe(410);
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(admin.updateUserById).not.toHaveBeenCalled();
+    expect(consumeCalls(calls)).toHaveLength(0);
+  });
+
+  it("answers expired, not failed, when the signup trigger refuses a link revoked after the check", async () => {
+    const { calls, admin } = fakeService({
+      row: GROUP_ROW,
+      inviteReads: [LIVE, REVOKED],
+      createError: { status: 500, code: "unexpected_failure", message: "Database error creating new user" },
+    });
+    const res = await post({ token: TOKEN, password: PASSWORD });
+
+    expect(res.status).toBe(410);
+    expect(admin.createUser).toHaveBeenCalledTimes(1);
+    expect(consumeCalls(calls)).toHaveLength(0);
+    expect(recordConsent).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without creating an account when the stamp cannot be read", async () => {
+    const { calls, admin } = fakeService({ row: GROUP_ROW, inviteReads: [{ data: null, error: { message: "boom" } }] });
+    const res = await post({ token: TOKEN, password: PASSWORD });
+
+    expect(res.status).toBe(500);
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(consumeCalls(calls)).toHaveLength(0);
+  });
+
+  it("never reads the stamp for a link no invite link issued", async () => {
+    const { calls } = fakeService({});
+    expect((await post({ token: TOKEN, password: PASSWORD })).status).toBe(200);
+    expect(calls.some((c) => c.table === "group_invites")).toBe(false);
   });
 });
 

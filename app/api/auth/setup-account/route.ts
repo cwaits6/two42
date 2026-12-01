@@ -7,8 +7,10 @@ import {
   passwordFieldErrors,
 } from "@/app/(auth)/_components/passwordRules";
 import {
+  EXPIRED_LINK,
   INVALID_LINK,
   SETUP_LINK_STATUS,
+  SETUP_ROW_INVITE,
   accountExistsResponse,
   classifySetupRow,
   deadLinkResponse,
@@ -63,7 +65,7 @@ export async function POST(request: Request) {
   // row returns it (docs/security/service-role-inventory.md).
   const { data: row, error: lookupError } = await service
     .from("access_requests")
-    .select("id, org_id, name, email, token_expires_at, invite_token, group_id")
+    .select(`id, org_id, name, email, token_expires_at, invite_token, group_id, group_invite_id, ${SETUP_ROW_INVITE}`)
     .eq("signup_token", token)
     .eq("status", SETUP_LINK_STATUS)
     .maybeSingle();
@@ -225,10 +227,36 @@ export async function POST(request: Request) {
     return true;
   }
 
+  // A revoke can land while this request runs, so this reads the stamp afresh.
+  // The signup trigger refuses an account from a revoked link and locks the
+  // link while the account is created; this check only makes the answer an
+  // expired link rather than a failed account.
+  const inviteId: string | null = link.row.group_invite_id;
+  async function inviteRevoked(): Promise<boolean | "error"> {
+    if (!inviteId) return false;
+    const { data, error } = await service
+      .from("group_invites")
+      .select("revoked_at")
+      .eq("id", inviteId)
+      .eq("org_id", orgId)
+      .maybeSingle();
+    if (error) {
+      logError("Setup account: invite link lookup failed", error, { route: "/api/auth/setup-account", ids });
+      return "error";
+    }
+    return !data || Boolean(data.revoked_at);
+  }
+
   let account = await findSetupAccount(service.auth.admin, token);
   if (account.kind === "error") {
     logError("Setup account: account lookup failed", account.error, { route: "/api/auth/setup-account", ids });
     return failed();
+  }
+
+  const revokedBeforeCreate = await inviteRevoked();
+  if (revokedBeforeCreate === "error") return failed();
+  if (revokedBeforeCreate) {
+    return deadLinkResponse(service.auth.admin, token, true, logAccountLookup);
   }
 
   if (account.kind === "none") {
@@ -244,6 +272,9 @@ export async function POST(request: Request) {
       // A concurrent submit of the same link may have created it first.
       account = await findSetupAccount(service.auth.admin, token);
       if (account.kind !== "found") {
+        if ((await inviteRevoked()) === true) {
+          return NextResponse.json<SetupAccountResponse>(EXPIRED_LINK, { status: 410 });
+        }
         if (createError.code === "email_exists") {
           return accountExistsResponse();
         }

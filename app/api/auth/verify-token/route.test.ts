@@ -3,7 +3,7 @@
 // created an account, and one invalid answer for everything else.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setupUserId } from "../setup-link";
+import { SETUP_ROW_INVITE, setupUserId } from "../setup-link";
 import { SETUP_STATUS, type SetupLink } from "../setup-response";
 
 const createServiceClient = vi.fn();
@@ -33,6 +33,13 @@ const LIVE = {
   org_id: "11111111-1111-4111-8111-111111111111",
 };
 const EXPIRED = { ...LIVE, token_expires_at: new Date(Date.now() - 1000).toISOString() };
+const FROM_REVOKED_INVITE = { ...LIVE, group_invite: { revoked_at: new Date(Date.now() - 1000).toISOString() } };
+
+/** PostgREST returns the invite embed only when the select names it. */
+function withSelectedInvite(row: unknown, columns: string) {
+  if (!row || typeof row !== "object" || columns.includes(SETUP_ROW_INVITE)) return row ?? null;
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== "group_invite"));
+}
 
 function fakeService(opts: {
   row?: unknown;
@@ -46,10 +53,14 @@ function fakeService(opts: {
       ? { data: { user: { id, email: LIVE.email } }, error: null }
       : { data: { user: null }, error: { status: 404, code: "user_not_found", message: "nope" } };
   });
+  let columns = "";
   const chain = {
-    select: () => chain,
+    select: (selected: string) => {
+      columns = selected;
+      return chain;
+    },
     eq: () => chain,
-    maybeSingle: async () => ({ data: opts.row ?? null, error: opts.lookupError ?? null }),
+    maybeSingle: async () => ({ data: withSelectedInvite(opts.row, columns), error: opts.lookupError ?? null }),
   };
   createServiceClient.mockResolvedValue({ from: () => chain, auth: { admin: { getUserById } } });
   return { getUserById };
@@ -102,6 +113,25 @@ describe("POST /api/auth/verify-token", () => {
   it("answers an expired link that set up an account as already set up", async () => {
     fakeService({ row: EXPIRED, account: true });
     expect((await post({ token: TOKEN })).status).toBe(409);
+  });
+
+  it("answers a link from a revoked invite link as expired and shows nothing", async () => {
+    fakeService({ row: FROM_REVOKED_INVITE });
+    const res = await post({ token: TOKEN });
+    expect(res.status).toBe(410);
+    const body = JSON.stringify(await res.json());
+    expect(body).not.toContain(LIVE.name);
+    expect(body).not.toContain(LIVE.email);
+  });
+
+  it("answers a link from a revoked invite link that set up an account as already set up", async () => {
+    fakeService({ row: FROM_REVOKED_INVITE, account: true });
+    expect((await post({ token: TOKEN })).status).toBe(409);
+  });
+
+  it("still answers a link from an active invite link", async () => {
+    fakeService({ row: { ...LIVE, group_invite: { revoked_at: null } } });
+    expect((await post({ token: TOKEN })).status).toBe(200);
   });
 
   it("fails closed on a lookup error with the same answer as an unknown link", async () => {
