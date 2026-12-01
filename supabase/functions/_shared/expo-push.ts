@@ -233,17 +233,21 @@ export function createExpoPusher(
 
     async finish() {
       let undelivered = 0;
+      let goneAfterSend = 0;
       for (const ids of chunk([...pending.keys()], RECEIPT_BATCH)) {
         const answer = await post<Record<string, Receipt>>(RECEIPTS_URL, { ids });
         const receipts = typeof answer === "string" ? null : answer;
         for (const id of ids) {
           const ticket = pending.get(id)!;
           const receipt = receipts?.[id];
-          if (unregistered(receipt)) forget(ticket.orgId, ticket.token);
-          else if (receipt?.status === "error") undelivered++;
+          if (unregistered(receipt)) {
+            forget(ticket.orgId, ticket.token);
+            goneAfterSend++;
+          } else if (receipt?.status === "error") undelivered++;
         }
       }
       pending.clear();
+      totals.sent -= goneAfterSend;
       if (undelivered > 0) {
         // Expo accepted these, then the phone's push service refused them
         // (bad credentials, rate limits, oversized messages).

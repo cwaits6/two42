@@ -41,8 +41,9 @@ interface AnnouncementsChain extends PromiseLike<{ data: AnnouncementRow[] | nul
   eq(column: string, value: unknown): AnnouncementsChain;
   gte(column: string, value: string): AnnouncementsChain;
   lte(column: string, value: string): AnnouncementsChain;
+  gt(column: string, value: string): AnnouncementsChain;
   order(column: string): AnnouncementsChain;
-  range(from: number, to: number): AnnouncementsChain;
+  limit(count: number): AnnouncementsChain;
 }
 
 interface IdChain<Row> extends PromiseLike<{ data: Row[] | null; error: QueryError }> {
@@ -130,20 +131,25 @@ export async function runAnnouncementPushes(
 ): Promise<AnnouncementPushesSummary> {
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
     const recent: AnnouncementRow[] = [];
-    for (let from = 0;; from += PAGE) {
-      const { data, error } = await supabase
+    // Keyset, not offset: ids are random, so one published between pages can
+    // sort ahead and repeat the last row of the page before.
+    let after: string | null = null;
+    for (;;) {
+      let query = supabase
         .from("announcements")
         .select("id, group_id, title, author_id, groups(name)")
         .eq("org_id", org.id)
         .eq("is_published", true)
         .lte("published_at", deps.now.toISOString())
-        .gte("published_at", new Date(deps.now.getTime() - LOOKBACK_MS).toISOString())
-        .order("id")
-        .range(from, from + PAGE - 1);
+        .gte("published_at", new Date(deps.now.getTime() - LOOKBACK_MS).toISOString());
+      if (after !== null) query = query.gt("id", after);
+      const { data, error } = await query.order("id").limit(PAGE);
       if (error) logError("announcements query failed", error, { ids: { org: org.id } });
       if (error) throw new Error(`announcements query failed: ${error.message}`);
-      recent.push(...(data ?? []));
-      if (!data?.length) break;
+      const page = data ?? [];
+      recent.push(...page);
+      if (page.length < PAGE) break;
+      after = page[page.length - 1].id;
     }
     if (!recent.length) return { sent: 0, sendFailures: 0 };
 

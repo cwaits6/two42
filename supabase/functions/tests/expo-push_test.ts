@@ -203,7 +203,7 @@ Deno.test("receipts are read at the end, and a phone Expo reports gone is forgot
   assertEquals(receiptRequests, [["t-ExponentPushToken[ann]-0", "t-ExponentPushToken[bob]-1"]]);
   const deletes = queries.filter((q) => q.op === "delete").map((q) => q.filters);
   assertEquals(deletes, [["org_id=org-b", 'expo_push_token in ["ExponentPushToken[cat]","ExponentPushToken[bob]"]']]);
-  assertEquals(pusher.totals, { sent: 2, failed: 0, unknown: 0, forgotten: 2 });
+  assertEquals(pusher.totals, { sent: 1, failed: 0, unknown: 0, forgotten: 2 });
 });
 
 Deno.test("a receipt reporting any other error counts the push as failed, not sent, and keeps the phone", async () => {

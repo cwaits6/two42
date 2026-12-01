@@ -48,7 +48,6 @@ function fakeClient(options: FakeOptions = {}) {
     const recorded: Recorded = { table, op: "select", filters: [] };
     queries.push(recorded);
     const values = new Map<string, unknown>();
-    let window: [number, number] | null = null;
     let limit: number | null = null;
     let after: string | null = null;
     const filter = (text: string, column: string, value: unknown) => {
@@ -73,10 +72,6 @@ function fakeClient(options: FakeOptions = {}) {
       lte: (column: string, value: string) => filter(`${column}<=${value}`, column, value),
       in: (column: string, list: readonly string[]) => filter(`${column} in ${JSON.stringify(list)}`, column, list),
       order: () => chain,
-      range: (from: number, to: number) => {
-        window = [from, to + 1];
-        return chain;
-      },
       limit: (count: number) => {
         limit = count;
         return chain;
@@ -89,8 +84,10 @@ function fakeClient(options: FakeOptions = {}) {
       then(resolve: (v: unknown) => unknown) {
         const org = values.get("org_id") as string;
         if (table === "announcements") {
-          const all = options.announcements?.[org] ?? [];
-          return resolve({ data: window ? all.slice(...window) : all, error: null });
+          const all = (options.announcements?.[org] ?? [])
+            .filter((a) => after === null || a.id > after)
+            .sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+          return resolve({ data: limit === null ? all : all.slice(0, limit), error: null });
         }
         if (table === "announcement_push_sends" && recorded.op === "upsert") {
           const fresh = recorded.rows!.map((r) => r.announcement_id as string).filter((id) => !claimed.has(id));
@@ -157,7 +154,7 @@ Deno.test("every chain carries the church being run, and only the last day's pub
     }
     return q.filters.find((f) => f.startsWith("org_id="))?.slice("org_id=".length);
   };
-  assertEquals(queries.map(orgOf), [...Array(7).fill("org-a"), ...Array(5).fill("org-b")]);
+  assertEquals(queries.map(orgOf), [...Array(6).fill("org-a"), ...Array(4).fill("org-b")]);
   assertEquals(queries[0].filters, [
     "org_id=org-a",
     "is_published=true",
@@ -283,4 +280,16 @@ Deno.test("a group larger than one PostgREST page is read to the end", async () 
 
   assertEquals(queries.filter((q) => q.table === "group_members").length, 3);
   assertEquals(pushes[0].notices.map((n) => n.profileId), everyone);
+});
+
+Deno.test("more announcements than one PostgREST page are read by id, each claimed and pushed once", async () => {
+  const all = Array.from({ length: 1500 }, (_, i) => announcement(`a${String(i).padStart(4, "0")}`, "g1"));
+  const { client, queries } = fakeClient({ announcements: { o: all }, members: { g1: ["ann"] } });
+  const { pusher, pushes } = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  const reads = queries.filter((q) => q.table === "announcements");
+  assertEquals(reads.length, 2);
+  assertEquals(reads[1].filters.at(-1), "id>a0999");
+  assertEquals(pushes.length, 1500);
 });
