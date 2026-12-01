@@ -6,8 +6,14 @@ import { expectRequiredConvention } from "@/components/ui/requiredFields.testing
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const auth = { signInWithPassword: vi.fn(), updateUser: vi.fn(), signOut: vi.fn() };
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth }) }));
+const auth = {
+  signInWithPassword: vi.fn(),
+  updateUser: vi.fn(),
+  signOut: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
+};
+const rpc = vi.fn();
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth, rpc }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 const logError = vi.fn();
@@ -114,5 +120,98 @@ describe("SignInSecurityCard password change", () => {
     await changePassword();
     expect(auth.signOut).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+const { RESET_SENT, RESET_TOO_SOON, RESET_RESEND_WAIT_MS } = await import("./SignInSecurityCard");
+
+async function selectReset() {
+  const link = [...document.querySelectorAll("button")].find((b) =>
+    b.textContent?.startsWith("We'll email you a link"),
+  )!;
+  await act(async () => link.click());
+}
+
+const statusText = () => document.querySelector('[role="status"]')?.textContent ?? null;
+const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? null;
+
+describe("SignInSecurityCard password reset", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    rpc.mockResolvedValue({ data: "ada.profile@example.test", error: null });
+    auth.resetPasswordForEmail.mockResolvedValue({ error: null });
+  });
+
+  it("emails the reset link to the address on the account and confirms in place", async () => {
+    await open("Change password");
+    await selectReset();
+    expect(rpc).toHaveBeenCalledWith("get_own_email");
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada.profile@example.test", {
+      redirectTo: `${window.location.origin}/api/auth/callback?next=/update-password`,
+    });
+    expect(statusText()).toBe(RESET_SENT);
+    expect(alertText()).toBeNull();
+  });
+
+  it("uses the sign-in address when the person has no profile", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    await open("Change password");
+    await selectReset();
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada@example.test", expect.anything());
+    expect(statusText()).toBe(RESET_SENT);
+  });
+
+  it("refuses a second send within a minute, and sends again after it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open("Change password");
+      await selectReset();
+      await selectReset();
+      expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+      expect(alertText()).toBe(RESET_TOO_SOON);
+      expect(statusText()).toBeNull();
+
+      vi.advanceTimersByTime(RESET_RESEND_WAIT_MS);
+      await selectReset();
+      expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+      expect(statusText()).toBe(RESET_SENT);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says to wait when auth refuses the send as too soon", async () => {
+    auth.resetPasswordForEmail.mockResolvedValue({ error: { status: 429 } });
+    await open("Change password");
+    await selectReset();
+    expect(alertText()).toBe(RESET_TOO_SOON);
+    expect(statusText()).toBeNull();
+  });
+
+  it("shows an error when the send fails, and sends on the next try", async () => {
+    auth.resetPasswordForEmail
+      .mockResolvedValueOnce({ error: { status: 500 } })
+      .mockResolvedValueOnce({ error: null });
+    await open("Change password");
+    await selectReset();
+    expect(alertText()).toBe("Couldn't send the reset link. Try again.");
+    expect(statusText()).toBeNull();
+    expect(logError).toHaveBeenCalledWith("Failed to send the password link", expect.anything(), {
+      route: "/settings",
+    });
+
+    await selectReset();
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+    expect(statusText()).toBe(RESET_SENT);
+    expect(alertText()).toBeNull();
+  });
+
+  it("sends nothing when the address can't be read", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "down" } });
+    await open("Change password");
+    await selectReset();
+    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(alertText()).toBe("Couldn't send the reset link. Try again.");
   });
 });

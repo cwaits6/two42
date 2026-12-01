@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeEmail } from "@/lib/sanitize";
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,15 @@ import { Check, KeyRound, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { logError } from "@/lib/log";
 import { signOutOtherSessions } from "@/lib/auth/signOutOtherSessions";
+import { passwordResetRedirect } from "@/lib/auth/passwordReset";
+
+/** Auth refuses a second recovery email to one account within this window. */
+export const RESET_RESEND_WAIT_MS = 60_000;
+export const RESET_SENT = "We've emailed you a link to reset your password.";
+export const RESET_TOO_SOON =
+  "We just emailed you a link. Check your email, or wait a minute before asking for another.";
+
+type ResetNotice = { kind: "sent" | "notSent"; text: string } | null;
 
 interface SignInSecurityCardProps {
   currentEmail: string;
@@ -71,6 +79,9 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
   const [errors, setErrors] = useState<FieldErrors>({});
   // An object, so a second submit with the same first error still refocuses.
   const [focusTarget, setFocusTarget] = useState<{ id: Field } | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState<ResetNotice>(null);
+  const [resetSentAt, setResetSentAt] = useState<number | null>(null);
   const supabase = createClient();
 
   // Focus waits for the render that ties the message to the field, so a
@@ -102,6 +113,43 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
       for (const f of cleared) delete next[f];
       return next;
     });
+  };
+
+  const sendResetLink = async () => {
+    if (resetSentAt !== null && Date.now() - resetSentAt < RESET_RESEND_WAIT_MS) {
+      setResetNotice({ kind: "notSent", text: RESET_TOO_SOON });
+      return;
+    }
+    setResetBusy(true);
+    setResetNotice(null);
+    const own = await supabase.rpc("get_own_email");
+    if (own.error) {
+      setResetBusy(false);
+      logError("Failed to read the address for a password reset", own.error, { route: "/settings" });
+      setResetNotice({ kind: "notSent", text: failureMessage("send the reset link") });
+      return;
+    }
+    // An operator who belongs to no church has no profile row; their sign-in
+    // address is the one on the page.
+    const email = own.data ?? currentEmail;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: passwordResetRedirect(window.location.origin),
+    });
+    setResetBusy(false);
+    if (error?.status === 429) {
+      setResetNotice({ kind: "notSent", text: RESET_TOO_SOON });
+      return;
+    }
+    if (error) {
+      logError("Failed to send the password link", error, { route: "/settings" });
+      setResetNotice({
+        kind: "notSent",
+        text: failureMessage("send the reset link", error.status || "network"),
+      });
+      return;
+    }
+    setResetSentAt(Date.now());
+    setResetNotice({ kind: "sent", text: RESET_SENT });
   };
 
   const handlePasswordSave = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -226,13 +274,25 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
               <FieldError fieldId="current-password" message={errors["current-password"]} />
               <p className="text-base text-muted-foreground">
                 Can&apos;t remember it?{" "}
-                <Link
-                  href="/forgot-password"
-                  className="font-semibold text-brand-primary-text underline underline-offset-2"
+                <button
+                  type="button"
+                  onClick={sendResetLink}
+                  disabled={resetBusy}
+                  className="min-h-11 text-left font-semibold text-brand-primary-text underline underline-offset-2 disabled:opacity-60"
                 >
-                  We&apos;ll email you a link to reset it.
-                </Link>
+                  {resetBusy ? "Sending…" : "We'll email you a link to reset it."}
+                </button>
               </p>
+              {resetNotice?.kind === "sent" && (
+                <p role="status" className="text-base font-semibold text-foreground">
+                  {resetNotice.text}
+                </p>
+              )}
+              {resetNotice?.kind === "notSent" && (
+                <p role="alert" className="text-base text-destructive">
+                  {resetNotice.text}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
