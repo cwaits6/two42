@@ -1,6 +1,6 @@
 // Hand copy of supabase/seed.sql for the demo backend, checked against it by
-// seedPeople.test.ts: the seeded households, people and groups. Group A's id is a migration-made value in a real
-// database, so it is fixed here.
+// seedPeople.test.ts: the seeded households, people and groups. Group A's id
+// is a migration-made value in a real database, so it is fixed here.
 import type { DemoGroup, DemoHousehold, DemoPerson } from "./types";
 
 export const DEMO_GROUPS: DemoGroup[] = [
