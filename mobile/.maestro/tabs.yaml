@@ -121,3 +121,36 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-8-profile
+# Switching group from another tab's chip, after More held history, closes
+# the sheet and opens the chosen group.
+- tapOn:
+    id: "BackButton"
+- scrollUntilVisible:
+    element:
+      text: "Notifications"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn: "Notifications"
+- tapOn:
+    id: "BackButton"
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-prayer
+- tapOn:
+    id: "group-chip"
+- scrollUntilVisible:
+    element:
+      id: "group-row-c0000000-0000-0000-0000-00000000000b"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn:
+    id: "group-row-c0000000-0000-0000-0000-00000000000b"
+- extendedWaitUntil:
+    notVisible: "Switch group"
+    timeout: 10000
+- assertVisible:
+    id: "group-chip"
+    text: "Group B.*"
