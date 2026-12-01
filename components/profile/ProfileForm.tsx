@@ -330,6 +330,9 @@ export function ProfileForm({
         .eq("id", profile.id)
         .select("id");
       if (error || !saved?.length) throw error ?? new Error("No profile row updated");
+      // The profile no longer shows the photo even if the delete below fails.
+      setAvatarUrl(null);
+      router.refresh();
       // Only the person's own upload: the church's photo is stored under its own key,
       // so "Use your church's value" can bring it back.
       await deleteImage("avatar", relObjectPath("profiles", profile.id, "avatar"));
@@ -340,10 +343,8 @@ export function ProfileForm({
     } finally {
       setUploadingAvatar(false);
     }
-    setAvatarUrl(null);
     setConfirmingRemovePhoto(false);
     toast.success("Photo removed.");
-    router.refresh();
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {

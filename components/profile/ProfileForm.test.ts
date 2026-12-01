@@ -734,6 +734,8 @@ describe("ProfileForm Remove photo", () => {
     await removePhoto();
 
     expect(toast.error).toHaveBeenCalledWith("Couldn't remove the photo. Try again.");
+    expect(document.getElementById("profile-photo")?.textContent).toContain("AL");
+    expect(refresh).toHaveBeenCalledOnce();
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Remove photo")!;
