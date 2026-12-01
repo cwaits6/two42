@@ -41,6 +41,8 @@ interface AnnouncementsChain extends PromiseLike<{ data: AnnouncementRow[] | nul
   eq(column: string, value: unknown): AnnouncementsChain;
   gte(column: string, value: string): AnnouncementsChain;
   lte(column: string, value: string): AnnouncementsChain;
+  order(column: string): AnnouncementsChain;
+  range(from: number, to: number): AnnouncementsChain;
 }
 
 interface IdChain<Row> extends PromiseLike<{ data: Row[] | null; error: QueryError }> {
@@ -120,16 +122,23 @@ export async function runAnnouncementPushes(
   deps: { now: Date; pusher: ExpoPusher },
 ): Promise<AnnouncementPushesSummary> {
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
-    const { data: recent, error } = await supabase
-      .from("announcements")
-      .select("id, group_id, title, author_id, groups(name)")
-      .eq("org_id", org.id)
-      .eq("is_published", true)
-      .lte("published_at", deps.now.toISOString())
-      .gte("published_at", new Date(deps.now.getTime() - LOOKBACK_MS).toISOString());
-    if (error) logError("announcements query failed", error, { ids: { org: org.id } });
-    if (error) throw new Error(`announcements query failed: ${error.message}`);
-    if (!recent?.length) return { sent: 0, sendFailures: 0 };
+    const recent: AnnouncementRow[] = [];
+    for (let from = 0;; from += PAGE) {
+      const { data, error } = await supabase
+        .from("announcements")
+        .select("id, group_id, title, author_id, groups(name)")
+        .eq("org_id", org.id)
+        .eq("is_published", true)
+        .lte("published_at", deps.now.toISOString())
+        .gte("published_at", new Date(deps.now.getTime() - LOOKBACK_MS).toISOString())
+        .order("id")
+        .range(from, from + PAGE - 1);
+      if (error) logError("announcements query failed", error, { ids: { org: org.id } });
+      if (error) throw new Error(`announcements query failed: ${error.message}`);
+      recent.push(...(data ?? []));
+      if (!data?.length) break;
+    }
+    if (!recent.length) return { sent: 0, sendFailures: 0 };
 
     const { data: claimed, error: claimError } = await supabase
       .from("announcement_push_sends")
@@ -153,13 +162,16 @@ export async function runAnnouncementPushes(
           body: announcement.groups ? `New announcement in ${announcement.groups.name}` : "New announcement",
           data: { kind: "announcement", groupId: announcement.group_id, announcementId: announcement.id },
         })));
-        if (pushed.failed > 0 && pushed.sent === 0) {
+        if (pushed.failed > 0 && pushed.sent === 0 && pushed.unknown === 0) {
           throw new Error(`Expo accepted none of ${pushed.failed} push(es)`);
         }
-        // Some phones have it, so the claim stays: a retry would push it to
-        // them again.
-        if (pushed.failed > 0) {
-          itemFailures.push({ item: announcement.id, error: `${pushed.failed} push(es) failed` });
+        // Some phones have it, or may, so the claim stays: a retry could push
+        // it to them again.
+        if (pushed.failed > 0 || pushed.unknown > 0) {
+          itemFailures.push({
+            item: announcement.id,
+            error: `${pushed.failed} push(es) failed, ${pushed.unknown} unconfirmed`,
+          });
         }
         sent++;
       } catch (err) {

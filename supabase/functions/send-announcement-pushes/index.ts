@@ -41,14 +41,17 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     });
     await pusher.finish();
 
+    // A receipt error is only known after finish(), so it is not in run.
+    const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
     // One line at most, and none for a firing that did nothing.
-    if (run.announcements > 0 || run.failed.length > 0 || run.failedItems.length > 0) {
+    if (run.announcements > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
       logInfo("announcement push run", {
         route: "send-announcement-pushes",
         ids: {
           announcements: run.announcements,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
+          pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
           orgsFailed: run.failed.length,
           announcementsFailed: run.failedItems.length,
@@ -56,7 +59,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       });
     }
     return new Response(JSON.stringify({ ...run, pushes: pusher.totals }), {
-      status: run.failed.length > 0 || run.failedItems.length > 0 ? 500 : 200,
+      status: run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {

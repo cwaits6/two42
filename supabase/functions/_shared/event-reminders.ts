@@ -339,7 +339,9 @@ export async function runEventReminders(
 
       try {
         const pushed = await deps.push(org, mailed.filter((r) => settled.has(r.profileId)));
-        if (pushed.failed > 0) throw new Error(`${pushed.failed} push(es) failed`);
+        if (pushed.failed > 0 || pushed.unknown > 0) {
+          throw new Error(`${pushed.failed} push(es) failed, ${pushed.unknown} unconfirmed`);
+        }
       } catch (err) {
         itemFailures.push({
           item: date.recordEventId,

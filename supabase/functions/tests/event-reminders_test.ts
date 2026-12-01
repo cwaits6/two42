@@ -159,7 +159,7 @@ function deps(
       },
       push: (org: Org, sent: EventReminder[]) => {
         pushed.push(sent.map((r) => `${org.id}:${r.date.recordEventId}:${r.profileId}`));
-        return Promise.resolve({ sent: sent.length, failed: 0 });
+        return Promise.resolve({ sent: sent.length, failed: 0, unknown: 0 });
       },
     },
   };
@@ -432,10 +432,10 @@ Deno.test("a push that fails is recorded for its event and the emails still coun
 Deno.test("pushes Expo did not accept are recorded for their event", async () => {
   const { client } = fakeClient({ events: { o: [event("e", 3)] }, claims: { e: [[claim("ann")]] } });
   const { deps: d } = deps();
-  d.push = () => Promise.resolve({ sent: 0, failed: 2 });
+  d.push = () => Promise.resolve({ sent: 0, failed: 2, unknown: 0 });
   const summary = await runEventReminders(client, [church("o")], d);
   assertEquals(summary.emailsSent, 1);
-  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: 2 push(es) failed" }]);
+  assertEquals(summary.failedItems, [{ org: "o", item: "e", error: "push failed: 2 push(es) failed, 0 unconfirmed" }]);
 });
 
 Deno.test("a reminder notification opens a date edited on its own, or else the event its record is kept under", () => {

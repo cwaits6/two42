@@ -90,6 +90,20 @@ describe("createClient — who the request is", () => {
     expect(requestClientConfig().global?.headers?.Authorization).toBe(`Bearer ${GOOD}`);
   });
 
+  it("forwards a bearer token when the only auth cookie is a sign-in code verifier", async () => {
+    requestCookies = [{ name: "sb-127-auth-token-code-verifier", value: "verifier" }];
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
+    await createClient();
+    expect(requestClientConfig().global?.headers?.Authorization).toBe(`Bearer ${GOOD}`);
+  });
+
+  it("treats a chunked session cookie as an auth cookie", async () => {
+    requestCookies = [{ name: "sb-127-auth-token.0", value: "base64-session" }];
+    requestHeaders = { authorization: `Bearer ${GOOD}` };
+    await createClient();
+    expect(getUser).not.toHaveBeenCalled();
+  });
+
   it("lets the cookies win when a request carries both", async () => {
     requestCookies = [AUTH_COOKIE];
     requestHeaders = { authorization: `Bearer ${GOOD}` };

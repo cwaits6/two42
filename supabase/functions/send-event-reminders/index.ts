@@ -322,7 +322,9 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
     if (mode === "dates") {
       const run = await runDatesMode(supabase, orgs);
       // One line at most, and none for a firing that did nothing.
-      if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0) {
+      // A receipt error is only known after finish(), so it is not in failedItems.
+      const pushesFailed = run.pushes.failed > 0 || run.pushes.unknown > 0;
+      if (run.due > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
         logInfo("dates run", {
           route: "send-event-reminders",
           ids: {
@@ -331,6 +333,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
             rejected: run.emailsFailed,
             pushed: run.pushes.sent,
             pushesFailed: run.pushes.failed,
+            pushesUnconfirmed: run.pushes.unknown,
             phonesForgotten: run.pushes.forgotten,
             capped: run.capped,
             orgsFailed: run.failed.length,
@@ -343,7 +346,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
       // Running out of time or being rate limited is not a failure: the next
       // firing of the cycle picks up what is left through the sent record.
       return new Response(JSON.stringify({ mode, ...run }), {
-        status: run.failed.length > 0 || run.failedItems.length > 0 ? 500 : 200,
+        status: run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed ? 500 : 200,
         headers: { "Content-Type": "application/json" },
       });
     }

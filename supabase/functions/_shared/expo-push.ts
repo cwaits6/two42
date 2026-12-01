@@ -17,6 +17,8 @@ const RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 const SEND_BATCH = 100;
 const RECEIPT_BATCH = 1000;
 const IN_CHUNK = 100;
+/** PostgREST truncates a response at max_rows without an error. */
+const PAGE = 1000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /** What the phone app opens when the notification is tapped. */
@@ -44,6 +46,8 @@ interface DeviceRow {
 interface DevicesChain extends PromiseLike<{ data: DeviceRow[] | null; error: QueryError }> {
   eq(column: string, value: unknown): DevicesChain;
   in(column: string, values: readonly string[]): DevicesChain;
+  order(column: string): DevicesChain;
+  range(from: number, to: number): DevicesChain;
 }
 
 interface ForgetChain extends PromiseLike<{ error: QueryError }> {
@@ -63,9 +67,12 @@ export interface PushDevicesClient {
 export interface PushResult {
   /** Messages Expo accepted. */
   sent: number;
-  /** Messages Expo refused, or that never reached it. A phone Expo reports
-   * gone is forgotten, not failed. */
+  /** Messages Expo refused. A phone Expo reports gone is forgotten, not
+   * failed. */
   failed: number;
+  /** Messages whose send got no readable answer (a timeout, a dropped
+   * connection): Expo may have accepted them, so they must not be resent. */
+  unknown: number;
 }
 
 export interface PushTotals extends PushResult {
@@ -102,7 +109,7 @@ export function createExpoPusher(
   opts: { accessToken?: string; fetch?: typeof fetch } = {},
 ): ExpoPusher {
   const fetchFn = opts.fetch ?? fetch;
-  const totals: PushTotals = { sent: 0, failed: 0, forgotten: 0 };
+  const totals: PushTotals = { sent: 0, failed: 0, unknown: 0, forgotten: 0 };
   // Every phone a ticket or receipt can still report gone, by church.
   const pending = new Map<string, { orgId: string; token: string }>();
   const gone = new Map<string, Set<string>>();
@@ -113,7 +120,9 @@ export function createExpoPusher(
     gone.set(orgId, tokens);
   };
 
-  async function post<T>(url: string, body: unknown): Promise<T | null> {
+  /** "refused" when Expo answered with an error status, "unknown" when no
+   * readable answer came back. */
+  async function post<T>(url: string, body: unknown): Promise<T | "refused" | "unknown"> {
     try {
       const response = await fetchFn(url, {
         method: "POST",
@@ -127,28 +136,33 @@ export function createExpoPusher(
       });
       if (!response.ok) {
         logWarn("Expo push request refused", undefined, { ids: { status: response.status } });
-        return null;
+        return "refused";
       }
       const parsed = await response.json() as { data?: T };
-      return parsed.data ?? null;
+      return parsed.data ?? "unknown";
     } catch (err) {
       logWarn("Expo push request failed", err);
-      return null;
+      return "unknown";
     }
   }
 
   async function readDevices(orgId: string, toggle: PushSwitch, profileIds: string[]): Promise<DeviceRow[]> {
     const rows: DeviceRow[] = [];
     for (const part of chunk(profileIds, IN_CHUNK)) {
-      const { data, error } = await supabase
-        .from("push_devices")
-        .select("profile_id, expo_push_token")
-        .eq("org_id", orgId)
-        .eq(toggle, true)
-        .in("profile_id", part);
-      if (error) logError("push_devices query failed", error, { ids: { org: orgId } });
-      if (error) throw new Error(`push_devices query failed: ${error.message}`);
-      rows.push(...(data ?? []));
+      for (let from = 0;; from += PAGE) {
+        const { data, error } = await supabase
+          .from("push_devices")
+          .select("profile_id, expo_push_token")
+          .eq("org_id", orgId)
+          .eq(toggle, true)
+          .in("profile_id", part)
+          .order("id")
+          .range(from, from + PAGE - 1);
+        if (error) logError("push_devices query failed", error, { ids: { org: orgId } });
+        if (error) throw new Error(`push_devices query failed: ${error.message}`);
+        rows.push(...(data ?? []));
+        if (!data?.length) break;
+      }
     }
     return rows;
   }
@@ -157,7 +171,7 @@ export function createExpoPusher(
     totals,
 
     async push(orgId, toggle, notices) {
-      const result: PushResult = { sent: 0, failed: 0 };
+      const result: PushResult = { sent: 0, failed: 0, unknown: 0 };
       if (notices.length === 0) return result;
       const devices = await readDevices(orgId, toggle, [...new Set(notices.map((n) => n.profileId))]);
       const tokensOf = new Map<string, string[]>();
@@ -176,8 +190,12 @@ export function createExpoPusher(
 
       for (const batch of chunk(messages, SEND_BATCH)) {
         const tickets = await post<Ticket[]>(SEND_URL, batch);
-        if (!tickets || tickets.length !== batch.length) {
+        if (tickets === "refused") {
           result.failed += batch.length;
+          continue;
+        }
+        if (tickets === "unknown" || tickets.length !== batch.length) {
+          result.unknown += batch.length;
           continue;
         }
         tickets.forEach((ticket, i) => {
@@ -193,13 +211,15 @@ export function createExpoPusher(
       }
       totals.sent += result.sent;
       totals.failed += result.failed;
+      totals.unknown += result.unknown;
       return result;
     },
 
     async finish() {
       let undelivered = 0;
       for (const ids of chunk([...pending.keys()], RECEIPT_BATCH)) {
-        const receipts = await post<Record<string, Receipt>>(RECEIPTS_URL, { ids });
+        const answer = await post<Record<string, Receipt>>(RECEIPTS_URL, { ids });
+        const receipts = typeof answer === "string" ? null : answer;
         for (const id of ids) {
           const ticket = pending.get(id)!;
           const receipt = receipts?.[id];

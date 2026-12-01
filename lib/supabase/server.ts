@@ -5,7 +5,8 @@ import { logWarn } from "@/lib/log";
 type NamedCookie = { name: string };
 
 export function hasAuthCookie(all: NamedCookie[]): boolean {
-  return all.some((c) => c.name.includes("auth-token"));
+  // A session cookie, possibly chunked (`.0`, `.1`); not the PKCE `-code-verifier`.
+  return all.some((c) => /-auth-token(\.\d+)?$/.test(c.name));
 }
 
 export function bearerToken(requestHeaders: Pick<Headers, "get">): string | null {

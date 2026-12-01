@@ -77,7 +77,10 @@ function fakeClient(options: FakeOptions = {}) {
       },
       then(resolve: (v: unknown) => unknown) {
         const org = values.get("org_id") as string;
-        if (table === "announcements") return resolve({ data: options.announcements?.[org] ?? [], error: null });
+        if (table === "announcements") {
+          const all = options.announcements?.[org] ?? [];
+          return resolve({ data: window ? all.slice(...window) : all, error: null });
+        }
         if (table === "announcement_push_sends" && recorded.op === "upsert") {
           const fresh = recorded.rows!.map((r) => r.announcement_id as string).filter((id) => !claimed.has(id));
           fresh.forEach((id) => claimed.add(id));
@@ -103,10 +106,10 @@ function fakeClient(options: FakeOptions = {}) {
   return { client: { from } as unknown as AnnouncementPushesClient, queries, claimed };
 }
 
-function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) => ({ sent: notices.length, failed: 0 })) {
+function fakePusher(answer: (notices: PushNotice[]) => PushResult = (notices) => ({ sent: notices.length, failed: 0, unknown: 0 })) {
   const pushes: Array<{ orgId: string; toggle: PushSwitch; notices: PushNotice[] }> = [];
   const pusher: ExpoPusher = {
-    totals: { sent: 0, failed: 0, forgotten: 0 },
+    totals: { sent: 0, failed: 0, unknown: 0, forgotten: 0 },
     push: (orgId, toggle, notices) => {
       pushes.push({ orgId, toggle, notices });
       return Promise.resolve(answer(notices));
@@ -129,7 +132,7 @@ Deno.test("every chain carries the church being run, and only the last day's pub
   const orgOf = (q: Recorded) =>
     q.filters.find((f) => f.startsWith("org_id="))?.slice("org_id=".length) ??
       q.rows?.[0]?.org_id;
-  assertEquals(queries.map(orgOf), ["org-a", "org-a", "org-a", "org-a", "org-b", "org-b", "org-b", "org-b"]);
+  assertEquals(queries.map(orgOf), ["org-a", "org-a", "org-a", "org-a", "org-a", "org-b", "org-b", "org-b", "org-b", "org-b"]);
   assertEquals(queries[0].filters, [
     "org_id=org-a",
     "is_published=true",
@@ -205,7 +208,7 @@ Deno.test("an announcement Expo accepted none of is released for the next firing
     announcements: { o: [announcement("a1", "g1")] },
     members: { g1: ["ann", "bob"] },
   });
-  const { pusher } = fakePusher((notices) => ({ sent: 0, failed: notices.length }));
+  const { pusher } = fakePusher((notices) => ({ sent: 0, failed: notices.length, unknown: 0 }));
   const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
 
   assertEquals(run.announcements, 0);
@@ -222,11 +225,24 @@ Deno.test("an announcement some phones got keeps its claim and records the pushe
     announcements: { o: [announcement("a1", "g1")] },
     members: { g1: ["ann", "bob"] },
   });
-  const { pusher } = fakePusher(() => ({ sent: 1, failed: 1 }));
+  const { pusher } = fakePusher(() => ({ sent: 1, failed: 1, unknown: 0 }));
   const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
 
   assertEquals(run.announcements, 1);
-  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "1 push(es) failed" }]);
+  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "1 push(es) failed, 0 unconfirmed" }]);
+  assertEquals([...claimed], ["a1"]);
+  assertEquals(queries.filter((q) => q.op === "delete").length, 0);
+});
+
+Deno.test("an announcement whose send got no answer keeps its claim", async () => {
+  const { client, queries, claimed } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann", "bob"] },
+  });
+  const { pusher } = fakePusher((notices) => ({ sent: 0, failed: 0, unknown: notices.length }));
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher });
+
+  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "0 push(es) failed, 2 unconfirmed" }]);
   assertEquals([...claimed], ["a1"]);
   assertEquals(queries.filter((q) => q.op === "delete").length, 0);
 });
