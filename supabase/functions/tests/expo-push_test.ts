@@ -59,12 +59,14 @@ function fakeClient(devices: Device[]) {
 type Ticket = { status: "ok"; id: string } | { status: "error"; details: { error: string } };
 
 /**
- * Expo's two endpoints. `ticket` answers each sent message; `receipts` names
- * the ticket ids whose receipt says the phone is gone.
+ * Expo's two endpoints. `ticket` answers each sent message; `receiptsGone`
+ * names the ticket ids whose receipt says the phone is gone, `receiptsFailed`
+ * those whose receipt reports any other error.
  */
 function expo(opts: {
   ticket?: (to: string, n: number) => Ticket;
   receiptsGone?: string[];
+  receiptsFailed?: string[];
   sendStatus?: number;
 } = {}) {
   const sends: Array<Array<{ to: string; title: string; body: string; data: unknown }>> = [];
@@ -90,6 +92,8 @@ function expo(opts: {
         id,
         opts.receiptsGone?.includes(id)
           ? { status: "error", details: { error: "DeviceNotRegistered" } }
+          : opts.receiptsFailed?.includes(id)
+          ? { status: "error", details: { error: "InvalidCredentials" } }
           : { status: "ok" },
       ]),
     );
@@ -182,6 +186,21 @@ Deno.test("receipts are read at the end, and a phone Expo reports gone is forgot
   const deletes = queries.filter((q) => q.op === "delete").map((q) => q.filters);
   assertEquals(deletes, [["org_id=org-b", 'expo_push_token in ["ExponentPushToken[cat]","ExponentPushToken[bob]"]']]);
   assertEquals(pusher.totals, { sent: 2, failed: 0, forgotten: 2 });
+});
+
+Deno.test("a receipt reporting any other error counts the push as failed, not sent, and keeps the phone", async () => {
+  const { client, queries } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" },
+    { org: "org-a", profile: "bob", token: "ExponentPushToken[bob]" },
+  ]);
+  const { fetchFn } = expo({ receiptsFailed: ["t-ExponentPushToken[bob]-1"] });
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  assertEquals(await pusher.push("org-a", "announcements", [notice("ann"), notice("bob")]), { sent: 2, failed: 0 });
+  await pusher.finish();
+
+  assertEquals(pusher.totals, { sent: 1, failed: 1, forgotten: 0 });
+  assertEquals(queries.filter((q) => q.op === "delete").length, 0);
 });
 
 Deno.test("a refused batch counts as failed and the run goes on", async () => {

@@ -64,7 +64,7 @@ The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each h
 
 ### Phone notifications
 
-Both functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` and logged, and the run answers 500; a phone Expo reports as no longer registered is forgotten, not counted as refused.
+Both functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` and logged, and the run answers 500. A push whose receipt reports an error is counted as failed rather than sent and logged; a phone Expo reports as no longer registered is forgotten, not counted as refused.
 
 ### send-supper-reminders
 
