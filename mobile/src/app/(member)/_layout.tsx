@@ -4,20 +4,15 @@ import { useEffect } from "react";
 
 import { MemberProvider } from "@/member/MemberContext";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
-import { pushTarget } from "@/push/routing";
+import { openTap } from "@/push/routing";
 import { pushDevices } from "@/services";
 import { stackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
   const router = useRouter();
   useEffect(() => {
-    const open = (response: Notifications.NotificationResponse | null) => {
-      if (!response) return;
-      // Cleared once handled, or the next mount (another member's, after a sign-in) would open it again.
-      Notifications.clearLastNotificationResponse();
-      const target = pushTarget(response.notification.request.content.data);
-      if (target) router.push(target as Href);
-    };
+    const open = (response: Notifications.NotificationResponse | null) =>
+      openTap(response, Notifications.clearLastNotificationResponse, (target) => router.push(target as Href));
     // A tap that launched the app arrives before this listener exists.
     open(Notifications.getLastNotificationResponse());
     const subscription = Notifications.addNotificationResponseReceivedListener(open);

@@ -26,3 +26,18 @@ export function pushTarget(data: unknown): string | null {
   }
   return null;
 }
+
+/**
+ * Opens a tapped notification's screen. The tap is cleared first, or the next
+ * mount (another member's, after a sign-in) would open it again.
+ */
+export function openTap(
+  response: { notification: { request: { content: { data?: unknown } } } } | null,
+  clear: () => void,
+  navigate: (target: string) => void,
+): void {
+  if (!response) return;
+  clear();
+  const target = pushTarget(response.notification.request.content.data);
+  if (target) navigate(target);
+}

@@ -1,4 +1,4 @@
-import { pushTarget } from "./routing";
+import { openTap, pushTarget } from "./routing";
 
 const GROUP = "c0000000-0000-0000-0000-00000000000b";
 const EVENT = "e0000000-0000-0000-0000-000000000001";
@@ -35,5 +35,33 @@ describe("pushTarget", () => {
     ["text for data", "event_reminder"],
   ])("opens nothing for %s", (_, data) => {
     expect(pushTarget(data)).toBeNull();
+  });
+});
+
+describe("openTap", () => {
+  const tap = (data: unknown) => ({ notification: { request: { content: { data } } } });
+
+  it("clears the tap before opening its screen", () => {
+    const calls: string[] = [];
+    openTap(
+      tap({ kind: "announcement", groupId: GROUP, announcementId: ANNOUNCEMENT }),
+      () => calls.push("clear"),
+      (target) => calls.push(target),
+    );
+    expect(calls).toEqual(["clear", `/g/${GROUP}/announcements/${ANNOUNCEMENT}`]);
+  });
+
+  it("clears a tap it can't open, so it isn't tried again", () => {
+    const clear = jest.fn();
+    const navigate = jest.fn();
+    openTap(tap({ kind: "unknown", groupId: GROUP }), clear, navigate);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("does nothing without a tap", () => {
+    const clear = jest.fn();
+    openTap(null, clear, jest.fn());
+    expect(clear).not.toHaveBeenCalled();
   });
 });
