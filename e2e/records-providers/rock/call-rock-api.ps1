@@ -26,8 +26,11 @@ try {
         $status = $null
         $body = ''
         $answer = 'no response'
+        # The client timeout bounds one request; this bounds it by the deadline too.
+        $remaining = [Math]::Max(1000, ($deadline - $started).TotalMilliseconds)
+        $cancel = New-Object System.Threading.CancellationTokenSource ([int] $remaining)
         try {
-            $response = $client.GetAsync($url).GetAwaiter().GetResult()
+            $response = $client.GetAsync($url, $cancel.Token).GetAwaiter().GetResult()
             $status = [int] $response.StatusCode
             $answer = "$status"
             if ($response.Headers.Location) {
@@ -37,6 +40,9 @@ try {
         }
         catch {
             $body = $_.Exception.GetBaseException().Message
+        }
+        finally {
+            $cancel.Dispose()
         }
 
         if ($status -eq 200) {
@@ -59,7 +65,7 @@ try {
 
         # A running Rock that refuses the key will not change its mind.
         $refused = $status -eq 401 -or $status -eq 403
-        if ($refused -or (Get-Date) -gt $deadline) {
+        if ($refused -or (Get-Date) -ge $deadline) {
             Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value $answer
             $excerpt = if ($body.Length -gt 2000) { $body.Substring(0, 2000) } else { $body }
             Write-Output $excerpt
@@ -68,7 +74,7 @@ try {
             }
             throw "Rock did not answer 200 with JSON within $Minutes minutes."
         }
-        Start-Sleep -Seconds 15
+        Start-Sleep -Milliseconds ([int] [Math]::Max(0, [Math]::Min(15000, ($deadline - (Get-Date)).TotalMilliseconds)))
     }
 }
 finally {

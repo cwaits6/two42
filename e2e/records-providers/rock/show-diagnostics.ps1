@@ -22,7 +22,12 @@ catch {
 Write-Output '--- Rock log files ---'
 Get-ChildItem -Path (Join-Path $SitePath 'App_Data\Logs') -File -ErrorAction SilentlyContinue | ForEach-Object {
     Write-Output "== $($_.Name)"
-    Get-Content -Path $_.FullName -Tail 100
+    try {
+        Get-Content -Path $_.FullName -Tail 100 -ErrorAction Stop
+    }
+    catch {
+        Write-Output "Could not read it: $($_.Exception.GetBaseException().Message)"
+    }
 }
 
 Write-Output '--- Application event log errors ---'
