@@ -7,25 +7,27 @@ import { groupInitials } from "@/shared/groups";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Text } from "@/ui/Text";
 
-/** The group's name in the header; it opens the group switcher. */
-export function GroupChip() {
+/** The group's name, or All groups, in the header; it opens the group switcher. */
+export function GroupChip({ all = false }: { all?: boolean }) {
   const { group } = useGroup();
   const router = useRouter();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${group.name}. Switch group`}
+      accessibilityLabel={all ? "Switch group. Showing all groups" : `${group.name}. Switch group`}
       onPress={() => router.push("/switch-group")}
       style={({ pressed }) => [styles.chip, pressed && { opacity: 0.7 }]}
       testID="group-chip"
     >
-      <View style={[styles.tile, { backgroundColor: group.color }]}>
-        <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
-          {groupInitials(group.name)}
-        </Text>
-      </View>
+      {all ? null : (
+        <View style={[styles.tile, { backgroundColor: group.color }]}>
+          <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
+            {groupInitials(group.name)}
+          </Text>
+        </View>
+      )}
       <Text variant="bodyStrong" numberOfLines={1} maxFontSizeMultiplier={1.4} style={styles.name}>
-        {group.name}
+        {all ? "All groups" : group.name}
       </Text>
       <SymbolView name="chevron.down" size={12} tintColor={colors.muted} />
     </Pressable>

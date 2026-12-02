@@ -1,14 +1,18 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { Linking, StyleSheet } from "react-native";
 
+import { offersAllGroups } from "@/groups/activeGroup";
 import { useGroup } from "@/member/GroupContext";
+import { useMember } from "@/member/MemberContext";
+import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
 import { EventRow } from "@/screens/EventRow";
 import { GroupChip } from "@/screens/GroupChip";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { usePraying } from "@/screens/usePraying";
-import { backend } from "@/services";
+import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
+import { useStore } from "@/shared/store";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventTime } from "@/shared/zone";
@@ -33,7 +37,13 @@ function SectionHead({ title, action, onAction }: { title: string; action?: stri
   );
 }
 
-export default function GroupHome() {
+export default function Home() {
+  const all = useStore(activeGroup.allGroups);
+  const { groups } = useMember();
+  return all && offersAllGroups(groups) ? <AllGroupsHome /> : <GroupHome />;
+}
+
+function GroupHome() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = `/g/${group.groupId}`;

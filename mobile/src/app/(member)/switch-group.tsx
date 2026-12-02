@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { offersAllGroups } from "@/groups/activeGroup";
 import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
 import { activeGroup } from "@/services";
@@ -14,18 +15,41 @@ import { Text } from "@/ui/Text";
 
 export default function SwitchGroup() {
   const { groups } = useMember();
-  const current = useStore(activeGroup);
+  const lastGroup = useStore(activeGroup);
+  const all = useStore(activeGroup.allGroups) && offersAllGroups(groups);
+  const current = all ? null : lastGroup;
   const router = useRouter();
+  const check = <SymbolView name="checkmark" size={18} tintColor={colors.clayText} />;
 
   async function choose(groupId: string) {
     await activeGroup.select(groupId);
+    await activeGroup.showAll(false);
     groupSwitch.choose(groupId);
+    router.back();
+  }
+
+  async function chooseAll() {
+    await activeGroup.showAll(true);
+    groupSwitch.chooseAll();
     router.back();
   }
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
       <Text variant="title">Switch group</Text>
+      {offersAllGroups(groups) ? (
+        <RowGroup>
+          <Row
+            testID="group-row-all"
+            icon="square.grid.2x2"
+            label="All groups"
+            detail="Home for every group"
+            selected={all}
+            onPress={() => void chooseAll()}
+            trailing={all ? check : undefined}
+          />
+        </RowGroup>
+      ) : null}
       <RowGroup title="Your groups">
         {groups.map((group) => (
           <Row
@@ -42,9 +66,7 @@ export default function SwitchGroup() {
                 </Text>
               </View>
             }
-            trailing={
-              group.groupId === current ? <SymbolView name="checkmark" size={18} tintColor={colors.clayText} /> : undefined
-            }
+            trailing={group.groupId === current ? check : undefined}
           />
         ))}
       </RowGroup>
