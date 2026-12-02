@@ -126,6 +126,18 @@
       "description": "Hold @opentelemetry/resources on 2.x",
       "matchPackageNames": ["@opentelemetry/resources"],
       "allowedVersions": "<3.0.0"
+    },
+    // Last so it overrides the preset's automerge. The phone app's native
+    // packages must match its Expo SDK (`npx expo install --fix`), and the
+    // simulator check that would catch a mismatch is not a required check.
+    // nosemgrep: package_managers.renovate.renovate-missing-minimum-release-age
+    // minimumReleaseAge is inherited from local>cwaits6/renovate-config.
+    {
+      "description": "Phone app: one weekly PR for a person to merge",
+      "matchFileNames": ["mobile/**"],
+      "groupName": "phone app dependencies",
+      "schedule": ["before 6am on Monday"],
+      "automerge": false
     }
   ]
 }
