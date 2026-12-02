@@ -25,9 +25,27 @@ function Set-ProofSecret {
     Add-Content -Path $env:GITHUB_ENV -Value "$Name=$value"
 }
 
+# Every fact the job summary reports, in its order, with its label. Steps
+# record them through Add-ProofFact, which refuses a name not listed here, so
+# the summary can only miss a fact whose step never ran.
+$script:ProofFacts = [ordered] @{
+    ROCK_PROOF_EXPECTED_VERSION = 'Rock version expected'
+    ROCK_PROOF_EXPECTED_SOURCE  = 'Rock version expected from'
+    ROCK_PROOF_ROCK_VERSION     = 'Rock version installed'
+    ROCK_PROOF_SQL_VERSION      = 'SQL Server version'
+    ROCK_PROOF_API_STATUS       = '`GET api/People?$top=1`'
+}
+
+function Get-ProofFacts {
+    return $script:ProofFacts
+}
+
 function Add-ProofFact {
     param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $Value)
 
+    if (-not $script:ProofFacts.Contains($Name)) {
+        throw "$Name is not a fact the summary reports."
+    }
     Add-Content -Path $env:GITHUB_ENV -Value "$Name=$Value"
 }
 
@@ -59,13 +77,23 @@ function Assert-NativeSuccess {
     }
 }
 
+function Get-RequiredEnv {
+    param([Parameter(Mandatory)] [string] $Name)
+
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if (-not $value) {
+        throw "$Name is not set."
+    }
+    return $value
+}
+
 function New-ProofSqlConnection {
     param([string] $Database = 'master')
 
     $builder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-    $builder['Data Source'] = 'localhost'
+    $builder['Data Source'] = Get-RequiredEnv ROCK_PROOF_SQL_SERVER
     $builder['Initial Catalog'] = $Database
-    $builder['User ID'] = 'sa'
+    $builder['User ID'] = Get-RequiredEnv ROCK_PROOF_SQL_USER
     $builder['Password'] = $env:ROCK_PROOF_SQL_PASSWORD
     $connection = New-Object System.Data.SqlClient.SqlConnection $builder.ConnectionString
     $connection.Open()
@@ -159,6 +187,6 @@ function Resolve-ExpectedRockVersion {
     return [pscustomobject] @{ Version = (ConvertTo-RockVersion $requested); Source = 'workflow input' }
 }
 
-Export-ModuleMember -Function New-ProofSecret, Set-ProofSecret, Add-ProofFact, Get-ProofTimingsPath,
+Export-ModuleMember -Function New-ProofSecret, Set-ProofSecret, Get-ProofFacts, Add-ProofFact, Get-RequiredEnv, Get-ProofTimingsPath,
     Invoke-ProofStep, Assert-NativeSuccess, Invoke-ProofSqlScalar, Invoke-ProofSqlScript,
     ConvertTo-RockVersion, Resolve-ExpectedRockVersion

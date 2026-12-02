@@ -4,20 +4,18 @@
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'RockProof.psm1')
 
-function Get-Fact([string] $Name) {
-    $value = [Environment]::GetEnvironmentVariable($Name)
-    if ($value) { $value } else { 'not reached' }
-}
-
 $lines = @(
     '## Rock runner proof',
     '',
-    "| Fact | Value |",
-    '|---|---|',
-    "| Rock version expected | $(Get-Fact 'ROCK_PROOF_EXPECTED_VERSION') ($(Get-Fact 'ROCK_PROOF_EXPECTED_SOURCE')) |",
-    "| Rock version installed | $(Get-Fact 'ROCK_PROOF_ROCK_VERSION') |",
-    "| SQL Server version | $(Get-Fact 'ROCK_PROOF_SQL_VERSION') |",
-    "| ``GET api/People?`$top=1`` | $(Get-Fact 'ROCK_PROOF_API_STATUS') |",
+    '| Fact | Value |',
+    '|---|---|'
+)
+$facts = Get-ProofFacts
+foreach ($name in $facts.Keys) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    $lines += "| $($facts[$name]) | $(if ($value) { $value } else { 'not reached' }) |"
+}
+$lines += @(
     '',
     '| Step | Duration | Outcome |',
     '|---|---|---|'

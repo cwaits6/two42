@@ -31,8 +31,10 @@ jobs:
       ROCK_PROOF_SCRIPTS: e2e/records-providers/rock
       ROCK_PROOF_SITE_PATH: C:\inetpub\rock
       ROCK_PROOF_SITE_PORT: 8080
-      # Rock's installer refuses a host without a dot, so not localhost.
-      ROCK_PROOF_URL: http://127.0.0.1:8080/
+      ROCK_PROOF_SQL_SERVER: localhost
+      # SQL Server's built-in admin login; setup sets its password.
+      ROCK_PROOF_SQL_USER: sa
+      ROCK_PROOF_DATABASE: Rock
       ROCK_PROOF_REQUESTED_VERSION: ${{ inputs.rock_version }}
 
     steps:
@@ -51,6 +53,10 @@ jobs:
           Set-ProofSecret -Name ROCK_PROOF_SQL_PASSWORD
           Set-ProofSecret -Name ROCK_PROOF_ADMIN_PASSWORD
           Set-ProofSecret -Name ROCK_PROOF_API_KEY
+
+      # Rock's installer refuses a host without a dot, so not localhost.
+      - name: Set Rock's address
+        run: Add-Content -Path $env:GITHUB_ENV -Value "ROCK_PROOF_URL=http://127.0.0.1:$env:ROCK_PROOF_SITE_PORT/"
 
       - name: Resolve the Rock version
         run: |

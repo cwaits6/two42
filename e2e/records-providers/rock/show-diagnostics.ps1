@@ -13,7 +13,7 @@ try {
 SELECT STRING_AGG(CAST(CONCAT(CreatedDateTime, ' ', ExceptionType, ': ', Description, ' (', Source, ')') AS nvarchar(max)), CHAR(10))
 FROM (SELECT TOP 20 Id, CreatedDateTime, ExceptionType, Description, Source FROM dbo.ExceptionLog ORDER BY Id DESC) AS newest
 "@
-    Write-Output (Invoke-ProofSqlScalar -Query $query -Database 'Rock')
+    Write-Output (Invoke-ProofSqlScalar -Query $query -Database $env:ROCK_PROOF_DATABASE)
 }
 catch {
     Write-Output "Could not read it: $($_.Exception.GetBaseException().Message)"

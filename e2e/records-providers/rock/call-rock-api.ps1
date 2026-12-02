@@ -1,6 +1,8 @@
-# Calls GET api/People?$top=1 with the key until Rock answers 200. The first
-# request also starts Rock, which runs its remaining migrations inside it, so
-# early attempts can time out or answer with an error page.
+# Calls GET api/People?$top=1 with the key until Rock answers 200 with JSON.
+# The first request also starts Rock, which runs its remaining migrations
+# inside it, so early attempts can time out, redirect to an error page, or
+# answer with one. Redirects are not followed, so each attempt logs the
+# status Rock itself sent.
 param(
     [Parameter(Mandatory)] [string] $SiteUrl,
     [int] $Minutes = 40
@@ -10,13 +12,11 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'RockProof.psm1')
 Add-Type -AssemblyName System.Net.Http
 
-if (-not $env:ROCK_PROOF_API_KEY) {
-    throw 'ROCK_PROOF_API_KEY is not set.'
-}
-
-$client = New-Object System.Net.Http.HttpClient
+$handler = New-Object System.Net.Http.HttpClientHandler
+$handler.AllowAutoRedirect = $false
+$client = New-Object System.Net.Http.HttpClient $handler
 $client.Timeout = [TimeSpan]::FromMinutes(15)
-$client.DefaultRequestHeaders.Add('Authorization-Token', $env:ROCK_PROOF_API_KEY)
+$client.DefaultRequestHeaders.Add('Authorization-Token', (Get-RequiredEnv ROCK_PROOF_API_KEY))
 $url = [Uri]::new([Uri] $SiteUrl, 'api/People?$top=1')
 $deadline = (Get-Date).AddMinutes($Minutes)
 
@@ -25,33 +25,48 @@ try {
         $started = Get-Date
         $status = $null
         $body = ''
+        $answer = 'no response'
         try {
             $response = $client.GetAsync($url).GetAwaiter().GetResult()
             $status = [int] $response.StatusCode
+            $answer = "$status"
+            if ($response.Headers.Location) {
+                $answer += " to $($response.Headers.Location)"
+            }
             $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         }
         catch {
             $body = $_.Exception.GetBaseException().Message
         }
-        $seconds = [int] ((Get-Date) - $started).TotalSeconds
-        Write-Output "GET $($url.PathAndQuery) -> $(if ($status) { $status } else { 'no response' }) after ${seconds}s"
 
         if ($status -eq 200) {
-            Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value $status
-            $people = $body | ConvertFrom-Json
-            Write-Output "Rock returned $($people.Count) person record(s)."
-            return
+            $isJson = [bool] $body.Trim()
+            try {
+                $people = $body | ConvertFrom-Json
+            }
+            catch {
+                $isJson = $false
+            }
+            if ($isJson) {
+                Write-Output "GET $($url.PathAndQuery) -> 200 after $([int] ((Get-Date) - $started).TotalSeconds)s"
+                Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value '200'
+                Write-Output "Rock returned $(@($people).Count) person record(s)."
+                return
+            }
+            $answer = '200, not JSON'
         }
+        Write-Output "GET $($url.PathAndQuery) -> $answer after $([int] ((Get-Date) - $started).TotalSeconds)s"
+
         # A running Rock that refuses the key will not change its mind.
         $refused = $status -eq 401 -or $status -eq 403
         if ($refused -or (Get-Date) -gt $deadline) {
-            Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value $(if ($status) { $status } else { 'no response' })
+            Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value $answer
             $excerpt = if ($body.Length -gt 2000) { $body.Substring(0, 2000) } else { $body }
             Write-Output $excerpt
             if ($refused) {
                 throw "Rock refused the key with $status."
             }
-            throw "Rock did not answer 200 within $Minutes minutes."
+            throw "Rock did not answer 200 with JSON within $Minutes minutes."
         }
         Start-Sleep -Seconds 15
     }

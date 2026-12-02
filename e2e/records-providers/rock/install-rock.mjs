@@ -2,8 +2,9 @@
 // the same way a person would, and waits for Complete.aspx. The installer
 // fetches the latest Rock release itself; it has no way to choose another.
 //
-// Reads ROCK_PROOF_URL (the empty IIS site holding Start.aspx),
-// ROCK_PROOF_SQL_PASSWORD (sa) and ROCK_PROOF_ADMIN_PASSWORD.
+// Reads ROCK_PROOF_URL (the empty IIS site holding Start.aspx), the SQL
+// login and database from ROCK_PROOF_SQL_* and ROCK_PROOF_DATABASE, and
+// ROCK_PROOF_ADMIN_PASSWORD.
 import { chromium } from "@playwright/test";
 
 const STEP_TIMEOUT_MS = 5 * 60_000;
@@ -17,7 +18,10 @@ function required(name) {
 }
 
 const siteUrl = required("ROCK_PROOF_URL");
+const sqlServer = required("ROCK_PROOF_SQL_SERVER");
+const sqlUser = required("ROCK_PROOF_SQL_USER");
 const sqlPassword = required("ROCK_PROOF_SQL_PASSWORD");
+const database = required("ROCK_PROOF_DATABASE");
 const adminPassword = required("ROCK_PROOF_ADMIN_PASSWORD");
 
 async function textOf(page, selector) {
@@ -41,9 +45,9 @@ async function runWizard(page) {
 
   await page.click("#btnWelcomeNext");
   await showPanel(page, "#pnlDatabaseConfig");
-  await page.fill("#txtServerName", "localhost");
-  await page.fill("#txtDatabaseName", "Rock");
-  await page.fill("#txtUsername", "sa");
+  await page.fill("#txtServerName", sqlServer);
+  await page.fill("#txtDatabaseName", database);
+  await page.fill("#txtUsername", sqlUser);
   await page.fill("#txtPassword", sqlPassword);
   await page.click("#btnDatabaseConfigNext");
 
