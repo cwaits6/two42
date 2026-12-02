@@ -7,6 +7,8 @@ import { ReadError, type WriteResult } from "./backend";
 import type { FamilyMemberRelationship, MemberSearchResult, NewHouseholdPerson, Viewer } from "./types";
 
 const ROUTE = "/household";
+// Android's fetch has no deadline of its own, so a stalled request would hold the screen forever.
+const WEB_TIMEOUT_MS = 20_000;
 
 type WebAnswer = { status: number; body: unknown } | "signedOut";
 
@@ -20,17 +22,25 @@ async function callWeb(client: SupabaseClient, path: string, init: RequestInit =
   if (error) throw error;
   const token = data.session?.access_token;
   if (!token) return "signedOut";
-  const response = await fetch(webUrl(path), {
-    ...init,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-  });
-  let body: unknown = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEB_TIMEOUT_MS);
   try {
-    body = await response.json();
-  } catch {
-    body = null;
+    const response = await fetch(webUrl(path), {
+      ...init,
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    });
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      body = null;
+    }
+    return { status: response.status, body };
+  } finally {
+    clearTimeout(timer);
   }
-  return { status: response.status, body };
 }
 
 const field = (body: unknown, key: string): unknown =>

@@ -52,13 +52,15 @@ export function Avatar({
 
 /**
  * A household's photo across the screen's width, from the stored value on its
- * row. Takes no space while it loads or when there is none or it can't be
- * shown, as the web shows nothing in its place.
+ * row. Takes no space until it has loaded, nor when there is none or it can't
+ * be shown, as the web shows nothing in its place.
  */
 export function HouseholdPhoto({ photo, familyName }: { photo: string | null | undefined; familyName: string }) {
   const link = usePhotoLink(photo);
   const [failed, setFailed] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
   if (!link || failed === link) return null;
+  const shown = loaded === link;
   return (
     <Image
       testID="household-photo"
@@ -66,8 +68,11 @@ export function HouseholdPhoto({ photo, familyName }: { photo: string | null | u
       recyclingKey={photo}
       contentFit="cover"
       accessibilityLabel={`${familyName} household photo`}
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      onLoad={() => setLoaded(link)}
       onError={() => setFailed(link)}
-      style={styles.household}
+      style={[styles.household, !shown && styles.loading]}
     />
   );
 }
@@ -75,4 +80,6 @@ export function HouseholdPhoto({ photo, familyName }: { photo: string | null | u
 const styles = StyleSheet.create({
   circle: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   household: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.md },
+  // Out of layout until it loads, so a slow photo leaves no blank gap.
+  loading: { position: "absolute", opacity: 0, pointerEvents: "none" },
 });

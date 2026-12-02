@@ -46,11 +46,21 @@ describe("HouseholdPhoto", () => {
     expect(screen.queryByTestId("household-photo")).toBeNull();
   });
 
-  it("shows the photo, and nothing once it fails to load", async () => {
+  it("keeps the photo out of layout until it loads, then shows it", async () => {
     link.mockReturnValue("https://signed/photo.jpg?token=t");
     await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
-    expect(screen.getByLabelText("Mockingham household photo")).toBeTruthy();
-    await act(async () => fireEvent(screen.getByTestId("household-photo"), "error", { nativeEvent: { error: "404" } }));
-    expect(screen.queryByTestId("household-photo")).toBeNull();
+    expect(screen.getByTestId("household-photo", HIDDEN)).toHaveStyle({ position: "absolute", opacity: 0 });
+    expect(screen.queryByLabelText("Mockingham household photo")).toBeNull();
+    await act(async () => fireEvent(screen.getByTestId("household-photo", HIDDEN), "load", { nativeEvent: { source: {} } }));
+    expect(screen.getByLabelText("Mockingham household photo")).not.toHaveStyle({ position: "absolute" });
+  });
+
+  it("shows nothing once the photo fails to load", async () => {
+    link.mockReturnValue("https://signed/photo.jpg?token=t");
+    await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    await act(async () =>
+      fireEvent(screen.getByTestId("household-photo", HIDDEN), "error", { nativeEvent: { error: "404" } }),
+    );
+    expect(screen.queryByTestId("household-photo", HIDDEN)).toBeNull();
   });
 });

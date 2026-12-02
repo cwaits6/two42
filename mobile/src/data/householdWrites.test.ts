@@ -50,6 +50,24 @@ describe("searchMembersToAdd", () => {
   it("fails without a session", async () => {
     await expect(searchMembersToAdd(clientWith(null), "Sam")).rejects.toBeInstanceOf(ReadError);
   });
+
+  it("gives up on a request that never answers", async () => {
+    jest.useFakeTimers();
+    try {
+      global.fetch = jest.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      ) as unknown as typeof fetch;
+      const search = searchMembersToAdd(clientWith("token"), "Sam");
+      const outcome = expect(search).rejects.toBeInstanceOf(ReadError);
+      await jest.advanceTimersByTimeAsync(20_000);
+      await outcome;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe("addMemberToHousehold", () => {
