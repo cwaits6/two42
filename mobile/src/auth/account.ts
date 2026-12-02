@@ -82,7 +82,7 @@ export function createAccount(
 ) {
   const now = options.now ?? Date.now;
   // Keyed by address: the service outlives a sign-out, so another member on this device has their own wait.
-  let resetSent: { address: string; at: number } | null = null;
+  const resetSent = new Map<string, number>();
 
   return {
     /** The auth sign-in address, which an admin edit to the profile address leaves unchanged. */
@@ -127,9 +127,8 @@ export function createAccount(
     /** Unlike the signed-out reset, refusals are shown: the caller already knows the account exists. */
     async sendResetLink(signInEmail: string): Promise<ResetNotice> {
       const address = signInEmail.trim().toLowerCase();
-      if (resetSent?.address === address && now() - resetSent.at < RESET_RESEND_WAIT_MS) {
-        return { kind: "wait", text: RESET_TOO_SOON };
-      }
+      for (const [sent, at] of resetSent) if (now() - at >= RESET_RESEND_WAIT_MS) resetSent.delete(sent);
+      if (resetSent.has(address)) return { kind: "wait", text: RESET_TOO_SOON };
       const { error } = await auth.resetPasswordForEmail(signInEmail, { redirectTo: options.redirectTo });
       if (error?.status === 429) return { kind: "wait", text: RESET_TOO_SOON };
       if (error) {
@@ -137,7 +136,7 @@ export function createAccount(
         const failure = error.status || "network";
         return { kind: "notSent", text: couldnt("send the reset link", failure) };
       }
-      resetSent = { address, at: now() };
+      resetSent.set(address, now());
       return { kind: "sent", text: RESET_SENT };
     },
   };

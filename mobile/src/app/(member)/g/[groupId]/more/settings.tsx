@@ -234,11 +234,21 @@ function EmailForm({ signInEmail, onCancel, onDone }: { signInEmail: string; onC
   const [busy, setBusy] = useState(false);
   const input = useRef<TextInputInstance>(null);
 
+  const sending = useRef(false);
+
   async function send() {
+    // The keyboard's send key stays live while the button shows busy.
+    if (sending.current) return;
+    sending.current = true;
     setFailure(null);
     setBusy(true);
-    const result = await account.changeEmail(signInEmail, email);
-    setBusy(false);
+    let result;
+    try {
+      result = await account.changeEmail(signInEmail, email);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
     if (result.ok) onDone();
     else if ("error" in result) {
       setError(result.error);

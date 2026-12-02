@@ -158,6 +158,7 @@ describe("sendResetLink", () => {
     expect(await account.sendResetLink(ME)).toEqual({ kind: "sent", text: RESET_SENT });
     expect(await account.sendResetLink(" Maya@Example.com ")).toEqual({ kind: "wait", text: RESET_TOO_SOON });
     expect(await account.sendResetLink("sam@example.com")).toEqual({ kind: "sent", text: RESET_SENT });
+    expect(await account.sendResetLink(ME)).toEqual({ kind: "wait", text: RESET_TOO_SOON });
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
   });
 
