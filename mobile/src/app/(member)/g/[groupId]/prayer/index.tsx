@@ -46,7 +46,7 @@ export default function Prayer() {
   const rows = state.status === "ready" ? state.data.requests : [];
   const comments = state.status === "ready" ? state.data.comments : null;
   const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
-  const addComment = commentPoster(group.groupId, refresh);
+  const addComment = commentPoster(viewer, group.groupId, updateData);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
 
   // Coming back from Add request shows the new one.

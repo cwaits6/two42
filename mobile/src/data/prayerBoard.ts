@@ -6,7 +6,7 @@ import { webUrl } from "@/config";
 import { logError } from "@/log";
 import { toWallRow } from "@/shared/prayer";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, type CommentPosted } from "./backend";
 import type { NewPrayerComment, PrayerBoard, PrayerComment } from "./types";
 
 const ROUTE = "/g/[groupId]/prayer/requests";
@@ -80,7 +80,7 @@ export async function postPrayerComment(
   groupId: string,
   requestId: string,
   comment: NewPrayerComment,
-): Promise<WriteResult> {
+): Promise<CommentPosted> {
   const route = `${ROUTE}/[requestId]/comments`;
   try {
     const token = await accessToken(client);
@@ -91,7 +91,9 @@ export async function postPrayerComment(
       body: JSON.stringify(comment),
     });
     const posted: unknown = response.ok ? await response.json().catch(() => null) : null;
-    if (isObject(posted) && typeof posted.id === "string" && posted.id) return { ok: true };
+    if (isObject(posted) && typeof posted.id === "string" && posted.id && typeof posted.created_at === "string") {
+      return { ok: true, id: posted.id, created_at: posted.created_at };
+    }
     logError("Prayer comment post refused", { status: response.status }, { route, ids: { request: requestId } });
   } catch (error) {
     logError("Prayer comment post failed", error, { route, ids: { request: requestId } });

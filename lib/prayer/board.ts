@@ -27,8 +27,9 @@ export type PrayerBoardRead =
 
 /**
  * `orgId` must come from the viewer's own RLS-scoped profile and `groupId`
- * must be a group the viewer belongs to: the private comments read on the
- * service key are filtered on both.
+ * must be a group the viewer belongs to. The private comments read on the
+ * service key is filtered on `orgId` and on the request ids of the viewer's
+ * own group-scoped wall read, never on `groupId` itself.
  */
 export async function readPrayerBoard(opts: {
   orgId: string;

@@ -20,8 +20,8 @@ describe("demo prayer comments", () => {
       (p) => p.email && p.id !== henry.userId && p.id !== asker.id && p.groups.some((g) => g.id === group.groupId),
     )!;
 
-    expect(await backend.addPrayerComment(group.groupId, request.id, { body: "Praying", only_asker: false, hide_name: false })).toEqual({ ok: true });
-    expect(await backend.addPrayerComment(group.groupId, request.id, { body: "Just for you", only_asker: true, hide_name: true })).toEqual({ ok: true });
+    expect(await backend.addPrayerComment(group.groupId, request.id, { body: "Praying", only_asker: false, hide_name: false })).toMatchObject({ ok: true });
+    expect(await backend.addPrayerComment(group.groupId, request.id, { body: "Just for you", only_asker: true, hide_name: true })).toMatchObject({ ok: true });
     const mine = (await backend.prayerBoard(henry, group.groupId)).comments![request.id];
     expect(mine.map((c) => [c.body, c.mine, c.first_name])).toEqual([
       ["Praying", true, "Henry"],

@@ -8,6 +8,7 @@ import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
 import { EventRow } from "@/screens/EventRow";
 import { GroupChip } from "@/screens/GroupChip";
+import { readHomePrayer } from "@/screens/homePrayer";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { usePraying } from "@/screens/usePraying";
 import { activeGroup, backend } from "@/services";
@@ -52,7 +53,7 @@ function GroupHome() {
       const [events, announcements, prayer] = await Promise.all([
         backend.upcomingEvents(viewer, group.groupId),
         backend.announcements(viewer, group.groupId, 3),
-        backend.prayerWall(viewer, group.groupId),
+        readHomePrayer(viewer, group.groupId),
       ]);
       return { events, announcements, prayer };
     },
@@ -60,8 +61,11 @@ function GroupHome() {
     "/g/[groupId]",
   );
   const data = state.status === "ready" ? state.data : null;
-  const openPrayer = (data?.prayer ?? []).filter((r) => !r.is_answered).slice(0, 1);
-  const praying = usePraying(viewer, (change) => updateData((home) => ({ ...home, prayer: change(home.prayer) })));
+  const prayer = data?.prayer.status === "ready" ? data.prayer.data : [];
+  const openPrayer = prayer.filter((r) => !r.is_answered).slice(0, 1);
+  const praying = usePraying(viewer, (change) =>
+    updateData((home) => (home.prayer.status === "ready" ? { ...home, prayer: { ...home.prayer, data: change(home.prayer.data) } } : home)),
+  );
 
   const now = new Date();
   const thisWeek = (data?.events ?? []).filter((e) => new Date(e.start_time).getTime() < now.getTime() + WEEK_MS).slice(0, 3);
@@ -122,7 +126,11 @@ function GroupHome() {
             ))}
 
             <SectionHead title="Prayer" action="All requests" onAction={() => router.navigate(`${base}/prayer` as Href)} />
-            {openPrayer.length === 0 ? <Empty message="No prayer requests right now." /> : null}
+            {data.prayer.status === "failed" ? (
+              <Failed what="prayer requests" reference={data.prayer.reference} onRetry={refresh} />
+            ) : openPrayer.length === 0 ? (
+              <Empty message="No prayer requests right now." />
+            ) : null}
             {openPrayer.map((request) => (
               <PrayerCard
                 key={request.id}

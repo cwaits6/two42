@@ -85,7 +85,7 @@ describe("postPrayerComment", () => {
 
   it("posts the comment to the request's comments route", async () => {
     respond(200, JSON.stringify({ id: "c1", created_at: "2026-12-01T00:00:00Z" }));
-    await expect(post()).resolves.toEqual({ ok: true });
+    await expect(post()).resolves.toEqual({ ok: true, id: "c1", created_at: "2026-12-01T00:00:00Z" });
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/g\/g1\/prayer\/requests\/r1\/comments$/),
       expect.objectContaining({ method: "POST", body: JSON.stringify(comment) }),

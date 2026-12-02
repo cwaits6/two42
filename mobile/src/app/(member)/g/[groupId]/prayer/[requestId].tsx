@@ -12,7 +12,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 export default function PrayerRequest() {
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
   const { viewer, group } = useGroup();
-  const { state, reload, refresh, updateData } = useLoad(
+  const { state, reload, updateData } = useLoad(
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/prayer/[id]",
@@ -20,7 +20,7 @@ export default function PrayerRequest() {
   const rows = state.status === "ready" ? state.data.requests : [];
   const comments = state.status === "ready" ? state.data.comments : null;
   const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
-  const addComment = commentPoster(group.groupId, refresh);
+  const addComment = commentPoster(viewer, group.groupId, updateData);
   const request = rows.find((row) => row.id === requestId);
 
   return (
