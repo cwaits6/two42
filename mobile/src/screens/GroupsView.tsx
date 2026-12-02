@@ -46,7 +46,7 @@ export function GroupsView({
   onOpen: (groupId: string) => void;
 }) {
   const { viewer, group } = useGroup();
-  const { state, reload } = useLoad(() => backend.directoryGroups(viewer), [group.groupId], "/g/[groupId]/directory");
+  const { state, reload, refresh } = useLoad(() => backend.directoryGroups(viewer), [group.groupId], "/g/[groupId]/directory");
 
   if (state.status === "loading") return <Loading label="Loading the groups" />;
 
@@ -72,7 +72,8 @@ export function GroupsView({
               key={row.id}
               label={row.name}
               detail={`${discoveryRowSubtitle(row)} · ${STANDING[standing]}`}
-              onPress={joinable ? () => openWeb("/find-a-group") : undefined}
+              // The in-app browser resolves when it is closed, so a join made there shows on return.
+              onPress={joinable ? () => void openWeb("/find-a-group").then(refresh) : undefined}
               accessibilityHint={joinable ? "Opens Find a group on the web" : undefined}
             />
           );

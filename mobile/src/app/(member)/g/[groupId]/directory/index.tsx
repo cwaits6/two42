@@ -1,5 +1,6 @@
 import { Stack, type Href } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -45,7 +46,16 @@ export default function Directory() {
     const [kind, id] = key.split(":");
     return `/g/${group.groupId}/directory/${kind}/${id}` as Href;
   });
-  const today = useMemo(() => churchToday(viewer.timeZone), [viewer.timeZone]);
+  // Tab screens stay mounted while the app sleeps, so the date is read again each time it returns.
+  const [resumes, setResumes] = useState(0);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") setResumes((n) => n + 1);
+    });
+    return () => subscription.remove();
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const today = useMemo(() => churchToday(viewer.timeZone), [viewer.timeZone, resumes]);
 
   const directory = state.status === "ready" ? state.data : null;
   const choice = scopeChoice({
