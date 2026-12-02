@@ -264,21 +264,36 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
 
     async upcomingEvents(viewer, groupId) {
       const now = new Date();
-      const yearAgo = new Date(now.getTime() - 365 * DAY_MS).toISOString();
+      const recentFrom = new Date(now.getTime() - DAY_MS).toISOString();
       const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
-      const { data, error } = await client
-        .from("events")
-        .select(EVENT_COLUMNS)
-        .eq("org_id", viewer.orgId)
-        .eq("group_id", groupId)
-        .lte("start_time", yearAhead.toISOString())
-        .or(
-          `start_time.gte.${yearAgo},and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${yearAgo}))`,
-        )
-        .order("start_time")
-        .limit(500);
+      // Older rows are read apart so a long history can't push upcoming dates past the row limit:
+      // live series anchors, and edited dates whose series date is still ahead.
+      const [recent, older] = await Promise.all([
+        client
+          .from("events")
+          .select(EVENT_COLUMNS)
+          .eq("org_id", viewer.orgId)
+          .eq("group_id", groupId)
+          .gte("start_time", recentFrom)
+          .lte("start_time", yearAhead.toISOString())
+          .order("start_time")
+          .limit(500),
+        client
+          .from("events")
+          .select(EVENT_COLUMNS)
+          .eq("org_id", viewer.orgId)
+          .eq("group_id", groupId)
+          .lt("start_time", recentFrom)
+          .or(
+            `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
+          )
+          .order("start_time")
+          .limit(500),
+      ]);
+      const error = recent.error ?? older.error;
       if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
-      return currentAndUpcomingEvents((data ?? []) as Event[], viewer.timeZone, now, yearAhead);
+      const rows = [...(older.data ?? []), ...(recent.data ?? [])] as Event[];
+      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead);
     },
 
     async event(viewer, groupId, eventId, occurrence): Promise<EventDetail | null> {

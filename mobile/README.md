@@ -132,7 +132,10 @@ Steps for the maintainer; none of them can be done from this repo.
 3. **Expo account**: `npx eas-cli@latest login`, then `npx eas-cli@latest init`
    in `mobile/` and set the project id it prints as `EAS_PROJECT_ID` in the
    EAS environment variables (`app.config.ts` is dynamic, so `eas init` cannot
-   write it there). Create an Expo access token for CI if builds should run there.
+   write it there). `eas-cli` reads the id from the config it evaluates
+   locally, before it loads those variables, so also export `EAS_PROJECT_ID`
+   in the shell, or CI job, that runs it. Create an Expo access token for CI
+   if builds should run there.
 4. **App Store Connect**: create the app record with bundle ID
    `app.two42.mobile`, and an App Store Connect API key for `eas submit`.
 5. **Supabase redirect URL**: add `two42://auth/callback` to the allowed
@@ -143,6 +146,7 @@ Steps for the maintainer; none of them can be done from this repo.
 7. Build and submit:
 
    ```bash
+   export EAS_PROJECT_ID=<project id printed by eas init>
    npx eas-cli@latest build --platform ios --profile production
    npx eas-cli@latest submit --platform ios --profile production
    ```

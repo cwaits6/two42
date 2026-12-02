@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { session } from "@/services";
+import { useStore } from "@/shared/store";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
@@ -12,6 +13,7 @@ import { Text } from "@/ui/Text";
 export default function AuthCallback() {
   const url = Linking.useLinkingURL();
   const router = useRouter();
+  const signedIn = useStore(session).status === "signedIn";
   const [error, setError] = useState<string | null>(null);
   const handled = useRef<string | null>(null);
 
@@ -32,7 +34,12 @@ export default function AuthCallback() {
           <Text variant="body" color={colors.subtle}>
             {error}
           </Text>
-          <Button label="Send a new link" onPress={() => router.replace("/forgot-password")} />
+          {/* The reset form is open only to signed-out members. */}
+          {signedIn ? (
+            <Button label="Go to Home" onPress={() => router.replace("/")} />
+          ) : (
+            <Button label="Send a new link" onPress={() => router.replace("/forgot-password")} />
+          )}
         </>
       ) : (
         <Text variant="body" color={colors.muted}>
