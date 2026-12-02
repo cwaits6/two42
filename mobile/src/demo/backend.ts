@@ -299,6 +299,8 @@ export function createDemoBackend(): Backend {
         role: "member",
         firstName: profileEdits.get(self.id)?.first_name ?? self.first_name,
         preferredName: profileEdits.get(self.id)?.preferred_name ?? null,
+        lastName: profileEdits.get(self.id)?.last_name ?? self.last_name,
+        suffix: null,
         timeZone: ZONE,
         churchName: "Sample Organization",
       };

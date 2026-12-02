@@ -1,12 +1,27 @@
-import type { PrayerBoard, Viewer } from "@/data/types";
+import type { PrayerBoard, PrayerComment, Viewer } from "@/data/types";
 import { backend } from "@/services";
 
+import { commentWriterLabel } from "./PrayerThread";
 import { commentPoster } from "./commentPoster";
 
 jest.mock("@/services", () => ({ backend: { addPrayerComment: jest.fn() } }));
 
 const addPrayerComment = jest.mocked(backend.addPrayerComment);
-const viewer = { userId: "u1", firstName: "Henry", preferredName: null } as Viewer;
+const viewer = { userId: "u1", firstName: "Henry", preferredName: null, lastName: "Smith", suffix: "Jr." } as Viewer;
+const existing: PrayerComment = {
+  id: "e1",
+  request_id: "r1",
+  body: "Earlier",
+  only_asker: false,
+  hide_name: false,
+  created_at: "2026-11-30T00:00:00Z",
+  mine: false,
+  can_delete: false,
+  first_name: "Maya",
+  last_name: "Lee",
+  preferred_name: null,
+  suffix: null,
+};
 const board = (comments: PrayerBoard["comments"]): PrayerBoard => ({ requests: [], comments });
 
 function post(start: PrayerBoard, hideName = false) {
@@ -28,10 +43,24 @@ describe("commentPoster", () => {
     ]);
   });
 
+  it("keeps the comments already in this thread and in other threads", async () => {
+    addPrayerComment.mockResolvedValueOnce({ ok: true, id: "c1", created_at: "2026-12-01T00:00:00Z" });
+    const other = { ...existing, id: "e2", request_id: "r2" };
+    const { shown } = await post(board({ r1: [existing], r2: [other] }));
+    expect(shown().comments!.r1.map((c) => c.id)).toEqual(["e1", "c1"]);
+    expect(shown().comments!.r2).toEqual([other]);
+  });
+
+  it("labels a named comment with the writer's full name, as the next read will", async () => {
+    addPrayerComment.mockResolvedValueOnce({ ok: true, id: "c1", created_at: "2026-12-01T00:00:00Z" });
+    const { shown } = await post(board({ r1: [] }));
+    expect(commentWriterLabel(shown().comments!.r1[0])).toBe("Henry Smith Jr.");
+  });
+
   it("adds a hidden-name comment with no name", async () => {
     addPrayerComment.mockResolvedValueOnce({ ok: true, id: "c1", created_at: "2026-12-01T00:00:00Z" });
     const { shown } = await post(board({}), true);
-    expect(shown().comments!.r1).toEqual([expect.objectContaining({ first_name: null, preferred_name: null, hide_name: true })]);
+    expect(shown().comments!.r1).toEqual([expect.objectContaining({ first_name: null, last_name: null, preferred_name: null, suffix: null, hide_name: true })]);
   });
 
   it("leaves the thread alone when the post fails", async () => {

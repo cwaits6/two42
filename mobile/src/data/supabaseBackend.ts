@@ -168,7 +168,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!userId) return null;
       const { data: profile, error } = await client
         .from("profiles")
-        .select("org_id, role, first_name, preferred_name")
+        .select("org_id, role, first_name, preferred_name, last_name, suffix")
         .eq("id", userId)
         .maybeSingle();
       if (error) fail("Viewer profile read failed", error, "/", "profiles");
@@ -187,6 +187,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         role,
         firstName: profile.first_name,
         preferredName: profile.preferred_name,
+        lastName: profile.last_name,
+        suffix: profile.suffix,
         timeZone: zone,
         churchName: org?.name ?? null,
       };

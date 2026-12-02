@@ -104,6 +104,8 @@ export interface Viewer {
   role: UserRole;
   firstName: string | null;
   preferredName: string | null;
+  lastName: string | null;
+  suffix: string | null;
   timeZone: string;
   churchName: string | null;
 }

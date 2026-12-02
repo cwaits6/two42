@@ -20,9 +20,9 @@ export function commentPoster(viewer: Viewer, groupId: string, updateData: (chan
       mine: true,
       can_delete: true,
       first_name: comment.hide_name ? null : viewer.firstName,
-      last_name: null,
+      last_name: comment.hide_name ? null : viewer.lastName,
       preferred_name: comment.hide_name ? null : viewer.preferredName,
-      suffix: null,
+      suffix: comment.hide_name ? null : viewer.suffix,
     };
     updateData((board) =>
       board.comments ? { ...board, comments: { ...board.comments, [requestId]: [...(board.comments[requestId] ?? []), added] } } : board,
