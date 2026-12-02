@@ -1,4 +1,4 @@
-import { createActiveGroupStore, type KeyValueStorage } from "./activeGroup";
+import { createActiveGroupStore, offersAllGroups, type KeyValueStorage } from "./activeGroup";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -64,5 +64,71 @@ describe("active group store", () => {
     const store = createActiveGroupStore(storage);
     await store.select("g1");
     expect(store.get()).toBe("g1");
+  });
+});
+
+describe("All groups", () => {
+  it("is offered only to a member of two or more groups", () => {
+    expect(offersAllGroups([])).toBe(false);
+    expect(offersAllGroups(["g1"])).toBe(false);
+    expect(offersAllGroups(["g1", "g2"])).toBe(true);
+  });
+
+  it("comes back after a relaunch, with the last single group kept for the other tabs", async () => {
+    const store = createActiveGroupStore(memoryStorage({ "two42.activeGroup": "g2", "two42.allGroups": "1" }));
+    expect(await store.resolve(["g1", "g2"])).toBe("g2");
+    expect(store.allGroups.get()).toBe(true);
+  });
+
+  it("is dropped and forgotten when the member is in fewer than two groups", async () => {
+    const storage = memoryStorage({ "two42.activeGroup": "g1", "two42.allGroups": "1" });
+    const store = createActiveGroupStore(storage);
+    await store.resolve(["g1"]);
+    expect(store.allGroups.get()).toBe(false);
+    expect(storage.values.has("two42.allGroups")).toBe(false);
+  });
+
+  it("stays on when a group is opened, and is saved", async () => {
+    const storage = memoryStorage();
+    const store = createActiveGroupStore(storage);
+    await store.showAll(true);
+    await store.select("g2");
+    expect(store.allGroups.get()).toBe(true);
+    expect(storage.values.get("two42.allGroups")).toBe("1");
+    expect(await store.resolve(["g1", "g2"])).toBe("g2");
+    expect(store.allGroups.get()).toBe(true);
+  });
+
+  it("is forgotten when turned off or cleared", async () => {
+    const storage = memoryStorage();
+    const store = createActiveGroupStore(storage);
+    await store.showAll(true);
+    await store.showAll(false);
+    expect(storage.values.has("two42.allGroups")).toBe(false);
+    await store.showAll(true);
+    await store.clear();
+    expect(store.allGroups.get()).toBe(false);
+    expect(storage.values.size).toBe(0);
+  });
+
+  it("still shows when the phone can't save the choice", async () => {
+    const storage = memoryStorage();
+    storage.setItem = jest.fn(async () => {
+      throw new Error("keychain locked");
+    });
+    const store = createActiveGroupStore(storage);
+    await store.showAll(true);
+    expect(store.allGroups.get()).toBe(true);
+  });
+
+  it("stays off for this launch when the phone can't forget the choice", async () => {
+    const storage = memoryStorage({ "two42.allGroups": "1" });
+    storage.removeItem = jest.fn(async () => {
+      throw new Error("keychain locked");
+    });
+    const store = createActiveGroupStore(storage);
+    await store.showAll(false);
+    await store.resolve(["g1", "g2"]);
+    expect(store.allGroups.get()).toBe(false);
   });
 });

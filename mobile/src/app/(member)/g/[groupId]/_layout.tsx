@@ -26,7 +26,9 @@ export default function GroupTabs() {
   useFocusEffect(
     useCallback(() => {
       const chosen = groupSwitch.take();
-      if (chosen && chosen !== groupId) router.replace(`/g/${chosen}` as Href);
+      if (chosen?.kind === "group" && chosen.groupId !== groupId) router.replace(`/g/${chosen.groupId}` as Href);
+      // All groups lives on Home, so choosing it from another tab brings Home forward.
+      else if (chosen?.kind === "all") router.navigate(`/g/${groupId}` as Href);
     }, [groupId, router]),
   );
 

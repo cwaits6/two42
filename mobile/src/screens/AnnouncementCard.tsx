@@ -10,16 +10,20 @@ export function AnnouncementCard({
   zone,
   onPress,
   selected,
+  groupName,
 }: {
   announcement: Announcement;
   zone: string;
   onPress: () => void;
   selected?: boolean;
+  /** Names the group when the list mixes groups. */
+  groupName?: string;
 }) {
+  const date = shortDate(announcement.published_at ?? announcement.created_at, zone);
   return (
     <PressableCard onPress={onPress} selected={selected} accessibilityHint="Opens the announcement">
       <Text variant="eyebrow" color={colors.marigoldText}>
-        {shortDate(announcement.published_at ?? announcement.created_at, zone).toUpperCase()}
+        {(groupName ? `${groupName} · ${date}` : date).toUpperCase()}
       </Text>
       <Text variant="heading">{announcement.title}</Text>
       <Text variant="callout" color={colors.subtle} numberOfLines={3}>

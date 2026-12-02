@@ -9,16 +9,32 @@ export type KeyValueStorage = {
 };
 
 const KEY = "two42.activeGroup";
+const ALL_KEY = "two42.allGroups";
 
+/** All groups is offered only to a member of two or more groups. */
+export function offersAllGroups(memberGroupIds: readonly unknown[]): boolean {
+  return memberGroupIds.length >= 2;
+}
+
+/**
+ * The store's value is the last single group chosen, which Calendar, Prayer and
+ * Directory show. `allGroups` is whether Home shows every group instead; `select`
+ * leaves it as it is, so opening a group from a notification keeps All groups on.
+ */
 export type ActiveGroupStore = Store<string | null> & {
+  allGroups: Store<boolean>;
   /** Picks the saved group when the member still belongs to it, else their first group. */
   resolve(memberGroupIds: readonly string[]): Promise<string | null>;
   select(groupId: string): Promise<void>;
+  showAll(on: boolean): Promise<void>;
   clear(): Promise<void>;
 };
 
 export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupStore {
   const store = createStore<string | null>(null);
+  const allGroups = createStore(false);
+  // Once chosen this launch, the in-memory value wins over storage, which may hold a write that failed.
+  let allChosen = false;
 
   async function save(groupId: string | null) {
     try {
@@ -30,10 +46,33 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     }
   }
 
+  async function saveAll(on: boolean) {
+    try {
+      if (on) await storage.setItem(ALL_KEY, "1");
+      else await storage.removeItem(ALL_KEY);
+    } catch (error) {
+      logWarn("All groups choice could not be saved", error, { route: "/g/[groupId]" });
+    }
+  }
+
+  async function resolveAll(memberGroupIds: readonly string[]) {
+    let saved: string | null = null;
+    try {
+      saved = await storage.getItem(ALL_KEY);
+    } catch (error) {
+      logWarn("All groups choice could not be read", error, { route: "/g/[groupId]" });
+    }
+    const on = (allChosen ? allGroups.get() : allGroups.get() || saved === "1") && offersAllGroups(memberGroupIds);
+    allGroups.set(on);
+    if (on !== (saved === "1")) await saveAll(on);
+  }
+
   return {
     ...store,
+    allGroups,
 
     async resolve(memberGroupIds) {
+      await resolveAll(memberGroupIds);
       const current = store.get();
       let saved: string | null = null;
       try {
@@ -55,9 +94,18 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
       await save(groupId);
     },
 
+    async showAll(on) {
+      allChosen = true;
+      allGroups.set(on);
+      await saveAll(on);
+    },
+
     async clear() {
       store.set(null);
+      allGroups.set(false);
+      allChosen = false;
       await save(null);
+      await saveAll(false);
     },
   };
 }
