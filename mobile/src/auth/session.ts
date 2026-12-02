@@ -69,7 +69,7 @@ export type SessionStore = Store<SessionState> & {
   updatePassword(password: string, confirm: string): Promise<Result>;
 };
 
-export function isNetworkFailure(error: AuthError): boolean {
+function isNetworkFailure(error: AuthError): boolean {
   return !!error && (error.name === "AuthRetryableFetchError" || error.status === 0);
 }
 
