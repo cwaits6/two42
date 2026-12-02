@@ -1,9 +1,11 @@
 import type { AuthPort } from "@/auth/session";
+import type { DiscoverableGroup } from "@/shared/joining";
 
 import type {
   Announcement,
   DirectoryHousehold,
   DirectoryPerson,
+  DirectoryRead,
   Event,
   GroupMembership,
   HouseholdUpdate,
@@ -64,4 +66,8 @@ export type Backend = {
   /** The group's requests and the comments the viewer may read. */
   prayerBoard(viewer: Viewer, groupId: string): Promise<PrayerBoard>;
   addPrayerComment(groupId: string, requestId: string, comment: NewPrayerComment): Promise<CommentPosted>;
+  /** Everyone the member may read in the church's directory, the rosters of `groupIds`, and the church's directory settings. */
+  directory(viewer: Viewer, groupIds: string[]): Promise<DirectoryRead>;
+  /** The groups Directory › Groups lists: the member's own first, then those they may find. */
+  directoryGroups(viewer: Viewer): Promise<DiscoverableGroup[]>;
 };

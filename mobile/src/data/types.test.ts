@@ -12,6 +12,7 @@ const ALIASES: Record<string, { owner: string; appFields: string[] }> = {
   DirectoryPerson: { owner: "DirectoryProfile", appFields: ["groups"] },
   OwnHousehold: { owner: "FamilyUnit", appFields: ["people", "canEdit", "phoneOwner"] },
   DirectoryHousehold: { owner: "FamilyDirectoryFull", appFields: ["people"] },
+  DirectoryHouseholdFull: { owner: "FamilyDirectoryFull", appFields: ["people"] },
 };
 
 /** Shapes with no web row to mirror, and why. */
@@ -27,6 +28,7 @@ const APP_ONLY: Record<string, string> = {
   PrayerComment: "PrayerCommentView in lib/prayer/comments.ts as the prayer route sends it, read field by field by toPrayerBoard()",
   PrayerBoard: "the prayer route's answer, read by toPrayerBoard()",
   NewPrayerComment: "the comments route's POST body, which the route validates with parseNewComment()",
+  DirectoryRead: "assembled from the directory views, the member's group rosters and the organizations row",
 };
 
 const program = ts.createProgram([MOBILE, WEB], {

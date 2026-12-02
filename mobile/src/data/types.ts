@@ -240,3 +240,56 @@ export interface PushSettings {
   event_reminders: boolean;
   announcements: boolean;
 }
+
+/** A person with an account in a families_directory_full row's `members`. */
+export interface HouseholdMember {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
+  relationship: FamilyMemberRelationship;
+  is_class_member: boolean;
+  phone_mobile: string | null;
+  birth_month: number | null;
+  birth_day: number | null;
+  birth_year: number | null;
+}
+
+/** A person listed without an account in a families_directory_full row's `family_members_list`. */
+export interface HouseholdFamilyMember {
+  id: string;
+  first_name: string;
+  last_name: string | null;
+  preferred_name: string | null;
+  avatar_url: string | null;
+  relationship: FamilyMemberRelationship;
+  is_class_member: boolean;
+  birth_month: number | null;
+  birth_day: number | null;
+  claimed_profile_id: string | null;
+  graduation_year: number | null;
+}
+
+/** A household with its anniversary and the people the view lists in it, for the celebration views. */
+export interface DirectoryHouseholdFull extends DirectoryHousehold {
+  anniversary_month: number | null;
+  anniversary_day: number | null;
+  anniversary_year: number | null;
+  members: HouseholdMember[];
+  family_members_list: HouseholdFamilyMember[];
+}
+
+/** Everyone the member may read in the church's directory, and what the "Show people from" choice needs. */
+export interface DirectoryRead {
+  people: DirectoryPerson[];
+  households: DirectoryHouseholdFull[];
+  /** Profile ids per group, for the member's own groups. */
+  rosters: Record<string, string[]>;
+  /** The church lets every member see everyone in its directory. */
+  orgVisible: boolean;
+  /** The church lists groups a member may ask to join. */
+  discoveryOn: boolean;
+  orgName: string;
+}
