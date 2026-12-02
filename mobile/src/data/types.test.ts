@@ -24,6 +24,9 @@ const APP_ONLY: Record<string, string> = {
   HouseholdUpdate: "derived from OwnHousehold",
   PushSettings: "the push_devices switches, which the web app does not read",
   PrayerAudience: "compared through PrayerWallRow.audience",
+  PrayerComment: "PrayerCommentView in lib/prayer/comments.ts as the prayer route sends it, read field by field by toPrayerBoard()",
+  PrayerBoard: "the prayer route's answer, read by toPrayerBoard()",
+  NewPrayerComment: "the comments route's POST body, which the route validates with parseNewComment()",
 };
 
 const program = ts.createProgram([MOBILE, WEB], {

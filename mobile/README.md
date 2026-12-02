@@ -33,7 +33,7 @@ environment variables for builds:
 |---|---|
 | `EXPO_PUBLIC_SUPABASE_URL` | The Supabase API URL, e.g. `http://127.0.0.1:54321` for the local stack |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The project's publishable (anon) key |
-| `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; More opens its pages, and Add request posts through it |
+| `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; More opens its pages, and Prayer reads and posts through it, since only the web app holds the prayer key |
 | `EAS_PROJECT_ID` | From `eas init`; push tokens need it |
 
 `EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
@@ -53,11 +53,13 @@ npx expo export --platform ios   # proves the bundle builds, no Mac tools needed
 ```
 
 Data check against the local stack (read-only apart from one "I'm praying"
-toggle it sets back):
+toggle it sets back). Prayer is read through the web app, so run its dev
+server against the same stack and point `EXPO_PUBLIC_API_URL` at it:
 
 ```bash
 LOCAL_SUPABASE_URL=http://127.0.0.1:54321 \
 LOCAL_SUPABASE_KEY=<publishable key from npx supabase status> \
+EXPO_PUBLIC_API_URL=http://localhost:<port> \
   npx jest -c jest.local.config.js
 ```
 

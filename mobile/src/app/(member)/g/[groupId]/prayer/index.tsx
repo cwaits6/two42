@@ -6,6 +6,7 @@ import { GroupChip } from "@/screens/GroupChip";
 import { useGroup } from "@/member/GroupContext";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { PrayerDetail } from "@/screens/PrayerDetail";
+import { commentPoster } from "@/screens/commentPoster";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -38,12 +39,14 @@ export default function Prayer() {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const { state, refresh, refreshing, reload, updateData } = useLoad(
-    () => backend.prayerWall(viewer, group.groupId),
+    () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/prayer",
   );
-  const rows = state.status === "ready" ? state.data : [];
-  const praying = usePraying(viewer, updateData);
+  const rows = state.status === "ready" ? state.data.requests : [];
+  const comments = state.status === "ready" ? state.data.comments : null;
+  const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
+  const addComment = commentPoster(group.groupId, refresh);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
 
   // Coming back from Add request shows the new one.
@@ -98,6 +101,7 @@ export default function Prayer() {
                 busy={praying.busy(request.id)}
                 onTogglePraying={() => praying.toggle(request)}
                 onPress={() => selection.open(request.id)}
+                comments={comments?.[request.id]?.length}
               />
             ))}
             detail={
@@ -108,6 +112,8 @@ export default function Prayer() {
                     zone={viewer.timeZone}
                     busy={praying.busy(open.id)}
                     onTogglePraying={() => praying.toggle(open)}
+                    comments={comments && (comments[open.id] ?? [])}
+                    onComment={(comment) => addComment(open.id, comment)}
                   />
                 </DetailPane>
               ) : null

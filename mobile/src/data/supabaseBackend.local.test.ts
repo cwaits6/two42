@@ -1,7 +1,8 @@
 // Reads the seeded data on a local Supabase stack through the same backend the
 // app uses. Runs only through its own config, never in the default suite:
 //   LOCAL_SUPABASE_URL=http://127.0.0.1:54321 LOCAL_SUPABASE_KEY=<publishable key> \
-//     npx jest -c jest.local.config.js
+//   EXPO_PUBLIC_API_URL=<web dev server on the same stack> npx jest -c jest.local.config.js
+// Prayer is read through the web app, which holds the prayer key.
 import { createClient } from "@supabase/supabase-js";
 
 import { createSupabaseBackend } from "./supabaseBackend";

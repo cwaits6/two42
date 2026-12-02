@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 
 import { useGroup } from "@/member/GroupContext";
 import { PrayerDetail } from "@/screens/PrayerDetail";
+import { commentPoster } from "@/screens/commentPoster";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -11,13 +12,15 @@ import { Empty, Failed, Loading } from "@/ui/States";
 export default function PrayerRequest() {
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
   const { viewer, group } = useGroup();
-  const { state, reload, updateData } = useLoad(
-    () => backend.prayerWall(viewer, group.groupId),
+  const { state, reload, refresh, updateData } = useLoad(
+    () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/prayer/[id]",
   );
-  const rows = state.status === "ready" ? state.data : [];
-  const praying = usePraying(viewer, updateData);
+  const rows = state.status === "ready" ? state.data.requests : [];
+  const comments = state.status === "ready" ? state.data.comments : null;
+  const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
+  const addComment = commentPoster(group.groupId, refresh);
   const request = rows.find((row) => row.id === requestId);
 
   return (
@@ -33,6 +36,8 @@ export default function PrayerRequest() {
             zone={viewer.timeZone}
             busy={praying.busy(request.id)}
             onTogglePraying={() => praying.toggle(request)}
+            comments={comments && (comments[request.id] ?? [])}
+            onComment={(comment) => addComment(request.id, comment)}
           />
         ) : null}
       </Screen>

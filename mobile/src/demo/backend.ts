@@ -11,6 +11,7 @@ import type {
   Event,
   HouseholdPerson,
   OwnProfile,
+  PrayerComment,
   PrayerWallRow,
   RsvpStatus,
 } from "@/data/types";
@@ -280,6 +281,7 @@ export function createDemoBackend(): Backend {
   const praying = new Map<string, Set<string>>();
   const profileEdits = new Map<string, Partial<OwnProfile>>();
   const householdEdits = new Map<string, Partial<DirectoryHousehold>>();
+  const prayerComments: (PrayerComment & { writerId: string })[] = [];
 
   const me = () => person(state.session!.user.id);
   const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
@@ -479,6 +481,37 @@ export function createDemoBackend(): Backend {
         from,
         to,
       );
+    },
+
+    async prayerBoard(viewer, groupId) {
+      const requests = await this.prayerWall(viewer, groupId);
+      const comments: Record<string, PrayerComment[]> = {};
+      for (const { writerId, ...comment } of prayerComments) {
+        const request = prayer.find((r) => r.id === comment.request_id);
+        if (!request || request.group_id !== groupId) continue;
+        const mine = writerId === viewer.userId;
+        if (comment.only_asker && !mine && request.authorId !== viewer.userId) continue;
+        (comments[comment.request_id] ??= []).push({ ...comment, mine, can_delete: mine || request.authorId === viewer.userId });
+      }
+      return { requests, comments };
+    },
+
+    async addPrayerComment(_groupId, requestId, comment) {
+      const self = me();
+      prayerComments.push({
+        ...comment,
+        id: `c1000000-0000-0000-0000-${String(prayerComments.length + 1).padStart(12, "0")}`,
+        request_id: requestId,
+        writerId: self.id,
+        created_at: new Date().toISOString(),
+        mine: true,
+        can_delete: true,
+        first_name: comment.hide_name ? null : self.first_name,
+        last_name: comment.hide_name ? null : self.last_name,
+        preferred_name: null,
+        suffix: null,
+      });
+      return { ok: true };
     },
   };
 }

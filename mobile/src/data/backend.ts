@@ -7,8 +7,10 @@ import type {
   Event,
   GroupMembership,
   HouseholdUpdate,
+  NewPrayerComment,
   OwnHousehold,
   OwnProfile,
+  PrayerBoard,
   PrayerWallRow,
   ProfileUpdate,
   ReplySummary,
@@ -56,4 +58,7 @@ export type Backend = {
   saveHousehold(viewer: Viewer, householdId: string, update: HouseholdUpdate): Promise<WriteResult>;
   /** Dates in the group starting from `from` up to `to`, past ones included, repeating events expanded. */
   eventsBetween(viewer: Viewer, groupId: string, from: Date, to: Date): Promise<Event[]>;
+  /** The group's requests and the comments the viewer may read. */
+  prayerBoard(viewer: Viewer, groupId: string): Promise<PrayerBoard>;
+  addPrayerComment(groupId: string, requestId: string, comment: NewPrayerComment): Promise<WriteResult>;
 };
