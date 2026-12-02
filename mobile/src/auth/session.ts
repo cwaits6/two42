@@ -82,9 +82,9 @@ function isRecovery(data: object | null | undefined): boolean {
 }
 
 /**
- * Query and fragment parameters of a callback URL, which carries either a PKCE
- * code or tokens. A pair that won't decode is dropped, so a damaged link reads
- * as expired instead of throwing.
+ * Query and fragment parameters of a callback URL, which carries a PKCE code,
+ * tokens, or an email change notice. A pair that won't decode is dropped, so a
+ * damaged link reads as expired instead of throwing.
  */
 export function callbackParams(url: string): Record<string, string> {
   const params: Record<string, string> = {};
