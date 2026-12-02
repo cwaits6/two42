@@ -1,0 +1,121 @@
+name: Rock runner proof
+
+# Answers one question: can a free GitHub-hosted Windows runner build a Rock
+# from nothing (IIS, SQL Server Developer, Rock's own installer) and answer a
+# REST call made with a key created in the same run? The job summary records
+# each step's duration and the versions installed. Every credential is
+# generated inside the run, so the workflow needs no secrets. Never add a
+# pull_request or pull_request_target trigger: it runs only when dispatched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rock_version:
+        description: "Rock version to expect when e2e/records-providers/rock/rock-version.txt is absent. latest takes whatever Rock's installer ships."
+        required: false
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Install Rock and call its API
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: powershell
+    env:
+      ROCK_PROOF_SCRIPTS: e2e/records-providers/rock
+      ROCK_PROOF_SITE_PATH: C:\inetpub\rock
+      ROCK_PROOF_SITE_PORT: 8080
+      # Rock's installer refuses a host without a dot, so not localhost.
+      ROCK_PROOF_URL: http://127.0.0.1:8080/
+      ROCK_PROOF_REQUESTED_VERSION: ${{ inputs.rock_version }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Generate the run's credentials
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Set-ProofSecret -Name ROCK_PROOF_SQL_PASSWORD
+          Set-ProofSecret -Name ROCK_PROOF_ADMIN_PASSWORD
+          Set-ProofSecret -Name ROCK_PROOF_API_KEY
+
+      - name: Resolve the Rock version
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          $expected = Resolve-ExpectedRockVersion -VersionFile "$env:ROCK_PROOF_SCRIPTS/rock-version.txt" -RequestedVersion $env:ROCK_PROOF_REQUESTED_VERSION
+          Write-Output "Expecting Rock $($expected.Version) from the $($expected.Source)."
+          Add-ProofFact -Name ROCK_PROOF_EXPECTED_VERSION -Value $expected.Version
+          Add-ProofFact -Name ROCK_PROOF_EXPECTED_SOURCE -Value $expected.Source
+
+      # Only Playwright is needed, to drive the installer, and it uses the
+      # runner's Edge, so no browser download and no package install scripts.
+      - name: Install npm packages
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Install npm packages' {
+            npm ci --ignore-scripts --no-audit --no-fund
+            Assert-NativeSuccess -What 'npm ci'
+          }
+
+      - name: Enable IIS with ASP.NET 4.8 and WebSockets
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Enable IIS' {
+            & "./$env:ROCK_PROOF_SCRIPTS/enable-iis.ps1" -SitePath $env:ROCK_PROOF_SITE_PATH -Port $env:ROCK_PROOF_SITE_PORT
+          }
+
+      - name: Download SQL Server Developer
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Download SQL Server' {
+            & "./$env:ROCK_PROOF_SCRIPTS/install-sql-server.ps1" -Stage download
+          }
+
+      - name: Install SQL Server Developer
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Install SQL Server' {
+            & "./$env:ROCK_PROOF_SCRIPTS/install-sql-server.ps1" -Stage install
+          }
+
+      - name: Install Rock through its installer
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Install Rock' {
+            & "./$env:ROCK_PROOF_SCRIPTS/install-rock.ps1" -SitePath $env:ROCK_PROOF_SITE_PATH -ExpectedVersion $env:ROCK_PROOF_EXPECTED_VERSION
+          }
+
+      - name: Create an API key in Rock's database
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Create the API key' {
+            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1"
+          }
+
+      - name: Call api/People with the key
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Start Rock and call api/People' {
+            & "./$env:ROCK_PROOF_SCRIPTS/call-rock-api.ps1" -SiteUrl $env:ROCK_PROOF_URL
+          }
+
+      - name: Show diagnostics
+        if: failure()
+        run: '& "./$env:ROCK_PROOF_SCRIPTS/show-diagnostics.ps1" -SitePath $env:ROCK_PROOF_SITE_PATH'
+
+      - name: Write the run summary
+        if: always()
+        run: '& "./$env:ROCK_PROOF_SCRIPTS/write-summary.ps1"'
