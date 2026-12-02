@@ -10,6 +10,7 @@ import { pickSquareJpeg } from "@/screens/pickPhoto";
 import {
   householdHasAddress,
   profileForm,
+  profileLocks,
   profileUpdate,
   type ProfileForm,
   type ProfileFormErrors,
@@ -17,6 +18,7 @@ import {
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
 import { initials } from "@/shared/names";
+import type { ProfileRecords } from "@/shared/recordsTypes";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
@@ -53,6 +55,21 @@ function GenderChoice({ value, onChange }: { value: Gender | null; onChange: (va
     </AdaptiveRow>
   );
 }
+
+/** A detail the church's records lock, shown as text: there is nothing to edit. */
+function LockedValue({ label, value }: { label?: string; value: string }) {
+  return (
+    <View style={styles.locked}>
+      {label ? <Text variant="callout">{label}</Text> : null}
+      <Text variant="body">{value || "Not given"}</Text>
+      <Text variant="caption" color={colors.muted}>
+        Managed by your church
+      </Text>
+    </View>
+  );
+}
+
+const genderLabel = (gender: Gender | null) => GENDERS.find((option) => option.value === gender)?.label ?? "";
 
 const UPLOAD_FAILED = "Couldn't upload the photo. Try again.";
 
@@ -129,11 +146,13 @@ function Form({
   profile,
   email,
   household,
+  records,
   onPhotoChanged,
 }: {
   profile: OwnProfile;
   email: string | null;
   household: OwnHousehold | null;
+  records: ProfileRecords | null;
   onPhotoChanged: () => void;
 }) {
   const { viewer } = useGroup();
@@ -147,9 +166,10 @@ function Form({
     (value: ProfileForm[K]) =>
       setForm({ ...form, [field]: value });
   const ownAddress = !householdHasAddress(household) || form.different_address;
+  const locks = profileLocks(records);
 
   async function save() {
-    const result = profileUpdate(form, profile, household);
+    const result = profileUpdate(form, profile, household, locks);
     if ("errors" in result) {
       setErrors(result.errors);
       return;
@@ -179,11 +199,28 @@ function Form({
       </Text>
       <Card>
         <Text variant="heading">Name</Text>
-        {field("first_name", "First name *", { autoComplete: "given-name" })}
-        {field("last_name", "Last name", { autoComplete: "family-name" })}
+        {locks.name ? (
+          <>
+            <LockedValue label="First name" value={form.first_name} />
+            <LockedValue label="Last name" value={form.last_name} />
+          </>
+        ) : (
+          <>
+            {field("first_name", "First name *", { autoComplete: "given-name" })}
+            {field("last_name", "Last name", { autoComplete: "family-name" })}
+          </>
+        )}
         {field("preferred_name", "Preferred name")}
-        {field("title", "Title", { placeholder: "e.g. Dr., Pastor", autoCapitalize: "none" })}
-        {field("suffix", "Suffix", { placeholder: "e.g. Jr., III", autoCapitalize: "none" })}
+        {locks.title ? (
+          <LockedValue label="Title" value={form.title} />
+        ) : (
+          field("title", "Title", { placeholder: "e.g. Dr., Pastor", autoCapitalize: "none" })
+        )}
+        {locks.suffix ? (
+          <LockedValue label="Suffix" value={form.suffix} />
+        ) : (
+          field("suffix", "Suffix", { placeholder: "e.g. Jr., III", autoCapitalize: "none" })
+        )}
         <Text variant="caption" color={colors.muted}>
           A suffix shows after the name everywhere. A title shows only on this profile and a group’s Leadership list.
         </Text>
@@ -215,7 +252,11 @@ function Form({
       </Card>
       <Card>
         <Text variant="heading">Gender</Text>
-        <GenderChoice value={form.gender} onChange={set("gender")} />
+        {locks.gender ? (
+          <LockedValue value={genderLabel(form.gender)} />
+        ) : (
+          <GenderChoice value={form.gender} onChange={set("gender")} />
+        )}
         <Text variant="caption" color={colors.muted}>
           Lets people filter the directory by Male or Female. It isn’t shown on the entry.
         </Text>
@@ -250,9 +291,11 @@ function Form({
       <Card>
         <SwitchRow label="Hide me from the directory" value={form.is_unlisted} onChange={set("is_unlisted")} />
       </Card>
-      <Text variant="caption" color={colors.muted}>
-        * Required
-      </Text>
+      {locks.name ? null : (
+        <Text variant="caption" color={colors.muted}>
+          * Required
+        </Text>
+      )}
       {failure ? (
         <Text variant="callout" color={colors.danger} accessibilityRole="alert">
           {failure}
@@ -264,7 +307,7 @@ function Form({
 }
 
 export default function EditProfile() {
-  const { state, reload, refresh } = useOwnProfile("/profile/edit");
+  const { state, reload, refresh } = useOwnProfile("/profile/edit", { records: true });
   return (
     <>
       <Stack.Screen options={{ title: "Edit profile" }} />
@@ -276,6 +319,7 @@ export default function EditProfile() {
             profile={state.data.profile}
             email={state.data.email}
             household={state.data.household}
+            records={state.data.records}
             onPhotoChanged={refresh}
           />
         ) : null}
@@ -287,6 +331,7 @@ export default function EditProfile() {
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   cell: { flexGrow: 1, flexBasis: 90 },
+  locked: { gap: space.xs },
   photo: { alignItems: "center", gap: space.md },
   choices: { gap: space.sm },
   choice: { flexGrow: 1 },

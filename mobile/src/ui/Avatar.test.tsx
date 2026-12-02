@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 import { usePhotoLink } from "@/data/photoLinks";
 
-import { Avatar } from "./Avatar";
+import { Avatar, HouseholdPhoto } from "./Avatar";
 
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: jest.fn() }));
 
@@ -33,5 +33,24 @@ describe("Avatar", () => {
     await act(async () => fireEvent(screen.getByTestId("avatar-photo", HIDDEN), "error", { nativeEvent: { error: "404" } }));
     expect(screen.queryByTestId("avatar-photo", HIDDEN)).toBeNull();
     expect(screen.getByText("HM", HIDDEN)).toBeTruthy();
+  });
+});
+
+describe("HouseholdPhoto", () => {
+  const FAMILY = "https://project.supabase.co/storage/v1/object/public/avatars/o/families/f/photo.jpg";
+
+  it("takes no space until the photo has a link", async () => {
+    link.mockReturnValue(null);
+    await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    expect(link).toHaveBeenLastCalledWith(FAMILY);
+    expect(screen.queryByTestId("household-photo")).toBeNull();
+  });
+
+  it("shows the photo, and nothing once it fails to load", async () => {
+    link.mockReturnValue("https://signed/photo.jpg?token=t");
+    await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    expect(screen.getByLabelText("Mockingham household photo")).toBeTruthy();
+    await act(async () => fireEvent(screen.getByTestId("household-photo"), "error", { nativeEvent: { error: "404" } }));
+    expect(screen.queryByTestId("household-photo")).toBeNull();
   });
 });

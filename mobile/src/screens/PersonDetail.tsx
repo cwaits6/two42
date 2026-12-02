@@ -5,7 +5,7 @@ import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
 import { colors, space } from "@/theme/tokens";
-import { Avatar } from "@/ui/Avatar";
+import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
@@ -77,6 +77,7 @@ export function HouseholdDetail({ household }: { household: DirectoryHousehold }
   const address = addressLines(household);
   return (
     <View style={styles.stack}>
+      <HouseholdPhoto photo={household.photo_url} familyName={household.family_name} />
       <Text variant="title">{household.family_name ?? "Household"}</Text>
       <RowGroup>
         {household.phone_home ? (

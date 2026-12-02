@@ -188,6 +188,7 @@ export interface DirectoryHousehold {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  photo_url: string | null;
   people: HouseholdPerson[];
 }
 
@@ -231,6 +232,7 @@ export interface OwnHousehold {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  photo_url: string | null;
   /** Set when the household phone is a spouse's mobile, which only that spouse changes. */
   phoneOwner: { label: string; phone_mobile: string | null } | null;
   /** Everyone else in the household, with and without an account. */

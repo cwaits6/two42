@@ -9,7 +9,7 @@ import { displayName, initials } from "@/shared/names";
 import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors, space } from "@/theme/tokens";
-import { Avatar } from "@/ui/Avatar";
+import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { HeaderButton } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -62,6 +62,9 @@ export default function Profile() {
                 <Text variant="callout" color={colors.muted}>{`${data.household.family_name} household`}</Text>
               ) : null}
             </View>
+            {data.household ? (
+              <HouseholdPhoto photo={data.household.photo_url} familyName={data.household.family_name} />
+            ) : null}
             <RowGroup title="How others see you">
               {profile.phone_mobile ? <Row label={formatPhone(profile.phone_mobile)} detail="mobile" /> : null}
               {profile.phone_home ? <Row label={formatPhone(profile.phone_home)} detail="home" /> : null}

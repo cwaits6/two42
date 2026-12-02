@@ -18,6 +18,7 @@ const household: OwnHousehold = {
   city: "Springfield",
   state: "IL",
   postal_code: "62703",
+  photo_url: null,
   phoneOwner: null,
   people: [],
   canEdit: true,

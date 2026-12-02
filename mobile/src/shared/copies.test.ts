@@ -33,6 +33,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/directoryDates.ts": "components/directory/utils.ts",
   "shared/householdPeople.ts": "components/directory/householdPeople.ts",
   "shared/joining.ts": "lib/groups/joining.ts",
+  "shared/recordsLabels.ts": "lib/integrations/records/labels.ts",
 };
 
 // Owners whose paths .github/workflows/mobile.yml does not list yet: their copies are still compared on
@@ -45,6 +46,7 @@ const AWAITING_TRIGGER = new Set([
   "lib/groups/joining.ts",
   "lib/avatarCrop.ts",
   "lib/grade.ts",
+  "lib/integrations/records/labels.ts",
   "lib/storagePaths.ts",
 ]);
 

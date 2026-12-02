@@ -1,6 +1,8 @@
 import type { Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { birthdayColumns, birthdayErrors } from "@/shared/birthday";
 import { nameAffixError, nameFieldError } from "@/shared/nameField";
+import { isLocked } from "@/shared/recordsLabels";
+import type { ProfileRecords } from "@/shared/recordsTypes";
 import {
   normalizePhone,
   normalizePostalCode,
@@ -48,6 +50,25 @@ type HouseholdAddress = Pick<OwnHousehold, "address_line1" | "city"> | null;
 export function householdHasAddress(household: HouseholdAddress): boolean {
   return !!(household?.address_line1 || household?.city);
 }
+
+/** The details the church's records lock, which the form shows as text and never saves. */
+export type ProfileLocks = { name: boolean; title: boolean; suffix: boolean; gender: boolean };
+
+export function profileLocks(records: ProfileRecords | null): ProfileLocks {
+  return {
+    name: isLocked(records, "name"),
+    title: isLocked(records, "title"),
+    suffix: isLocked(records, "suffix"),
+    gender: isLocked(records, "gender"),
+  };
+}
+
+const LOCKED_COLUMNS: Record<keyof ProfileLocks, (keyof ProfileUpdate)[]> = {
+  name: ["first_name", "last_name"],
+  title: ["title"],
+  suffix: ["suffix"],
+  gender: ["gender"],
+};
 
 export function profileForm(profile: OwnProfile, household: HouseholdAddress): ProfileForm {
   return {
@@ -109,22 +130,27 @@ function normalized(form: ProfileForm, ownAddress: boolean): ProfileUpdate {
  * different, the same way the web profile form saves them.
  * Each field is compared with the stored value normalized the same way, so a
  * save never rewrites a field the church's records sync owns unless the
- * member changed it.
+ * member changed it. A locked detail is neither checked nor sent: the
+ * database would keep the church's value and the save would still succeed.
  */
 export function profileUpdate(
   form: ProfileForm,
   original: OwnProfile,
   household: HouseholdAddress,
+  locks: ProfileLocks,
 ): { update: ProfileUpdate } | { errors: ProfileFormErrors } {
   const errors: ProfileFormErrors = {};
   const ownAddress = !householdHasAddress(household) || form.different_address;
   const next = normalized(form, ownAddress);
   const nameErrors = {
-    first_name: nameFieldError(next.first_name, "first name", true),
-    last_name: nameFieldError(next.last_name, "last name", false),
+    first_name: locks.name ? undefined : nameFieldError(next.first_name, "first name", true),
+    last_name: locks.name ? undefined : nameFieldError(next.last_name, "last name", false),
     preferred_name: nameFieldError(next.preferred_name, "preferred name", false),
   };
-  const affixErrors = { title: nameAffixError(next.title ?? null, "title"), suffix: nameAffixError(next.suffix ?? null, "suffix") };
+  const affixErrors = {
+    title: locks.title ? undefined : nameAffixError(next.title ?? null, "title"),
+    suffix: locks.suffix ? undefined : nameAffixError(next.suffix ?? null, "suffix"),
+  };
   for (const [field, message] of Object.entries({ ...nameErrors, ...affixErrors })) {
     if (message) errors[field as keyof ProfileForm] = message;
   }
@@ -147,8 +173,9 @@ export function profileUpdate(
   const before = profileForm(original, household);
   const stored = normalized(before, !householdHasAddress(household) || before.different_address);
   const update: ProfileUpdate = {};
+  const locked = new Set((Object.keys(LOCKED_COLUMNS) as (keyof ProfileLocks)[]).flatMap((k) => (locks[k] ? LOCKED_COLUMNS[k] : [])));
   for (const [key, value] of Object.entries(next) as [keyof ProfileUpdate, unknown][]) {
-    if (stored[key] !== value) (update as Record<string, unknown>)[key] = value;
+    if (stored[key] !== value && !locked.has(key)) (update as Record<string, unknown>)[key] = value;
   }
   return { update };
 }

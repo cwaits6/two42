@@ -424,6 +424,7 @@ export function createDemoBackend(): Backend {
       return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id)).map((h) => ({
         ...h,
         address_line2: null,
+        photo_url: null,
         ...householdEdits.get(h.id),
         people: DEMO_PEOPLE.filter((p) => p.family_id === h.id).map(householdPerson),
       }));
@@ -474,6 +475,7 @@ export function createDemoBackend(): Backend {
       return {
         ...household,
         address_line2: null,
+        photo_url: null,
         phoneOwner: null,
         phone_profile_id: null,
         ...householdEdits.get(household.id),
@@ -653,6 +655,10 @@ export function createDemoBackend(): Backend {
     async removeHouseholdPerson(_viewer, _householdId, personId) {
       removedPeople.add(personId);
       return { ok: true };
+    },
+
+    async ownProfileRecords() {
+      return { settings: {}, values: {} };
     },
   };
 }

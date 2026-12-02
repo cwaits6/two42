@@ -1,5 +1,6 @@
 import type { AuthPort } from "@/auth/session";
 import type { DiscoverableGroup } from "@/shared/joining";
+import type { ProfileRecords } from "@/shared/recordsTypes";
 
 import type {
   Announcement,
@@ -82,4 +83,6 @@ export type Backend = {
   addMemberToHousehold(profileId: string, relationship: FamilyMemberRelationship): Promise<WriteResult>;
   addHouseholdPerson(householdId: string, person: NewHouseholdPerson): Promise<WriteResult>;
   removeHouseholdPerson(viewer: Viewer, householdId: string, personId: string, firstName: string): Promise<WriteResult>;
+  /** Which of the member's own details the church's records fill or lock. */
+  ownProfileRecords(viewer: Viewer): Promise<ProfileRecords>;
 };

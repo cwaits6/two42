@@ -10,7 +10,7 @@ import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
 import { colors } from "@/theme/tokens";
-import { Avatar } from "@/ui/Avatar";
+import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button, HeaderButton } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -83,6 +83,7 @@ export default function Household() {
         {data && !household ? <Empty message="You aren’t in a household yet." /> : null}
         {data && household ? (
           <>
+            <HouseholdPhoto photo={household.photo_url} familyName={household.family_name} />
             <Text variant="title">{household.family_name ?? "Household"}</Text>
             <RowGroup title="Household details">
               {household.phoneOwner ? (

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { usePhotoLink } from "@/data/photoLinks";
-import { colors } from "@/theme/tokens";
+import { colors, radius } from "@/theme/tokens";
 
 import { Text } from "./Text";
 
@@ -50,6 +50,29 @@ export function Avatar({
   );
 }
 
+/**
+ * A household's photo across the screen's width, from the stored value on its
+ * row. Takes no space while it loads or when there is none or it can't be
+ * shown, as the web shows nothing in its place.
+ */
+export function HouseholdPhoto({ photo, familyName }: { photo: string | null | undefined; familyName: string }) {
+  const link = usePhotoLink(photo);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!link || failed === link) return null;
+  return (
+    <Image
+      testID="household-photo"
+      source={{ uri: link }}
+      recyclingKey={photo}
+      contentFit="cover"
+      accessibilityLabel={`${familyName} household photo`}
+      onError={() => setFailed(link)}
+      style={styles.household}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   circle: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  household: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.md },
 });

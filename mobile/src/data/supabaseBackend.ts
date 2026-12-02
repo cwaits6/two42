@@ -14,6 +14,7 @@ import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups } from "./directoryReads";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
+import { ownProfileRecords } from "./profileRecords";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type {
   Announcement,
@@ -42,7 +43,8 @@ const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, create
 const DIRECTORY_COLUMNS =
   "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer, avatar_url";
 
-const HOUSEHOLD_COLUMNS = "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code";
+const HOUSEHOLD_COLUMNS =
+  "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code, photo_url";
 
 const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
 
@@ -593,5 +595,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     addHouseholdPerson: (householdId, person) => addHouseholdPerson(client, householdId, person),
     removeHouseholdPerson: (viewer, householdId, personId, firstName) =>
       removeHouseholdPerson(client, viewer, householdId, personId, firstName),
+    ownProfileRecords: (viewer) => ownProfileRecords(client, viewer),
   };
 }

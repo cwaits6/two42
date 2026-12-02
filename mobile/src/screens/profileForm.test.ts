@@ -1,6 +1,6 @@
 import type { OwnProfile } from "@/data/types";
 
-import { profileForm, profileUpdate } from "./profileForm";
+import { profileForm, profileLocks, profileUpdate } from "./profileForm";
 
 const profile: OwnProfile = {
   id: "a0000000-0000-0000-0000-000000000111",
@@ -31,21 +31,22 @@ const profile: OwnProfile = {
 };
 // The household's address, which the member above keeps a copy of as their own.
 const household = { address_line1: "505 Example Drive", city: "Springfield" };
+const OPEN = profileLocks(null);
 
 describe("profileUpdate", () => {
   it("writes nothing for an unchanged form", () => {
-    expect(profileUpdate(profileForm(profile, household), profile, household)).toEqual({ update: {} });
+    expect(profileUpdate(profileForm(profile, household), profile, household, OPEN)).toEqual({ update: {} });
   });
 
   it("writes only the columns that changed", () => {
-    expect(profileUpdate({ ...profileForm(profile, household), employer: "Springfield Library", hide_email: true }, profile, household)).toEqual({
+    expect(profileUpdate({ ...profileForm(profile, household), employer: "Springfield Library", hide_email: true }, profile, household, OPEN)).toEqual({
       update: { employer: "Springfield Library", hide_email: true },
     });
   });
 
   it("leaves untouched fields as the records sync stored them", () => {
     const synced: OwnProfile = { ...profile, last_name: "mockingham", phone_home: "217-555-0105", occupation: "" };
-    expect(profileUpdate({ ...profileForm(synced, household), employer: "Springfield Library" }, synced, household)).toEqual({
+    expect(profileUpdate({ ...profileForm(synced, household), employer: "Springfield Library" }, synced, household, OPEN)).toEqual({
       update: { employer: "Springfield Library" },
     });
   });
@@ -57,7 +58,7 @@ describe("profileUpdate", () => {
       preferred_name: "hank",
       phone_home: "(217) 555-0105",
       occupation: "  Teacher   at   school ",
-    }, profile, household);
+    }, profile, household, OPEN);
     expect(result).toEqual({
       update: { preferred_name: "Hank", phone_home: "+12175550105", occupation: "Teacher at school" },
     });
@@ -70,7 +71,7 @@ describe("profileUpdate", () => {
       phone_work: "12",
       birth_month: "2",
       birth_day: "31",
-    }, profile, household);
+    }, profile, household, OPEN);
     expect(result).toEqual({
       errors: expect.objectContaining({
         first_name: "Enter a first name.",
@@ -81,7 +82,7 @@ describe("profileUpdate", () => {
   });
 
   it("refuses a title longer than the web allows, with its message", () => {
-    const result = profileUpdate({ ...profileForm(profile, household), title: "x".repeat(41) }, profile, household);
+    const result = profileUpdate({ ...profileForm(profile, household), title: "x".repeat(41) }, profile, household, OPEN);
     expect(result).toEqual({ errors: { title: expect.stringMatching(/^Use \d+ characters or fewer\.$/) } });
   });
 
@@ -90,12 +91,13 @@ describe("profileUpdate", () => {
       { ...profileForm(profile, household), title: " MD ", suffix: "III", gender: null },
       profile,
       household,
+      OPEN,
     );
     expect(result).toEqual({ update: { title: "MD", suffix: "III", gender: null } });
   });
 
   it("clears the member's own address when it is no longer marked different", () => {
-    const result = profileUpdate({ ...profileForm(profile, household), different_address: false }, profile, household);
+    const result = profileUpdate({ ...profileForm(profile, household), different_address: false }, profile, household, OPEN);
     expect(result).toEqual({
       update: { address_line1: null, city: null, state: null, postal_code: null },
     });
@@ -110,11 +112,36 @@ describe("profileUpdate", () => {
   it("normalises a different address and refuses a bad state or ZIP", () => {
     const shared: OwnProfile = { ...profile, address_line1: null, city: null, state: null, postal_code: null };
     const form = { ...profileForm(shared, household), different_address: true, address_line1: "12 elm st", city: "chatham" };
-    expect(profileUpdate({ ...form, state: "il", postal_code: "62629" }, shared, household)).toEqual({
+    expect(profileUpdate({ ...form, state: "il", postal_code: "62629" }, shared, household, OPEN)).toEqual({
       update: { address_line1: "12 Elm St", city: "Chatham", state: "IL", postal_code: "62629" },
     });
-    expect(profileUpdate({ ...form, state: "Illinoisx", postal_code: "626" }, shared, household)).toEqual({
+    expect(profileUpdate({ ...form, state: "Illinoisx", postal_code: "626" }, shared, household, OPEN)).toEqual({
       errors: { state: "Enter a 2-letter state, like TX.", postal_code: "Enter a 5-digit ZIP code, or ZIP+4." },
     });
+  });
+
+  it("never checks or sends a detail the church's records lock", () => {
+    const records = {
+      settings: { name: "locked", title: "locked", gender: "locked", suffix: "member" },
+      values: {
+        name: { state: "records", churchValue: { first_name: "Henry", last_name: "Mockingham" } },
+        title: { state: "records", churchValue: { title: "Dr." } },
+        gender: { state: "changed", churchValue: { gender: "male" } },
+        suffix: { state: "records", churchValue: { suffix: null } },
+      },
+    } as const;
+    const locks = profileLocks(records);
+    expect(locks).toEqual({ name: true, title: true, suffix: false, gender: true });
+    const result = profileUpdate(
+      { ...profileForm(profile, household), first_name: " ", title: "x".repeat(41), gender: null, suffix: "Jr." },
+      profile,
+      household,
+      locks,
+    );
+    expect(result).toEqual({ update: { suffix: "Jr." } });
+  });
+
+  it("locks nothing without a church value behind the setting", () => {
+    expect(profileLocks({ settings: { name: "locked" }, values: {} })).toEqual(OPEN);
   });
 });
