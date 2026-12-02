@@ -51,7 +51,7 @@ describe("commentPoster", () => {
     expect(shown().comments!.r2).toEqual([other]);
   });
 
-  it("labels a named comment with the writer's full name, as the next read will", async () => {
+  it("labels a named comment with the writer's full name", async () => {
     addPrayerComment.mockResolvedValueOnce({ ok: true, id: "c1", created_at: "2026-12-01T00:00:00Z" });
     const { shown } = await post(board({ r1: [] }));
     expect(commentWriterLabel(shown().comments!.r1[0])).toBe("Henry Smith Jr.");
