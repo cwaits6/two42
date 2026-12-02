@@ -19,12 +19,14 @@ export function EventRow({
   onPress,
   selected,
   showTile = true,
+  groupName,
 }: {
   event: Event;
   zone: string;
   onPress: () => void;
   selected?: boolean;
   showTile?: boolean;
+  groupName?: string;
 }) {
   const tile = dateTile(event.start_time, zone);
   const stacked = useStacked();
@@ -43,7 +45,7 @@ export function EventRow({
       <View style={styles.text}>
         <Text variant="bodyStrong">{event.title}</Text>
         <Text variant="callout" color={colors.muted}>
-          {eventSummary(event, zone)}
+          {groupName ? `${groupName} · ${eventSummary(event, zone)}` : eventSummary(event, zone)}
         </Text>
       </View>
     </PressableCard>

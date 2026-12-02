@@ -1,9 +1,13 @@
 import { StyleSheet, View } from "react-native";
 
 import type { Announcement } from "@/data/types";
+import { useGroup } from "@/member/GroupContext";
+import { backend } from "@/services";
 import { announcementParagraphs } from "@/shared/announcementText";
+import { useLoad } from "@/shared/useLoad";
 import { formatInZone } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
+import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 export function AnnouncementBody({ announcement, zone }: { announcement: Announcement; zone: string }) {
@@ -30,6 +34,20 @@ export function AnnouncementBody({ announcement, zone }: { announcement: Announc
       ))}
     </View>
   );
+}
+
+/** Loads one announcement in the current group and shows it, or why it can't. */
+export function AnnouncementDetail({ id }: { id: string }) {
+  const { viewer, group } = useGroup();
+  const { state, reload } = useLoad(
+    () => backend.announcement(viewer, group.groupId, id),
+    [group.groupId, id],
+    "/g/[groupId]/announcements/[id]",
+  );
+  if (state.status === "loading") return <Loading rows={1} label="Loading the announcement" />;
+  if (state.status === "failed") return <Failed what="the announcement" reference={state.reference} onRetry={reload} />;
+  if (!state.data) return <Empty message="This announcement isn’t available. It may have been deleted." />;
+  return <AnnouncementBody announcement={state.data} zone={viewer.timeZone} />;
 }
 
 const styles = StyleSheet.create({

@@ -7,18 +7,18 @@ import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { nextLine, readAllGroupsHome } from "@/member/allGroupsHome";
 import { activeGroup, backend } from "@/services";
-import { dateTile, greeting } from "@/shared/format";
+import { greeting } from "@/shared/format";
 import { groupInitials } from "@/shared/groups";
 import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
-import { AdaptiveRow, adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { PressableCard } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AnnouncementCard } from "./AnnouncementCard";
-import { eventSummary } from "./EventRow";
+import { EventRow } from "./EventRow";
 import { GroupChip } from "./GroupChip";
 
 function GroupTile({ group }: { group: GroupMembership }) {
@@ -49,29 +49,6 @@ function GroupCard({ group, next, zone, onPress }: { group: GroupMembership; nex
         </View>
         <SymbolView name="chevron.right" size={14} tintColor={colors.muted} />
       </AdaptiveRow>
-    </PressableCard>
-  );
-}
-
-function GroupEventRow({ event, group, zone, onPress }: { event: Event; group: GroupMembership; zone: string; onPress: () => void }) {
-  const tile = dateTile(event.start_time, zone);
-  const stacked = useStacked();
-  return (
-    <PressableCard onPress={onPress} style={[styles.eventRow, adaptiveRowStyle(stacked)]} accessibilityHint="Opens the event">
-      <View style={styles.dateTile}>
-        <Text variant="eyebrow" color={colors.clayText} maxFontSizeMultiplier={1.3}>
-          {tile.weekday}
-        </Text>
-        <Text variant="heading" maxFontSizeMultiplier={1.3}>
-          {tile.day}
-        </Text>
-      </View>
-      <View style={styles.text}>
-        <Text variant="bodyStrong">{event.title}</Text>
-        <Text variant="callout" color={colors.muted}>
-          {`${group.name} · ${eventSummary(event, zone)}`}
-        </Text>
-      </View>
     </PressableCard>
   );
 }
@@ -118,10 +95,10 @@ export function AllGroupsHome() {
             </Text>
             {data.thisWeek.length === 0 ? <Empty message="Nothing on the calendar this week." /> : null}
             {data.thisWeek.map(({ item: event, group }) => (
-              <GroupEventRow
+              <EventRow
                 key={`${group.groupId}:${event.id}:${event.start_time}`}
                 event={event}
-                group={group}
+                groupName={group.name}
                 zone={zone}
                 onPress={() =>
                   router.push(
@@ -155,13 +132,5 @@ const styles = StyleSheet.create({
   sectionTitle: { marginTop: space.sm },
   cardRow: { gap: space.md, alignItems: "center" },
   groupTile: { width: 44, height: 44, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
-  eventRow: { gap: space.md },
-  dateTile: {
-    minWidth: 52,
-    paddingVertical: space.xs,
-    borderRadius: radius.sm,
-    backgroundColor: colors.panel,
-    alignItems: "center",
-  },
   text: { ...adaptiveText, gap: 2 },
 });
