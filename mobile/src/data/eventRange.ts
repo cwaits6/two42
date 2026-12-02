@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
-import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
+import { expandUpcomingEvents } from "@/shared/recurrence";
 
 import { ReadError } from "./backend";
 import type { Event, Viewer } from "./types";
@@ -11,27 +11,13 @@ const DAY = 24 * 60 * 60 * 1000;
 const ROUTE = "/g/[groupId]/calendar";
 
 /**
- * The dates starting at or after `from` and before `to`, sorted by start:
- * one-off events, dates edited on their own, and the dates of repeating
- * events. Every exception row, cancelled ones included, removes its series
- * date before cancelled rows are dropped, so a cancelled date never shows.
+ * The dates starting at or after `from` and before `to`, sorted by start, by
+ * the same rule as the upcoming list. The two reads overlap, so rows are
+ * deduplicated first.
  */
 export function occurrencesBetween(rows: Event[], timeZone: string, from: Date, to: Date): Event[] {
   const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
-  const exceptions = buildExceptionMap(unique, timeZone);
-  const dates: Event[] = [];
-  for (const row of unique) {
-    if (row.is_cancelled) continue;
-    const expanded =
-      !row.series_id && row.recurrence_frequency
-        ? expandOccurrences(row, timeZone, exceptions.get(row.id), to, from)
-        : [row];
-    for (const date of expanded) {
-      const start = Date.parse(date.start_time);
-      if (start >= from.getTime() && start < to.getTime()) dates.push(date);
-    }
-  }
-  return dates.sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || a.id.localeCompare(b.id));
+  return expandUpcomingEvents(unique, timeZone, from, to).filter((date) => Date.parse(date.start_time) < to.getTime());
 }
 
 /**
