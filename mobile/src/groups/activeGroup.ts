@@ -18,8 +18,8 @@ export function offersAllGroups(memberGroupIds: readonly unknown[]): boolean {
 
 /**
  * The store's value is the last single group chosen, which Calendar, Prayer and
- * Directory show. `allGroups` is whether Home shows every group instead; choosing
- * a group in this launch leaves it as it is.
+ * Directory show. `allGroups` is whether Home shows every group instead; `select`
+ * leaves it as it is, so opening a group from a notification keeps All groups on.
  */
 export type ActiveGroupStore = Store<string | null> & {
   allGroups: Store<boolean>;
