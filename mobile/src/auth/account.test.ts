@@ -152,6 +152,15 @@ describe("sendResetLink", () => {
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps each address's wait separate", async () => {
+    const auth = fakeAuth();
+    const account = createAccount(auth, { redirectTo, now: () => 1_000 });
+    expect(await account.sendResetLink(ME)).toEqual({ kind: "sent", text: RESET_SENT });
+    expect(await account.sendResetLink(" Maya@Example.com ")).toEqual({ kind: "wait", text: RESET_TOO_SOON });
+    expect(await account.sendResetLink("sam@example.com")).toEqual({ kind: "sent", text: RESET_SENT });
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+  });
+
   it("asks to wait when auth refuses a send too soon", async () => {
     const auth = fakeAuth();
     auth.resetPasswordForEmail.mockResolvedValueOnce({ error: { status: 429 } });

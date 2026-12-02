@@ -27,17 +27,20 @@ const FIELD_ORDER: PasswordField[] = ["current", "next", "confirm"];
 
 export default function Settings() {
   const { state, reload, refresh, refreshing } = useLoad(() => account.signInEmail(), [], "/settings");
-  const [panel, setPanel] = useState<Panel>("none");
+  // `opened` counts openings, so a save from a form that was cancelled and reopened cannot close the new one.
+  const [{ panel, opened }, setOpen] = useState<{ panel: Panel; opened: number }>({ panel: "none", opened: 0 });
   const [done, setDone] = useState<string | null>(null);
 
   function toggle(target: Exclude<Panel, "none">) {
     setDone(null);
-    setPanel((open) => (open === target ? "none" : target));
+    setOpen((open) => (open.panel === target ? { ...open, panel: "none" } : { panel: target, opened: open.opened + 1 }));
   }
 
-  // A save that lands after the member opened the other form leaves that form and its draft open.
-  function finish(from: Exclude<Panel, "none">, message: string) {
-    setPanel((open) => (open === from ? "none" : open));
+  const close = () => setOpen((open) => ({ ...open, panel: "none" }));
+
+  // A save that lands after the member opened another form leaves that form and its draft open.
+  function finish(from: Exclude<Panel, "none">, instance: number, message: string) {
+    setOpen((open) => (open.panel === from && open.opened === instance ? { ...open, panel: "none" } : open));
     setDone(message);
   }
 
@@ -78,15 +81,15 @@ export default function Settings() {
               {panel === "password" ? (
                 <PasswordForm
                   signInEmail={state.data}
-                  onCancel={() => setPanel("none")}
-                  onDone={() => finish("password", accountMessages.passwordChanged)}
+                  onCancel={close}
+                  onDone={() => finish("password", opened, accountMessages.passwordChanged)}
                 />
               ) : null}
               {panel === "email" ? (
                 <EmailForm
                   signInEmail={state.data}
-                  onCancel={() => setPanel("none")}
-                  onDone={() => finish("email", accountMessages.emailLinksSent)}
+                  onCancel={close}
+                  onDone={() => finish("email", opened, accountMessages.emailLinksSent)}
                 />
               ) : null}
             </Card>

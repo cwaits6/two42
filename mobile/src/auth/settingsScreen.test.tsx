@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 import { accountMessages, RESET_TOO_SOON } from "@/auth/account";
 import { account } from "@/services";
@@ -40,4 +40,18 @@ it("shows the confirmation after an email change is sent", async () => {
   expect(mocked.changeEmail).toHaveBeenCalledWith("maya@example.com", "new@example.com");
   expect(await screen.findByText(accountMessages.emailLinksSent)).toBeTruthy();
   expect(screen.queryByLabelText("New email address")).toBeNull();
+});
+
+it("keeps a reopened form open when the cancelled form's save lands", async () => {
+  let land: (result: { ok: true }) => void = () => {};
+  mocked.changeEmail.mockReturnValue(new Promise((resolve) => (land = resolve)));
+  await render(<Settings />);
+  await fireEvent.press(await screen.findByText("Change email"));
+  await fireEvent.changeText(screen.getByLabelText("New email address"), "new@example.com");
+  void fireEvent.press(screen.getByText("Send confirmation links"));
+  await fireEvent.press(await screen.findByText("Cancel"));
+  await fireEvent.press(screen.getByText("Change email"));
+  await act(async () => land({ ok: true }));
+  expect(await screen.findByText(accountMessages.emailLinksSent)).toBeTruthy();
+  expect(screen.getByLabelText("New email address")).toBeTruthy();
 });
