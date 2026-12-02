@@ -2,7 +2,7 @@ import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
 import { celebrationSections, coupleName } from "@/shared/celebrations";
 import { calendarDate } from "@/shared/directoryDates";
 
-import { anniversaryEntries, birthdayEntries } from "./celebrationEntries";
+import { anniversaryEntries, birthdayEntries, churchToday } from "./celebrationEntries";
 
 const NOV_3 = calendarDate("2026-11-03");
 
@@ -159,5 +159,12 @@ describe("anniversaryEntries", () => {
   it("keeps a couple whose primary the viewer can't see, named by the spouse alone", () => {
     const family = household({ ...couple, members: [asMember("b", "spouse", "Susan")] });
     expect(anniversaryEntries([family], NOV_3).map((e) => e.coupleName)).toEqual(["Susan Miller"]);
+  });
+});
+
+describe("churchToday", () => {
+  it("is the church's date, not the device's or UTC's", () => {
+    expect(churchToday("America/Chicago", new Date("2026-11-04T03:30:00Z"))).toEqual(calendarDate("2026-11-03"));
+    expect(churchToday("Pacific/Auckland", new Date("2026-11-03T12:00:00Z"))).toEqual(calendarDate("2026-11-04"));
   });
 });

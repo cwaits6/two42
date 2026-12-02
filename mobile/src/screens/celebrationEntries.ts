@@ -1,8 +1,14 @@
 // The web Directory's birthday and anniversary entries, built over the app's row shapes.
 import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
 import { coupleName, showsAsCouple } from "@/shared/celebrations";
-import { nextOccurrence } from "@/shared/directoryDates";
+import { calendarDate, nextOccurrence } from "@/shared/directoryDates";
 import { displayName } from "@/shared/names";
+import { dayKey } from "@/shared/zone";
+
+/** Midnight of today's date in the church's zone, which the birthday and anniversary lists count from. */
+export function churchToday(zone: string, now = new Date()): Date {
+  return calendarDate(dayKey(now.toISOString(), zone));
+}
 
 export interface BirthdayEntry {
   key: string;

@@ -2,9 +2,7 @@ import type { DirectoryHousehold, DirectoryPerson, DirectoryRead } from "@/data/
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
-import { calendarDate } from "@/shared/directoryDates";
 import { useLoad } from "@/shared/useLoad";
-import { dayKey } from "@/shared/zone";
 
 export type Directory = DirectoryRead;
 
@@ -21,9 +19,4 @@ export function useDirectory(route: string) {
 
 export function householdOf(directory: Pick<Directory, "households">, person: DirectoryPerson): DirectoryHousehold | null {
   return directory.households.find((h) => h.id === person.family_id) ?? null;
-}
-
-/** Midnight of today's date in the church's zone, which the birthday and anniversary lists count from. */
-export function churchToday(zone: string, now = new Date()): Date {
-  return calendarDate(dayKey(now.toISOString(), zone));
 }

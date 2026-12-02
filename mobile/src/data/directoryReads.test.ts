@@ -6,27 +6,40 @@ import { createSupabaseBackend } from "./supabaseBackend";
 import type { Viewer } from "./types";
 
 type Result = { data: unknown; error: unknown };
+type Range = [from: number, to: number];
 
-/** A client whose every query on a table resolves to that table's result, recording what it selected. */
-function stubClient(results: Record<string, Result>, rpc: Result = ok([])) {
+/**
+ * A client whose every query on a table resolves to that table's result, or to the result for the range it
+ * asked for, recording what it selected and each range.
+ */
+function stubClient(results: Record<string, Result | ((range: Range) => Result)>, rpc: Result = ok([])) {
   const selected: Record<string, string> = {};
-  const query = (table: string): unknown =>
+  const ranges: Record<string, Range[]> = {};
+  const query = (table: string, range: Range = [0, 0]): unknown =>
     new Proxy(
       {},
       {
-        get: (_, key) =>
-          key === "then"
-            ? (resolve: (r: Result) => void) => resolve(results[table])
-            : key === "select"
-              ? (columns: string) => {
-                  selected[table] = columns;
-                  return query(table);
-                }
-              : () => query(table),
+        get: (_, key) => {
+          if (key === "then") {
+            const result = results[table];
+            return (resolve: (r: Result) => void) => resolve(typeof result === "function" ? result(range) : result);
+          }
+          if (key === "select")
+            return (columns: string) => {
+              selected[table] = columns;
+              return query(table, range);
+            };
+          if (key === "range")
+            return (from: number, to: number) => {
+              (ranges[table] ??= []).push([from, to]);
+              return query(table, [from, to]);
+            };
+          return () => query(table, range);
+        },
       },
     );
   const client = { from: (table: string) => query(table), rpc: async () => rpc } as unknown as SupabaseClient;
-  return { client, selected };
+  return { client, selected, ranges };
 }
 
 const ok = (data: unknown): Result => ({ data, error: null });
@@ -61,7 +74,7 @@ const household = {
   ],
 };
 
-const tables = (overrides: Record<string, Result> = {}) => ({
+const tables = (overrides: Record<string, Result | ((range: Range) => Result)> = {}) => ({
   profiles_directory: ok([{ id: "u1", first_name: "Maya" }, { id: "u2", first_name: "Ruth" }]),
   families_directory_full: ok([household]),
   group_members: ok([
@@ -109,6 +122,19 @@ describe("the directory read", () => {
       const { client } = stubClient(tables({ [table]: failed }));
       await expect(createSupabaseBackend(client).directory(viewer, ["g1"])).rejects.toBeInstanceOf(ReadError);
     }
+  });
+
+  it("reads past the row limit a page at a time, so a large church loses no one", async () => {
+    const everyone = Array.from({ length: 501 }, (_, i) => ({ id: `p${i}`, first_name: "Pat" }));
+    const { client, ranges } = stubClient(
+      tables({ profiles_directory: ([from, to]) => ok(everyone.slice(from, to + 1)) }),
+    );
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
+    expect(ranges.profiles_directory).toEqual([
+      [0, 499],
+      [500, 999],
+    ]);
+    expect(new Set(read.people.map((p) => p.id)).size).toBe(501);
   });
 
   it("reads no roster when the member has no group", async () => {
