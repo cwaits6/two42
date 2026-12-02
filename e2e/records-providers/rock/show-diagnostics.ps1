@@ -10,7 +10,7 @@ Import-Module (Join-Path $PSScriptRoot 'RockProof.psm1')
 Write-Output '--- Rock exception log, newest first ---'
 try {
     $query = @"
-SELECT STRING_AGG(CAST(CONCAT(CreatedDateTime, ' ', ExceptionType, ': ', Description, ' (', Source, ')') AS nvarchar(max)), CHAR(10))
+SELECT STRING_AGG(CAST(CONCAT(CreatedDateTime, ' ', ExceptionType, ': ', Description, ' (', Source, ')') AS nvarchar(max)), CHAR(10)) WITHIN GROUP (ORDER BY Id DESC)
 FROM (SELECT TOP 20 Id, CreatedDateTime, ExceptionType, Description, Source FROM dbo.ExceptionLog ORDER BY Id DESC) AS newest
 "@
     Write-Output (Invoke-ProofSqlScalar -Query $query -Database $env:ROCK_PROOF_DATABASE)
