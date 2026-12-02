@@ -1,8 +1,8 @@
 import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
-import { celebrationSections } from "@/shared/celebrations";
+import { celebrationSections, coupleName } from "@/shared/celebrations";
 import { calendarDate } from "@/shared/directoryDates";
 
-import { anniversaryEntries, birthdayEntries, coupleName } from "./celebrationEntries";
+import { anniversaryEntries, birthdayEntries } from "./celebrationEntries";
 
 const NOV_3 = calendarDate("2026-11-03");
 

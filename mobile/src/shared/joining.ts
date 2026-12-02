@@ -3,12 +3,14 @@
 export interface DiscoverableGroup {
   id: string;
   name: string;
+  /** "Meeting time and place" as the group's leader wrote it. */
   description: string | null;
   member_count: number;
   is_private: boolean;
   join_policy: JoinPolicy;
   viewer_role: ViewerRole;
   request_status: "pending" | null;
+  /** The group's calendar color, unchecked; render it through `groupColor()`. */
   color: string | null;
 }
 

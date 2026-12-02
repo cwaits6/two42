@@ -28,6 +28,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "log.ts": "lib/log/core.ts",
   "shared/celebrations.ts": "components/directory/celebrations.ts",
   "shared/directoryDates.ts": "components/directory/utils.ts",
+  "shared/householdPeople.ts": "components/directory/householdPeople.ts",
   "shared/joining.ts": "lib/groups/joining.ts",
 };
 
@@ -37,6 +38,7 @@ const AWAITING_TRIGGER = new Set([
   "components/directory/scope.ts",
   "components/directory/celebrations.ts",
   "components/directory/utils.ts",
+  "components/directory/householdPeople.ts",
   "lib/groups/joining.ts",
 ]);
 
@@ -58,7 +60,8 @@ function normalised(text: string): string {
 const read = (path: string, base: URL) => readFileSync(new URL(path, base), "utf8");
 
 /**
- * Each top-level declaration by name, without comment lines. The platform's
+ * Each top-level declaration by name, without comment lines or `export`, since
+ * the app may need a member its owner keeps to itself. The platform's
  * random source is the one expected difference: `crypto.` on the web, an
  * import from expo-crypto in the app.
  */
@@ -69,9 +72,9 @@ function members(text: string): Map<string, string> {
     .filter((line) => !/^\s*\/\//.test(line) && !/^import /.test(line))
     .join("\n")
     .replace(/\bcrypto\.getRandomValues/g, "getRandomValues");
-  for (const block of body.split(/\n(?=(?:export )?(?:const|function|type) )/)) {
-    const name = /^(?:export )?(?:const|function|type) (\w+)/.exec(block)?.[1];
-    if (name) found.set(name, block.replace(/\n\/\*\*[\s\S]*?\*\/\s*$/, "").trim());
+  for (const block of body.split(/\n(?=(?:export )?(?:const|function|type|interface) )/)) {
+    const name = /^(?:export )?(?:const|function|type|interface) (\w+)/.exec(block)?.[1];
+    if (name) found.set(name, block.replace(/^export /, "").replace(/\n\/\*\*[\s\S]*?\*\/\s*$/, "").trim());
   }
   return found;
 }

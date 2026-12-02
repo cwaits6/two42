@@ -1,5 +1,7 @@
 // Copied from components/directory/celebrations.ts in the web app; keep the two in step.
+import type { DirectoryHouseholdFull as FamilyDirectoryFull } from "@/data/types";
 import { MONTH_NAMES, daysUntilNextOccurrence, isInCurrentMonth, monthCycle, occurrenceThisYear } from "./directoryDates";
+import { nameableSpouse } from "./householdPeople";
 
 interface RecurringDate {
   month: number;
@@ -15,6 +17,31 @@ export type CelebrationWhen = "week" | "month" | "all";
 
 export function isThisWeek(month: number, day: number, today: Date): boolean {
   return daysUntilNextOccurrence(month, day, today) < 7;
+}
+
+/**
+ * A household with a spouse on record shows as a couple when the viewer can
+ * see at least one of the two. A claimed spouse the viewer can't see still
+ * makes it a couple, since they may only be outside the viewer's groups; the
+ * row then names the visible person alone.
+ */
+export function showsAsCouple(family: FamilyDirectoryFull): boolean {
+  const hasSpouse =
+    family.members.some((m) => m.relationship === "spouse") ||
+    family.family_members_list.some((fm) => fm.relationship === "spouse");
+  const primaryVisible = family.members.some((m) => m.relationship === "primary");
+  return hasSpouse && (primaryVisible || !!nameableSpouse(family));
+}
+
+/** "Frank & Susan Miller" — the couple's first names plus the family name */
+export function coupleName(family: FamilyDirectoryFull): string {
+  const primary = family.members.find((m) => m.relationship === "primary");
+  const firsts = [primary, nameableSpouse(family)]
+    .filter(Boolean)
+    .map((p) => p!.preferred_name || p!.first_name)
+    .filter(Boolean)
+    .join(" & ");
+  return firsts ? `${firsts} ${family.family_name}` : family.family_name;
 }
 
 function thisWeek<T extends RecurringDate>(entries: readonly T[], today: Date): T[] {
