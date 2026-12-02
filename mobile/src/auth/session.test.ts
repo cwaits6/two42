@@ -7,6 +7,7 @@ type Listener = (event: AuthEvent, session: { user: { id: string } } | null) => 
 function fakeAuth(saved: { user: { id: string } } | null = null) {
   let listener: Listener = () => {};
   const auth = {
+    getUser: jest.fn(async () => ({ data: { user: { id: "u1", email: "maya@example.com" } }, error: null })),
     getSession: jest.fn(async () => ({ data: { session: saved }, error: null })),
     onAuthStateChange: jest.fn((callback: Listener) => {
       listener = callback;
@@ -22,9 +23,9 @@ function fakeAuth(saved: { user: { id: string } } | null = null) {
       return { error: null };
     }),
     resetPasswordForEmail: jest.fn(async () => ({ error: null })),
-    exchangeCodeForSession: jest.fn(async () => {
+    exchangeCodeForSession: jest.fn(async (): Promise<{ data: object; error: null }> => {
       listener("SIGNED_IN", { user: { id: "u1" } });
-      return { error: null };
+      return { data: { redirectType: "recovery" }, error: null };
     }),
     setSession: jest.fn(async () => {
       listener("SIGNED_IN", { user: { id: "u1" } });
@@ -165,7 +166,7 @@ describe("session store", () => {
     const { auth } = fakeAuth();
     const store = createSessionStore(auth, { redirectTo });
     await store.start();
-    expect(await store.openAuthLink("two42://auth/callback?code=abc")).toEqual({ ok: true });
+    expect(await store.openAuthLink("two42://auth/callback?code=abc")).toEqual({ ok: true, next: "setPassword" });
     expect(auth.exchangeCodeForSession).toHaveBeenCalledWith("abc");
     expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: true });
   });
@@ -239,6 +240,51 @@ describe("openAuthLink", () => {
       ok: false,
       message: messages.linkExpired,
     });
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it("opens an email change link without asking for a new password", async () => {
+    const { auth, emit } = fakeAuth();
+    auth.exchangeCodeForSession.mockImplementationOnce(async () => {
+      emit("SIGNED_IN", { user: { id: "u1" } });
+      return { data: { redirectType: null }, error: null };
+    });
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.openAuthLink("two42://auth/callback?code=abc")).toEqual({ ok: true, next: "emailChanged" });
+    expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: false });
+  });
+
+  it("opens a token link without a recovery type as an email change", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.openAuthLink("two42://auth/callback#access_token=a&refresh_token=r&type=email_change")).toEqual({
+      ok: true,
+      next: "emailChanged",
+    });
+    expect(store.get()).toMatchObject({ recovering: false });
+  });
+
+  it("reports the first of two email change links without signing in", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(await store.openAuthLink("two42://auth/callback?message=Confirmation+link+accepted")).toEqual({
+      ok: true,
+      next: "emailConfirmedOne",
+    });
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+
+  it("calls a link with an error expired even when it carries a message", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    expect(
+      await store.openAuthLink("two42://auth/callback?error=access_denied&message=Link+expired&code=abc"),
+    ).toEqual({ ok: false, message: messages.linkExpired });
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 });

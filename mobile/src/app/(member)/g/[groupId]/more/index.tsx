@@ -39,12 +39,7 @@ export default function More() {
           <Row icon="person.crop.circle" label="My profile" onPress={here("profile")} />
           <Row icon="house" label="Household" onPress={here("household")} />
           <Row icon="bell" label="Notifications" onPress={here("notifications")} />
-          <Row
-            icon="key"
-            label="Settings"
-            detail="Email and password, on the web"
-            onPress={() => openWeb("/settings")}
-          />
+          <Row icon="key" label="Settings" detail="Email and password" onPress={here("settings")} />
         </RowGroup>
         {viewer.role === "admin" ? (
           <RowGroup title="Church">

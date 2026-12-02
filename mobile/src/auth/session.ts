@@ -14,6 +14,7 @@ type AuthError = { code?: string; status?: number; name?: string } | null;
 
 /** The part of the Supabase auth client the app uses, so tests and the demo can stand in for it. */
 export type AuthPort = {
+  getUser(): Promise<{ data: { user: { id: string; email?: string } | null }; error: AuthError }>;
   getSession(): Promise<{ data: { session: { user: { id: string } } | null }; error: AuthError }>;
   onAuthStateChange(
     callback: (event: AuthEvent, session: { user: { id: string } } | null) => void,
@@ -21,12 +22,21 @@ export type AuthPort = {
   signInWithPassword(credentials: { email: string; password: string }): Promise<{ error: AuthError }>;
   signOut(options?: { scope: "others" | "local" }): Promise<{ error: unknown }>;
   resetPasswordForEmail(email: string, options: { redirectTo: string }): Promise<{ error: AuthError }>;
-  exchangeCodeForSession(code: string): Promise<{ error: AuthError }>;
+  exchangeCodeForSession(code: string): Promise<{ data?: object | null; error: AuthError }>;
   setSession(tokens: { access_token: string; refresh_token: string }): Promise<{ error: AuthError }>;
-  updateUser(attributes: { password: string }): Promise<{ error: AuthError }>;
+  updateUser(
+    attributes: { password?: string; email?: string },
+    options?: { emailRedirectTo?: string },
+  ): Promise<{ error: AuthError }>;
 };
 
 export type Result = { ok: true } | { ok: false; message: string };
+
+/**
+ * Where an opened auth link leads: Set password after a reset link, or a note
+ * that the email change is done, or that its other link still has to be opened.
+ */
+export type LinkResult = { ok: true; next: "setPassword" | "emailChanged" | "emailConfirmedOne" } | { ok: false; message: string };
 
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -54,13 +64,21 @@ export type SessionStore = Store<SessionState> & {
   /** Always signs out of this phone; fails only to say its notifications may still arrive. */
   signOut(): Promise<Result>;
   sendPasswordReset(email: string): Promise<Result>;
-  /** Signs in from a two42://auth/callback link. */
-  openAuthLink(url: string): Promise<Result>;
+  /** Signs in from a two42://auth/callback link: a password reset or an email change confirmation. */
+  openAuthLink(url: string): Promise<LinkResult>;
   updatePassword(password: string, confirm: string): Promise<Result>;
 };
 
-function isNetworkFailure(error: AuthError): boolean {
+export function isNetworkFailure(error: AuthError): boolean {
   return !!error && (error.name === "AuthRetryableFetchError" || error.status === 0);
+}
+
+/**
+ * The auth client returns redirectType "recovery" from a reset link's exchange
+ * but leaves it out of its declared return type.
+ */
+function isRecovery(data: object | null | undefined): boolean {
+  return !!data && "redirectType" in data && data.redirectType === "recovery";
 }
 
 /**
@@ -164,13 +182,22 @@ export function createSessionStore(
     async openAuthLink(url) {
       const params = callbackParams(url);
       let error: AuthError = null;
-      if (params.code) {
-        ({ error } = await auth.exchangeCodeForSession(params.code));
+      let recovery = false;
+      if (params.error) {
+        return { ok: false, message: messages.linkExpired };
+      } else if (params.code) {
+        const exchanged = await auth.exchangeCodeForSession(params.code);
+        error = exchanged.error;
+        recovery = isRecovery(exchanged.data);
       } else if (params.access_token && params.refresh_token) {
         ({ error } = await auth.setSession({
           access_token: params.access_token,
           refresh_token: params.refresh_token,
         }));
+        recovery = params.type === "recovery";
+      } else if (params.message) {
+        // With secure email change on, the first of the two links only says it was accepted.
+        return { ok: true, next: "emailConfirmedOne" };
       } else {
         return { ok: false, message: messages.linkExpired };
       }
@@ -178,11 +205,12 @@ export function createSessionStore(
         logWarn("Auth link could not be used", error, { route: "/auth/callback" });
         return { ok: false, message: isNetworkFailure(error) ? messages.unreachable : messages.linkExpired };
       }
-      // Reset links are the only links this app sends, so the next step is always Set password.
+      // Only a reset link leads to Set password; the other link the app sends confirms an email change.
+      if (!recovery) return { ok: true, next: "emailChanged" };
       recovering = true;
       const state = store.get();
       if (state.status === "signedIn") signedIn(state.userId);
-      return { ok: true };
+      return { ok: true, next: "setPassword" };
     },
 
     async updatePassword(password, confirm) {

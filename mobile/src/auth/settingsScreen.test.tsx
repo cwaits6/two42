@@ -1,0 +1,43 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import { accountMessages, RESET_TOO_SOON } from "@/auth/account";
+import { account } from "@/services";
+
+import Settings from "@/app/(member)/g/[groupId]/more/settings";
+
+jest.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
+jest.mock("@/services", () => ({
+  account: { signInEmail: jest.fn(), sendResetLink: jest.fn(), changePassword: jest.fn(), changeEmail: jest.fn() },
+}));
+
+const mocked = jest.mocked(account);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mocked.signInEmail.mockResolvedValue("maya@example.com");
+});
+
+it("shows the sign-in address", async () => {
+  await render(<Settings />);
+  expect(await screen.findByText("maya@example.com")).toBeTruthy();
+});
+
+it("says to wait when a reset link is asked for again too soon", async () => {
+  mocked.sendResetLink.mockResolvedValue({ kind: "wait", text: RESET_TOO_SOON });
+  await render(<Settings />);
+  await fireEvent.press(await screen.findByText("Change password"));
+  await fireEvent.press(screen.getByText("We’ll email you a link to reset it."));
+  expect(mocked.sendResetLink).toHaveBeenCalledWith("maya@example.com");
+  expect(await screen.findByText(RESET_TOO_SOON)).toBeTruthy();
+});
+
+it("shows the confirmation after an email change is sent", async () => {
+  mocked.changeEmail.mockResolvedValue({ ok: true });
+  await render(<Settings />);
+  await fireEvent.press(await screen.findByText("Change email"));
+  await fireEvent.changeText(screen.getByLabelText("New email address"), "new@example.com");
+  await fireEvent.press(screen.getByText("Send confirmation links"));
+  expect(mocked.changeEmail).toHaveBeenCalledWith("maya@example.com", "new@example.com");
+  expect(await screen.findByText(accountMessages.emailLinksSent)).toBeTruthy();
+  expect(screen.queryByLabelText("New email address")).toBeNull();
+});

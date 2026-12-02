@@ -9,26 +9,48 @@ import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
-/** Where the password reset email sends the member back into the app. */
+const DONE = {
+  emailChanged: { title: "Email changed", body: "You now sign in with your new address." },
+  emailConfirmedOne: {
+    title: "One link opened",
+    body: "Now open the link we sent to your other address. The change happens once you open both.",
+  },
+} as const;
+
+/** Where the password reset and email change emails send the member back into the app. */
 export default function AuthCallback() {
   const url = Linking.useLinkingURL();
   const router = useRouter();
   const signedIn = useStore(session).status === "signedIn";
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<keyof typeof DONE | null>(null);
   const handled = useRef<string | null>(null);
 
   useEffect(() => {
     if (!url || handled.current === url) return;
     handled.current = url;
     void session.openAuthLink(url).then((result) => {
-      if (result.ok) router.replace("/update-password");
-      else setError(result.message);
+      if (!result.ok) setError(result.message);
+      else if (result.next === "setPassword") router.replace("/update-password");
+      else setDone(result.next);
     });
   }, [url, router]);
 
   return (
     <View style={styles.page}>
-      {error ? (
+      {done ? (
+        <>
+          <Text variant="title">{DONE[done].title}</Text>
+          <Text variant="body" color={colors.subtle}>
+            {DONE[done].body}
+          </Text>
+          {signedIn ? (
+            <Button label="Go to Home" onPress={() => router.replace("/")} />
+          ) : (
+            <Button label="Go to sign in" onPress={() => router.replace("/sign-in")} />
+          )}
+        </>
+      ) : error ? (
         <>
           <Text variant="title">Link expired</Text>
           <Text variant="body" color={colors.subtle}>
