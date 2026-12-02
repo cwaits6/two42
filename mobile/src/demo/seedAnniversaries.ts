@@ -1,5 +1,5 @@
 // Hand copy of the anniversary column of supabase/seed.sql's seed_households, checked against it by
-// seedAnniversaries.test.ts. Keyed by household id; a household the seed gives no anniversary is absent.
+// seedPeople.test.ts. Keyed by household id; a household the seed gives no anniversary is absent.
 export const DEMO_ANNIVERSARIES: Record<string, { month: number; day: number; year: number }> = {
   "f0000000-0000-0000-0000-000000000001": { month: 6, day: 9, year: 2012 },
   "f0000000-0000-0000-0000-000000000002": { month: 9, day: 20, year: 2015 },
