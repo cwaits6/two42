@@ -156,7 +156,7 @@ export async function updateSession(request: NextRequest) {
   const isPlatform = pathname.startsWith("/platform");
   const isLegacy = isLegacyGroupPath(pathname);
 
-  // The phone app posts prayer requests with a bearer token and no cookies;
+  // The phone app reads and posts prayer requests with a bearer token and no cookies;
   // the route verifies the token itself and answers 401 when it fails.
   const isBearerPrayerRequest =
     PRAYER_REQUEST_ROUTES.test(pathname) &&

@@ -15,7 +15,8 @@ export interface PrayerWriter {
 }
 
 /**
- * Who is writing, or the response that refuses them. A non-member gets the
+ * Who is reading or writing the group's prayer requests, or the response that
+ * refuses them. A non-member gets the
  * same 404 as a group that does not exist.
  */
 export async function prayerWriter(groupId: string): Promise<PrayerWriter | Response> {
