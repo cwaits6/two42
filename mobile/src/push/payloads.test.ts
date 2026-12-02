@@ -36,6 +36,10 @@ describe("the push payloads the sender writes", () => {
     expect(pushTarget(payloads.announcement)).toBe(`/g/${groupId}/announcements/${announcementId}`);
   });
 
+  it.each(Object.entries(payloads))("opens a screen for the %s example", (_kind, payload) => {
+    expect(pushTarget(payload)).not.toBeNull();
+  });
+
   it(`PushPayload in ${APP} matches PushData in ${SENDER}`, () => {
     const sent = union(SENDER, "PushData");
     expect(sent).toBeDefined();
