@@ -28,7 +28,7 @@ import type {
 
 const DEFAULT_ZONE = "America/New_York";
 const DAY_MS = 24 * 60 * 60 * 1000;
-const OLDER_PAGE = 500;
+const READ_PAGE = 500;
 
 const EVENT_COLUMNS =
   "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before";
@@ -272,7 +272,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
       const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
         const rows: Event[] = [];
-        for (let from = 0; ; from += OLDER_PAGE) {
+        for (let from = 0; ; from += READ_PAGE) {
           const { data, error } = await client
             .from("events")
             .select(EVENT_COLUMNS)
@@ -284,15 +284,15 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             )
             .order("start_time")
             .order("id")
-            .range(from, from + OLDER_PAGE - 1);
+            .range(from, from + READ_PAGE - 1);
           if (error) return { data: rows, error };
           rows.push(...((data ?? []) as Event[]));
-          if (!data || data.length < OLDER_PAGE) return { data: rows, error: null };
+          if (!data || data.length < READ_PAGE) return { data: rows, error: null };
         }
       };
       const readRecent = async (): Promise<{ data: Event[]; error: unknown }> => {
         const rows: Event[] = [];
-        for (let from = 0; ; from += OLDER_PAGE) {
+        for (let from = 0; ; from += READ_PAGE) {
           const { data, error } = await client
             .from("events")
             .select(EVENT_COLUMNS)
@@ -302,10 +302,10 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             .lte("start_time", yearAhead.toISOString())
             .order("start_time")
             .order("id")
-            .range(from, from + OLDER_PAGE - 1);
+            .range(from, from + READ_PAGE - 1);
           if (error) return { data: rows, error };
           rows.push(...((data ?? []) as Event[]));
-          if (!data || data.length < OLDER_PAGE) return { data: rows, error: null };
+          if (!data || data.length < READ_PAGE) return { data: rows, error: null };
         }
       };
       const [recent, older] = await Promise.all([readRecent(), readOlder()]);
@@ -466,13 +466,22 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
 
     async households(viewer, groupId) {
       const ids = new Set(await groupMemberIds(viewer, groupId));
-      const { data, error } = await client
-        .from("families_directory_full")
-        .select(`${HOUSEHOLD_COLUMNS}, members, family_members_list`)
-        .eq("org_id", viewer.orgId)
-        .order("family_name");
-      if (error) fail("Households read failed", error, "/g/[groupId]/directory", "families_directory_full");
-      return ((data ?? []) as (Omit<DirectoryHousehold, "people"> & { members: unknown; family_members_list: unknown })[])
+      // The group filter runs on members after the read, so every household in the org is paged in
+      // rather than letting the row limit drop some.
+      const data: unknown[] = [];
+      for (let from = 0; ; from += READ_PAGE) {
+        const { data: page, error } = await client
+          .from("families_directory_full")
+          .select(`${HOUSEHOLD_COLUMNS}, members, family_members_list`)
+          .eq("org_id", viewer.orgId)
+          .order("family_name")
+          .order("id")
+          .range(from, from + READ_PAGE - 1);
+        if (error) fail("Households read failed", error, "/g/[groupId]/directory", "families_directory_full");
+        data.push(...(page ?? []));
+        if (!page || page.length < READ_PAGE) break;
+      }
+      return (data as (Omit<DirectoryHousehold, "people"> & { members: unknown; family_members_list: unknown })[])
         .map(({ members, family_members_list, ...household }) => ({
           ...household,
           people: householdPeople(members, family_members_list),
