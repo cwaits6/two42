@@ -17,10 +17,18 @@ session.subscribe(() => {
 
 /** The signed link for a stored photo value, or null while it is signed and when it can't be. */
 export function usePhotoLink(stored: string | null | undefined): string | null {
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const [tick, rerender] = useReducer((n: number) => n + 1, 0);
   const known = stored ? photoLinks.cached(stored) : null;
   useEffect(() => {
-    if (!stored || known !== undefined) return;
+    if (!stored) return;
+    if (known === null) {
+      // A failed signing is held for a while; nothing else rerenders this photo when it lapses.
+      const wait = photoLinks.expiresIn(stored);
+      if (wait === undefined) return;
+      const timer = setTimeout(rerender, wait + 1);
+      return () => clearTimeout(timer);
+    }
+    if (known !== undefined) return;
     let live = true;
     void photoLinks.request(stored).then(() => {
       if (live) rerender();
@@ -28,6 +36,6 @@ export function usePhotoLink(stored: string | null | undefined): string | null {
     return () => {
       live = false;
     };
-  }, [stored, known]);
+  }, [stored, known, tick]);
   return known ?? null;
 }

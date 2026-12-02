@@ -74,7 +74,8 @@ export function profileForm(profile: OwnProfile, household: HouseholdAddress): P
     phone_home: text(profile.phone_home),
     phone_work: text(profile.phone_work),
     different_address:
-      !householdHasAddress(household) || !!(profile.address_line1 || profile.address_line2 || profile.city),
+      !householdHasAddress(household) ||
+      !!(profile.address_line1 || profile.address_line2 || profile.city || profile.state || profile.postal_code),
     address_line1: text(profile.address_line1),
     address_line2: text(profile.address_line2),
     city: text(profile.city),

@@ -157,7 +157,10 @@ function Form({
 }) {
   const { viewer } = useGroup();
   const router = useRouter();
-  const [form, setForm] = useState<ProfileForm>(() => profileForm(profile, household));
+  // The draft is compared with the values it started from: a photo change reloads the profile, and
+  // comparing with the reloaded values would write back fields changed elsewhere that were not edited here.
+  const [base] = useState(() => ({ profile, household }));
+  const [form, setForm] = useState<ProfileForm>(() => profileForm(base.profile, base.household));
   const [errors, setErrors] = useState<ProfileFormErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -169,7 +172,7 @@ function Form({
   const locks = profileLocks(records);
 
   async function save() {
-    const result = profileUpdate(form, profile, household, locks);
+    const result = profileUpdate(form, base.profile, base.household, locks);
     if ("errors" in result) {
       setErrors(result.errors);
       return;

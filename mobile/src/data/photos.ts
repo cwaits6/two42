@@ -13,6 +13,8 @@ export type SignPhotos = (stored: string[]) => Promise<Map<string, string>>;
 export type PhotoLinks = {
   /** The link for a stored value: a string, null when it failed to sign lately, undefined when not known. */
   cached(stored: string): string | null | undefined;
+  /** Milliseconds until a stored value's link is dropped, or undefined when none is held. */
+  expiresIn(stored: string): number | undefined;
   request(stored: string): Promise<string | null>;
   /** Drops a value whose object was replaced or removed, so the next request signs it again. */
   forget(stored: string): void;
@@ -38,8 +40,6 @@ export function createPhotoLinks({
   const entries = new Map<string, { url: string | null; until: number }>();
   const inflight = new Map<string, Promise<string | null>>();
   let batch: { keys: string[]; signed: Promise<Map<string, string>> } | null = null;
-  // Bumped by clear(), so a signing that was in flight for the last member stores nothing.
-  let generation = 0;
 
   function cached(stored: string) {
     const entry = entries.get(stored);
@@ -63,12 +63,16 @@ export function createPhotoLinks({
   return {
     cached,
 
+    expiresIn(stored) {
+      const entry = entries.get(stored);
+      return entry ? Math.max(0, entry.until - now()) : undefined;
+    },
+
     request(stored) {
       const known = cached(stored);
       if (known !== undefined) return Promise.resolve(known);
       const pending = inflight.get(stored);
       if (pending) return pending;
-      const round = generation;
       const into = nextBatch();
       into.keys.push(stored);
       const promise = into.signed
@@ -77,7 +81,8 @@ export function createPhotoLinks({
           () => null,
         )
         .then((url) => {
-          if (round === generation) {
+          // forget() and clear() drop the entry, so a signing they made stale stores nothing.
+          if (inflight.get(stored) === promise) {
             entries.set(stored, { url, until: now() + (url ? ttlMs : failMs) });
             inflight.delete(stored);
           }
@@ -93,7 +98,6 @@ export function createPhotoLinks({
     },
 
     clear() {
-      generation += 1;
       entries.clear();
       inflight.clear();
       batch = null;

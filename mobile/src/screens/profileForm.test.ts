@@ -109,6 +109,12 @@ describe("profileUpdate", () => {
     expect(profileForm(shared, null).different_address).toBe(true);
   });
 
+  it("starts marked for a member whose own address is only a state or ZIP", () => {
+    const shared: OwnProfile = { ...profile, address_line1: null, city: null, state: null, postal_code: null };
+    expect(profileForm({ ...shared, postal_code: "62629" }, household).different_address).toBe(true);
+    expect(profileForm({ ...shared, state: "IL" }, household).different_address).toBe(true);
+  });
+
   it("normalises a different address and refuses a bad state or ZIP", () => {
     const shared: OwnProfile = { ...profile, address_line1: null, city: null, state: null, postal_code: null };
     const form = { ...profileForm(shared, household), different_address: true, address_line1: "12 elm st", city: "chatham" };

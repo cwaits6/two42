@@ -64,6 +64,32 @@ describe("createPhotoLinks", () => {
     await pending;
     expect(cache.cached("a")).toBeUndefined();
   });
+
+  it("keeps a forgotten value's old link out of the cache when its signing finishes late", async () => {
+    const replies: ((links: Map<string, string>) => void)[] = [];
+    const sign = jest.fn(() => new Promise<Map<string, string>>((resolve) => replies.push(resolve)));
+    const cache = createPhotoLinks({ sign, now: () => 0, ttlMs: 1000, failMs: 100 });
+    const stale = cache.request("a");
+    await Promise.resolve();
+    cache.forget("a");
+    const fresh = cache.request("a");
+    await Promise.resolve();
+    expect(sign).toHaveBeenCalledTimes(2);
+    replies[0](new Map([["a", "old"]]));
+    await expect(stale).resolves.toBe("old");
+    expect(cache.cached("a")).toBeUndefined();
+    replies[1](new Map([["a", "new"]]));
+    await expect(fresh).resolves.toBe("new");
+    expect(cache.cached("a")).toBe("new");
+  });
+
+  it("reports how long a failed value is held before it is tried again", async () => {
+    const { cache, advance } = links(() => new Map());
+    expect(cache.expiresIn("a")).toBeUndefined();
+    await cache.request("a");
+    advance(40);
+    expect(cache.expiresIn("a")).toBe(60);
+  });
 });
 
 describe("signStoredPhotos", () => {
