@@ -87,6 +87,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // The docs site is a separate Next.js project with its own build.
     "docs-site/**",
+    // The phone app is a separate Expo project with its own lint config.
+    "mobile/**",
   ]),
 ]);
 

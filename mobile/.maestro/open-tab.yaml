@@ -1,0 +1,5 @@
+# Opens the tab whose testID is TAB.
+appId: app.two42.mobile
+---
+- tapOn:
+    id: ${TAB}

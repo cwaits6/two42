@@ -1,0 +1,67 @@
+import { openTap, pushTarget } from "./routing";
+
+const GROUP = "c0000000-0000-0000-0000-00000000000b";
+const EVENT = "e0000000-0000-0000-0000-000000000001";
+const ANNOUNCEMENT = "a0000000-0000-0000-0000-000000000001";
+
+describe("pushTarget", () => {
+  it("opens the event for an event reminder", () => {
+    expect(pushTarget({ kind: "event_reminder", groupId: GROUP, eventId: EVENT })).toBe(
+      `/g/${GROUP}/calendar/${EVENT}`,
+    );
+  });
+
+  it("opens the announcement for an announcement", () => {
+    expect(pushTarget({ kind: "announcement", groupId: GROUP, announcementId: ANNOUNCEMENT })).toBe(
+      `/g/${GROUP}/announcements/${ANNOUNCEMENT}`,
+    );
+  });
+
+  it.each([
+    ["no group", { kind: "event_reminder", eventId: EVENT }],
+    ["no event", { kind: "event_reminder", groupId: GROUP }],
+    ["an announcement id on a reminder", { kind: "event_reminder", groupId: GROUP, announcementId: ANNOUNCEMENT }],
+    ["no announcement", { kind: "announcement", groupId: GROUP }],
+    ["an id that is a path", { kind: "announcement", groupId: GROUP, announcementId: "../../more" }],
+    ["a number for an id", { kind: "event_reminder", groupId: GROUP, eventId: 7 }],
+  ])("opens nothing with %s", (_, data) => {
+    expect(pushTarget(data)).toBeNull();
+  });
+
+  it.each([
+    ["an unknown kind", { kind: "serving_reminder", groupId: GROUP, eventId: EVENT }],
+    ["no kind", { groupId: GROUP, eventId: EVENT }],
+    ["no data", undefined],
+    ["text for data", "event_reminder"],
+  ])("opens nothing for %s", (_, data) => {
+    expect(pushTarget(data)).toBeNull();
+  });
+});
+
+describe("openTap", () => {
+  const tap = (data: unknown) => ({ notification: { request: { content: { data } } } });
+
+  it("clears the tap before opening its screen", () => {
+    const calls: string[] = [];
+    openTap(
+      tap({ kind: "announcement", groupId: GROUP, announcementId: ANNOUNCEMENT }),
+      () => calls.push("clear"),
+      (target) => calls.push(target),
+    );
+    expect(calls).toEqual(["clear", `/g/${GROUP}/announcements/${ANNOUNCEMENT}`]);
+  });
+
+  it("clears a tap it can't open, so it isn't tried again", () => {
+    const clear = jest.fn();
+    const navigate = jest.fn();
+    openTap(tap({ kind: "unknown", groupId: GROUP }), clear, navigate);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("does nothing without a tap", () => {
+    const clear = jest.fn();
+    openTap(null, clear, jest.fn());
+    expect(clear).not.toHaveBeenCalled();
+  });
+});

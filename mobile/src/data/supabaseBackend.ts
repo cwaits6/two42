@@ -1,0 +1,564 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { webUrl } from "@/config";
+import { logError, logWarn } from "@/log";
+import { colorOrDefault } from "@/shared/groups";
+import { toWallRow } from "@/shared/prayer";
+import { expandOccurrences } from "@/shared/recurrence";
+import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
+import { dayKey, isValidTimeZone } from "@/shared/zone";
+
+import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
+import { currentAndUpcomingEvents } from "./currentEvents";
+import { PROFILE_COLUMNS } from "./profileColumns";
+import type {
+  Announcement,
+  DirectoryHousehold,
+  DirectoryPerson,
+  Event,
+  GroupMembership,
+  HouseholdPerson,
+  OwnHousehold,
+  OwnProfile,
+  PrayerWallRow,
+  ReplySummary,
+  UserRole,
+  Viewer,
+} from "./types";
+
+const DEFAULT_ZONE = "America/New_York";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const READ_PAGE = 500;
+
+const EVENT_COLUMNS =
+  "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before";
+
+const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
+
+const PRAYER_WALL_COLUMNS =
+  "id, group_id, body, is_anonymous, is_answered, created_at, mine, first_name, last_name, preferred_name, suffix, avatar_url, praying_count, i_am_praying, audience, can_moderate";
+
+const DIRECTORY_COLUMNS =
+  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer";
+
+const HOUSEHOLD_COLUMNS = "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code";
+
+const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
+
+function fail(what: string, error: unknown, route: string, step: string): never {
+  throw new ReadError(logError(what, error, { route, step }));
+}
+
+const SAVE_FAILED = "Couldn't save. Check your connection and try again.";
+
+type JsonPerson = {
+  id?: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  preferred_name?: string | null;
+  relationship?: string | null;
+  phone_mobile?: string | null;
+  birth_month?: number | null;
+  birth_day?: number | null;
+  claimed_profile_id?: string | null;
+};
+
+export function phoneOwner(
+  ownerId: string | null,
+  viewerId: string,
+  self: OwnProfile,
+  others: { id: string; first_name: string | null; preferred_name: string | null; phone_mobile: string | null }[],
+): OwnHousehold["phoneOwner"] {
+  if (!ownerId) return null;
+  if (ownerId === viewerId) return { label: "Your mobile", phone_mobile: self.phone_mobile };
+  const owner = others.find((p) => p.id === ownerId);
+  return {
+    label: `${owner?.preferred_name || owner?.first_name || "Spouse"}’s mobile`,
+    phone_mobile: owner?.phone_mobile ?? null,
+  };
+}
+
+export function householdPeople(members: unknown, others: unknown): HouseholdPerson[] {
+  const list = (value: unknown): JsonPerson[] => (Array.isArray(value) ? (value as JsonPerson[]) : []);
+  const person = (p: JsonPerson, noAccount: boolean): HouseholdPerson => ({
+    id: p.id ?? "",
+    first_name: p.first_name ?? null,
+    last_name: p.last_name ?? null,
+    preferred_name: p.preferred_name ?? null,
+    relationship: p.relationship ?? null,
+    phone_mobile: p.phone_mobile ?? null,
+    birth_month: p.birth_month ?? null,
+    birth_day: p.birth_day ?? null,
+    noAccount,
+  });
+  return [
+    ...list(members).map((p) => person(p, false)),
+    // A listed person who has since made an account appears among the members instead.
+    ...list(others)
+      .filter((p) => !p.claimed_profile_id)
+      .map((p) => person(p, true)),
+  ];
+}
+
+async function postedId(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json();
+    const id = body && typeof body === "object" ? (body as { id?: unknown }).id : null;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createSupabaseBackend(client: SupabaseClient): Backend {
+  async function groupMemberIds(viewer: Viewer, groupId: string): Promise<string[]> {
+    const { data, error } = await client
+      .from("group_members")
+      .select("profile_id")
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId);
+    if (error) fail("Group roster read failed", error, "/g/[groupId]/directory", "group_members");
+    return (data ?? []).map((row) => row.profile_id as string);
+  }
+
+  async function replySummary(viewer: Viewer, event: Event): Promise<ReplySummary> {
+    const key = replyKey(event, viewer.timeZone);
+    const { data, error } = await client
+      .from("rsvps")
+      .select("event_id, user_id, status, occurrence_date")
+      .eq("org_id", viewer.orgId)
+      .or(replyDateFilter(key));
+    if (error) fail("Event replies read failed", error, "/g/[groupId]/calendar/[id]", "rsvps");
+    const replies = [...repliesForDate((data ?? []) as ReplyRow[], key).values()];
+    const goingIds = replies.filter((r) => r.status === "yes").map((r) => r.user_id);
+    let goingNames: ReplySummary["goingNames"] = [];
+    if (goingIds.length > 0) {
+      const { data: people, error: peopleError } = await client
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name")
+        .eq("org_id", viewer.orgId)
+        .in("id", goingIds);
+      if (peopleError) fail("Event reply names read failed", peopleError, "/g/[groupId]/calendar/[id]", "profiles");
+      goingNames = people ?? [];
+    }
+    return {
+      going: goingIds.length,
+      maybe: replies.filter((r) => r.status === "maybe").length,
+      goingNames,
+      mine: replies.find((r) => r.user_id === viewer.userId)?.status ?? null,
+    };
+  }
+
+  // A failed reply read still shows the event, which a reminder tap opens.
+  async function repliesOrUnavailable(viewer: Viewer, event: Event): Promise<EventDetail["replies"]> {
+    if (!event.is_rsvp_enabled) return null;
+    try {
+      return await replySummary(viewer, event);
+    } catch (error) {
+      if (error instanceof ReadError) return "unavailable";
+      throw error;
+    }
+  }
+
+  return {
+    auth: client.auth,
+
+    async viewer() {
+      const { data: auth, error: sessionError } = await client.auth.getSession();
+      if (sessionError) fail("Session read failed", sessionError, "/", "auth_session");
+      const userId = auth.session?.user.id;
+      if (!userId) return null;
+      const { data: profile, error } = await client
+        .from("profiles")
+        .select("org_id, role, first_name, preferred_name")
+        .eq("id", userId)
+        .maybeSingle();
+      if (error) fail("Viewer profile read failed", error, "/", "profiles");
+      if (!profile) return null;
+      const { data: org, error: orgError } = await client
+        .from("organizations")
+        .select("name, timezone")
+        .eq("id", profile.org_id)
+        .maybeSingle();
+      if (orgError) fail("Church read failed", orgError, "/", "organizations");
+      const role = MEMBER_ROLES.includes(profile.role) ? (profile.role as UserRole) : "pending";
+      const zone = org?.timezone && isValidTimeZone(org.timezone) ? org.timezone : DEFAULT_ZONE;
+      return {
+        userId,
+        orgId: profile.org_id,
+        role,
+        firstName: profile.first_name,
+        preferredName: profile.preferred_name,
+        timeZone: zone,
+        churchName: org?.name ?? null,
+      };
+    },
+
+    async memberships(viewer) {
+      const { data, error } = await client
+        .from("group_members")
+        .select("group_id, role, joined_at, groups(name)")
+        .eq("profile_id", viewer.userId)
+        .eq("org_id", viewer.orgId)
+        .order("joined_at")
+        .order("group_id");
+      if (error) fail("Group memberships read failed", error, "/", "group_members");
+      const rows = (data ?? []) as unknown as {
+        group_id: string;
+        role: string;
+        groups: { name: string } | null;
+      }[];
+      const ids = rows.map((row) => row.group_id);
+      const colors = new Map<string, string | null>();
+      if (ids.length > 0) {
+        const { data: calendars, error: calendarError } = await client
+          .from("event_calendars")
+          .select("group_id, color")
+          .eq("org_id", viewer.orgId)
+          .in("group_id", ids)
+          .order("created_at")
+          .order("id");
+        // A colour is decoration; without it every group shows the default.
+        if (calendarError) logWarn("Group colours read failed", calendarError, { route: "/", step: "event_calendars" });
+        for (const calendar of calendars ?? []) {
+          if (!colors.has(calendar.group_id)) colors.set(calendar.group_id, calendar.color);
+        }
+      }
+      return rows.map(
+        (row): GroupMembership => ({
+          groupId: row.group_id,
+          name: row.groups?.name ?? "",
+          isLeader: row.role === "leader",
+          color: colorOrDefault(colors.get(row.group_id)),
+        }),
+      );
+    },
+
+    async announcements(viewer, groupId, limit) {
+      let query = client
+        .from("announcements")
+        .select(ANNOUNCEMENT_COLUMNS)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .eq("is_published", true)
+        .lte("published_at", new Date().toISOString())
+        .order("published_at", { ascending: false });
+      if (limit) query = query.limit(limit);
+      const { data, error } = await query;
+      if (error) fail("Announcements read failed", error, "/g/[groupId]/announcements", "announcements");
+      return (data ?? []) as Announcement[];
+    },
+
+    async announcement(viewer, groupId, id) {
+      const { data, error } = await client
+        .from("announcements")
+        .select(ANNOUNCEMENT_COLUMNS)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .eq("id", id)
+        .eq("is_published", true)
+        .lte("published_at", new Date().toISOString())
+        .maybeSingle();
+      if (error) fail("Announcement read failed", error, "/g/[groupId]/announcements/[id]", "announcements");
+      return (data as Announcement | null) ?? null;
+    },
+
+    async upcomingEvents(viewer, groupId) {
+      const now = new Date();
+      const recentFrom = new Date(now.getTime() - DAY_MS).toISOString();
+      const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
+      // Older rows are read apart so a long history can't push upcoming dates past the row limit:
+      // live series anchors, and edited dates whose series date is still ahead. A series that ended
+      // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
+      const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
+        const rows: Event[] = [];
+        for (let from = 0; ; from += READ_PAGE) {
+          const { data, error } = await client
+            .from("events")
+            .select(EVENT_COLUMNS)
+            .eq("org_id", viewer.orgId)
+            .eq("group_id", groupId)
+            .lt("start_time", recentFrom)
+            .or(
+              `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
+            )
+            .order("start_time")
+            .order("id")
+            .range(from, from + READ_PAGE - 1);
+          if (error) return { data: rows, error };
+          rows.push(...((data ?? []) as Event[]));
+          if (!data || data.length < READ_PAGE) return { data: rows, error: null };
+        }
+      };
+      const readRecent = async (): Promise<{ data: Event[]; error: unknown }> => {
+        const rows: Event[] = [];
+        for (let from = 0; ; from += READ_PAGE) {
+          const { data, error } = await client
+            .from("events")
+            .select(EVENT_COLUMNS)
+            .eq("org_id", viewer.orgId)
+            .eq("group_id", groupId)
+            .gte("start_time", recentFrom)
+            .lte("start_time", yearAhead.toISOString())
+            .order("start_time")
+            .order("id")
+            .range(from, from + READ_PAGE - 1);
+          if (error) return { data: rows, error };
+          rows.push(...((data ?? []) as Event[]));
+          if (!data || data.length < READ_PAGE) return { data: rows, error: null };
+        }
+      };
+      const [recent, older] = await Promise.all([readRecent(), readOlder()]);
+      const error = recent.error ?? older.error;
+      if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
+      const rows = [...older.data, ...recent.data];
+      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead);
+    },
+
+    async event(viewer, groupId, eventId, occurrence): Promise<EventDetail | null> {
+      const route = "/g/[groupId]/calendar/[id]";
+      const { data, error } = await client
+        .from("events")
+        .select(EVENT_COLUMNS)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .eq("id", eventId)
+        .eq("is_cancelled", false)
+        .maybeSingle();
+      if (error) fail("Event read failed", error, route, "events");
+      if (!data) return null;
+      let event = data as Event;
+
+      if (event.recurrence_frequency) {
+        const now = new Date();
+        // A date edited on its own is its own row; show that row in place of the series date.
+        // A cancelled date's row removes that date from the series.
+        const { data: edited, error: editedError } = await client
+          .from("events")
+          .select(EVENT_COLUMNS)
+          .eq("org_id", viewer.orgId)
+          .eq("series_id", event.id);
+        if (editedError) fail("Edited event dates read failed", editedError, route, "events");
+        const editedRows = (edited ?? []) as Event[];
+        const cancelledDays = new Set(
+          editedRows
+            .filter((row) => row.is_cancelled && row.series_occurrence_date)
+            .map((row) => dayKey(row.series_occurrence_date!, viewer.timeZone)),
+        );
+        const dates = expandOccurrences(event, viewer.timeZone, cancelledDays, undefined, now);
+        // A date asked for by name is that date or nothing: once cancelled, another date would
+        // take its replies and calendar export.
+        const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
+        const shown = wanted
+          ? dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)
+          : (dates.find((date) => new Date(date.start_time) >= now) ?? event);
+        if (!shown) return null;
+        const shownDay = dayKey(shown.start_time, viewer.timeZone);
+        const replacement = editedRows.find(
+          (row) =>
+            !row.is_cancelled &&
+            row.series_occurrence_date &&
+            dayKey(row.series_occurrence_date, viewer.timeZone) === shownDay,
+        );
+        event = replacement ?? shown;
+      }
+
+      if (event.series_id && !event.recurrence_frequency) {
+        // A date edited on its own keeps its series' meeting details.
+        const { data: series, error: seriesError } = await client
+          .from("events")
+          .select("meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes")
+          .eq("org_id", viewer.orgId)
+          .eq("id", event.series_id)
+          .maybeSingle();
+        if (seriesError) fail("Event series read failed", seriesError, route, "events");
+        if (series) event = { ...event, ...series };
+      }
+
+      const { data: group, error: groupError } = await client
+        .from("groups")
+        .select("name")
+        .eq("org_id", viewer.orgId)
+        .eq("id", groupId)
+        .maybeSingle();
+      // The group name is only the event's label; the event still shows without it.
+      if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
+      return { event, groupName: group?.name ?? "", replies: await repliesOrUnavailable(viewer, event) };
+    },
+
+    async setReply(viewer, event, status): Promise<WriteResult> {
+      const key = replyKey(event, viewer.timeZone);
+      const { error } = await client.rpc("rsvp_set", {
+        _event_id: key.eventId,
+        _occurrence_date: key.date,
+        ...(status ? { _status: status } : {}),
+      });
+      if (!error) return { ok: true };
+      logError("Event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
+      return { ok: false, message: "Couldn't save your reply. Try again." };
+    },
+
+    async prayerWall(viewer, groupId) {
+      const { data, error } = await client
+        .from("prayer_wall")
+        .select(PRAYER_WALL_COLUMNS)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .order("created_at", { ascending: false });
+      if (error) fail("Prayer requests read failed", error, "/g/[groupId]/prayer", "prayer_wall");
+      return (data ?? []).map((row) => toWallRow(row as Record<string, unknown>));
+    },
+
+    async setPraying(viewer, request: PrayerWallRow, praying): Promise<WriteResult> {
+      const { error } = praying
+        ? await client
+            .from("prayer_responses")
+            .insert({ request_id: request.id, profile_id: viewer.userId, group_id: request.group_id })
+        : await client
+            .from("prayer_responses")
+            .delete()
+            .eq("org_id", viewer.orgId)
+            .eq("request_id", request.id)
+            .eq("group_id", request.group_id)
+            .eq("profile_id", viewer.userId);
+      // Already praying (a second tap that raced the first) is the state asked for.
+      if (!error || error.code === "23505") return { ok: true };
+      logError("Prayer response failed", error, { route: "/g/[groupId]/prayer", ids: { request: request.id } });
+      return { ok: false, message: SAVE_FAILED };
+    },
+
+    async addPrayerRequest(groupId, body, anonymous): Promise<WriteResult> {
+      // Requests are stored encrypted with a key only the web app holds, so they are posted through it.
+      const route = "/g/[groupId]/prayer/requests";
+      try {
+        const { data, error } = await client.auth.getSession();
+        if (error) throw error;
+        const token = data.session?.access_token;
+        if (!token) return { ok: false, message: "Sign in again to post your request." };
+        const response = await fetch(webUrl(`/g/${groupId}/prayer/requests`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ body, is_anonymous: anonymous, share_with: "group" }),
+        });
+        // A request the web app does not accept as signed in is redirected to its sign-in page, which fetch
+        // follows to a 200; only the posted request's id proves the post.
+        if (response.ok && (await postedId(response))) return { ok: true };
+        logError("Prayer request post refused", { status: response.status }, { route });
+      } catch (error) {
+        logError("Prayer request post failed", error, { route });
+      }
+      return { ok: false, message: "Couldn't post your request. Try again, or post it on the web." };
+    },
+
+    async people(viewer, groupId) {
+      const ids = await groupMemberIds(viewer, groupId);
+      if (ids.length === 0) return [];
+      const { data, error } = await client
+        .from("profiles_directory")
+        .select(DIRECTORY_COLUMNS)
+        .eq("org_id", viewer.orgId)
+        .in("id", ids)
+        .order("last_name")
+        .order("first_name");
+      if (error) fail("Directory read failed", error, "/g/[groupId]/directory", "profiles_directory");
+      return ((data ?? []) as Omit<DirectoryPerson, "groups">[]).map((person) => ({ ...person, groups: [] }));
+    },
+
+    async households(viewer, groupId) {
+      const ids = new Set(await groupMemberIds(viewer, groupId));
+      // The group filter runs on members after the read, so every household in the org is paged in
+      // rather than letting the row limit drop some.
+      const data: unknown[] = [];
+      for (let from = 0; ; from += READ_PAGE) {
+        const { data: page, error } = await client
+          .from("families_directory_full")
+          .select(`${HOUSEHOLD_COLUMNS}, members, family_members_list`)
+          .eq("org_id", viewer.orgId)
+          .order("family_name")
+          .order("id")
+          .range(from, from + READ_PAGE - 1);
+        if (error) fail("Households read failed", error, "/g/[groupId]/directory", "families_directory_full");
+        data.push(...(page ?? []));
+        if (!page || page.length < READ_PAGE) break;
+      }
+      return (data as (Omit<DirectoryHousehold, "people"> & { members: unknown; family_members_list: unknown })[])
+        .map(({ members, family_members_list, ...household }) => ({
+          ...household,
+          people: householdPeople(members, family_members_list),
+        }))
+        .filter((household) => household.people.some((p) => !p.noAccount && ids.has(p.id)));
+    },
+
+    async ownProfile(viewer) {
+      const route = "/profile";
+      const { data, error } = await client
+        .from("profiles")
+        .select(PROFILE_COLUMNS)
+        .eq("id", viewer.userId)
+        .maybeSingle();
+      if (error) fail("Own profile read failed", error, route, "profiles");
+      if (!data) return null;
+      const { data: email, error: emailError } = await client.rpc("get_own_email");
+      if (emailError) fail("Own email read failed", emailError, route, "get_own_email");
+      return { profile: data as unknown as OwnProfile, email: typeof email === "string" ? email : null };
+    },
+
+    async saveProfile(viewer, update): Promise<WriteResult> {
+      const { data, error } = await client.from("profiles").update(update).eq("id", viewer.userId).select("id");
+      // A refused update matches no rows and reports no error.
+      if (!error && data && data.length > 0) return { ok: true };
+      logError("Profile save failed", error ?? { code: "no_rows" }, { route: "/profile/edit" });
+      return { ok: false, message: SAVE_FAILED };
+    },
+
+    async ownHousehold(viewer, profile) {
+      if (!profile.family_id) return null;
+      const route = "/household";
+      const { data: household, error } = await client
+        .from("family_units")
+        .select(HOUSEHOLD_COLUMNS)
+        .eq("org_id", viewer.orgId)
+        .eq("id", profile.family_id)
+        .maybeSingle();
+      if (error) fail("Household read failed", error, route, "family_units");
+      if (!household) return null;
+      const { data: others, error: othersError } = await client
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile")
+        .eq("org_id", viewer.orgId)
+        .eq("family_id", profile.family_id)
+        .neq("id", viewer.userId)
+        .order("first_name");
+      if (othersError) fail("Household members read failed", othersError, route, "profiles");
+      const { data: listed, error: listedError } = await client
+        .from("family_members")
+        .select("id, first_name, last_name, preferred_name, relationship, birth_month, birth_day")
+        .eq("org_id", viewer.orgId)
+        .eq("family_id", profile.family_id)
+        .is("claimed_profile_id", null)
+        .order("relationship");
+      if (listedError) fail("Household people read failed", listedError, route, "family_members");
+      const { phone_profile_id, ...details } = household as Omit<OwnHousehold, "people" | "canEdit" | "phoneOwner"> & {
+        phone_profile_id: string | null;
+      };
+      return {
+        ...details,
+        phoneOwner: phoneOwner(phone_profile_id, viewer.userId, profile, others ?? []),
+        people: householdPeople(others, listed),
+        canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
+      };
+    },
+
+    async saveHousehold(viewer, householdId, update): Promise<WriteResult> {
+      const { data, error } = await client
+        .from("family_units")
+        .update(update)
+        .eq("org_id", viewer.orgId)
+        .eq("id", householdId)
+        .select("id");
+      if (!error && data && data.length > 0) return { ok: true };
+      logError("Household save failed", error ?? { code: "no_rows" }, { route: "/household" });
+      return { ok: false, message: SAVE_FAILED };
+    },
+  };
+}

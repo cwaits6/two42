@@ -1,0 +1,205 @@
+import { useState } from "react";
+import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
+
+import type { RsvpStatus } from "@/data/types";
+import { useGroup } from "@/member/GroupContext";
+import { backend } from "@/services";
+import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
+import { displayName } from "@/shared/names";
+import { replyOpen } from "@/shared/replies";
+import { useLoad } from "@/shared/useLoad";
+import { formatEventDate, formatEventRange } from "@/shared/zone";
+import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { Empty, Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+import { addToCalendar } from "./addToCalendar";
+
+const CHOICES: { status: RsvpStatus; label: string }[] = [
+  { status: "yes", label: "Going" },
+  { status: "maybe", label: "Maybe" },
+  { status: "no", label: "Can’t go" },
+];
+
+const REPEATS: Record<string, string> = {
+  daily: "Repeats daily",
+  weekly: "Repeats weekly",
+  monthly: "Repeats monthly",
+  yearly: "Repeats yearly",
+};
+
+function directionsUrl(location: string): string {
+  const query = encodeURIComponent(location);
+  return Platform.OS === "ios" ? `https://maps.apple.com/?q=${query}` : `geo:0,0?q=${query}`;
+}
+
+/** One date of an event, read on its own so it works as a screen and as a pane beside the list. */
+export function EventDetail({ eventId, occurrence }: { eventId: string; occurrence: string | null }) {
+  const { viewer, group } = useGroup();
+  const { state, reload, setData } = useLoad(
+    () => backend.event(viewer, group.groupId, eventId, occurrence),
+    [group.groupId, eventId, occurrence],
+    "/g/[groupId]/calendar/[id]",
+  );
+  const [saving, setSaving] = useState<RsvpStatus | null>(null);
+
+  if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
+  if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
+  if (!state.data) return <Empty message="This event isn’t on the calendar any more." />;
+
+  const detail = state.data;
+  const { event } = detail;
+  const replies = detail.replies === "unavailable" ? null : detail.replies;
+  const zone = viewer.timeZone;
+  const now = new Date();
+  const joinState = getJoinState(now, event.start_time, event.end_time, event.meeting_lead_minutes);
+  const canReply = !!replies && replyOpen(now, event.start_time, event.end_time);
+
+  async function reply(status: RsvpStatus) {
+    if (!replies) return;
+    // Tapping the current answer again clears it, as on the web.
+    const next = replies.mine === status ? null : status;
+    setSaving(status);
+    const result = await backend.setReply(viewer, event, next);
+    setSaving(null);
+    if (!result.ok) {
+      Alert.alert("Not saved", result.message);
+      return;
+    }
+    const count = (s: RsvpStatus, n: number) =>
+      n + (next === s ? 1 : 0) - (replies.mine === s && next !== s ? 1 : 0);
+    setData({
+      ...detail,
+      replies: { ...replies, mine: next, going: count("yes", replies.going), maybe: count("maybe", replies.maybe) },
+    });
+  }
+
+  return (
+    <View style={styles.stack}>
+      <View style={styles.head}>
+        <Text variant="eyebrow" color={colors.marigoldText}>
+          {detail.groupName.toUpperCase()}
+        </Text>
+        <Text variant="title">{event.title}</Text>
+        <Text variant="body">{formatEventDate(event.start_time, zone)}</Text>
+        <Text variant="body" color={colors.subtle}>
+          {formatEventRange(event.start_time, event.end_time, zone)}
+        </Text>
+        {event.recurrence_frequency || event.series_id ? (
+          <Text variant="callout" color={colors.muted}>
+            {REPEATS[event.recurrence_frequency ?? "weekly"] ?? "Repeats"}
+          </Text>
+        ) : null}
+      </View>
+
+      {hasMeeting(event) && joinState !== "ended" ? (
+        <Card>
+          <Text variant="eyebrow" color={joinState === "live" ? colors.success : colors.marigoldText}>
+            {joinState === "live" ? "LIVE NOW · ONLINE MEETING" : "ONLINE MEETING"}
+          </Text>
+          {event.meeting_url ? (
+            <Button
+              label={joinButtonLabel(event.meeting_url)}
+              kind={joinState === "live" ? "primary" : "secondary"}
+              onPress={() => Linking.openURL(event.meeting_url!)}
+            />
+          ) : null}
+          {event.meeting_id ? <Text variant="callout" selectable>{`Meeting ID ${event.meeting_id}`}</Text> : null}
+          {event.meeting_passcode ? <Text variant="callout" selectable>{`Passcode ${event.meeting_passcode}`}</Text> : null}
+        </Card>
+      ) : null}
+
+      {replies ? (
+        <Card>
+          <Text variant="heading">Are you going?</Text>
+          {canReply ? (
+            <View style={styles.choices} accessibilityRole="radiogroup">
+              {CHOICES.map((choice) => {
+                const chosen = replies.mine === choice.status;
+                return (
+                  <Pressable
+                    key={choice.status}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: chosen, busy: saving === choice.status }}
+                    disabled={!!saving}
+                    onPress={() => reply(choice.status)}
+                    style={({ pressed }) => [styles.choice, chosen && styles.chosen, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text variant="bodyStrong" color={chosen ? colors.white : colors.clayText}>
+                      {choice.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <Text variant="callout" color={colors.muted}>
+              Replies are closed for this date.
+            </Text>
+          )}
+          <Text variant="callout" color={colors.muted}>
+            {`${replies.going} going · ${replies.maybe} maybe`}
+          </Text>
+          {replies.goingNames.length > 0 ? (
+            <Text variant="callout" color={colors.subtle}>
+              {replies.goingNames.map((p) => displayName(p)).join(", ")}
+            </Text>
+          ) : null}
+        </Card>
+      ) : detail.replies === "unavailable" ? (
+        <Card>
+          <Text variant="heading">Are you going?</Text>
+          <Text variant="callout" color={colors.muted}>
+            Replies unavailable. Try again later.
+          </Text>
+        </Card>
+      ) : null}
+
+      {event.location ? (
+        <Card>
+          <Text variant="eyebrow" color={colors.marigoldText}>
+            WHERE
+          </Text>
+          <Text variant="body" selectable>
+            {event.location}
+          </Text>
+          <Button kind="secondary" label="Directions" onPress={() => Linking.openURL(directionsUrl(event.location!))} />
+        </Card>
+      ) : null}
+
+      {event.description ? (
+        <Card>
+          <Text variant="eyebrow" color={colors.marigoldText}>
+            ABOUT THIS EVENT
+          </Text>
+          <Text variant="body" selectable>
+            {event.description}
+          </Text>
+        </Card>
+      ) : null}
+
+      <Button kind="secondary" label="Add to calendar" onPress={() => addToCalendar(event)} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: space.lg },
+  head: { gap: space.xs },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  choice: {
+    minHeight: MIN_TARGET,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.white,
+    justifyContent: "center",
+    flexGrow: 1,
+    alignItems: "center",
+  },
+  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+});

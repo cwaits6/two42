@@ -1,0 +1,49 @@
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+
+import { Text } from "./Text";
+
+/** A row of mutually exclusive choices that wraps at large text sizes instead of clipping. */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View style={styles.row} accessibilityRole="tablist">
+      {options.map((option) => {
+        const chosen = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: chosen }}
+            onPress={() => onChange(option.value)}
+            style={[styles.option, chosen && styles.chosen]}
+          >
+            <Text variant="label" color={chosen ? colors.white : colors.subtle}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  option: {
+    minHeight: MIN_TARGET,
+    paddingHorizontal: space.lg,
+    justifyContent: "center",
+    borderRadius: radius.pill,
+    backgroundColor: colors.sunken,
+  },
+  chosen: { backgroundColor: colors.espresso },
+});

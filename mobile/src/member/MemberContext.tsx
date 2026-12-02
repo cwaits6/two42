@@ -1,0 +1,62 @@
+import { createContext, useContext, type ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { signOutHere } from "@/auth/signOutHere";
+import type { GroupMembership, Viewer } from "@/data/types";
+import { backend, session } from "@/services";
+import { useStore } from "@/shared/store";
+import { useLoad } from "@/shared/useLoad";
+import { colors, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Failed, Loading } from "@/ui/States";
+
+export type Member = {
+  /** Null when the signed-in account has no profile in a church yet. */
+  viewer: Viewer | null;
+  groups: GroupMembership[];
+  reload: () => void;
+};
+
+const MemberContext = createContext<Member | null>(null);
+
+export function useMember(): Member {
+  const member = useContext(MemberContext);
+  if (!member) throw new Error("useMember outside MemberProvider");
+  return member;
+}
+
+/** The signed-in member's profile and groups, read once per sign-in. */
+export function MemberProvider({ children }: { children: ReactNode }) {
+  const state = useStore(session);
+  const userId = state.status === "signedIn" ? state.userId : null;
+  const { state: loaded, reload, refresh } = useLoad(
+    async () => {
+      const viewer = await backend.viewer();
+      const groups = viewer && viewer.role !== "pending" ? await backend.memberships(viewer) : [];
+      return { viewer, groups };
+    },
+    [userId],
+    "/",
+  );
+
+  if (loaded.status !== "ready") {
+    return (
+      <View style={styles.page}>
+        {loaded.status === "loading" ? (
+          <Loading label="Loading your groups" />
+        ) : (
+          <>
+            <Failed what="your groups" reference={loaded.reference} onRetry={reload} />
+            <Button kind="plain" label="Sign out" onPress={() => void signOutHere()} />
+          </>
+        )}
+      </View>
+    );
+  }
+  // Rereads keep the screens mounted, so a pull to refresh never resets navigation.
+  return <MemberContext.Provider value={{ ...loaded.data, reload: refresh }}>{children}</MemberContext.Provider>;
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: colors.paper },
+});

@@ -1,0 +1,125 @@
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import { Pressable, StyleSheet } from "react-native";
+
+import { GroupChip } from "@/screens/GroupChip";
+import { useGroup } from "@/member/GroupContext";
+import { PrayerCard } from "@/screens/PrayerCard";
+import { PrayerDetail } from "@/screens/PrayerDetail";
+import { usePraying } from "@/screens/usePraying";
+import { backend } from "@/services";
+import { useLoad } from "@/shared/useLoad";
+import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
+import { Avatar } from "@/ui/Avatar";
+import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
+import { Screen } from "@/ui/Screen";
+import { Segmented } from "@/ui/Segmented";
+import { Empty, Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+import { styles as cardStyles } from "@/ui/Card";
+
+type Filter = "all" | "mine" | "answered";
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "mine", label: "My requests" },
+  { value: "answered", label: "Answered" },
+];
+
+const EMPTY: Record<Filter, string> = {
+  all: "No prayer requests yet.",
+  mine: "You haven’t shared a request in this group.",
+  answered: "No answered requests yet.",
+};
+
+export default function Prayer() {
+  const { viewer, group } = useGroup();
+  const router = useRouter();
+  const [filter, setFilter] = useState<Filter>("all");
+  const { state, refresh, refreshing, reload, updateData } = useLoad(
+    () => backend.prayerWall(viewer, group.groupId),
+    [group.groupId],
+    "/g/[groupId]/prayer",
+  );
+  const rows = state.status === "ready" ? state.data : [];
+  const praying = usePraying(viewer, updateData);
+  const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
+
+  // Coming back from Add request shows the new one.
+  const seen = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (seen.current) refresh();
+      seen.current = true;
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
+  const shown = rows.filter((row) =>
+    filter === "mine" ? row.mine : filter === "answered" ? row.is_answered : true,
+  );
+  const open = rows.find((row) => row.id === selection.selected) ?? null;
+  const stacked = useStacked();
+
+  return (
+    <>
+      <Stack.Screen options={{ title: "Prayer", headerTitle: () => <GroupChip /> }} />
+      <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
+        <Text variant="callout" color={colors.muted}>
+          Post a request with your name or anonymously.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add a prayer request"
+          onPress={() => router.push(`/g/${group.groupId}/prayer/new` as Href)}
+          style={({ pressed }) => [cardStyles.card, styles.composer, adaptiveRowStyle(stacked), pressed && cardStyles.pressed]}
+          testID="prayer-add"
+        >
+          <Avatar initials={(viewer.preferredName || viewer.firstName || "?").slice(0, 1).toUpperCase()} size={36} />
+          <Text variant="body" color={colors.muted} style={styles.prompt}>
+            What can we pray with you about?
+          </Text>
+        </Pressable>
+        <Segmented options={FILTERS} value={filter} onChange={setFilter} />
+        {state.status === "loading" ? <Loading label="Loading prayer requests" /> : null}
+        {state.status === "failed" ? <Failed what="prayer requests" reference={state.reference} onRetry={reload} /> : null}
+        {state.status === "ready" && shown.length === 0 ? <Empty message={EMPTY[filter]} /> : null}
+        {shown.length > 0 ? (
+          <ListDetail
+            wide={selection.wide}
+            placeholder="Choose a request to see it here."
+            list={shown.map((request) => (
+              <PrayerCard
+                key={request.id}
+                request={request}
+                zone={viewer.timeZone}
+                selected={request.id === selection.selected}
+                busy={praying.busy(request.id)}
+                onTogglePraying={() => praying.toggle(request)}
+                onPress={() => selection.open(request.id)}
+              />
+            ))}
+            detail={
+              open ? (
+                <DetailPane>
+                  <PrayerDetail
+                    request={open}
+                    zone={viewer.timeZone}
+                    busy={praying.busy(open.id)}
+                    onTogglePraying={() => praying.toggle(open)}
+                  />
+                </DetailPane>
+              ) : null
+            }
+          />
+        ) : null}
+      </Screen>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  composer: { gap: space.md, minHeight: MIN_TARGET + 16 },
+  prompt: adaptiveText,
+});

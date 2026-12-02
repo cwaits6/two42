@@ -1,0 +1,103 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { colorOrDefault } from "@/shared/groups";
+
+import { createSupabaseBackend } from "./supabaseBackend";
+import type { Event, Viewer } from "./types";
+
+type Result = { data: unknown; error: unknown };
+
+/** A client whose every query on a table, however it is filtered, resolves to that table's result. */
+function stubClient(results: Record<string, Result>): SupabaseClient {
+  const query = (result: Result): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_, key) =>
+          key === "then"
+            ? (resolve: (r: Result) => void) => resolve(result)
+            : () => query(result),
+      },
+    );
+  return { from: (table: string) => query(results[table]) } as unknown as SupabaseClient;
+}
+
+const viewer: Viewer = {
+  userId: "u1",
+  orgId: "o1",
+  role: "member",
+  firstName: "Maya",
+  preferredName: null,
+  timeZone: "America/Chicago",
+  churchName: null,
+};
+
+const event = {
+  id: "e1",
+  group_id: "g1",
+  title: "Supper and study",
+  start_time: "2099-03-01T00:00:00Z",
+  end_time: "2099-03-01T02:00:00Z",
+  is_rsvp_enabled: true,
+  recurrence_frequency: null,
+  series_id: null,
+  series_occurrence_date: null,
+} as Event;
+
+const ok = (data: unknown): Result => ({ data, error: null });
+const failed: Result = { data: null, error: { message: "boom" } };
+
+describe("an event whose replies can't be read", () => {
+  it("still shows the event and marks its replies unavailable", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({ events: ok(event), groups: ok({ name: "Tuesday group" }), rsvps: failed }),
+    );
+    expect(await backend.event(viewer, "g1", "e1", null)).toEqual({
+      event,
+      groupName: "Tuesday group",
+      replies: "unavailable",
+    });
+  });
+
+  it("marks them unavailable when the names of those going can't be read", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({
+        events: ok(event),
+        groups: ok({ name: "Tuesday group" }),
+        rsvps: ok([{ event_id: "e1", user_id: "u2", status: "yes", occurrence_date: null }]),
+        profiles: failed,
+      }),
+    );
+    expect((await backend.event(viewer, "g1", "e1", null))?.replies).toBe("unavailable");
+  });
+
+  it("still fails the page when the event itself can't be read", async () => {
+    const backend = createSupabaseBackend(stubClient({ events: failed }));
+    await expect(backend.event(viewer, "g1", "e1", null)).rejects.toThrow("read failed");
+  });
+});
+
+describe("labels that can't be read", () => {
+  it("shows the event without its group's name", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({ events: ok({ ...event, is_rsvp_enabled: false }), groups: failed }),
+    );
+    expect(await backend.event(viewer, "g1", "e1", null)).toEqual({
+      event: { ...event, is_rsvp_enabled: false },
+      groupName: "",
+      replies: null,
+    });
+  });
+
+  it("lists the member's groups in the default colour", async () => {
+    const backend = createSupabaseBackend(
+      stubClient({
+        group_members: ok([{ group_id: "g1", role: "leader", joined_at: "2026-01-01", groups: { name: "Tuesday group" } }]),
+        event_calendars: failed,
+      }),
+    );
+    expect(await backend.memberships(viewer)).toEqual([
+      { groupId: "g1", name: "Tuesday group", isLeader: true, color: colorOrDefault(null) },
+    ]);
+  });
+});

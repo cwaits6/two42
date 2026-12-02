@@ -1,0 +1,57 @@
+import type { AuthPort } from "@/auth/session";
+
+import type {
+  Announcement,
+  DirectoryHousehold,
+  DirectoryPerson,
+  Event,
+  GroupMembership,
+  HouseholdUpdate,
+  OwnHousehold,
+  OwnProfile,
+  PrayerWallRow,
+  ProfileUpdate,
+  ReplySummary,
+  RsvpStatus,
+  Viewer,
+} from "./types";
+
+/** A read failure: logged with its reference, which the failed state shows. */
+export class ReadError extends Error {
+  constructor(readonly reference: string) {
+    super("read failed");
+  }
+}
+
+/** What a write returns: the refusal message is shown as is, so it is always copy, never server text. */
+export type WriteResult = { ok: true } | { ok: false; message: string };
+
+/** `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read. */
+export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | "unavailable" | null };
+
+/**
+ * Everything the screens read and write. The Supabase backend runs as the
+ * signed-in member, so row-level security decides what each call can see;
+ * the demo backend serves fixtures for the simulator checks in CI.
+ */
+export type Backend = {
+  auth: AuthPort;
+  viewer(): Promise<Viewer | null>;
+  memberships(viewer: Viewer): Promise<GroupMembership[]>;
+  announcements(viewer: Viewer, groupId: string, limit?: number): Promise<Announcement[]>;
+  announcement(viewer: Viewer, groupId: string, id: string): Promise<Announcement | null>;
+  /** Upcoming dates in the group, repeating events expanded. */
+  upcomingEvents(viewer: Viewer, groupId: string): Promise<Event[]>;
+  /** One date of an event; `occurrence` picks a date of a repeating one. */
+  event(viewer: Viewer, groupId: string, eventId: string, occurrence: string | null): Promise<EventDetail | null>;
+  setReply(viewer: Viewer, event: Event, status: RsvpStatus | null): Promise<WriteResult>;
+  prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
+  setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
+  addPrayerRequest(groupId: string, body: string, anonymous: boolean): Promise<WriteResult>;
+  people(viewer: Viewer, groupId: string): Promise<DirectoryPerson[]>;
+  households(viewer: Viewer, groupId: string): Promise<DirectoryHousehold[]>;
+  ownProfile(viewer: Viewer): Promise<{ profile: OwnProfile; email: string | null } | null>;
+  saveProfile(viewer: Viewer, update: ProfileUpdate): Promise<WriteResult>;
+  ownHousehold(viewer: Viewer, profile: OwnProfile): Promise<OwnHousehold | null>;
+  saveHousehold(viewer: Viewer, householdId: string, update: HouseholdUpdate): Promise<WriteResult>;
+};

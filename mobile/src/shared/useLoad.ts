@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from "react";
+
+import { ReadError } from "@/data/backend";
+import { logError } from "@/log";
+
+export type Loaded<T> =
+  | { status: "loading" }
+  | { status: "failed"; reference: string }
+  | { status: "ready"; data: T };
+
+const LOADING = { status: "loading" } as const;
+
+/**
+ * Runs a read when the screen mounts and whenever `deps` change, and again on
+ * reload() or refresh(). A failed read keeps the reference it was logged
+ * under, for the failed state to show; a failed refresh keeps what is on
+ * screen.
+ */
+export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], route: string) {
+  const key = JSON.stringify(deps);
+  const [run, setRun] = useState({ key, attempt: 0, refresh: false });
+  const [result, setResult] = useState<{ key: string; state: Loaded<T> } | null>(null);
+  const readRef = useRef(read);
+  useEffect(() => {
+    readRef.current = read;
+  });
+
+  // A change of deps starts a fresh load; the render reads it as loading until it lands.
+  const current = run.key === key ? run : { key, attempt: 0, refresh: false };
+  const state: Loaded<T> = result && result.key === key ? result.state : LOADING;
+
+  useEffect(() => {
+    let cancelled = false;
+    readRef.current().then(
+      (data) => {
+        if (!cancelled) setResult({ key: current.key, state: { status: "ready", data } });
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        const reference =
+          error instanceof ReadError ? error.reference : logError("Screen read failed", error, { route });
+        setResult((shown) =>
+          current.refresh && shown?.key === current.key && shown.state.status === "ready"
+            ? shown
+            : { key: current.key, state: { status: "failed", reference } },
+        );
+      },
+    ).finally(() => {
+      if (!cancelled) setRun((r) => (r.refresh ? { ...r, refresh: false } : r));
+    });
+    return () => {
+      cancelled = true;
+    };
+    // The read runs again only for new deps or an explicit reload or refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current.key, current.attempt]);
+
+  return {
+    state,
+    refreshing: current.refresh,
+    reload: () => {
+      setResult(null);
+      setRun({ key, attempt: current.attempt + 1, refresh: false });
+    },
+    refresh: () => setRun({ key, attempt: current.attempt + 1, refresh: true }),
+    /** Replaces the loaded value after a write, without a round trip. */
+    // A write that finishes after the deps changed must not replace the new deps' result: no read
+    // would run again to bring it back.
+    setData: (data: T) =>
+      setResult((shown) => (shown && shown.key !== key ? shown : { key, state: { status: "ready", data } })),
+    /** Changes the loaded value in place, from what is on screen when it runs. */
+    updateData: (change: (data: T) => T) =>
+      setResult((shown) =>
+        shown?.key === key && shown.state.status === "ready"
+          ? { key, state: { status: "ready", data: change(shown.state.data) } }
+          : shown,
+      ),
+  };
+}

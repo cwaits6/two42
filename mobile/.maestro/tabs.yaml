@@ -1,0 +1,161 @@
+# Signs in to the demo build as a seeded member, opens every tab and one
+# event, and takes a screenshot of each. SHOT (passed with -e) names the
+# device and text size; a flow-level env default would override it.
+# A tappable card reads its whole content to accessibility, so text inside
+# one is matched as a substring. At the largest text size a card can be taller
+# than the screen, so scrolls stop once part of the target shows.
+# Group A's row id is its seeded group id.
+appId: app.two42.mobile
+---
+# Typing into a freshly launched app sometimes loses characters, so sign-in
+# starts over from a clean launch when it doesn't reach Home.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: "henry.mockingham@example.test"
+      # Next and Go on the keyboard: at the largest text size the keyboard
+      # covers the password field and the Sign in button.
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      # Home renders slowly on the first launch after an install.
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- takeScreenshot: ${SHOT}-1-home
+- tapOn:
+    id: "group-chip"
+- extendedWaitUntil:
+    visible:
+      id: "group-row-c0000000-0000-0000-0000-00000000000a"
+    timeout: 10000
+- runFlow:
+    when:
+      notVisible: "Group B"
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Group B"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-2-switch-group
+- scrollUntilVisible:
+    element:
+      id: "group-row-c0000000-0000-0000-0000-00000000000a"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "group-row-c0000000-0000-0000-0000-00000000000a"
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 10000
+- tapOn:
+    id: "tab-calendar"
+- scrollUntilVisible:
+    element:
+      text: ".*Weekly Group Meeting.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-3-calendar
+- tapOn:
+    text: ".*Weekly Group Meeting.*"
+    index: 0
+- scrollUntilVisible:
+    element:
+      text: "Add to calendar"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-4-event
+- tapOn:
+    id: "BackButton"
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-prayer
+# The header names the group on every list tab, not only on Home.
+- assertVisible:
+    id: "group-chip"
+- scrollUntilVisible:
+    element:
+      text: ".*Grateful that the new job came through after a long search\\..*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-5-prayer
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+- scrollUntilVisible:
+    element:
+      text: "Henry Mockingham.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-6-directory
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-more
+# The tab bar floats over the bottom of the page, and a tap lands on whatever
+# is on top at the target's centre. Scrolling until the row below a target is
+# wholly on screen keeps the target above the bar at the large text sizes that
+# need the scroll, where that row is taller than the bar.
+- scrollUntilVisible:
+    element:
+      text: "Household"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-7-more
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      text: "henry.mockingham@example.test"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-8-profile
+# Switching group from another tab's chip, after More held history, closes
+# the sheet and opens the chosen group.
+- tapOn:
+    id: "BackButton"
+- scrollUntilVisible:
+    element:
+      text: "Settings.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Notifications"
+- tapOn:
+    id: "BackButton"
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-prayer
+- tapOn:
+    id: "group-chip"
+- scrollUntilVisible:
+    element:
+      id: "group-row-c0000000-0000-0000-0000-00000000000b"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn:
+    id: "group-row-c0000000-0000-0000-0000-00000000000b"
+- extendedWaitUntil:
+    notVisible: "Switch group"
+    timeout: 10000
+- assertVisible:
+    id: "group-chip"
+    text: "Group B.*"

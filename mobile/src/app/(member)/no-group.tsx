@@ -1,0 +1,27 @@
+import { Redirect } from "expo-router";
+
+import { signOutHere } from "@/auth/signOutHere";
+import { useMember } from "@/member/MemberContext";
+import { openWeb } from "@/shared/openWeb";
+import { colors } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { Screen } from "@/ui/Screen";
+import { Text } from "@/ui/Text";
+
+export default function NoGroup() {
+  const { groups, reload } = useMember();
+  if (groups.length > 0) return <Redirect href="/" />;
+  return (
+    <Screen onRefresh={reload}>
+      <Card>
+        <Text variant="title">You are not in a group yet</Text>
+        <Text variant="body" color={colors.subtle}>
+          Find a group, or ask a leader to add you.
+        </Text>
+        <Button label="Find a group" onPress={() => openWeb("/find-a-group")} />
+      </Card>
+      <Button kind="plain" label="Sign out" onPress={() => void signOutHere()} />
+    </Screen>
+  );
+}

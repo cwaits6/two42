@@ -1,0 +1,224 @@
+name: Mobile
+
+# The phone app in mobile/ is its own Expo project; nothing in it reaches the
+# web app's build, so its checks run only when it changes, or when a web-app
+# module it copies does (mobile/src/shared/copies.test.ts lists them, and
+# mobile/src/data/types.test.ts pins the row shapes to lib/types.ts and the
+# files it imports).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+      - "app/api/household/householdUpdates.ts"
+      - "components/profile/birthday.ts"
+      - "lib/auth/signOutOtherSessions.ts"
+      - "lib/events/replies.ts"
+      - "lib/log/core.ts"
+      - "lib/meetings.ts"
+      - "lib/nameField.ts"
+      - "lib/names.ts"
+      - "lib/prayer.ts"
+      - "lib/prayer/requests.ts"
+      - "lib/profileColumns.ts"
+      - "lib/recurrence.ts"
+      - "lib/sanitize.ts"
+      - "lib/supabase/database.types.ts"
+      - "lib/time/zone.ts"
+      - "lib/types.ts"
+      - "supabase/functions/_shared/address-case.ts"
+      - "supabase/functions/_shared/name-case.ts"
+      - "supabase/functions/_shared/relationships.ts"
+      - "supabase/seed.sql"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+      - "app/api/household/householdUpdates.ts"
+      - "components/profile/birthday.ts"
+      - "lib/auth/signOutOtherSessions.ts"
+      - "lib/events/replies.ts"
+      - "lib/log/core.ts"
+      - "lib/meetings.ts"
+      - "lib/nameField.ts"
+      - "lib/names.ts"
+      - "lib/prayer.ts"
+      - "lib/prayer/requests.ts"
+      - "lib/profileColumns.ts"
+      - "lib/recurrence.ts"
+      - "lib/sanitize.ts"
+      - "lib/supabase/database.types.ts"
+      - "lib/time/zone.ts"
+      - "lib/types.ts"
+      - "supabase/functions/_shared/address-case.ts"
+      - "supabase/functions/_shared/name-case.ts"
+      - "supabase/functions/_shared/relationships.ts"
+      - "supabase/seed.sql"
+  # The full set of screen shapes, which takes over an hour, runs weekly and
+  # on request rather than on every pull request.
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  checks:
+    name: Mobile type check, lint, tests and bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npx eslint . --max-warnings=0
+
+      - name: Unit tests
+        run: npx jest --ci
+
+      # Proves the JavaScript bundle builds for iOS without a Mac.
+      - name: Export the iOS bundle
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+          EXPO_PUBLIC_API_URL: https://two42.io
+        run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
+
+  # On a pull request: one build, one standard iPhone. Weekly and on request:
+  # every screen shape. The Release build takes about 22 minutes even with the
+  # Xcode cache restored, each new simulator spends about ten minutes on its
+  # first boot (the first one overlaps the build), and each flow may run ten
+  # minutes twice. The limits fit that worst case for one shape (about 80
+  # minutes) and for five (about 280).
+  simulator:
+    name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
+    if: github.event_name != 'push'
+    runs-on: macos-26
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 300 }}
+    env:
+      SHAPES: ${{ github.event_name != 'pull_request' && '--all' || '' }}
+      # The fixture backend: a simulator build with no database to sign in to.
+      # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
+      EXPO_PUBLIC_DEMO_MODE: "1"
+      EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      EXPO_PUBLIC_API_URL: https://two42.io
+      # Keep in step with mobile/scripts/ios-local-check.sh.
+      MAESTRO_VERSION: cli-2.13.0
+      MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+
+      - name: Restore the CocoaPods cache
+        id: pods
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts') }}
+
+      - name: Generate the iOS project
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Restore the Xcode build cache
+        id: derived
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: derived-${{ hashFiles('mobile/package-lock.json', 'mobile/ios/Podfile.lock', 'mobile/app.config.ts') }}
+          restore-keys: derived-
+
+      # The first boot of a new simulator runs while the app builds.
+      - name: Start the first simulator
+        run: |
+          # shellcheck disable=SC2086 # SHAPES is empty or one flag
+          .maestro/run-devices.sh $SHAPES --boot "$RUNNER_TEMP/prebooted"
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/two42.xcworkspace \
+            -scheme two42 \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tail -n 200
+
+      # Saved before the flows run, so a failed flow still leaves the caches warm.
+      - name: Save the CocoaPods cache
+        if: steps.pods.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.pods.outputs.cache-primary-key }}
+
+      - name: Save the Xcode build cache
+        if: steps.derived.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/derived
+          key: ${{ steps.derived.outputs.cache-primary-key }}
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
+      # run-flow.sh stops a flow after ten minutes; run-devices.sh tries a
+      # failed flow once more and names it in the log and devices.txt.
+      - name: Open every tab at the default and the largest text size
+        run: |
+          # shellcheck disable=SC2086 # SHAPES is empty or one flag
+          .maestro/run-devices.sh $SHAPES --prebooted "$RUNNER_TEMP/prebooted" \
+            "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" \
+            "$RUNNER_TEMP/screens"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-screenshots
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: warn
+          retention-days: 30
