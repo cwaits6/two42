@@ -46,10 +46,18 @@ describe("ownProfileRecords", () => {
     );
   });
 
-  it("fails rather than offering a locked field when either read fails", async () => {
+  it("fails rather than offering a locked field when the settings read fails", async () => {
     const { client } = clientWith({
       records_field_settings: { data: null, error: { code: "42501" } },
       records_field_values: { data: [], error: null },
+    });
+    await expect(ownProfileRecords(client, viewer)).rejects.toBeInstanceOf(ReadError);
+  });
+
+  it("fails rather than offering a locked field when the values read fails", async () => {
+    const { client } = clientWith({
+      records_field_settings: { data: [{ field: "title", mode: "locked" }], error: null },
+      records_field_values: { data: null, error: { code: "42501" } },
     });
     await expect(ownProfileRecords(client, viewer)).rejects.toBeInstanceOf(ReadError);
   });
