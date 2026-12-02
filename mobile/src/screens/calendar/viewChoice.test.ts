@@ -42,4 +42,15 @@ describe("the calendar's saved view", () => {
     await choice.save("week");
     expect(await choice.load()).toBe("week");
   });
+
+  it("keeps a pick made while an earlier read was still pending", async () => {
+    let finishRead: (value: string | null) => void = () => {};
+    const slow = { ...memory(), getItem: () => new Promise<string | null>((resolve) => (finishRead = resolve)) };
+    const choice = createCalendarViewChoice(slow);
+    const pending = choice.load();
+    await choice.save("month");
+    finishRead("week");
+    expect(await pending).toBe("month");
+    expect(await choice.load()).toBe("month");
+  });
 });

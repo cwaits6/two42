@@ -30,13 +30,15 @@ export function createCalendarViewChoice(storage: KeyValueStorage): CalendarView
   return {
     async load() {
       if (held) return held;
+      let read: CalendarView = DEFAULT_VIEW;
       try {
         const saved = await storage.getItem(KEY);
-        held = isView(saved) ? saved : DEFAULT_VIEW;
+        if (isView(saved)) read = saved;
       } catch (error) {
         logWarn("Calendar view could not be read", error, { route: "/g/[groupId]/calendar" });
-        held = DEFAULT_VIEW;
       }
+      // A pick saved while this read was pending is newer than what it returned.
+      held ??= read;
       return held;
     },
     async save(view) {
