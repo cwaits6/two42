@@ -291,6 +291,11 @@ export function createDemoBackend(): Backend {
 
   const me = () => person(state.session!.user.id);
   const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
+  const peopleIn = (householdId: string) =>
+    [
+      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map(householdPerson),
+      ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
+    ].filter((p) => !removedPeople.has(p.id));
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
   return {
@@ -426,7 +431,7 @@ export function createDemoBackend(): Backend {
         address_line2: null,
         photo_url: null,
         ...householdEdits.get(h.id),
-        people: DEMO_PEOPLE.filter((p) => p.family_id === h.id).map(householdPerson),
+        people: peopleIn(h.id),
       }));
     },
 
@@ -479,10 +484,7 @@ export function createDemoBackend(): Backend {
         phoneOwner: null,
         phone_profile_id: null,
         ...householdEdits.get(household.id),
-        people: [
-          ...DEMO_PEOPLE.filter((p) => p.family_id === household.id && p.id !== viewer.userId).map(householdPerson),
-          ...addedPeople.filter((p) => p.householdId === household.id).map(({ householdId: _, ...p }) => p),
-        ].filter((p) => !removedPeople.has(p.id)),
+        people: peopleIn(household.id).filter((p) => p.id !== viewer.userId),
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
     },

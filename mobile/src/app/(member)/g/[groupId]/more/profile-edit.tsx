@@ -168,7 +168,7 @@ function Form({
     <K extends keyof ProfileForm>(field: K) =>
     (value: ProfileForm[K]) =>
       setForm({ ...form, [field]: value });
-  const ownAddress = !householdHasAddress(household) || form.different_address;
+  const ownAddress = !householdHasAddress(base.household) || form.different_address;
   const locks = profileLocks(records);
 
   async function save() {
@@ -266,7 +266,7 @@ function Form({
       </Card>
       <Card>
         <Text variant="heading">Address</Text>
-        {householdHasAddress(household) ? (
+        {householdHasAddress(base.household) ? (
           <SwitchRow
             label="My address is different from my household’s"
             value={form.different_address}
