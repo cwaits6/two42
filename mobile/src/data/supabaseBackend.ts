@@ -12,6 +12,8 @@ import { currentAndUpcomingEvents } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups } from "./directoryReads";
+import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
+import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type {
   Announcement,
@@ -38,7 +40,7 @@ const EVENT_COLUMNS =
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
 const DIRECTORY_COLUMNS =
-  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer";
+  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer, avatar_url";
 
 const HOUSEHOLD_COLUMNS = "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code";
 
@@ -60,6 +62,7 @@ type JsonPerson = {
   birth_month?: number | null;
   birth_day?: number | null;
   claimed_profile_id?: string | null;
+  avatar_url?: string | null;
 };
 
 export function phoneOwner(
@@ -89,6 +92,7 @@ export function householdPeople(members: unknown, others: unknown): HouseholdPer
     birth_month: p.birth_month ?? null,
     birth_day: p.birth_day ?? null,
     noAccount,
+    avatar_url: p.avatar_url ?? null,
   });
   return [
     ...list(members).map((p) => person(p, false)),
@@ -519,7 +523,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!household) return null;
       const { data: others, error: othersError } = await client
         .from("profiles")
-        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile")
+        .select("id, first_name, last_name, preferred_name, relationship, phone_mobile, avatar_url")
         .eq("org_id", viewer.orgId)
         .eq("family_id", profile.family_id)
         .neq("id", viewer.userId)
@@ -527,18 +531,16 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (othersError) fail("Household members read failed", othersError, route, "profiles");
       const { data: listed, error: listedError } = await client
         .from("family_members")
-        .select("id, first_name, last_name, preferred_name, relationship, birth_month, birth_day")
+        .select("id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, avatar_url")
         .eq("org_id", viewer.orgId)
         .eq("family_id", profile.family_id)
         .is("claimed_profile_id", null)
         .order("relationship");
       if (listedError) fail("Household people read failed", listedError, route, "family_members");
-      const { phone_profile_id, ...details } = household as Omit<OwnHousehold, "people" | "canEdit" | "phoneOwner"> & {
-        phone_profile_id: string | null;
-      };
+      const details = household as Omit<OwnHousehold, "people" | "canEdit" | "phoneOwner">;
       return {
         ...details,
-        phoneOwner: phoneOwner(phone_profile_id, viewer.userId, profile, others ?? []),
+        phoneOwner: phoneOwner(details.phone_profile_id, viewer.userId, profile, others ?? []),
         people: householdPeople(others, listed),
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
@@ -553,6 +555,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .select("id");
       if (!error && data && data.length > 0) return { ok: true };
       logError("Household save failed", error ?? { code: "no_rows" }, { route: "/household" });
+      // The database lets only the spouse whose mobile it is choose it as the household phone.
+      if (error?.code === "HP001") {
+        return {
+          ok: false,
+          message: "Only that spouse can choose their own number. Choose a shared home phone, or ask them to.",
+        };
+      }
       return { ok: false, message: SAVE_FAILED };
     },
 
@@ -576,5 +585,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     async directoryGroups() {
       return readDirectoryGroups(client);
     },
+    photoLinks: (stored) => signStoredPhotos(client, stored),
+    uploadOwnPhoto: (viewer, jpeg) => uploadOwnPhoto(client, viewer.userId, jpeg),
+    removeOwnPhoto: (viewer) => removeOwnPhoto(client, viewer.userId),
+    searchMembersToAdd: (query) => searchMembersToAdd(client, query),
+    addMemberToHousehold: (profileId, relationship) => addMemberToHousehold(client, profileId, relationship),
+    addHouseholdPerson: (householdId, person) => addHouseholdPerson(client, householdId, person),
+    removeHouseholdPerson: (viewer, householdId, personId, firstName) =>
+      removeHouseholdPerson(client, viewer, householdId, personId, firstName),
   };
 }

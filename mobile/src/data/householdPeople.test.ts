@@ -9,6 +9,7 @@ const blank = {
   phone_mobile: null,
   birth_month: null,
   birth_day: null,
+  avatar_url: null,
 };
 
 describe("householdPeople", () => {
@@ -21,6 +22,11 @@ describe("householdPeople", () => {
       { ...blank, id: "m1", first_name: "Maya", relationship: "primary", noAccount: false },
       { ...blank, id: "f1", first_name: "Eli", relationship: "child", birth_month: 4, birth_day: 2, noAccount: true },
     ]);
+  });
+
+  it("carries each person's stored photo, for the avatar to sign", () => {
+    const photo = "https://project.supabase.co/storage/v1/object/public/avatars/o/profiles/m4/avatar.jpg";
+    expect(householdPeople([{ id: "m4", avatar_url: photo }], [{ id: "f4" }]).map((p) => p.avatar_url)).toEqual([photo, null]);
   });
 
   it("drops a listed person who has since made an account, so nobody appears twice", () => {

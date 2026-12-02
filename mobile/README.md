@@ -125,6 +125,23 @@ puts it:
 
 Use `"kind": "announcement"` with `"announcementId"` for an announcement.
 
+## Photos
+
+People's photos are stored in private buckets. The app signs each stored photo
+value as the member, so the storage policies only ever give it a link for a
+photo in the member's own church, and keeps each link until shortly before it
+expires. Initials show while a photo loads and whenever it can't be shown.
+Neither the seed nor the demo backend has photos, so the Simulator shows
+initials everywhere.
+
+Choosing a profile photo uses `expo-image-picker` and `expo-image-manipulator`,
+which are native modules: rebuild the development build after pulling them.
+
+Adding a member who has an account to a household, and searching for one, go
+through the web app's `/api/household/link-member` and
+`/api/household/search-members` with the member's access token, because
+writing another person's household needs the web app's service access.
+
 ## Before TestFlight
 
 Steps for the maintainer; none of them can be done from this repo.

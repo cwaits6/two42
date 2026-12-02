@@ -32,7 +32,9 @@ export default function Profile() {
 
   const data = state.status === "ready" ? state.data : null;
   const profile = data?.profile;
-  const address = profile ? addressLines(profile) : "";
+  const ownAddress = profile ? addressLines(profile) : "";
+  // A member without an address of their own lives at the household's, as the web profile shows.
+  const address = ownAddress || (data?.household ? addressLines(data.household) : "");
   const birthday = profile ? monthDay(profile.birth_month, profile.birth_day) : "";
   const work = profile ? [profile.occupation, profile.employer].filter(Boolean).join(" · ") : "";
 
@@ -54,7 +56,7 @@ export default function Profile() {
         {data && profile ? (
           <>
             <View style={styles.head}>
-              <Avatar initials={initials(profile)} size={72} />
+              <Avatar initials={initials(profile)} size={72} photo={profile.avatar_url} />
               <Text variant="title">{displayName(profile)}</Text>
               {data.household?.family_name ? (
                 <Text variant="callout" color={colors.muted}>{`${data.household.family_name} household`}</Text>
@@ -67,7 +69,7 @@ export default function Profile() {
               {data.email ? (
                 <Row label={data.email} detail={profile.hide_email ? "email · hidden from the directory" : "email"} />
               ) : null}
-              {address ? <Row label={address} detail="address" /> : null}
+              {address ? <Row label={address} detail={ownAddress ? "address" : "household address"} /> : null}
               {birthday ? <Row label={birthday} detail="birthday" /> : null}
               {work ? <Row label={work} detail="occupation" /> : null}
               {profile.is_unlisted ? <Row label="Hidden from the directory" /> : null}

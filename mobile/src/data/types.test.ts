@@ -29,6 +29,8 @@ const APP_ONLY: Record<string, string> = {
   PrayerBoard: "the prayer route's answer, read by toPrayerBoard()",
   NewPrayerComment: "the comments route's POST body, which the route validates with parseNewComment()",
   DirectoryRead: "assembled from the directory views, the member's group rosters and the organizations row",
+  NewHouseholdPerson: "the family_members columns the add-person form fills",
+  MemberSearchResult: "the web app's member search response, its signed photo link dropped",
 };
 
 const program = ts.createProgram([MOBILE, WEB], {

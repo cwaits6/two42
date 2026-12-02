@@ -33,7 +33,7 @@ export function PrayerCard({
   return (
     <PressableCard onPress={onPress} selected={selected} accessibilityHint="Opens the request">
       <AdaptiveRow style={styles.head}>
-        <Avatar initials={named ? initials(request) : "?"} size={36} />
+        <Avatar initials={named ? initials(request) : "?"} size={36} photo={named ? request.avatar_url : null} />
         <Text variant="bodyStrong" style={styles.author}>
           {request.mine ? `${author} (you)` : author}
         </Text>

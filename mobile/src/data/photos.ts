@@ -1,0 +1,200 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logError, logWarn } from "@/log";
+import { SIGNED_URL_TTL_SECONDS, groupPathsByBucket, orgObjectPath, relObjectPath } from "@/shared/storagePaths";
+
+import type { WriteResult } from "./backend";
+
+const ROUTE = "/profile/edit";
+
+/** Signed links for stored photo values, by the stored value; a value that did not sign is absent. */
+export type SignPhotos = (stored: string[]) => Promise<Map<string, string>>;
+
+export type PhotoLinks = {
+  /** The link for a stored value: a string, null when it failed to sign lately, undefined when not known. */
+  cached(stored: string): string | null | undefined;
+  request(stored: string): Promise<string | null>;
+  /** Drops a value whose object was replaced or removed, so the next request signs it again. */
+  forget(stored: string): void;
+  clear(): void;
+};
+
+/**
+ * Signed links for stored photo values, each kept until shortly before it
+ * expires so a row scrolled back into view reuses it. Requests made in the
+ * same tick are signed together.
+ */
+export function createPhotoLinks({
+  sign,
+  now = Date.now,
+  ttlMs,
+  failMs,
+}: {
+  sign: SignPhotos;
+  now?: () => number;
+  ttlMs: number;
+  failMs: number;
+}): PhotoLinks {
+  const entries = new Map<string, { url: string | null; until: number }>();
+  const inflight = new Map<string, Promise<string | null>>();
+  let batch: { keys: string[]; signed: Promise<Map<string, string>> } | null = null;
+  // Bumped by clear(), so a signing that was in flight for the last member stores nothing.
+  let generation = 0;
+
+  function cached(stored: string) {
+    const entry = entries.get(stored);
+    if (!entry) return undefined;
+    if (entry.until > now()) return entry.url;
+    entries.delete(stored);
+    return undefined;
+  }
+
+  function nextBatch() {
+    if (batch) return batch;
+    const keys: string[] = [];
+    const signed = Promise.resolve().then(() => {
+      if (batch?.keys === keys) batch = null;
+      return sign(keys);
+    });
+    batch = { keys, signed };
+    return batch;
+  }
+
+  return {
+    cached,
+
+    request(stored) {
+      const known = cached(stored);
+      if (known !== undefined) return Promise.resolve(known);
+      const pending = inflight.get(stored);
+      if (pending) return pending;
+      const round = generation;
+      const into = nextBatch();
+      into.keys.push(stored);
+      const promise = into.signed
+        .then(
+          (links) => links.get(stored) ?? null,
+          () => null,
+        )
+        .then((url) => {
+          if (round === generation) {
+            entries.set(stored, { url, until: now() + (url ? ttlMs : failMs) });
+            inflight.delete(stored);
+          }
+          return url;
+        });
+      inflight.set(stored, promise);
+      return promise;
+    },
+
+    forget(stored) {
+      entries.delete(stored);
+      inflight.delete(stored);
+    },
+
+    clear() {
+      generation += 1;
+      entries.clear();
+      inflight.clear();
+      batch = null;
+    },
+  };
+}
+
+/** A link is reused until this long before it expires, so an image never starts loading on a dying link. */
+export const PHOTO_LINK_MARGIN_MS = 5 * 60 * 1000;
+
+export const PHOTO_LINK_TTL_MS = SIGNED_URL_TTL_SECONDS * 1000 - PHOTO_LINK_MARGIN_MS;
+
+/** How long a value that failed to sign shows initials before it is tried again. */
+export const PHOTO_RETRY_MS = 5 * 60 * 1000;
+
+/**
+ * Signs stored public-URL values as the signed-in member, one call per
+ * bucket. The storage read policy only signs keys under the member's own
+ * church, so a value from anywhere else never gets a link.
+ */
+export async function signStoredPhotos(client: SupabaseClient, stored: string[]): Promise<Map<string, string>> {
+  const links = new Map<string, string>();
+  const groups = groupPathsByBucket(stored);
+  await Promise.all(
+    Array.from(groups, async ([bucket, { indices, paths }]) => {
+      const step = bucket.replace("-", "_");
+      const { data, error } = await client.storage.from(bucket).createSignedUrls(paths, SIGNED_URL_TTL_SECONDS);
+      if (error || !data) {
+        logWarn("Photo links failed", error ?? undefined, { step });
+        return;
+      }
+      // The response's order is the server's, so each link is matched to its value by path.
+      const byPath = new Map<string, string>();
+      for (const entry of data) {
+        if (!entry.error && entry.signedUrl && entry.path) byPath.set(entry.path, entry.signedUrl);
+      }
+      if (byPath.size < paths.length) logWarn("Some photo links failed", undefined, { step });
+      indices.forEach((slot, i) => {
+        const url = byPath.get(paths[i]);
+        if (url) links.set(stored[slot], url);
+      });
+    }),
+  );
+  return links;
+}
+
+const UPLOAD_FAILED = "Couldn't upload the photo. Try again.";
+const REMOVE_FAILED = "Couldn't remove the photo. Try again.";
+const AVATARS = "avatars";
+
+/**
+ * The member's own photo key, `<org>/profiles/<id>/avatar.jpg`. The org is
+ * resolved per call, as the web app's uploadImage() does, so a key is never
+ * built for a church the member has since left; null when it can't be.
+ */
+async function ownPhotoKey(client: SupabaseClient, userId: string): Promise<string | null> {
+  const { data, error } = await client.rpc("app_request_org_id");
+  if (error || typeof data !== "string" || !data) {
+    logError("Photo church lookup failed", error ?? { code: "no_org" }, { route: ROUTE, step: "app_request_org_id" });
+    return null;
+  }
+  return `${orgObjectPath(data, relObjectPath("profiles", userId, "avatar"))}.jpg`;
+}
+
+async function setOwnPhoto(client: SupabaseClient, userId: string, stored: string | null): Promise<boolean> {
+  const { data, error } = await client.from("profiles").update({ avatar_url: stored }).eq("id", userId).select("id");
+  // A refused update matches no rows and reports no error.
+  if (!error && data && data.length > 0) return true;
+  logError("Profile photo save failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "profiles" });
+  return false;
+}
+
+/** Uploads a JPEG as the member's photo and points their profile at it. */
+export async function uploadOwnPhoto(client: SupabaseClient, userId: string, jpeg: ArrayBuffer): Promise<WriteResult> {
+  const key = await ownPhotoKey(client, userId);
+  if (!key) return { ok: false, message: UPLOAD_FAILED };
+  const bucket = client.storage.from(AVATARS);
+  const { error } = await bucket.upload(key, jpeg, { contentType: "image/jpeg", upsert: true, cacheControl: "3600" });
+  if (error) {
+    logError("Photo upload failed", error, { route: ROUTE, step: AVATARS });
+    return { ok: false, message: UPLOAD_FAILED };
+  }
+  const stored = bucket.getPublicUrl(key).data.publicUrl;
+  return (await setOwnPhoto(client, userId, stored)) ? { ok: true } : { ok: false, message: UPLOAD_FAILED };
+}
+
+/**
+ * Clears the member's photo, then deletes it. Cleared first, so a failed
+ * delete never leaves the profile pointing at a missing image; trying again
+ * repeats both steps.
+ */
+export async function removeOwnPhoto(client: SupabaseClient, userId: string): Promise<WriteResult> {
+  if (!(await setOwnPhoto(client, userId, null))) return { ok: false, message: REMOVE_FAILED };
+  const key = await ownPhotoKey(client, userId);
+  if (!key) return { ok: false, message: REMOVE_FAILED };
+  const { data, error } = await client.storage.from(AVATARS).remove([key]);
+  if (error) {
+    logError("Photo delete failed", error, { route: ROUTE, step: AVATARS });
+    return { ok: false, message: REMOVE_FAILED };
+  }
+  // Already gone, or stored under an older key: the profile no longer points at it either way.
+  if ((data?.length ?? 0) === 0) logWarn("Photo delete removed nothing", undefined, { route: ROUTE, step: AVATARS });
+  return { ok: true };
+}

@@ -102,7 +102,7 @@ export default function Directory() {
                   key={person.id}
                   label={displayName(person)}
                   detail={household?.family_name ? `${household.family_name} household` : null}
-                  leading={<Avatar initials={initials(person)} size={40} />}
+                  leading={<Avatar initials={initials(person)} size={40} photo={person.avatar_url} />}
                   selected={selection.selected === `person:${person.id}`}
                   onPress={() => openPersonRow(person)}
                 />

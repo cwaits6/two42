@@ -1,26 +1,29 @@
 import { Stack, useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 
-import type { OwnHousehold } from "@/data/types";
+import type { OwnHousehold, OwnProfile } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
-import { householdForm, householdUpdate, type HouseholdForm } from "@/screens/householdForm";
+import { householdForm, householdUpdate, phoneChoices, SHARED_PHONE, type HouseholdForm } from "@/screens/householdForm";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-function Form({ household }: { household: OwnHousehold }) {
+function Form({ household, profile }: { household: OwnHousehold; profile: OwnProfile }) {
   const { viewer } = useGroup();
   const router = useRouter();
   const [form, setForm] = useState<HouseholdForm>(() => householdForm(household));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const field = (key: keyof HouseholdForm, label: string, extra: object = {}) => (
+  const choices = phoneChoices(household, profile);
+  const field = (key: Exclude<keyof HouseholdForm, "phone_choice">, label: string, extra: object = {}) => (
     <Field label={label} value={form[key]} onChangeText={(value) => setForm({ ...form, [key]: value })} {...extra} />
   );
 
@@ -44,16 +47,28 @@ function Form({ household }: { household: OwnHousehold }) {
 
   return (
     <>
-      <Card>
-        {field("family_name", "Household name *")}
-        {household.phoneOwner ? (
-          <Text variant="callout" color={colors.muted}>
-            {`Household phone: ${household.phoneOwner.label}. Change it on the web.`}
-          </Text>
-        ) : (
-          field("phone_home", "Shared home phone", { keyboardType: "phone-pad" })
-        )}
-      </Card>
+      <Card>{field("family_name", "Household name *")}</Card>
+      {choices.length > 1 ? (
+        <RowGroup title="Household phone">
+          {choices.map((choice) => {
+            const chosen = form.phone_choice === choice.value;
+            return (
+              <Row
+                key={choice.value}
+                label={choice.label}
+                selected={chosen}
+                onPress={() => setForm({ ...form, phone_choice: choice.value })}
+                trailing={
+                  <SymbolView name="checkmark" size={18} tintColor={chosen ? colors.clayText : "transparent"} />
+                }
+              />
+            );
+          })}
+        </RowGroup>
+      ) : null}
+      {form.phone_choice === SHARED_PHONE ? (
+        <Card>{field("phone_home", choices.length > 1 ? "Home phone" : "Shared home phone", { keyboardType: "phone-pad" })}</Card>
+      ) : null}
       <Card>
         <Text variant="heading">Address</Text>
         {field("address_line1", "Street address", { autoComplete: "street-address" })}
@@ -78,6 +93,7 @@ function Form({ household }: { household: OwnHousehold }) {
 export default function EditHousehold() {
   const { state, reload } = useOwnProfile("/household/edit");
   const household = state.status === "ready" ? state.data?.household : null;
+  const profile = state.status === "ready" ? state.data?.profile : null;
   return (
     <>
       <Stack.Screen options={{ title: "Edit household" }} />
@@ -87,7 +103,7 @@ export default function EditHousehold() {
         {state.status === "ready" && !household?.canEdit ? (
           <Empty message="The household’s primary member or spouse edits these details." />
         ) : null}
-        {household?.canEdit ? <Form household={household} /> : null}
+        {household?.canEdit && profile ? <Form household={household} profile={profile} /> : null}
       </Screen>
     </>
   );

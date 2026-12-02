@@ -1,11 +1,13 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
+import { Alert } from "react-native";
 
+import type { HouseholdPerson } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useOwnProfile } from "@/screens/useOwnProfile";
+import { backend } from "@/services";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
@@ -15,12 +17,21 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-const RELATIONSHIP: Record<string, string> = { primary: "Primary", spouse: "Spouse", child: "Child", other: "Other" };
+const RELATIONSHIP: Record<string, string> = {
+  primary: "Primary",
+  spouse: "Spouse",
+  child: "Child",
+  parent: "Parent",
+  sibling: "Sibling",
+  other: "Other",
+};
 
 export default function Household() {
-  const { group } = useGroup();
+  const { group, viewer } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useOwnProfile("/household");
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
 
   const seen = useRef(false);
   useFocusEffect(
@@ -36,16 +47,34 @@ export default function Household() {
   const address = household ? addressLines(household) : "";
   const withAccount = household?.people.filter((p) => !p.noAccount) ?? [];
   const others = household?.people.filter((p) => p.noAccount) ?? [];
+  const open = (screen: string) => router.push(`/g/${group.groupId}/more/${screen}` as Href);
+
+  function confirmRemove(person: HouseholdPerson) {
+    if (!household) return;
+    const name = person.first_name ?? displayName(person);
+    Alert.alert(`Remove ${name} from your household?`, "They won’t be listed with your household in the directory anymore.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove from household",
+        style: "destructive",
+        onPress: async () => {
+          setRemoving(person.id);
+          setFailure(null);
+          const result = await backend.removeHouseholdPerson(viewer, household.id, person.id, name);
+          setRemoving(null);
+          if (result.ok) refresh();
+          else setFailure(result.message);
+        },
+      },
+    ]);
+  }
 
   return (
     <>
       <Stack.Screen
         options={{
           title: "Household",
-          headerRight: () =>
-            household?.canEdit ? (
-              <HeaderButton label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/household-edit` as Href)} />
-            ) : null,
+          headerRight: () => (household?.canEdit ? <HeaderButton label="Edit" onPress={() => open("household-edit")} /> : null),
         }}
       />
       <Screen onRefresh={refresh} refreshing={refreshing}>
@@ -70,36 +99,61 @@ export default function Household() {
               <Row
                 label={displayName(data.profile)}
                 detail="You"
-                leading={<Avatar initials={initials(data.profile)} size={36} />}
+                leading={<Avatar initials={initials(data.profile)} size={36} photo={data.profile.avatar_url} />}
               />
               {withAccount.map((p) => (
                 <Row
                   key={p.id}
                   label={displayName(p)}
                   detail={[RELATIONSHIP[p.relationship ?? ""], "They edit their own profile"].filter(Boolean).join(" · ")}
-                  leading={<Avatar initials={initials(p)} size={36} />}
+                  leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
                 />
               ))}
+              {withAccount.length === 0 ? <Row label="No one else in your household has an account yet." /> : null}
             </RowGroup>
-            {others.length > 0 ? (
-              <RowGroup title="Others in your household">
-                {others.map((p) => (
-                  <Row
-                    key={p.id}
-                    label={displayName(p)}
-                    detail={[
-                      RELATIONSHIP[p.relationship ?? ""],
-                      monthDay(p.birth_month, p.birth_day) ? `Birthday ${monthDay(p.birth_month, p.birth_day)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    leading={<Avatar initials={initials(p)} size={36} />}
-                  />
-                ))}
-              </RowGroup>
+            {household.canEdit ? (
+              <Button kind="secondary" label="Add a member" onPress={() => open("household-add-member")} />
+            ) : null}
+            <RowGroup title="Others in your household">
+              {others.map((p) => (
+                <Row
+                  key={p.id}
+                  label={displayName(p)}
+                  detail={[
+                    RELATIONSHIP[p.relationship ?? ""],
+                    monthDay(p.birth_month, p.birth_day) ? `Birthday ${monthDay(p.birth_month, p.birth_day)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
+                  trailing={
+                    household.canEdit ? (
+                      <Button
+                        kind="plain"
+                        label="Remove"
+                        accessibilityLabel={`Remove ${displayName(p)}`}
+                        busy={removing === p.id}
+                        disabled={!!removing}
+                        onPress={() => confirmRemove(p)}
+                      />
+                    ) : undefined
+                  }
+                />
+              ))}
+              {others.length === 0 ? <Row label="No one without an account yet." /> : null}
+            </RowGroup>
+            <Text variant="callout" color={colors.muted}>
+              {household.canEdit
+                ? "Children, parents and anyone else who doesn’t have their own account. If they already have one, use Add a member instead."
+                : "Children, parents and anyone else who doesn’t have their own account."}
+            </Text>
+            {failure ? (
+              <Text variant="callout" color={colors.danger} accessibilityRole="alert">
+                {failure}
+              </Text>
             ) : null}
             {household.canEdit ? (
-              <Button kind="secondary" label="Add or remove people on the web" onPress={() => openWeb("/household")} />
+              <Button kind="secondary" label="Add someone without an account" onPress={() => open("household-add-person")} />
             ) : (
               <Text variant="callout" color={colors.muted}>
                 The household’s primary member or spouse edits these details.

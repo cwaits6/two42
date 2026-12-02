@@ -7,9 +7,12 @@ import type {
   DirectoryPerson,
   DirectoryRead,
   Event,
+  FamilyMemberRelationship,
   GroupMembership,
   HouseholdUpdate,
   NewPrayerComment,
+  MemberSearchResult,
+  NewHouseholdPerson,
   OwnHousehold,
   OwnProfile,
   PrayerBoard,
@@ -70,4 +73,13 @@ export type Backend = {
   directory(viewer: Viewer, groupIds: string[]): Promise<DirectoryRead>;
   /** The groups Directory › Groups lists: the member's own first, then those they may find. */
   directoryGroups(viewer: Viewer): Promise<DiscoverableGroup[]>;
+  /** Signed links for stored photo values; a value that can't be signed is left out. */
+  photoLinks(stored: string[]): Promise<Map<string, string>>;
+  uploadOwnPhoto(viewer: Viewer, jpeg: ArrayBuffer): Promise<WriteResult>;
+  removeOwnPhoto(viewer: Viewer): Promise<WriteResult>;
+  /** People with an account and no household, to add to the member's own. */
+  searchMembersToAdd(query: string): Promise<MemberSearchResult[]>;
+  addMemberToHousehold(profileId: string, relationship: FamilyMemberRelationship): Promise<WriteResult>;
+  addHouseholdPerson(householdId: string, person: NewHouseholdPerson): Promise<WriteResult>;
+  removeHouseholdPerson(viewer: Viewer, householdId: string, personId: string, firstName: string): Promise<WriteResult>;
 };

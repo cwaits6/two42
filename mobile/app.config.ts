@@ -73,6 +73,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         remindersPermission: false,
       },
     ],
+    [
+      "expo-image-picker",
+      {
+        photosPermission: "two42 uses the photo you choose as your profile photo.",
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
   ],
   // `eas init` gives the project id; push tokens need it.
   extra: process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {},

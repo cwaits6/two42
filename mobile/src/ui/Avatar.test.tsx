@@ -1,0 +1,37 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+
+import { usePhotoLink } from "@/data/photoLinks";
+
+import { Avatar } from "./Avatar";
+
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: jest.fn() }));
+
+const link = jest.mocked(usePhotoLink);
+// The avatar is decoration beside the name it stands for, so it is hidden from screen readers.
+const HIDDEN = { includeHiddenElements: true };
+const STORED = "https://project.supabase.co/storage/v1/object/public/avatars/o/profiles/p/avatar.jpg";
+
+describe("Avatar", () => {
+  it("shows only initials for a person without a photo", async () => {
+    link.mockReturnValue(null);
+    await render(<Avatar initials="HM" photo={null} />);
+    expect(screen.getByText("HM", HIDDEN)).toBeTruthy();
+    expect(screen.queryByTestId("avatar-photo", HIDDEN)).toBeNull();
+  });
+
+  it("lays the photo over the initials once it has a link", async () => {
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    await render(<Avatar initials="HM" photo={STORED} />);
+    expect(link).toHaveBeenLastCalledWith(STORED);
+    expect(screen.getByText("HM", HIDDEN)).toBeTruthy();
+    expect(screen.getByTestId("avatar-photo", HIDDEN)).toBeTruthy();
+  });
+
+  it("drops a photo that fails to load, leaving the initials", async () => {
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    await render(<Avatar initials="HM" photo={STORED} />);
+    await act(async () => fireEvent(screen.getByTestId("avatar-photo", HIDDEN), "error", { nativeEvent: { error: "404" } }));
+    expect(screen.queryByTestId("avatar-photo", HIDDEN)).toBeNull();
+    expect(screen.getByText("HM", HIDDEN)).toBeTruthy();
+  });
+});

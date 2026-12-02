@@ -28,7 +28,7 @@ export function PersonDetail({ person, household }: { person: DirectoryPerson; h
   return (
     <View style={styles.stack}>
       <View style={styles.head}>
-        <Avatar initials={initials(person)} size={72} />
+        <Avatar initials={initials(person)} size={72} photo={person.avatar_url} />
         <Text variant="title" style={styles.center}>
           {displayName(person)}
         </Text>
@@ -103,7 +103,7 @@ export function HouseholdDetail({ household }: { household: DirectoryHousehold }
               key={p.id || displayName(p)}
               label={displayName(p)}
               detail={detail || null}
-              leading={<Avatar initials={initials(p)} size={36} />}
+              leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
             />
           );
         })}
