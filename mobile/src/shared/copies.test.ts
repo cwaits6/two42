@@ -10,6 +10,7 @@ const COPIES: Record<string, string> = {
   "shared/address-case.ts": "supabase/functions/_shared/address-case.ts",
   "shared/directoryScope.ts": "components/directory/scope.ts",
   "shared/birthday.ts": "components/profile/birthday.ts",
+  "shared/grade.ts": "lib/grade.ts",
   "shared/householdUpdates.ts": "app/api/household/householdUpdates.ts",
   "shared/meetings.ts": "lib/meetings.ts",
   "shared/name-case.ts": "supabase/functions/_shared/name-case.ts",
@@ -20,12 +21,14 @@ const COPIES: Record<string, string> = {
   "shared/replies.ts": "lib/events/replies.ts",
   "shared/sanitize.ts": "lib/sanitize.ts",
   "shared/signOutOtherSessions.ts": "lib/auth/signOutOtherSessions.ts",
+  "shared/storagePaths.ts": "lib/storagePaths.ts",
   "shared/zone.ts": "lib/time/zone.ts",
 };
 
 // Copies that hold only some of their owner's members; each member they hold must match.
 const MEMBER_COPIES: Record<string, string> = {
   "log.ts": "lib/log/core.ts",
+  "shared/avatarCrop.ts": "lib/avatarCrop.ts",
   "shared/celebrations.ts": "components/directory/celebrations.ts",
   "shared/directoryDates.ts": "components/directory/utils.ts",
   "shared/householdPeople.ts": "components/directory/householdPeople.ts",
@@ -40,6 +43,9 @@ const AWAITING_TRIGGER = new Set([
   "components/directory/utils.ts",
   "components/directory/householdPeople.ts",
   "lib/groups/joining.ts",
+  "lib/avatarCrop.ts",
+  "lib/grade.ts",
+  "lib/storagePaths.ts",
 ]);
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
