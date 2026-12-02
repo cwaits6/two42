@@ -14,7 +14,7 @@
 // import so it can be unit tested offline against the structural types.
 
 import { chunk } from "./chunk.ts";
-import type { ExpoPusher } from "./expo-push.ts";
+import type { ExpoPusher, PushNotice } from "./expo-push.ts";
 import { logError } from "./log.ts";
 import {
   forEachOrg,
@@ -140,6 +140,16 @@ async function readMembers(
   return people;
 }
 
+/** The phone notification for one announcement to one member. */
+export function announcementNotice(announcement: AnnouncementRow, profileId: string): PushNotice {
+  return {
+    profileId,
+    title: announcement.title,
+    body: announcement.groups ? `New announcement in ${announcement.groups.name}` : "New announcement",
+    data: { kind: "announcement", groupId: announcement.group_id, announcementId: announcement.id },
+  };
+}
+
 export async function runAnnouncementPushes(
   supabase: AnnouncementPushesClient,
   orgs: Org[],
@@ -213,12 +223,11 @@ export async function runAnnouncementPushes(
         if (attemptError) logError("announcement_push_sends attempt failed", attemptError, { ids: { org: org.id } });
         if (attemptError) throw new Error(`announcement_push_sends attempt failed: ${attemptError.message}`);
         if (!attempt?.length) continue;
-        const pushed = await deps.pusher.push(org.id, "announcements", people.map((profileId) => ({
-          profileId,
-          title: announcement.title,
-          body: announcement.groups ? `New announcement in ${announcement.groups.name}` : "New announcement",
-          data: { kind: "announcement", groupId: announcement.group_id, announcementId: announcement.id },
-        })));
+        const pushed = await deps.pusher.push(
+          org.id,
+          "announcements",
+          people.map((profileId) => announcementNotice(announcement, profileId)),
+        );
         if (pushed.failed > 0 && pushed.sent === 0 && pushed.unknown === 0) {
           throw new Error(`Expo accepted none of ${pushed.failed} push(es)`);
         }

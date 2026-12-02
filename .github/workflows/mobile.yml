@@ -4,7 +4,8 @@ name: Mobile
 # web app's build, so its checks run only when it changes, or when a web-app
 # module it copies does (mobile/src/shared/copies.test.ts lists them, and
 # mobile/src/data/types.test.ts pins the row shapes to lib/types.ts and the
-# files it imports).
+# files it imports), or when the push sender does (mobile/src/push/payloads.test.ts
+# compares its payload type with the app's).
 on:
   pull_request:
     branches: [main]
@@ -28,6 +29,7 @@ on:
       - "lib/time/zone.ts"
       - "lib/types.ts"
       - "supabase/functions/_shared/address-case.ts"
+      - "supabase/functions/_shared/expo-push.ts"
       - "supabase/functions/_shared/name-case.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
@@ -53,6 +55,7 @@ on:
       - "lib/time/zone.ts"
       - "lib/types.ts"
       - "supabase/functions/_shared/address-case.ts"
+      - "supabase/functions/_shared/expo-push.ts"
       - "supabase/functions/_shared/name-case.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"

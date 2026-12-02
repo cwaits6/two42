@@ -1,0 +1,12 @@
+{
+  "event_reminder": {
+    "kind": "event_reminder",
+    "groupId": "c0000000-0000-0000-0000-00000000000b",
+    "eventId": "e0000000-0000-0000-0000-000000000001"
+  },
+  "announcement": {
+    "kind": "announcement",
+    "groupId": "c0000000-0000-0000-0000-00000000000b",
+    "announcementId": "a0000000-0000-0000-0000-000000000001"
+  }
+}
