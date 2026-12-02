@@ -290,21 +290,28 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           if (!data || data.length < OLDER_PAGE) return { data: rows, error: null };
         }
       };
-      const [recent, older] = await Promise.all([
-        client
-          .from("events")
-          .select(EVENT_COLUMNS)
-          .eq("org_id", viewer.orgId)
-          .eq("group_id", groupId)
-          .gte("start_time", recentFrom)
-          .lte("start_time", yearAhead.toISOString())
-          .order("start_time")
-          .limit(500),
-        readOlder(),
-      ]);
+      const readRecent = async (): Promise<{ data: Event[]; error: unknown }> => {
+        const rows: Event[] = [];
+        for (let from = 0; ; from += OLDER_PAGE) {
+          const { data, error } = await client
+            .from("events")
+            .select(EVENT_COLUMNS)
+            .eq("org_id", viewer.orgId)
+            .eq("group_id", groupId)
+            .gte("start_time", recentFrom)
+            .lte("start_time", yearAhead.toISOString())
+            .order("start_time")
+            .order("id")
+            .range(from, from + OLDER_PAGE - 1);
+          if (error) return { data: rows, error };
+          rows.push(...((data ?? []) as Event[]));
+          if (!data || data.length < OLDER_PAGE) return { data: rows, error: null };
+        }
+      };
+      const [recent, older] = await Promise.all([readRecent(), readOlder()]);
       const error = recent.error ?? older.error;
       if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
-      const rows = [...older.data, ...(recent.data ?? [])] as Event[];
+      const rows = [...older.data, ...recent.data];
       return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead);
     },
 
@@ -339,11 +346,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             .map((row) => dayKey(row.series_occurrence_date!, viewer.timeZone)),
         );
         const dates = expandOccurrences(event, viewer.timeZone, cancelledDays, undefined, now);
+        // A date asked for by name is that date or nothing: once cancelled, another date would
+        // take its replies and calendar export.
         const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
-        const shown =
-          (wanted && dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)) ||
-          dates.find((date) => new Date(date.start_time) >= now) ||
-          event;
+        const shown = wanted
+          ? dates.find((date) => dayKey(date.start_time, viewer.timeZone) === wanted)
+          : (dates.find((date) => new Date(date.start_time) >= now) ?? event);
+        if (!shown) return null;
         const shownDay = dayKey(shown.start_time, viewer.timeZone);
         const replacement = editedRows.find(
           (row) =>

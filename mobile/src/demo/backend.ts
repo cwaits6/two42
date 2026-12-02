@@ -331,10 +331,10 @@ export function createDemoBackend(): Backend {
       const now = new Date();
       const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, undefined, undefined, now) : [anchor];
       const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
-      const shown =
-        (wanted && dates.find((d) => dayKey(d.start_time, ZONE) === wanted)) ||
-        dates.find((d) => new Date(d.start_time) >= now) ||
-        anchor;
+      const shown = wanted
+        ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
+        : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
+      if (!shown) return null;
       const mine = replies.get(replyId(shown)) ?? null;
       // The seed's three going and the rest maybe, as its rsvps insert sets them.
       const seededGoing = anchor.id === "e0000000-0000-0000-0000-000000000003" ? 3 : 0;
