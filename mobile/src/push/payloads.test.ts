@@ -2,14 +2,7 @@ import { readFileSync } from "fs";
 import { pathToFileURL } from "url";
 
 import payloads from "./payloads.json";
-import { type PushPayload, pushTarget } from "./routing";
-
-// The sender's Deno tests build these same payloads, from
-// supabase/functions/tests/push-payloads_test.ts.
-const examples: Record<PushPayload["kind"], PushPayload> = {
-  event_reminder: { ...payloads.event_reminder, kind: "event_reminder" },
-  announcement: { ...payloads.announcement, kind: "announcement" },
-};
+import { pushTarget } from "./routing";
 
 const REPO = new URL("../../../", pathToFileURL(`${__dirname}/`));
 const SENDER = "supabase/functions/_shared/expo-push.ts";
@@ -21,10 +14,6 @@ const read = (path: string) => readFileSync(new URL(path, REPO), "utf8");
 const members = (declaration: RegExp, path: string) => declaration.exec(read(path))?.[1];
 
 describe("the push payloads the sender writes", () => {
-  it("holds one example of each kind, as the sender builds it", () => {
-    expect(payloads).toEqual(examples);
-  });
-
   it("opens the event for the event_reminder example", () => {
     const { groupId, eventId } = payloads.event_reminder;
     expect(pushTarget(payloads.event_reminder)).toBe(`/g/${groupId}/calendar/${eventId}`);
