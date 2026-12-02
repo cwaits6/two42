@@ -15,11 +15,10 @@ const REPO = new URL("../../../", pathToFileURL(`${__dirname}/`));
 const SENDER = "supabase/functions/_shared/expo-push.ts";
 const APP = "mobile/src/push/routing.ts";
 
-/** The union's members as written, with its name dropped. */
-function union(path: string, name: string): string | undefined {
-  const text = readFileSync(new URL(path, REPO), "utf8");
-  return new RegExp(`^export type ${name} =([\\s\\S]+?);$`, "m").exec(text)?.[1];
-}
+const read = (path: string) => readFileSync(new URL(path, REPO), "utf8");
+
+/** The union's members as written, with its declaration dropped. */
+const members = (declaration: RegExp, path: string) => declaration.exec(read(path))?.[1];
 
 describe("the push payloads the sender writes", () => {
   it("holds one example of each kind, as the sender builds it", () => {
@@ -41,8 +40,12 @@ describe("the push payloads the sender writes", () => {
   });
 
   it(`PushPayload in ${APP} matches PushData in ${SENDER}`, () => {
-    const sent = union(SENDER, "PushData");
+    const sent = members(/^export type PushData =([\s\S]+?);$/m, SENDER);
     expect(sent).toBeDefined();
-    expect(union(APP, "PushPayload")).toBe(sent);
+    expect(members(/^export type PushPayload =([\s\S]+?);$/m, APP)).toBe(sent);
+  });
+
+  it("runs the app's checks when the sender changes", () => {
+    expect(read(".github/workflows/mobile.yml").split(`- "${SENDER}"`)).toHaveLength(3);
   });
 });

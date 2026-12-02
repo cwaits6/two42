@@ -1,8 +1,7 @@
 // The notification data the sender builds (PushData in
 // supabase/functions/_shared/expo-push.ts) against the example payloads in
 // mobile/src/push/payloads.json, which the phone app routes (PushPayload in
-// mobile/src/push/routing.ts). The Mobile workflow skips sender-only changes,
-// so a kind added to PushData has to fail here.
+// mobile/src/push/routing.ts).
 
 import { assertEquals } from "jsr:@std/assert@1";
 import payloads from "../../../mobile/src/push/payloads.json" with { type: "json" };
