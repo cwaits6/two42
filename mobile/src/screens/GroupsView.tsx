@@ -1,5 +1,8 @@
 import type { DirectoryPerson, DirectoryRead, GroupMembership } from "@/data/types";
+import { useEffect, useRef } from "react";
+
 import { useGroup } from "@/member/GroupContext";
+import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { discoveryRowSubtitle, joinRowState, memberCountLabel, type JoinRowState } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
@@ -37,16 +40,26 @@ export function rosterPeople(directory: Pick<DirectoryRead, "people" | "rosters"
 export function GroupsView({
   directory,
   memberships,
+  refreshes,
   selected,
   onOpen,
 }: {
   directory: DirectoryRead;
   memberships: GroupMembership[];
+  /** Counts the directory's pulls to refresh, so this read refreshes with it. */
+  refreshes: number;
   selected: string | null;
   onOpen: (groupId: string) => void;
 }) {
   const { viewer, group } = useGroup();
+  const { reload: reloadMemberships } = useMember();
   const { state, reload, refresh } = useLoad(() => backend.directoryGroups(viewer), [group.groupId], "/g/[groupId]/directory");
+  const pulled = useRef(refreshes);
+  useEffect(() => {
+    if (pulled.current === refreshes) return;
+    pulled.current = refreshes;
+    refresh();
+  }, [refreshes, refresh]);
 
   if (state.status === "loading") return <Loading label="Loading the groups" />;
 
@@ -72,8 +85,17 @@ export function GroupsView({
               key={row.id}
               label={row.name}
               detail={`${discoveryRowSubtitle(row)} · ${STANDING[standing]}`}
-              // The in-app browser resolves when it is closed, so a join made there shows on return.
-              onPress={joinable ? () => void openWeb("/find-a-group").then(refresh) : undefined}
+              // The in-app browser resolves when it is closed, so a join made there shows on return. The
+              // memberships are read again too: without the new one the row has no roster to open.
+              onPress={
+                joinable
+                  ? () =>
+                      void openWeb("/find-a-group").then(() => {
+                        refresh();
+                        reloadMemberships();
+                      })
+                  : undefined
+              }
               accessibilityHint={joinable ? "Opens Find a group on the web" : undefined}
             />
           );

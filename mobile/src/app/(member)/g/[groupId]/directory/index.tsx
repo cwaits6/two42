@@ -46,16 +46,29 @@ export default function Directory() {
     const [kind, id] = key.split(":");
     return `/g/${group.groupId}/directory/${kind}/${id}` as Href;
   });
-  // Tab screens stay mounted while the app sleeps, so the date is read again each time it returns.
-  const [resumes, setResumes] = useState(0);
+  // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
+  // again each minute, on return, and on a pull to refresh; it changes only when the day does.
+  const [dateChecks, setDateChecks] = useState(0);
   useEffect(() => {
+    const check = () => setDateChecks((n) => n + 1);
+    const timer = setInterval(check, 60_000);
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") setResumes((n) => n + 1);
+      if (next === "active") check();
     });
-    return () => subscription.remove();
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
   }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const today = useMemo(() => churchToday(viewer.timeZone), [viewer.timeZone, resumes]);
+  const todayTime = useMemo(() => churchToday(viewer.timeZone).getTime(), [viewer.timeZone, dateChecks]);
+  const today = useMemo(() => new Date(todayTime), [todayTime]);
+  const [refreshes, setRefreshes] = useState(0);
+  const refreshAll = () => {
+    setDateChecks((n) => n + 1);
+    refresh();
+    setRefreshes((n) => n + 1);
+  };
 
   const directory = state.status === "ready" ? state.data : null;
   const choice = scopeChoice({
@@ -171,6 +184,7 @@ export default function Directory() {
           <GroupsView
             directory={directory}
             memberships={groups}
+            refreshes={refreshes}
             selected={openRoster?.groupId ?? null}
             onOpen={(groupId) => selection.open(`roster:${groupId}`)}
           />
@@ -181,7 +195,7 @@ export default function Directory() {
   return (
     <>
       <Stack.Screen options={{ title: "Directory", headerTitle: () => <GroupChip /> }} />
-      <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
+      <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
         <DirectoryViewSwitcher
           value={view}
           onChange={(next) => {
