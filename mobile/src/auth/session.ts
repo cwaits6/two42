@@ -37,7 +37,6 @@ export const messages = {
   unreachable: "Couldn't reach two42. Check your connection and try again.",
   signInFailed: "Couldn't sign you in. Try again.",
   signInRateLimited: "Couldn't sign you in. Wait a minute, then try again.",
-  resetFailed: "Couldn't send the link. Try again in a few minutes.",
   linkExpired: "This link has expired or was already used. Send a new one.",
   passwordTooShort: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
   passwordsDiffer: "The passwords don't match.",
@@ -157,7 +156,9 @@ export function createSessionStore(
       const { error } = await auth.resetPasswordForEmail(email.trim(), { redirectTo: options.redirectTo });
       if (!error) return { ok: true };
       logError("Password reset email failed", error, { route: "/forgot-password" });
-      return { ok: false, message: isNetworkFailure(error) ? messages.unreachable : messages.resetFailed };
+      // Auth answers an unknown address with success, so any refusal it sends (a cooldown, a failed
+      // send) would tell the caller the account exists. Only an unreachable server is shown.
+      return isNetworkFailure(error) ? { ok: false, message: messages.unreachable } : { ok: true };
     },
 
     async openAuthLink(url) {

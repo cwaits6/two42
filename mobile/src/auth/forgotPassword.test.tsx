@@ -28,10 +28,10 @@ describe("sending the reset link again", () => {
 
   it("shows the refusal and no confirmation when the resend fails", async () => {
     sendPasswordReset.mockResolvedValueOnce({ ok: true });
-    sendPasswordReset.mockResolvedValueOnce({ ok: false, message: "Too many tries. Wait a minute and try again." });
+    sendPasswordReset.mockResolvedValueOnce({ ok: false, message: "Couldn't reach two42. Check your connection and try again." });
     await sendTo("maya@example.com");
     await fireEvent.press(screen.getByText("Send again"));
-    expect(screen.getByText("Too many tries. Wait a minute and try again.")).toBeTruthy();
+    expect(screen.getByText("Couldn't reach two42. Check your connection and try again.")).toBeTruthy();
     expect(screen.queryByText("If an account uses this email, another link is on its way.")).toBeNull();
   });
 });

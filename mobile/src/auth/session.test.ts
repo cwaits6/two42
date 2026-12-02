@@ -144,6 +144,23 @@ describe("session store", () => {
     expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("maya@example.com", { redirectTo });
   });
 
+  it("confirms the reset link when auth refuses it, so the answer never shows the account exists", async () => {
+    const { auth } = fakeAuth();
+    auth.resetPasswordForEmail.mockResolvedValueOnce({ error: { name: "AuthApiError", status: 429 } } as never);
+    const store = createSessionStore(auth, { redirectTo });
+    expect(await store.sendPasswordReset("maya@example.com")).toEqual({ ok: true });
+  });
+
+  it("says two42 is unreachable when the reset request never arrives", async () => {
+    const { auth } = fakeAuth();
+    auth.resetPasswordForEmail.mockResolvedValueOnce({ error: { name: "AuthRetryableFetchError", status: 0 } } as never);
+    const store = createSessionStore(auth, { redirectTo });
+    expect(await store.sendPasswordReset("maya@example.com")).toEqual({
+      ok: false,
+      message: "Couldn't reach two42. Check your connection and try again.",
+    });
+  });
+
   it("opens a PKCE reset link into Set password", async () => {
     const { auth } = fakeAuth();
     const store = createSessionStore(auth, { redirectTo });

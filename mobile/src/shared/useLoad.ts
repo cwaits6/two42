@@ -64,7 +64,10 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
     },
     refresh: () => setRun({ key, attempt: current.attempt + 1, refresh: true }),
     /** Replaces the loaded value after a write, without a round trip. */
-    setData: (data: T) => setResult({ key, state: { status: "ready", data } }),
+    // A write that finishes after the deps changed must not replace the new deps' result: no read
+    // would run again to bring it back.
+    setData: (data: T) =>
+      setResult((shown) => (shown && shown.key !== key ? shown : { key, state: { status: "ready", data } })),
     /** Changes the loaded value in place, from what is on screen when it runs. */
     updateData: (change: (data: T) => T) =>
       setResult((shown) =>
