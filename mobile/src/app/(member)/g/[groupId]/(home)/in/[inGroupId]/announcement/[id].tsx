@@ -11,7 +11,7 @@ export default function AnnouncementInGroupScreen() {
       <Stack.Screen options={{ title: "Announcement" }} />
       <Screen>
         <ItemGroupScope>
-          <AnnouncementDetail id={id} />
+          <AnnouncementDetail id={id} namesGroup />
         </ItemGroupScope>
       </Screen>
     </>

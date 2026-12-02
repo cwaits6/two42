@@ -120,4 +120,15 @@ describe("All groups", () => {
     await store.showAll(true);
     expect(store.allGroups.get()).toBe(true);
   });
+
+  it("stays off for this launch when the phone can't forget the choice", async () => {
+    const storage = memoryStorage({ "two42.allGroups": "1" });
+    storage.removeItem = jest.fn(async () => {
+      throw new Error("keychain locked");
+    });
+    const store = createActiveGroupStore(storage);
+    await store.showAll(false);
+    await store.resolve(["g1", "g2"]);
+    expect(store.allGroups.get()).toBe(false);
+  });
 });

@@ -61,7 +61,7 @@ export function AllGroupsHome() {
   const base = `/g/${routeGroup.groupId}`;
   const { state, refresh, refreshing, reload } = useLoad(
     () => readAllGroupsHome(backend, viewer, groups),
-    [viewer.userId, groups.map((g) => g.groupId).join(",")],
+    [viewer.userId, groups.map((g) => [g.groupId, g.name, g.color, g.isLeader].join(":")).join(",")],
     "/g/[groupId]",
   );
   const data = state.status === "ready" ? state.data : null;

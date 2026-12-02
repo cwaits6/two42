@@ -33,6 +33,8 @@ export type ActiveGroupStore = Store<string | null> & {
 export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupStore {
   const store = createStore<string | null>(null);
   const allGroups = createStore(false);
+  // Once chosen this launch, the in-memory value wins over storage, which may hold a write that failed.
+  let allChosen = false;
 
   async function save(groupId: string | null) {
     try {
@@ -60,7 +62,7 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     } catch (error) {
       logWarn("All groups choice could not be read", error, { route: "/g/[groupId]" });
     }
-    const on = (allGroups.get() || saved === "1") && offersAllGroups(memberGroupIds);
+    const on = (allChosen ? allGroups.get() : allGroups.get() || saved === "1") && offersAllGroups(memberGroupIds);
     allGroups.set(on);
     if (on !== (saved === "1")) await saveAll(on);
   }
@@ -93,6 +95,7 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     },
 
     async showAll(on) {
+      allChosen = true;
       allGroups.set(on);
       await saveAll(on);
     },
@@ -100,6 +103,7 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     async clear() {
       store.set(null);
       allGroups.set(false);
+      allChosen = false;
       await save(null);
       await saveAll(false);
     },
