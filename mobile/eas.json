@@ -16,12 +16,19 @@
       "distribution": "internal",
       "environment": "preview"
     },
+    "staging": {
+      "extends": "production",
+      "environment": "preview"
+    },
     "production": {
       "autoIncrement": true,
       "environment": "production"
     }
   },
   "submit": {
+    "staging": {
+      "ios": {}
+    },
     "production": {
       "ios": {}
     }

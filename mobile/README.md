@@ -34,12 +34,14 @@ environment variables for builds:
 | `EXPO_PUBLIC_SUPABASE_URL` | The Supabase API URL, e.g. `http://127.0.0.1:54321` for the local stack |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The project's publishable (anon) key |
 | `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; More opens its pages, and Prayer reads and posts through it, since only the web app holds the prayer key |
-| `EAS_PROJECT_ID` | From `eas init`; push tokens need it |
 
 `EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
 `supabase/seed.sql`; a unit test fails when the two drift apart. Only the
 simulator checks in CI use it, and
 `app.config.ts` refuses it in any EAS build.
+
+The Expo project id (`@two42/two42`) is written in `app.config.ts`; it is not
+a secret, and push tokens and every `eas` command read it from there.
 
 ## Checks
 
@@ -142,36 +144,36 @@ through the web app's `/api/household/link-member` and
 `/api/household/search-members` with the member's access token, because
 writing another person's household needs the web app's service access.
 
-## Before TestFlight
+## TestFlight
 
-Steps for the maintainer; none of them can be done from this repo.
+Every push to `main` that changes `mobile/` runs `.github/workflows/mobile-testflight.yml`,
+which queues an iOS build on Expo's machines with the `staging` profile and
+`--auto-submit`. Expo builds and signs it, bumps the build number, and uploads it
+to TestFlight; Apple's processing takes another 10 to 20 minutes. To build any
+branch, run the workflow by hand (Actions › Mobile TestFlight › Run workflow).
 
-1. **Xcode** on the Mac, for local Simulator runs.
-2. **Apple Developer Program** enrollment.
-3. **Expo account**: `npx eas-cli@latest login`, then `npx eas-cli@latest init`
-   in `mobile/` and set the project id it prints as `EAS_PROJECT_ID` in the
-   EAS environment variables (`app.config.ts` is dynamic, so `eas init` cannot
-   write it there). `eas-cli` reads the id from the config it evaluates
-   locally, before it loads those variables, so also export `EAS_PROJECT_ID`
-   in the shell, or CI job, that runs it. Create an Expo access token for CI
-   if builds should run there.
-4. **App Store Connect**: create the app record with bundle ID
-   `app.two42.mobile`, and an App Store Connect API key for `eas submit`.
-5. **Supabase redirect URL**: add `two42://auth/callback` to the allowed
-   redirect URLs of the staging and production projects, or the reset and
-   email change confirmation links cannot open the app.
-6. **EAS environment variables** for `preview` and `production`: the three
-   `EXPO_PUBLIC_` values above, pointing at staging for test builds.
-7. Build and submit:
+The `staging` profile is an App Store build that reads EAS's `preview`
+environment, where the three `EXPO_PUBLIC_` values point at staging. `production`
+is kept for the App Store release and reads the `production` environment.
 
-   ```bash
-   export EAS_PROJECT_ID=<project id printed by eas init>
-   npx eas-cli@latest build --platform ios --profile production
-   npx eas-cli@latest submit --platform ios --profile production
-   ```
+Set up once, outside this repo:
 
-8. **EAS Update** (optional): `npx eas-cli@latest update:configure` adds
-   `expo-updates` and the update URL once the project exists.
+- Expo organization `two42` with project `@two42/two42`, and its iOS
+  credentials in EAS: App Store Connect API key, distribution certificate,
+  App Store provisioning profile and push key (`npx eas-cli credentials`).
+- `EXPO_TOKEN`: a repository secret holding the token of an organization robot
+  user with the Developer role.
+- The three `EXPO_PUBLIC_` variables in EAS's `preview` environment.
+- **Supabase redirect URL**: add `two42://auth/callback` to the allowed
+  redirect URLs of the staging and production projects, or the reset link
+  cannot open the app.
 
-Push delivery to a real phone also needs the backend's push tables, RPCs and
-sender, plus its push credentials.
+To build by hand from a Mac:
+
+```bash
+npx eas-cli@latest build --platform ios --profile staging --auto-submit
+```
+
+**EAS Update** (not set up): `npx eas-cli@latest update:configure` adds
+`expo-updates`, so JavaScript-only changes can reach installed builds without a
+new TestFlight build.

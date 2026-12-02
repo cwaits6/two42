@@ -1,0 +1,40 @@
+---
+title: iPhone app
+description: How a new build of the iPhone app reaches TestFlight, and how testers install it.
+sources:
+  - "mobile/eas.json"
+  - "mobile/app.config.ts"
+  - ".github/workflows/mobile-testflight.yml"
+---
+
+The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use the staging site, not production.
+
+## When a new build is made
+
+Every change to the app that reaches `main` starts a new build. The build runs on Expo's servers, which sign it and upload it to TestFlight. Allow about 15 to 25 minutes for the build and another 10 to 20 for Apple to process it. TestFlight then shows the new version.
+
+To build something that isn't on `main` yet, such as a pull request's branch:
+
+1. Open the repository on GitHub and go to **Actions**.
+2. Choose **Mobile TestFlight**, then **Run workflow**.
+3. Pick the branch and click **Run workflow**.
+
+The run's log links to the build on Expo, where you can follow it.
+
+## Add a tester
+
+1. In [App Store Connect](https://appstoreconnect.apple.com), open **Apps** › **two42** › **TestFlight**.
+2. Under **Internal Testing**, open the testing group, or click **+** to make one.
+3. Add the person. They must be a user on your App Store Connect team.
+
+The tester then:
+
+1. Installs **TestFlight** from the App Store on their iPhone.
+2. Opens the invitation email, or the TestFlight app, and taps **Install**.
+3. Signs in to two42 with their staging account.
+
+TestFlight offers each new build as an update. A test build stops working 90 days after it was uploaded, so testers should install the newest one.
+
+## What a test build connects to
+
+Test builds use the staging site and its database. They never touch production data, so replies, prayer requests and profile changes made while testing stay on staging.
