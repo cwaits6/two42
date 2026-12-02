@@ -3,7 +3,7 @@ import { logError } from "@/log";
 import { normalizeEmail } from "@/shared/sanitize";
 import { signOutOtherSessions } from "@/shared/signOutOtherSessions";
 
-import { isNetworkFailure, MIN_PASSWORD_LENGTH, type AuthPort } from "./session";
+import { MIN_PASSWORD_LENGTH, type AuthPort } from "./session";
 
 // The copy, rules and order below are the web's sign-in and security card's; account.test.ts checks the copy against it.
 
@@ -15,7 +15,7 @@ export const RESET_TOO_SOON =
 
 export const accountMessages = {
   currentMissing: "Enter your current password.",
-  newTooShort: "Enter a new password of at least 8 characters.",
+  newTooShort: `Enter a new password of at least ${MIN_PASSWORD_LENGTH} characters.`,
   confirmDiffers: "Type the same new password again.",
   wrongCurrent: "That isn't your current password. Try again.",
   emailInvalid: "Enter an email address like name@example.com.",
@@ -27,7 +27,7 @@ export const accountMessages = {
 } as const;
 
 export const passwordHint =
-  "At least 8 characters. Tip: a short phrase of a few unrelated words with a number or symbol is easy to remember and very strong.";
+  `At least ${MIN_PASSWORD_LENGTH} characters. Tip: a short phrase of a few unrelated words with a number or symbol is easy to remember and very strong.`;
 export const emailHint =
   "We'll email a confirmation link to your old and your new address. The change happens once you open both.";
 
@@ -126,7 +126,7 @@ export function createAccount(
       if (error?.status === 429) return { kind: "wait", text: RESET_TOO_SOON };
       if (error) {
         logError("Failed to send the password link", error, { route: ROUTE });
-        const failure = isNetworkFailure(error) || !error.status ? "network" : error.status;
+        const failure = error.status || "network";
         return { kind: "notSent", text: couldnt("send the reset link", failure) };
       }
       resetSentAt = now();

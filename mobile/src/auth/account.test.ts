@@ -150,6 +150,7 @@ describe("sendResetLink", () => {
   it.each([
     [{ name: "AuthRetryableFetchError", status: 0 }, "Couldn't send the reset link. Check your connection and try again."],
     [{ status: 500 }, "Couldn't send the reset link. Try again."],
+    [{ name: "AuthRetryableFetchError", status: 500 }, "Couldn't send the reset link. Try again."],
     [{ status: 403 }, "Couldn't send the reset link. You don't have permission to do that."],
   ])("shows the web's failure line for %o", async (error, text) => {
     const auth = fakeAuth();
