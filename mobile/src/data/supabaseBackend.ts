@@ -28,6 +28,7 @@ import type {
 
 const DEFAULT_ZONE = "America/New_York";
 const DAY_MS = 24 * 60 * 60 * 1000;
+const OLDER_PAGE = 500;
 
 const EVENT_COLUMNS =
   "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before";
@@ -267,7 +268,28 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const recentFrom = new Date(now.getTime() - DAY_MS).toISOString();
       const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
       // Older rows are read apart so a long history can't push upcoming dates past the row limit:
-      // live series anchors, and edited dates whose series date is still ahead.
+      // live series anchors, and edited dates whose series date is still ahead. A series that ended
+      // by count still matches, so the older read pages until it runs out rather than stopping at a limit.
+      const readOlder = async (): Promise<{ data: Event[]; error: unknown }> => {
+        const rows: Event[] = [];
+        for (let from = 0; ; from += OLDER_PAGE) {
+          const { data, error } = await client
+            .from("events")
+            .select(EVENT_COLUMNS)
+            .eq("org_id", viewer.orgId)
+            .eq("group_id", groupId)
+            .lt("start_time", recentFrom)
+            .or(
+              `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
+            )
+            .order("start_time")
+            .order("id")
+            .range(from, from + OLDER_PAGE - 1);
+          if (error) return { data: rows, error };
+          rows.push(...((data ?? []) as Event[]));
+          if (!data || data.length < OLDER_PAGE) return { data: rows, error: null };
+        }
+      };
       const [recent, older] = await Promise.all([
         client
           .from("events")
@@ -278,21 +300,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           .lte("start_time", yearAhead.toISOString())
           .order("start_time")
           .limit(500),
-        client
-          .from("events")
-          .select(EVENT_COLUMNS)
-          .eq("org_id", viewer.orgId)
-          .eq("group_id", groupId)
-          .lt("start_time", recentFrom)
-          .or(
-            `and(series_id.is.null,recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${recentFrom})),series_occurrence_date.gte.${recentFrom}`,
-          )
-          .order("start_time")
-          .limit(500),
+        readOlder(),
       ]);
       const error = recent.error ?? older.error;
       if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
-      const rows = [...(older.data ?? []), ...(recent.data ?? [])] as Event[];
+      const rows = [...older.data, ...(recent.data ?? [])] as Event[];
       return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead);
     },
 
