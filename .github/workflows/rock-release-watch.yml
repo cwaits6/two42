@@ -47,7 +47,9 @@ jobs:
           echo "Rock $latest is out; the test Rock installs $pinned."
 
           prefix="Move the test Rock to"
-          if [ "$(gh issue list --state open --search "\"$prefix\" in:title" --json number --jq 'length')" != "0" ]; then
+          # A separate assignment, so a failed search stops the step under set -e.
+          open_count="$(gh issue list --state open --search "\"$prefix\" in:title" --json number --jq 'length')"
+          if [ "$open_count" != "0" ]; then
             echo "Tracking issue already open."
             exit 0
           fi
