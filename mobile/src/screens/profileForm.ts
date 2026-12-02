@@ -1,6 +1,7 @@
 import type { Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { birthdayColumns, birthdayErrors } from "@/shared/birthday";
 import { nameAffixError, nameFieldError } from "@/shared/nameField";
+import { FIELD_COLUMNS, FIELD_TABLE, LOCKABLE_FIELDS, type RecordsField } from "@/shared/recordsCopy";
 import { isLocked } from "@/shared/recordsLabels";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import {
@@ -51,24 +52,15 @@ export function householdHasAddress(household: HouseholdAddress): boolean {
   return !!(household?.address_line1 || household?.city);
 }
 
+/** The lockable details stored on the profile itself, which this form edits. */
+const PROFILE_LOCKABLE = LOCKABLE_FIELDS.filter((field) => FIELD_TABLE[field] === "profile");
+
 /** The details the church's records lock, which the form shows as text and never saves. */
-export type ProfileLocks = { name: boolean; title: boolean; suffix: boolean; gender: boolean };
+export type ProfileLocks = Partial<Record<RecordsField, boolean>>;
 
 export function profileLocks(records: ProfileRecords | null): ProfileLocks {
-  return {
-    name: isLocked(records, "name"),
-    title: isLocked(records, "title"),
-    suffix: isLocked(records, "suffix"),
-    gender: isLocked(records, "gender"),
-  };
+  return Object.fromEntries(PROFILE_LOCKABLE.map((field) => [field, isLocked(records, field)]));
 }
-
-const LOCKED_COLUMNS: Record<keyof ProfileLocks, (keyof ProfileUpdate)[]> = {
-  name: ["first_name", "last_name"],
-  title: ["title"],
-  suffix: ["suffix"],
-  gender: ["gender"],
-};
 
 export function profileForm(profile: OwnProfile, household: HouseholdAddress): ProfileForm {
   return {
@@ -173,7 +165,7 @@ export function profileUpdate(
   const before = profileForm(original, household);
   const stored = normalized(before, !householdHasAddress(household) || before.different_address);
   const update: ProfileUpdate = {};
-  const locked = new Set((Object.keys(LOCKED_COLUMNS) as (keyof ProfileLocks)[]).flatMap((k) => (locks[k] ? LOCKED_COLUMNS[k] : [])));
+  const locked = new Set<string>(PROFILE_LOCKABLE.filter((field) => locks[field]).flatMap((field) => FIELD_COLUMNS[field]));
   for (const [key, value] of Object.entries(next) as [keyof ProfileUpdate, unknown][]) {
     if (stored[key] !== value && !locked.has(key)) (update as Record<string, unknown>)[key] = value;
   }

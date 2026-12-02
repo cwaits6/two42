@@ -33,6 +33,8 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/directoryDates.ts": "components/directory/utils.ts",
   "shared/householdPeople.ts": "components/directory/householdPeople.ts",
   "shared/joining.ts": "lib/groups/joining.ts",
+  "shared/recordsCopy.ts": "supabase/functions/_shared/records-copy.ts",
+  "shared/recordsHouseholds.ts": "supabase/functions/_shared/records-households.ts",
   "shared/recordsLabels.ts": "lib/integrations/records/labels.ts",
 };
 
@@ -48,6 +50,8 @@ const AWAITING_TRIGGER = new Set([
   "lib/grade.ts",
   "lib/integrations/records/labels.ts",
   "lib/storagePaths.ts",
+  "supabase/functions/_shared/records-copy.ts",
+  "supabase/functions/_shared/records-households.ts",
 ]);
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;

@@ -1,5 +1,6 @@
 // Copied from lib/integrations/records/labels.ts in the web app; keep the two in step.
-import type { Columns, LabelField, ProfileRecords, ValueField } from "@/shared/recordsTypes";
+import type { Columns, ValueField } from "@/shared/recordsCopy";
+import type { LabelField, ProfileRecords } from "@/shared/recordsTypes";
 
 export type RecordsLabel =
   | { kind: "locked" }
