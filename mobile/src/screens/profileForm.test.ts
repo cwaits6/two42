@@ -37,6 +37,13 @@ describe("profileUpdate", () => {
     });
   });
 
+  it("leaves untouched fields as the records sync stored them", () => {
+    const synced: OwnProfile = { ...profile, last_name: "mockingham", phone_home: "217-555-0105", occupation: "" };
+    expect(profileUpdate({ ...profileForm(synced), employer: "Springfield Library" }, synced)).toEqual({
+      update: { employer: "Springfield Library" },
+    });
+  });
+
   it("title-cases names and stores phones the way the web does", () => {
     const result = profileUpdate({
       ...profileForm(profile),

@@ -67,6 +67,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-calendar",
       {
         calendarPermission: "two42 adds events you choose to your calendar.",
+        // addToCalendar asks for write-only access, which iOS 17 refuses without its own usage string.
+        writeOnlyAccess: true,
+        writeOnlyCalendarPermission: "two42 adds events you choose to your calendar.",
         remindersPermission: false,
       },
     ],

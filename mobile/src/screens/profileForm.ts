@@ -42,55 +42,59 @@ export function profileForm(profile: OwnProfile): ProfileForm {
   };
 }
 
+function normalized(form: ProfileForm): ProfileUpdate {
+  const birthday = { month: form.birth_month.trim(), day: form.birth_day.trim(), year: form.birth_year.trim() };
+  return {
+    first_name: titleCaseName(form.first_name),
+    last_name: titleCaseName(form.last_name),
+    preferred_name: titleCaseName(form.preferred_name),
+    phone_mobile: normalizePhone(form.phone_mobile.trim()),
+    phone_home: normalizePhone(form.phone_home.trim()),
+    phone_work: normalizePhone(form.phone_work.trim()),
+    ...birthdayColumns(birthday),
+    occupation: trimText(form.occupation),
+    employer: trimText(form.employer),
+    hide_email: form.hide_email,
+    is_unlisted: form.is_unlisted,
+  };
+}
+
 /**
  * The columns that changed, or what is wrong by field. Names are title-cased
  * and phones stored as E.164, the same way the web profile form saves them.
- * Unchanged columns are left out, so a save never rewrites a field the
- * church's records sync owns unless the member changed it.
+ * Each field is compared with the stored value normalized the same way, so a
+ * save never rewrites a field the church's records sync owns unless the
+ * member changed it.
  */
 export function profileUpdate(
   form: ProfileForm,
   original: OwnProfile,
 ): { update: ProfileUpdate } | { errors: ProfileFormErrors } {
   const errors: ProfileFormErrors = {};
-  const first = titleCaseName(form.first_name);
-  const last = titleCaseName(form.last_name);
-  const preferred = titleCaseName(form.preferred_name);
+  const next = normalized(form);
   const nameErrors = {
-    first_name: nameFieldError(first, "first name", true),
-    last_name: nameFieldError(last, "last name", false),
-    preferred_name: nameFieldError(preferred, "preferred name", false),
+    first_name: nameFieldError(next.first_name, "first name", true),
+    last_name: nameFieldError(next.last_name, "last name", false),
+    preferred_name: nameFieldError(next.preferred_name, "preferred name", false),
   };
   for (const [field, message] of Object.entries(nameErrors)) {
     if (message) errors[field as keyof ProfileForm] = message;
   }
 
-  const phones = {} as Pick<ProfileUpdate, "phone_mobile" | "phone_home" | "phone_work">;
   for (const field of ["phone_mobile", "phone_home", "phone_work"] as const) {
-    const typed = form[field].trim();
-    const phone = normalizePhone(typed);
-    if (typed && !phone) errors[field] = "Enter a valid phone number.";
-    phones[field] = phone;
+    if (form[field].trim() && !next[field]) errors[field] = "Enter a valid phone number.";
   }
 
-  const birthday = { month: form.birth_month.trim(), day: form.birth_day.trim(), year: form.birth_year.trim() };
-  Object.assign(errors, birthdayErrors(birthday));
+  Object.assign(
+    errors,
+    birthdayErrors({ month: form.birth_month.trim(), day: form.birth_day.trim(), year: form.birth_year.trim() }),
+  );
 
   if (Object.keys(errors).length > 0) return { errors };
-  const next: ProfileUpdate = {
-      first_name: first,
-      last_name: last,
-      preferred_name: preferred,
-      ...phones,
-      ...birthdayColumns(birthday),
-      occupation: trimText(form.occupation),
-      employer: trimText(form.employer),
-      hide_email: form.hide_email,
-      is_unlisted: form.is_unlisted,
-  };
+  const stored = normalized(profileForm(original));
   const update: ProfileUpdate = {};
   for (const [key, value] of Object.entries(next) as [keyof ProfileUpdate, unknown][]) {
-    if (original[key] !== value) (update as Record<string, unknown>)[key] = value;
+    if (stored[key] !== value) (update as Record<string, unknown>)[key] = value;
   }
   return { update };
 }

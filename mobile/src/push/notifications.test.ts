@@ -131,6 +131,24 @@ describe("registerIfAllowed", () => {
     expect(push.unregister).toHaveBeenCalledWith("ExponentPushToken[new]");
   });
 
+  it("gives up on a push token the system never returns, so sign-out isn't left waiting", async () => {
+    jest.useFakeTimers();
+    try {
+      allow("granted");
+      notifications.getExpoPushTokenAsync.mockReturnValue(new Promise(() => {}));
+      const push = { ...registering("ok"), unregister: jest.fn(async () => "ok" as PushOutcome) } as unknown as PushDevices & {
+        register: jest.Mock;
+      };
+      const registration = registerIfAllowed(push);
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(registration).resolves.toBe("off");
+      expect(store.setItemAsync).not.toHaveBeenCalled();
+      expect(push.register).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("starts no registration once sign-out has begun, until the member is signed out", async () => {
     allow("granted");
     const push = { ...registering("ok"), unregister: jest.fn(async () => "ok" as PushOutcome) } as unknown as PushDevices & {

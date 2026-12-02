@@ -11,6 +11,8 @@ import type { PushDevices, PushOutcome } from "./devices";
 const TOKEN_KEY = "two42.pushToken";
 const EXPLAINED_KEY = "two42.pushExplained";
 const ROUTE = "/settings/notifications";
+// The system can wait forever for an APNs token, and sign-out waits on any registration in flight.
+const TOKEN_WAIT_MS = 15_000;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -47,11 +49,22 @@ async function expoToken(): Promise<string | null> {
     logWarn("Push token skipped: the build has no EAS project id", undefined, { route: ROUTE });
     return null;
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), TOKEN_WAIT_MS);
+  });
   try {
-    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    const token = await Promise.race([
+      Notifications.getExpoPushTokenAsync({ projectId }).then(({ data }) => data),
+      timedOut,
+    ]);
+    if (!token) logWarn("Push token skipped: the system did not answer in time", undefined, { route: ROUTE });
+    return token;
   } catch (error) {
     logWarn("Push token unavailable", error, { route: ROUTE });
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
