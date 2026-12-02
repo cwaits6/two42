@@ -10,6 +10,7 @@ import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
 import { currentAndUpcomingEvents } from "./currentEvents";
+import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type {
   Announcement,
@@ -345,7 +346,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
             .filter((row) => row.is_cancelled && row.series_occurrence_date)
             .map((row) => dayKey(row.series_occurrence_date!, viewer.timeZone)),
         );
-        const dates = expandOccurrences(event, viewer.timeZone, cancelledDays, undefined, now);
+        const span = occurrenceWindow(occurrence, now);
+        const dates = expandOccurrences(event, viewer.timeZone, cancelledDays, span.to, span.from);
         // A date asked for by name is that date or nothing: once cancelled, another date would
         // take its replies and calendar export.
         const wanted = occurrence ? dayKey(occurrence, viewer.timeZone) : null;
@@ -560,5 +562,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       logError("Household save failed", error ?? { code: "no_rows" }, { route: "/household" });
       return { ok: false, message: SAVE_FAILED };
     },
+
+    eventsBetween: (viewer, groupId, from, to) => readEventsBetween(client, EVENT_COLUMNS, viewer, groupId, from, to),
   };
 }
