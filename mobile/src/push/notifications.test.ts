@@ -3,7 +3,7 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 
 import type { PushDevices, PushOutcome } from "./devices";
-import { registerIfAllowed, unregisterThisDevice } from "./notifications";
+import { registerIfAllowed, resumeRegistration, unregisterThisDevice } from "./notifications";
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(),
@@ -28,6 +28,7 @@ function devices(outcome: PushOutcome): PushDevices & { unregister: jest.Mock } 
 
 beforeEach(() => {
   jest.clearAllMocks();
+  resumeRegistration();
   store.getItemAsync.mockResolvedValue("ExponentPushToken[abc]");
 });
 
@@ -101,5 +102,44 @@ describe("registerIfAllowed", () => {
     await expect(registerIfAllowed(push)).resolves.toBe("off");
     expect(store.setItemAsync).not.toHaveBeenCalled();
     expect(push.register).not.toHaveBeenCalled();
+  });
+
+  it("finishes a registration already running before sign-out stops this phone", async () => {
+    allow("granted");
+    store.getItemAsync.mockResolvedValue(null);
+    store.setItemAsync.mockImplementation(async () => {
+      store.getItemAsync.mockResolvedValue("ExponentPushToken[new]");
+    });
+    const order: string[] = [];
+    let answer: (outcome: PushOutcome) => void = () => {};
+    const push = {
+      register: jest.fn(() => new Promise<PushOutcome>((resolve) => (answer = resolve))),
+      unregister: jest.fn(async () => {
+        order.push("unregister");
+        return "ok" as PushOutcome;
+      }),
+    } as unknown as PushDevices;
+    const registration = registerIfAllowed(push).then((outcome) => order.push("register") && outcome);
+    await new Promise((resolve) => setImmediate(resolve));
+    const stopped = unregisterThisDevice(push);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(push.unregister).not.toHaveBeenCalled();
+    answer("ok");
+    await expect(stopped).resolves.toBe(true);
+    await registration;
+    expect(order).toEqual(["register", "unregister"]);
+    expect(push.unregister).toHaveBeenCalledWith("ExponentPushToken[new]");
+  });
+
+  it("starts no registration once sign-out has begun, until the member is signed out", async () => {
+    allow("granted");
+    const push = { ...registering("ok"), unregister: jest.fn(async () => "ok" as PushOutcome) } as unknown as PushDevices & {
+      register: jest.Mock;
+    };
+    await unregisterThisDevice(push);
+    await expect(registerIfAllowed(push)).resolves.toBe("off");
+    expect(push.register).not.toHaveBeenCalled();
+    resumeRegistration();
+    await expect(registerIfAllowed(push)).resolves.toBe("ok");
   });
 });
