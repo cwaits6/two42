@@ -24,9 +24,12 @@ export function commentPoster(viewer: Viewer, groupId: string, updateData: (chan
       preferred_name: comment.hide_name ? null : viewer.preferredName,
       suffix: comment.hide_name ? null : viewer.suffix,
     };
-    updateData((board) =>
-      board.comments ? { ...board, comments: { ...board.comments, [requestId]: [...(board.comments[requestId] ?? []), added] } } : board,
-    );
+    // A refresh that started after the post was stored may already have brought it back.
+    updateData((board) => {
+      const thread = board.comments?.[requestId] ?? [];
+      if (!board.comments || thread.some((c) => c.id === added.id)) return board;
+      return { ...board, comments: { ...board.comments, [requestId]: [...thread, added] } };
+    });
     return { ok: true };
   };
 }

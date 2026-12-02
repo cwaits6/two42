@@ -38,4 +38,21 @@ describe("demo prayer comments", () => {
       expect(thread.every((c) => !c.mine)).toBe(true);
     }
   });
+
+  it("stores a comment under the writer's edited name", async () => {
+    const edited = createDemoBackend();
+    await edited.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const henry = (await edited.viewer())!;
+    await edited.saveProfile(henry, { preferred_name: "Hank" });
+    const [group] = await edited.memberships(henry);
+    const request = (await edited.prayerBoard(henry, group.groupId)).requests[0];
+
+    await edited.addPrayerComment(group.groupId, request.id, { body: "Praying", only_asker: false, hide_name: false });
+    await edited.addPrayerComment(group.groupId, request.id, { body: "Quietly", only_asker: false, hide_name: true });
+    const thread = (await edited.prayerBoard(henry, group.groupId)).comments![request.id].slice(-2);
+    expect(thread.map((c) => [c.body, c.preferred_name, c.first_name])).toEqual([
+      ["Praying", "Hank", "Henry"],
+      ["Quietly", null, null],
+    ]);
+  });
 });

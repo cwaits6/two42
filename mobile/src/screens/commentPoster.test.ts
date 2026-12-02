@@ -63,6 +63,13 @@ describe("commentPoster", () => {
     expect(shown().comments!.r1).toEqual([expect.objectContaining({ first_name: null, last_name: null, preferred_name: null, suffix: null, hide_name: true })]);
   });
 
+  it("adds the comment once when a refresh already brought it back", async () => {
+    addPrayerComment.mockResolvedValueOnce({ ok: true, id: "c1", created_at: "2026-12-01T00:00:00Z" });
+    const refreshed = { ...existing, id: "c1", body: "Praying", mine: true };
+    const { shown } = await post(board({ r1: [existing, refreshed] }));
+    expect(shown().comments!.r1.map((c) => c.id)).toEqual(["e1", "c1"]);
+  });
+
   it("leaves the thread alone when the post fails", async () => {
     addPrayerComment.mockResolvedValueOnce({ ok: false, message: "Couldn't post your comment. Try again." });
     const { result, updateData } = await post(board({ r1: [] }));
