@@ -13,6 +13,8 @@ const ALIASES: Record<string, { owner: string; appFields: string[] }> = {
   OwnHousehold: { owner: "FamilyUnit", appFields: ["people", "canEdit", "phoneOwner"] },
   DirectoryHousehold: { owner: "FamilyDirectoryFull", appFields: ["people"] },
   DirectoryHouseholdFull: { owner: "FamilyDirectoryFull", appFields: ["people"] },
+  // The add-person form never adds a household's primary, so the app narrows relationship below the web's.
+  NewHouseholdPerson: { owner: "FamilyMember", appFields: ["relationship"] },
 };
 
 /** Shapes with no web row to mirror, and why. */
@@ -29,7 +31,6 @@ const APP_ONLY: Record<string, string> = {
   PrayerBoard: "the prayer route's answer, read by toPrayerBoard()",
   NewPrayerComment: "the comments route's POST body, which the route validates with parseNewComment()",
   DirectoryRead: "assembled from the directory views, the member's group rosters and the organizations row",
-  NewHouseholdPerson: "the family_members columns the add-person form fills",
   MemberSearchResult: "the web app's member search response, its signed photo link dropped",
 };
 
