@@ -96,7 +96,11 @@ export function createAccount(
       const errors = passwordErrors(current, next, confirm);
       if (Object.keys(errors).length > 0) return { ok: false, errors };
       const verify = await auth.signInWithPassword({ email: signInEmail, password: current });
-      if (verify.error) return { ok: false, errors: { current: accountMessages.wrongCurrent } };
+      if (verify.error?.code === "invalid_credentials") return { ok: false, errors: { current: accountMessages.wrongCurrent } };
+      if (verify.error) {
+        logError("Failed to check the current password", verify.error, { route: ROUTE });
+        return { ok: false, message: couldnt("change your password", verify.error.status || "network") };
+      }
       const { error } = await auth.updateUser({ password: next });
       if (error) {
         logError("Failed to change the password", error, { route: ROUTE });

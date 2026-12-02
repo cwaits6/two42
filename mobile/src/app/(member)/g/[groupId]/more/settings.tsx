@@ -35,8 +35,9 @@ export default function Settings() {
     setPanel((open) => (open === target ? "none" : target));
   }
 
-  function finish(message: string) {
-    setPanel("none");
+  // A save that lands after the member opened the other form leaves that form and its draft open.
+  function finish(from: Exclude<Panel, "none">, message: string) {
+    setPanel((open) => (open === from ? "none" : open));
     setDone(message);
   }
 
@@ -78,14 +79,14 @@ export default function Settings() {
                 <PasswordForm
                   signInEmail={state.data}
                   onCancel={() => setPanel("none")}
-                  onDone={() => finish(accountMessages.passwordChanged)}
+                  onDone={() => finish("password", accountMessages.passwordChanged)}
                 />
               ) : null}
               {panel === "email" ? (
                 <EmailForm
                   signInEmail={state.data}
                   onCancel={() => setPanel("none")}
-                  onDone={() => finish(accountMessages.emailLinksSent)}
+                  onDone={() => finish("email", accountMessages.emailLinksSent)}
                 />
               ) : null}
             </Card>

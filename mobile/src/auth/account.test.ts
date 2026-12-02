@@ -75,6 +75,17 @@ describe("changePassword", () => {
     expect(auth.updateUser).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ status: 429, code: "over_request_rate_limit" }, "Couldn't change your password. Wait a minute, then try again."],
+    [{ status: 0, code: undefined }, "Couldn't change your password. Check your connection and try again."],
+  ])("doesn't blame the current password when checking it fails (%o)", async (error, message) => {
+    const auth = fakeAuth();
+    auth.signInWithPassword.mockResolvedValueOnce({ error });
+    const result = await createAccount(auth, { redirectTo }).changePassword(ME, "old pass", "long enough", "long enough");
+    expect(result).toEqual({ ok: false, message });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
   it("checks the current password, changes it, and signs out only the other sessions", async () => {
     const auth = fakeAuth();
     expect(await createAccount(auth, { redirectTo }).changePassword(ME, "old pass", "long enough", "long enough")).toEqual({

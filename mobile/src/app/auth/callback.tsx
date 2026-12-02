@@ -29,6 +29,8 @@ export default function AuthCallback() {
   useEffect(() => {
     if (!url || handled.current === url) return;
     handled.current = url;
+    setError(null);
+    setDone(null);
     void session.openAuthLink(url).then((result) => {
       if (!result.ok) setError(result.message);
       else if (result.next === "setPassword") router.replace("/update-password");
