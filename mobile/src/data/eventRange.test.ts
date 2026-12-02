@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
 import { currentAndUpcomingEvents } from "./currentEvents";
-import { expandFrom, occurrencesBetween, readEventsBetween } from "./eventRange";
+import { occurrenceWindow, occurrencesBetween, readEventsBetween } from "./eventRange";
 import type { Event, Viewer } from "./types";
 
 const ZONE = "America/New_York";
@@ -105,17 +105,23 @@ describe("occurrencesBetween", () => {
   });
 });
 
-describe("expandFrom", () => {
+describe("occurrenceWindow", () => {
   const now = new Date("2026-11-15T12:00:00Z");
 
-  it("starts from a past date asked for, so that date is still found", () => {
-    expect(expandFrom("2026-11-04T00:00:00.000Z", now)).toEqual(new Date("2026-11-04T00:00:00.000Z"));
+  it("spans the day from the date asked for, past or ahead", () => {
+    expect(occurrenceWindow("2026-11-04T00:00:00.000Z", now)).toEqual({
+      from: new Date("2026-11-04T00:00:00.000Z"),
+      to: new Date("2026-11-05T00:00:00.000Z"),
+    });
+    expect(occurrenceWindow("2030-02-03T00:00:00.000Z", now)).toEqual({
+      from: new Date("2030-02-03T00:00:00.000Z"),
+      to: new Date("2030-02-04T00:00:00.000Z"),
+    });
   });
 
-  it("starts from now for a later date, none, or one that does not parse", () => {
-    expect(expandFrom("2026-12-02T00:00:00.000Z", now)).toEqual(now);
-    expect(expandFrom(null, now)).toEqual(now);
-    expect(expandFrom("not a date", now)).toEqual(now);
+  it("starts from now when no date, or one that does not parse, is asked for", () => {
+    expect(occurrenceWindow(null, now)).toEqual({ from: now });
+    expect(occurrenceWindow("not a date", now)).toEqual({ from: now });
   });
 });
 

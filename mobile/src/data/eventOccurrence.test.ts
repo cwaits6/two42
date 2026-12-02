@@ -37,8 +37,9 @@ const viewer: Viewer = {
   churchName: null,
 };
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
-// Repeat dates are worked out only a couple of years ahead, so the series starts next week.
+const DAY = 24 * 60 * 60 * 1000;
+const WEEK = 7 * DAY;
+// With no date asked for, repeat dates are worked out only a couple of years ahead, so the series starts next week.
 const first = new Date(Math.ceil(Date.now() / WEEK) * WEEK + WEEK);
 const week = (n: number) => new Date(first.getTime() + n * WEEK).toISOString();
 
@@ -95,5 +96,27 @@ describe("opening a past date of a long-running repeating event", () => {
     const backend = createSupabaseBackend(stubClient(started, [], { data: { name: "Tuesday group" }, error: null }));
     const detail = await backend.event(viewer, "g1", "s2", week(-4));
     expect(Date.parse(detail!.event.start_time)).toBe(Date.parse(week(-4)));
+  });
+});
+
+describe("opening a repeating event's date years ahead", () => {
+  const ahead = (asked: string, from: Event) =>
+    createSupabaseBackend(stubClient(from, [], { data: { name: "Tuesday group" }, error: null })).event(
+      viewer,
+      "g1",
+      from.id,
+      asked,
+    );
+
+  it("shows a weekly date three years ahead, as the month and week views offer it", async () => {
+    const detail = await ahead(week(156), series);
+    expect(Date.parse(detail!.event.start_time)).toBe(Date.parse(week(156)));
+  });
+
+  it("shows a daily date 600 days ahead", async () => {
+    const daily = { ...series, id: "s3", recurrence_frequency: "daily" } as Event;
+    const asked = new Date(first.getTime() + 600 * DAY).toISOString();
+    const detail = await ahead(asked, daily);
+    expect(Date.parse(detail!.event.start_time)).toBe(Date.parse(asked));
   });
 });

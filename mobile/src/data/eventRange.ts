@@ -7,6 +7,7 @@ import { ReadError } from "./backend";
 import type { Event, Viewer } from "./types";
 
 const READ_PAGE = 500;
+const DAY = 24 * 60 * 60 * 1000;
 const ROUTE = "/g/[groupId]/calendar";
 
 /**
@@ -34,12 +35,14 @@ export function occurrencesBetween(rows: Event[], timeZone: string, from: Date, 
 }
 
 /**
- * Where to start working out a repeating event's dates when opening one: the
- * date asked for, so a past date the calendar shows is still found, else now.
+ * The span to work out a repeating event's dates over when opening one: around
+ * the date asked for, so any date the calendar shows, past or years ahead, is
+ * found; with no date asked for, from now over the default span.
  */
-export function expandFrom(occurrence: string | null, now: Date): Date {
+export function occurrenceWindow(occurrence: string | null, now: Date): { from: Date; to?: Date } {
   const asked = occurrence ? Date.parse(occurrence) : NaN;
-  return Number.isNaN(asked) ? now : new Date(Math.min(asked, now.getTime()));
+  if (Number.isNaN(asked)) return { from: now };
+  return { from: new Date(asked), to: new Date(asked + DAY) };
 }
 
 /**
