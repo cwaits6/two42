@@ -87,3 +87,13 @@ describe("opening one date of a repeating event", () => {
     expect(Date.parse(detail!.event.start_time)).toBe(Date.parse(week(0)));
   });
 });
+
+describe("opening a past date of a long-running repeating event", () => {
+  const started = { ...series, id: "s2", start_time: week(-60), end_time: week(-60) } as Event;
+
+  it("shows the date asked for, as the month and week views offer it", async () => {
+    const backend = createSupabaseBackend(stubClient(started, [], { data: { name: "Tuesday group" }, error: null }));
+    const detail = await backend.event(viewer, "g1", "s2", week(-4));
+    expect(Date.parse(detail!.event.start_time)).toBe(Date.parse(week(-4)));
+  });
+});

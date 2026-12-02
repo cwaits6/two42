@@ -1,0 +1,177 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { ReadError } from "./backend";
+import { currentAndUpcomingEvents } from "./currentEvents";
+import { expandFrom, occurrencesBetween, readEventsBetween } from "./eventRange";
+import type { Event, Viewer } from "./types";
+
+const ZONE = "America/New_York";
+
+function row(fields: Partial<Event> & Pick<Event, "id" | "start_time">): Event {
+  return {
+    group_id: "g1",
+    title: fields.id,
+    description: null,
+    location: null,
+    end_time: null,
+    calendar_id: null,
+    is_rsvp_enabled: true,
+    recurrence_frequency: null,
+    recurrence_interval: 1,
+    recurrence_end_mode: null,
+    recurrence_count: null,
+    recurrence_until: null,
+    series_id: null,
+    series_occurrence_date: null,
+    is_cancelled: false,
+    meeting_url: null,
+    meeting_id: null,
+    meeting_passcode: null,
+    meeting_show_on_dashboard: false,
+    meeting_lead_minutes: 15,
+    reminder_days_before: 1,
+    ...fields,
+  };
+}
+
+// Tuesdays at 7:00 PM in New York, begun long before the month shown.
+const series = row({
+  id: "s1",
+  start_time: "2025-01-08T00:00:00Z",
+  recurrence_frequency: "weekly",
+  recurrence_end_mode: "never",
+});
+const cancelled = row({
+  id: "x1",
+  series_id: "s1",
+  series_occurrence_date: "2026-11-11T00:00:00Z",
+  start_time: "2026-11-11T00:00:00Z",
+  is_cancelled: true,
+});
+// Moved from Tuesday the 17th to Thursday the 19th.
+const moved = row({
+  id: "x2",
+  title: "Moved study",
+  series_id: "s1",
+  series_occurrence_date: "2026-11-18T00:00:00Z",
+  start_time: "2026-11-20T00:00:00Z",
+});
+const oneOff = row({ id: "o1", start_time: "2026-11-21T15:00:00Z" });
+
+const from = new Date("2026-11-01T04:00:00Z");
+const to = new Date("2026-12-06T05:00:00Z");
+const starts = (events: Event[]) => events.map((e) => `${e.id} ${e.start_time}`);
+
+describe("occurrencesBetween", () => {
+  it("lists a long-running series' dates in the range, with cancelled and edited dates applied", () => {
+    expect(starts(occurrencesBetween([series, cancelled, moved, oneOff], ZONE, from, to))).toEqual([
+      "s1 2026-11-04T00:00:00.000Z",
+      "x2 2026-11-20T00:00:00Z",
+      "o1 2026-11-21T15:00:00Z",
+      "s1 2026-11-25T00:00:00.000Z",
+      "s1 2026-12-02T00:00:00.000Z",
+    ]);
+  });
+
+  it("keeps the wall-clock time across the end of daylight saving", () => {
+    const dates = occurrencesBetween([series], ZONE, new Date("2026-10-20T04:00:00Z"), to);
+    expect(dates[0].start_time).toBe("2026-10-20T23:00:00.000Z");
+    expect(dates.map((d) => new Date(d.start_time).toLocaleTimeString("en-US", { timeZone: ZONE }))).toEqual(
+      Array(dates.length).fill("7:00:00 PM"),
+    );
+  });
+
+  it("drops a date moved out of the range and its series date", () => {
+    const movedOut = { ...moved, start_time: "2026-12-10T00:00:00Z" };
+    const ids = starts(occurrencesBetween([series, movedOut], ZONE, from, to));
+    expect(ids).not.toContain("s1 2026-11-18T00:00:00.000Z");
+    expect(ids.some((id) => id.startsWith("x2"))).toBe(false);
+  });
+
+  it("stops a series that ends by count", () => {
+    const four = { ...series, start_time: "2026-11-04T00:00:00Z", recurrence_end_mode: "count" as const, recurrence_count: 2 };
+    expect(occurrencesBetween([four], ZONE, from, to)).toHaveLength(2);
+  });
+
+  it("counts a row read by both reads once", () => {
+    expect(occurrencesBetween([oneOff, oneOff], ZONE, from, to)).toHaveLength(1);
+  });
+
+  it("agrees with the upcoming list on dates still to come", () => {
+    const now = new Date("2026-11-15T12:00:00Z");
+    const rows = [series, cancelled, moved, oneOff];
+    const upcoming = currentAndUpcomingEvents(rows, ZONE, now, to).filter((e) => Date.parse(e.start_time) < to.getTime());
+    expect(starts(occurrencesBetween(rows, ZONE, now, to))).toEqual(starts(upcoming));
+  });
+});
+
+describe("expandFrom", () => {
+  const now = new Date("2026-11-15T12:00:00Z");
+
+  it("starts from a past date asked for, so that date is still found", () => {
+    expect(expandFrom("2026-11-04T00:00:00.000Z", now)).toEqual(new Date("2026-11-04T00:00:00.000Z"));
+  });
+
+  it("starts from now for a later date, none, or one that does not parse", () => {
+    expect(expandFrom("2026-12-02T00:00:00.000Z", now)).toEqual(now);
+    expect(expandFrom(null, now)).toEqual(now);
+    expect(expandFrom("not a date", now)).toEqual(now);
+  });
+});
+
+type Result = { data: unknown; error: unknown };
+
+/** Records each events read's filters; `pages` answers the reads in the order their range() is called. */
+function stubClient(pages: (filters: string[], offset: number) => Result) {
+  const calls: string[][] = [];
+  const query = (filters: string[]): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_, key) => (...args: unknown[]) => {
+          const next = [...filters, `${String(key)}(${args.map(String).join(",")})`];
+          if (key !== "range") return query(next);
+          calls.push(next);
+          const result = pages(next, args[0] as number);
+          return { then: (resolve: (r: Result) => void) => resolve(result) };
+        },
+      },
+    );
+  return { client: { from: (table: string) => query([`from(${table})`]) } as unknown as SupabaseClient, calls };
+}
+
+const viewer: Viewer = {
+  userId: "u1",
+  orgId: "o1",
+  role: "member",
+  firstName: "Maya",
+  preferredName: null,
+  timeZone: ZONE,
+  churchName: null,
+};
+
+describe("readEventsBetween", () => {
+  it("reads in pages until a short one, scoped to the church and the group", async () => {
+    const page = (n: number, prefix: string) =>
+      Array.from({ length: n }, (_, i) => row({ id: `${prefix}${i}`, start_time: "2026-11-10T15:00:00Z" }));
+    const { client, calls } = stubClient((filters, offset) => {
+      const inRange = filters.some((f) => f.startsWith("gte(start_time"));
+      if (!inRange) return { data: [], error: null };
+      return { data: offset === 0 ? page(500, "a") : page(3, "b"), error: null };
+    });
+    const dates = await readEventsBetween(client, "id", viewer, "g1", from, to);
+    expect(dates).toHaveLength(503);
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(call).toContain("eq(org_id,o1)");
+      expect(call).toContain("eq(group_id,g1)");
+    }
+  });
+
+  it("fails rather than showing a partial month", async () => {
+    const { client } = stubClient((filters) =>
+      filters.some((f) => f.startsWith("or(")) ? { data: null, error: { message: "boom" } } : { data: [], error: null },
+    );
+    await expect(readEventsBetween(client, "id", viewer, "g1", from, to)).rejects.toBeInstanceOf(ReadError);
+  });
+});

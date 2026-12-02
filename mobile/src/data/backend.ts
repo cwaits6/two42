@@ -54,4 +54,6 @@ export type Backend = {
   saveProfile(viewer: Viewer, update: ProfileUpdate): Promise<WriteResult>;
   ownHousehold(viewer: Viewer, profile: OwnProfile): Promise<OwnHousehold | null>;
   saveHousehold(viewer: Viewer, householdId: string, update: HouseholdUpdate): Promise<WriteResult>;
+  /** Dates in the group starting from `from` up to `to`, past ones included, repeating events expanded. */
+  eventsBetween(viewer: Viewer, groupId: string, from: Date, to: Date): Promise<Event[]>;
 };

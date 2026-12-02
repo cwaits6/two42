@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import type { AuthEvent, AuthPort } from "@/auth/session";
 import type { Backend } from "@/data/backend";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
+import { expandFrom, occurrencesBetween } from "@/data/eventRange";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -329,7 +330,7 @@ export function createDemoBackend(): Backend {
       const anchor = events.find((e) => e.group_id === groupId && e.id === eventId);
       if (!anchor) return null;
       const now = new Date();
-      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, undefined, undefined, now) : [anchor];
+      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, undefined, undefined, expandFrom(occurrence, now)) : [anchor];
       const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
       const shown = wanted
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
@@ -464,6 +465,15 @@ export function createDemoBackend(): Backend {
     async saveHousehold(_viewer, householdId, update) {
       householdEdits.set(householdId, { ...householdEdits.get(householdId), ...update });
       return { ok: true };
+    },
+
+    async eventsBetween(_viewer, groupId, from, to) {
+      return occurrencesBetween(
+        events.filter((e) => e.group_id === groupId),
+        ZONE,
+        from,
+        to,
+      );
     },
   };
 }
