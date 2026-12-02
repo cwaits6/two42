@@ -1,0 +1,60 @@
+name: Watch Rock releases
+
+# Opens an issue when Rock publishes a release newer than the version the test
+# Rock installs (e2e/records-providers/rock/rock-version.txt), so the test Rock
+# moves before a church upgrades and a changed reply reaches two42 first.
+
+on:
+  schedule:
+    - cron: '0 8 * * 1' # Mondays 08:00 UTC
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Check the latest Rock release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Notify when a newer Rock release is out
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          pinned="$(tr -d '[:space:]' < e2e/records-providers/rock/rock-version.txt)"
+
+          # Rock publishes versions as tags, not GitHub releases, and the API
+          # does not return them in version order, so every page is read.
+          tags="$(gh api --paginate repos/SparkDevNetwork/Rock/tags --jq '.[].name')"
+          latest="$(node scripts/rock-release-watch.mjs e2e/records-providers/rock/rock-version.txt <<< "$tags")"
+
+          if [ -z "$latest" ]; then
+            echo "The test Rock is on the latest release, $pinned."
+            exit 0
+          fi
+          echo "Rock $latest is out; the test Rock installs $pinned."
+
+          prefix="Move the test Rock to"
+          if [ "$(gh issue list --state open --search "\"$prefix\" in:title" --json number --jq 'length')" != "0" ]; then
+            echo "Tracking issue already open."
+            exit 0
+          fi
+
+          title="$prefix Rock $latest (installs $pinned)"
+          # The backticks are Markdown code spans, not command substitution.
+          # shellcheck disable=SC2016
+          body="$(printf 'Rock %s is out. The test Rock installs %s, set in `e2e/records-providers/rock/rock-version.txt`.\n\nChurches upgrade Rock on their own schedule, so the test Rock should move first:\n\n1. Change `e2e/records-providers/rock/rock-version.txt` to `%s`.\n2. Run the nightly real-Rock run against it.\n3. Record again any replies that drifted, and fix what reads them.\n\nRock publishes versions as tags on [SparkDevNetwork/Rock](https://github.com/SparkDevNetwork/Rock/tags). Suffixed tags (`-alpha`, `-beta`, `-pre`, `-ns`) are pre-releases and are ignored.\n\n_Opened automatically by the rock-release-watch workflow._' "$latest" "$pinned" "$latest")"
+
+          gh issue create --title "$title" --body "$body" --assignee cwaits6
