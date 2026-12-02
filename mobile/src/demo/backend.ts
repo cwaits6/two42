@@ -582,7 +582,7 @@ export function createDemoBackend(): Backend {
               (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
           ),
         households,
-        rosters: Object.fromEntries(groupIds.map((id) => [id, inGroup(id).map((p) => p.id)])),
+        rosters: Object.fromEntries(groupIds.map((id) => [id, new Set(inGroup(id).map((p) => p.id))])),
         orgVisible: false,
         discoveryOn: true,
         orgName: "Sample Organization",

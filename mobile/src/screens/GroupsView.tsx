@@ -24,9 +24,9 @@ const ownStanding = (group: GroupMembership) => (group.isLeader ? STANDING.leads
 
 /** The people of one of the member's groups that the directory lets them read, by last name. */
 export function rosterPeople(directory: Pick<DirectoryRead, "people" | "rosters">, groupId: string): DirectoryPerson[] {
-  const ids = new Set(directory.rosters[groupId] ?? []);
+  const ids = directory.rosters[groupId];
   return directory.people
-    .filter((p) => ids.has(p.id))
+    .filter((p) => ids?.has(p.id))
     .sort((a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? ""));
 }
 

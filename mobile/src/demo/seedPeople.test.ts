@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 
 const SEED = readFileSync(new URL("../../../supabase/seed.sql", `file://${__filename}`), "utf8");
@@ -15,13 +16,14 @@ function seedRows(table: string): string[][] {
 
 describe("demo fixtures", () => {
   it("are the seed's households, field for field", () => {
-    const seeded = seedRows("seed_households").map(([surname, street, city, state, zip, phone, , groups]) => ({
+    const seeded = seedRows("seed_households").map(([surname, street, city, state, zip, phone, anniversary, groups]) => ({
       family_name: surname,
       address_line1: street,
       city,
       state,
       postal_code: zip,
       phone_home: phone === "NULL" ? null : phone,
+      anniversary: anniversary === "NULL" ? null : anniversary,
       groups,
     }));
     const fixtures = DEMO_HOUSEHOLDS.map((h) => {
@@ -30,6 +32,8 @@ describe("demo fixtures", () => {
           p.groups.map((g) => DEMO_GROUPS.find((group) => group.id === g.id)!.name),
         ),
       );
+      const date = DEMO_ANNIVERSARIES[h.id];
+      const pad = (n: number) => String(n).padStart(2, "0");
       return {
         family_name: h.family_name,
         address_line1: h.address_line1,
@@ -37,6 +41,7 @@ describe("demo fixtures", () => {
         state: h.state,
         postal_code: h.postal_code,
         phone_home: h.phone_home,
+        anniversary: date ? `${date.year}-${pad(date.month)}-${pad(date.day)}` : null,
         groups: `{${[...names].sort().join(",")}}`,
       };
     });

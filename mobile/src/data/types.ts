@@ -1,6 +1,8 @@
 // Row shapes the app reads, taken from the web app's lib/types.ts; types.test.ts
 // keeps each in step or lists it as the app's own. Only the columns the app selects are listed.
 
+import type { GroupRosters } from "@/shared/directoryScope";
+
 export type RsvpStatus = "yes" | "no" | "maybe";
 
 export type UserRole = "pending" | "member" | "admin";
@@ -286,7 +288,7 @@ export interface DirectoryRead {
   people: DirectoryPerson[];
   households: DirectoryHouseholdFull[];
   /** Profile ids per group, for the member's own groups. */
-  rosters: Record<string, string[]>;
+  rosters: GroupRosters;
   /** The church lets every member see everyone in its directory. */
   orgVisible: boolean;
   /** The church lists groups a member may ask to join. */

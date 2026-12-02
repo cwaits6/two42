@@ -95,9 +95,9 @@ export async function readDirectory(
       .maybeSingle(),
   ]);
 
-  const rosters: Record<string, string[]> = {};
+  const rosters: Record<string, Set<string>> = {};
   for (const row of roster as { group_id: string; profile_id: string }[]) {
-    (rosters[row.group_id] ??= []).push(row.profile_id);
+    (rosters[row.group_id] ??= new Set()).add(row.profile_id);
   }
 
   // Without the settings the member keeps their own groups: no one outside them is offered, as on the web.

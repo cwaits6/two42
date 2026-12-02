@@ -17,7 +17,7 @@ const household = (id: string, members: string[], listed = 0) =>
 const directory: DirectoryRead = {
   people: [person("in-a"), person("in-b"), person("elsewhere")],
   households: [household("ha", ["in-a"]), household("hb", ["in-b"]), household("hx", ["elsewhere"]), household("empty", [])],
-  rosters: { a: ["in-a"], b: ["in-b"] },
+  rosters: { a: new Set(["in-a"]), b: new Set(["in-b"]) },
   orgVisible: true,
   discoveryOn: true,
   orgName: "Sample Organization",

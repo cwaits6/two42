@@ -92,7 +92,7 @@ describe("the directory read", () => {
     const read = await createSupabaseBackend(client).directory(viewer, ["g1", "g2"]);
     expect(selected.profiles_directory).not.toContain("*");
     expect(read.people.map((p) => p.id)).toEqual(["u1", "u2"]);
-    expect(read.rosters).toEqual({ g1: ["u1", "u2"], g2: ["u1"] });
+    expect(read.rosters).toEqual({ g1: new Set(["u1", "u2"]), g2: new Set(["u1"]) });
     expect(read.households[0]).toMatchObject({ anniversary_month: 6, anniversary_day: 9, anniversary_year: 2012 });
     expect(read.households[0].people.map((p) => p.id)).toEqual(["u1", "f1"]);
     expect(read.households[0].family_members_list).toHaveLength(2);
