@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.36.0](https://github.com/cwaits6/two42/compare/v0.35.0...v0.36.0) (2026-12-03)
+
+
+### Features
+
+* **mobile:** add an iOS app baseline ([#968](https://github.com/cwaits6/two42/issues/968)) ([3dcea9d](https://github.com/cwaits6/two42/commit/3dcea9dff99f3767249982a4428c747ba1862f9a))
+* **mobile:** change your email and password in the iPhone app ([#988](https://github.com/cwaits6/two42/issues/988)) ([ca45ab6](https://github.com/cwaits6/two42/commit/ca45ab6ae457ae3c7f8ca355f61774ea8c5da6d4))
+* **mobile:** get event reminders and announcements as phone notifications ([#967](https://github.com/cwaits6/two42/issues/967)) ([5d53b9e](https://github.com/cwaits6/two42/commit/5d53b9e414b8dc801ac051bfc9853ac52c47db20))
+* **mobile:** see the calendar by month and by week in the iPhone app ([#985](https://github.com/cwaits6/two42/issues/985)) ([13ddcfd](https://github.com/cwaits6/two42/commit/13ddcfdc852a85c63910d3eb30da655b22cc8871))
+* **mobile:** show birthdays, anniversaries and groups in the iPhone app's Directory ([#990](https://github.com/cwaits6/two42/issues/990)) ([a3c319b](https://github.com/cwaits6/two42/commit/a3c319b9b1def4813ba706b18a3eb8690a5daf76))
+* **mobile:** show encrypted prayer requests and prayer comments in the iPhone app ([#989](https://github.com/cwaits6/two42/issues/989)) ([d1b8c5a](https://github.com/cwaits6/two42/commit/d1b8c5a665f5ce904b32ad04031c9e1995d95579))
+* **mobile:** show every group's week on the iPhone app's Home ([#986](https://github.com/cwaits6/two42/issues/986)) ([bff597e](https://github.com/cwaits6/two42/commit/bff597e9f7177255031ba58aa06c9ee9f24fa7b1))
+* **mobile:** show people's photos and edit every profile and household detail in the iPhone app ([#991](https://github.com/cwaits6/two42/issues/991)) ([e8de0db](https://github.com/cwaits6/two42/commit/e8de0db1a581a411d330fa597523b906fddfca64))
+
+
+### Bug Fixes
+
+* **auth:** end other sessions when a password changes and make revoked invite links stop working ([#939](https://github.com/cwaits6/two42/issues/939)) ([ee3fbfd](https://github.com/cwaits6/two42/commit/ee3fbfde1b832505a4e3e813d508ba91be4f5fcb))
+* **deps:** update cross-spawn to 7.1.2 to close a critical advisory ([#971](https://github.com/cwaits6/two42/issues/971)) ([06af4da](https://github.com/cwaits6/two42/commit/06af4da6db24dcd172c505f8eab7fe65719fba5f))
+* **email:** count every invite and join email against the church's daily email limit ([#938](https://github.com/cwaits6/two42/issues/938)) ([65dab3f](https://github.com/cwaits6/two42/commit/65dab3f78a03ab18da9f9c2f73623efc172f20d5))
+* **settings:** send the password reset email from Settings, say Delete team and let people remove their photo ([#966](https://github.com/cwaits6/two42/issues/966)) ([99da1a9](https://github.com/cwaits6/two42/commit/99da1a9f4a5a094860115d1f8fe7c0e614c36a55))
+
 ## [0.35.0](https://github.com/cwaits6/two42/compare/v0.34.1...v0.35.0) (2026-11-30)
 
 
