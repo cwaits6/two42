@@ -9,6 +9,7 @@ name: Mobile
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
@@ -59,8 +60,9 @@ on:
       - "supabase/functions/_shared/name-case.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
-  # The full set of screen shapes, which takes over an hour, runs weekly and
-  # on request rather than on every pull request.
+  # The simulator build takes about an hour, so a pull request runs it only
+  # when it carries the ios-screenshots label. The full set of screen shapes
+  # runs weekly and on request.
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -69,7 +71,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-${{ github.event_name }}-${{ github.ref }}
+  group: mobile-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ios-screenshots' && 'other-label' || 'main' }}
   cancel-in-progress: true
 
 defaults:
@@ -79,6 +81,7 @@ defaults:
 jobs:
   checks:
     name: Mobile type check, lint, tests and bundle
+    if: github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -119,7 +122,10 @@ jobs:
   # minutes) and for five (about 280).
   simulator:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
-    if: github.event_name != 'push'
+    if: >-
+      github.event_name != 'push' && (github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ios-screenshots') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots')))
     runs-on: macos-26
     timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 300 }}
     env:
