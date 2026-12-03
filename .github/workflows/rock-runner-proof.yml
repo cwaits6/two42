@@ -77,6 +77,7 @@ jobs:
           }
 
       - name: Enable IIS with ASP.NET 4.8 and WebSockets
+        timeout-minutes: 20
         run: |
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
           Invoke-ProofStep 'Enable IIS' {
@@ -84,6 +85,7 @@ jobs:
           }
 
       - name: Download SQL Server Developer
+        timeout-minutes: 20
         run: |
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
           Invoke-ProofStep 'Download SQL Server' {
@@ -91,6 +93,7 @@ jobs:
           }
 
       - name: Install SQL Server Developer
+        timeout-minutes: 40
         run: |
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
           Invoke-ProofStep 'Install SQL Server' {
@@ -98,6 +101,7 @@ jobs:
           }
 
       - name: Install Rock through its installer
+        timeout-minutes: 30
         run: |
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
           Invoke-ProofStep 'Install Rock' {
@@ -119,7 +123,7 @@ jobs:
           }
 
       - name: Show diagnostics
-        if: failure()
+        if: ${{ failure() || cancelled() }}
         run: '& "./$env:ROCK_PROOF_SCRIPTS/show-diagnostics.ps1" -SitePath $env:ROCK_PROOF_SITE_PATH'
 
       - name: Write the run summary
