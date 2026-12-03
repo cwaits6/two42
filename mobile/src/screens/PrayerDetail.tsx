@@ -34,7 +34,7 @@ export function PrayerDetail({
     <View style={styles.stack}>
       <Card>
         <AdaptiveRow style={styles.head}>
-          <Avatar initials={named ? initials(request) : "?"} />
+          <Avatar initials={named ? initials(request) : "?"} photo={named ? request.avatar_url : null} />
           <View style={styles.who}>
             <Text variant="bodyStrong">{request.mine ? "You" : prayerAuthorLabel(request)}</Text>
             <Text variant="caption" color={colors.muted}>

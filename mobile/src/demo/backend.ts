@@ -4,6 +4,7 @@ import type { AuthEvent, AuthPort } from "@/auth/session";
 import type { Backend } from "@/data/backend";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
+import { phoneOwner } from "@/data/supabaseBackend";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -258,6 +259,7 @@ function directoryPerson(p: (typeof DEMO_PEOPLE)[number]): DirectoryPerson {
     occupation: null,
     employer: null,
     groups: p.groups.map((g) => ({ id: g.id, name: DEMO_GROUPS.find((group) => group.id === g.id)!.name })),
+    avatar_url: null,
   };
 }
 
@@ -285,9 +287,16 @@ export function createDemoBackend(): Backend {
   const profileEdits = new Map<string, Partial<OwnProfile>>();
   const householdEdits = new Map<string, Partial<DirectoryHousehold>>();
   const prayerComments: (PrayerComment & { writerId: string })[] = [];
+  const addedPeople: (HouseholdPerson & { householdId: string })[] = [];
+  const removedPeople = new Set<string>();
 
   const me = () => person(state.session!.user.id);
   const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
+  const peopleIn = (householdId: string) =>
+    [
+      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map(householdPerson),
+      ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
+    ].filter((p) => !removedPeople.has(p.id));
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
   return {
@@ -421,8 +430,9 @@ export function createDemoBackend(): Backend {
       return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id)).map((h) => ({
         ...h,
         address_line2: null,
+        photo_url: null,
         ...householdEdits.get(h.id),
-        people: DEMO_PEOPLE.filter((p) => p.family_id === h.id).map(householdPerson),
+        people: peopleIn(h.id),
       }));
     },
 
@@ -451,6 +461,10 @@ export function createDemoBackend(): Backend {
         relationship: self.relationship,
         hide_email: false,
         is_unlisted: false,
+        title: null,
+        suffix: null,
+        gender: null,
+        avatar_url: null,
         ...profileEdits.get(self.id),
       };
       return { profile, email: self.email };
@@ -464,12 +478,18 @@ export function createDemoBackend(): Backend {
     async ownHousehold(viewer, profile) {
       const household = DEMO_HOUSEHOLDS.find((h) => h.id === profile.family_id);
       if (!household) return null;
-      return {
+      const people = peopleIn(household.id).filter((p) => p.id !== viewer.userId);
+      const details = {
         ...household,
         address_line2: null,
-        phoneOwner: null,
+        photo_url: null,
+        phone_profile_id: null,
         ...householdEdits.get(household.id),
-        people: DEMO_PEOPLE.filter((p) => p.family_id === household.id && p.id !== viewer.userId).map(householdPerson),
+      };
+      return {
+        ...details,
+        phoneOwner: phoneOwner(details.phone_profile_id, viewer.userId, profile, people),
+        people,
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
     },
@@ -534,6 +554,7 @@ export function createDemoBackend(): Backend {
           return {
             ...h,
             address_line2: null,
+            photo_url: null,
             ...householdEdits.get(h.id),
             anniversary_month: anniversary?.month ?? null,
             anniversary_day: anniversary?.day ?? null,
@@ -604,6 +625,50 @@ export function createDemoBackend(): Backend {
           color: null,
         }),
       ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
+    },
+
+    // The seed stores no photos, so every person shows initials.
+    photoLinks: async () => new Map(),
+
+    async uploadOwnPhoto(viewer) {
+      const stored = `https://demo.invalid/storage/v1/object/public/avatars/${ORG}/profiles/${viewer.userId}/avatar.jpg`;
+      profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), avatar_url: stored });
+      return { ok: true };
+    },
+
+    async removeOwnPhoto(viewer) {
+      profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), avatar_url: null });
+      return { ok: true };
+    },
+
+    // Every seeded member is already in a household.
+    searchMembersToAdd: async () => [],
+
+    addMemberToHousehold: async () => ({ ok: false, message: "Couldn't add them to your household. Try again." }),
+
+    async addHouseholdPerson(householdId, person) {
+      addedPeople.push({
+        householdId,
+        id: `d1000000-0000-0000-0000-${String(addedPeople.length + 1).padStart(12, "0")}`,
+        first_name: person.first_name,
+        last_name: person.last_name,
+        preferred_name: person.preferred_name,
+        relationship: person.relationship,
+        birth_month: person.birth_month,
+        birth_day: person.birth_day,
+        noAccount: true,
+        avatar_url: null,
+      });
+      return { ok: true };
+    },
+
+    async removeHouseholdPerson(_viewer, _householdId, personId) {
+      removedPeople.add(personId);
+      return { ok: true };
+    },
+
+    async ownProfileRecords() {
+      return { settings: {}, values: {} };
     },
   };
 }

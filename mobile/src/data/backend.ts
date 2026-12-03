@@ -1,5 +1,6 @@
 import type { AuthPort } from "@/auth/session";
 import type { DiscoverableGroup } from "@/shared/joining";
+import type { ProfileRecords } from "@/shared/recordsTypes";
 
 import type {
   Announcement,
@@ -7,9 +8,12 @@ import type {
   DirectoryPerson,
   DirectoryRead,
   Event,
+  FamilyMemberRelationship,
   GroupMembership,
   HouseholdUpdate,
   NewPrayerComment,
+  MemberSearchResult,
+  NewHouseholdPerson,
   OwnHousehold,
   OwnProfile,
   PrayerBoard,
@@ -27,8 +31,11 @@ export class ReadError extends Error {
   }
 }
 
-/** What a write returns: the refusal message is shown as is, so it is always copy, never server text. */
-export type WriteResult = { ok: true } | { ok: false; message: string };
+/**
+ * What a write returns: the refusal message is shown as is, so it is always copy, never server text.
+ * `changed` marks a refusal that came after part of the write had landed, so the caller still reloads.
+ */
+export type WriteResult = { ok: true } | { ok: false; message: string; changed?: true };
 
 /** A posted comment's id and time, for the thread to show it without reading the wall again. */
 export type CommentPosted = { ok: true; id: string; created_at: string } | { ok: false; message: string };
@@ -70,4 +77,15 @@ export type Backend = {
   directory(viewer: Viewer, groupIds: string[]): Promise<DirectoryRead>;
   /** The groups Directory › Groups lists: the member's own first, then those they may find. */
   directoryGroups(viewer: Viewer): Promise<DiscoverableGroup[]>;
+  /** Signed links for stored photo values; a value that can't be signed is left out. */
+  photoLinks(stored: string[]): Promise<Map<string, string>>;
+  uploadOwnPhoto(viewer: Viewer, jpeg: ArrayBuffer): Promise<WriteResult>;
+  removeOwnPhoto(viewer: Viewer): Promise<WriteResult>;
+  /** People with an account and no household, to add to the member's own. */
+  searchMembersToAdd(query: string): Promise<MemberSearchResult[]>;
+  addMemberToHousehold(profileId: string, relationship: FamilyMemberRelationship): Promise<WriteResult>;
+  addHouseholdPerson(householdId: string, person: NewHouseholdPerson): Promise<WriteResult>;
+  removeHouseholdPerson(viewer: Viewer, householdId: string, personId: string, firstName: string): Promise<WriteResult>;
+  /** Which of the member's own details the church's records fill or lock. */
+  ownProfileRecords(viewer: Viewer): Promise<ProfileRecords>;
 };

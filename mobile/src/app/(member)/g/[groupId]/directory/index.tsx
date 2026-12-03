@@ -102,7 +102,7 @@ export default function Directory() {
                   key={person.id}
                   label={displayName(person)}
                   detail={household?.family_name ? `${household.family_name} household` : null}
-                  leading={<Avatar initials={initials(person)} size={40} />}
+                  leading={<Avatar initials={initials(person)} size={40} photo={person.avatar_url} />}
                   selected={selection.selected === `person:${person.id}`}
                   onPress={() => openPersonRow(person)}
                 />
@@ -120,7 +120,7 @@ export default function Directory() {
                 key={household.id}
                 label={household.family_name ?? "Household"}
                 detail={household.people.map((p) => p.preferred_name || p.first_name).filter(Boolean).join(", ")}
-                leading={<Avatar initials={(household.family_name ?? "?").slice(0, 1)} size={40} />}
+                leading={<Avatar initials={(household.family_name ?? "?").slice(0, 1)} size={40} photo={household.photo_url} />}
                 selected={selection.selected === `household:${household.id}`}
                 onPress={() => selection.open(`household:${household.id}`)}
               />

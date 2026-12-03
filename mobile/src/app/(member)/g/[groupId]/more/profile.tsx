@@ -9,7 +9,7 @@ import { displayName, initials } from "@/shared/names";
 import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors, space } from "@/theme/tokens";
-import { Avatar } from "@/ui/Avatar";
+import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { HeaderButton } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -32,7 +32,9 @@ export default function Profile() {
 
   const data = state.status === "ready" ? state.data : null;
   const profile = data?.profile;
-  const address = profile ? addressLines(profile) : "";
+  const ownAddress = profile ? addressLines(profile) : "";
+  // A member without an address of their own lives at the household's, as the web profile shows.
+  const address = ownAddress || (data?.household ? addressLines(data.household) : "");
   const birthday = profile ? monthDay(profile.birth_month, profile.birth_day) : "";
   const work = profile ? [profile.occupation, profile.employer].filter(Boolean).join(" · ") : "";
 
@@ -54,12 +56,15 @@ export default function Profile() {
         {data && profile ? (
           <>
             <View style={styles.head}>
-              <Avatar initials={initials(profile)} size={72} />
+              <Avatar initials={initials(profile)} size={72} photo={profile.avatar_url} />
               <Text variant="title">{displayName(profile)}</Text>
               {data.household?.family_name ? (
                 <Text variant="callout" color={colors.muted}>{`${data.household.family_name} household`}</Text>
               ) : null}
             </View>
+            {data.household ? (
+              <HouseholdPhoto photo={data.household.photo_url} familyName={data.household.family_name} />
+            ) : null}
             <RowGroup title="How others see you">
               {profile.phone_mobile ? <Row label={formatPhone(profile.phone_mobile)} detail="mobile" /> : null}
               {profile.phone_home ? <Row label={formatPhone(profile.phone_home)} detail="home" /> : null}
@@ -67,7 +72,7 @@ export default function Profile() {
               {data.email ? (
                 <Row label={data.email} detail={profile.hide_email ? "email · hidden from the directory" : "email"} />
               ) : null}
-              {address ? <Row label={address} detail="address" /> : null}
+              {address ? <Row label={address} detail={ownAddress ? "address" : "household address"} /> : null}
               {birthday ? <Row label={birthday} detail="birthday" /> : null}
               {work ? <Row label={work} detail="occupation" /> : null}
               {profile.is_unlisted ? <Row label="Hidden from the directory" /> : null}

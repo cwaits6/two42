@@ -9,6 +9,8 @@ export type UserRole = "pending" | "member" | "admin";
 
 export type FamilyMemberRelationship = "primary" | "spouse" | "child" | "parent" | "sibling" | "other";
 
+export type Gender = "male" | "female";
+
 export interface EventCalendar {
   id: string;
   color: string | null;
@@ -160,6 +162,7 @@ export interface DirectoryPerson {
   occupation: string | null;
   employer: string | null;
   groups: { id: string; name: string }[];
+  avatar_url: string | null;
 }
 
 export interface HouseholdPerson {
@@ -173,6 +176,7 @@ export interface HouseholdPerson {
   birth_day?: number | null;
   /** True for a person listed without an account of their own. */
   noAccount: boolean;
+  avatar_url?: string | null;
 }
 
 export interface DirectoryHousehold {
@@ -184,6 +188,7 @@ export interface DirectoryHousehold {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  photo_url: string | null;
   people: HouseholdPerson[];
 }
 
@@ -210,6 +215,10 @@ export interface OwnProfile {
   relationship: FamilyMemberRelationship;
   hide_email: boolean;
   is_unlisted: boolean;
+  title: string | null;
+  suffix: string | null;
+  gender: Gender | null;
+  avatar_url: string | null;
 }
 
 export type ProfileUpdate = Partial<Omit<OwnProfile, "id" | "family_id" | "relationship">>;
@@ -223,24 +232,49 @@ export interface OwnHousehold {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  photo_url: string | null;
   /** Set when the household phone is a spouse's mobile, which only that spouse changes. */
   phoneOwner: { label: string; phone_mobile: string | null } | null;
   /** Everyone else in the household, with and without an account. */
   people: HouseholdPerson[];
   /** Only the primary and spouse may edit the household's details. */
   canEdit: boolean;
+  phone_profile_id: string | null;
 }
 
 export type HouseholdUpdate = Partial<
   Pick<OwnHousehold, "family_name" | "phone_home" | "address_line1" | "address_line2" | "city" | "state" | "postal_code">
 > & {
-  /** Cleared when a typed home phone replaces a spouse's own number. */
-  phone_profile_id?: null;
+  /** The member's own id to make their mobile the household phone; null for a shared home phone. */
+  phone_profile_id?: string | null;
 };
 
 export interface PushSettings {
   event_reminders: boolean;
   announcements: boolean;
+}
+
+/** Someone added to the member's household without an account of their own, checked and ready to store. */
+export interface NewHouseholdPerson {
+  first_name: string;
+  last_name: string | null;
+  preferred_name: string | null;
+  relationship: Exclude<FamilyMemberRelationship, "primary">;
+  birth_month: number | null;
+  birth_day: number | null;
+  birth_year: number | null;
+  graduation_year: number | null;
+  is_class_member: boolean;
+}
+
+/** A person with an account and no household, as the web app's member search returns them. */
+export interface MemberSearchResult {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  email: string | null;
 }
 
 /** A person with an account in a families_directory_full row's `members`. */
