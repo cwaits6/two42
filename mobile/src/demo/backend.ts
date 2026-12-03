@@ -7,6 +7,7 @@ import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
 import type {
   Announcement,
   DirectoryHousehold,
+  DirectoryHouseholdFull,
   DirectoryPerson,
   Event,
   HouseholdPerson,
@@ -15,9 +16,11 @@ import type {
   PrayerWallRow,
   RsvpStatus,
 } from "@/data/types";
+import type { DiscoverableGroup } from "@/shared/joining";
 import { expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
 
+import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 
 // Content from supabase/seed.sql, with its times worked out the way the seed
@@ -517,6 +520,90 @@ export function createDemoBackend(): Backend {
         suffix: null,
       });
       return { ok: true, id, created_at };
+    },
+
+    // The seed church shows members the people who share one of their groups, its default setting.
+    async directory(_viewer, groupIds) {
+      const mine = new Set(me().groups.map((g) => g.id));
+      const visible = DEMO_PEOPLE.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)));
+      const visibleIds = new Set(visible.map((p) => p.id));
+      const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
+        (h): DirectoryHouseholdFull => {
+          const inHousehold = DEMO_PEOPLE.filter((p) => p.family_id === h.id);
+          const anniversary = DEMO_ANNIVERSARIES[h.id];
+          return {
+            ...h,
+            address_line2: null,
+            ...householdEdits.get(h.id),
+            anniversary_month: anniversary?.month ?? null,
+            anniversary_day: anniversary?.day ?? null,
+            anniversary_year: anniversary?.year ?? null,
+            members: inHousehold
+              .filter((p) => visibleIds.has(p.id))
+              .map((p) => ({
+                id: p.id,
+                first_name: p.first_name,
+                last_name: p.last_name,
+                preferred_name: null,
+                suffix: null,
+                avatar_url: null,
+                relationship: p.relationship,
+                is_class_member: true,
+                phone_mobile: null,
+                birth_month: p.birth_month,
+                birth_day: p.birth_day,
+                birth_year: null,
+              })),
+            family_members_list: inHousehold
+              .filter((p) => !p.email)
+              .map((p) => ({
+                id: p.id,
+                first_name: p.first_name,
+                last_name: p.last_name,
+                preferred_name: null,
+                avatar_url: null,
+                relationship: p.relationship,
+                // The seed's rule for a listed person.
+                is_class_member: p.relationship !== "child",
+                birth_month: p.birth_month,
+                birth_day: p.birth_day,
+                claimed_profile_id: null,
+                graduation_year: null,
+              })),
+            people: inHousehold.filter((p) => visibleIds.has(p.id) || !p.email).map(householdPerson),
+          };
+        },
+      );
+      return {
+        people: visible
+          .map(directoryPerson)
+          .sort(
+            (a, b) =>
+              (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
+          ),
+        households,
+        rosters: Object.fromEntries(groupIds.map((id) => [id, new Set(inGroup(id).map((p) => p.id))])),
+        orgVisible: false,
+        discoveryOn: true,
+        orgName: "Sample Organization",
+      };
+    },
+
+    async directoryGroups() {
+      const own = new Map(me().groups.map((g) => [g.id, g.leader ? ("leader" as const) : ("member" as const)]));
+      return DEMO_GROUPS.map(
+        (g): DiscoverableGroup => ({
+          id: g.id,
+          name: g.name,
+          description: g.description,
+          member_count: inGroup(g.id).length,
+          is_private: false,
+          join_policy: "approval",
+          viewer_role: own.get(g.id) ?? null,
+          request_status: null,
+          color: null,
+        }),
+      ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
     },
   };
 }

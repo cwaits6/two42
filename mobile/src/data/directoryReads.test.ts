@@ -1,0 +1,179 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { ReadError } from "./backend";
+import { directoryOrgName } from "./directoryReads";
+import { createSupabaseBackend } from "./supabaseBackend";
+import type { Viewer } from "./types";
+
+type Result = { data: unknown; error: unknown };
+type Range = [from: number, to: number];
+
+/**
+ * A client whose every query on a table resolves to that table's result, or to the result for the range it
+ * asked for, recording what it selected and each range.
+ */
+function stubClient(results: Record<string, Result | ((range: Range) => Result)>, rpc: Result = ok([])) {
+  const selected: Record<string, string> = {};
+  const ranges: Record<string, Range[]> = {};
+  const query = (table: string, range: Range = [0, 0]): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_, key) => {
+          if (key === "then") {
+            const result = results[table];
+            return (resolve: (r: Result) => void) => resolve(typeof result === "function" ? result(range) : result);
+          }
+          if (key === "select")
+            return (columns: string) => {
+              selected[table] = columns;
+              return query(table, range);
+            };
+          if (key === "range")
+            return (from: number, to: number) => {
+              (ranges[table] ??= []).push([from, to]);
+              return query(table, [from, to]);
+            };
+          return () => query(table, range);
+        },
+      },
+    );
+  const client = { from: (table: string) => query(table), rpc: async () => rpc } as unknown as SupabaseClient;
+  return { client, selected, ranges };
+}
+
+const ok = (data: unknown): Result => ({ data, error: null });
+const failed: Result = { data: null, error: { message: "boom" } };
+
+const viewer: Viewer = {
+  userId: "u1",
+  orgId: "o1",
+  role: "member",
+  firstName: "Maya",
+  lastName: null,
+  suffix: null,
+  preferredName: null,
+  timeZone: "America/Chicago",
+  churchName: "Grace Church",
+};
+
+const household = {
+  id: "h1",
+  family_name: "Miller",
+  phone_home: null,
+  address_line1: null,
+  address_line2: null,
+  city: null,
+  state: null,
+  postal_code: null,
+  anniversary_month: 6,
+  anniversary_day: 9,
+  anniversary_year: 2012,
+  members: [{ id: "u1", first_name: "Maya", relationship: "primary" }],
+  family_members_list: [
+    { id: "f1", first_name: "Sam", relationship: "child", claimed_profile_id: null },
+    { id: "f2", first_name: "Ann", relationship: "spouse", claimed_profile_id: "u9" },
+  ],
+};
+
+const tables = (overrides: Record<string, Result | ((range: Range) => Result)> = {}) => ({
+  profiles_directory: ok([{ id: "u1", first_name: "Maya" }, { id: "u2", first_name: "Ruth" }]),
+  families_directory_full: ok([household]),
+  group_members: ok([
+    { group_id: "g1", profile_id: "u1" },
+    { group_id: "g1", profile_id: "u2" },
+    { group_id: "g2", profile_id: "u1" },
+  ]),
+  organizations: ok({ directory_visibility: "shared_groups", group_discovery: true, display_name: null }),
+  ...overrides,
+});
+
+describe("the directory read", () => {
+  it("reads named columns, groups the rosters and keeps each household's people and anniversary", async () => {
+    const { client, selected } = stubClient(tables());
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1", "g2"]);
+    expect(selected.profiles_directory).not.toContain("*");
+    expect(read.people.map((p) => p.id)).toEqual(["u1", "u2"]);
+    expect(read.rosters).toEqual({ g1: new Set(["u1", "u2"]), g2: new Set(["u1"]) });
+    expect(read.households[0]).toMatchObject({ anniversary_month: 6, anniversary_day: 9, anniversary_year: 2012 });
+    expect(read.households[0].people.map((p) => p.id)).toEqual(["u1", "f1"]);
+    expect(read.households[0].family_members_list).toHaveLength(2);
+    expect(read).toMatchObject({ orgVisible: false, discoveryOn: true, orgName: "Grace Church" });
+  });
+
+  it("offers everyone in the church only when the church lists everyone", async () => {
+    const { client } = stubClient(
+      tables({ organizations: ok({ directory_visibility: "org", group_discovery: false, display_name: "Grace" }) }),
+    );
+    expect(await createSupabaseBackend(client).directory(viewer, ["g1"])).toMatchObject({
+      orgVisible: true,
+      discoveryOn: false,
+      orgName: "Grace",
+    });
+  });
+
+  it("keeps the people but offers no one outside the member's groups when the settings can't be read", async () => {
+    const { client } = stubClient(tables({ organizations: failed }));
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
+    expect(read.people).toHaveLength(2);
+    expect(read).toMatchObject({ orgVisible: false, discoveryOn: false, orgName: "Grace Church" });
+  });
+
+  it("fails when the people, households or rosters can't be read", async () => {
+    for (const table of ["profiles_directory", "families_directory_full", "group_members"]) {
+      const { client } = stubClient(tables({ [table]: failed }));
+      await expect(createSupabaseBackend(client).directory(viewer, ["g1"])).rejects.toBeInstanceOf(ReadError);
+    }
+  });
+
+  it("reads past the row limit a page at a time, so a large church loses no one", async () => {
+    const everyone = Array.from({ length: 501 }, (_, i) => ({ id: `p${i}`, first_name: "Pat" }));
+    const { client, ranges } = stubClient(
+      tables({ profiles_directory: ([from, to]) => ok(everyone.slice(from, to + 1)) }),
+    );
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
+    expect(ranges.profiles_directory).toEqual([
+      [0, 499],
+      [500, 999],
+    ]);
+    expect(new Set(read.people.map((p) => p.id)).size).toBe(501);
+  });
+
+  it("reads no roster when the member has no group", async () => {
+    const { client, selected } = stubClient(tables({ group_members: failed }));
+    expect((await createSupabaseBackend(client).directory(viewer, [])).rosters).toEqual({});
+    expect(selected.group_members).toBeUndefined();
+  });
+});
+
+describe("the directory's groups", () => {
+  const row = {
+    id: "g3",
+    name: "Group C",
+    description: null,
+    member_count: 4,
+    is_private: false,
+    join_policy: "something new",
+    viewer_role: null,
+    request_status: null,
+    color: null,
+  };
+
+  it("reads the groups the member may see, reading an unknown join policy as approval", async () => {
+    const { client } = stubClient(tables(), ok([row]));
+    expect(await createSupabaseBackend(client).directoryGroups(viewer)).toEqual([{ ...row, join_policy: "approval" }]);
+  });
+
+  it("fails when they can't be read", async () => {
+    const { client } = stubClient(tables(), failed);
+    await expect(createSupabaseBackend(client).directoryGroups(viewer)).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("directoryOrgName", () => {
+  it("prefers the church's display name, then its name", () => {
+    expect(directoryOrgName(" Grace ", "Grace Church")).toBe("Grace");
+    expect(directoryOrgName("  ", "Grace Church")).toBe("Grace Church");
+    expect(directoryOrgName(null, null)).toBe("your church");
+  });
+});

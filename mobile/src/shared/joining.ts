@@ -1,0 +1,79 @@
+// Copied from lib/groups/joining.ts in the web app; keep the two in step.
+/** One row of discoverable_groups(), as the Groups view renders it. */
+export interface DiscoverableGroup {
+  id: string;
+  name: string;
+  /** "Meeting time and place" as the group's leader wrote it. */
+  description: string | null;
+  member_count: number;
+  is_private: boolean;
+  join_policy: JoinPolicy;
+  viewer_role: ViewerRole;
+  request_status: "pending" | null;
+  /** The group's calendar color, unchecked; render it through `groupColor()`. */
+  color: string | null;
+}
+
+export const JOIN_POLICIES = ["open", "approval"] as const;
+
+export type JoinPolicy = (typeof JOIN_POLICIES)[number];
+
+export function parseJoinPolicy(raw: unknown): JoinPolicy {
+  return JOIN_POLICIES.find((policy) => policy === raw) ?? "approval";
+}
+
+export type ViewerRole = "leader" | "member" | null;
+
+export function toDiscoverableGroup(raw: {
+  id: string;
+  name: string;
+  description: string | null;
+  member_count: number;
+  is_private: boolean;
+  join_policy: string;
+  viewer_role: string | null;
+  request_status: string | null;
+  color: string | null;
+}): DiscoverableGroup {
+  return {
+    id: raw.id,
+    name: raw.name,
+    description: raw.description,
+    member_count: raw.member_count,
+    is_private: raw.is_private,
+    join_policy: parseJoinPolicy(raw.join_policy),
+    viewer_role: raw.viewer_role === "leader" || raw.viewer_role === "member" ? raw.viewer_role : null,
+    request_status: raw.request_status === "pending" ? "pending" : null,
+    color: raw.color,
+  };
+}
+
+export type JoinRowState = "leads" | "member" | "private" | "join" | "request" | "requested";
+
+export function joinRowState(row: DiscoverableGroup): JoinRowState {
+  if (row.viewer_role === "leader") return "leads";
+  if (row.viewer_role === "member") return "member";
+  if (row.is_private) return "private";
+  if (row.join_policy === "open") return "join";
+  if (row.request_status === "pending") return "requested";
+  return "request";
+}
+
+export function memberCountLabel(count: number): string {
+  return `${count} member${count === 1 ? "" : "s"}`;
+}
+
+export function discoveryRowSubtitle(row: Pick<DiscoverableGroup, "member_count" | "description">): string {
+  const count = memberCountLabel(row.member_count);
+  return row.description ? `${count} · ${row.description}` : count;
+}
+
+/**
+ * A helper sentence with one slot the UI renders as a link to the group's
+ * Invite links page. `link` is null when the sentence has no slot.
+ */
+export interface HelperSentence {
+  before: string;
+  link: string | null;
+  after: string;
+}

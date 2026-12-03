@@ -87,6 +87,22 @@ describe("Supabase backend against the seeded local stack", () => {
     expect(households.map((h) => h.family_name)).not.toContain("Stubbins");
   });
 
+  it("reads the directory with rosters and settings, and the groups the member may see", async () => {
+    const { viewer, groups } = await scope();
+    const directory = await backend.directory(viewer, groups.map((g) => g.groupId));
+    const names = directory.people.map((p) => `${p.first_name} ${p.last_name}`);
+    expect(names).toContain("Zoe Dummyfield");
+    expect(names).not.toContain("Amelia Demoski");
+    expect(Object.keys(directory.rosters).sort()).toEqual(groups.map((g) => g.groupId).sort());
+    expect(directory.households.find((h) => h.family_name === "Mockingham")).toMatchObject({
+      anniversary_month: 10,
+      anniversary_day: 3,
+    });
+    expect(directory.orgVisible).toBe(false);
+    const listed = await backend.directoryGroups(viewer);
+    expect(listed.find((g) => g.name === "Group C")).toMatchObject({ viewer_role: null });
+  });
+
   it("reads the member's own profile, address and household", async () => {
     const { viewer } = await scope();
     const own = (await backend.ownProfile(viewer))!;

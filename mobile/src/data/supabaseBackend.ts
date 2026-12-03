@@ -11,6 +11,7 @@ import { ReadError, type Backend, type EventDetail, type WriteResult } from "./b
 import { currentAndUpcomingEvents } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
+import { readDirectory, readDirectoryGroups } from "./directoryReads";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type {
   Announcement,
@@ -560,5 +561,20 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     prayerBoard: (_viewer, groupId) => readPrayerBoard(client, groupId),
 
     addPrayerComment: (groupId, requestId, comment) => postPrayerComment(client, groupId, requestId, comment),
+
+    async directory(viewer, groupIds) {
+      const read = await readDirectory(client, viewer, groupIds, DIRECTORY_COLUMNS, HOUSEHOLD_COLUMNS);
+      return {
+        ...read,
+        households: read.households.map((household) => ({
+          ...household,
+          people: householdPeople(household.members, household.family_members_list),
+        })),
+      };
+    },
+
+    async directoryGroups() {
+      return readDirectoryGroups(client);
+    },
   };
 }
