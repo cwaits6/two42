@@ -554,6 +554,7 @@ export function createDemoBackend(): Backend {
           return {
             ...h,
             address_line2: null,
+            photo_url: null,
             ...householdEdits.get(h.id),
             anniversary_month: anniversary?.month ?? null,
             anniversary_day: anniversary?.day ?? null,
@@ -624,6 +625,8 @@ export function createDemoBackend(): Backend {
           color: null,
         }),
       ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
+    },
+
     // The seed stores no photos, so every person shows initials.
     photoLinks: async () => new Map(),
 
