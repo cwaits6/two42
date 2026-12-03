@@ -52,7 +52,6 @@ export type PrayerAudience = "group" | "prayer_team";
 export interface PrayerWallRow {
   id: string;
   group_id: string;
-  /** Empty when the request is stored encrypted, which only the web app can read. */
   body: string;
   is_anonymous: boolean;
   is_answered: boolean;
@@ -69,6 +68,35 @@ export interface PrayerWallRow {
   can_moderate: boolean;
 }
 
+/** A comment as the web app sends it, text opened; a hidden-name comment carries no name. */
+export interface PrayerComment {
+  id: string;
+  request_id: string;
+  body: string;
+  /** Readable only by the writer and the person who posted the request. */
+  only_asker: boolean;
+  hide_name: boolean;
+  created_at: string;
+  mine: boolean;
+  can_delete: boolean;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+}
+
+/** `comments` by request id; null when they couldn't be read, so none are shown and none can be added. */
+export interface PrayerBoard {
+  requests: PrayerWallRow[];
+  comments: Record<string, PrayerComment[]> | null;
+}
+
+export interface NewPrayerComment {
+  body: string;
+  only_asker: boolean;
+  hide_name: boolean;
+}
+
 /** The signed-in member's own standing in their church. */
 export interface Viewer {
   userId: string;
@@ -76,6 +104,8 @@ export interface Viewer {
   role: UserRole;
   firstName: string | null;
   preferredName: string | null;
+  lastName: string | null;
+  suffix: string | null;
   timeZone: string;
   churchName: string | null;
 }

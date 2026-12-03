@@ -10,8 +10,6 @@ import { Button } from "@/ui/Button";
 import { PressableCard } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
-export const ENCRYPTED_NOTE = "Open two42 on the web to read this request.";
-
 export function PrayerCard({
   request,
   zone,
@@ -19,6 +17,7 @@ export function PrayerCard({
   onTogglePraying,
   busy,
   selected,
+  comments,
 }: {
   request: PrayerWallRow;
   zone: string;
@@ -26,6 +25,8 @@ export function PrayerCard({
   onTogglePraying: () => void;
   busy?: boolean;
   selected?: boolean;
+  /** How many comments the viewer can read; left out where comments aren't loaded. */
+  comments?: number;
 }) {
   const author = prayerAuthorLabel(request);
   const named = !request.is_anonymous && (request.first_name || request.last_name);
@@ -45,8 +46,8 @@ export function PrayerCard({
           ANSWERED
         </Text>
       ) : null}
-      <Text variant="body" color={request.body ? colors.espresso : colors.muted} numberOfLines={6}>
-        {request.body || ENCRYPTED_NOTE}
+      <Text variant="body" numberOfLines={6}>
+        {request.body}
       </Text>
       <View style={styles.foot}>
         <Button
@@ -58,6 +59,11 @@ export function PrayerCard({
         <Text variant="callout" color={colors.muted}>
           {`${request.praying_count} praying`}
         </Text>
+        {comments ? (
+          <Text variant="callout" color={colors.muted}>
+            {comments === 1 ? "1 comment" : `${comments} comments`}
+          </Text>
+        ) : null}
       </View>
     </PressableCard>
   );

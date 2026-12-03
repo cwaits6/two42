@@ -1,8 +1,8 @@
 import { StyleSheet, View } from "react-native";
 
-import type { PrayerWallRow } from "@/data/types";
+import type { WriteResult } from "@/data/backend";
+import type { NewPrayerComment, PrayerComment, PrayerWallRow } from "@/data/types";
 import { initials } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { prayerAuthorLabel, timeAgo } from "@/shared/prayer";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -11,21 +11,25 @@ import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
-import { ENCRYPTED_NOTE } from "./PrayerCard";
+import { PrayerThread } from "./PrayerThread";
 
 export function PrayerDetail({
   request,
   zone,
   busy,
   onTogglePraying,
+  comments,
+  onComment,
 }: {
   request: PrayerWallRow;
   zone: string;
   busy: boolean;
   onTogglePraying: () => void;
+  /** Null when the comments couldn't be read. */
+  comments: PrayerComment[] | null;
+  onComment: (comment: NewPrayerComment) => Promise<WriteResult>;
 }) {
   const named = !request.is_anonymous && (request.first_name || request.last_name);
-  const webPath = `/g/${request.group_id}/prayer`;
   return (
     <View style={styles.stack}>
       <Card>
@@ -43,8 +47,8 @@ export function PrayerDetail({
             ANSWERED
           </Text>
         ) : null}
-        <Text variant="body" color={request.body ? colors.espresso : colors.muted} selectable>
-          {request.body || ENCRYPTED_NOTE}
+        <Text variant="body" selectable>
+          {request.body}
         </Text>
         <Button
           kind={request.i_am_praying ? "primary" : "secondary"}
@@ -58,10 +62,7 @@ export function PrayerDetail({
       </Card>
       <Card>
         <Text variant="heading">Comments</Text>
-        <Text variant="callout" color={colors.subtle}>
-          Read and add comments on the web.
-        </Text>
-        <Button kind="secondary" label="Open comments on the web" onPress={() => openWeb(webPath)} />
+        <PrayerThread request={request} comments={comments} zone={zone} onComment={onComment} />
       </Card>
     </View>
   );

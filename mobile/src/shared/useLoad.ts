@@ -21,6 +21,7 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
   const [run, setRun] = useState({ key, attempt: 0, refresh: false });
   const [result, setResult] = useState<{ key: string; state: Loaded<T> } | null>(null);
   const readRef = useRef(read);
+  const reading = useRef(false);
   useEffect(() => {
     readRef.current = read;
   });
@@ -31,6 +32,7 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
 
   useEffect(() => {
     let cancelled = false;
+    reading.current = true;
     readRef.current().then(
       (data) => {
         if (!cancelled) setResult({ key: current.key, state: { status: "ready", data } });
@@ -46,7 +48,9 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
         );
       },
     ).finally(() => {
-      if (!cancelled) setRun((r) => (r.refresh ? { ...r, refresh: false } : r));
+      if (cancelled) return;
+      reading.current = false;
+      setRun((r) => (r.refresh ? { ...r, refresh: false } : r));
     });
     return () => {
       cancelled = true;
@@ -69,11 +73,15 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
     setData: (data: T) =>
       setResult((shown) => (shown && shown.key !== key ? shown : { key, state: { status: "ready", data } })),
     /** Changes the loaded value in place, from what is on screen when it runs. */
-    updateData: (change: (data: T) => T) =>
+    // A read already in flight may have started before the write committed; it would land after
+    // and drop the change, so it is replaced by one that starts now.
+    updateData: (change: (data: T) => T) => {
       setResult((shown) =>
         shown?.key === key && shown.state.status === "ready"
           ? { key, state: { status: "ready", data: change(shown.state.data) } }
           : shown,
-      ),
+      );
+      if (reading.current) setRun((r) => (r.key === key ? { ...r, attempt: r.attempt + 1 } : r));
+    },
   };
 }

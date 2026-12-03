@@ -2,10 +2,49 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { logError } from "@/lib/log";
+import { readPrayerBoard, type PrayerThreads } from "@/lib/prayer/board";
 import { storedForm } from "@/lib/prayer/crypto";
 import { parseNewRequest, type PostedPrayerRequest } from "@/lib/prayer/requests";
+import { mintSignedUrls } from "@/lib/storageRead";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import type { PrayerWallRow } from "@/lib/types";
 import { jsonBody, prayerWriter } from "./context";
+
+export interface PrayerWall {
+  requests: PrayerWallRow[];
+  /** Null when the comments couldn't be read: none are shown and none can be added. */
+  comments: PrayerThreads | null;
+}
+
+/**
+ * The group's wall as the web page shows it, text opened, for the phone app,
+ * which holds no prayer key. An anonymous request carries no name or photo,
+ * not even to its own author.
+ */
+export async function GET(_request: Request, { params }: { params: Promise<{ groupId: string }> }) {
+  const { groupId } = await params;
+  const reader = await prayerWriter(groupId);
+  if (reader instanceof Response) return reader;
+
+  const board = await readPrayerBoard({
+    orgId: reader.orgId,
+    groupId,
+    viewerId: reader.userId,
+    keys: reader.keys,
+  });
+  if (board === "failed") return NextResponse.json({ error: "Unavailable" }, { status: 500 });
+
+  const requests = board.requests.map((row) =>
+    row.is_anonymous
+      ? { ...row, first_name: null, last_name: null, preferred_name: null, suffix: null, avatar_url: null }
+      : row,
+  );
+  const avatars = await mintSignedUrls(requests.map((r) => r.avatar_url));
+  return NextResponse.json<PrayerWall>({
+    requests: requests.map((row, i) => ({ ...row, avatar_url: avatars[i] })),
+    comments: board.comments,
+  });
+}
 
 /**
  * Posts a request to the whole group or to its prayer team. The text is

@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { colorOrDefault } from "@/shared/groups";
-import { toWallRow } from "@/shared/prayer";
 import { expandOccurrences } from "@/shared/recurrence";
 import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
@@ -11,6 +10,7 @@ import { dayKey, isValidTimeZone } from "@/shared/zone";
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
 import { currentAndUpcomingEvents } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
+import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type {
   Announcement,
@@ -35,9 +35,6 @@ const EVENT_COLUMNS =
   "id, group_id, title, description, location, start_time, end_time, calendar_id, is_rsvp_enabled, recurrence_frequency, recurrence_interval, recurrence_end_mode, recurrence_count, recurrence_until, series_id, series_occurrence_date, is_cancelled, meeting_url, meeting_id, meeting_passcode, meeting_show_on_dashboard, meeting_lead_minutes, reminder_days_before";
 
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
-
-const PRAYER_WALL_COLUMNS =
-  "id, group_id, body, is_anonymous, is_answered, created_at, mine, first_name, last_name, preferred_name, suffix, avatar_url, praying_count, i_am_praying, audience, can_moderate";
 
 const DIRECTORY_COLUMNS =
   "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer";
@@ -171,7 +168,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!userId) return null;
       const { data: profile, error } = await client
         .from("profiles")
-        .select("org_id, role, first_name, preferred_name")
+        .select("org_id, role, first_name, preferred_name, last_name, suffix")
         .eq("id", userId)
         .maybeSingle();
       if (error) fail("Viewer profile read failed", error, "/", "profiles");
@@ -190,6 +187,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         role,
         firstName: profile.first_name,
         preferredName: profile.preferred_name,
+        lastName: profile.last_name,
+        suffix: profile.suffix,
         timeZone: zone,
         churchName: org?.name ?? null,
       };
@@ -400,15 +399,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       return { ok: false, message: "Couldn't save your reply. Try again." };
     },
 
-    async prayerWall(viewer, groupId) {
-      const { data, error } = await client
-        .from("prayer_wall")
-        .select(PRAYER_WALL_COLUMNS)
-        .eq("org_id", viewer.orgId)
-        .eq("group_id", groupId)
-        .order("created_at", { ascending: false });
-      if (error) fail("Prayer requests read failed", error, "/g/[groupId]/prayer", "prayer_wall");
-      return (data ?? []).map((row) => toWallRow(row as Record<string, unknown>));
+    async prayerWall(_viewer, groupId) {
+      return (await readPrayerBoard(client, groupId)).requests;
     },
 
     async setPraying(viewer, request: PrayerWallRow, praying): Promise<WriteResult> {
@@ -564,5 +556,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     },
 
     eventsBetween: (viewer, groupId, from, to) => readEventsBetween(client, EVENT_COLUMNS, viewer, groupId, from, to),
+
+    prayerBoard: (_viewer, groupId) => readPrayerBoard(client, groupId),
+
+    addPrayerComment: (groupId, requestId, comment) => postPrayerComment(client, groupId, requestId, comment),
   };
 }

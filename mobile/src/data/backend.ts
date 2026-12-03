@@ -7,8 +7,10 @@ import type {
   Event,
   GroupMembership,
   HouseholdUpdate,
+  NewPrayerComment,
   OwnHousehold,
   OwnProfile,
+  PrayerBoard,
   PrayerWallRow,
   ProfileUpdate,
   ReplySummary,
@@ -25,6 +27,9 @@ export class ReadError extends Error {
 
 /** What a write returns: the refusal message is shown as is, so it is always copy, never server text. */
 export type WriteResult = { ok: true } | { ok: false; message: string };
+
+/** A posted comment's id and time, for the thread to show it without reading the wall again. */
+export type CommentPosted = { ok: true; id: string; created_at: string } | { ok: false; message: string };
 
 /** `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read. */
 export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | "unavailable" | null };
@@ -56,4 +61,7 @@ export type Backend = {
   saveHousehold(viewer: Viewer, householdId: string, update: HouseholdUpdate): Promise<WriteResult>;
   /** Dates in the group starting from `from` up to `to`, past ones included, repeating events expanded. */
   eventsBetween(viewer: Viewer, groupId: string, from: Date, to: Date): Promise<Event[]>;
+  /** The group's requests and the comments the viewer may read. */
+  prayerBoard(viewer: Viewer, groupId: string): Promise<PrayerBoard>;
+  addPrayerComment(groupId: string, requestId: string, comment: NewPrayerComment): Promise<CommentPosted>;
 };

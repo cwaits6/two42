@@ -28,6 +28,8 @@ const viewer: Viewer = {
   role: "member",
   firstName: "Maya",
   preferredName: null,
+  lastName: null,
+  suffix: null,
   timeZone: "America/Chicago",
   churchName: null,
 };

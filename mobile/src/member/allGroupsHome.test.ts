@@ -11,6 +11,8 @@ const viewer: Viewer = {
   orgId: "o",
   role: "member",
   firstName: "Maya",
+  lastName: null,
+  suffix: null,
   preferredName: null,
   timeZone: zone,
   churchName: null,
