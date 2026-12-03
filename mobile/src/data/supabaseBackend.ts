@@ -71,7 +71,7 @@ export function phoneOwner(
   ownerId: string | null,
   viewerId: string,
   self: OwnProfile,
-  others: { id: string; first_name: string | null; preferred_name: string | null; phone_mobile: string | null }[],
+  others: { id: string; first_name: string | null; preferred_name: string | null; phone_mobile?: string | null }[],
 ): OwnHousehold["phoneOwner"] {
   if (!ownerId) return null;
   if (ownerId === viewerId) return { label: "Your mobile", phone_mobile: self.phone_mobile };

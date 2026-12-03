@@ -103,6 +103,12 @@ describe("profileUpdate", () => {
     });
   });
 
+  it("clears a stored state or ZIP that isn't valid when the own address is turned off", () => {
+    const stale: OwnProfile = { ...profile, address_line1: null, city: null, state: "Illinoisx", postal_code: "626" };
+    const form = { ...profileForm(stale, household), different_address: false };
+    expect(profileUpdate(form, stale, household, OPEN)).toEqual({ update: { state: null, postal_code: null } });
+  });
+
   it("starts unmarked for a member who uses the household's address", () => {
     const shared: OwnProfile = { ...profile, address_line1: null, city: null, state: null, postal_code: null };
     expect(profileForm(shared, household).different_address).toBe(false);

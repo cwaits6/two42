@@ -2,6 +2,7 @@ import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
+import type { WriteResult } from "@/data/backend";
 import { photoLinks } from "@/data/photoLinks";
 import type { Gender, OwnHousehold, OwnProfile } from "@/data/types";
 import { logError } from "@/log";
@@ -81,17 +82,15 @@ function PhotoCard({ profile, onChanged }: { profile: OwnProfile; onChanged: () 
 
   async function run(
     action: "upload" | "remove",
-    write: () => Promise<{ ok: true } | { ok: false; message: string } | null>,
+    write: () => Promise<WriteResult | null>,
   ) {
     setBusy(action);
     setFailure(null);
     const result = await write();
     setBusy(null);
     if (!result) return;
-    if (!result.ok) {
-      setFailure(result.message);
-      return;
-    }
+    if (!result.ok) setFailure(result.message);
+    if (!result.ok && !result.changed) return;
     // The new photo is stored under the same value, so its old link must not be reused.
     if (profile.avatar_url) photoLinks.forget(profile.avatar_url);
     onChanged();

@@ -31,8 +31,11 @@ export class ReadError extends Error {
   }
 }
 
-/** What a write returns: the refusal message is shown as is, so it is always copy, never server text. */
-export type WriteResult = { ok: true } | { ok: false; message: string };
+/**
+ * What a write returns: the refusal message is shown as is, so it is always copy, never server text.
+ * `changed` marks a refusal that came after part of the write had landed, so the caller still reloads.
+ */
+export type WriteResult = { ok: true } | { ok: false; message: string; changed?: true };
 
 /** A posted comment's id and time, for the thread to show it without reading the wall again. */
 export type CommentPosted = { ok: true; id: string; created_at: string } | { ok: false; message: string };

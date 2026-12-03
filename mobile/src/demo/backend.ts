@@ -4,6 +4,7 @@ import type { AuthEvent, AuthPort } from "@/auth/session";
 import type { Backend } from "@/data/backend";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
+import { phoneOwner } from "@/data/supabaseBackend";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -477,14 +478,18 @@ export function createDemoBackend(): Backend {
     async ownHousehold(viewer, profile) {
       const household = DEMO_HOUSEHOLDS.find((h) => h.id === profile.family_id);
       if (!household) return null;
-      return {
+      const people = peopleIn(household.id).filter((p) => p.id !== viewer.userId);
+      const details = {
         ...household,
         address_line2: null,
         photo_url: null,
-        phoneOwner: null,
         phone_profile_id: null,
         ...householdEdits.get(household.id),
-        people: peopleIn(household.id).filter((p) => p.id !== viewer.userId),
+      };
+      return {
+        ...details,
+        phoneOwner: phoneOwner(details.phone_profile_id, viewer.userId, profile, people),
+        people,
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
     },

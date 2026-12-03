@@ -91,6 +91,8 @@ export function profileForm(profile: OwnProfile, household: HouseholdAddress): P
   };
 }
 
+const ADDRESS_COLUMNS = ["address_line1", "address_line2", "city", "state", "postal_code"] as const;
+
 function normalized(form: ProfileForm, ownAddress: boolean): ProfileUpdate {
   const birthday = { month: form.birth_month.trim(), day: form.birth_day.trim(), year: form.birth_year.trim() };
   return {
@@ -169,6 +171,12 @@ export function profileUpdate(
   const locked = new Set<string>(PROFILE_LOCKABLE.filter((field) => locks[field]).flatMap((field) => FIELD_COLUMNS[field]));
   for (const [key, value] of Object.entries(next) as [keyof ProfileUpdate, unknown][]) {
     if (stored[key] !== value && !locked.has(key)) (update as Record<string, unknown>)[key] = value;
+  }
+  // A stored value the normalizers can't read also normalizes to null, so it would pass for already cleared.
+  if (!ownAddress) {
+    for (const key of ADDRESS_COLUMNS) {
+      if (original[key] !== null && !locked.has(key)) update[key] = null;
+    }
   }
   return { update };
 }

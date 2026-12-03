@@ -181,7 +181,8 @@ export async function uploadOwnPhoto(client: SupabaseClient, userId: string, jpe
     return { ok: false, message: UPLOAD_FAILED };
   }
   const stored = bucket.getPublicUrl(key).data.publicUrl;
-  return (await setOwnPhoto(client, userId, stored)) ? { ok: true } : { ok: false, message: UPLOAD_FAILED };
+  // The image is already replaced at its key, so a failed profile update still changes what is shown.
+  return (await setOwnPhoto(client, userId, stored)) ? { ok: true } : { ok: false, message: UPLOAD_FAILED, changed: true };
 }
 
 /**
@@ -192,11 +193,12 @@ export async function uploadOwnPhoto(client: SupabaseClient, userId: string, jpe
 export async function removeOwnPhoto(client: SupabaseClient, userId: string): Promise<WriteResult> {
   if (!(await setOwnPhoto(client, userId, null))) return { ok: false, message: REMOVE_FAILED };
   const key = await ownPhotoKey(client, userId);
-  if (!key) return { ok: false, message: REMOVE_FAILED };
+  if (!key) return { ok: false, message: REMOVE_FAILED, changed: true };
   const { data, error } = await client.storage.from(AVATARS).remove([key]);
   if (error) {
     logError("Photo delete failed", error, { route: ROUTE, step: AVATARS });
-    return { ok: false, message: REMOVE_FAILED };
+    // The profile is already cleared, so the caller must reload even though this failed.
+    return { ok: false, message: REMOVE_FAILED, changed: true };
   }
   // Already gone, or stored under an older key: the profile no longer points at it either way.
   if ((data?.length ?? 0) === 0) logWarn("Photo delete removed nothing", undefined, { route: ROUTE, step: AVATARS });

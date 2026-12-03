@@ -124,7 +124,11 @@ describe("signStoredPhotos", () => {
   });
 });
 
-function ownPhotoClient({ org = ORG as string | null, rows = [{ id: USER }] as unknown[] } = {}) {
+function ownPhotoClient({
+  org = ORG as string | null,
+  rows = [{ id: USER }] as unknown[],
+  removeFails = false,
+} = {}) {
   const order: string[] = [];
   const upload = jest.fn(async (key: string) => {
     order.push(`upload ${key}`);
@@ -132,7 +136,7 @@ function ownPhotoClient({ org = ORG as string | null, rows = [{ id: USER }] as u
   });
   const remove = jest.fn(async (keys: string[]) => {
     order.push(`remove ${keys.join()}`);
-    return { data: keys.map((name) => ({ name })), error: null };
+    return removeFails ? { data: null, error: { message: "denied" } } : { data: keys.map((name) => ({ name })), error: null };
   });
   const update = jest.fn((values: Record<string, unknown>) => ({
     eq: () => ({
@@ -175,7 +179,7 @@ describe("uploadOwnPhoto", () => {
 
   it("fails when the profile update matches no row", async () => {
     const { client } = ownPhotoClient({ rows: [] });
-    await expect(uploadOwnPhoto(client, USER, new ArrayBuffer(4))).resolves.toMatchObject({ ok: false });
+    await expect(uploadOwnPhoto(client, USER, new ArrayBuffer(4))).resolves.toMatchObject({ ok: false, changed: true });
   });
 });
 
@@ -184,6 +188,15 @@ describe("removeOwnPhoto", () => {
     const { client, order } = ownPhotoClient();
     await expect(removeOwnPhoto(client, USER)).resolves.toEqual({ ok: true });
     expect(order).toEqual([`update ${JSON.stringify({ avatar_url: null })}`, `remove ${ORG}/profiles/${USER}/avatar.jpg`]);
+  });
+
+  it("reports the profile as changed when the image can't be deleted", async () => {
+    const { client } = ownPhotoClient({ removeFails: true });
+    await expect(removeOwnPhoto(client, USER)).resolves.toEqual({
+      ok: false,
+      message: "Couldn't remove the photo. Try again.",
+      changed: true,
+    });
   });
 
   it("deletes nothing when the profile update matches no row", async () => {
