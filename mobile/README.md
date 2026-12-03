@@ -19,7 +19,7 @@ These are shared with the backend and must not change:
 | Bundle ID and Android package | `app.two42.mobile` |
 | URL scheme | `two42://` |
 | Expo slug | `two42` |
-| Password reset redirect | `two42://auth/callback` |
+| Password reset and email change redirect | `two42://auth/callback` |
 | Push registration | `register_push_device(p_token, p_platform)`, `unregister_push_device(p_token)` |
 | Push switches | `event_reminders`, `announcements` on the member's own `push_devices` rows |
 | Push tap data | `kind: "event_reminder"` with `groupId`, `eventId`; `kind: "announcement"` with `groupId`, `announcementId` |
@@ -139,8 +139,8 @@ Steps for the maintainer; none of them can be done from this repo.
 4. **App Store Connect**: create the app record with bundle ID
    `app.two42.mobile`, and an App Store Connect API key for `eas submit`.
 5. **Supabase redirect URL**: add `two42://auth/callback` to the allowed
-   redirect URLs of the staging and production projects, or the reset link
-   cannot open the app.
+   redirect URLs of the staging and production projects, or the reset and
+   email change confirmation links cannot open the app.
 6. **EAS environment variables** for `preview` and `production`: the three
    `EXPO_PUBLIC_` values above, pointing at staging for test builds.
 7. Build and submit:

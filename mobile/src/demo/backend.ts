@@ -201,6 +201,10 @@ function demoAuth(state: { session: Session | null }): AuthPort {
   const emit = (event: AuthEvent) => listeners.forEach((listener) => listener(event, state.session));
   const ok = { error: null };
   return {
+    getUser: async () => ({
+      data: { user: state.session ? { id: state.session.user.id, email: person(state.session.user.id).email ?? undefined } : null },
+      error: null,
+    }),
     getSession: async () => ({ data: { session: state.session }, error: null }),
     onAuthStateChange(callback) {
       listeners.add(callback);

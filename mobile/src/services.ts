@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 
+import { createAccount } from "@/auth/account";
 import { createSessionStore } from "@/auth/session";
 import { DEMO_MODE, RESET_REDIRECT } from "@/config";
 import type { Backend } from "@/data/backend";
@@ -27,6 +28,8 @@ export const session = createSessionStore(backend.auth, {
   redirectTo: RESET_REDIRECT,
   beforeSignOut: () => unregisterThisDevice(pushDevices),
 });
+
+export const account = createAccount(backend.auth, { redirectTo: RESET_REDIRECT });
 
 session.subscribe(() => {
   if (session.get().status === "signedOut") resumeRegistration();
