@@ -10,7 +10,7 @@ The iPhone app is in testing. Builds go to TestFlight, Apple's app for installin
 
 ## When a new build is made
 
-Every change to the app that reaches `main` starts a new build. The build runs on Expo's servers, which sign it and upload it to TestFlight. Allow about 15 to 25 minutes for the build and another 10 to 20 for Apple to process it. TestFlight then shows the new version.
+Changes to the app that reach `main` start a new build. If several land while a build is waiting to start, they share one build that includes all of them. The build runs on Expo's servers, which sign it and upload it to TestFlight. Allow about 15 to 25 minutes for the build and another 10 to 20 for Apple to process it. TestFlight then shows the new version.
 
 To build something that isn't on `main` yet, such as a pull request's branch:
 
@@ -25,6 +25,7 @@ The run's log links to the build on Expo, where you can follow it.
 1. In [App Store Connect](https://appstoreconnect.apple.com), open **Apps** › **two42** › **TestFlight**.
 2. Under **Internal Testing**, open the testing group, or click **+** to make one.
 3. Add the person. They must be a user on your App Store Connect team.
+4. Check that the group has **Enable automatic distribution** on. If it is off, open the build in TestFlight and use **Add Builds** to give the group each build it should get.
 
 The tester then:
 

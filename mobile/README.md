@@ -161,6 +161,9 @@ Set up once, outside this repo:
 - Expo organization `two42` with project `@two42/two42`, and its iOS
   credentials in EAS: App Store Connect API key, distribution certificate,
   App Store provisioning profile and push key (`npx eas-cli credentials`).
+- `submit.staging.ios.ascAppId` in `eas.json`: the Apple ID of the app in App
+  Store Connect. The workflow submits non-interactively, which EAS refuses
+  without it.
 - `EXPO_TOKEN`: a repository secret holding the token of an organization robot
   user with the Developer role.
 - The three `EXPO_PUBLIC_` variables in EAS's `preview` environment.
