@@ -208,19 +208,26 @@ How it works:
   anyone it names given another relationship, the household linked elsewhere
   or holding a primary or spouse it didn't), and
   is refused while a refresh runs.
-- **Joining a household another way.** Joining from a household invite
-  (`/api/family-invites/join`) and being added with **Add a member**
-  (`/api/household/link-member`) do the same for the one person, only when
-  they had no household, through `lib/integrations/records/householdMove.ts`
-  on the service client, scoped to the invite's or the caller's org: once
-  `profiles.family_id` is written, `records_person_state.copied_at` is reset
-  so the next refresh copies them in full. Nothing about the anniversary is
-  undone first. Its source belongs to the household, so the person who moved
-  brings none, and the new household's own `records_household_anniversary`
-  row, or a first fill that keeps an entered date, decides the copy. These
-  routes don't take the refresh lock; a copy planned before the move read no
-  household and `records_apply_copy()` refuses it as `stale`. A failure is
-  logged and never fails the join.
+- **A household changing another way.** Whenever `profiles.family_id`
+  changes, the `records_household_changed` trigger resets that person's
+  `records_person_state.copied_at` in the same transaction, scoped to the
+  profile row's own `org_id`, so the next refresh copies them in full. It
+  covers every path: a church admin changing **Household** on a profile,
+  **Join this household** and **Add household** (`create_own_household()`) in
+  profile setup, a household being deleted (the foreign key sets its people's
+  `family_id` to null), a household invite (`/api/family-invites/join`),
+  **Add a member** (`/api/household/link-member`), and confirming a household.
+  Someone not linked, or never copied, has nothing to reset. Nothing about the
+  anniversary is undone first. Its source belongs to the household, so the
+  person who moved brings none, `records_anniversary_unlinked()` drops the
+  church's source of a household whose last linked spouse left, and the new
+  household's own `records_household_anniversary` row, or a first fill that
+  keeps an entered date, decides the copy. None of these paths but confirming
+  takes the refresh lock; a copy planned before the move read another
+  household or none and `records_apply_copy()` refuses it as `stale`. The two
+  routes still call `lib/integrations/records/householdMove.ts` on the service
+  client after their write; the trigger has already done the reset, so the
+  call changes no row.
 - **Relationships.** When the family's two adults are married in the records
   and both are linked, one is `primary` (whoever already is, in the household)
   and the other `spouse`. A child in the records becomes `child`. Anyone whose

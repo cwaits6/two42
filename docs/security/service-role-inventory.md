@@ -1174,6 +1174,16 @@ household edit can run it: it resolves the household from the old row
 and, when no linked spouse is left there, deletes only that household's
 `records` row with `org_id = old.org_id`. `set search_path = ''`, everything
 schema-qualified, EXECUTE revoked from `public`, `anon` and `authenticated`.
+`records_household_changed()` is an `AFTER UPDATE OF family_id` trigger on
+`profiles`, fired only when the household differs, `SECURITY DEFINER` so a
+church admin's or a member's own household change, and a household delete's
+foreign-key action, can run it: it sets `copied_at` to null on the one
+`records_person_state` row with `org_id = new.org_id and profile_id = new.id`,
+the changed profile row's own org and id, and takes no parameter. `set
+search_path = ''`, everything schema-qualified, EXECUTE revoked from `public`,
+`anon` and `authenticated`. Pinned by
+`supabase/tests/church_records_household_change_suite.sql`, which also shows
+another church's rows unchanged.
 `records_person_lock(_org_id, _profile_id)` (`SECURITY INVOKER`, service
 role only) takes a transaction advisory lock on that org and person.
 `records_person_link_lock()`, a `BEFORE INSERT OR UPDATE OF profile_id` trigger
