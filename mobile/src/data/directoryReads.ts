@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
+import { CONTROL } from "@/shared/branding";
 import { toDiscoverableGroup, type DiscoverableGroup } from "@/shared/joining";
 
 import { ReadError } from "./backend";
@@ -26,10 +27,13 @@ async function allRows(read: (from: number, to: number) => PromiseLike<Page>, wh
   }
 }
 
-/** The church's own name for itself, as the web app shows it. */
-export function directoryOrgName(displayName: unknown, churchName: string | null): string {
-  if (typeof displayName === "string" && displayName.trim()) return displayName.trim();
-  return churchName ?? "your church";
+/** The web app's name for a church that has set no display name. */
+const DEFAULT_NAME = "two42";
+
+/** The church's display name as the web app shows it: control characters stripped, and the web's default when blank. */
+export function directoryOrgName(displayName: unknown): string {
+  const name = typeof displayName === "string" ? displayName.replace(CONTROL, "").trim() : "";
+  return name !== "" ? name : DEFAULT_NAME;
 }
 
 export type HouseholdRow = Omit<DirectoryHouseholdFull, "people">;
@@ -120,7 +124,7 @@ export async function readDirectory(
     rosters,
     orgVisible: org?.directory_visibility === "org",
     discoveryOn: org?.group_discovery === true,
-    orgName: directoryOrgName(org?.display_name, viewer.churchName),
+    orgName: directoryOrgName(org?.display_name),
   };
 }
 

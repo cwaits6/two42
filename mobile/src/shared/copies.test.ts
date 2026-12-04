@@ -29,30 +29,19 @@ const COPIES: Record<string, string> = {
 const MEMBER_COPIES: Record<string, string> = {
   "log.ts": "lib/log/core.ts",
   "shared/avatarCrop.ts": "lib/avatarCrop.ts",
+  "shared/branding.ts": "lib/branding.ts",
+  "shared/calendarViewState.ts": "components/events/calendarViewState.ts",
   "shared/celebrations.ts": "components/directory/celebrations.ts",
   "shared/directoryDates.ts": "components/directory/utils.ts",
   "shared/householdPeople.ts": "components/directory/householdPeople.ts",
   "shared/joining.ts": "lib/groups/joining.ts",
+  "shared/prayerComments.ts": "lib/prayer/comments.ts",
+  "shared/prayerThread.ts": "components/prayer/PrayerThread.tsx",
   "shared/recordsCopy.ts": "supabase/functions/_shared/records-copy.ts",
   "shared/recordsHouseholds.ts": "supabase/functions/_shared/records-households.ts",
   "shared/recordsLabels.ts": "lib/integrations/records/labels.ts",
+  "shared/weekGrid.ts": "components/events/weekGrid.ts",
 };
-
-// Owners whose paths .github/workflows/mobile.yml does not list yet: their copies are still compared on
-// every mobile run, but a web-only change to them does not start one. Remove each once its path is listed.
-const AWAITING_TRIGGER = new Set([
-  "components/directory/scope.ts",
-  "components/directory/celebrations.ts",
-  "components/directory/utils.ts",
-  "components/directory/householdPeople.ts",
-  "lib/groups/joining.ts",
-  "lib/avatarCrop.ts",
-  "lib/grade.ts",
-  "lib/integrations/records/labels.ts",
-  "lib/storagePaths.ts",
-  "supabase/functions/_shared/records-copy.ts",
-  "supabase/functions/_shared/records-households.ts",
-]);
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
 
@@ -105,14 +94,8 @@ describe("copies of web-app modules", () => {
   it("runs the mobile checks when an owner changes", () => {
     const workflow = read(".github/workflows/mobile.yml", REPO);
     for (const owner of [...Object.values(COPIES), ...Object.values(MEMBER_COPIES), "lib/profileColumns.ts"]) {
-      if (AWAITING_TRIGGER.has(owner)) continue;
-      expect(workflow.split(`- "${owner}"`)).toHaveLength(3);
+      expect([owner, workflow.split(`- "${owner}"`).length]).toEqual([owner, 3]);
     }
-  });
-
-  it("lists an owner as awaiting its trigger only while mobile.yml lacks it", () => {
-    const workflow = read(".github/workflows/mobile.yml", REPO);
-    for (const owner of AWAITING_TRIGGER) expect([owner, workflow.split(`- "${owner}"`).length]).toEqual([owner, 1]);
   });
 
   it.each(Object.entries(COPIES))("%s matches %s", (copy, owner) => {

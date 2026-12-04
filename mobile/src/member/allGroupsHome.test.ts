@@ -1,6 +1,6 @@
 import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types";
 
-import { buildAllGroupsHome, nextLine, readAllGroupsHome } from "./allGroupsHome";
+import { buildAllGroupsHome, nextEvent, nextLine, readAllGroupsHome, thisWeek } from "./allGroupsHome";
 
 const now = new Date("2026-12-01T12:00:00Z");
 const zone = "America/Chicago";
@@ -81,6 +81,20 @@ describe("All groups Home", () => {
     expect(home.cards[0].next?.id).toBe("started");
   });
 
+  it("keeps an event as a card's Next for three hours after it ends, then moves on", () => {
+    const ended = (hoursAgo: number) => ({
+      ...event("ended", "a", new Date(now.getTime() - (hoursAgo + 1) * 3_600_000).toISOString()),
+      end_time: new Date(now.getTime() - hoursAgo * 3_600_000).toISOString(),
+    });
+    const later = event("later", "a", "2026-12-03T01:00:00Z");
+    expect(nextEvent([ended(2), later], now)?.id).toBe("ended");
+    expect(nextEvent([ended(4), later], now)?.id).toBe("later");
+    expect(nextEvent([ended(4)], now)).toBeNull();
+    const home = buildAllGroupsHome([{ group: a, events: [ended(2), later], announcements: [] }], now);
+    expect(home.cards[0].next?.id).toBe("ended");
+    expect(home.thisWeek.map(({ item }) => item.id)).toEqual(["later"]);
+  });
+
   it("keeps the three newest announcements across groups, newest first", () => {
     const home = buildAllGroupsHome(
       [
@@ -118,6 +132,18 @@ describe("All groups Home", () => {
     ]);
   });
 
+  it("lists the same week on a group's own Home: not yet started, and inside seven days", () => {
+    const events = [
+      event("under-way", "a", "2026-12-01T11:30:00Z"),
+      event("starting", "a", "2026-12-01T12:00:00Z"),
+      event("sixth-day", "a", "2026-12-07T12:00:00Z"),
+      event("a-week-out", "a", "2026-12-08T12:00:00Z"),
+    ];
+    expect(thisWeek(events, now).map((e) => e.id)).toEqual(["starting", "sixth-day"]);
+    const home = buildAllGroupsHome([{ group: a, events, announcements: [] }], now);
+    expect(home.thisWeek.map(({ item }) => item.id)).toEqual(thisWeek(events, now).map((e) => e.id));
+  });
+
   it("writes the next line as the web does", () => {
     expect(nextLine(null, zone)).toBe("No upcoming events");
     expect(nextLine(event("e", "a", "2026-12-02T01:00:00Z"), zone)).toBe("Next: Tuesday · 7:00 PM");
@@ -125,11 +151,16 @@ describe("All groups Home", () => {
 
   it("reads every group's events and three newest announcements", async () => {
     const backend = {
-      upcomingEvents: jest.fn(async (_viewer: Viewer, groupId: string) => [event(`${groupId}1`, groupId, "2026-12-02T01:00:00Z")]),
+      upcomingEvents: jest.fn(async (_viewer: Viewer, groupId: string, _endedGraceMs?: number) => [
+        event(`${groupId}1`, groupId, "2026-12-02T01:00:00Z"),
+      ]),
       announcements: jest.fn(async (_viewer: Viewer, _groupId: string, _limit?: number) => [] as Announcement[]),
     };
     const home = await readAllGroupsHome(backend, viewer, [a, b], now);
-    expect(backend.upcomingEvents.mock.calls.map((call) => call[1])).toEqual(["a", "b"]);
+    expect(backend.upcomingEvents.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+      ["a", 3 * 60 * 60 * 1000],
+      ["b", 3 * 60 * 60 * 1000],
+    ]);
     expect(backend.announcements.mock.calls.map((call) => [call[1], call[2]])).toEqual([
       ["a", 3],
       ["b", 3],

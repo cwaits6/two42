@@ -8,7 +8,7 @@ import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shar
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
-import { currentAndUpcomingEvents } from "./currentEvents";
+import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups } from "./directoryReads";
@@ -270,9 +270,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       return (data as Announcement | null) ?? null;
     },
 
-    async upcomingEvents(viewer, groupId) {
+    async upcomingEvents(viewer, groupId, endedGraceMs) {
       const now = new Date();
-      const recentFrom = new Date(now.getTime() - DAY_MS).toISOString();
+      const recentFrom = lookbackStart(now, endedGraceMs).toISOString();
       const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
       // Older rows are read apart so a long history can't push upcoming dates past the row limit:
       // live series anchors, and edited dates whose series date is still ahead. A series that ended
@@ -319,7 +319,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const error = recent.error ?? older.error;
       if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
       const rows = [...older.data, ...recent.data];
-      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead);
+      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead, endedGraceMs);
     },
 
     async event(viewer, groupId, eventId, occurrence): Promise<EventDetail | null> {

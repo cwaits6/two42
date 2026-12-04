@@ -78,6 +78,45 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-4-event
 - tapOn:
     id: "BackButton"
+# Month and Week open on today, which the retreat covers without starting on
+# it. The view switch is at the top of the page, so each change of view
+# scrolls back up to it; List is chosen again at the end because the view is
+# remembered.
+- scrollUntilVisible:
+    element:
+      text: "Month"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "Month"
+- scrollUntilVisible:
+    element:
+      text: ".*Weekend Retreat.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-4b-month
+- scrollUntilVisible:
+    element:
+      text: "Week"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "Week"
+- scrollUntilVisible:
+    element:
+      text: ".*Weekend Retreat.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-4c-week
+- scrollUntilVisible:
+    element:
+      text: "List"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "List"
 - runFlow:
     file: open-tab.yaml
     env:

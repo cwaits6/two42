@@ -113,6 +113,16 @@ function seedEvents(): Event[] {
       recurrence_frequency: "weekly",
       recurrence_end_mode: "never",
     }),
+    // Runs over three days around today, so Month and Week show one event on each day it covers.
+    event({
+      id: "e0000000-0000-0000-0000-000000000005",
+      group_id: GROUP_A,
+      title: "Weekend Retreat",
+      description: "Two nights away together. Bring a sleeping bag.",
+      location: "Camp Sample",
+      start_time: daysFromToday(-1, "18:00"),
+      end_time: daysFromToday(1, "12:00"),
+    }),
   ];
 }
 
@@ -351,13 +361,14 @@ export function createDemoBackend(): Backend {
       return announcements.find((a) => a.group_id === groupId && a.id === id) ?? null;
     },
 
-    async upcomingEvents(_viewer, groupId) {
+    async upcomingEvents(_viewer, groupId, endedGraceMs) {
       const end = new Date(Date.now() + 120 * 24 * 60 * 60 * 1000);
       return currentAndUpcomingEvents(
         events.filter((e) => e.group_id === groupId),
         ZONE,
         new Date(),
         end,
+        endedGraceMs,
       );
     },
 

@@ -98,7 +98,7 @@ describe("the directory read", () => {
     expect(read.households[0]).toMatchObject({ anniversary_month: 6, anniversary_day: 9, anniversary_year: 2012 });
     expect(read.households[0].people.map((p) => p.id)).toEqual(["u1", "f1"]);
     expect(read.households[0].family_members_list).toHaveLength(2);
-    expect(read).toMatchObject({ orgVisible: false, discoveryOn: true, orgName: "Grace Church" });
+    expect(read).toMatchObject({ orgVisible: false, discoveryOn: true, orgName: "two42" });
   });
 
   it("offers everyone in the church only when the church lists everyone", async () => {
@@ -116,7 +116,7 @@ describe("the directory read", () => {
     const { client } = stubClient(tables({ organizations: failed }));
     const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
     expect(read.people).toHaveLength(2);
-    expect(read).toMatchObject({ orgVisible: false, discoveryOn: false, orgName: "Grace Church" });
+    expect(read).toMatchObject({ orgVisible: false, discoveryOn: false, orgName: "two42" });
   });
 
   it("fails when the people, households or rosters can't be read", async () => {
@@ -171,9 +171,18 @@ describe("the directory's groups", () => {
 });
 
 describe("directoryOrgName", () => {
-  it("prefers the church's display name, then its name", () => {
-    expect(directoryOrgName(" Grace ", "Grace Church")).toBe("Grace");
-    expect(directoryOrgName("  ", "Grace Church")).toBe("Grace Church");
-    expect(directoryOrgName(null, null)).toBe("your church");
+  it("is the church's display name, trimmed", () => {
+    expect(directoryOrgName(" Grace ")).toBe("Grace");
+  });
+
+  it("falls back to the web app's default name, never the church's stored name", () => {
+    expect(directoryOrgName("  ")).toBe("two42");
+    expect(directoryOrgName(null)).toBe("two42");
+    expect(directoryOrgName(42)).toBe("two42");
+  });
+
+  it("strips control characters as the web app does", () => {
+    expect(directoryOrgName("Grace\r\nChurch\u0007")).toBe("GraceChurch");
+    expect(directoryOrgName("\u0000\u009f")).toBe("two42");
   });
 });

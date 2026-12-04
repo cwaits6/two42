@@ -3,26 +3,14 @@ import { StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import type { NewPrayerComment, PrayerComment, PrayerWallRow } from "@/data/types";
-import { prayerAuthorLabel, timeAgo } from "@/shared/prayer";
+import { timeAgo } from "@/shared/prayer";
+import { COMMENT_TEXT_MAX } from "@/shared/prayerComments";
+import { askerLabel, commentWriterLabel } from "@/shared/prayerThread";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
-
-/** The web app's limit, counted in characters as a person sees them; a UTF-16 maxLength never passes it. */
-const COMMENT_TEXT_MAX = 500;
-
-/** A hidden-name comment shows Anonymous to everyone, its writer included; they also see "You". */
-export function commentWriterLabel(comment: PrayerComment): string {
-  return prayerAuthorLabel({ ...comment, is_anonymous: comment.hide_name });
-}
-
-/** Who a private comment reaches, named only when the request is by name. */
-export function askerLabel(row: PrayerWallRow): string {
-  const label = prayerAuthorLabel(row);
-  return row.is_anonymous || label === "A member" ? "the person who asked" : label;
-}
 
 export function PrayerThread({
   request,
@@ -124,6 +112,7 @@ function CommentForm({
         value={body}
         onChangeText={setBody}
         multiline
+        // Counted in characters as a person sees them on the web; a UTF-16 maxLength never passes that limit.
         maxLength={COMMENT_TEXT_MAX}
         editable={!busy}
         error={error}

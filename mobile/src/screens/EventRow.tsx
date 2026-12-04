@@ -8,8 +8,8 @@ import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { PressableCard } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
-export function eventSummary(event: Event, zone: string): string {
-  return [formatEventTime(event.start_time, zone), event.location].filter(Boolean).join(" · ");
+export function eventSummary(event: Event, zone: string, timeLabel?: string): string {
+  return [timeLabel ?? formatEventTime(event.start_time, zone), event.location].filter(Boolean).join(" · ");
 }
 
 /** A date tile, the event's title, and its time and place. */
@@ -20,6 +20,7 @@ export function EventRow({
   selected,
   showTile = true,
   groupName,
+  timeLabel,
 }: {
   event: Event;
   zone: string;
@@ -27,7 +28,10 @@ export function EventRow({
   selected?: boolean;
   showTile?: boolean;
   groupName?: string;
+  /** Shown in place of the start time, for a day's row of an event that runs over several days. */
+  timeLabel?: string;
 }) {
+  const summary = eventSummary(event, zone, timeLabel);
   const tile = dateTile(event.start_time, zone);
   const stacked = useStacked();
   return (
@@ -45,7 +49,7 @@ export function EventRow({
       <View style={styles.text}>
         <Text variant="bodyStrong">{event.title}</Text>
         <Text variant="callout" color={colors.muted}>
-          {groupName ? `${groupName} · ${eventSummary(event, zone)}` : eventSummary(event, zone)}
+          {groupName ? `${groupName} · ${summary}` : summary}
         </Text>
       </View>
     </PressableCard>

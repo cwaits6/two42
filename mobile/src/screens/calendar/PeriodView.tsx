@@ -15,9 +15,10 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { DayGrid } from "./DayGrid";
-import { datesByDay, dayTitle, monthPeriod, step, weekPeriod, type PeriodUnit } from "./grid";
+import { datesByDay, dayTitle, monthPeriod, spanLabel, step, weekPeriod, type PeriodUnit } from "./grid";
 import { occurrenceHref, occurrenceKey, splitKey } from "./occurrence";
 import { PeriodNav } from "./PeriodNav";
+import { useDeviceWeekStart } from "./weekStart";
 
 /** A month or a week of days; the chosen day's events are listed under them. */
 export function PeriodView({ unit, viewSwitch }: { unit: PeriodUnit; viewSwitch: ReactNode }) {
@@ -26,7 +27,8 @@ export function PeriodView({ unit, viewSwitch }: { unit: PeriodUnit; viewSwitch:
   const today = DateTime.now().setZone(zone).startOf("day");
   const [anchor, setAnchor] = useState<DateTime>(today);
   const [picked, setPicked] = useState<string | null>(null);
-  const period = unit === "month" ? monthPeriod(anchor, today) : weekPeriod(anchor, today);
+  const firstDay = useDeviceWeekStart();
+  const period = unit === "month" ? monthPeriod(anchor, today, firstDay) : weekPeriod(anchor, today, firstDay);
   const from = period.from.toISOString();
 
   const { state, refresh, refreshing, reload } = useLoad(
@@ -35,8 +37,10 @@ export function PeriodView({ unit, viewSwitch }: { unit: PeriodUnit; viewSwitch:
     "/g/[groupId]/calendar",
   );
   const byDay = useMemo(
-    () => (state.status === "ready" ? datesByDay(state.data, zone) : new Map<string, Event[]>()),
-    [state, zone],
+    () => (state.status === "ready" ? datesByDay(state.data, zone, period.days) : new Map<string, Event[]>()),
+    // The period's days are rebuilt on every render; the unit, first instant and first weekday decide them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, zone, unit, from, firstDay],
   );
   const counts = useMemo(() => new Map([...byDay].map(([key, dates]) => [key, dates.length])), [byDay]);
   const selection = useSelection<string>((key) => occurrenceHref(group.groupId, key));
@@ -65,6 +69,7 @@ export function PeriodView({ unit, viewSwitch }: { unit: PeriodUnit; viewSwitch:
             key={key}
             event={event}
             zone={zone}
+            timeLabel={spanLabel(event, zone) ?? undefined}
             showTile={false}
             selected={selection.selected === key}
             onPress={() => selection.open(key)}

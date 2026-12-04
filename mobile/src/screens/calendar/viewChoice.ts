@@ -2,15 +2,9 @@ import { useEffect, useState } from "react";
 
 import type { KeyValueStorage } from "@/groups/activeGroup";
 import { logWarn } from "@/log";
+import { CALENDAR_VIEWS, type CalendarView } from "@/shared/calendarViewState";
 
-export type CalendarView = "month" | "week" | "list";
-
-/** The web calendar's switch, in its order and words. */
-export const CALENDAR_VIEWS: { value: CalendarView; label: string }[] = [
-  { value: "month", label: "Month" },
-  { value: "week", label: "Week" },
-  { value: "list", label: "List" },
-];
+export { CALENDAR_VIEWS, type CalendarView };
 
 const KEY = "two42.calendarView";
 /** A phone's first view, as on the web. */

@@ -16,6 +16,7 @@ import type {
   NewHouseholdPerson,
   OwnHousehold,
   OwnProfile,
+  PostedPrayerComment,
   PrayerBoard,
   PrayerWallRow,
   ProfileUpdate,
@@ -38,7 +39,7 @@ export class ReadError extends Error {
 export type WriteResult = { ok: true } | { ok: false; message: string; changed?: true };
 
 /** A posted comment's id and time, for the thread to show it without reading the wall again. */
-export type CommentPosted = { ok: true; id: string; created_at: string } | { ok: false; message: string };
+export type CommentPosted = ({ ok: true } & PostedPrayerComment) | { ok: false; message: string };
 
 /** `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read. */
 export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | "unavailable" | null };
@@ -54,8 +55,8 @@ export type Backend = {
   memberships(viewer: Viewer): Promise<GroupMembership[]>;
   announcements(viewer: Viewer, groupId: string, limit?: number): Promise<Announcement[]>;
   announcement(viewer: Viewer, groupId: string, id: string): Promise<Announcement | null>;
-  /** Upcoming dates in the group, repeating events expanded. */
-  upcomingEvents(viewer: Viewer, groupId: string): Promise<Event[]>;
+  /** Upcoming dates in the group, repeating events expanded; `endedGraceMs` keeps a date that long after it ends. */
+  upcomingEvents(viewer: Viewer, groupId: string, endedGraceMs?: number): Promise<Event[]>;
   /** One date of an event; `occurrence` picks a date of a repeating one. */
   event(viewer: Viewer, groupId: string, eventId: string, occurrence: string | null): Promise<EventDetail | null>;
   setReply(viewer: Viewer, event: Event, status: RsvpStatus | null): Promise<WriteResult>;
@@ -68,7 +69,7 @@ export type Backend = {
   saveProfile(viewer: Viewer, update: ProfileUpdate): Promise<WriteResult>;
   ownHousehold(viewer: Viewer, profile: OwnProfile): Promise<OwnHousehold | null>;
   saveHousehold(viewer: Viewer, householdId: string, update: HouseholdUpdate): Promise<WriteResult>;
-  /** Dates in the group starting from `from` up to `to`, past ones included, repeating events expanded. */
+  /** Dates in the group that fall between `from` and `to`, past ones and ones begun before `from` included, repeating events expanded. */
   eventsBetween(viewer: Viewer, groupId: string, from: Date, to: Date): Promise<Event[]>;
   /** The group's requests and the comments the viewer may read. */
   prayerBoard(viewer: Viewer, groupId: string): Promise<PrayerBoard>;
