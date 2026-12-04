@@ -2939,6 +2939,11 @@ begin
   ) then
     return 'unlinked';
   end if;
+  -- A copy read before the person changed household would set copied_at over
+  -- the reset the move asked for, so the next refresh would skip them.
+  if _expected ? 'family' and _person.family_id::text is distinct from (_expected ->> 'family') then
+    return 'stale';
+  end if;
 
   for _key in select jsonb_object_keys(coalesce(_expected -> 'profile', '{}'::jsonb)) loop
     if public.records_pick(to_jsonb(_person), array[_key]) <> public.records_pick(_expected -> 'profile', array[_key]) then
@@ -3440,6 +3445,21 @@ $$;
 
 
 ALTER FUNCTION "public"."records_grade_member_edit"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."records_household_changed"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  update public.records_person_state set copied_at = null
+   where org_id = new.org_id and profile_id = new.id and copied_at is not null;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."records_household_changed"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."records_household_member_edit"() RETURNS "trigger"
@@ -10021,6 +10041,10 @@ CREATE OR REPLACE TRIGGER "records_grade_member_edit" BEFORE UPDATE OF "graduati
 
 
 
+CREATE OR REPLACE TRIGGER "records_household_changed" AFTER UPDATE OF "family_id" ON "public"."profiles" FOR EACH ROW WHEN (("old"."family_id" IS DISTINCT FROM "new"."family_id")) EXECUTE FUNCTION "public"."records_household_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "records_household_member_edit" BEFORE UPDATE OF "anniversary_month", "anniversary_day", "anniversary_year" ON "public"."family_units" FOR EACH ROW EXECUTE FUNCTION "public"."records_household_member_edit"();
 
 
@@ -13028,6 +13052,11 @@ GRANT ALL ON FUNCTION "public"."records_field_columns"("_field" "text") TO "serv
 
 REVOKE ALL ON FUNCTION "public"."records_grade_member_edit"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."records_grade_member_edit"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."records_household_changed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."records_household_changed"() TO "service_role";
 
 
 
