@@ -3,6 +3,8 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 /** The build-time switch for the fixture backend used by the simulator checks in CI. */
 const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
 
+export const EAS_PROJECT_ID = "9d3eae0c-2583-4c14-9d97-a918880bc22b";
+
 /**
  * Throws when the fixture backend is requested for an EAS build. EAS sets
  * EAS_BUILD_PROFILE (and EAS_BUILD) on every build it runs, local or cloud,
@@ -82,8 +84,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
   ],
-  // `eas init` gives the project id; push tokens need it.
-  extra: process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {},
+  // The Expo project (@two42/two42). Not a secret: push tokens and every `eas` command need it,
+  // and `eas` evaluates this file before it can read any environment.
+  extra: { eas: { projectId: EAS_PROJECT_ID } },
   experiments: {
     typedRoutes: true,
     reactCompiler: true,
