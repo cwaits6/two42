@@ -104,8 +104,8 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
       store.set(null);
       allGroups.set(false);
       allChosen = false;
-      await save(null);
-      await saveAll(false);
+      // Both removals start before this yields, so a choice the next member makes while they finish is not removed.
+      await Promise.all([save(null), saveAll(false)]);
     },
   };
 }

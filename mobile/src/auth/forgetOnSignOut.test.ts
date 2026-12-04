@@ -111,4 +111,16 @@ describe("forgetOnSignOut", () => {
     await settle();
     expect(phone.storage.values.get("two42.activeGroup")).toBe("g2");
   });
+
+  it("keeps choices the next member makes before the removal finishes", async () => {
+    const phone = await signedInWithChoices();
+    phone.emit("SIGNED_IN", { user: { id: "u2" } });
+    await Promise.all([phone.activeGroup.select("g2"), phone.activeGroup.showAll(true)]);
+    await settle();
+    expect([...phone.storage.values]).toEqual([
+      ["two42.activeGroup", "g2"],
+      ["two42.allGroups", "1"],
+    ]);
+    expect(phone.activeGroup.allGroups.get()).toBe(true);
+  });
 });
