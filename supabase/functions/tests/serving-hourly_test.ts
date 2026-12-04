@@ -502,15 +502,16 @@ Deno.test("a switch read that fails mails nobody, releases every claim, and is t
     failSwitchRead: true,
   });
   const { deps: d, sent } = deps();
+  let summary: Awaited<ReturnType<typeof runHourly>> | undefined;
   const lines = await logged(async () => {
-    const summary = await runHourly(
+    summary = await runHourly(
       client,
       [church("ny", "America/New_York"), church("chicago", "America/Chicago")],
       d,
     );
-    assertEquals(summary.failed.map((f) => f.org), ["ny", "chicago"]);
-    assertEquals(summary.emailsSent, 0);
   });
+  assertEquals(summary?.failed.map((f) => f.org), ["ny", "chicago"]);
+  assertEquals(summary?.emailsSent, 0);
   assertEquals(sent, []);
   assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 0);
   const sends = queriesFor(queries, "ny").filter((q) => q.table === "serving_reminder_sends");
