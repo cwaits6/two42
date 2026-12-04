@@ -20,6 +20,11 @@ These are shared with the backend and must not change:
 | URL scheme | `two42://` |
 | Expo slug | `two42` |
 | Password reset and email change redirect | `two42://auth/callback` |
+
+The development variant changes three of them, so it installs as its own app
+next to the TestFlight one: bundle ID `app.two42.mobile.dev`, scheme
+`two42-dev://`, redirect `two42-dev://auth/callback`, named "two42 Dev". See
+[Run it on your iPhone](#run-it-on-your-iphone).
 | Push registration | `register_push_device(p_token, p_platform)`, `unregister_push_device(p_token)` |
 | Push switches | `event_reminders`, `announcements` on the member's own `push_devices` rows |
 | Push tap data | `kind: "event_reminder"` with `groupId`, `eventId`; `kind: "announcement"` with `groupId`, `announcementId` |
@@ -127,6 +132,28 @@ puts it:
 
 Use `"kind": "announcement"` with `"announcementId"` for an announcement.
 
+## Run it on your iPhone
+
+```bash
+cd mobile
+npm run ios:device
+```
+
+This builds with `EXPO_PUBLIC_APP_VARIANT=development` and installs "two42 Dev"
+on the iPhone plugged into the Mac. It has its own bundle ID, so it sits next
+to the TestFlight app instead of replacing it. Xcode signs it with your Apple
+developer team the first time. If the `ios` folder was generated for the other
+variant, run `npx expo prebuild --platform ios --clean` first.
+
+Two things differ from the TestFlight app:
+
+- **Sign-in links**: add `two42-dev://auth/callback` to the allowed redirect
+  URLs of whichever Supabase project the build points at, or password reset
+  and email change links cannot open it.
+- **Push notifications**: EAS holds push credentials only for
+  `app.two42.mobile`. Notifications reach the dev app only after it gets its
+  own push credentials.
+
 ## Photos
 
 People's photos are stored in private buckets. The app signs each stored photo
@@ -156,8 +183,8 @@ Builds run on releases rather than on every push to `main` because the
 `production` profile reads EAS's `production` environment, where the three
 `EXPO_PUBLIC_` values point at production, and production only moves on a
 release. A build from `main` could call a migration or web route production
-does not have yet. To try unreleased changes on a phone, use a development
-build (`npx expo run:ios --device`) against the local stack or a test church in
+does not have yet. To try unreleased changes on a phone, use the development
+variant (`npm run ios:device`) against the local stack or a test church in
 production.
 
 Set up once, outside this repo:
