@@ -146,7 +146,9 @@ function fakeRock({ firstId = 1, staffCanWrite = false } = {}) {
     }
 
     if (method === "PATCH" && table === "GroupMembers") {
-      Object.assign(tables.GroupMembers.find((m) => m.Id === Number(rest[0])), body);
+      const member = tables.GroupMembers.find((m) => m.Id === Number(rest[0]));
+      if (!member) return json(404);
+      if (body?.GroupMemberStatus !== undefined) member.GroupMemberStatus = body.GroupMemberStatus;
       return json(204);
     }
 
