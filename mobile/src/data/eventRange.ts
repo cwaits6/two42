@@ -28,8 +28,9 @@ const repeats = (row: Event) => !row.series_id && row.recurrence_frequency !== n
 export function occurrencesBetween(rows: Event[], timeZone: string, from: Date, to: Date): Event[] {
   const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
   const start = from.getTime();
-  const seriesSpan = Math.min(SERIES_SPAN_MAX, Math.max(0, ...unique.filter(repeats).map(span)));
-  const expandFrom = start - seriesSpan;
+  const seriesSpan = Math.max(0, ...unique.filter(repeats).map(span));
+  // A date keeps its wall-clock end, so one that crosses a clock change runs longer than the first date did.
+  const expandFrom = start - Math.min(SERIES_SPAN_MAX, seriesSpan + DAY);
   // A one-off or edited date can run longer than any repeating one, so those begun earlier still are added as they are.
   const begunEarlier = unique.filter(
     (row) => !repeats(row) && !(row.series_id && row.is_cancelled) && Date.parse(row.start_time) < expandFrom,

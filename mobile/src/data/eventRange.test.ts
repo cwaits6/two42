@@ -138,6 +138,12 @@ describe("occurrencesBetween", () => {
     expect(dates.every((date) => Date.parse(date.end_time!) > from.getTime())).toBe(true);
   });
 
+  it("returns such a date in the hour the clocks going back add to it", () => {
+    const dates = occurrencesBetween([weekend], ZONE, new Date("2026-11-01T16:30:00Z"), to);
+    expect(dates[0]).toMatchObject({ start_time: "2026-10-30T23:00:00.000Z", end_time: "2026-11-01T17:00:00.000Z" });
+    expect(occurrencesBetween([weekend], ZONE, new Date("2026-11-01T17:00:00Z"), to)[0].start_time).toBe("2026-11-07T00:00:00.000Z");
+  });
+
   it("leaves out such a date when it was deleted, and shows it as edited when it was moved", () => {
     const deleted = row({
       id: "wx",
