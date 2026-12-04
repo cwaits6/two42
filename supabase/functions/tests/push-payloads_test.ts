@@ -8,6 +8,22 @@ import payloads from "../../../mobile/src/push/payloads.json" with { type: "json
 import { announcementNotice } from "../_shared/announcement-pushes.ts";
 import { eventReminderNotice } from "../_shared/event-reminders.ts";
 import type { PushData } from "../_shared/expo-push.ts";
+// Resolves only while routing.ts imports nothing; if it gains an import, move PushPayload to a file of its own.
+import type { PushPayload } from "../../../mobile/src/push/routing.ts";
+
+// True only when each type is assignable to the other; the tuples stop a union from distributing.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+// The app must route exactly what the sender writes: a change to either type fails type checking here.
+true satisfies Same<PushData, PushPayload>;
+
+// A format that differs from the sender's only in its last member must not pass. If the comparison
+// stops telling them apart, the directive below goes unused and type checking fails.
+type Drifted =
+  | { kind: "event_reminder"; groupId: string; eventId: string }
+  | { kind: "announcement"; groupId: string; announcementId: number };
+// @ts-expect-error Drifted is not the sender's format
+true satisfies Same<PushData, Drifted>;
 
 // A kind in PushData with no example fails type checking: add the example to
 // mobile/src/push/payloads.json and its route to mobile/src/push/routing.ts.
