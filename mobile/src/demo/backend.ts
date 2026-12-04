@@ -294,13 +294,15 @@ export function createDemoBackend(): Backend {
   /** A person's name as a profile read returns it: the seeded name with their profile edits over it. */
   const named = (id: string) => {
     const seeded = person(id);
-    const edits = profileEdits.get(id);
-    return {
-      first_name: edits?.first_name ?? seeded.first_name,
-      last_name: edits?.last_name ?? seeded.last_name,
-      preferred_name: edits?.preferred_name ?? null,
-      suffix: edits?.suffix ?? null,
+    // Spread, as ownProfile does, so a name the person cleared stays cleared.
+    const { first_name, last_name, preferred_name, suffix } = {
+      first_name: seeded.first_name,
+      last_name: seeded.last_name,
+      preferred_name: null,
+      suffix: null,
+      ...profileEdits.get(id),
     };
+    return { first_name, last_name, preferred_name, suffix };
   };
   const NAMELESS = { first_name: null, last_name: null, preferred_name: null, suffix: null };
   const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));

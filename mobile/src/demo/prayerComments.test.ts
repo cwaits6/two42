@@ -94,4 +94,19 @@ describe("demo prayer comments", () => {
       ["Written without a name", ...nameless],
     ]);
   });
+
+  it("leaves a cleared last name off the person's requests and comments", async () => {
+    const edited = createDemoBackend();
+    await edited.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const henry = (await edited.viewer())!;
+    const [group] = await edited.memberships(henry);
+    await edited.saveProfile(henry, { last_name: null });
+    expect((await edited.ownProfile(henry))?.profile.last_name).toBeNull();
+    expect((await edited.viewer())!.lastName).toBeNull();
+
+    await edited.addPrayerRequest(group.groupId, "Asked with one name", false);
+    const board = await edited.prayerBoard((await edited.viewer())!, group.groupId);
+    const asked = board.requests.find((r) => r.body === "Asked with one name")!;
+    expect([asked.first_name, asked.last_name]).toEqual(["Henry", null]);
+  });
 });
