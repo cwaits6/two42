@@ -30,6 +30,7 @@ interface Recorded {
   rpc?: string;
   filters: string[];
   values?: Record<string, unknown>;
+  deleted?: boolean;
   args?: unknown;
 }
 
@@ -38,6 +39,10 @@ interface FakeOptions {
   claims?: Record<string, ClaimRow[]>;
   failSettings?: boolean;
   failSettle?: boolean;
+  /** Per church, the people whose serving email switch is off. */
+  switchedOff?: Record<string, string[]>;
+  failSwitchRead?: boolean;
+  failDelete?: boolean;
   /** How many more reminders the church's daily email cap allows; unlimited when absent. */
   capLeft?: number;
 }
@@ -53,6 +58,10 @@ function fakeClient(options: FakeOptions = {}) {
       select: () => chain,
       update: (values: Record<string, unknown>) => {
         recorded.values = values;
+        return chain;
+      },
+      delete: () => {
+        recorded.deleted = true;
         return chain;
       },
       eq: (column: string, value: unknown) => {
@@ -73,6 +82,14 @@ function fakeClient(options: FakeOptions = {}) {
           const org = recorded.filters.find((f) => f.startsWith("org_id="))!.slice("org_id=".length);
           return resolve({ data: options.rows?.[org] ?? [], error: null });
         }
+        if (table === "profiles") {
+          if (options.failSwitchRead) return resolve({ data: null, error: { message: "profiles refused", code: "57014" } });
+          const org = recorded.filters.find((f) => f.startsWith("org_id="))!.slice("org_id=".length);
+          const asked = JSON.parse(recorded.filters.find((f) => f.startsWith("id in "))!.slice("id in ".length));
+          const off = (options.switchedOff?.[org] ?? []).filter((id) => asked.includes(id));
+          return resolve({ data: off.map((id) => ({ id })), error: null });
+        }
+        if (recorded.deleted) return resolve({ error: options.failDelete ? { message: "delete refused" } : null });
         return resolve({ error: options.failSettle ? { message: "settle refused" } : null });
       },
     };
@@ -224,7 +241,7 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
     ["t2", "cat@example.test", "2026-11-05", "2026-11-08"],
   ]);
 
-  const [settings, rpc, ...rest] = queries;
+  const [settings, rpc, switches, ...rest] = queries;
   const quota = rest.filter((q) => q.rpc === "email_quota_consume");
   const [settleT1, settleT2] = rest.filter((q) => q.table === "serving_reminder_sends");
   assertEquals(settings.table, "serving_team_settings");
@@ -237,7 +254,10 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
   });
   // The cap is reserved one reminder at a time, each just before its send.
   assertEquals(quota.map((q) => q.args), Array(3).fill({ _org_id: "ny", _n: 1 }));
-  assertEquals(queries.length, 7);
+  // One read of the Settings switch for everyone the claim returned.
+  assertEquals(switches.table, "profiles");
+  assertEquals(switches.filters, ["org_id=ny", 'id in ["ann","bob","cat"]', "email_announcements=false"]);
+  assertEquals(queries.length, 8);
   assertEquals(settleT1.table, "serving_reminder_sends");
   assertEquals(settleT1.values, { sent_at: NOW.toISOString() });
   assertEquals(settleT1.filters, ["org_id=ny", "team_id=t1", "send_date=2026-11-05", 'profile_id in ["ann","bob"]']);
@@ -256,10 +276,11 @@ Deno.test("a pass left unfinished by an earlier firing is picked up", async () =
   assertEquals(queries.map((q) => q.table ?? q.rpc), [
     "serving_team_settings",
     "serving_reminder_claim",
+    "profiles",
     "email_quota_consume",
     "serving_reminder_sends",
   ]);
-  assertEquals(queries[2].args, { _org_id: "ny", _n: 1 });
+  assertEquals(queries[3].args, { _org_id: "ny", _n: 1 });
 });
 
 Deno.test("a church at its daily email cap releases every claim, mails nothing, and is not a failure", async () => {
@@ -429,4 +450,112 @@ Deno.test("a settle that fails is recorded against the team after the mail went 
   const summary = await runHourly(client, [church("ny", "America/New_York")], deps().deps);
   assertEquals(summary.emailsSent, 1);
   assertEquals(summary.failedItems.map((f) => f.item), ["t1"]);
+});
+
+Deno.test("a person with the serving email switch off is not mailed, and their reminder leaves the record", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9), team("t2", 9)] },
+    claims: { ny: [claim("t1", "ann"), claim("t1", "bob"), claim("t2", "cat")] },
+    switchedOff: { ny: ["bob"] },
+  });
+  const { deps: d, sent } = deps();
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent.map((r) => r.email), ["ann@example.test", "cat@example.test"]);
+  assertEquals(summary.emailsSent, 2);
+  assertEquals(summary.emailsFailed, 0);
+  assertEquals(summary.failedItems, []);
+  const sends = queries.filter((q) => q.table === "serving_reminder_sends");
+  assertEquals(sends.filter((q) => q.deleted).map((q) => q.filters), [
+    ["org_id=ny", "team_id=t1", "send_date=2026-11-05", 'profile_id in ["bob"]'],
+  ]);
+  assertEquals(sends.filter((q) => !q.deleted).map((q) => [q.values, q.filters.at(-1)]), [
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
+    [{ sent_at: NOW.toISOString() }, 'profile_id in ["cat"]'],
+  ]);
+  // No place against the daily cap is reserved for a dropped reminder.
+  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 2);
+});
+
+Deno.test("a team whose every reminder is switched off mails nobody and settles nothing", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [claim("t1", "ann")] },
+    switchedOff: { ny: ["ann"] },
+  });
+  const { deps: d, sent } = deps();
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent, []);
+  assertEquals(summary.failed, []);
+  assertEquals(queries.map((q) => q.table ?? q.rpc), [
+    "serving_team_settings",
+    "serving_reminder_claim",
+    "profiles",
+    "serving_reminder_sends",
+  ]);
+  assertEquals(queries[3].deleted, true);
+});
+
+Deno.test("a switch read that fails mails nobody, releases every claim, and is that church's failure", async () => {
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9), team("t2", 9)], chicago: [team("t3", 8)] },
+    claims: { ny: [claim("t1", "ann"), claim("t2", "bob")], chicago: [claim("t3", "dan")] },
+    failSwitchRead: true,
+  });
+  const { deps: d, sent } = deps();
+  let summary: Awaited<ReturnType<typeof runHourly>> | undefined;
+  const lines = await logged(async () => {
+    summary = await runHourly(
+      client,
+      [church("ny", "America/New_York"), church("chicago", "America/Chicago")],
+      d,
+    );
+  });
+  assertEquals(summary?.failed.map((f) => f.org), ["ny", "chicago"]);
+  assertEquals(summary?.emailsSent, 0);
+  assertEquals(sent, []);
+  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 0);
+  const sends = queriesFor(queries, "ny").filter((q) => q.table === "serving_reminder_sends");
+  assertEquals(sends.map((q) => [q.deleted ?? false, q.values, q.filters.at(-1)]), [
+    [false, { claimed_at: null }, 'profile_id in ["ann"]'],
+    [false, { claimed_at: null }, 'profile_id in ["bob"]'],
+  ]);
+  assertEquals(
+    lines.filter((line) => line.code === "57014").map((line) => line.what),
+    ["serving reminder switch read failed", "serving reminder switch read failed"],
+  );
+});
+
+Deno.test("a dropped reminder whose delete fails is recorded against the team, and the rest still go out", async () => {
+  const { client } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [claim("t1", "ann"), claim("t1", "bob")] },
+    switchedOff: { ny: ["bob"] },
+    failDelete: true,
+  });
+  const { deps: d, sent } = deps();
+  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent.map((r) => r.email), ["ann@example.test"]);
+  assertEquals(summary.emailsSent, 1);
+  assertEquals(summary.failedItems.map((f) => f.item), ["t1"]);
+});
+
+Deno.test("the switch read and the delete stay inside the church being processed", async () => {
+  // The same person id is switched off in Chicago only; New York's reminder still goes.
+  const { client, queries } = fakeClient({
+    rows: { ny: [team("t1", 9)], chicago: [team("t2", 8)] },
+    claims: { ny: [claim("t1", "ann")], chicago: [claim("t2", "ann"), claim("t2", "dan")] },
+    switchedOff: { chicago: ["ann"] },
+  });
+  const { deps: d, sent } = deps();
+  await runHourly(client, [church("ny", "America/New_York"), church("chicago", "America/Chicago")], d);
+  assertEquals(sent.map((r) => [r.orgId, r.email]), [
+    ["ny", "ann@example.test"],
+    ["chicago", "dan@example.test"],
+  ]);
+  const added = queries.filter((q) => q.table === "profiles" || q.deleted);
+  assertEquals(added.map((q) => [q.table, q.filters[0]]), [
+    ["profiles", "org_id=ny"],
+    ["profiles", "org_id=chicago"],
+    ["serving_reminder_sends", "org_id=chicago"],
+  ]);
 });

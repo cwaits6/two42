@@ -282,7 +282,7 @@ async function runDaily(
       // inside this tenant. See the note in _shared/orgs.ts.
       const { data: signup, error: signupError } = await supabase
         .from("serving_signups")
-        .select("id, serving_signup_attendees(profiles(id, first_name, preferred_name, email, role))")
+        .select("id, serving_signup_attendees(profiles(id, first_name, preferred_name, email, email_announcements, role))")
         .eq("org_id", orgId)
         .eq("team_id", team_id)
         .eq("service_date", serviceDate)
@@ -300,6 +300,7 @@ async function runDaily(
           first_name: string | null;
           preferred_name: string | null;
           email: string | null;
+          email_announcements: boolean;
           role: string;
         } | null;
       }>;

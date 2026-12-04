@@ -183,6 +183,29 @@ describe("POST /api/serving/broadcast — email branding", () => {
   });
 });
 
+describe("POST /api/serving/broadcast — serving email switch", () => {
+  it("leaves out a member who turned serving emails off", async () => {
+    const insertSpy = vi.fn(() => ({ data: null, error: null }));
+    createClient.mockResolvedValue(makeCookieClient(insertSpy));
+    const member = { last_name: "Lee", preferred_name: null, role: "member" };
+    createServiceClient.mockResolvedValue(
+      makeServiceClient([
+        { ...member, id: "member-1", first_name: "Sam", email: "sam@example.com", email_announcements: true },
+        { ...member, id: "member-2", first_name: "Pat", email: "pat@example.com", email_announcements: false },
+      ])
+    );
+    reserveEmailQuota.mockResolvedValue(true);
+
+    const res = await POST(broadcastRequest());
+
+    expect(res.status).toBe(200);
+    expect(sendServingBroadcastEmail.mock.calls.map(([o]) => (o as { to: unknown }).to)).toEqual([
+      "sam@example.com",
+    ]);
+    expect(reserveEmailQuota).toHaveBeenCalledWith(expect.anything(), 1);
+  });
+});
+
 describe("POST /api/serving/broadcast — greeting", () => {
   it("greets each member by preferred or first name, and by no name when both are missing", async () => {
     const insertSpy = vi.fn(() => ({ data: null, error: null }));
