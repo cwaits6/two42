@@ -7,6 +7,7 @@ import { photoLinks } from "@/data/photoLinks";
 import type { Gender, OwnHousehold, OwnProfile } from "@/data/types";
 import { logError } from "@/log";
 import { useGroup } from "@/member/GroupContext";
+import { useMember } from "@/member/MemberContext";
 import { pickSquareJpeg } from "@/screens/pickPhoto";
 import {
   householdHasAddress,
@@ -156,6 +157,7 @@ function Form({
 }) {
   const { viewer } = useGroup();
   const router = useRouter();
+  const { reload } = useMember();
   // The draft is compared with the values it started from: a photo change reloads the profile, and
   // comparing with the reloaded values would write back fields changed elsewhere that were not edited here.
   const [base] = useState(() => ({ profile, household }));
@@ -184,8 +186,11 @@ function Form({
     setBusy(true);
     const saved = await backend.saveProfile(viewer, result.update);
     setBusy(false);
-    if (saved.ok) router.back();
-    else setFailure(saved.message);
+    if (saved.ok) {
+      // Home's greeting and the name on a new comment come from the member read once per sign-in.
+      reload();
+      router.back();
+    } else setFailure(saved.message);
   }
 
   const field = (key: keyof ProfileForm, label: string, extra: object = {}) => (

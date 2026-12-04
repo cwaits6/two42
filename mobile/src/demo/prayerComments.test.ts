@@ -55,4 +55,43 @@ describe("demo prayer comments", () => {
       ["Quietly", null, null],
     ]);
   });
+
+  it("shows the signed-in person's edited name on their requests and comments, old and new", async () => {
+    const edited = createDemoBackend();
+    await edited.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const before = (await edited.viewer())!;
+    const [group] = await edited.memberships(before);
+    await edited.addPrayerRequest(group.groupId, "Asked before the edit", false);
+    const other = (await edited.prayerBoard(before, group.groupId)).requests.find((r) => !r.mine)!;
+    await edited.addPrayerComment(group.groupId, other.id, { body: "Written before the edit", only_asker: false, hide_name: false });
+
+    await edited.saveProfile(before, { preferred_name: "Hank", suffix: "Jr." });
+    expect(await edited.viewer()).toMatchObject({ firstName: "Henry", preferredName: "Hank", lastName: "Mockingham", suffix: "Jr." });
+
+    await edited.addPrayerRequest(group.groupId, "Asked after the edit", false);
+    await edited.addPrayerRequest(group.groupId, "Asked without a name", true);
+    await edited.addPrayerComment(group.groupId, other.id, { body: "Written after the edit", only_asker: false, hide_name: false });
+    await edited.addPrayerComment(group.groupId, other.id, { body: "Written without a name", only_asker: false, hide_name: true });
+
+    const board = await edited.prayerBoard((await edited.viewer())!, group.groupId);
+    const name = (row: { first_name: string | null; preferred_name: string | null; last_name: string | null; suffix: string | null }) => [
+      row.first_name,
+      row.preferred_name,
+      row.last_name,
+      row.suffix,
+    ];
+    const hank = ["Henry", "Hank", "Mockingham", "Jr."];
+    const nameless = [null, null, null, null];
+    const asked = (body: string) => name(board.requests.find((r) => r.body === body)!);
+    expect(asked("Asked before the edit")).toEqual(hank);
+    expect(asked("Asked after the edit")).toEqual(hank);
+    expect(asked("Asked without a name")).toEqual(nameless);
+    expect(name(other)).toEqual([other.first_name, null, other.last_name, null]);
+    expect(name(board.requests.find((r) => r.id === other.id)!)).toEqual(name(other));
+    expect(board.comments![other.id].map((c) => [c.body, ...name(c)])).toEqual([
+      ["Written before the edit", ...hank],
+      ["Written after the edit", ...hank],
+      ["Written without a name", ...nameless],
+    ]);
+  });
 });
