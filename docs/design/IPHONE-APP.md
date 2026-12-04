@@ -52,7 +52,7 @@ Each tab's first screen has the same header:
 
 Screens further into a tab have a title and a back button, and no group chip or photo.
 
-**What each tab shows for All groups:** Home shows every group. Calendar shows the last single group chosen until the all-groups calendar is built; then it follows All groups too. Prayer stays per group, because a prayer request belongs to one group. Directory has its own **Show people from**.
+**What each tab shows for All groups:** Home shows every group. Calendar shows the last single group chosen until the all-groups calendar is built; then it follows All groups too. Prayer stays per group, because a prayer request belongs to one group. Directory has its own **Show people from**. The Group tab, like Calendar, shows the last single group chosen, with that group's name at the top of the page, so the person always knows whose pages they are; switching to another group with the chip changes it.
 
 ## The Group tab
 
