@@ -34,6 +34,9 @@ $script:ProofFacts = [ordered] @{
     ROCK_PROOF_ROCK_VERSION     = 'Rock version installed'
     ROCK_PROOF_SQL_VERSION      = 'SQL Server version'
     ROCK_PROOF_API_STATUS       = '`GET api/People?$top=1`'
+    ROCK_PROOF_SAMPLE_DATA      = 'Rock''s sample data'
+    ROCK_PROOF_SEED             = 'Fixtures seeded'
+    ROCK_PROOF_CHECK            = 'Fixtures and keys checked'
 }
 
 function Get-ProofFacts {

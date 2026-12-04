@@ -2,10 +2,14 @@
 # The first request also starts Rock, which runs its remaining migrations
 # inside it, so early attempts can time out, redirect to an error page, or
 # answer with one. Redirects are not followed, so each attempt logs the
-# status Rock itself sent.
+# status Rock itself sent. It is also how a later step waits for Rock to come
+# back after its application pool is recycled; -NoFact keeps that wait from
+# replacing the first call's result in the summary.
 param(
     [Parameter(Mandatory)] [string] $SiteUrl,
-    [int] $Minutes = 40
+    [int] $Minutes = 40,
+    [string] $KeyEnvName = 'ROCK_PROOF_API_KEY',
+    [switch] $NoFact
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +20,7 @@ $handler = New-Object System.Net.Http.HttpClientHandler
 $handler.AllowAutoRedirect = $false
 $client = New-Object System.Net.Http.HttpClient $handler
 $client.Timeout = [TimeSpan]::FromMinutes(15)
-$client.DefaultRequestHeaders.Add('Authorization-Token', (Get-RequiredEnv ROCK_PROOF_API_KEY))
+$client.DefaultRequestHeaders.Add('Authorization-Token', (Get-RequiredEnv $KeyEnvName))
 $url = [Uri]::new([Uri] $SiteUrl, 'api/People?$top=1')
 $deadline = (Get-Date).AddMinutes($Minutes)
 
@@ -55,7 +59,7 @@ try {
             }
             if ($isJson) {
                 Write-Output "GET $($url.PathAndQuery) -> 200 after $([int] ((Get-Date) - $started).TotalSeconds)s"
-                Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value '200'
+                if (-not $NoFact) { Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value '200' }
                 Write-Output "Rock returned $(@($people).Count) person record(s)."
                 return
             }
@@ -66,7 +70,7 @@ try {
         # A running Rock that refuses the key will not change its mind.
         $refused = $status -eq 401 -or $status -eq 403
         if ($refused -or (Get-Date) -ge $deadline) {
-            Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value $answer
+            if (-not $NoFact) { Add-ProofFact -Name ROCK_PROOF_API_STATUS -Value $answer }
             $excerpt = if ($body.Length -gt 2000) { $body.Substring(0, 2000) } else { $body }
             Write-Output $excerpt
             if ($refused) {

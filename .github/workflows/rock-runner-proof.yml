@@ -1,11 +1,15 @@
 name: Rock runner proof
 
-# Answers one question: can a free GitHub-hosted Windows runner build a Rock
-# from nothing (IIS, SQL Server Developer, Rock's own installer) and answer a
-# REST call made with a key created in the same run? The job summary records
-# each step's duration and the versions installed. Every credential is
-# generated inside the run, so the workflow needs no secrets. Never add a
-# pull_request or pull_request_target trigger: it runs only when dispatched.
+# Builds a Rock from nothing on a free GitHub-hosted Windows runner (IIS, SQL
+# Server Developer, Rock's own installer), then turns it into the known test
+# church the church records tests read: Rock's sample data as background, the
+# named fixtures in e2e/records-providers/rock/fixtures.mjs, a read key and a
+# write key. The job summary records each step's duration, the versions
+# installed, the fixtures read back and what each key was allowed. Every
+# credential is generated inside the run and dies with the runner, so the
+# workflow needs no secrets. The seed refuses any Rock that is not on the
+# runner itself. Never add a pull_request or pull_request_target trigger: it
+# runs only when dispatched.
 
 on:
   workflow_dispatch:
@@ -21,9 +25,9 @@ permissions:
 
 jobs:
   proof:
-    name: Install Rock and call its API
+    name: Install Rock and seed the test church
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 240
     defaults:
       run:
         shell: powershell
@@ -53,6 +57,8 @@ jobs:
           Set-ProofSecret -Name ROCK_PROOF_SQL_PASSWORD
           Set-ProofSecret -Name ROCK_PROOF_ADMIN_PASSWORD
           Set-ProofSecret -Name ROCK_PROOF_API_KEY
+          Set-ProofSecret -Name ROCK_PROOF_READ_KEY
+          Set-ProofSecret -Name ROCK_PROOF_WRITE_KEY
 
       # Rock's installer refuses a host without a dot, so not localhost.
       - name: Set Rock's address
@@ -74,6 +80,15 @@ jobs:
           Invoke-ProofStep 'Install npm packages' {
             npm ci --ignore-scripts --no-audit --no-fund
             Assert-NativeSuccess -What 'npm ci'
+          }
+
+      # Before the long install, so a broken fixture file fails in seconds.
+      - name: Run the seed's unit checks
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Run the seed''s unit checks' {
+            node --test "$env:ROCK_PROOF_SCRIPTS/*.check.mjs"
+            Assert-NativeSuccess -What 'The unit checks'
           }
 
       - name: Enable IIS with ASP.NET 4.8 and WebSockets
@@ -108,11 +123,15 @@ jobs:
             & "./$env:ROCK_PROOF_SCRIPTS/install-rock.ps1" -SitePath $env:ROCK_PROOF_SITE_PATH -ExpectedVersion $env:ROCK_PROOF_EXPECTED_VERSION
           }
 
-      - name: Create an API key in Rock's database
+      # Rock refuses security role membership over REST, so each key's role is
+      # written here, before Rock first loads its security caches.
+      - name: Create the API keys in Rock's database
         run: |
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
-          Invoke-ProofStep 'Create the API key' {
-            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1"
+          Invoke-ProofStep 'Create the API keys' {
+            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_API_KEY -KeyName 'Fixture Seed'
+            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_READ_KEY -KeyName 'Fixture Read Key' -RoleGroupGuid '2C112948-FF4C-46E7-981A-0257681EADF4' -RoleGroupName 'RSR - Staff Workers'
+            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_WRITE_KEY -KeyName 'Fixture Write Key' -RoleGroupGuid '7E1B5C0A-4D2F-4B8E-9A63-2F0C5D1E8B47' -RoleGroupName 'two42 send new people' -CreateRole
           }
 
       - name: Call api/People with the key
@@ -121,6 +140,59 @@ jobs:
           Invoke-ProofStep 'Start Rock and call api/People' {
             & "./$env:ROCK_PROOF_SCRIPTS/call-rock-api.ps1" -SiteUrl $env:ROCK_PROOF_URL
           }
+
+      - name: Load Rock's sample data
+        timeout-minutes: 50
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Load Rock''s sample data' {
+            node "$env:ROCK_PROOF_SCRIPTS/load-sample-data.mjs"
+            Assert-NativeSuccess -What 'Loading the sample data'
+            Add-ProofFact -Name ROCK_PROOF_SAMPLE_DATA -Value 'loaded'
+          }
+
+      - name: Seed the fixtures
+        timeout-minutes: 20
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Seed the fixtures' {
+            node "$env:ROCK_PROOF_SCRIPTS/seed-rock.mjs"
+            Assert-NativeSuccess -What 'The seed'
+            Add-ProofFact -Name ROCK_PROOF_SEED -Value 'done'
+          }
+
+      # Rock applies the write role's new permissions only once its cache is
+      # rebuilt, which a recycle forces.
+      - name: Recycle Rock so it reads the write role's permissions
+        timeout-minutes: 25
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Recycle Rock' {
+            & "./$env:ROCK_PROOF_SCRIPTS/recycle-rock.ps1"
+            & "./$env:ROCK_PROOF_SCRIPTS/call-rock-api.ps1" -SiteUrl $env:ROCK_PROOF_URL -Minutes 20 -NoFact
+          }
+
+      # Prints the seed's output, keys included, for a test run on this
+      # machine; both keys were masked when they were generated.
+      - name: Check the fixtures and keys
+        timeout-minutes: 15
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Check the fixtures and keys' {
+            node "$env:ROCK_PROOF_SCRIPTS/check-rock.mjs"
+            Add-ProofFact -Name ROCK_PROOF_CHECK -Value $(if ($LASTEXITCODE -eq 0) { 'all as expected' } else { 'not as expected, see below' })
+            Assert-NativeSuccess -What 'The check'
+          }
+
+      # The fixture file carries names and ids and no key.
+      - name: Upload the fixture file
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rock-fixtures
+          path: ${{ runner.temp }}/rock-fixtures.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Show diagnostics
         if: ${{ failure() || cancelled() }}
