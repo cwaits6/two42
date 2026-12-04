@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 import { createAccount } from "@/auth/account";
+import { forgetOnSignOut } from "@/auth/forgetOnSignOut";
 import { createSessionStore } from "@/auth/session";
 import { DEMO_MODE, RESET_REDIRECT } from "@/config";
 import type { Backend } from "@/data/backend";
@@ -40,3 +41,5 @@ export const activeGroup = createActiveGroupStore({
   setItem: (key, value) => SecureStore.setItemAsync(key, value),
   removeItem: (key) => SecureStore.deleteItemAsync(key),
 });
+
+forgetOnSignOut(session, activeGroup);
