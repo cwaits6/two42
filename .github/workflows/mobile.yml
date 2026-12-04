@@ -99,7 +99,8 @@ on:
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
   # The simulator build takes about an hour, so a pull request runs it only
-  # when it carries the ios-screenshots label. The full set of screen shapes
+  # when the ios-screenshots label is added, once per adding; later pushes
+  # don't run it again. The full set of screen shapes
   # runs weekly and on request.
   schedule:
     - cron: "17 6 * * 1"
@@ -109,7 +110,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ios-screenshots' && 'other-label' || 'main' }}
+  group: mobile-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && (github.event.label.name == 'ios-screenshots' && 'screenshots' || 'other-label') || 'main' }}
   cancel-in-progress: true
 
 defaults:
@@ -162,8 +163,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
     if: >-
       github.event_name != 'push' && (github.event_name != 'pull_request' ||
-      (contains(github.event.pull_request.labels.*.name, 'ios-screenshots') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots')))
+      (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots'))
     runs-on: macos-26
     timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 300 }}
     env:
