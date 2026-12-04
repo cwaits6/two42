@@ -95,6 +95,8 @@ A tenant may not change layout, typography, structural or semantic colors, or th
 
 ## Page frame
 
+The iPhone app's tabs, header, menus and native patterns are in [IPHONE-APP.md](IPHONE-APP.md).
+
 Every page is built from the same frame, so moving between sibling pages never makes the layout jump.
 
 **The frame** is one sidebar and one account menu, the same for a member, a leader, a church admin and an operator.
