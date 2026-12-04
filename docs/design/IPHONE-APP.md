@@ -1,0 +1,156 @@
+# two42 iPhone app: navigation and native patterns
+
+Where every area of the iPhone app lives, and the iOS patterns each screen uses. The brand, type, color and copy rules in [DESIGN.md](DESIGN.md) apply to the app too; this page covers what is specific to the app. Every ticket that adds a screen or an entry point follows it, and a change that moves an area updates it in the same PR.
+
+Mockups of the navigation for a member, a leader and a church admin. They show where things are, not each screen's final design:
+
+![A member: Home, the Group tab and the profile sheet](app-navigation/member.webp)
+![A leader: Home with To do and +, the Group tab with Group settings, and the + menu](app-navigation/leader.webp)
+![A church admin: church requests in To do, the same tabs, and Church admin in the profile sheet](app-navigation/church-admin.webp)
+
+## Current iOS look
+
+The app looks like it was made for the current iOS release, iOS 27, and stays that way: each new iOS release is checked against this section and it is updated. The app is built with the current Xcode, so the system's own tab bar, headers, toolbars, sheets and menus pick up Liquid Glass and the person's transparency setting by themselves. Keeping that look comes down to using those system parts and not covering them up:
+
+- **Glass is for navigation only.** The tab bar, header buttons, toolbars, sheets and menus are glass. Content is not: cards and lists stay solid on Warm Paper. Never draw a custom tab bar, header or sheet, and never imitate glass with a blur.
+- **Tab bar:** the floating system bar. It shrinks while the person scrolls down (`minimizeBehavior="onScrollDown"`) and content scrolls under it. No tab is marked prominent: none of the five is a single main action.
+- **Headers:** the system's transparent header. Content scrolls under it with the system's scroll edge effect, and the title adapts its color. No screen sets a solid header background.
+- **Header buttons** are toolbar items (`Stack.Toolbar.Button`, `Stack.Toolbar.Menu`), which iOS draws as glass buttons: the leader's **+** and the profile photo (the button's `image`). The group chip is the only custom view in the header.
+- **Search** is the system search bar. Where a screen has a bottom toolbar it sits there (`Stack.Toolbar.SearchBarSlot`), within reach of the thumb.
+- **Sheets** are system sheets with a grabber and a transparent background, so iOS draws them as glass and floats them above the page at partial height.
+- **iPad** shows the tabs as a sidebar in landscape (`preferredPlacement="sidebar"`).
+- **App icon** is a layered icon made in Icon Composer, so it looks right in the light, dark, clear and tinted Home Screen styles.
+- **Color:** Clay text (`colors.clayText`) tints the selected tab and the header buttons. Clay itself is a fill color and is too light for a tab's small label on the glass. The glass takes its color from what is behind it, so a screen never colors the glass itself.
+
+## Tabs
+
+The app has five tabs, in this order, the same for everyone:
+
+| Tab | What it shows | Why it is a tab |
+|---|---|---|
+| **Home** | The chosen group, or **All groups** for a member of two or more | Where the app opens: what is new and what is next. |
+| **Calendar** | The chosen group's events | "When is the next one?" is the most common reason to open the app. |
+| **Prayer** | The chosen group's prayer requests | Requests are posted and checked through the week, and arrive as notifications. |
+| **Directory** | The chosen group's people, with **Show people from** for other groups, All my groups or Everyone | A phone number or address is looked up mid-week. |
+| **Group** | Everything else about the chosen group: its pages and, for leaders, Group settings | One place for the group's less frequent pages, so they never crowd the tabs. |
+
+A tab earns its place by being opened several times a week. Anything opened less often goes in the Group tab, the profile menu or the screen it belongs to.
+
+- **No one rearranges the tabs.** iOS offers tab editing on iPhone only in iPad-style sidebars, and fixed places let help, docs and a person helping someone over the phone say "tap Prayer at the bottom". If usage counts show a tab is in the wrong place, the default changes for everyone. A church that never uses an area may later get a church setting that hides its tab; there is no per-person setting.
+- **The tab is labelled Group, never the group's name.** A long name would be cut short, and a label that changes from group to group is harder to learn. The Group tab's page shows the group's name.
+- **Icons** are SF Symbols, the filled variant when the tab is selected: `house`, `calendar`, praying hands, `person.2` and `square.grid.2x2` for Group, the group's pages.
+- **Prayer's icon is praying hands without sparkles.** SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the tab uses that symbol drawn with the second layer left out.
+- **The tab bar floats** and shrinks on scroll, as in Current iOS look above.
+
+## Header
+
+Each tab's first screen has the same header:
+
+- **Left:** the group chip, the chosen group's initials and name, or All groups, with a down arrow. It sits at the left rather than the centre so a group's full name fits beside **+** and the photo. Tapping it opens the group switcher sheet. Switching changes every tab, the Group tab included.
+- **Right, last:** the person's **profile photo**, or their initials. Tapping it opens the profile menu.
+- **Right, before the photo:** a leader's **+** where the screen has something to add. Where there is more than one thing to add, **+** opens a menu.
+
+Screens further into a tab have a title and a back button, and no group chip or photo.
+
+**What each tab shows for All groups:** Home shows every group. Calendar shows the last single group chosen until the all-groups calendar is built; then it follows All groups too. Prayer stays per group, because a prayer request belongs to one group. Directory has its own **Show people from**. The Group tab, like Calendar, shows the last single group chosen, with that group's name at the top of the page, so the person always knows whose pages they are; switching to another group with the chip changes it.
+
+## The Group tab
+
+Rows, in this order, matching the web's page order:
+
+1. **Announcements**
+2. **Lessons**
+3. **Serving**, for a member on a team or anyone who manages teams
+4. **Supper club**, when the group has it on
+5. **Give**
+6. **About**
+
+Then, under a **Leader** heading, for the group's leaders only:
+
+7. **Group settings**, with the number of requests to join waiting
+
+A row whose page is still on the web shows **On the web** and opens it in the in-app browser.
+
+## Profile menu
+
+The photo in the header opens a list of rows, the app's version of the web's account menu, in this order:
+
+1. **My profile**
+2. **Household**
+3. **Notifications**
+4. **Settings**
+5. **Church admin**, under a **Church** heading, for church admins only
+6. **Find a group**
+7. **Help**, **Privacy**, **Terms**
+8. **Sign out**, set apart as the last row, with the app's version beneath it
+
+It opens as a sheet over the current tab, with **Done** at the top right. Its pages, My profile, Household and Church admin's pages among them, open inside the sheet with a back button, so closing it returns the person to where they were.
+
+## Leader and church admin tools
+
+Leader tools sit on the screen they change, so there is no separate leader area:
+
+- **Calendar:** **+** adds an event; an event's page has Edit and Delete.
+- **Announcements:** **+** adds an announcement; drafts and scheduled ones are listed for leaders.
+- **Directory:** a person's page has the member actions; **+** adds a member.
+- **Prayer:** a request's menu has Remove for anyone who can moderate prayer.
+- **Home:** the To do card lists what is waiting, each row opening the screen where it is done. For a church admin it also lists the church's waiting requests, opening Church admin.
+- **Group settings** holds what is set once: the group's details, who can find and join it, invite links, teams, labels and the switches.
+
+A member sees the same screens without these buttons, rows and menu items. A button is shown only when it works for that person, decided by the same permission the web uses.
+
+**Church admin** is a row in the profile menu, shown only to church admins. Its pages open inside the profile sheet: Members, Households, Groups, Requests and Church settings. Its row shows the number of requests waiting, and Home's To do card lists them too, so a church admin sees them without opening the menu.
+
+## Native patterns
+
+Every screen in the app follows these. A ticket links here instead of repeating them.
+
+**Stacks and titles**
+- Every tab is a native stack, styled by `stackOptions`, which sets the brand title font and never a header background. A page further in is pushed, with a title set through the stack and a back button with no label. A page never draws its own heading where the stack title belongs.
+
+**Adding and editing**
+- A form to add or edit opens as a modal, with **Cancel** on the left and the action on the right (**Save**, **Post**, **Add**), the way **Share a request** works.
+- A short choice of three to six options opens a sheet sized to its content, the way the group switcher does, or a native menu.
+- Two answers that change the result, such as **This date only** and **Every date**, are asked in an action sheet after the person taps Save or Delete.
+
+**Menus and destructive actions**
+- An item with two or more actions gets a **…** button that opens a native menu. The same menu opens on a long press of the item's row.
+- **Delete** and **Remove** are marked destructive in menus and confirmed in an alert that names what goes.
+- A list row may have one swipe action as a shortcut, for example **Delete** on a draft. Swiping is never the only way to do something.
+
+**Lists and search**
+- Long lists are a `FlatList` or `SectionList`, start under the header (`contentInsetAdjustmentBehavior="automatic"`) and pull to refresh.
+- Short settings-style lists use `RowGroup` and `Row`.
+- Search is the header's search bar (`headerSearchBarOptions`), never a text field in the page: Directory, Prayer, Lessons and church admin Members.
+
+**Controls**
+- On or off is a switch. Two to four views of one list are a segmented control. Dates and times use the native date picker.
+- A new native control comes from an Expo module before a community library.
+
+**Sharing and copying**
+- An invite link, a calendar subscription or an export goes to the iOS share sheet.
+- A copy, such as Zelle details, confirms with a short message and a light haptic tap.
+
+**Feedback**
+- Haptics are rare: success after Save, Post or a reply, and a selection tap on a segmented control.
+
+**Text, touch and icons**
+- Every text scales with the phone's text size, through `Text`. Every touch target is at least 44 points.
+- An icon-only button has an accessibility label. A phone number, email or address is selectable.
+- Icons are SF Symbols through `expo-symbols`, never an icon font.
+
+**Color**
+- The brand palette from `src/theme/tokens.ts`, in light mode. This deliberately differs from Expo's advice to use iOS system colors: two42's palette and contrast rules are set in DESIGN.md, and the app keeps the same look as the web.
+
+**States**
+- Loading, empty and error states use the words and layout in DESIGN.md's Page states.
+
+## Review before a PR is ready
+
+Before an app change is called ready to merge:
+
+1. **While building:** read the Expo skills before writing screens: `expo-router` for stacks, tabs, sheets and headers, `expo-native-ui` for controls, icons and layout, and `expo-ui` before adding a new control.
+2. **Check the change against this page:** where the screen sits, its header and every pattern above that it uses.
+3. **Checks:** `npm run typecheck`, `npm run lint` and `npm test` in `mobile/`.
+4. **Simulator, Release build:** on the current iOS simulator, run the changed screens as a member, a leader and a church admin, with people who have photos. Scroll each one so content passes under the header and the tab bar, and check it once with Reduce Transparency on. Attach screenshots to the PR. The tests do not run the React Compiler, so a screen that loops or freezes only shows up in a Release build.
+5. **Docs:** the matching page under `docs-site/content/docs/` describes the app.
