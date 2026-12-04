@@ -35,6 +35,8 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
   const allGroups = createStore(false);
   // Once chosen this launch, the in-memory value wins over storage, which may hold a write that failed.
   let allChosen = false;
+  // Advanced by clear, so a resolve that began for the member before it writes nothing afterwards.
+  let generation = 0;
 
   async function save(groupId: string | null) {
     try {
@@ -55,13 +57,14 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     }
   }
 
-  async function resolveAll(memberGroupIds: readonly string[]) {
+  async function resolveAll(memberGroupIds: readonly string[], started: number) {
     let saved: string | null = null;
     try {
       saved = await storage.getItem(ALL_KEY);
     } catch (error) {
       logWarn("All groups choice could not be read", error, { route: "/g/[groupId]" });
     }
+    if (started !== generation) return;
     const on = (allChosen ? allGroups.get() : allGroups.get() || saved === "1") && offersAllGroups(memberGroupIds);
     allGroups.set(on);
     if (on !== (saved === "1")) await saveAll(on);
@@ -72,7 +75,9 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     allGroups,
 
     async resolve(memberGroupIds) {
-      await resolveAll(memberGroupIds);
+      const started = generation;
+      await resolveAll(memberGroupIds, started);
+      if (started !== generation) return null;
       const current = store.get();
       let saved: string | null = null;
       try {
@@ -80,6 +85,7 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
       } catch (error) {
         logWarn("Active group could not be read", error, { route: "/g/[groupId]" });
       }
+      if (started !== generation) return null;
       const pick =
         [current, saved].find((id): id is string => !!id && memberGroupIds.includes(id)) ??
         memberGroupIds[0] ??
@@ -101,6 +107,7 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
     },
 
     async clear() {
+      generation += 1;
       store.set(null);
       allGroups.set(false);
       allChosen = false;
