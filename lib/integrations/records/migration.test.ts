@@ -158,6 +158,7 @@ describe("the copy migration agrees with the copy rules", () => {
     const body = fn("records_apply_copy");
     const expected: Required<ApplyCopyArgs["_expected"]> = {
       person: "p",
+      family: null,
       profile: {},
       household: null,
       grade: null,
