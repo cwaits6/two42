@@ -30,3 +30,24 @@ describe("the demo build switch", () => {
     expect(() => loadConfig({ EAS_BUILD: "true", EAS_BUILD_PROFILE: "production" })).not.toThrow();
   });
 });
+
+describe("the Expo project", () => {
+  it("is named in the config, so push tokens and `eas` work without any environment", () => {
+    let config: { extra?: { eas?: { projectId?: string } } } = {};
+    const saved = BUILD_VARS.map((name) => [name, process.env[name]] as const);
+    for (const name of BUILD_VARS) delete process.env[name];
+    try {
+      jest.isolateModules(() => {
+        const { default: build, EAS_PROJECT_ID } = jest.requireActual("./app.config");
+        config = build({ config: {} });
+        expect(config.extra?.eas?.projectId).toBe(EAS_PROJECT_ID);
+      });
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+    expect(config.extra?.eas?.projectId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
