@@ -291,6 +291,20 @@ export function createDemoBackend(): Backend {
   const removedPeople = new Set<string>();
 
   const me = () => person(state.session!.user.id);
+  /** A person's name as a profile read returns it: the seeded name with their profile edits over it. */
+  const named = (id: string) => {
+    const seeded = person(id);
+    // Spread, as ownProfile does, so a name the person cleared stays cleared.
+    const { first_name, last_name, preferred_name, suffix } = {
+      first_name: seeded.first_name,
+      last_name: seeded.last_name,
+      preferred_name: null,
+      suffix: null,
+      ...profileEdits.get(id),
+    };
+    return { first_name, last_name, preferred_name, suffix };
+  };
+  const NAMELESS = { first_name: null, last_name: null, preferred_name: null, suffix: null };
   const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
   const peopleIn = (householdId: string) =>
     [
@@ -305,14 +319,15 @@ export function createDemoBackend(): Backend {
     async viewer() {
       if (!state.session) return null;
       const self = me();
+      const name = named(self.id);
       return {
         userId: self.id,
         orgId: ORG,
         role: "member",
-        firstName: profileEdits.get(self.id)?.first_name ?? self.first_name,
-        preferredName: profileEdits.get(self.id)?.preferred_name ?? null,
-        lastName: profileEdits.get(self.id)?.last_name ?? self.last_name,
-        suffix: null,
+        firstName: name.first_name,
+        preferredName: name.preferred_name,
+        lastName: name.last_name,
+        suffix: name.suffix,
         timeZone: ZONE,
         churchName: "Sample Organization",
       };
@@ -388,6 +403,8 @@ export function createDemoBackend(): Backend {
           const people = praying.get(row.id) ?? new Set();
           return {
             ...row,
+            // Named on each read, as the server joins the author's profile, so a later profile edit shows.
+            ...(row.is_anonymous ? NAMELESS : named(authorId)),
             mine: authorId === viewer.userId && !row.is_anonymous,
             praying_count: people.size,
             i_am_praying: people.has(viewer.userId),
@@ -413,8 +430,6 @@ export function createDemoBackend(): Backend {
         body,
         is_anonymous: anonymous,
         created_at: new Date().toISOString(),
-        first_name: anonymous ? null : self.first_name,
-        last_name: anonymous ? null : self.last_name,
       });
       return { ok: true };
     },
@@ -516,14 +531,18 @@ export function createDemoBackend(): Backend {
         if (!request || request.group_id !== groupId) continue;
         const mine = writerId === viewer.userId;
         if (comment.only_asker && !mine && request.authorId !== viewer.userId) continue;
-        (comments[comment.request_id] ??= []).push({ ...comment, mine, can_delete: mine || request.authorId === viewer.userId });
+        (comments[comment.request_id] ??= []).push({
+          ...comment,
+          ...(comment.hide_name ? NAMELESS : named(writerId)),
+          mine,
+          can_delete: mine || request.authorId === viewer.userId,
+        });
       }
       return { requests, comments };
     },
 
     async addPrayerComment(_groupId, requestId, comment) {
       const self = me();
-      const edits = profileEdits.get(self.id);
       const id = `c1000000-0000-0000-0000-${String(prayerComments.length + 1).padStart(12, "0")}`;
       const created_at = new Date().toISOString();
       prayerComments.push({
@@ -534,10 +553,7 @@ export function createDemoBackend(): Backend {
         created_at,
         mine: true,
         can_delete: true,
-        first_name: comment.hide_name ? null : (edits?.first_name ?? self.first_name),
-        last_name: comment.hide_name ? null : (edits?.last_name ?? self.last_name),
-        preferred_name: comment.hide_name ? null : (edits?.preferred_name ?? null),
-        suffix: null,
+        ...(comment.hide_name ? NAMELESS : named(self.id)),
       });
       return { ok: true, id, created_at };
     },

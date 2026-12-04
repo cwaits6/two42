@@ -10,8 +10,17 @@ const APP = "mobile/src/push/routing.ts";
 
 const read = (path: string) => readFileSync(new URL(path, REPO), "utf8");
 
-/** The union's members as written, with its declaration dropped. */
-const members = (declaration: RegExp, path: string) => declaration.exec(read(path))?.[1];
+/**
+ * The members of the exported union `name` as written, with its declaration dropped. The statement
+ * ends at a `;` that closes a line and is followed by a line that is not indented, so a member
+ * that ends its own line with `;` does not cut the match short.
+ */
+const members = (name: string, source: string) => {
+  const declaration = `export type ${name} =`;
+  const at = source.startsWith(declaration) ? 0 : source.indexOf(`\n${declaration}`) + 1;
+  if (at === 0 && !source.startsWith(declaration)) return undefined;
+  return /^([\s\S]+?);\n(?![ \t])/.exec(source.slice(at + declaration.length))?.[1];
+};
 
 describe("the push payloads the sender writes", () => {
   it("opens the event for the event_reminder example", () => {
@@ -29,9 +38,27 @@ describe("the push payloads the sender writes", () => {
   });
 
   it(`PushPayload in ${APP} matches PushData in ${SENDER}`, () => {
-    const sent = members(/^export type PushData =([\s\S]+?);$/m, SENDER);
+    const sent = members("PushData", read(SENDER));
     expect(sent).toBeDefined();
-    expect(members(/^export type PushPayload =([\s\S]+?);$/m, APP)).toBe(sent);
+    expect(members("PushPayload", read(APP))).toBe(sent);
+  });
+
+  it("tells apart two formats that differ only after a first line ending in a semicolon", () => {
+    const format = (lastField: string) =>
+      [
+        "export type Format =",
+        '  | { kind: "event_reminder"; groupId: string; eventId: string;',
+        "    }",
+        `  | { kind: "announcement"; groupId: string; ${lastField}: string };`,
+        "",
+        "const next = 1;",
+        "",
+      ].join("\n");
+    const one = members("Format", format("announcementId"));
+    const other = members("Format", format("postId"));
+    expect(one).toContain("announcementId");
+    expect(other).toContain("postId");
+    expect(one).not.toBe(other);
   });
 
   it("runs the app's checks when the sender changes", () => {

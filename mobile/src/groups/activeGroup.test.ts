@@ -67,6 +67,48 @@ describe("active group store", () => {
   });
 });
 
+describe("a resolve still running when the store is cleared", () => {
+  const saved = { "two42.activeGroup": "g2", "two42.allGroups": "1" };
+
+  /** Holds the read of one key until released, so clear can run while resolve waits on it. */
+  function heldRead(heldKey: string) {
+    const storage = memoryStorage(saved);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    storage.getItem = jest.fn(async (key: string) => {
+      const value = storage.values.get(key) ?? null;
+      if (key === heldKey) await held;
+      return value;
+    });
+    return { storage, release };
+  }
+
+  it.each(["two42.allGroups", "two42.activeGroup"])("writes nothing when cleared during the read of %s", async (key) => {
+    const { storage, release } = heldRead(key);
+    const store = createActiveGroupStore(storage);
+    const resolving = store.resolve(["g1", "g2"]);
+    // Lets resolve reach the held read.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await store.clear();
+    release();
+
+    expect(await resolving).toBeNull();
+    expect(store.get()).toBeNull();
+    expect(store.allGroups.get()).toBe(false);
+    expect(storage.values.size).toBe(0);
+  });
+
+  it("resolves for the next member afterwards", async () => {
+    const storage = memoryStorage(saved);
+    const store = createActiveGroupStore(storage);
+    await store.clear();
+    expect(await store.resolve(["g3", "g4"])).toBe("g3");
+    expect(store.allGroups.get()).toBe(false);
+  });
+});
+
 describe("All groups", () => {
   it("is offered only to a member of two or more groups", () => {
     expect(offersAllGroups([])).toBe(false);
