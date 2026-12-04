@@ -91,8 +91,8 @@ const web = exportsOf(WEB);
 /** The path a workflow's `paths:` filter lists for a file: a "[param]" folder would read as a set of characters, so it is "*". */
 const workflowPath = (owner: string) => owner.replace(/\[[^\]/]+\]/g, "*");
 
-function sourceOf(path: string): ts.SourceFile {
-  return ts.createSourceFile(path, readFileSync(join(REPO, path), "utf8"), ts.ScriptTarget.ES2022, true);
+function sourceOf(file: string): ts.SourceFile {
+  return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2022, true);
 }
 
 /** An interface's members as written: name, whether optional, and type text with spacing collapsed. */
@@ -173,17 +173,17 @@ describe("row shapes copied from the web app's lib/types.ts", () => {
   });
 
   it("PrayerBoard matches the prayer route's PrayerWall", () => {
-    const threads = writtenAlias(sourceOf(PRAYER_WALL.board), "PrayerThreads");
+    const threads = writtenAlias(sourceOf(join(REPO, PRAYER_WALL.board)), "PrayerThreads");
     const asTheAppNamesIt = (type: string) =>
       Object.entries({ PrayerThreads: threads, ...PRAYER_WALL.renamed }).reduce(
         (text, [theirs, mine]) => text.replace(new RegExp(`\\b${theirs}\\b`, "g"), mine),
         type,
       );
-    const theirs = writtenMembers(sourceOf(PRAYER_WALL.route), "PrayerWall").map(
+    const theirs = writtenMembers(sourceOf(join(REPO, PRAYER_WALL.route)), "PrayerWall").map(
       ([name, isOptional, type]) => [name, isOptional, asTheAppNamesIt(type)],
     );
     expect(theirs.length).toBeGreaterThan(0);
-    expect(writtenMembers(sourceOf("mobile/src/data/types.ts"), PRAYER_WALL.mine)).toEqual(theirs);
+    expect(writtenMembers(sourceOf(MOBILE), PRAYER_WALL.mine)).toEqual(theirs);
     // Each type PrayerBoard names is itself bound to the web's above.
     expect(shared).toContain("PrayerWallRow");
     expect(ALIASES.PrayerComment.owner).toBe("PrayerCommentView");

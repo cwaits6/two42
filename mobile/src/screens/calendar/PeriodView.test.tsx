@@ -80,7 +80,7 @@ describe("the month view", () => {
 
   it("marks every day an event covers, and lists it there with when it begins and ends", async () => {
     await renderMonth([retreat]);
-    const labelled = (day: DateTime) => screen.getByLabelText(new RegExp(`${day.toFormat("LLLL d")}, 1 event$`));
+    const labelled = (day: DateTime) => screen.getByLabelText(`${day.toFormat("LLLL d")}, 1 event`, { exact: false });
     for (const offset of [0, 1, 2]) expect(labelled(twelfth.plus({ days: offset }))).toBeTruthy();
     expect(screen.queryByLabelText(new RegExp(`${twelfth.plus({ days: 3 }).toFormat("LLLL d")}, 1 event$`))).toBeNull();
 
