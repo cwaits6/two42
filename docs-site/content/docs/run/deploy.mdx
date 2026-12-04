@@ -13,6 +13,8 @@ sources:
   - "app/api/auth/callback/route.ts"
   - "components/GoogleMapsScript.tsx"
   - "public/brand/**"
+  - "supabase/templates/**"
+  - "supabase/config.toml"
   - "TRADEMARK.md"
   - "SECURITY.md"
   - "public/.well-known/security.txt"
@@ -52,7 +54,9 @@ Under Authentication in the Supabase dashboard:
 
 1. Set the Site URL to your origin.
 2. Add `https://your.domain/api/auth/callback` to the redirect URLs.
-3. Configure a [custom SMTP sender](https://supabase.com/docs/guides/auth/auth-smtp) for password-reset emails. Supabase's built-in sender is rate-limited and meant for testing.
+3. Configure a [custom SMTP sender](https://supabase.com/docs/guides/auth/auth-smtp) for password-reset and email-change emails, such as Resend's SMTP. Supabase's built-in sender is rate-limited and meant for testing.
+4. Under **Email Templates**, set **Reset password** and **Change email address** to the subject and HTML in `supabase/templates/recovery.html` and `supabase/templates/email_change.html`. The subject is the comment on each file's first line; paste the rest as the body. Hosted projects don't read these files, so do this in each project, and again when a template changes. Supabase's own templates work, but carry none of two42's branding. The local stack reads them through `supabase/config.toml`.
+5. Under **Sign In / Providers → Email**, leave **Secure email change** on, as it is by default. The app and the email change template both tell the person that their old and new addresses each get a link to confirm.
 
 Accounts are created on the server, already confirmed, from the setup link, so setup signs the person in whatever "Confirm email" is set to. Turning "Confirm email" off is still recommended, so no other path sends a second confirmation message.
 

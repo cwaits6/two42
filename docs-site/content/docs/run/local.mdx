@@ -68,6 +68,8 @@ Open [http://localhost:3000](http://localhost:3000) and sign in as `admin@local.
 
 Everything the local stack mails, such as a password reset, lands in Mailpit at [http://127.0.0.1:54324](http://127.0.0.1:54324). Nothing leaves the machine.
 
+The password reset and email change emails use the templates in `supabase/templates/`, the same ones each hosted project is given; see [Configure Supabase Auth](/docs/run/deploy#configure-supabase-auth). The stack reads them when it starts, so a stack already running keeps the ones it started with.
+
 ## Stop and restart the stack
 
 - `npx supabase status` prints the URLs and keys again.
