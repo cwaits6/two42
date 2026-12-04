@@ -18,7 +18,7 @@ import { DayGrid } from "./DayGrid";
 import { datesByDay, dayTitle, monthPeriod, spanLabel, step, weekPeriod, type PeriodUnit } from "./grid";
 import { occurrenceHref, occurrenceKey, splitKey } from "./occurrence";
 import { PeriodNav } from "./PeriodNav";
-import { deviceWeekStart } from "./weekStart";
+import { useDeviceWeekStart } from "./weekStart";
 
 /** A month or a week of days; the chosen day's events are listed under them. */
 export function PeriodView({ unit, viewSwitch }: { unit: PeriodUnit; viewSwitch: ReactNode }) {
@@ -27,7 +27,7 @@ export function PeriodView({ unit, viewSwitch }: { unit: PeriodUnit; viewSwitch:
   const today = DateTime.now().setZone(zone).startOf("day");
   const [anchor, setAnchor] = useState<DateTime>(today);
   const [picked, setPicked] = useState<string | null>(null);
-  const firstDay = useMemo(() => deviceWeekStart(), []);
+  const firstDay = useDeviceWeekStart();
   const period = unit === "month" ? monthPeriod(anchor, today, firstDay) : weekPeriod(anchor, today, firstDay);
   const from = period.from.toISOString();
 

@@ -7,12 +7,12 @@ import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 
 import { PeriodView } from "./PeriodView";
-import { deviceWeekStart } from "./weekStart";
+import { useDeviceWeekStart } from "./weekStart";
 
 jest.mock("expo-router", () => ({ useRouter: jest.fn(), useIsFocused: jest.fn(() => true) }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/services", () => ({ backend: { eventsBetween: jest.fn() } }));
-jest.mock("./weekStart", () => ({ deviceWeekStart: jest.fn(() => 0) }));
+jest.mock("./weekStart", () => ({ useDeviceWeekStart: jest.fn(() => 0) }));
 jest.mock("@/screens/EventDetail", () => ({ EventDetail: () => null }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
@@ -52,7 +52,7 @@ async function renderMonth(events: Event[] = [study]) {
 
 beforeEach(() => {
   jest.mocked(backend.eventsBetween).mockClear();
-  jest.mocked(deviceWeekStart).mockReturnValue(0);
+  jest.mocked(useDeviceWeekStart).mockReturnValue(0);
 });
 
 describe("the month view", () => {
@@ -72,7 +72,7 @@ describe("the month view", () => {
   });
 
   it("starts its weeks on the phone's first day of the week", async () => {
-    jest.mocked(deviceWeekStart).mockReturnValue(1);
+    jest.mocked(useDeviceWeekStart).mockReturnValue(1);
     await renderMonth();
     const [, , from] = jest.mocked(backend.eventsBetween).mock.calls[0];
     expect(DateTime.fromJSDate(from, { zone: ZONE }).weekday).toBe(1);

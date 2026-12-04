@@ -37,6 +37,13 @@ describe("currentAndUpcomingEvents", () => {
     expect(currentAndUpcomingEvents(events, "UTC", now).map((e) => e.id)).toEqual(["later"]);
   });
 
+  it("keeps a multi-day event that started more than a day ago and ended within the grace", () => {
+    const events = [event("two-day", "2026-12-05T14:00:00Z", "2026-12-06T14:00:00Z")];
+    const threeHours = 3 * 60 * 60 * 1000;
+    expect(currentAndUpcomingEvents(events, "UTC", now, undefined, threeHours).map((e) => e.id)).toEqual(["two-day"]);
+    expect(currentAndUpcomingEvents(events, "UTC", now).map((e) => e.id)).toEqual([]);
+  });
+
   it("counts an event with no end as running for the default length", () => {
     const events = [event("open", "2026-12-06T14:00:00Z", null), event("old", "2026-12-06T12:00:00Z", null)];
     expect(currentAndUpcomingEvents(events, "UTC", now).map((e) => e.id)).toEqual(["open"]);

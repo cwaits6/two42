@@ -1,4 +1,5 @@
-import { getCalendars, getLocales } from "expo-localization";
+import { getCalendars, getLocales, useCalendars, useLocales } from "expo-localization";
+import { useMemo } from "react";
 
 import { localeWeekStart } from "@/shared/weekGrid";
 
@@ -27,4 +28,11 @@ export function deviceWeekStart(device: DeviceRead = { calendars: getCalendars, 
   } catch {
     return 0;
   }
+}
+
+/** The phone's first day of the week, read again when the device's settings change while the app is open. */
+export function useDeviceWeekStart(): number {
+  const calendars = useCalendars();
+  const locales = useLocales();
+  return useMemo(() => deviceWeekStart({ calendars: () => calendars, locales: () => locales }), [calendars, locales]);
 }
