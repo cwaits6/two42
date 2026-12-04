@@ -270,7 +270,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       return (data as Announcement | null) ?? null;
     },
 
-    async upcomingEvents(viewer, groupId) {
+    async upcomingEvents(viewer, groupId, endedGraceMs) {
       const now = new Date();
       const recentFrom = new Date(now.getTime() - DAY_MS).toISOString();
       const yearAhead = new Date(now.getTime() + 365 * DAY_MS);
@@ -319,7 +319,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const error = recent.error ?? older.error;
       if (error) fail("Events read failed", error, "/g/[groupId]/calendar", "events");
       const rows = [...older.data, ...recent.data];
-      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead);
+      return currentAndUpcomingEvents(rows, viewer.timeZone, now, yearAhead, endedGraceMs);
     },
 
     async event(viewer, groupId, eventId, occurrence): Promise<EventDetail | null> {

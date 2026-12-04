@@ -1,7 +1,7 @@
 import type { PrayerBoard, PrayerComment, Viewer } from "@/data/types";
 import { backend } from "@/services";
 
-import { commentWriterLabel } from "./PrayerThread";
+import { commentWriterLabel } from "@/shared/prayerThread";
 import { commentPoster } from "./commentPoster";
 
 jest.mock("@/services", () => ({ backend: { addPrayerComment: jest.fn() } }));

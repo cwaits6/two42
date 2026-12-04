@@ -26,6 +26,17 @@ describe("currentAndUpcomingEvents", () => {
     expect(currentAndUpcomingEvents(events, "UTC", now).map((e) => e.id)).toEqual(["under-way", "later"]);
   });
 
+  it("keeps an ended event for as long as the grace asked for", () => {
+    const events = [
+      event("ended-4h", "2026-12-06T10:00:00Z", "2026-12-06T11:00:00Z"),
+      event("ended-1h", "2026-12-06T13:00:00Z", "2026-12-06T14:00:00Z"),
+      event("later", "2026-12-07T15:00:00Z", null),
+    ];
+    const threeHours = 3 * 60 * 60 * 1000;
+    expect(currentAndUpcomingEvents(events, "UTC", now, undefined, threeHours).map((e) => e.id)).toEqual(["ended-1h", "later"]);
+    expect(currentAndUpcomingEvents(events, "UTC", now).map((e) => e.id)).toEqual(["later"]);
+  });
+
   it("counts an event with no end as running for the default length", () => {
     const events = [event("open", "2026-12-06T14:00:00Z", null), event("old", "2026-12-06T12:00:00Z", null)];
     expect(currentAndUpcomingEvents(events, "UTC", now).map((e) => e.id)).toEqual(["open"]);

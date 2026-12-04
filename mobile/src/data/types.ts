@@ -101,6 +101,12 @@ export interface NewPrayerComment {
   hide_name: boolean;
 }
 
+/** What the comments route answers a post with, so the thread shows the comment without reading the wall again. */
+export interface PostedPrayerComment {
+  id: string;
+  created_at: string;
+}
+
 /** The signed-in member's own standing in their church. */
 export interface Viewer {
   userId: string;

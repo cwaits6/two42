@@ -14,7 +14,7 @@ const DAY_MAX_SCALE = 1.5;
 
 type Props = {
   days: DateTime[];
-  /** How many events start on each day, by "YYYY-MM-DD"; empty while they load. */
+  /** How many events are on each day, by "YYYY-MM-DD"; empty while they load. */
   counts: Map<string, number>;
   selectedKey: string;
   today: DateTime;
@@ -24,7 +24,7 @@ type Props = {
   markColor: string;
 };
 
-/** Seven columns of days, Sunday first; a dot under a day that has events. */
+/** Seven columns of days, in the order `days` gives them; a dot under a day that has events. */
 export function DayGrid({ days, counts, selectedKey, today, onSelect, month, markColor }: Props) {
   const stacked = useStacked();
   const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));

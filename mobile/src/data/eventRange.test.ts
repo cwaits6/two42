@@ -97,6 +97,68 @@ describe("occurrencesBetween", () => {
     expect(occurrencesBetween([oneOff, oneOff], ZONE, from, to)).toHaveLength(1);
   });
 
+  it("returns a one-off begun before the range that is still running at its start", () => {
+    const retreat = row({ id: "r1", start_time: "2026-10-30T23:00:00Z", end_time: "2026-11-02T16:00:00Z" });
+    const ended = row({ id: "r0", start_time: "2026-10-30T23:00:00Z", end_time: "2026-11-01T04:00:00Z" });
+    const open = row({ id: "r2", start_time: "2026-10-31T23:00:00Z" });
+    expect(starts(occurrencesBetween([retreat, ended, open, oneOff], ZONE, from, to))).toEqual([
+      "r1 2026-10-30T23:00:00Z",
+      "o1 2026-11-21T15:00:00Z",
+    ]);
+  });
+
+  it("returns a one-off still running that began longer ago than any repeating date runs", () => {
+    const sabbatical = row({ id: "long", start_time: "2026-06-01T12:00:00Z", end_time: "2026-11-03T12:00:00Z" });
+    const nightly = row({
+      id: "n1",
+      start_time: "2026-01-01T23:00:00Z",
+      end_time: "2026-01-02T01:00:00Z",
+      recurrence_frequency: "weekly",
+      recurrence_end_mode: "never",
+    });
+    const ids = starts(occurrencesBetween([nightly, sabbatical], ZONE, from, to));
+    expect(ids[0]).toBe("long 2026-06-01T12:00:00Z");
+    expect(ids.filter((id) => id.startsWith("long"))).toHaveLength(1);
+    expect(ids.filter((id) => id.startsWith("n1"))).toHaveLength(5);
+  });
+
+  // Fridays 7:00 PM to Sunday noon in New York; the date of Friday, October 30 runs into November 1, the day clocks go back.
+  const weekend = row({
+    id: "w1",
+    start_time: "2026-10-02T23:00:00Z",
+    end_time: "2026-10-04T16:00:00Z",
+    recurrence_frequency: "weekly",
+    recurrence_end_mode: "never",
+  });
+
+  it("returns a repeating event's date begun before the range that is still running at its start", () => {
+    const dates = occurrencesBetween([weekend], ZONE, from, to);
+    expect(dates[0]).toMatchObject({ start_time: "2026-10-30T23:00:00.000Z", end_time: "2026-11-01T17:00:00.000Z" });
+    expect(dates).toHaveLength(6);
+    expect(dates.every((date) => Date.parse(date.end_time!) > from.getTime())).toBe(true);
+  });
+
+  it("leaves out such a date when it was deleted, and shows it as edited when it was moved", () => {
+    const deleted = row({
+      id: "wx",
+      series_id: "w1",
+      series_occurrence_date: "2026-10-30T23:00:00Z",
+      start_time: "2026-10-30T23:00:00Z",
+      end_time: "2026-11-01T17:00:00Z",
+      is_cancelled: true,
+    });
+    expect(starts(occurrencesBetween([weekend, deleted], ZONE, from, to))[0]).toBe("w1 2026-11-07T00:00:00.000Z");
+    const shortened = { ...deleted, is_cancelled: false, end_time: "2026-11-01T14:00:00Z" };
+    expect(occurrencesBetween([weekend, shortened], ZONE, from, to)[0]).toMatchObject({ id: "wx", end_time: "2026-11-01T14:00:00Z" });
+    const endsBefore = { ...deleted, is_cancelled: false, end_time: "2026-10-31T16:00:00Z" };
+    expect(starts(occurrencesBetween([weekend, endsBefore], ZONE, from, to))[0]).toBe("w1 2026-11-07T00:00:00.000Z");
+  });
+
+  it("does not return a date that ends exactly as the range starts", () => {
+    const untilMidnight = row({ id: "m1", start_time: "2026-10-31T23:00:00Z", end_time: from.toISOString() });
+    expect(occurrencesBetween([untilMidnight], ZONE, from, to)).toEqual([]);
+  });
+
   it("agrees with the upcoming list on dates still to come", () => {
     const now = new Date("2026-11-15T12:00:00Z");
     const rows = [series, cancelled, moved, oneOff];
@@ -174,6 +236,23 @@ describe("readEventsBetween", () => {
       expect(call).toContain("eq(org_id,o1)");
       expect(call).toContain("eq(group_id,g1)");
     }
+  });
+
+  it("asks for rows begun before the range that end in it, and for series and edited dates near enough to reach it", async () => {
+    const { client, calls } = stubClient(() => ({ data: [], error: null }));
+    await readEventsBetween(client, "id", viewer, "g1", from, to);
+    const outside = calls.flat().find((filter) => filter.startsWith("or("))!;
+    const start = from.toISOString();
+    const reach = "2026-10-01T04:00:00.000Z";
+    expect(outside).toContain(`and(start_time.lt.${start},end_time.gt.${start})`);
+    expect(outside).toContain(`or(recurrence_until.is.null,recurrence_until.gte.${reach})`);
+    expect(outside).toContain(`and(series_occurrence_date.gte.${reach},series_occurrence_date.lt.${to.toISOString()})`);
+  });
+
+  it("returns a date begun before the range when the earlier read finds it", async () => {
+    const retreat = row({ id: "r1", start_time: "2026-10-30T23:00:00Z", end_time: "2026-11-02T16:00:00Z" });
+    const { client } = stubClient((filters) => ({ data: filters.some((f) => f.startsWith("or(")) ? [retreat] : [], error: null }));
+    expect(starts(await readEventsBetween(client, "id", viewer, "g1", from, to))).toEqual(["r1 2026-10-30T23:00:00Z"]);
   });
 
   it("fails rather than showing a partial month", async () => {

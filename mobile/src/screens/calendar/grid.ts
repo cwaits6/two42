@@ -1,13 +1,14 @@
 import { DateTime } from "luxon";
 
 import type { Event } from "@/data/types";
-import { dayKey } from "@/shared/zone";
+import { formatDayTime, segmentOn, spansDays, weekDays, weekTitle } from "@/shared/weekGrid";
+import { zoned } from "@/shared/zone";
 
 const LOCALE = "en-US";
 
 /** A period on screen: a month or a week, in the church's zone. */
 export type Period = {
-  /** Its days, Sunday first; a month runs from the Sunday before the 1st to the Saturday after its last day. */
+  /** Its days in whole weeks; a month runs from the week holding the 1st through the week holding its last day. */
   days: DateTime[];
   /** The first instant shown and the instant after the last day ends, for the read. */
   from: Date;
@@ -18,8 +19,6 @@ export type Period = {
 };
 
 export type PeriodUnit = "month" | "week";
-
-const weekStart = (date: DateTime) => date.startOf("day").minus({ days: date.weekday % 7 });
 
 function period(first: DateTime, count: number, title: string, today: DateTime, inPeriod: (day: DateTime) => boolean): Period {
   const days = Array.from({ length: count }, (_, i) => first.plus({ days: i }));
@@ -34,20 +33,19 @@ function period(first: DateTime, count: number, title: string, today: DateTime, 
   };
 }
 
-/** The month containing `anchor`, as whole weeks. */
-export function monthPeriod(anchor: DateTime, today: DateTime): Period {
+/** The month containing `anchor`, as whole weeks starting on `firstDay` (0 = Sunday). */
+export function monthPeriod(anchor: DateTime, today: DateTime, firstDay: number): Period {
   const monthStart = anchor.startOf("month");
-  const first = weekStart(monthStart);
-  const last = weekStart(monthStart.endOf("month"));
+  const first = weekDays(monthStart, firstDay)[0];
+  const last = weekDays(monthStart.endOf("month"), firstDay)[0];
   const count = Math.round(last.diff(first, "days").days) + 7;
   return period(first, count, monthStart.setLocale(LOCALE).toFormat("LLLL yyyy"), today, (day) => day.month === monthStart.month);
 }
 
-/** The Sunday-to-Saturday week containing `anchor`. */
-export function weekPeriod(anchor: DateTime, today: DateTime): Period {
-  const first = weekStart(anchor);
-  const days = Array.from({ length: 7 }, (_, i) => first.plus({ days: i }));
-  return period(first, 7, weekTitle(days), today, () => true);
+/** The week containing `anchor`, starting on `firstDay` (0 = Sunday). */
+export function weekPeriod(anchor: DateTime, today: DateTime, firstDay: number): Period {
+  const days = weekDays(anchor, firstDay);
+  return period(days[0], 7, weekTitle(days), today, () => true);
 }
 
 /** `anchor` moved by whole months or weeks. */
@@ -55,27 +53,27 @@ export function step(anchor: DateTime, unit: PeriodUnit, by: number): DateTime {
   return unit === "month" ? anchor.startOf("month").plus({ months: by }) : anchor.startOf("day").plus({ weeks: by });
 }
 
-const monthShort = (date: DateTime) => date.setLocale(LOCALE).toFormat("LLL");
-
-/** "Sep 27 – Oct 3, 2026"; the month is repeated only when it changes, the year only across a year end. */
-export function weekTitle(days: DateTime[]): string {
-  const first = days[0];
-  const last = days[days.length - 1];
-  if (first.year !== last.year) {
-    return `${monthShort(first)} ${first.day}, ${first.year} – ${monthShort(last)} ${last.day}, ${last.year}`;
-  }
-  const end = first.month === last.month ? `${last.day}` : `${monthShort(last)} ${last.day}`;
-  return `${monthShort(first)} ${first.day} – ${end}, ${last.year}`;
-}
-
-/** The dates on each day, keyed "YYYY-MM-DD" in the church's zone. */
-export function datesByDay(events: Event[], zone: string): Map<string, Event[]> {
+/** The events on each of `days`, keyed "YYYY-MM-DD" in the church's zone; one that runs over several days is under each. */
+export function datesByDay(events: Event[], zone: string, days: DateTime[]): Map<string, Event[]> {
   const byDay = new Map<string, Event[]>();
   for (const event of events) {
-    const key = dayKey(event.start_time, zone);
-    byDay.set(key, [...(byDay.get(key) ?? []), event]);
+    const start = zoned(event.start_time, zone);
+    const end = event.end_time ? zoned(event.end_time, zone) : null;
+    for (const day of days) {
+      if (!segmentOn(start, end, day)) continue;
+      const key = day.toISODate()!;
+      byDay.set(key, [...(byDay.get(key) ?? []), event]);
+    }
   }
   return byDay;
+}
+
+/** "Fri 7:00 PM – Sun 12:00 PM" for an event that runs past its start day, so each day's row says when it began and ends; else null. */
+export function spanLabel(event: Event, zone: string): string | null {
+  const start = zoned(event.start_time, zone);
+  const end = event.end_time ? zoned(event.end_time, zone) : null;
+  if (!end || !spansDays(start, end)) return null;
+  return `${formatDayTime(start)} – ${formatDayTime(end)}`;
 }
 
 /** What a screen reader says for a day: "Today, Tuesday, November 25, 2 events". */

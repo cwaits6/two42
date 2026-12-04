@@ -3,35 +3,55 @@ name: Mobile
 # The phone app in mobile/ is its own Expo project; nothing in it reaches the
 # web app's build, so its checks run only when it changes, or when a web-app
 # module it copies does (mobile/src/shared/copies.test.ts lists them, and
-# mobile/src/data/types.test.ts pins the row shapes to lib/types.ts and the
-# files it imports), or when the push sender does (mobile/src/push/payloads.test.ts
-# compares its payload type with the app's).
+# mobile/src/data/types.test.ts pins the row shapes to lib/types.ts, the
+# files it imports and the prayer routes' types), or when the push sender
+# does (mobile/src/push/payloads.test.ts compares its payload type with the
+# app's).
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]
+    # "[groupId]" in a path filter is a set of characters, not a folder name, so that folder is written as *.
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
       - "app/api/household/householdUpdates.ts"
+      - "app/g/*/prayer/requests/route.ts"
+      - "components/directory/celebrations.ts"
+      - "components/directory/householdPeople.ts"
+      - "components/directory/scope.ts"
+      - "components/directory/utils.ts"
+      - "components/events/calendarViewState.ts"
+      - "components/events/weekGrid.ts"
+      - "components/prayer/PrayerThread.tsx"
       - "components/profile/birthday.ts"
       - "lib/auth/signOutOtherSessions.ts"
+      - "lib/avatarCrop.ts"
+      - "lib/branding.ts"
       - "lib/events/replies.ts"
+      - "lib/grade.ts"
+      - "lib/groups/joining.ts"
+      - "lib/integrations/records/labels.ts"
       - "lib/log/core.ts"
       - "lib/meetings.ts"
       - "lib/nameField.ts"
       - "lib/names.ts"
       - "lib/prayer.ts"
+      - "lib/prayer/board.ts"
+      - "lib/prayer/comments.ts"
       - "lib/prayer/requests.ts"
       - "lib/profileColumns.ts"
       - "lib/recurrence.ts"
       - "lib/sanitize.ts"
+      - "lib/storagePaths.ts"
       - "lib/supabase/database.types.ts"
       - "lib/time/zone.ts"
       - "lib/types.ts"
       - "supabase/functions/_shared/address-case.ts"
       - "supabase/functions/_shared/expo-push.ts"
       - "supabase/functions/_shared/name-case.ts"
+      - "supabase/functions/_shared/records-copy.ts"
+      - "supabase/functions/_shared/records-households.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
   push:
@@ -40,24 +60,42 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
       - "app/api/household/householdUpdates.ts"
+      - "app/g/*/prayer/requests/route.ts"
+      - "components/directory/celebrations.ts"
+      - "components/directory/householdPeople.ts"
+      - "components/directory/scope.ts"
+      - "components/directory/utils.ts"
+      - "components/events/calendarViewState.ts"
+      - "components/events/weekGrid.ts"
+      - "components/prayer/PrayerThread.tsx"
       - "components/profile/birthday.ts"
       - "lib/auth/signOutOtherSessions.ts"
+      - "lib/avatarCrop.ts"
+      - "lib/branding.ts"
       - "lib/events/replies.ts"
+      - "lib/grade.ts"
+      - "lib/groups/joining.ts"
+      - "lib/integrations/records/labels.ts"
       - "lib/log/core.ts"
       - "lib/meetings.ts"
       - "lib/nameField.ts"
       - "lib/names.ts"
       - "lib/prayer.ts"
+      - "lib/prayer/board.ts"
+      - "lib/prayer/comments.ts"
       - "lib/prayer/requests.ts"
       - "lib/profileColumns.ts"
       - "lib/recurrence.ts"
       - "lib/sanitize.ts"
+      - "lib/storagePaths.ts"
       - "lib/supabase/database.types.ts"
       - "lib/time/zone.ts"
       - "lib/types.ts"
       - "supabase/functions/_shared/address-case.ts"
       - "supabase/functions/_shared/expo-push.ts"
       - "supabase/functions/_shared/name-case.ts"
+      - "supabase/functions/_shared/records-copy.ts"
+      - "supabase/functions/_shared/records-households.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
   # The simulator build takes about an hour, so a pull request runs it only

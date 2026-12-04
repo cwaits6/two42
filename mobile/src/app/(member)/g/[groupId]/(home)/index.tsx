@@ -4,8 +4,10 @@ import { Linking, StyleSheet } from "react-native";
 import { offersAllGroups } from "@/groups/activeGroup";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
+import { thisWeek as eventsThisWeek } from "@/member/allGroupsHome";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
+import { occurrenceHref, occurrenceKey } from "@/screens/calendar/occurrence";
 import { EventRow } from "@/screens/EventRow";
 import { GroupChip } from "@/screens/GroupChip";
 import { readHomePrayer } from "@/screens/homePrayer";
@@ -24,8 +26,6 @@ import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function SectionHead({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
@@ -68,7 +68,7 @@ function GroupHome() {
   );
 
   const now = new Date();
-  const thisWeek = (data?.events ?? []).filter((e) => new Date(e.start_time).getTime() < now.getTime() + WEEK_MS).slice(0, 3);
+  const thisWeek = eventsThisWeek(data?.events ?? [], now).slice(0, 3);
   const live = (data?.events ?? []).find(
     (e) => hasMeeting(e) && getJoinState(now, e.start_time, e.end_time, e.meeting_lead_minutes) === "live",
   );
@@ -102,11 +102,7 @@ function GroupHome() {
                 key={`${event.id}:${event.start_time}`}
                 event={event}
                 zone={viewer.timeZone}
-                onPress={() =>
-                  router.navigate(
-                    `${base}/calendar/${event.id}?occurrence=${encodeURIComponent(event.start_time)}` as Href,
-                  )
-                }
+                onPress={() => router.navigate(occurrenceHref(group.groupId, occurrenceKey(event)))}
               />
             ))}
 
