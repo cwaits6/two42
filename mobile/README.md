@@ -66,15 +66,16 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
 ```
 
 `.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
-request that carries the `ios-screenshots` label it also builds the app once
+request, adding the `ios-screenshots` label also builds the app once
 for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml` on a standard iPhone (iPhone 17, or the closest
 the runner has) at the default and the largest accessibility text size; each
 flow is stopped after six minutes and counted as failed. Weekly, and when run
 by hand from the Actions tab, the same job covers every screen shape: an
 iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the
 widest iPhone the runner offers, and a 13-inch iPad. The screenshots are the
-run's `mobile-screenshots` artifact. A pull request without the label skips
-the simulator job, which takes about an hour. It is not a required check.
+run's `mobile-screenshots` artifact. The simulator job takes about an hour,
+so it runs once each time the label is added; later pushes skip it. To run it
+again, remove the label and add it back. It is not a required check.
 
 ## Check it on the Simulator before pushing
 
