@@ -148,6 +148,8 @@ export type ApplyCopyArgs = {
   /** The person the copy was read from, and the values it was worked out from. */
   _expected: {
     person: string;
+    /** The household the person was in when read; a copy for someone who has moved since is stale. */
+    family: string | null;
     profile: Columns;
     household: Columns | null;
     grade: Columns | null;
@@ -717,7 +719,7 @@ async function copyBatch(
     };
     try {
       const outcome = await copyPerson(
-        db, options, spouse ? settings : withoutAnniversary, link.profile_id, person, current, own, reads,
+        db, options, spouse ? settings : withoutAnniversary, link.profile_id, familyId, person, current, own, reads,
       );
       if (outcome.copied) result.copied++;
       if (outcome.photoSkipped) result.photosSkipped++;
@@ -757,6 +759,7 @@ async function copyPerson(
   options: RefreshOptions,
   settings: Map<RecordsField, FieldMode>,
   profileId: string,
+  familyId: string | null,
   person: RecordsCopyPerson,
   current: CurrentValues,
   stored: Map<ValueField, StoredValue>,
@@ -790,6 +793,7 @@ async function copyPerson(
     _profile_id: profileId,
     _expected: {
       person: person.id,
+      family: familyId,
       profile: current.profile,
       household: current.household,
       grade: current.grade,

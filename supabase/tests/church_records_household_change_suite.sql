@@ -21,7 +21,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(59);
+select plan(62);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create temp table fx (key text primary key, id uuid) on commit drop;
@@ -86,6 +86,7 @@ create function pg_temp.expected(_key text, _reads jsonb) returns jsonb language
   select jsonb_build_object(
     'person', (select l.external_person_id from public.records_person_links l
                 where l.profile_id = p.id and l.org_id = p.org_id),
+    'family', p.family_id,
     'profile', public.records_pick(to_jsonb(p), array[
       'first_name', 'last_name', 'preferred_name', 'title', 'suffix', 'gender', 'phone_mobile',
       'phone_work', 'birth_month', 'birth_day', 'birth_year', 'avatar_url']),
@@ -139,7 +140,7 @@ begin
   insert into fx values ('org', _org), ('other_org', _other);
 
   foreach _key in array array['admin', 'mover', 'host', 'chooser', 'maker', 'gone', 'gone_child', 'invitee',
-                              'confirmee', 'unlinked', 'fresh', 'still'] loop
+                              'confirmee', 'unlinked', 'fresh', 'still', 'drifter'] loop
     _id := gen_random_uuid();
     if _key <> 'admin' then
       insert into public.access_requests (org_id, name, email, status)
@@ -159,7 +160,8 @@ begin
   update public.profiles p set family_id = pg_temp.fx(t.h || '_household'), relationship = t.r
     from (values ('mover', 'old', 'spouse'), ('unlinked', 'old', 'child'), ('host', 'entered', 'primary'),
                  ('gone', 'doomed', 'primary'), ('gone_child', 'doomed', 'child'),
-                 ('confirmee', 'from', 'primary'), ('fresh', 'from', 'child'), ('still', 'stay', 'primary')) as t(k, h, r)
+                 ('confirmee', 'from', 'primary'), ('fresh', 'from', 'child'), ('still', 'stay', 'primary'),
+                 ('drifter', 'old', 'child')) as t(k, h, r)
    where p.id = pg_temp.fx(t.k);
 
   update public.family_units set anniversary_month = 6, anniversary_day = 1, anniversary_year = 2001
@@ -173,7 +175,7 @@ begin
     values (_org, 'rock', 'https://rock.household-change.example', 'k1.kid.iv.sealed', '9012', pg_temp.fx('admin'))
     returning connection_id into _connection;
   insert into fx values ('connection', _connection);
-  foreach _key in array array['mover', 'chooser', 'maker', 'gone', 'invitee', 'confirmee', 'fresh', 'still'] loop
+  foreach _key in array array['mover', 'chooser', 'maker', 'gone', 'invitee', 'confirmee', 'fresh', 'still', 'drifter'] loop
     _n := _n + 1;
     insert into public.records_person_links (org_id, connection_id, profile_id, external_person_id)
       values (_org, _connection, pg_temp.fx(_key), (100 + _n)::text);
@@ -220,12 +222,12 @@ create temp table other_before on commit drop as select pg_temp.other_church() a
 -- Plans read before the move, as a refresh already under way holds them.
 create temp table plans on commit drop as
   select k as key, pg_temp.expected(k, jsonb_build_object(pg_temp.fx(k), pg_temp.date(7, 7, 2007))) as expected
-    from unnest(array['mover', 'chooser']) k;
+    from unnest(array['mover', 'chooser', 'drifter']) k;
 
 select is(
   (select count(*)::int from public.records_person_state
     where org_id = pg_temp.fx('org') and copied_at = '2026-01-01 00:00:00+00'),
-  7, 'non-vacuity: seven linked people here were already copied');
+  8, 'non-vacuity: eight linked people here were already copied');
 select is(pg_temp.state('other_owner'), 'copied', 'non-vacuity: and one in the other church');
 select is(pg_temp.state('fresh') || ', ' || pg_temp.state('unlinked'), 'no state, no state',
   'non-vacuity: someone linked but never copied, and someone not linked, have no copy state');
@@ -303,6 +305,20 @@ select is(
     pg_temp.fx('entered_household'), pg_temp.fx('fresh'))),
   'rows:1', 'a church admin moves a linked person who was never copied');
 select is(pg_temp.state('fresh'), 'no state', 'and no copy state is made for them');
+
+-- A plan with no anniversary work, read before a move between households
+-- whose anniversaries match, passes every value check; only the household
+-- itself shows it is out of date.
+select is(
+  pg_temp.attempt('admin', format('update public.profiles set family_id = %L, relationship = %L where id = %L',
+    pg_temp.fx('stay_household'), 'spouse', pg_temp.fx('drifter'))),
+  'rows:1', 'a church admin moves a person to a household with the same anniversary');
+select is(
+  pg_temp.as_service(format('select public.records_apply_copy(%L, %L, %L, %L, %L, %L, %L, %L)',
+    pg_temp.fx('org'), pg_temp.fx('drifter'), (select expected - 'anniversaries' - 'states' from plans where key = 'drifter'),
+    '{}', '{}', '{}', '[]', '{}')),
+  'stale', 'a copy read in the old household is refused, though nothing it compares changed');
+select is(pg_temp.state('drifter'), 'full copy', 'and the full copy is still owed');
 
 -- ── Profile setup: choosing a household ─────────────────────────────────────
 select is(
@@ -389,7 +405,7 @@ select is(pg_temp.household('stay_household'), '6/records:6', 'and their househo
 select is(
   (select array_agg(f.key order by f.key) from public.records_person_state s join fx f on f.id = s.profile_id
     where s.org_id = pg_temp.fx('org') and s.copied_at is null),
-  array['confirmee', 'gone'],
+  array['confirmee', 'drifter', 'gone'],
   'only the people whose household changed, and who were not copied since, are owed a full copy');
 
 select is(pg_temp.other_church(), (select held from other_before),
