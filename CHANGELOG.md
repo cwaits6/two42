@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/cwaits6/two42/compare/v0.36.0...v0.36.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **email:** brand the password reset and email change emails ([#1004](https://github.com/cwaits6/two42/issues/1004)) ([f8f2053](https://github.com/cwaits6/two42/commit/f8f20531330458b985ddb5f8eafab99765041042))
+
 ## [0.36.0](https://github.com/cwaits6/two42/compare/v0.35.0...v0.36.0) (2026-12-03)
 
 
