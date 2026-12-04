@@ -19,6 +19,8 @@ export type PhotoLinks = {
   /** Drops a value whose object was replaced or removed, so the next request signs it again. */
   forget(stored: string): void;
   clear(): void;
+  /** Calls the listener whenever a link is stored or dropped. Returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
 };
 
 /**
@@ -40,6 +42,11 @@ export function createPhotoLinks({
   const entries = new Map<string, { url: string | null; until: number }>();
   const inflight = new Map<string, Promise<string | null>>();
   let batch: { keys: string[]; signed: Promise<Map<string, string>> } | null = null;
+  const listeners = new Set<() => void>();
+
+  function changed() {
+    for (const listener of listeners) listener();
+  }
 
   function cached(stored: string) {
     const entry = entries.get(stored);
@@ -85,6 +92,7 @@ export function createPhotoLinks({
           if (inflight.get(stored) === promise) {
             entries.set(stored, { url, until: now() + (url ? ttlMs : failMs) });
             inflight.delete(stored);
+            changed();
           }
           return url;
         });
@@ -95,12 +103,21 @@ export function createPhotoLinks({
     forget(stored) {
       entries.delete(stored);
       inflight.delete(stored);
+      changed();
     },
 
     clear() {
       entries.clear();
       inflight.clear();
       batch = null;
+      changed();
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }
