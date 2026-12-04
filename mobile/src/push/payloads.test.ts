@@ -15,8 +15,12 @@ const read = (path: string) => readFileSync(new URL(path, REPO), "utf8");
  * ends at a `;` that closes a line and is followed by a line that is not indented, so a member
  * that ends its own line with `;` does not cut the match short.
  */
-const members = (name: string, source: string) =>
-  new RegExp(`^export type ${name} =([\\s\\S]+?);\\n(?![ \\t])`, "m").exec(source)?.[1];
+const members = (name: string, source: string) => {
+  const declaration = `export type ${name} =`;
+  const at = source.startsWith(declaration) ? 0 : source.indexOf(`\n${declaration}`) + 1;
+  if (at === 0 && !source.startsWith(declaration)) return undefined;
+  return /^([\s\S]+?);\n(?![ \t])/.exec(source.slice(at + declaration.length))?.[1];
+};
 
 describe("the push payloads the sender writes", () => {
   it("opens the event for the event_reminder example", () => {
