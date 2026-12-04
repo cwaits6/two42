@@ -6,6 +6,11 @@
 // or runs out of time leaves the rest to the next one, until the retry
 // window closes for the day.
 //
+// The claim fixes its recipients in SQL without reading the Settings switch,
+// so each firing reads who has it off and drops their reminders before any
+// send. The read can move into serving_reminder_claim() when that function
+// is next replaced.
+//
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
 // import so it can be unit tested offline against the structural types.
@@ -63,10 +68,19 @@ interface SettleChain extends PromiseLike<{ error: QueryError }> {
   in(column: string, values: readonly unknown[]): SettleChain;
 }
 
+interface OptOutChain extends PromiseLike<{ data: Array<{ id: string }> | null; error: QueryError }> {
+  eq(column: string, value: unknown): OptOutChain;
+  in(column: string, values: readonly unknown[]): OptOutChain;
+}
+
 /** The narrow slice of the Supabase client this module needs. */
 export interface HourlyClient {
   from(table: "serving_team_settings"): { select(columns: string): SettingsChain };
-  from(table: "serving_reminder_sends"): { update(values: Record<string, unknown>): SettleChain };
+  from(table: "profiles"): { select(columns: string): OptOutChain };
+  from(table: "serving_reminder_sends"): {
+    update(values: Record<string, unknown>): SettleChain;
+    delete(): SettleChain;
+  };
   rpc(
     fn: "serving_reminder_claim",
     args: { _org_id: string; _send_date: string; _service_date: string; _team_ids: string[] },
@@ -193,9 +207,63 @@ export async function runHourly(
     const itemFailures: ItemFailure[] = [];
     const failedTeams = new Set<string>();
 
+    // A settle that fails leaves the row claimed; the next firing claims it
+    // again once it is stale, and the idempotency key keeps Resend from
+    // sending it twice.
+    const settle = async (teamId: string, values: Record<string, unknown>, ids: string[]) => {
+      const { error: settleError } = await supabase
+        .from("serving_reminder_sends")
+        .update(values)
+        .eq("org_id", org.id)
+        .eq("team_id", teamId)
+        .eq("send_date", clock.date)
+        .in("profile_id", ids);
+      if (settleError) {
+        itemFailures.push({ item: teamId, error: `serving_reminder_sends update failed: ${settleError.message}` });
+      }
+    };
+
     let sent = 0;
     let sendFailures = 0;
-    const queue = [...(claimed ?? [])];
+    let queue = [...(claimed ?? [])];
+
+    if (queue.length > 0) {
+      const { data: optedOut, error: optOutError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("org_id", org.id)
+        .in("id", [...new Set(queue.map((row) => row.profile_id))])
+        .eq("email_announcements", false);
+      if (optOutError) {
+        // Without the answer nobody is mailed: the claims go back and the
+        // next firing asks again.
+        logError("serving reminder switch read failed", optOutError, { ids: { org: org.id } });
+        for (const row of queue) record(releasedIds, row);
+        for (const [teamId, ids] of releasedIds) await settle(teamId, { claimed_at: null }, ids);
+        throw new OrgRunError(`profiles query failed: ${optOutError.message}`, { ...none, itemFailures });
+      }
+
+      // Their rows are deleted, not marked sent: the record stays true, the
+      // pass still stands so the claim never adds them back, and it counts
+      // as finished once everyone else is mailed. A delete that fails
+      // leaves the row to be claimed and dropped again by a later firing.
+      const off = new Set((optedOut ?? []).map((p) => p.id));
+      const droppedIds = new Map<string, string[]>();
+      for (const row of queue) if (off.has(row.profile_id)) record(droppedIds, row);
+      queue = queue.filter((row) => !off.has(row.profile_id));
+      for (const [teamId, ids] of droppedIds) {
+        const { error: dropError } = await supabase
+          .from("serving_reminder_sends")
+          .delete()
+          .eq("org_id", org.id)
+          .eq("team_id", teamId)
+          .eq("send_date", clock.date)
+          .in("profile_id", ids);
+        if (dropError) {
+          itemFailures.push({ item: teamId, error: `serving_reminder_sends delete failed: ${dropError.message}` });
+        }
+      }
+    }
 
     // The cap counts attempts, so each reminder reserves its own place just
     // before it is mailed: a claim released unmailed (out of time, a rate
@@ -260,21 +328,6 @@ export async function runHourly(
       }
     }
 
-    // A settle that fails leaves the row claimed; the next firing claims it
-    // again once it is stale, and the idempotency key keeps Resend from
-    // sending it twice.
-    const settle = async (teamId: string, values: Record<string, unknown>, ids: string[]) => {
-      const { error: settleError } = await supabase
-        .from("serving_reminder_sends")
-        .update(values)
-        .eq("org_id", org.id)
-        .eq("team_id", teamId)
-        .eq("send_date", clock.date)
-        .in("profile_id", ids);
-      if (settleError) {
-        itemFailures.push({ item: teamId, error: `serving_reminder_sends update failed: ${settleError.message}` });
-      }
-    };
     for (const [teamId, ids] of sentIds) await settle(teamId, { sent_at: deps.now.toISOString() }, ids);
     for (const [teamId, ids] of releasedIds) await settle(teamId, { claimed_at: null }, ids);
 

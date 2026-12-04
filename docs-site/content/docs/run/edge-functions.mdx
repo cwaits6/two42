@@ -77,6 +77,8 @@ Runs in two modes, one per job:
 - **Hourly.** Reminds the people on a team's next service date once the team's reminder day and hour have come in the church's time zone. It records what it sent, so a rerun never sends twice.
 - **Monthly**, on the 1st. Emails each team the service dates that still need people. A team whose dates are all covered gets nothing.
 
+Both skip anyone who has turned off **Email me serving reminders and open dates** in Settings. The hourly mode reads that switch each time it runs, once per church with a reminder to send; if the read fails it sends that church nothing, answers 500, and tries again the next hour.
+
 Serving emails carry links that act without signing in when `SERVING_LINK_SECRET` is set and the link mode is `signed`. See [Environment variables](/docs/run/environment#edge-function-secrets).
 
 ### refresh-church-records

@@ -1531,7 +1531,12 @@ church outside 6 AM to 10 PM costs no query; a church inside it costs one
 `serving_reminder_passes` and `serving_reminder_sends` embedded (FK
 traversals from the org-filtered parent); and only teams due with a reminder
 still unsent reach `serving_reminder_claim()`, one call per church with the
-church's id from `listActiveOrgs()`. Every send is claimed in that call before
+church's id from `listActiveOrgs()`. The claim does not read the Settings
+switch, so when it returns anyone the run reads which of them have
+`profiles.email_announcements` off (`org_id` + `id in` the claimed ids), and
+deletes their `serving_reminder_sends` rows (`org_id`, `team_id`, `send_date`,
+`profile_id`) before any send; if that read fails it releases every claim,
+mails nobody and fails the church. Every send is claimed in that call before
 Resend is called, reserves one place against the church's daily email cap
 just before it is mailed (so a claim released unmailed costs nothing),
 carries an `Idempotency-Key` built from the record's key,

@@ -58,10 +58,20 @@ async function mount() {
   );
   // The id is on the switch's own checkbox input.
   const control = (id: string) => container.querySelector<HTMLInputElement>(`#${id}`)!;
-  return { control, isOn: (id: string) => control(id).checked };
+  const labels = [...container.querySelectorAll("label")].map((l) => [l.htmlFor, l.textContent]);
+  return { control, labels, isOn: (id: string) => control(id).checked };
 }
 
 describe("NotificationsCard", () => {
+  it("names each switch after the emails it controls", async () => {
+    const { labels } = await mount();
+    expect(labels).toEqual([
+      ["email-announcements", "Email me serving reminders and open dates"],
+      ["email-event-reminders", "Email me event reminders"],
+      ["email-supper-club", "Email me about Supper club suppers"],
+    ]);
+  });
+
   it("turns Supper club emails off on the person's own row only", async () => {
     update.mockResolvedValue({ data: [{ id: "u1" }], error: null });
     const { control, isOn } = await mount();
@@ -71,7 +81,7 @@ describe("NotificationsCard", () => {
     expect(isOn("email-event-reminders")).toBe(true);
   });
 
-  it("turns event reminders off on the person's own row and leaves announcements alone", async () => {
+  it("turns event reminders off on the person's own row and leaves serving emails alone", async () => {
     update.mockResolvedValue({ data: [{ id: "u1" }], error: null });
     const { control, isOn } = await mount();
     await act(async () => control("email-event-reminders").click());
@@ -82,7 +92,7 @@ describe("NotificationsCard", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("turns announcements off without touching event reminders", async () => {
+  it("turns serving emails off without touching event reminders", async () => {
     update.mockResolvedValue({ data: [{ id: "u1" }], error: null });
     const { control, isOn } = await mount();
     await act(async () => control("email-announcements").click());

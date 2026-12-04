@@ -19,6 +19,10 @@ Deno.test("serving reminder skips a missing profile or email", () => {
   assertEquals(isServingReminderRecipient({ ...approved, email: null }), false);
 });
 
+Deno.test("serving reminder skips an attendee with the serving email switch off", () => {
+  assertEquals(isServingReminderRecipient({ ...approved, email_announcements: false }), false);
+});
+
 Deno.test("open-dates email goes to an approved team member", () => {
   assertEquals(isOpenDatesRecipient(approved), true);
 });
@@ -27,6 +31,6 @@ Deno.test("open-dates email skips a pending team member", () => {
   assertEquals(isOpenDatesRecipient({ ...approved, role: "pending" }), false);
 });
 
-Deno.test("open-dates email skips a member who opted out of announcements", () => {
+Deno.test("open-dates email skips a member with the serving email switch off", () => {
   assertEquals(isOpenDatesRecipient({ ...approved, email_announcements: false }), false);
 });
