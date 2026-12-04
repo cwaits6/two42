@@ -1,15 +1,14 @@
 name: Mobile TestFlight
 
 # Builds the phone app on Expo's machines and sends it to TestFlight, pointed
-# at staging (the `staging` profile in mobile/eas.json reads EAS's `preview`
-# environment). The job only queues the build; Expo builds, signs and uploads
-# it, and the build page linked in the log shows its progress.
+# at production. It runs on a published release, not on every push to main,
+# because production only moves on a release: a build from main could call a
+# migration or web route production does not have yet. The job only queues the
+# build; Expo builds, signs and uploads it, and the build page linked in the log
+# shows its progress.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "mobile/**"
-      - ".github/workflows/mobile-testflight.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -51,7 +50,7 @@ jobs:
         run: >
           npx --yes "eas-cli@${EAS_CLI_VERSION}" build
           --platform ios
-          --profile staging
+          --profile production
           --auto-submit
           --non-interactive
           --no-wait

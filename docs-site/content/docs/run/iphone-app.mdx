@@ -6,19 +6,19 @@ sources:
   - "mobile/app.config.ts"
 ---
 
-The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use the staging site, not production.
+The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
 
 ## When a new build is made
 
-Changes to the app that reach `main` start a new build. If several land while a build is waiting to start, they share one build that includes all of them. The build runs on Expo's servers, which sign it and upload it to TestFlight. Allow about 15 to 25 minutes for the build and another 10 to 20 for Apple to process it. TestFlight then shows the new version.
+Publishing a release starts a new build, so each build matches what production is running. The build runs on Expo's servers, which sign it and upload it to TestFlight. Allow about 15 to 25 minutes for the build and another 10 to 20 for Apple to process it. TestFlight then shows the new version.
 
-To build something that isn't on `main` yet, such as a pull request's branch:
+To build something that hasn't been released yet, such as a pull request's branch:
 
 1. Open the repository on GitHub and go to **Actions**.
 2. Choose **Mobile TestFlight**, then **Run workflow**.
 3. Pick the branch and click **Run workflow**.
 
-The run's log links to the build on Expo, where you can follow it.
+The run's log links to the build on Expo, where you can follow it. A build from an unreleased branch still uses production, so a screen that depends on a change production doesn't have yet won't work until that change is released.
 
 ## Add a tester
 
@@ -31,10 +31,10 @@ The tester then:
 
 1. Installs **TestFlight** from the App Store on their iPhone.
 2. Opens the invitation email, or the TestFlight app, and taps **Install**.
-3. Signs in to two42 with their staging account.
+3. Signs in to two42 with their account.
 
 TestFlight offers each new build as an update. A test build stops working 90 days after it was uploaded, so testers should install the newest one.
 
 ## What a test build connects to
 
-Test builds use the staging site and its database. They never touch production data, so replies, prayer requests and profile changes made while testing stay on staging.
+Test builds use production. Replies, prayer requests and profile changes made while testing are real and visible to the tester's group. To test without touching a real group, sign in with an account in a separate test church.

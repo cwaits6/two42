@@ -146,35 +146,39 @@ writing another person's household needs the web app's service access.
 
 ## TestFlight
 
-Every push to `main` that changes `mobile/` runs `.github/workflows/mobile-testflight.yml`,
-which queues an iOS build on Expo's machines with the `staging` profile and
+Publishing a release runs `.github/workflows/mobile-testflight.yml`, which
+queues an iOS build on Expo's machines with the `production` profile and
 `--auto-submit`. Expo builds and signs it, bumps the build number, and uploads it
 to TestFlight; Apple's processing takes another 10 to 20 minutes. To build any
 branch, run the workflow by hand (Actions › Mobile TestFlight › Run workflow).
 
-The `staging` profile is an App Store build that reads EAS's `preview`
-environment, where the three `EXPO_PUBLIC_` values point at staging. `production`
-is kept for the App Store release and reads the `production` environment.
+Builds run on releases rather than on every push to `main` because the
+`production` profile reads EAS's `production` environment, where the three
+`EXPO_PUBLIC_` values point at production, and production only moves on a
+release. A build from `main` could call a migration or web route production
+does not have yet. To try unreleased changes on a phone, use a development
+build (`npx expo run:ios --device`) against the local stack or a test church in
+production.
 
 Set up once, outside this repo:
 
 - Expo organization `two42` with project `@two42/two42`, and its iOS
   credentials in EAS: App Store Connect API key, distribution certificate,
   App Store provisioning profile and push key (`npx eas-cli credentials`).
-- `submit.staging.ios.ascAppId` in `eas.json`: the Apple ID of the app in App
-  Store Connect. The workflow submits non-interactively, which EAS refuses
+- `submit.production.ios.ascAppId` in `eas.json`: the Apple ID of the app in
+  App Store Connect. The workflow submits non-interactively, which EAS refuses
   without it.
 - `EXPO_TOKEN`: a repository secret holding the token of an organization robot
   user with the Developer role.
-- The three `EXPO_PUBLIC_` variables in EAS's `preview` environment.
+- The three `EXPO_PUBLIC_` variables in EAS's `production` environment.
 - **Supabase redirect URL**: add `two42://auth/callback` to the allowed
-  redirect URLs of the staging and production projects, or the reset link
-  cannot open the app.
+  redirect URLs of the production project, or the reset and email change
+  confirmation links cannot open the app.
 
 To build by hand from a Mac:
 
 ```bash
-npx eas-cli@latest build --platform ios --profile staging --auto-submit
+npx eas-cli@latest build --platform ios --profile production --auto-submit
 ```
 
 **EAS Update** (not set up): `npx eas-cli@latest update:configure` adds
