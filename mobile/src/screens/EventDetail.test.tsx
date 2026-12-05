@@ -61,6 +61,15 @@ describe("an event's page and replies saved elsewhere", () => {
     expect(readEvent).toHaveBeenCalledTimes(2);
   });
 
+  it("reads the event again when its replies were unavailable and Home saves one to this date", async () => {
+    readEvent.mockResolvedValueOnce({ ...detail(null), replies: "unavailable" }).mockResolvedValueOnce(detail("yes"));
+    await show();
+    expect(screen.getByText("Replies unavailable. Try again later.")).toBeTruthy();
+
+    await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
+    await waitFor(() => expect(screen.getByText("1 going · 0 maybe")).toBeTruthy());
+  });
+
   it("leaves the page alone for a reply to another date or event", async () => {
     readEvent.mockResolvedValue(detail("yes"));
     await show();

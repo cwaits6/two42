@@ -3,7 +3,7 @@ import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-nat
 
 import type { RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
-import { publishReply, useReplyChanges } from "@/member/replyChanges";
+import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { displayName } from "@/shared/names";
@@ -52,7 +52,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
     // A first read still in flight may have started before the save, and which date it shows isn't known yet.
     if (state.status === "loading") return refresh();
     const shown = state.status === "ready" ? state.data : null;
-    if (!shown?.replies || shown.replies === "unavailable") return;
+    // Unavailable replies are read again too: the save shows the connection is back.
+    if (!shown) return;
     const key = replyKey(shown.event, viewer.timeZone);
     // Even one that matches what is shown: a read still in flight may hold the answer before it.
     if (key.eventId === change.eventId && key.date === change.date) refresh();
@@ -75,7 +76,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
     // Tapping the current answer again clears it, as on the web.
     const next = replies.mine === status ? null : status;
     setSaving(status);
-    const result = await backend.setReply(viewer, event, next);
+    const key = replyKey(event, zone);
+    const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
     setSaving(null);
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
@@ -88,7 +90,6 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
       const count = (s: RsvpStatus, n: number) => n + Number(next === s) - Number(was.mine === s);
       return { ...held, replies: { ...was, mine: next, going: count("yes", was.going), maybe: count("maybe", was.maybe) } };
     });
-    const key = replyKey(event, zone);
     publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
   }
 

@@ -23,15 +23,28 @@ export type AllGroupsHome = {
 
 type GroupReads = { group: GroupMembership; events: Event[]; announcements: Announcement[]; counts?: GroupCounts | null };
 
-type HomeBackend = Pick<Backend, "upcomingEvents" | "announcements" | "announcementCounts" | "prayerWall" | "discoveryOn">;
+type HomeBackend = Pick<Backend, "upcomingEvents" | "announcements" | "announcementCounts" | "openPrayerCounts" | "discoveryOn">;
 
-/** A read the cards can do without: null, logged, when it fails. */
+/** How long Home waits on a read it can do without before showing the page without it. */
+export const OPTIONAL_READ_DEADLINE_MS = 4000;
+
+/** A read the cards can do without: null, logged, when it fails or is still pending at the deadline. */
 async function optional<T>(read: () => Promise<T>, step: string): Promise<T | null> {
-  try {
-    return await read();
-  } catch (error) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      logError("All groups read timed out", { code: "timeout" }, { route: "/g/[groupId]", step });
+      resolve(null);
+    }, OPTIONAL_READ_DEADLINE_MS);
+  });
+  const attempt = read().catch((error: unknown) => {
     if (!(error instanceof ReadError)) logError("All groups count failed", error, { route: "/g/[groupId]", step });
     return null;
+  });
+  try {
+    return await Promise.race([attempt, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -45,28 +58,28 @@ export async function readAllGroupsHome(
   groups: readonly GroupMembership[],
   now: Date = new Date(),
 ): Promise<AllGroupsHome> {
-  const [reads, announcementCounts, discoveryOn] = await Promise.all([
+  const groupIds = groups.map((g) => g.groupId);
+  const [reads, announcementCounts, prayerCounts, discoveryOn] = await Promise.all([
     Promise.all(
       groups.map(async (group) => {
-        const [events, announcements, wall] = await Promise.all([
+        const [events, announcements] = await Promise.all([
           backend.upcomingEvents(viewer, group.groupId, ENDED_GRACE_MS),
           backend.announcements(viewer, group.groupId, NEWEST),
-          // Prayer text is sealed, so the open requests are counted from the web's prayer route.
-          optional(() => backend.prayerWall(viewer, group.groupId), "prayer"),
         ]);
-        return { group, events, announcements, wall };
+        return { group, events, announcements };
       }),
     ),
-    optional(() => backend.announcementCounts(viewer, groups.map((g) => g.groupId)), "announcements"),
+    optional(() => backend.announcementCounts(viewer, groupIds), "announcements"),
+    optional(() => backend.openPrayerCounts(viewer, groupIds), "prayer"),
     optional(() => backend.discoveryOn(viewer), "discovery"),
   ]);
   return {
     ...buildAllGroupsHome(
-      reads.map(({ wall, ...read }) => ({
+      reads.map((read) => ({
         ...read,
         counts:
-          wall && announcementCounts
-            ? { announcements: announcementCounts[read.group.groupId] ?? 0, prayers: wall.filter((r) => !r.is_answered).length }
+          announcementCounts && prayerCounts
+            ? { announcements: announcementCounts[read.group.groupId] ?? 0, prayers: prayerCounts[read.group.groupId] ?? 0 }
             : null,
       })),
       now,

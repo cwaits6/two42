@@ -25,7 +25,7 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1-home
 - scrollUntilVisible:
     element:
-      text: "Birthday this week.*"
+      id: "home-birthday"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10

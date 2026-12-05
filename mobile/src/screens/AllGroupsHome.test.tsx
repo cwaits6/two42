@@ -22,7 +22,7 @@ jest.mock("@/services", () => ({
     upcomingEvents: jest.fn(async () => []),
     announcements: jest.fn(async () => []),
     announcementCounts: jest.fn(),
-    prayerWall: jest.fn(),
+    openPrayerCounts: jest.fn(),
     discoveryOn: jest.fn(),
   },
   activeGroup: { showAll: jest.fn(), select: jest.fn() },
@@ -33,7 +33,7 @@ function mockGroups() {
 }
 
 const counts = jest.mocked(backend.announcementCounts);
-const wall = jest.mocked(backend.prayerWall);
+const prayerCounts = jest.mocked(backend.openPrayerCounts);
 const discovery = jest.mocked(backend.discoveryOn);
 
 async function show() {
@@ -48,7 +48,7 @@ async function show() {
 beforeEach(() => {
   jest.clearAllMocks();
   counts.mockResolvedValue({ a: 2 });
-  wall.mockImplementation(async (_viewer, groupId) => (groupId === "a" ? [{ is_answered: false }] : []) as Awaited<ReturnType<typeof backend.prayerWall>>);
+  prayerCounts.mockResolvedValue({ a: 1 });
   discovery.mockResolvedValue(true);
 });
 

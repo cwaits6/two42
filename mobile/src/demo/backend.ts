@@ -948,6 +948,10 @@ export function createDemoBackend(): Backend {
       return Object.fromEntries(groupIds.map((id) => [id, announcements.filter((a) => a.group_id === id).length]));
     },
 
+    async openPrayerCounts(_viewer, groupIds) {
+      return Object.fromEntries(groupIds.map((id) => [id, prayer.filter((r) => r.group_id === id && !r.is_answered).length]));
+    },
+
     discoveryOn: async () => true,
 
     // The seed names a household by its last name alone; a household added in setup is "<last name> Family".

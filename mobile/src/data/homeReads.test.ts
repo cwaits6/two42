@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, type HomeSources } from "./homeReads";
+import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts, type HomeSources } from "./homeReads";
 import type { DirectoryHouseholdFull, DirectoryPerson, PrayerWallRow, Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/New_York" } as Viewer;
@@ -19,7 +19,7 @@ function stubClient(answer: (table: string, select: string, calls: Call[]) => Re
       const chain = { table, calls: [] as Call[] };
       chains.push(chain);
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "in", "or", "gte", "lte", "order", "limit", "range", "maybeSingle"]) {
+      for (const method of ["select", "eq", "in", "or", "gt", "gte", "lte", "order", "limit", "range", "maybeSingle"]) {
         query[method] = (...args: unknown[]) => (chain.calls.push([method, ...args]), query);
       }
       query.then = (resolve: (r: Result) => void) => {
@@ -80,7 +80,7 @@ describe("readGroupHome", () => {
       chains.find((c) => c.table === table && (!select || c.calls.some(([m, columns]) => m === "select" && columns === select)))!.calls;
     expect(calls("events")).toContainEqual([
       "or",
-      "start_time.gte.2026-11-02T14:00:00.000Z,and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.2026-11-02T14:00:00.000Z)),series_occurrence_date.gte.2026-11-02T14:00:00.000Z",
+      "start_time.gte.2026-11-02T14:00:00.000Z,end_time.gte.2026-11-03T11:00:00.000Z,and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.2026-11-02T14:00:00.000Z)),series_occurrence_date.gte.2026-11-02T14:00:00.000Z",
     ]);
     expect(calls("events")).toContainEqual(["select", "id, title"]);
     expect(calls("lectures", "id, title, video_url, lecture_date, scripture_reference, created_at")).toContainEqual([
@@ -127,36 +127,69 @@ describe("readGroupHome", () => {
     });
   });
 
-  it("reads events a page at a time until a short page", async () => {
+  it("reads events a page at a time after the last row read, until a short page", async () => {
     let pages = 0;
     const { client, chains } = stubClient((table) => {
       if (table !== "events") return {};
       pages += 1;
-      return { data: Array.from({ length: pages === 1 ? 500 : 2 }, (_, i) => ({ id: `e${pages}-${i}` })) };
+      const start = `2026-11-0${pages + 2}T19:00:00+00:00`;
+      return { data: Array.from({ length: pages === 1 ? 500 : 2 }, (_, i) => ({ id: `e${pages}-${i}`, start_time: start })) };
     });
     const home = await read(client);
     expect(home.events).toHaveLength(502);
-    expect(chains.filter((c) => c.table === "events").map((c) => c.calls.find(([m]) => m === "range"))).toEqual([
-      ["range", 0, 499],
-      ["range", 500, 999],
+    const events = chains.filter((c) => c.table === "events");
+    expect(events.map((c) => c.calls.find(([m]) => m === "limit"))).toEqual([
+      ["limit", 500],
+      ["limit", 500],
     ]);
+    expect(String(events[1].calls.find(([m]) => m === "or")?.[1])).toMatch(
+      /^and\(or\(start_time\.gte\..*\),or\(start_time\.gt\."2026-11-03T19:00:00\+00:00",and\(start_time\.eq\."2026-11-03T19:00:00\+00:00",id\.gt\.e1-499\)\)\)$/,
+    );
   });
 
-  it("reads the roster a page at a time, so a large group keeps every member", async () => {
-    let pages = 0;
+  it("reads the series of a date edited on its own when the window left it out", async () => {
+    const moved = { id: "x1", series_id: "s1", start_time: "2026-11-05T19:00:00+00:00" };
+    const { client, chains } = stubClient((table, _select, calls) => {
+      if (table !== "events") return {};
+      if (calls.some(([m]) => m === "in")) return { data: [{ id: "s1", series_id: null }] };
+      return { data: [moved, { id: "s2", series_id: null }, { id: "x2", series_id: "s2" }] };
+    });
+    const home = await read(client);
+    expect(home.events?.map((e) => e.id)).toEqual(["x1", "s2", "x2", "s1"]);
+    const anchors = chains.find((c) => c.table === "events" && c.calls.some(([m]) => m === "in"))!;
+    expect(anchors.calls).toEqual(
+      expect.arrayContaining([
+        ["eq", "org_id", "o1"],
+        ["eq", "group_id", "g1"],
+        ["in", "id", ["s1"]],
+      ]),
+    );
+  });
+
+  it("reads the roster and the viewer's replies a page at a time, so a large group keeps every row", async () => {
+    let rosterPages = 0;
+    let replyPages = 0;
     const { client, chains } = stubClient((table) => {
-      if (table !== "group_members") return {};
-      pages += 1;
-      return { data: Array.from({ length: pages === 1 ? 500 : 2 }, (_, i) => ({ profile_id: `p${pages}-${i}`, joined_at: "2026-11-01T00:00:00Z" })) };
+      if (table === "group_members") {
+        rosterPages += 1;
+        const length = rosterPages === 1 ? 500 : 2;
+        return { data: Array.from({ length }, (_, i) => ({ profile_id: `p${rosterPages}-${i}`, joined_at: "2026-11-01T00:00:00Z" })) };
+      }
+      if (table === "rsvps") {
+        replyPages += 1;
+        const length = replyPages === 1 ? 500 : 1;
+        return { data: Array.from({ length }, (_, i) => ({ event_id: `e${i}`, user_id: "u1", status: "yes", occurrence_date: "2026-11-05" })) };
+      }
+      return {};
     });
     const home = await read(client);
     expect(home.roster).toHaveLength(502);
+    expect(home.rsvps).toHaveLength(501);
     const roster = chains.filter((c) => c.table === "group_members");
-    expect(roster.map((c) => c.calls.find(([m]) => m === "range"))).toEqual([
-      ["range", 0, 499],
-      ["range", 500, 999],
-    ]);
     expect(roster[0].calls).toContainEqual(["order", "profile_id"]);
+    expect(roster[1].calls).toContainEqual(["gt", "profile_id", "p1-499"]);
+    const replies = chains.filter((c) => c.table === "rsvps");
+    expect(replies[1].calls).toContainEqual(["or", "event_id.gt.e499,and(event_id.eq.e499,occurrence_date.gt.2026-11-05)"]);
   });
 
   it("fails one list only, under its own reference, when its read fails", async () => {
@@ -284,6 +317,28 @@ describe("readAnnouncementCounts", () => {
     expect(none.chains).toEqual([]);
     const failing = stubClient(() => ({ data: null, error: { code: "500" } }));
     await expect(readAnnouncementCounts(failing.client, viewer, ["a"], NOW)).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("readOpenPrayerCounts", () => {
+  it("counts each group's open requests in the database, never reading their text", async () => {
+    const totals: Record<string, number> = { a: 1500, b: 0 };
+    const { client, chains } = stubClient((_table, _select, calls) => ({
+      data: null,
+      count: totals[String(calls.find(([, column]) => column === "group_id")?.[2])],
+    }));
+    expect(await readOpenPrayerCounts(client, viewer, ["a", "b"])).toEqual({ a: 1500 });
+    expect(chains[0]).toEqual({
+      table: "prayer_wall",
+      calls: [
+        ["select", "id", { count: "exact", head: true }],
+        ["eq", "org_id", "o1"],
+        ["eq", "group_id", "a"],
+        ["eq", "is_answered", false],
+      ],
+    });
+    const failing = stubClient(() => ({ data: null, error: { code: "500" } }));
+    await expect(readOpenPrayerCounts(failing.client, viewer, ["a"])).rejects.toBeInstanceOf(ReadError);
   });
 });
 

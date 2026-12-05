@@ -1,7 +1,15 @@
 import { ReadError } from "@/data/backend";
-import type { Announcement, Event, GroupMembership, PrayerWallRow, Viewer } from "@/data/types";
+import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types";
 
-import { buildAllGroupsHome, countsLine, nextEvent, nextLine, readAllGroupsHome, thisWeek } from "./allGroupsHome";
+import {
+  buildAllGroupsHome,
+  countsLine,
+  nextEvent,
+  nextLine,
+  OPTIONAL_READ_DEADLINE_MS,
+  readAllGroupsHome,
+  thisWeek,
+} from "./allGroupsHome";
 
 const now = new Date("2026-12-01T12:00:00Z");
 const zone = "America/Chicago";
@@ -151,16 +159,13 @@ describe("All groups Home", () => {
     expect(nextLine(event("e", "a", "2026-12-02T01:00:00Z"), zone)).toBe("Next: Tuesday · 7:00 PM");
   });
 
-  const wallRow = (answered: boolean) => ({ is_answered: answered }) as PrayerWallRow;
   const fakeBackend = () => ({
     upcomingEvents: jest.fn(async (_viewer: Viewer, groupId: string, _endedGraceMs?: number) => [
       event(`${groupId}1`, groupId, "2026-12-02T01:00:00Z"),
     ]),
     announcements: jest.fn(async (_viewer: Viewer, _groupId: string, _limit?: number) => [] as Announcement[]),
     announcementCounts: jest.fn(async (_viewer: Viewer, _groupIds: string[]) => ({ a: 1 }) as Record<string, number>),
-    prayerWall: jest.fn(async (_viewer: Viewer, groupId: string) =>
-      groupId === "a" ? [wallRow(false), wallRow(true), wallRow(false)] : [wallRow(true)],
-    ),
+    openPrayerCounts: jest.fn(async (_viewer: Viewer, _groupIds: string[]) => ({ a: 2 }) as Record<string, number>),
     discoveryOn: jest.fn(async (_viewer: Viewer) => true),
   });
 
@@ -193,6 +198,7 @@ describe("All groups Home", () => {
     const backend = fakeBackend();
     const home = await readAllGroupsHome(backend, viewer, [a, b], now);
     expect(backend.announcementCounts).toHaveBeenCalledWith(viewer, ["a", "b"]);
+    expect(backend.openPrayerCounts).toHaveBeenCalledWith(viewer, ["a", "b"]);
     expect(home.cards.map((card) => [card.group.groupId, card.counts])).toEqual([
       ["a", { announcements: 1, prayers: 2 }],
       ["b", { announcements: 0, prayers: 0 }],
@@ -204,17 +210,35 @@ describe("All groups Home", () => {
     expect(countsLine({ announcements: 0, prayers: 3 })).toBe("0 announcements · 3 prayer requests");
   });
 
-  it("leaves the counts off a card whose prayer requests couldn't be read, and keeps the rest of Home", async () => {
+  it("leaves the counts off when the prayer requests couldn't be counted, and keeps the rest of Home", async () => {
     const backend = {
       ...fakeBackend(),
-      prayerWall: jest.fn(async (_viewer: Viewer, groupId: string) => {
-        if (groupId === "b") throw new ReadError("ref");
-        return [wallRow(false)];
+      openPrayerCounts: jest.fn(async (): Promise<Record<string, number>> => {
+        throw new ReadError("ref");
       }),
     };
     const home = await readAllGroupsHome(backend, viewer, [a, b], now);
-    expect(home.cards.map((card) => card.counts)).toEqual([{ announcements: 1, prayers: 1 }, null]);
+    expect(home.cards.map((card) => card.counts)).toEqual([null, null]);
     expect(home.thisWeek).toHaveLength(2);
+  });
+
+  it("shows Home without a count still pending at the deadline", async () => {
+    jest.useFakeTimers();
+    try {
+      const backend = {
+        ...fakeBackend(),
+        openPrayerCounts: jest.fn(() => new Promise<Record<string, number>>(() => {})),
+        discoveryOn: jest.fn(() => new Promise<boolean>(() => {})),
+      };
+      const pending = readAllGroupsHome(backend, viewer, [a, b], now);
+      await jest.advanceTimersByTimeAsync(OPTIONAL_READ_DEADLINE_MS);
+      const home = await pending;
+      expect(home.cards.map((card) => card.counts)).toEqual([null, null]);
+      expect(home.thisWeek).toHaveLength(2);
+      expect(home.discoveryOn).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("leaves the counts off every card when the announcement counts couldn't be read", async () => {

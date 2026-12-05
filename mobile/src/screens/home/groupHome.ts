@@ -5,6 +5,7 @@ import type { DateTime } from "luxon";
 import { EVENTS_LOOKBACK_MS, NEW_WINDOW_MS, type AnsweredPrayerRow, type GroupHomeReads, type LessonRow, type RosterRow, type ServingSignupRow } from "@/data/homeReads";
 import type { Announcement, DirectoryHouseholdFull, DirectoryPerson, Event, PrayerWallRow, RsvpStatus } from "@/data/types";
 import { anniversaryEntries, birthdayEntries, churchToday } from "@/screens/celebrationEntries";
+import { announcementParagraphs } from "@/shared/announcementText";
 import { celebrationSections } from "@/shared/celebrations";
 import { scopeFamilies, scopeMembers } from "@/shared/directoryScope";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/shared/meetings";
@@ -449,18 +450,12 @@ function joinedTiles(roster: RosterRow[], people: DirectoryPerson[], cutoff: num
   }));
 }
 
-/** Plain text from announcement content, which may be JSON blocks or HTML. */
+/** Plain text from announcement content, which may be JSON blocks or HTML, cut to the preview's length. */
 export function announcementText(content: string): string {
-  try {
-    const blocks: { content?: { text?: string }[] }[] = JSON.parse(content);
-    return blocks
-      .flatMap((b) => b.content ?? [])
-      .map((c) => c.text ?? "")
-      .join(" ")
-      .slice(0, 140);
-  } catch {
-    return content.replace(/<[^>]+>/g, "").slice(0, 140);
-  }
+  return announcementParagraphs(content)
+    .map((p) => p.text)
+    .join(" ")
+    .slice(0, 140);
 }
 
 /** A lesson is as new as its date; an undated one, as new as when it was added. */
@@ -544,8 +539,21 @@ export function withReply(
   return status ? [...others, { event_id: key.eventId, user_id: userId, status, occurrence_date: key.date }] : others;
 }
 
-export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHome {
+/**
+ * Dates from the lookback on, and any date that started earlier but ended within the grace, which can
+ * still hold the join panel. Expansion reaches back by the longest event so such a date is produced at all.
+ */
+function recentOccurrences(events: Event[], ctx: HomeContext): Event[] {
   const { timeZone, now } = ctx;
+  const since = now.getTime() - EVENTS_LOOKBACK_MS;
+  const longest = Math.max(0, ...events.map((e) => meetingEndMs(e.start_time, e.end_time) - new Date(e.start_time).getTime()));
+  return expandUpcomingEvents(events, timeZone, new Date(since - longest)).filter(
+    (o) => new Date(o.start_time).getTime() >= since || meetingEndMs(o.start_time, o.end_time) + ENDED_GRACE_MS > now.getTime(),
+  );
+}
+
+export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHome {
+  const { now } = ctx;
   const { events, rsvps, people, households, roster, signups, failed } = reads;
 
   let notices: HomeNotice[] = [];
@@ -554,7 +562,7 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
   let eventsAhead = false;
   if (events) {
     const anchors = anchorsOf(events);
-    const occurrences = expandUpcomingEvents(events, timeZone, new Date(now.getTime() - EVENTS_LOOKBACK_MS));
+    const occurrences = recentOccurrences(events, ctx);
     notices = dateNotices(events, ctx);
     starting = startingNowEvent(occurrences, anchors, ctx, reads.lessonCount > 0);
     eventsAhead = occurrences.some((o) => !hasEnded(o, now));

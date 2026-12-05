@@ -33,7 +33,7 @@ appId: app.two42.mobile
 # week's birthdays, then what is new in the group.
 - scrollUntilVisible:
     element:
-      text: "Birthday this week.*"
+      id: "home-birthday"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10

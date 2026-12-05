@@ -229,6 +229,22 @@ describe("the Starting now panel", () => {
     expect(withLesson(4).startingNow).toBeNull();
   });
 
+  it("keeps a long event that started before the lookback while its end is within the grace", () => {
+    const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
+    const long = event({ id: "retreat", start_time: hoursAgo(25), end_time: hoursAgo(1), ...CALL, title: "Retreat" });
+    expect(buildGroupHome(reads({ events: [long], lessonCount: 1 }), ctx()).startingNow).toMatchObject({ title: "Retreat" });
+    // The same length on a weekly series: the date that began yesterday morning is produced and kept.
+    const weekly = event({
+      ...long,
+      id: "weekly",
+      start_time: hoursAgo(25 + 7 * 24),
+      end_time: hoursAgo(1 + 7 * 24),
+      recurrence_frequency: "weekly",
+      recurrence_end_mode: "never",
+    });
+    expect(buildGroupHome(reads({ events: [weekly], lessonCount: 1 }), ctx()).startingNow).toMatchObject({ title: "Retreat" });
+  });
+
   it("goes as soon as the event ends when there is no lesson to open", () => {
     const home = buildGroupHome(reads({ events: [ended(2)], lessonCount: 0 }), ctx());
     expect(home.startingNow).toBeNull();
@@ -653,8 +669,12 @@ describe("New in the group", () => {
   });
 
   it("reads plain text out of announcement JSON and HTML", () => {
-    expect(announcementText('[{"content":[{"text":"Bring"},{"text":"a dish"}]}]')).toBe("Bring a dish");
+    expect(announcementText('[{"content":[{"text":"Bring "},{"text":"a dish"}]},{"content":"Doors at six"}]')).toBe(
+      "Bring a dish Doors at six",
+    );
     expect(announcementText("<p>Bring <b>a dish</b></p>")).toBe("Bring a dish");
+    expect(announcementText("<p>Tea &amp; coffee</p>")).toBe("Tea & coffee");
+    expect(announcementText(`<p>${"a".repeat(200)}</p>`)).toHaveLength(140);
   });
 });
 

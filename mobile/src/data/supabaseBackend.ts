@@ -12,7 +12,7 @@ import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups } from "./directoryReads";
-import { readAnnouncementCounts, readDiscoveryOn, readGroupHome } from "./homeReads";
+import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts } from "./homeReads";
 import { waitingJoinRequests } from "./joinRequests";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -622,6 +622,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       });
     },
     announcementCounts: (viewer, groupIds) => readAnnouncementCounts(client, viewer, groupIds),
+    openPrayerCounts: (viewer, groupIds) => readOpenPrayerCounts(client, viewer, groupIds),
     discoveryOn: (viewer) => readDiscoveryOn(client, viewer),
     findHouseholds: (lastName) => findHouseholds(client, lastName),
     addOwnHousehold: (familyName) => addOwnHousehold(client, familyName),

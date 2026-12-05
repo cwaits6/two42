@@ -289,6 +289,9 @@ describe("one group's Home", () => {
   it("says the week is empty when the group's events are further off", async () => {
     await show(reads({ events: [event({ id: "later", start_time: fromNow(20 * 24 * HOUR) })] }));
     expect(screen.getByText("Nothing on the calendar this week.")).toBeTruthy();
-    expect(screen.queryByText("New in the group")).toBeNull();
+    // Nothing is new, but the heading stays for its link to older announcements.
+    expect(screen.getByText("New in the group")).toBeTruthy();
+    await fireEvent.press(screen.getByText("All announcements"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/announcements");
   });
 });

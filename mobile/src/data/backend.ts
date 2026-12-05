@@ -97,6 +97,8 @@ export type Backend = {
   groupHome(viewer: Viewer, groupId: string): Promise<GroupHomeReads>;
   /** Published announcements per group, for the All groups cards. */
   announcementCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
+  /** Open prayer requests the member may read, per group, for the All groups cards. */
+  openPrayerCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
   /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
   discoveryOn(viewer: Viewer): Promise<boolean>;
   /** Households first-time setup offers the member to join, by last name. */

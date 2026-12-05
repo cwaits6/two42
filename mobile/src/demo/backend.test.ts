@@ -23,6 +23,11 @@ describe("demo household phone owner", () => {
 });
 
 describe("demo Home", () => {
+  // The fixtures are dated relative to now, and the seed's own birthdays and the daylight-saving change
+  // can fall into Home's seven-day windows; a fixed clock keeps the expected rows the same every day.
+  beforeEach(() => jest.useFakeTimers({ now: new Date("2026-06-17T16:00:00Z"), advanceTimers: true }));
+  afterEach(() => jest.useRealTimers());
+
   it("has something for every section of Group A's Home, and counts for the All groups cards", async () => {
     const backend = createDemoBackend();
     await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });

@@ -6,7 +6,7 @@ import type { RsvpStatus } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
-import { publishReply, useReplyChanges } from "@/member/replyChanges";
+import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
@@ -117,7 +117,7 @@ function GroupHome() {
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
     setSaving(replyId(row), true);
-    const result = await backend.setReply(viewer, row.event, next);
+    const result = await queueReplySave(row, () => backend.setReply(viewer, row.event, next));
     setSaving(replyId(row), false);
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
@@ -179,15 +179,12 @@ function GroupHome() {
             ) : null}
             {weekEmpty ? <Empty message="Nothing on the calendar this week." /> : null}
 
-            {home.newTiles === null || home.newTiles.length > 0 ? (
-              <>
-                <SectionHead title="New in the group" action="All announcements" onAction={openAnnouncements} />
-                {home.newTiles === null ? (
-                  <Failed what="what’s new in the group" reference={home.references.fresh ?? ""} onRetry={refreshAll} />
-                ) : (
-                  <NewTiles tiles={home.newTiles} zone={viewer.timeZone} now={now} onOpen={open} />
-                )}
-              </>
+            {/* The heading stays with nothing new, for its link to the group's older announcements. */}
+            <SectionHead title="New in the group" action="All announcements" onAction={openAnnouncements} />
+            {home.newTiles === null ? (
+              <Failed what="what’s new in the group" reference={home.references.fresh ?? ""} onRetry={refreshAll} />
+            ) : home.newTiles.length > 0 ? (
+              <NewTiles tiles={home.newTiles} zone={viewer.timeZone} now={now} onOpen={open} />
             ) : null}
 
             {home.prayerFailed || home.prayer ? (

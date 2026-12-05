@@ -17,6 +17,27 @@ export function publishReply(change: ReplyChange): void {
   replyChanges.set({ ...change });
 }
 
+const saving = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `save` once every earlier save of the same date on this phone has settled. Nothing orders two requests
+ * in flight, so without this the one sent first could land last and leave both screens showing the answer
+ * the database no longer holds.
+ */
+export function queueReplySave<T>(key: Pick<ReplyChange, "eventId" | "date">, save: () => Promise<T>): Promise<T> {
+  const id = `${key.eventId}|${key.date}`;
+  const run = (saving.get(id) ?? Promise.resolve()).then(save);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  saving.set(id, settled);
+  void settled.then(() => {
+    if (saving.get(id) === settled) saving.delete(id);
+  });
+  return run;
+}
+
 /** Calls `onChange` for each reply saved while the screen is mounted, its own included. */
 export function useReplyChanges(onChange: (change: ReplyChange) => void): void {
   const latest = useRef(onChange);

@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import { ENDED_GRACE_MS } from "@/shared/meetings";
 import type { ReplyRow } from "@/shared/replies";
 import { dayKey } from "@/shared/zone";
 
@@ -118,15 +119,56 @@ export async function readGroupHome(
   // "This week" lists a serving date up to six days out.
   const lastServingDate = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * DAY_MS).toISOString().slice(0, 10);
 
-  /** Every row of a read too long for one response; `page` must order its rows the same way each time. */
-  async function paged<T>(name: HomeReadName, page: (from: number, to: number) => PromiseLike<Result>): Promise<T[] | null> {
+  /**
+   * Every row of a read too long for one response. `page` returns up to PAGE rows after the row `after`, in a
+   * unique order: a cursor, unlike an offset, cannot skip a row when an earlier one is deleted between pages.
+   */
+  async function paged<T>(name: HomeReadName, page: (after: T | null) => PromiseLike<Result>): Promise<T[] | null> {
     const all: T[] = [];
-    for (let from = 0; ; from += PAGE) {
-      const got = await rows<T>(name, page(from, from + PAGE - 1));
+    let after: T | null = null;
+    for (;;) {
+      const got: T[] | null = await rows<T>(name, page(after));
       if (!got) return null;
       all.push(...got);
       if (got.length < PAGE) return all;
+      after = got[got.length - 1];
     }
+  }
+
+  // A date under way since before the lookback still holds the join panel until its grace runs out.
+  const eventsWindow =
+    `start_time.gte.${eventsSince},` +
+    `end_time.gte.${new Date(now.getTime() - ENDED_GRACE_MS).toISOString()},` +
+    `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince})),` +
+    `series_occurrence_date.gte.${eventsSince}`;
+
+  /** The group's events in the window, and the series of every date edited on its own, however long ago it ended. */
+  async function readEvents(): Promise<Event[] | null> {
+    const loaded = await paged<Event>("events", (after) =>
+      client
+        .from("events")
+        .select(eventColumns)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
+        .or(
+          after
+            ? `and(or(${eventsWindow}),or(start_time.gt."${after.start_time}",and(start_time.eq."${after.start_time}",id.gt.${after.id})))`
+            : eventsWindow,
+        )
+        .order("start_time")
+        .order("id")
+        .limit(PAGE),
+    );
+    if (!loaded) return null;
+    const held = new Set(loaded.filter((e) => !e.series_id).map((e) => e.id));
+    const missing = [...new Set(loaded.flatMap((e) => (e.series_id && !held.has(e.series_id) ? [e.series_id] : [])))];
+    if (missing.length === 0) return loaded;
+    const anchors = await rows<Event>(
+      "events",
+      client.from("events").select(eventColumns).eq("org_id", viewer.orgId).eq("group_id", groupId).in("id", missing),
+    );
+    return anchors ? [...loaded, ...anchors] : null;
   }
 
   async function countLessons(): Promise<number> {
@@ -145,44 +187,27 @@ export async function readGroupHome(
   }
 
   const [events, rsvps, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
-    paged<Event>("events", (from, to) =>
-      client
-        .from("events")
-        .select(eventColumns)
-        .eq("org_id", viewer.orgId)
-        .eq("group_id", groupId)
-        // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
-        .or(
-          `start_time.gte.${eventsSince},` +
-            `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince})),` +
-            `series_occurrence_date.gte.${eventsSince}`,
-        )
-        .order("start_time")
-        .order("id")
-        .range(from, to),
-    ),
+    readEvents(),
     // A moved date keeps the replies of the day it stood on, however long ago, so no date bounds this read.
-    paged<ReplyRow>("rsvps", (from, to) =>
-      client
+    paged<ReplyRow>("rsvps", (after) => {
+      const query = client
         .from("rsvps")
         .select("event_id, user_id, status, occurrence_date")
         .eq("org_id", viewer.orgId)
-        .eq("user_id", viewer.userId)
-        .order("event_id")
-        .order("occurrence_date")
-        .range(from, to),
-    ),
+        .eq("user_id", viewer.userId);
+      const next = !after
+        ? query
+        : after.occurrence_date
+          ? query.or(`event_id.gt.${after.event_id},and(event_id.eq.${after.event_id},occurrence_date.gt.${after.occurrence_date})`)
+          : query.gt("event_id", after.event_id);
+      return next.order("event_id").order("occurrence_date").limit(PAGE);
+    }),
     countLessons(),
     attempt("directory", sources.directory),
-    paged<RosterRow>("roster", (from, to) =>
-      client
-        .from("group_members")
-        .select("profile_id, joined_at")
-        .eq("org_id", viewer.orgId)
-        .eq("group_id", groupId)
-        .order("profile_id")
-        .range(from, to),
-    ),
+    paged<RosterRow>("roster", (after) => {
+      const query = client.from("group_members").select("profile_id, joined_at").eq("org_id", viewer.orgId).eq("group_id", groupId);
+      return (after ? query.gt("profile_id", after.profile_id) : query).order("profile_id").limit(PAGE);
+    }),
     rows<ServingSignupRow>(
       "signups",
       client
@@ -288,6 +313,34 @@ export async function readAnnouncementCounts(
   const counts: Record<string, number> = {};
   results.forEach(({ count, error }, index) => {
     if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }));
+    if (count) counts[groupIds[index]] = count;
+  });
+  return counts;
+}
+
+/**
+ * Open prayer requests per group, for the All groups cards. Counted by the database under the same row
+ * rules as the prayer route's wall read, so the count never stops at the response's row cap; the text
+ * stays sealed and is never read.
+ */
+export async function readOpenPrayerCounts(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupIds: string[],
+): Promise<Record<string, number>> {
+  const results = await Promise.all(
+    groupIds.map((groupId) =>
+      client
+        .from("prayer_wall")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .eq("is_answered", false),
+    ),
+  );
+  const counts: Record<string, number> = {};
+  results.forEach(({ count, error }, index) => {
+    if (error) throw new ReadError(logError("Prayer counts read failed", error, { route: ROUTE, step: "prayer_wall" }));
     if (count) counts[groupIds[index]] = count;
   });
   return counts;
