@@ -38,7 +38,7 @@ export default function Group() {
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <RowGroup title={group.name}>
           <Row icon="megaphone" label="Announcements" onPress={() => router.push(`${base}/announcements` as Href)} />
-          <Row icon="book" label="Lessons" detail="On the web" onPress={() => openWeb(`${base}/lectures`)} />
+          <Row icon="book" label="Lessons" onPress={() => router.push(`${base}/group/lessons` as Href)} testID="group-lessons" />
           <Row icon="gift" label="Give" onPress={() => router.push(`${base}/group/give` as Href)} testID="group-give" />
           <Row icon="info.circle" label="About" detail="On the web" onPress={() => openWeb(`${base}/about`)} />
         </RowGroup>

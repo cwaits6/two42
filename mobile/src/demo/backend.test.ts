@@ -1,9 +1,11 @@
 import { buildGroupHome } from "@/screens/home/groupHome";
 import { readFileSync } from "node:fs";
 
+import { lessonPage, library, recording } from "@/screens/lessonLibrary";
+
 import { createDemoBackend } from "./backend";
 import { DEMO_UNAVAILABLE_GRADE } from "./directoryExtras";
-import { SEED_PASSWORD } from "./seedPeople";
+import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 
 describe("demo household phone owner", () => {
@@ -440,5 +442,55 @@ describe("demo giving", () => {
     const after = (await backend.give(viewer, groupB)).funds[0].stewardNames;
     expect(before).not.toContain("Hank");
     expect(after).toContain("Hank");
+  });
+});
+
+describe("demo lessons", () => {
+  const [groupA, groupB, groupC] = DEMO_GROUPS.map((group) => group.id);
+  const signedIn = async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  };
+
+  it("gives the first group a current series, a lesson outside one and a past series, newest first", async () => {
+    const { backend, viewer } = await signedIn();
+    const { lessons, series } = await backend.lessons(viewer, groupA);
+    const dates = lessons.map((lesson) => lesson.lecture_date!);
+    expect(dates).toEqual([...dates].sort().reverse());
+    expect(series.map((s) => s.is_archived)).toEqual([false, true]);
+    expect(lessons.some((lesson) => lesson.series_id === null)).toBe(true);
+    expect(lessons.some((lesson) => lesson.summary === null)).toBe(true);
+    expect(lessons.map((lesson) => recording(lesson).kind)).toContain("link");
+  });
+
+  it("reads a lesson with its series and the series with its lessons, in their own group only", async () => {
+    const { backend, viewer } = await signedIn();
+    const { lessons, series } = await backend.lessons(viewer, groupA);
+    const inSeries = lessons.find((lesson) => lesson.series_id === series[0].id)!;
+    const read = (await backend.lesson(viewer, groupA, inSeries.id))!;
+    expect(read.series?.name).toBe(series[0].name);
+    expect(read.inSeries.length).toBeGreaterThan(1);
+    expect((await backend.lessonSeries(viewer, groupA, series[0].id))!.lessons).toHaveLength(read.inSeries.length);
+
+    expect(await backend.lesson(viewer, groupB, inSeries.id)).toBeNull();
+    expect(await backend.lessonSeries(viewer, groupB, series[0].id)).toBeNull();
+    expect(await backend.lessons(viewer, groupC)).toEqual({ lessons: [], series: [] });
+  });
+
+  // The simulator flow runs as a member and the church admin in the first group and as a leader in
+  // the second: it opens the most recent lesson, expects Watch on YouTube, then View series.
+  it.each([
+    ["first", groupA],
+    ["second", groupB],
+  ])("has a most recent YouTube lesson with more in its series in the %s group", async (_which, groupId) => {
+    const { backend, viewer } = await signedIn();
+    const { lessons, series } = await backend.lessons(viewer, groupId);
+    const latest = library(lessons, series).latest!.lesson;
+    const read = (await backend.lesson(viewer, groupId, latest.id))!;
+    const page = lessonPage(read);
+    expect(page.recording.kind).toBe("youtube");
+    expect(page.more.length).toBeGreaterThan(0);
+    expect(lessons.every((lesson) => series.some((s) => s.id === lesson.series_id) || lesson.series_id === null)).toBe(true);
   });
 });

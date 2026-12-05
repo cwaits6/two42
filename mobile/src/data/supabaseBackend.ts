@@ -28,6 +28,7 @@ import { createLiveDirectory } from "./liveDirectory";
 import { readOwnDirectoryEntry } from "./ownEntry";
 import { readGive } from "./giving";
 import { waitingJoinRequests } from "./joinRequests";
+import { readLesson, readLessons, readSeries } from "./lessons";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import {
@@ -705,5 +706,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       readHouseholdPersonForEdit(client, viewer, householdId, personId),
     hasOpenInvite: (viewer, personId) => hasOpenInvite(client, viewer, personId),
     saveHouseholdPerson: (personId, person) => saveHouseholdPerson(client, personId, person),
+    lessons: (viewer, groupId) => readLessons(client, viewer, groupId),
+    lesson: (viewer, groupId, id) => readLesson(client, viewer, groupId, id),
+    lessonSeries: (viewer, groupId, id) => readSeries(client, viewer, groupId, id),
   };
 }

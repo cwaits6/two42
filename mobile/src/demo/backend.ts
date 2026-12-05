@@ -41,6 +41,7 @@ import {
 import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { demoGive } from "./seedGiving";
+import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoPerson } from "./types";
@@ -1242,6 +1243,18 @@ export function createDemoBackend(): Backend {
     async saveHouseholdPerson(personId, edit) {
       personEdits.set(personId, edit);
       return { ok: true };
+    },
+
+    async lessons(_viewer, groupId) {
+      return demoLessons(groupId);
+    },
+
+    async lesson(_viewer, groupId, id) {
+      return demoLesson(groupId, id);
+    },
+
+    async lessonSeries(_viewer, groupId, id) {
+      return demoSeries(groupId, id);
     },
   };
 }
