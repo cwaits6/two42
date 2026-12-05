@@ -72,12 +72,25 @@ const ROSTERS: Record<string, { profile_id: string; is_leader: boolean }[]> = {
 
 type Stored = { id: string; team_id: string; service_date: string; created_by: string; attendeeIds: string[] };
 
-function named(profileId: string): ServingPerson {
-  const p = DEMO_PEOPLE.find((person) => person.id === profileId);
-  return { id: profileId, first_name: p?.first_name ?? null, last_name: p?.last_name ?? null, preferred_name: null, suffix: null };
-}
+/** How the rest of the demo backend shows a person now: their name and household with any edits made in the session. */
+export type DemoServingPeople = {
+  name: (profileId: string) => Omit<ServingPerson, "id">;
+  household: (profileId: string) => { family_id: string | null; relationship: string };
+};
 
-export function createDemoServing(me: () => string): ServingBackend {
+const SEEDED: DemoServingPeople = {
+  name: (profileId) => {
+    const p = DEMO_PEOPLE.find((person) => person.id === profileId);
+    return { first_name: p?.first_name ?? null, last_name: p?.last_name ?? null, preferred_name: null, suffix: null };
+  },
+  household: (profileId) => {
+    const p = DEMO_PEOPLE.find((person) => person.id === profileId);
+    return { family_id: p?.family_id ?? null, relationship: p?.relationship ?? "" };
+  },
+};
+
+export function createDemoServing(me: () => string, people: DemoServingPeople = SEEDED): ServingBackend {
+  const named = (profileId: string): ServingPerson => ({ id: profileId, ...people.name(profileId) });
   const today = () => todayIn(ZONE);
   const upcoming = upcomingServiceDates(8, today());
   const past = pastServiceDates("2000-01-01", today()).slice(0, 3);
@@ -134,17 +147,13 @@ export function createDemoServing(me: () => string): ServingBackend {
       const own = membership(teamId);
       if (!settings?.enabled && !(managesTeams(group) || own?.is_leader)) return null;
       const dates = settings ? teamServiceDates(settings, today()) : [];
-      const self = DEMO_PEOPLE.find((p) => p.id === me());
+      const self = people.household(me());
       const couple = (relationship: string) => relationship === "primary" || relationship === "spouse";
       const spouse =
-        self && couple(self.relationship)
-          ? DEMO_PEOPLE.find(
-              (p) =>
-                p.id !== self.id &&
-                p.family_id === self.family_id &&
-                couple(p.relationship) &&
-                ROSTERS[teamId]?.some((m) => m.profile_id === p.id),
-            )
+        self.family_id && couple(self.relationship)
+          ? (ROSTERS[teamId] ?? [])
+              .map((m) => ({ id: m.profile_id, ...people.household(m.profile_id) }))
+              .find((p) => p.id !== me() && p.family_id === self.family_id && couple(p.relationship))
           : undefined;
       const mine = signups.filter((s) => s.team_id === teamId);
       return {

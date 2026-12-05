@@ -12,6 +12,8 @@ import { Card } from "@/ui/Card";
 import { Failed } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+const MAX_TIMER = 2 ** 31 - 1;
+
 /**
  * Home's card for the viewer's next supper in the group. It reads on its own,
  * so it fails alone. `refreshing` is Home's own pull to refresh.
@@ -35,6 +37,17 @@ export function NextSupperCard({ refreshing = false }: { refreshing?: boolean })
       shown.current = true;
     }, []),
   );
+
+  // Once the shown supper starts it is no longer the next one, so the card reads again then.
+  const startsAt = state.status === "ready" ? (state.data?.startsAt ?? null) : null;
+  useEffect(() => {
+    if (!startsAt) return;
+    const wait = new Date(startsAt).getTime() - Date.now() + 1000;
+    // Beyond what a timer can hold, focus and pull to refresh read it again first.
+    if (!(wait > 0 && wait <= MAX_TIMER)) return;
+    const timer = setTimeout(() => again.current(), wait);
+    return () => clearTimeout(timer);
+  }, [startsAt]);
 
   if (state.status === "failed") return <Failed what="your next supper" reference={state.reference} onRetry={reload} />;
   const supper = state.status === "ready" ? state.data : null;

@@ -27,6 +27,8 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
     const result = await backend.supperFeedLink();
     setBusy(false);
     if (!result.ok) {
+      // A reset can go through on the server even when its answer is lost, so the old link is no longer offered.
+      if (done) setUrl(null);
       supperSession.say({ kind: "error", text: result.message });
       return;
     }

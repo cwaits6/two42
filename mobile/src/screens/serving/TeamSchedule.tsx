@@ -109,23 +109,25 @@ export function TeamSchedule({
     onAnswer.current = landed;
   });
 
-  // The sheet leaves its answer for the team that opened it, whose page takes it once.
-  useEffect(
-    () =>
-      sheetOutcome.subscribe(() => {
-        const outcome = sheetOutcome.get();
-        if (outcome?.teamId !== teamId) return;
-        sheetOutcome.set(null);
-        onAnswer.current(outcome.result);
-      }),
-    [teamId],
-  );
+  // The sheet leaves its answer for the team that opened it, whose page takes it once. The page
+  // may have been unmounted while the sheet saved, so an answer already waiting is taken on mount.
+  useEffect(() => {
+    const take = () => {
+      const outcome = sheetOutcome.get();
+      if (outcome?.teamId !== teamId) return;
+      sheetOutcome.set(null);
+      onAnswer.current(outcome.result);
+    };
+    const unsubscribe = sheetOutcome.subscribe(take);
+    take();
+    return unsubscribe;
+  }, [teamId]);
 
   async function run(write: Promise<ServingWriteResult>) {
     setBusy(true);
     const result = await write;
     setBusy(false);
-    landed(result);
+    onAnswer.current(result);
   }
 
   if (state.status === "loading") return <Loading label="Loading the schedule" />;

@@ -1,4 +1,5 @@
-import { StyleSheet, View } from "react-native";
+import { useEffect } from "react";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
 import type { ServingWriteResult } from "@/data/servingBackend";
 import { colors, radius, space } from "@/theme/tokens";
@@ -6,6 +7,13 @@ import { Text } from "@/ui/Text";
 
 /** What the last request ended with, read out when it appears. */
 export function Notice({ result }: { result: ServingWriteResult | null }) {
+  // A live region is read out only on Android. The wait lets a closing sign-up sheet finish first,
+  // or VoiceOver drops the announcement.
+  useEffect(() => {
+    if (!result || Platform.OS !== "ios") return;
+    const timer = setTimeout(() => AccessibilityInfo.announceForAccessibility(result.message), 600);
+    return () => clearTimeout(timer);
+  }, [result]);
   if (!result) return null;
   return (
     <View

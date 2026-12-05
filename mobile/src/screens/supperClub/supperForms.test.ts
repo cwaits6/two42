@@ -51,6 +51,14 @@ describe("the sign-up form", () => {
     expect(partnerOf(choosePartner(setup, form, OTHER, "u3"))).toBe("u3");
   });
 
+  it("keeps the member's edits when the partner already chosen is pressed again", () => {
+    const last = { ...setup, lastRotation: { partnerId: "u2", canHost: true, seats: 6, kidsWelcome: false, accessNotes: "Side door", pets: "", address: null, foodNotes: "" } };
+    const edited = { ...startForm(last), accessNotes: "Front door", foodNotes: "No nuts" };
+    expect(edited.who).toBe("u2");
+    expect(choosePartner(last, edited, "u2", null)).toBe(edited);
+    expect(choosePartner(last, edited, ME, null).accessNotes).toBe("");
+  });
+
   it("asks for a partner, seats and a street address before it saves", () => {
     const form = { ...startForm(setup), who: OTHER, canHost: true, seats: "", address: NO_ADDRESS };
     const errors = signUpErrors(setup, form);

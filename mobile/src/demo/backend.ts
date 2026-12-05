@@ -633,7 +633,13 @@ export function createDemoBackend(): Backend {
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
   return {
-    ...createDemoServing(() => me().id),
+    ...createDemoServing(() => me().id, {
+      name: named,
+      household: (id) => {
+        const { family_id, relationship } = profileOf(id);
+        return { family_id, relationship };
+      },
+    }),
     ...createDemoSupper(() => me().id),
     auth: demoAuth(state),
 

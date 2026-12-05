@@ -74,6 +74,20 @@ describe("the calendar link card", () => {
     expect(await screen.findByLabelText("Open in calendar app")).toBeTruthy();
   });
 
+  it("stops offering the link it holds when a reset fails, since the reset may have gone through", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<CalendarLinkCard hasLink={false} />);
+    await fireEvent.press(screen.getByLabelText("Get calendar link"));
+    expect(await screen.findByLabelText("Open in calendar app")).toBeTruthy();
+    feedLink.mockResolvedValue({ ok: false, message: "Couldn't make the link. Try again." });
+    await fireEvent.press(screen.getByLabelText("Reset link"));
+    await act(async () => alert.mock.calls[0][2]?.[1].onPress?.());
+    expect(supperSession.get().notice).toEqual({ kind: "error", text: "Couldn't make the link. Try again." });
+    expect(screen.queryByLabelText("Open in calendar app")).toBeNull();
+    expect(screen.queryByLabelText("Add on another device")).toBeNull();
+    expect(screen.getByLabelText("Reset link")).toBeTruthy();
+  });
+
   it("shares the link as the message where the share sheet takes no url", async () => {
     const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
     const os = jest.replaceProperty(Platform, "OS", "android");

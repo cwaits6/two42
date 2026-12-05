@@ -69,7 +69,8 @@ export function SupperCard({ card, read }: { card: SupperCardView; read: object 
     const result = await backend.supperReply(viewer, card.supperId, profileId, status);
     const now = latest.current;
     if (result.ok) {
-      setAnswered((a) => ({ ...a, read: now }));
+      // A read that landed during the save already holds the earlier saved answers; only this one may be missing from it.
+      setAnswered((a) => (a.read === now ? a : { read: now, replies: { [profileId]: status } }));
       setSaving(false);
       supperSession.wrote(null);
       return;

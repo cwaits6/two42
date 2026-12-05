@@ -159,6 +159,7 @@ export function startForm(setup: SignUpSetup): SignUpForm {
 
 /** Changes who is coming; with last rotation's answers filled in, they stay only for the same partner. */
 export function choosePartner(setup: SignUpSetup, form: SignUpForm, who: string, other: string | null): SignUpForm {
+  if (who === form.who && other === form.other) return form;
   const next = { ...form, who, other };
   const { lastRotation, prefill } = setup;
   if (!lastRotation) return next;

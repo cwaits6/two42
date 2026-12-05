@@ -30,6 +30,12 @@ function SignUpChoices({ request, busy, onSubmit }: { request: SignUp; busy: boo
   const { date, today, spouse, extraDates } = request;
   const [who, setWho] = useState<"both" | "me">("both");
   const [more, setMore] = useState<"yes" | "no">("yes");
+  // Of two buttons, the spinner goes on the one pressed.
+  const [pressed, setPressed] = useState<"first" | "second" | null>(null);
+  const press = (which: "first" | "second", choice: SignupChoice) => {
+    setPressed(which);
+    onSubmit(choice);
+  };
 
   if (spouse && extraDates.length > 0) {
     return (
@@ -64,20 +70,37 @@ function SignUpChoices({ request, busy, onSubmit }: { request: SignUp; busy: boo
   if (spouse) {
     return (
       <>
-        <Button label={`Me & ${spouse.name}`} disabled={busy} onPress={() => onSubmit({ includeSpouse: true, extraDates: [] })} />
-        <Button kind="secondary" label="Just me" disabled={busy} onPress={() => onSubmit({ includeSpouse: false, extraDates: [] })} />
+        <Button
+          label={`Me & ${spouse.name}`}
+          busy={busy && pressed === "first"}
+          disabled={busy}
+          onPress={() => press("first", { includeSpouse: true, extraDates: [] })}
+        />
+        <Button
+          kind="secondary"
+          label="Just me"
+          busy={busy && pressed === "second"}
+          disabled={busy}
+          onPress={() => press("second", { includeSpouse: false, extraDates: [] })}
+        />
       </>
     );
   }
 
   return (
     <>
-      <Button label={allWeeksLabel(extraDates)} disabled={busy} onPress={() => onSubmit({ includeSpouse: false, extraDates })} />
+      <Button
+        label={allWeeksLabel(extraDates)}
+        busy={busy && pressed === "first"}
+        disabled={busy}
+        onPress={() => press("first", { includeSpouse: false, extraDates })}
+      />
       <Button
         kind="secondary"
         label={`Just ${formatServingDate(date, today)}`}
+        busy={busy && pressed === "second"}
         disabled={busy}
-        onPress={() => onSubmit({ includeSpouse: false, extraDates: [] })}
+        onPress={() => press("second", { includeSpouse: false, extraDates: [] })}
       />
     </>
   );
