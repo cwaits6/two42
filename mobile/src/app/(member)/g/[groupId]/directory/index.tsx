@@ -1,28 +1,47 @@
-import type { Href } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
-import { AppState } from "react-native";
+import { Stack, useRouter, type Href } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AppState, StyleSheet, View } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { anniversaryEntries, birthdayEntries, churchToday } from "@/screens/celebrationEntries";
 import { CelebrationList } from "@/screens/CelebrationList";
+import { directoryFilter, filterFor } from "@/screens/directoryFilter";
+import {
+  genderOptions,
+  householdsEmptyMessage,
+  householdsList,
+  membersEmptyMessage,
+  membersList,
+  rosterKnows,
+} from "@/screens/directoryList";
 import { DirectoryViewSwitcher, ScopeChooser, type DirectoryView } from "@/screens/DirectoryViews";
 import { TabHeader } from "@/screens/TabHeader";
 import { GroupRoster, GroupsView, rosterPeople } from "@/screens/GroupsView";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
+import { saveContact } from "@/screens/saveContact";
 import { householdOf, useDirectory } from "@/screens/useDirectory";
+import { useGroupRoster } from "@/screens/useGroupRoster";
 import type { CelebrationWhen } from "@/shared/celebrations";
 import { daysUntilNextOccurrence, formatDaysUntil, formatOccurrence } from "@/shared/directoryDates";
 import { scopeValue } from "@/shared/directoryScope";
+import type { GenderFilter } from "@/shared/genderFilter";
+import { EMPTY_FILTER, filterButtonLabel, isEmptyFilter } from "@/shared/rosterFilter";
+import { useStore } from "@/shared/store";
+import { colors, space } from "@/theme/tokens";
+import { AdaptiveRow } from "@/ui/AdaptiveRow";
+import { Button } from "@/ui/Button";
 import { displayName, initials } from "@/shared/names";
 import { Avatar } from "@/ui/Avatar";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Row, RowGroup } from "@/ui/Row";
+import { Segmented } from "@/ui/Segmented";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
+import { Text } from "@/ui/Text";
 
 type Open = `person:${string}` | `household:${string}` | `roster:${string}`;
 
@@ -41,7 +60,11 @@ export default function Directory() {
   const [chosenScope, setChosenScope] = useState<string | null>(null);
   const [when, setWhen] = useState<CelebrationWhen>("all");
   const [includeNonAttendees, setIncludeNonAttendees] = useState(false);
-  const { state, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
+  const [query, setQuery] = useState("");
+  const [gender, setGender] = useState<GenderFilter>("all");
+  const chosenFilter = useStore(directoryFilter);
+  const router = useRouter();
+  const { state, controls, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
   const selection = useSelection<Open>((key) => {
     const [kind, id] = key.split(":");
     return `/g/${group.groupId}/directory/${kind}/${id}` as Href;
@@ -63,13 +86,6 @@ export default function Directory() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const todayTime = useMemo(() => churchToday(viewer.timeZone).getTime(), [viewer.timeZone, dateChecks]);
   const today = useMemo(() => new Date(todayTime), [todayTime]);
-  const [refreshes, setRefreshes] = useState(0);
-  const refreshAll = () => {
-    setDateChecks((n) => n + 1);
-    refresh();
-    setRefreshes((n) => n + 1);
-  };
-
   const directory = state.status === "ready" ? state.data : null;
   const choice = scopeChoice({
     memberships: groups,
@@ -81,21 +97,74 @@ export default function Directory() {
   const membershipIds = groups.map((g) => g.groupId);
   const scoped = directory ? scopedDirectory(directory, choice.scope, membershipIds) : null;
 
+  // Teams and labels belong to one group, so they filter only a scope that shows one.
+  const scopedGroupId = choice.scope.kind === "group" ? choice.scope.groupId : null;
+  const roster = useGroupRoster(view === "members" ? scopedGroupId : null);
+  const [refreshes, setRefreshes] = useState(0);
+  const refreshAll = () => {
+    setDateChecks((n) => n + 1);
+    refresh();
+    roster.refresh();
+    setRefreshes((n) => n + 1);
+  };
+  const chosen = filterFor(chosenFilter, scopedGroupId);
+  // The Filter sheet reads teams and labels for itself, so it can offer one this screen's read hasn't seen.
+  const refreshRoster = roster.refresh;
+  const filterSeen = useRef(chosenFilter);
+  useEffect(() => {
+    if (filterSeen.current === chosenFilter) return;
+    filterSeen.current = chosenFilter;
+    if (!isEmptyFilter(chosen)) refreshRoster();
+    // Only a new choice reads the roster again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenFilter]);
+  const filter = roster.roster ? chosen : EMPTY_FILTER;
+  // A chosen filter cannot be applied until the roster that knows it is read, and the list would pass for its result.
+  const awaitingRoster =
+    !isEmptyFilter(chosen) && (roster.loading || (roster.refreshing && !!roster.roster && !rosterKnows(roster.roster, chosen)));
+  const members = membersList({
+    people: scoped?.people ?? [],
+    query,
+    scopedGroupId,
+    filter,
+    index: roster.roster?.index ?? null,
+    gender,
+  });
+  const households = householdsList(scoped?.households ?? [], query);
+  const searches = view === "members" || view === "households";
+  const clearFilters = () => {
+    directoryFilter.set({ groupId: scopedGroupId, filter: EMPTY_FILTER });
+    setGender("all");
+    selection.clear();
+  };
+
   const [openKind, openId] = selection.selected?.split(":") ?? [];
-  const openPerson = openKind === "person" ? directory?.people.find((p) => p.id === openId) : undefined;
+  // On Members the open entry closes when a search or filter leaves that person out of the list.
+  const openable = view === "members" ? members.list : (directory?.people ?? []);
+  const openPerson = openKind === "person" ? openable.find((p) => p.id === openId) : undefined;
   const openHousehold = openKind === "household" ? directory?.households.find((h) => h.id === openId) : undefined;
   const openRoster = openKind === "roster" ? groups.find((g) => g.groupId === openId) : undefined;
+  // Cleared, not only hidden: a window that narrows would otherwise open the left-out person on a screen of their own.
+  const leftOut = view === "members" && openKind === "person" && !!directory && !awaitingRoster && !openPerson;
+  const clearSelection = selection.clear;
+  useEffect(() => {
+    if (leftOut) clearSelection();
+  }, [leftOut, clearSelection]);
   const openPersonRow = (person: DirectoryPerson) => selection.open(`person:${person.id}`);
 
   function list() {
     if (!directory || !scoped) return null;
     switch (view) {
       case "members":
-        return scoped.people.length === 0 ? (
-          <Empty message="No members to show." />
+        if (awaitingRoster) return <Loading label="Loading teams and labels" />;
+        return members.list.length === 0 ? (
+          <Empty
+            message={membersEmptyMessage({ inAGroup: groups.length > 0, filtering: members.filtering, query })}
+            action={members.filtering ? { label: "Clear filters", onPress: clearFilters } : undefined}
+          />
         ) : (
           <RowGroup>
-            {scoped.people.map((person) => {
+            {members.list.map((person) => {
               const household = householdOf(directory, person);
               return (
                 <Row
@@ -111,11 +180,11 @@ export default function Directory() {
           </RowGroup>
         );
       case "households":
-        return scoped.households.length === 0 ? (
-          <Empty message="No households to show." />
+        return households.length === 0 ? (
+          <Empty message={householdsEmptyMessage({ inAGroup: groups.length > 0, query })} />
         ) : (
           <RowGroup>
-            {scoped.households.map((household) => (
+            {households.map((household) => (
               <Row
                 key={household.id}
                 label={household.family_name ?? "Household"}
@@ -195,11 +264,21 @@ export default function Directory() {
   return (
     <>
       <TabHeader title="Directory" />
+      {searches ? (
+        <Stack.SearchBar
+          placeholder="Search by name"
+          hideWhenScrolling={false}
+          onChangeText={(event) => setQuery(event.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery("")}
+        />
+      ) : null}
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
         <DirectoryViewSwitcher
           value={view}
           onChange={(next) => {
             setView(next);
+            // The search field leaves the header with these views, and what was typed with it.
+            if (next !== "members" && next !== "households") setQuery("");
             selection.clear();
           }}
         />
@@ -213,6 +292,28 @@ export default function Directory() {
             }}
           />
         ) : null}
+        {directory && view === "members" ? (
+          <View style={styles.controls}>
+            <Segmented options={genderOptions(members.counts)} value={gender} onChange={setGender} />
+            {roster.failed ? (
+              <Text variant="callout" color={colors.muted}>
+                Could not load teams and labels.
+              </Text>
+            ) : null}
+            {roster.roster && roster.roster.teams.length + roster.roster.labels.length > 0 ? (
+              <AdaptiveRow style={styles.filters}>
+                <Button
+                  kind="secondary"
+                  testID="directory-filter"
+                  label={filterButtonLabel(filter)}
+                  accessibilityLabel={isEmptyFilter(filter) ? "Filter" : `Filter, ${filterButtonLabel(filter)}`}
+                  onPress={() => router.push(`/g/${group.groupId}/directory/filter?group=${scopedGroupId}` as Href)}
+                />
+                {members.filtering ? <Button kind="plain" label="Clear filters" onPress={clearFilters} /> : null}
+              </AdaptiveRow>
+            ) : null}
+          </View>
+        ) : null}
         {state.status === "loading" ? <Loading label="Loading the directory" /> : null}
         {state.status === "failed" ? <Failed what="the directory" reference={state.reference} onRetry={reload} /> : null}
         {directory ? (
@@ -223,11 +324,26 @@ export default function Directory() {
             detail={
               openPerson ? (
                 <DetailPane>
-                  <PersonDetail person={openPerson} household={householdOf(directory, openPerson)} />
+                  <PersonDetail
+                    person={openPerson}
+                    household={householdOf(directory, openPerson)}
+                    viewerId={viewer.userId}
+                    controls={controls}
+                    onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
+                    onSaveContact={saveContact}
+                  />
                 </DetailPane>
               ) : openHousehold ? (
                 <DetailPane>
-                  <HouseholdDetail household={openHousehold} />
+                  <HouseholdDetail
+                    household={openHousehold}
+                    people={directory.people}
+                    viewerFamilyId={directory.viewerFamilyId}
+                    today={today}
+                    controls={controls}
+                    onOpenPerson={openPersonRow}
+                    onEdit={() => router.push("/profile/household", { withAnchor: true })}
+                  />
                 </DetailPane>
               ) : openRoster ? (
                 <DetailPane>
@@ -245,3 +361,8 @@ export default function Directory() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  controls: { gap: space.md },
+  filters: { gap: space.sm },
+});

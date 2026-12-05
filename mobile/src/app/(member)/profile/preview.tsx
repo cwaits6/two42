@@ -1,0 +1,43 @@
+import { Stack } from "expo-router";
+
+import { useViewer } from "@/member/MemberContext";
+import { PersonDetail } from "@/screens/PersonDetail";
+import { saveContact } from "@/screens/saveContact";
+import { backend } from "@/services";
+import { useLoad } from "@/shared/useLoad";
+import { colors } from "@/theme/tokens";
+import { Card } from "@/ui/Card";
+import { Screen } from "@/ui/Screen";
+import { Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+/**
+ * The member's own entry as other members see it. It carries no viewer and no
+ * live details, as on the web: no Edit my details and no notices about the
+ * church's records.
+ */
+export default function PreviewEntry() {
+  const viewer = useViewer();
+  const { state, reload, refresh, refreshing } = useLoad(() => backend.ownDirectoryEntry(viewer), [viewer.userId], "/profile/preview");
+  const entry = state.status === "ready" ? state.data : null;
+  return (
+    <>
+      <Stack.Screen options={{ title: "How others see you" }} />
+      <Screen onRefresh={refresh} refreshing={refreshing}>
+        {state.status === "loading" ? <Loading rows={2} label="Loading your directory entry" /> : null}
+        {state.status === "failed" ? <Failed what="your directory entry" reference={state.reference} onRetry={reload} /> : null}
+        {entry?.unlisted ? (
+          <Card testID="preview-hidden">
+            <Text variant="bodyStrong">You&apos;re hidden from the directory.</Text>
+            <Text variant="callout" color={colors.muted}>
+              To appear to other members, turn off “Hide me from the directory” on your profile and save.
+            </Text>
+          </Card>
+        ) : null}
+        {entry && !entry.unlisted ? (
+          <PersonDetail person={entry.person} household={entry.household} controls={null} onSaveContact={saveContact} />
+        ) : null}
+      </Screen>
+    </>
+  );
+}

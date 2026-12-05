@@ -43,10 +43,10 @@ export async function callWeb(client: SupabaseClient, path: string, init: Reques
   }
 }
 
-const field = (body: unknown, key: string): unknown =>
+export const field = (body: unknown, key: string): unknown =>
   body && typeof body === "object" ? (body as Record<string, unknown>)[key] : undefined;
 
-const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+export const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 /**
  * People with an account and no household whose name matches. Searched

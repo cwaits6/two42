@@ -86,6 +86,7 @@ const tables = (overrides: Record<string, Result | ((range: Range) => Result)> =
     { group_id: "g2", profile_id: "u1" },
   ]),
   organizations: ok({ directory_visibility: "shared_groups", group_discovery: true, display_name: null }),
+  profiles: ok({ family_id: "h1" }),
   ...overrides,
 });
 
@@ -94,6 +95,11 @@ describe("the directory read", () => {
     const { client, selected } = stubClient(tables());
     const read = await createSupabaseBackend(client).directory(viewer, ["g1", "g2"]);
     expect(selected.profiles_directory).not.toContain("*");
+    // The filters and the full entry read these; teams arrive in the view's own `groups` column.
+    for (const column of ["gender", "groups", "birth_year", "bio"]) expect(selected.profiles_directory).toContain(column);
+    expect(read.people[0].groups).toEqual([]);
+    expect(selected.profiles).toBe("family_id");
+    expect(read.viewerFamilyId).toBe("h1");
     expect(read.people.map((p) => p.id)).toEqual(["u1", "u2"]);
     expect(read.rosters).toEqual({ g1: new Set(["u1", "u2"]), g2: new Set(["u1"]) });
     expect(read.households[0]).toMatchObject({ anniversary_month: 6, anniversary_day: 9, anniversary_year: 2012 });
@@ -120,6 +126,13 @@ describe("the directory read", () => {
     expect(read).toMatchObject({ orgVisible: false, discoveryOn: false, orgName: "two42" });
   });
 
+  it("still shows the directory, with no household of the member's own, when their profile can't be read", async () => {
+    const { client } = stubClient(tables({ profiles: failed }));
+    const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
+    expect(read.people).toHaveLength(2);
+    expect(read.viewerFamilyId).toBeNull();
+  });
+
   it("fails when the people, households or rosters can't be read", async () => {
     for (const table of ["profiles_directory", "families_directory_full", "group_members"]) {
       const { client } = stubClient(tables({ [table]: failed }));
@@ -144,6 +157,50 @@ describe("the directory read", () => {
     const { client, selected } = stubClient(tables({ group_members: failed }));
     expect((await createSupabaseBackend(client).directory(viewer, [])).rosters).toEqual({});
     expect(selected.group_members).toBeUndefined();
+  });
+});
+
+describe("a group's teams and labels", () => {
+  const roster = (overrides: Record<string, Result> = {}) => ({
+    group_members: ok([
+      { id: "m1", profile_id: "u1" },
+      { id: "m2", profile_id: "u2" },
+    ]),
+    teams: ok([{ id: "t1", name: "Hospitality", color: "#B85C38", icon: null, description: "left out" }]),
+    team_members: ok([
+      { team_id: "t1", profile_id: "u1", teams: { group_id: "g1" } },
+      { team_id: "t2", profile_id: "u1", teams: { group_id: "g1" } },
+    ]),
+    group_labels: ok([{ id: "l1", name: "Greeter", color: null }]),
+    group_member_labels: ok([
+      { group_member_id: "m2", label_id: "l1" },
+      { group_member_id: "gone", label_id: "l1" },
+    ]),
+    ...overrides,
+  });
+
+  it("reads the web's five lists and indexes who is on each team and holds each label", async () => {
+    const { client, selected } = stubClient(roster());
+    const read = await createSupabaseBackend(client).groupRoster(viewer, "g1");
+    expect(selected).toEqual({
+      group_members: "id, profile_id",
+      teams: "id, name, color, icon",
+      team_members: "team_id, profile_id, teams!inner(group_id)",
+      group_labels: "id, name, color",
+      group_member_labels: "group_member_id, label_id",
+    });
+    expect(read.teams).toEqual([{ id: "t1", name: "Hospitality", color: "#B85C38", icon: null }]);
+    expect(read.labels).toEqual([{ id: "l1", name: "Greeter", color: null }]);
+    expect(read.index.teamsByProfile).toEqual(new Map([["u1", new Set(["t1", "t2"])]]));
+    // A label on a membership the member can't read is held by no one they can see.
+    expect(read.index.labelsByProfile).toEqual(new Map([["u2", new Set(["l1"])]]));
+  });
+
+  it("fails when any of them can't be read, so no filter is offered", async () => {
+    for (const table of Object.keys(roster())) {
+      const { client } = stubClient(roster({ [table]: failed }));
+      await expect(createSupabaseBackend(client).groupRoster(viewer, "g1")).rejects.toBeInstanceOf(ReadError);
+    }
   });
 });
 

@@ -3,6 +3,9 @@ import { Redirect, Stack } from "expo-router";
 import { useMember } from "@/member/MemberContext";
 import { stackOptions } from "@/ui/stackOptions";
 
+/** A page opened from outside the sheet, such as Edit my details in the Directory, keeps the menu under it to go back to. */
+export const unstable_settings = { anchor: "index" };
+
 /** The profile menu's own stack, so its pages open inside the sheet with a back button. */
 export default function ProfileStack() {
   const { viewer } = useMember();

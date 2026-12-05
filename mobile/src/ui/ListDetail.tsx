@@ -1,5 +1,5 @@
 import { useIsFocused, useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { colors, space, WIDE_BREAKPOINT } from "@/theme/tokens";
@@ -32,6 +32,7 @@ export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
     // Only a change of width moves the open item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
+  const clear = useCallback(() => setSelected(null), []);
 
   return {
     wide,
@@ -41,7 +42,7 @@ export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
       if (wide) setSelected(id);
       else router.push(hrefFor(id));
     },
-    clear: () => setSelected(null),
+    clear,
   };
 }
 

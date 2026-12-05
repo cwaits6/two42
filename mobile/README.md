@@ -77,7 +77,9 @@ request, adding the `ios-screenshots` label also builds the app once
 for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml`, then `.maestro/setup.yaml`, on a standard iPhone (iPhone 17, or the closest
 the runner has) at the default and the largest accessibility text size, as a
 member. On that iPhone it also runs `.maestro/roles.yaml` as a leader and as
-the church admin, the tab flow once more with Reduce Transparency on, and then
+the church admin, through Home, the Group tab, the profile menu, the Directory and
+the Household page, `.maestro/directory.yaml` as a member through the Directory's filters and
+entries and the household pages, the tab flow once more with Reduce Transparency on, and then
 the member, leader and church admin flows again with the simulator in dark mode
 (their screenshots end in `-dark`). Each
 flow is stopped after ten minutes and counted as failed. Weekly, and when run
@@ -202,6 +204,20 @@ The phone and the Mac must be on the same network.
 
 Saved state (the database config, prayer keys and logs) lives in the main
 checkout's `mobile/.phone-dev/`, shared by every worktree and git-ignored.
+
+## Device permissions
+
+The app asks for each of these only when the member uses the feature, and each
+has its own sentence in `app.config.ts`:
+
+| Permission | Asked when | Used for |
+|---|---|---|
+| Calendar (add only) | **Add to calendar** on an event | Opening the system's new-event form |
+| Contacts | Never: the system's new-contact form, opened by **Save to my phone contacts** on a Directory entry, needs no access | The sentence is required because the app includes the Contacts module |
+| Photos | **Change photo** on the profile form | Choosing a profile photo |
+
+Adding a permission changes the native project, so it needs a new build, not
+an over-the-air update.
 
 ## Photos
 

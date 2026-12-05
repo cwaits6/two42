@@ -1,0 +1,243 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
+import { LIVE_UNAVAILABLE, type LiveDirectoryOn } from "@/shared/livePlan";
+
+import { HouseholdDetail, PersonDetail } from "./PersonDetail";
+import type { LiveControls } from "./useDirectory";
+
+jest.mock("@/ui/Avatar", () => ({ Avatar: () => null, HouseholdPhoto: () => null }));
+
+const henry = {
+  id: "henry",
+  first_name: "Henry",
+  last_name: "Mockingham",
+  preferred_name: null,
+  suffix: null,
+  relationship: "primary",
+  family_id: "h1",
+  email: null,
+  phone_mobile: null,
+  phone_home: null,
+  phone_work: null,
+  address_line1: null,
+  address_line2: null,
+  city: null,
+  state: null,
+  postal_code: null,
+  birth_month: null,
+  birth_day: null,
+  birth_year: null,
+  occupation: null,
+  employer: null,
+  groups: [],
+  avatar_url: null,
+  bio: null,
+  gender: "male",
+} as DirectoryPerson;
+const olivia = { ...henry, id: "olivia", first_name: "Olivia", relationship: "spouse", gender: "female" } as DirectoryPerson;
+
+const household = {
+  id: "h1",
+  family_name: "Mockingham",
+  phone_home: null,
+  phone_profile_id: null,
+  address_line1: null,
+  address_line2: null,
+  city: null,
+  state: null,
+  postal_code: null,
+  photo_url: null,
+  people: [],
+  anniversary_month: null,
+  anniversary_day: null,
+  anniversary_year: null,
+  members: [
+    { id: "olivia", first_name: "Olivia", last_name: "Mockingham", preferred_name: null, relationship: "spouse", phone_mobile: "+12175550112" },
+    { id: "henry", first_name: "Henry", last_name: "Mockingham", preferred_name: null, relationship: "primary", phone_mobile: null },
+  ],
+  family_members_list: [
+    { id: "ruth", first_name: "Ruth", last_name: "Smith", preferred_name: null, relationship: "parent", claimed_profile_id: null, graduation_year: null },
+    { id: "ben", first_name: "Ben", last_name: "Mockingham", preferred_name: null, relationship: "child", claimed_profile_id: null, graduation_year: 2036 },
+    { id: "claimed", first_name: "Olivia", last_name: "Mockingham", preferred_name: null, relationship: "spouse", claimed_profile_id: "olivia", graduation_year: null },
+  ],
+} as unknown as DirectoryHouseholdFull;
+
+const live = (overrides: Partial<LiveDirectoryOn>): LiveDirectoryOn => ({
+  mode: "live",
+  unavailable: false,
+  people: {},
+  households: {},
+  children: {},
+  canHide: { person: null, household: null },
+  ...overrides,
+});
+const controls = (on: LiveDirectoryOn, hide = jest.fn()): LiveControls => ({ live: on, hide, busy: false });
+const texts = () => screen.queryAllByText(/./).map((node) => String(node.props.children));
+
+describe("a person's entry", () => {
+  it("shows the formal name, relationship, teams, phones, address and birthday the way the web does", async () => {
+    await render(
+      <PersonDetail
+        person={{
+          ...olivia,
+          preferred_name: "Liv",
+          phone_mobile: "+12175550112",
+          birth_month: 3,
+          birth_day: 14,
+          occupation: "Teacher",
+          employer: "Springfield Schools",
+          groups: [{ id: "t1", name: "Serving Team", color: null, icon: null }],
+        }}
+        household={{ ...household, phone_home: "+12175550105", address_line1: "505 Example Drive", city: "Springfield", state: "IL", postal_code: "62703" }}
+        controls={null}
+      />,
+    );
+    expect(screen.getByText("Liv Mockingham")).toBeTruthy();
+    expect(screen.getByText("(Olivia Mockingham)")).toBeTruthy();
+    expect(screen.getByText("Spouse")).toBeTruthy();
+    expect(screen.getByText("Serving Team")).toBeTruthy();
+    expect(screen.getByText("(217) 555-0105")).toBeTruthy();
+    expect(screen.getByText("home")).toBeTruthy();
+    expect(screen.getByText("505 Example Drive\nSpringfield, IL 62703")).toBeTruthy();
+    expect(screen.getByText("Birthday — March 14")).toBeTruthy();
+    expect(screen.getByText("Teacher")).toBeTruthy();
+    expect(screen.getByText("Springfield Schools")).toBeTruthy();
+  });
+
+  it("writes an address with no city without a leading comma", async () => {
+    await render(
+      <PersonDetail person={olivia} household={{ ...household, address_line1: "505 Example Drive", state: "IL", postal_code: "62703" }} controls={null} />,
+    );
+    expect(screen.getByText("505 Example Drive\nIL 62703")).toBeTruthy();
+  });
+
+  it("names no relationship for the primary, and says so when nothing is shared", async () => {
+    await render(<PersonDetail person={henry} household={household} controls={null} />);
+    expect(screen.queryByText("Primary")).toBeNull();
+    expect(screen.getByText("No contact details shared.")).toBeTruthy();
+  });
+
+  it("offers Edit my details on the member's own entry only", async () => {
+    const onEdit = jest.fn();
+    const own = await render(<PersonDetail person={henry} household={household} viewerId="henry" controls={null} onEdit={onEdit} />);
+    await fireEvent.press(screen.getByText("Edit my details"));
+    expect(onEdit).toHaveBeenCalled();
+    await own.unmount();
+    await render(<PersonDetail person={olivia} household={household} viewerId="henry" controls={null} onEdit={onEdit} />);
+    expect(screen.queryByText("Edit my details")).toBeNull();
+  });
+
+  it("offers Save to my phone contacts on every entry", async () => {
+    const onSaveContact = jest.fn();
+    await render(<PersonDetail person={olivia} household={household} controls={null} onSaveContact={onSaveContact} />);
+    await fireEvent.press(screen.getByText("Save to my phone contacts"));
+    expect(onSaveContact).toHaveBeenCalledWith(olivia);
+  });
+
+  it("says when the church's records can't be read", async () => {
+    await render(<PersonDetail person={henry} household={household} controls={controls(LIVE_UNAVAILABLE)} />);
+    expect(screen.getByText("Details from your church's records: Not available right now")).toBeTruthy();
+  });
+
+  it("marks a birthday and an address the records couldn't give", async () => {
+    const on = live({ people: { henry: { birthday: { state: "unavailable" } } }, households: { h1: { address: { state: "unavailable" } } } });
+    await render(<PersonDetail person={henry} household={household} controls={controls(on)} />);
+    expect(screen.getByText("Birthday — Not available right now")).toBeTruthy();
+    expect(screen.getByText("Address — Not available right now")).toBeTruthy();
+  });
+
+  it("lets the member hide their own live birthday, and show it again", async () => {
+    const hide = jest.fn();
+    const shown = live({ people: { henry: { birthday: { state: "shown", value: { month: 4, day: 4 } } } }, canHide: { person: "henry", household: null } });
+    const first = await render(<PersonDetail person={{ ...henry, birth_month: 4, birth_day: 4 }} household={household} controls={controls(shown, hide)} />);
+    await fireEvent.press(screen.getByLabelText("Don't show: birthday"));
+    expect(hide).toHaveBeenLastCalledWith("birthday", true);
+    await first.unmount();
+
+    const hidden = live({ people: { henry: { birthday: { state: "hidden" } } }, canHide: { person: "henry", household: null } });
+    await render(<PersonDetail person={henry} household={household} controls={controls(hidden, hide)} />);
+    expect(screen.getByText("Birthday — not shown in the directory")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Show again: birthday"));
+    expect(hide).toHaveBeenLastCalledWith("birthday", false);
+  });
+
+  it("offers no hide on someone else's live birthday", async () => {
+    const shown = live({ people: { olivia: { birthday: { state: "shown", value: { month: 3, day: 14 } } } }, canHide: { person: "henry", household: "h1" } });
+    await render(<PersonDetail person={{ ...olivia, birth_month: 3, birth_day: 14 }} household={household} controls={controls(shown)} />);
+    expect(screen.queryByLabelText("Don't show: birthday")).toBeNull();
+  });
+});
+
+describe("a household's entry", () => {
+  const props = { people: [henry, olivia], viewerFamilyId: null, today: new Date(2026, 11, 2), controls: null };
+
+  it("lists people in the web's order with its subtitles, each claimed record once", async () => {
+    await render(<HouseholdDetail household={household} {...props} />);
+    const shown = texts();
+    const order = ["Henry Mockingham", "Olivia Mockingham", "Ben Mockingham", "Ruth Smith"].map((name) => shown.indexOf(name));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+    expect(shown.filter((text) => text === "Olivia Mockingham")).toHaveLength(1);
+    expect(screen.getByText("(217) 555-0112 · mobile")).toBeTruthy();
+    expect(screen.getByText("3rd grade")).toBeTruthy();
+    expect(screen.getByText("Parent")).toBeTruthy();
+  });
+
+  it("moves a child's grade up in August", async () => {
+    await render(<HouseholdDetail household={household} {...props} today={new Date(2027, 7, 1)} />);
+    expect(screen.getByText("4th grade")).toBeTruthy();
+  });
+
+  it("opens the entry of someone the member may read", async () => {
+    const onOpenPerson = jest.fn();
+    await render(<HouseholdDetail household={household} {...props} people={[olivia]} onOpenPerson={onOpenPerson} />);
+    await fireEvent.press(screen.getByText("Olivia Mockingham"));
+    expect(onOpenPerson).toHaveBeenCalledWith(olivia);
+    await fireEvent.press(screen.getByText("Henry Mockingham"));
+    expect(onOpenPerson).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the anniversary only with a month, a day and a spouse", async () => {
+    const married = { ...household, anniversary_month: 6, anniversary_day: 14, anniversary_year: 2005 };
+    const first = await render(<HouseholdDetail household={married} {...props} />);
+    expect(screen.getByText("Anniversary — June 14, 2005")).toBeTruthy();
+    await first.unmount();
+    const single = { ...married, members: married.members.slice(1), family_members_list: married.family_members_list.slice(0, 2) };
+    await render(<HouseholdDetail household={single} {...props} />);
+    expect(screen.queryByText(/Anniversary/)).toBeNull();
+  });
+
+  it("offers Edit household on the member's own household only", async () => {
+    const onEdit = jest.fn();
+    const own = await render(<HouseholdDetail household={household} {...props} viewerFamilyId="h1" onEdit={onEdit} />);
+    await fireEvent.press(screen.getByText("Edit household"));
+    expect(onEdit).toHaveBeenCalled();
+    await own.unmount();
+    await render(<HouseholdDetail household={household} {...props} viewerFamilyId="h2" onEdit={onEdit} />);
+    expect(screen.queryByText("Edit household")).toBeNull();
+  });
+
+  it("shows the records notices, and the hide controls to the household's primary or spouse only", async () => {
+    const hide = jest.fn();
+    const slots = { h1: { address: { state: "hidden" as const }, anniversary: { state: "unavailable" as const } } };
+    const children = { ben: { grade: { state: "unavailable" as const } } };
+    const noGrade = {
+      ...household,
+      family_members_list: household.family_members_list.map((fm) => (fm.id === "ben" ? { ...fm, graduation_year: null } : fm)),
+    };
+    const mine = await render(
+      <HouseholdDetail household={noGrade} {...props} controls={controls(live({ households: slots, children, canHide: { person: null, household: "h1" } }), hide)} />,
+    );
+    expect(screen.getByText("Address — not shown in the directory")).toBeTruthy();
+    expect(screen.getByText("Anniversary — Not available right now")).toBeTruthy();
+    expect(screen.getByText("Grade — Not available right now")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Show again: address"));
+    expect(hide).toHaveBeenCalledWith("address", false);
+    expect(screen.queryByLabelText("Show again: anniversary")).toBeNull();
+    await mine.unmount();
+
+    await render(<HouseholdDetail household={noGrade} {...props} controls={controls(live({ households: slots, children }))} />);
+    expect(screen.queryByText(/Address —/)).toBeNull();
+  });
+});

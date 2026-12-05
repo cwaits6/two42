@@ -1,13 +1,19 @@
 import type { AuthPort } from "@/auth/session";
 import type { DiscoverableGroup } from "@/shared/joining";
+import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
 
 import type { GroupHomeReads } from "./homeReads";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
+import type { GroupRoster } from "./directoryReads";
+import type { HouseholdPersonRow } from "./householdMembers";
+import type { OwnDirectoryEntry } from "./ownEntry";
+import type { SuggestedChild } from "./profileRecords";
 import type {
   Announcement,
   DirectoryHousehold,
+  DirectoryHouseholdFull,
   DirectoryPerson,
   DirectoryRead,
   Event,
@@ -93,8 +99,8 @@ export type Backend = {
   addMemberToHousehold(profileId: string, relationship: FamilyMemberRelationship): Promise<WriteResult>;
   addHouseholdPerson(householdId: string, person: NewHouseholdPerson): Promise<WriteResult>;
   removeHouseholdPerson(viewer: Viewer, householdId: string, personId: string, firstName: string): Promise<WriteResult>;
-  /** Which of the member's own details the church's records fill or lock. */
-  ownProfileRecords(viewer: Viewer): Promise<ProfileRecords>;
+  /** Which of the member's own details the church's records fill or lock, or those of a household member they may edit. */
+  ownProfileRecords(viewer: Viewer, profileId?: string): Promise<ProfileRecords>;
   /** Requests to join the group still waiting on a leader; null when they couldn't be counted. */
   waitingJoinRequests(viewer: Viewer, groupId: string): Promise<number | null>;
   /** Every read a one-group Home makes; each list is null when its own read failed. */
@@ -117,4 +123,30 @@ export type Backend = {
   calendarLinkToken(): Promise<CalendarLinkToken>;
   /** Whether a link token this app holds is still the member's; a link made on the web replaces it. */
   calendarLinkTokenCurrent(viewer: Viewer, token: string): Promise<boolean>;
+  /** One group's teams and labels and who holds each, for the Members filter. */
+  groupRoster(viewer: Viewer, groupId: string): Promise<GroupRoster>;
+  /** The directory's details shown live from the church's records; `{ mode: "off" }` for a church that shows none. */
+  liveDirectory(viewer: Viewer): Promise<LiveDirectory>;
+  /** Hides one of the member's own live details from the directory, or shows it again. */
+  setLiveHidden(field: HideableField, hidden: boolean): Promise<WriteResult>;
+  /** The member's own entry as other members see it. */
+  ownDirectoryEntry(viewer: Viewer): Promise<OwnDirectoryEntry<DirectoryHouseholdFull>>;
+  /** Which of the household's address, home phone and anniversary came from the church's records; null when none did. */
+  ownHouseholdRecords(viewer: Viewer, householdId: string): Promise<ProfileRecords | null>;
+  dismissRecordsNotice(viewer: Viewer): Promise<WriteResult>;
+  /** Children the church's records list for the household; none for anyone but its primary and spouse. */
+  suggestedChildren(viewer: Viewer, householdId: string): Promise<SuggestedChild[]>;
+  addSuggestedChild(child: SuggestedChild): Promise<WriteResult>;
+  dismissSuggestedChild(child: SuggestedChild): Promise<WriteResult>;
+  /** Another member of the household with an account, for its primary or spouse to edit; never their address. */
+  householdMemberProfile(viewer: Viewer, householdId: string, memberId: string): Promise<OwnProfile | null>;
+  saveHouseholdMemberProfile(viewer: Viewer, memberId: string, update: ProfileUpdate): Promise<WriteResult>;
+  setMemberRelationship(viewer: Viewer, memberId: string, relationship: FamilyMemberRelationship): Promise<WriteResult>;
+  /** Blanks the birthday on the household record a profile claimed; `kept` when that record still lists one. */
+  clearClaimedBirthday(viewer: Viewer, profileId: string): Promise<{ ok: true; kept: boolean } | { ok: false }>;
+  /** Someone listed in the household without an account, for the edit form. */
+  householdPersonForEdit(viewer: Viewer, householdId: string, personId: string): Promise<HouseholdPersonRow | null>;
+  /** Whether that person has an invite still open, which changing them to Child deletes. */
+  hasOpenInvite(viewer: Viewer, personId: string): Promise<boolean>;
+  saveHouseholdPerson(personId: string, person: NewHouseholdPerson): Promise<WriteResult>;
 };

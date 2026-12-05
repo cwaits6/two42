@@ -13,7 +13,7 @@ const COMMENTS = join(REPO, "lib", "prayer", "comments.ts");
  */
 const ALIASES: Record<string, { owner: string; file?: string; appFields: string[] }> = {
   OwnProfile: { owner: "Profile", appFields: [] },
-  DirectoryPerson: { owner: "DirectoryProfile", appFields: ["groups"] },
+  DirectoryPerson: { owner: "DirectoryProfile", appFields: [] },
   OwnHousehold: { owner: "FamilyUnit", appFields: ["people", "canEdit", "phoneOwner"] },
   DirectoryHousehold: { owner: "FamilyDirectoryFull", appFields: ["people"] },
   DirectoryHouseholdFull: { owner: "FamilyDirectoryFull", appFields: ["people"] },

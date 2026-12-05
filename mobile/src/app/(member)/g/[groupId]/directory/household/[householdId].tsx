@@ -1,5 +1,7 @@
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 
+import { useGroup } from "@/member/GroupContext";
+import { churchToday } from "@/screens/celebrationEntries";
 import { HouseholdDetail } from "@/screens/PersonDetail";
 import { useDirectory } from "@/screens/useDirectory";
 import { Screen } from "@/ui/Screen";
@@ -7,16 +9,29 @@ import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function HouseholdScreen() {
   const { householdId } = useLocalSearchParams<{ householdId: string }>();
-  const { state, reload } = useDirectory("/g/[groupId]/directory/household/[id]");
-  const household = state.status === "ready" ? state.data.households.find((h) => h.id === householdId) : undefined;
+  const { viewer, group } = useGroup();
+  const router = useRouter();
+  const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/household/[id]");
+  const directory = state.status === "ready" ? state.data : null;
+  const household = directory?.households.find((h) => h.id === householdId);
   return (
     <>
       <Stack.Screen options={{ title: "Household" }} />
-      <Screen>
+      <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading the household" /> : null}
         {state.status === "failed" ? <Failed what="the household" reference={state.reference} onRetry={reload} /> : null}
-        {state.status === "ready" && !household ? <Empty message="This household isn’t in the group’s directory." /> : null}
-        {household ? <HouseholdDetail household={household} /> : null}
+        {directory && !household ? <Empty message="This household isn’t in the group’s directory." /> : null}
+        {directory && household ? (
+          <HouseholdDetail
+            household={household}
+            people={directory.people}
+            viewerFamilyId={directory.viewerFamilyId}
+            today={churchToday(viewer.timeZone)}
+            controls={controls}
+            onOpenPerson={(person) => router.push(`/g/${group.groupId}/directory/person/${person.id}` as Href)}
+            onEdit={() => router.push("/profile/household", { withAnchor: true })}
+          />
+        ) : null}
       </Screen>
     </>
   );

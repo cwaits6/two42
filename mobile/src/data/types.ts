@@ -160,6 +160,14 @@ export interface ReplySummary {
   maybeNames?: ReplySummary["goingNames"];
 }
 
+/** A team a person serves on, as profiles_directory lists them in `groups`. */
+export interface GroupChip {
+  id: string;
+  name: string;
+  color: string | null;
+  icon: string | null;
+}
+
 /** One person from profiles_directory, which applies each person's hide settings. */
 export interface DirectoryPerson {
   id: string;
@@ -180,10 +188,13 @@ export interface DirectoryPerson {
   postal_code: string | null;
   birth_month: number | null;
   birth_day: number | null;
+  birth_year: number | null;
   occupation: string | null;
   employer: string | null;
-  groups: { id: string; name: string }[];
+  groups: GroupChip[];
   avatar_url: string | null;
+  bio: string | null;
+  gender: Gender | null;
 }
 
 export interface HouseholdPerson {
@@ -195,6 +206,10 @@ export interface HouseholdPerson {
   phone_mobile?: string | null;
   birth_month?: number | null;
   birth_day?: number | null;
+  birth_year?: number | null;
+  /** Shown as a grade for a child listed without an account. */
+  graduation_year?: number | null;
+  is_class_member?: boolean;
   /** True for a person listed without an account of their own. */
   noAccount: boolean;
   avatar_url?: string | null;
@@ -204,6 +219,8 @@ export interface DirectoryHousehold {
   id: string;
   family_name: string;
   phone_home: string | null;
+  /** The spouse whose mobile `phone_home` reads through. */
+  phone_profile_id: string | null;
   address_line1: string | null;
   address_line2: string | null;
   city: string | null;
@@ -261,10 +278,25 @@ export interface OwnHousehold {
   /** Only the primary and spouse may edit the household's details. */
   canEdit: boolean;
   phone_profile_id: string | null;
+  anniversary_month: number | null;
+  anniversary_day: number | null;
+  anniversary_year: number | null;
 }
 
 export type HouseholdUpdate = Partial<
-  Pick<OwnHousehold, "family_name" | "phone_home" | "address_line1" | "address_line2" | "city" | "state" | "postal_code">
+  Pick<
+    OwnHousehold,
+    | "family_name"
+    | "phone_home"
+    | "address_line1"
+    | "address_line2"
+    | "city"
+    | "state"
+    | "postal_code"
+    | "anniversary_month"
+    | "anniversary_day"
+    | "anniversary_year"
+  >
 > & {
   /** The member's own id to make their mobile the household phone; null for a shared home phone. */
   phone_profile_id?: string | null;
@@ -349,4 +381,6 @@ export interface DirectoryRead {
   /** The church lists groups a member may ask to join. */
   discoveryOn: boolean;
   orgName: string;
+  /** The member's own household, read from their own profile: a hidden member is in no household's list. */
+  viewerFamilyId: string | null;
 }

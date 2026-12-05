@@ -9,6 +9,9 @@ const blank = {
   phone_mobile: null,
   birth_month: null,
   birth_day: null,
+  birth_year: null,
+  graduation_year: null,
+  is_class_member: false,
   avatar_url: null,
 };
 

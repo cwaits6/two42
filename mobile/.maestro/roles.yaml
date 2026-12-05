@@ -1,6 +1,7 @@
 # Signs in to the demo build as EMAIL, a leader or the church admin, and takes
 # a screenshot of Home, its This week section, Calendar, the Group tab and the profile
-# menu, to show the rows each role gets. ROLE is "leader" or "admin"; SHOT names the screenshots.
+# menu, to show the rows each role gets, then of the Directory, a person's and a household's
+# entry and the Household page. ROLE is "leader" or "admin"; SHOT names the screenshots.
 # Both accounts lead the group the app opens on.
 appId: app.two42.mobile
 ---
@@ -85,3 +86,65 @@ appId: app.two42.mobile
     visible:
       id: "group-chip"
     timeout: 10000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+- extendedWaitUntil:
+    visible: "All \\([0-9]+\\)"
+    timeout: 60000
+- takeScreenshot: ${SHOT}-4-directory
+# Henry is in both groups these accounts open on.
+- scrollUntilVisible:
+    element:
+      text: "Henry Mockingham.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Henry Mockingham.*"
+- scrollUntilVisible:
+    element:
+      id: "save-contact"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- assertNotVisible:
+    id: "edit-my-details"
+- takeScreenshot: ${SHOT}-5-person
+- tapOn:
+    id: "BackButton"
+# The list scrolled down to reach Henry, and the view switcher sits above it.
+- scrollUntilVisible:
+    element:
+      id: "directory-view-households"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "directory-view-households"
+- scrollUntilVisible:
+    element:
+      text: "Mockingham.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Mockingham.*"
+- extendedWaitUntil:
+    visible: "PEOPLE"
+    timeout: 30000
+- assertNotVisible:
+    id: "edit-household"
+- takeScreenshot: ${SHOT}-6-household
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "Household"
+- extendedWaitUntil:
+    visible: "HOUSEHOLD DETAILS|You aren’t in a household yet\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-7-my-household

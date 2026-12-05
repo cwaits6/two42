@@ -21,6 +21,7 @@ const directory: DirectoryRead = {
   orgVisible: true,
   discoveryOn: true,
   orgName: "Sample Organization",
+  viewerFamilyId: null,
 };
 
 const choice = (overrides: Partial<Parameters<typeof scopeChoice>[0]> = {}) =>

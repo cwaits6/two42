@@ -1,5 +1,6 @@
 // Copied from lib/integrations/records/labels.ts in the web app; keep the two in step.
-import type { Columns, ValueField } from "@/shared/recordsCopy";
+import { FIELD_TABLE, type Columns, type ValueField } from "@/shared/recordsCopy";
+import { HOUSEHOLD_TAB } from "@/shared/profileTabs";
 import type { LabelField, ProfileRecords } from "@/shared/recordsTypes";
 
 export type RecordsLabel =
@@ -23,4 +24,61 @@ export function recordsLabel(records: ProfileRecords | null | undefined, field: 
 
 export function isLocked(records: ProfileRecords | null | undefined, field: ValueField): boolean {
   return recordsLabel(records, field)?.kind === "locked";
+}
+
+/** What the church admin's settings and the member's notice call each detail. */
+export const FIELD_LABELS: Record<LabelField, string> = {
+  name: "Name",
+  preferred_name: "Preferred name",
+  title: "Title",
+  suffix: "Suffix",
+  phone_mobile: "Mobile phone",
+  phone_work: "Work phone",
+  birthday: "Birthday",
+  gender: "Gender",
+  photo: "Photo",
+  anniversary: "Anniversary",
+  grade: "A child's grade",
+  address: "Address",
+  phone_home: "Home phone",
+};
+
+/**
+ * The form anchor for each detail the one-time notice may name. A household
+ * detail's anchor is on the Household tab. A linked person's grade is on no
+ * form a member can edit, so it has no anchor.
+ */
+export const NOTICE_FIELDS: Record<ValueField, { anchor: string } | null> = {
+  name: { anchor: "#first_name" },
+  preferred_name: { anchor: "#preferred_name" },
+  title: { anchor: "#title" },
+  suffix: { anchor: "#suffix" },
+  phone_mobile: { anchor: "#phone_mobile" },
+  phone_work: { anchor: "#phone_work" },
+  birthday: { anchor: "#birth_month" },
+  gender: { anchor: "#gender-label" },
+  photo: { anchor: "#profile-photo" },
+  anniversary: { anchor: "#anniversary_month" },
+  grade: null,
+};
+
+/**
+ * The filled details the member may change, for the one-time notice. A
+ * household detail's source is the household's, so it is read from the
+ * household's records, and named only to a member who may edit the household.
+ */
+export function changeableFilled(
+  records: ProfileRecords | null | undefined,
+  household?: { records: ProfileRecords | null; canEdit: boolean },
+): { field: ValueField; label: string; href: string }[] {
+  return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
+    ([field, link]) => {
+      if (!link) return [];
+      const isHousehold = FIELD_TABLE[field] === "household";
+      const source = isHousehold ? (household?.canEdit ? household.records : null) : records;
+      if (recordsLabel(source, field)?.kind !== "records") return [];
+      const href = isHousehold ? `?tab=${HOUSEHOLD_TAB}${link.anchor}` : link.anchor;
+      return [{ field, label: FIELD_LABELS[field], href }];
+    },
+  );
 }

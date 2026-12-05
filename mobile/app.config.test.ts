@@ -96,3 +96,11 @@ describe("light and dark", () => {
     expect(notifications?.[1].color).toBe(palette.light.clay);
   });
 });
+
+describe("the Contacts permission", () => {
+  it("says why the app asks, in the words the system prompt shows", () => {
+    const { built } = loadConfig({});
+    const plugins = (built as { plugins?: unknown[] }).plugins ?? [];
+    expect(plugins).toContainEqual(["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }]);
+  });
+});

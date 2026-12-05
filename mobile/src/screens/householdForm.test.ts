@@ -23,12 +23,21 @@ const household: OwnHousehold = {
   people: [],
   canEdit: true,
   phone_profile_id: null,
+  anniversary_month: null,
+  anniversary_day: null,
+  anniversary_year: null,
 };
 const USER = "a0000000-0000-0000-0000-000000000111";
 
 describe("householdUpdate", () => {
   it("writes nothing for an unchanged form", () => {
     expect(householdUpdate(householdForm(household), household, USER)).toEqual({ update: {} });
+  });
+
+  it("writes nothing for the stored home phone shown formatted", () => {
+    expect(householdUpdate({ ...householdForm(household), phone_home: "(217) 555-0105" }, household, USER)).toEqual({
+      update: {},
+    });
   });
 
   it("normalises what changed the way the web household form does", () => {
@@ -56,6 +65,40 @@ describe("householdUpdate", () => {
     expect(householdUpdate({ ...householdForm(household), family_name: " " }, household, USER)).toEqual({
       error: "Enter a household name.",
     });
+  });
+});
+
+describe("the household anniversary", () => {
+  const married = { ...household, anniversary_month: 6, anniversary_day: 14, anniversary_year: 2005 };
+
+  it("starts from the stored date and writes nothing unchanged", () => {
+    expect(householdForm(married)).toMatchObject({ anniversary_month: "6", anniversary_day: "14", anniversary_year: "2005" });
+    expect(householdUpdate(householdForm(married), married, USER)).toEqual({ update: {} });
+  });
+
+  it("stores the three parts together, the year optional", () => {
+    expect(
+      householdUpdate({ ...householdForm(household), anniversary_month: "6", anniversary_day: " 14 " }, household, USER),
+    ).toEqual({ update: { anniversary_month: 6, anniversary_day: 14, anniversary_year: null } });
+    expect(householdUpdate({ ...householdForm(married), anniversary_year: "2006" }, married, USER)).toEqual({
+      update: { anniversary_month: 6, anniversary_day: 14, anniversary_year: 2006 },
+    });
+  });
+
+  it("clears the date when every part is emptied", () => {
+    const cleared = { ...householdForm(married), anniversary_month: "", anniversary_day: "", anniversary_year: "" };
+    expect(householdUpdate(cleared, married, USER)).toEqual({
+      update: { anniversary_month: null, anniversary_day: null, anniversary_year: null },
+    });
+  });
+
+  it("refuses half a date and a day the month doesn't have", () => {
+    expect(householdUpdate({ ...householdForm(household), anniversary_month: "6" }, household, USER)).toEqual({
+      error: expect.any(String),
+    });
+    expect(
+      householdUpdate({ ...householdForm(household), anniversary_month: "2", anniversary_day: "31" }, household, USER),
+    ).toEqual({ error: expect.any(String) });
   });
 });
 

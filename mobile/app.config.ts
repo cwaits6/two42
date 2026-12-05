@@ -89,6 +89,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         remindersPermission: false,
       },
     ],
+    ["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }],
     [
       "expo-image-picker",
       {

@@ -2,6 +2,7 @@ import { buildGroupHome } from "@/screens/home/groupHome";
 import { readFileSync } from "node:fs";
 
 import { createDemoBackend } from "./backend";
+import { DEMO_UNAVAILABLE_GRADE } from "./directoryExtras";
 import { SEED_PASSWORD } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 
@@ -19,6 +20,163 @@ describe("demo household phone owner", () => {
 
     await backend.saveHousehold(viewer, household.id, { phone_profile_id: null });
     expect((await backend.ownHousehold(viewer, profile))!.phoneOwner).toBeNull();
+  });
+
+  it("reads a spouse's saved mobile when theirs is the household phone", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "ava.sampleton@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const { profile } = (await backend.ownProfile(viewer))!;
+    const household = (await backend.ownHousehold(viewer, profile))!;
+    const spouse = household.people.find((p) => !p.noAccount)!;
+
+    await backend.saveHouseholdMemberProfile(viewer, spouse.id, { phone_mobile: "555-0199" });
+    await backend.saveHousehold(viewer, household.id, { phone_profile_id: spouse.id });
+    expect((await backend.ownHousehold(viewer, profile))!.phoneOwner).toEqual({ label: "Noah’s mobile", phone_mobile: "555-0199" });
+  });
+});
+
+describe("the demo directory's extras", () => {
+  const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
+  const HOUSEHOLD = "f0000000-0000-0000-0000-000000000005";
+
+  async function signedIn() {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  }
+
+  it("gives a group teams and labels to filter by, and each person their gender and teams", async () => {
+    const { backend, viewer } = await signedIn();
+    const roster = await backend.groupRoster(viewer, GROUP_A);
+    expect(roster.teams.map((team) => team.name)).toEqual(["Serving Team", "Hospitality"]);
+    expect(roster.labels.map((label) => label.name)).toEqual(["Greeter", "New here"]);
+    expect(roster.index.teamsByProfile.get(viewer.userId)?.size).toBe(2);
+
+    const directory = await backend.directory(viewer, [GROUP_A]);
+    const henry = directory.people.find((person) => person.id === viewer.userId)!;
+    expect(henry.gender).toBe("male");
+    expect(henry.groups.map((team) => team.name)).toEqual(["Serving Team", "Hospitality"]);
+    expect(directory.viewerFamilyId).toBe(HOUSEHOLD);
+  });
+
+  it("shows a live anniversary the member can hide and show again", async () => {
+    const { backend, viewer } = await signedIn();
+    const state = async () => {
+      const live = await backend.liveDirectory(viewer);
+      return live.mode === "live" ? live.households[HOUSEHOLD]?.anniversary?.state : null;
+    };
+    expect(await state()).toBe("shown");
+    await expect(backend.setLiveHidden("anniversary", true)).resolves.toEqual({ ok: true });
+    expect(await state()).toBe("hidden");
+    await backend.setLiveHidden("anniversary", false);
+    expect(await state()).toBe("shown");
+  });
+
+  it("keeps a live anniversary the household cleared from coming back", async () => {
+    const { backend, viewer } = await signedIn();
+    await backend.saveHousehold(viewer, HOUSEHOLD, { anniversary_month: 5, anniversary_day: 2, anniversary_year: null });
+    await backend.saveHousehold(viewer, HOUSEHOLD, { anniversary_month: null, anniversary_day: null, anniversary_year: null });
+    const live = await backend.liveDirectory(viewer);
+    expect(live.mode === "live" ? live.households[HOUSEHOLD]?.anniversary : null).toBeUndefined();
+  });
+
+  it("reads back a birth year saved on a household member's profile", async () => {
+    const { backend, viewer } = await signedIn();
+    const { profile } = (await backend.ownProfile(viewer))!;
+    const other = (await backend.ownHousehold(viewer, profile))!.people.find((p) => !p.noAccount)!;
+    await backend.saveHouseholdMemberProfile(viewer, other.id, { birth_year: 1988 });
+    const reread = (await backend.ownHousehold(viewer, profile))!.people.find((p) => p.id === other.id)!;
+    expect(reread.birth_year).toBe(1988);
+  });
+
+  it("owes the records notice until it is dismissed, and suggests a child until one is added", async () => {
+    const { backend, viewer } = await signedIn();
+    expect((await backend.ownProfileRecords(viewer)).noticeDue).toBe(true);
+    await backend.dismissRecordsNotice(viewer);
+    expect((await backend.ownProfileRecords(viewer)).noticeDue).toBe(false);
+
+    const [child] = await backend.suggestedChildren(viewer, HOUSEHOLD);
+    expect(child).toMatchObject({ first_name: "Emma", last_name: "Mockingham" });
+    await expect(backend.addSuggestedChild(child)).resolves.toEqual({ ok: true });
+    expect(await backend.suggestedChildren(viewer, HOUSEHOLD)).toEqual([]);
+  });
+
+  it("previews the member's own entry, and edits someone listed without an account", async () => {
+    const { backend, viewer } = await signedIn();
+    const entry = await backend.ownDirectoryEntry(viewer);
+    expect(entry).toMatchObject({ unlisted: false, person: { id: viewer.userId }, household: { id: HOUSEHOLD } });
+
+    const { profile } = (await backend.ownProfile(viewer))!;
+    const household = (await backend.ownHousehold(viewer, profile))!;
+    const ben = household.people.find((person) => person.first_name === "Ben")!;
+    const stored = (await backend.householdPersonForEdit(viewer, HOUSEHOLD, ben.id))!;
+    await expect(
+      backend.saveHouseholdPerson(ben.id, {
+        first_name: "Benjamin",
+        last_name: stored.last_name,
+        preferred_name: null,
+        relationship: "child",
+        birth_month: stored.birth_month,
+        birth_day: stored.birth_day,
+        birth_year: null,
+        graduation_year: stored.graduation_year,
+        is_class_member: stored.is_class_member,
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect((await backend.householdPersonForEdit(viewer, HOUSEHOLD, ben.id))!.first_name).toBe("Benjamin");
+  });
+
+  it("keeps a grade the church could not give unset through an edit that does not set one", async () => {
+    const { backend, viewer } = await signedIn();
+    const grade = async () =>
+      (await backend.directory(viewer, [])).households
+        .find((h) => h.id === HOUSEHOLD)!
+        .family_members_list.find((child) => child.id === DEMO_UNAVAILABLE_GRADE)!.graduation_year;
+    const stored = (await backend.householdPersonForEdit(viewer, HOUSEHOLD, DEMO_UNAVAILABLE_GRADE))!;
+    expect(stored.graduation_year).toBeNull();
+    const { id: _id, claimed_profile_id: _claimed, avatar_url: _photo, ...kept } = stored;
+    const fields = { ...kept, relationship: "child" as const };
+
+    await backend.saveHouseholdPerson(DEMO_UNAVAILABLE_GRADE, { ...fields, preferred_name: "Benny" });
+    expect(await grade()).toBeNull();
+
+    await backend.saveHouseholdPerson(DEMO_UNAVAILABLE_GRADE, { ...fields, graduation_year: 2036 });
+    expect(await grade()).toBe(2036);
+  });
+
+  it("stops calling a birthday the church's once the member changes it", async () => {
+    const { backend, viewer } = await signedIn();
+    const birthday = async () => (await backend.ownProfileRecords(viewer)).values.birthday!;
+    const church = (await birthday()).churchValue;
+    expect((await birthday()).state).toBe("records");
+
+    const changed = { birth_month: church.birth_month === 1 ? 2 : 1, birth_day: 1 };
+    await backend.saveProfile(viewer, changed);
+    expect(await birthday()).toEqual({ state: "changed", churchValue: church });
+
+    await backend.saveProfile(viewer, { birth_month: null, birth_day: null });
+    expect((await birthday()).state).toBe("cleared");
+  });
+
+  it("leaves a member who hid themselves out of the directory", async () => {
+    const { backend, viewer } = await signedIn();
+    await backend.saveProfile(viewer, { is_unlisted: true });
+    const directory = await backend.directory(viewer, []);
+    expect(directory.people.some((person) => person.id === viewer.userId)).toBe(false);
+    expect(directory.households.flatMap((h) => h.members).some((member) => member.id === viewer.userId)).toBe(false);
+    expect(directory.viewerFamilyId).toBe(HOUSEHOLD);
+    expect(await backend.ownDirectoryEntry(viewer)).toEqual({ unlisted: true });
+  });
+
+  it("shows a household member's saved birthday and mobile phone in the household", async () => {
+    const { backend, viewer } = await signedIn();
+    const before = (await backend.directory(viewer, [])).households.find((h) => h.id === HOUSEHOLD)!;
+    const other = before.members.find((member) => member.id !== viewer.userId)!;
+    await backend.saveHouseholdMemberProfile(viewer, other.id, { phone_mobile: "555-0199", birth_month: 2, birth_day: 9 });
+    const after = (await backend.directory(viewer, [])).households.find((h) => h.id === HOUSEHOLD)!;
+    expect(after.members.find((member) => member.id === other.id)).toMatchObject({ phone_mobile: "555-0199", birth_month: 2, birth_day: 9 });
+    expect(after.people.find((person) => person.id === other.id)).toMatchObject({ birth_month: 2, birth_day: 9 });
   });
 });
 

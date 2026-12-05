@@ -12,12 +12,30 @@ import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
-import { readDirectory, readDirectoryGroups } from "./directoryReads";
+import { readDirectory, readDirectoryGroups, readGroupRoster } from "./directoryReads";
 import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts } from "./homeReads";
+import {
+  clearClaimedBirthday,
+  hasOpenInvite,
+  readHouseholdMemberProfile,
+  readHouseholdPersonForEdit,
+  saveHouseholdMemberProfile,
+  saveHouseholdPerson,
+  setMemberRelationship,
+} from "./householdMembers";
+import { saveHouseholdThroughWeb } from "./householdSave";
+import { createLiveDirectory } from "./liveDirectory";
+import { readOwnDirectoryEntry } from "./ownEntry";
 import { waitingJoinRequests } from "./joinRequests";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
-import { ownProfileRecords } from "./profileRecords";
+import {
+  decideSuggestedChild,
+  dismissRecordsNotice,
+  ownHouseholdRecords,
+  ownProfileRecords,
+  readSuggestedChildren,
+} from "./profileRecords";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
 import type {
@@ -45,10 +63,13 @@ const EVENT_COLUMNS =
 const ANNOUNCEMENT_COLUMNS = "id, group_id, title, content, published_at, created_at";
 
 const DIRECTORY_COLUMNS =
-  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, occupation, employer, avatar_url";
+  "id, first_name, last_name, preferred_name, suffix, relationship, family_id, email, phone_mobile, phone_home, phone_work, address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, occupation, employer, avatar_url, bio, gender, groups";
 
 const HOUSEHOLD_COLUMNS =
   "id, family_name, phone_home, phone_profile_id, address_line1, address_line2, city, state, postal_code, photo_url";
+
+// The household page edits the anniversary; the directory reads its own from families_directory_full.
+const OWN_HOUSEHOLD_COLUMNS = `${HOUSEHOLD_COLUMNS}, anniversary_month, anniversary_day, anniversary_year`;
 
 const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
 
@@ -67,6 +88,9 @@ type JsonPerson = {
   phone_mobile?: string | null;
   birth_month?: number | null;
   birth_day?: number | null;
+  birth_year?: number | null;
+  graduation_year?: number | null;
+  is_class_member?: boolean;
   claimed_profile_id?: string | null;
   avatar_url?: string | null;
 };
@@ -97,6 +121,9 @@ export function householdPeople(members: unknown, others: unknown): HouseholdPer
     phone_mobile: p.phone_mobile ?? null,
     birth_month: p.birth_month ?? null,
     birth_day: p.birth_day ?? null,
+    birth_year: p.birth_year ?? null,
+    graduation_year: p.graduation_year ?? null,
+    is_class_member: p.is_class_member ?? false,
     noAccount,
     avatar_url: p.avatar_url ?? null,
   });
@@ -120,6 +147,8 @@ async function postedId(response: Response): Promise<string | null> {
 }
 
 export function createSupabaseBackend(client: SupabaseClient): Backend {
+  const live = createLiveDirectory(client);
+
   async function groupMemberIds(viewer: Viewer, groupId: string): Promise<string[]> {
     const { data, error } = await client
       .from("group_members")
@@ -509,7 +538,10 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         .order("last_name")
         .order("first_name");
       if (error) fail("Directory read failed", error, "/g/[groupId]/directory", "profiles_directory");
-      return ((data ?? []) as Omit<DirectoryPerson, "groups">[]).map((person) => ({ ...person, groups: [] }));
+      return ((data ?? []) as DirectoryPerson[]).map((person) => ({
+        ...person,
+        groups: Array.isArray(person.groups) ? person.groups : [],
+      }));
     },
 
     async households(viewer, groupId) {
@@ -564,7 +596,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       const route = "/household";
       const { data: household, error } = await client
         .from("family_units")
-        .select(HOUSEHOLD_COLUMNS)
+        .select(OWN_HOUSEHOLD_COLUMNS)
         .eq("org_id", viewer.orgId)
         .eq("id", profile.family_id)
         .maybeSingle();
@@ -580,7 +612,9 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (othersError) fail("Household members read failed", othersError, route, "profiles");
       const { data: listed, error: listedError } = await client
         .from("family_members")
-        .select("id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, avatar_url")
+        .select(
+          "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, graduation_year, is_class_member, avatar_url",
+        )
         .eq("org_id", viewer.orgId)
         .eq("family_id", profile.family_id)
         .is("claimed_profile_id", null)
@@ -595,24 +629,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       };
     },
 
-    async saveHousehold(viewer, householdId, update): Promise<WriteResult> {
-      const { data, error } = await client
-        .from("family_units")
-        .update(update)
-        .eq("org_id", viewer.orgId)
-        .eq("id", householdId)
-        .select("id");
-      if (!error && data && data.length > 0) return { ok: true };
-      logError("Household save failed", error ?? { code: "no_rows" }, { route: "/household" });
-      // The database lets only the spouse whose mobile it is choose it as the household phone.
-      if (error?.code === "HP001") {
-        return {
-          ok: false,
-          message: "Only that spouse can choose their own number. Choose a shared home phone, or ask them to.",
-        };
-      }
-      return { ok: false, message: SAVE_FAILED };
-    },
+    saveHousehold: (_viewer, householdId, update) => saveHouseholdThroughWeb(client, householdId, update),
 
     eventsBetween: (viewer, groupId, from, to) => readEventsBetween(client, EVENT_COLUMNS, viewer, groupId, from, to),
 
@@ -642,7 +659,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     addHouseholdPerson: (householdId, person) => addHouseholdPerson(client, householdId, person),
     removeHouseholdPerson: (viewer, householdId, personId, firstName) =>
       removeHouseholdPerson(client, viewer, householdId, personId, firstName),
-    ownProfileRecords: (viewer) => ownProfileRecords(client, viewer),
+    ownProfileRecords: (viewer, profileId) => ownProfileRecords(client, viewer, profileId),
     waitingJoinRequests: (viewer, groupId) => waitingJoinRequests(client, viewer, groupId),
 
     groupHome(viewer, groupId) {
@@ -657,5 +674,34 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     findHouseholds: (lastName) => findHouseholds(client, lastName),
     addOwnHousehold: (familyName) => addOwnHousehold(client, familyName),
     finishSetup: (viewer, save) => finishSetup(client, viewer, save),
+    groupRoster: (viewer, groupId) => readGroupRoster(client, viewer, groupId),
+    liveDirectory: (viewer) => live.read(viewer),
+    setLiveHidden: (field, hidden) => live.setHidden(field, hidden),
+    async ownDirectoryEntry(viewer) {
+      const entry = await readOwnDirectoryEntry(client, viewer, HOUSEHOLD_COLUMNS);
+      if (entry.unlisted) return entry;
+      const { household } = entry;
+      return {
+        ...entry,
+        household: household && {
+          ...household,
+          people: householdPeople(household.members, household.family_members_list),
+        },
+      };
+    },
+    ownHouseholdRecords: (viewer, householdId) => ownHouseholdRecords(client, viewer, householdId),
+    dismissRecordsNotice: (viewer) => dismissRecordsNotice(client, viewer),
+    suggestedChildren: (viewer, householdId) => readSuggestedChildren(client, viewer, householdId),
+    addSuggestedChild: (child) => decideSuggestedChild(client, "records_add_suggested_child", child),
+    dismissSuggestedChild: (child) => decideSuggestedChild(client, "records_dismiss_suggested_child", child),
+    householdMemberProfile: (viewer, householdId, memberId) =>
+      readHouseholdMemberProfile(client, viewer, householdId, memberId),
+    saveHouseholdMemberProfile: (viewer, memberId, update) => saveHouseholdMemberProfile(client, viewer, memberId, update),
+    setMemberRelationship: (viewer, memberId, relationship) => setMemberRelationship(client, viewer, memberId, relationship),
+    clearClaimedBirthday: (viewer, profileId) => clearClaimedBirthday(client, viewer, profileId),
+    householdPersonForEdit: (viewer, householdId, personId) =>
+      readHouseholdPersonForEdit(client, viewer, householdId, personId),
+    hasOpenInvite: (viewer, personId) => hasOpenInvite(client, viewer, personId),
+    saveHouseholdPerson: (personId, person) => saveHouseholdPerson(client, personId, person),
   };
 }

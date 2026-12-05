@@ -23,3 +23,22 @@ export function nameableSpouse(family: FamilyDirectoryFull) {
     )
   );
 }
+
+/** Everyone a household may be found by: visible profiles and people without an account. */
+export function searchablePeople(family: FamilyDirectoryFull) {
+  return [
+    ...family.members,
+    ...family.family_members_list.filter((fm) => !fm.claimed_profile_id),
+  ];
+}
+
+/**
+ * False when every person in the household is someone the viewer can't see.
+ * The database already leaves out a household whose members with an account
+ * are all hidden, so a person without an account here belongs to a household
+ * with someone listed, outside the viewer's groups or pending, or with no one
+ * who has an account.
+ */
+export function hasPeopleToShow(family: FamilyDirectoryFull): boolean {
+  return family.members.length > 0 || family.family_members_list.some((fm) => !fm.claimed_profile_id);
+}
