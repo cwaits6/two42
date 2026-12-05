@@ -76,7 +76,7 @@ appId: app.two42.mobile
           text: "Sign up for .*"
           index: 0
       - extendedWaitUntil:
-          visible: "Who's serving\\?"
+          visible: "Who.s serving .*\\?"
           timeout: 30000
       - takeScreenshot: ${SHOT}-4-sign-up
       - tapOn: "Sign up"
