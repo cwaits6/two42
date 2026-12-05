@@ -53,6 +53,11 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-2-group
+# Give opens from its row; the flow comes back to the Group tab.
+- runFlow:
+    file: give.yaml
+    env:
+      SHOT: ${SHOT}
 - tapOn:
     id: "profile-button"
 - extendedWaitUntil:

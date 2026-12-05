@@ -5,6 +5,7 @@ import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
 
 import type { GroupHomeReads } from "./homeReads";
+import type { GiveRead } from "./giving";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
 import type { HouseholdPersonRow } from "./householdMembers";
@@ -149,4 +150,6 @@ export type Backend = {
   /** Whether that person has an invite still open, which changing them to Child deletes. */
   hasOpenInvite(viewer: Viewer, personId: string): Promise<boolean>;
   saveHouseholdPerson(personId: string, person: NewHouseholdPerson): Promise<WriteResult>;
+  /** The funds the group's members can give to, and whether the viewer may add one on the web. */
+  give(viewer: Viewer, group: GroupMembership): Promise<GiveRead>;
 };

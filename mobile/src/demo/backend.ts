@@ -40,6 +40,7 @@ import {
 } from "./directoryExtras";
 import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
+import { demoGive } from "./seedGiving";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoPerson } from "./types";
@@ -1063,6 +1064,10 @@ export function createDemoBackend(): Backend {
     },
 
     discoveryOn: async () => true,
+
+    async give(_viewer, group) {
+      return demoGive(group.groupId, (id) => ({ id, ...named(id), avatar_url: photoOf(id) }));
+    },
 
     // The seed names a household by its last name alone; a household added in setup is "<last name> Family".
     async findHouseholds(lastName) {

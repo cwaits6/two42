@@ -26,6 +26,7 @@ import {
 import { saveHouseholdThroughWeb } from "./householdSave";
 import { createLiveDirectory } from "./liveDirectory";
 import { readOwnDirectoryEntry } from "./ownEntry";
+import { readGive } from "./giving";
 import { waitingJoinRequests } from "./joinRequests";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -671,6 +672,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     announcementCounts: (viewer, groupIds) => readAnnouncementCounts(client, viewer, groupIds),
     openPrayerCounts: (viewer, groupIds) => readOpenPrayerCounts(client, viewer, groupIds),
     discoveryOn: (viewer) => readDiscoveryOn(client, viewer),
+    give: (viewer, group) => readGive(client, viewer, group),
     findHouseholds: (lastName) => findHouseholds(client, lastName),
     addOwnHousehold: (familyName) => addOwnHousehold(client, familyName),
     finishSetup: (viewer, save) => finishSetup(client, viewer, save),

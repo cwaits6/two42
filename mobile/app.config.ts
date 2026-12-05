@@ -47,6 +47,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     supportsTablet: true,
     config: { usesNonExemptEncryption: false },
     infoPlist: {
+      // Give asks whether Venmo is on the phone before opening it; iOS answers only for schemes listed here.
+      LSApplicationQueriesSchemes: ["venmo"],
       // Phones stay portrait; iPad and the large foldable screen rotate.
       UISupportedInterfaceOrientations: ["UIInterfaceOrientationPortrait"],
       "UISupportedInterfaceOrientations~ipad": [

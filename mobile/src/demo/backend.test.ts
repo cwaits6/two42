@@ -409,3 +409,36 @@ describe("demo calendar", () => {
     expect(await backend.calendarLinkToken()).toEqual({ ok: true, token: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 });
+
+describe("demo giving", () => {
+  it("lists a group's sample funds with every kind of method across them", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const [groupA, groupB] = await backend.memberships(viewer);
+    const read = await backend.give(viewer, groupA);
+    expect(read.funds.map((fund) => fund.name)).toEqual(["Benevolence Fund", "Summer Mission Trip"]);
+    expect(read.funds[0].stewardNames).toBe("Ava & Noah Sampleton");
+    expect(read.funds[1].tag).toMatch(/^Through /);
+    expect(read.funds.flatMap((fund) => fund.methods.map((m) => m.method))).toEqual([
+      "venmo",
+      "paypal",
+      "zelle",
+      "cashapp",
+      "wallet",
+    ]);
+    expect((await backend.give(viewer, groupB)).funds.map((fund) => fund.name)).toEqual(["Class Coffee Fund"]);
+  });
+
+  it("names a recipient as their profile stands after they edit it", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const groupB = (await backend.memberships(viewer))[1];
+    const before = (await backend.give(viewer, groupB)).funds[0].stewardNames;
+    await backend.saveProfile(viewer, { ...(await backend.ownProfile(viewer))!.profile, preferred_name: "Hank" });
+    const after = (await backend.give(viewer, groupB)).funds[0].stewardNames;
+    expect(before).not.toContain("Hank");
+    expect(after).toContain("Hank");
+  });
+});

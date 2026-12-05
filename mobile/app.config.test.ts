@@ -104,3 +104,10 @@ describe("the Contacts permission", () => {
     expect(plugins).toContainEqual(["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }]);
   });
 });
+
+describe("payment apps", () => {
+  it("lists Venmo's link scheme, so the app can ask whether Venmo is on the phone", () => {
+    const { built } = loadConfig({}) as { built: { ios?: { infoPlist?: { LSApplicationQueriesSchemes?: string[] } } } };
+    expect(built.ios?.infoPlist?.LSApplicationQueriesSchemes).toEqual(["venmo"]);
+  });
+});
