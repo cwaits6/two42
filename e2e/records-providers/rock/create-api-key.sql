@@ -1,8 +1,14 @@
 -- Creates a REST key the way Rock's REST Key Detail block does: a person with
 -- the REST user record type, a confirmed database login carrying the key, and
--- membership of RSR - Rock Administration so the key may read people.
--- The last batch expects the ApiKey and KeyName parameters. Run every batch
--- on one connection: the temporary procedure lives for the session.
+-- membership of one security role, which decides what the key may do. Rock
+-- refuses security role membership over its REST API, so this is the only way
+-- a script can put a key in a role.
+-- The last batch expects the ApiKey, KeyName, RoleGroupGuid, RoleGroupName and
+-- CreateRole parameters. The role is found by Guid and must carry the name
+-- given, so a wrong Guid fails here and never grants another role's rights.
+-- With CreateRole set, a role missing from Rock is created with that Guid and
+-- name and no permissions. Run every batch on one connection: the temporary
+-- procedure lives for the session.
 
 -- Inserts one row and returns its id. Rock adds NOT NULL columns from release
 -- to release, often without a database default because Entity Framework fills
@@ -73,17 +79,37 @@ SET XACT_ABORT ON;
 DECLARE @RestUserType int = (SELECT Id FROM dbo.DefinedValue WHERE [Guid] = 'E2261A84-831D-4234-9BE0-4D628BBE751E');
 DECLARE @ActiveStatus int = (SELECT Id FROM dbo.DefinedValue WHERE [Guid] = '618F906C-C33D-4FA3-8AEF-E58CB7B63F1E');
 DECLARE @DatabaseLogin int = (SELECT Id FROM dbo.EntityType WHERE [Name] = N'Rock.Security.Authentication.Database');
-DECLARE @AdminGroup int, @AdminGroupType int;
-SELECT @AdminGroup = Id, @AdminGroupType = GroupTypeId FROM dbo.[Group] WHERE [Guid] = '628C51A8-4613-43ED-A18D-4A6FB999273E';
+DECLARE @SecurityRoleType int = (SELECT Id FROM dbo.GroupType WHERE [Guid] = 'AECE949F-704C-483E-A4FB-93D5E4720C4C');
 DECLARE @MemberRole int = (SELECT Id FROM dbo.GroupTypeRole WHERE [Guid] = '00F3AC1C-71B9-4EE5-A30E-4C48C8A0BF1F');
 
-IF @RestUserType IS NULL OR @ActiveStatus IS NULL OR @DatabaseLogin IS NULL OR @AdminGroup IS NULL OR @MemberRole IS NULL
+IF @RestUserType IS NULL OR @ActiveStatus IS NULL OR @DatabaseLogin IS NULL OR @SecurityRoleType IS NULL OR @MemberRole IS NULL
     THROW 50000, N'A Rock system row the key needs is missing.', 1;
+
+DECLARE @RoleGuid uniqueidentifier = TRY_CONVERT(uniqueidentifier, @RoleGroupGuid);
+IF @RoleGuid IS NULL
+    THROW 50000, N'The role Guid is not a Guid.', 1;
+
+DECLARE @Role int, @RoleType int, @RoleName nvarchar(100), @RoleIsSecurityRole bit;
+SELECT @Role = Id, @RoleType = GroupTypeId, @RoleName = [Name], @RoleIsSecurityRole = IsSecurityRole
+FROM dbo.[Group] WHERE [Guid] = @RoleGuid;
+
+IF @Role IS NULL AND @CreateRole = 0
+    THROW 50000, N'Rock has no group with the role Guid.', 1;
+IF @Role IS NOT NULL AND (@RoleName <> @RoleGroupName OR @RoleIsSecurityRole <> 1)
+    THROW 50000, N'The group with the role Guid is not the security role named.', 1;
 
 DECLARE @PersonGuid uniqueidentifier = NEWID();
 DECLARE @PersonId int, @RowId int, @Values nvarchar(max);
 
 BEGIN TRANSACTION;
+
+IF @Role IS NULL
+BEGIN
+    SET @Values = (SELECT @SecurityRoleType AS GroupTypeId, @RoleGroupName AS [Name], CAST(1 AS bit) AS IsSecurityRole,
+        CAST(1 AS bit) AS IsActive, @RoleGuid AS [Guid] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+    EXEC #InsertRockRow N'Group', @Values, @Role OUTPUT;
+    SET @RoleType = @SecurityRoleType;
+END;
 
 SET @Values = (SELECT @KeyName AS LastName, @RestUserType AS RecordTypeValueId,
     @ActiveStatus AS RecordStatusValueId, @PersonGuid AS [Guid] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
@@ -101,10 +127,10 @@ SET @Values = (SELECT CONVERT(nvarchar(36), NEWID()) AS UserName, @ApiKey AS Api
 EXEC #InsertRockRow N'UserLogin', @Values, @RowId OUTPUT;
 
 -- GroupMemberStatus 1 is Active.
-SET @Values = (SELECT @AdminGroup AS GroupId, @PersonId AS PersonId, @MemberRole AS GroupRoleId,
+SET @Values = (SELECT @Role AS GroupId, @PersonId AS PersonId, @MemberRole AS GroupRoleId,
     1 AS GroupMemberStatus FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 IF COL_LENGTH(N'dbo.GroupMember', N'GroupTypeId') IS NOT NULL
-    SET @Values = JSON_MODIFY(@Values, N'$.GroupTypeId', @AdminGroupType);
+    SET @Values = JSON_MODIFY(@Values, N'$.GroupTypeId', @RoleType);
 EXEC #InsertRockRow N'GroupMember', @Values, @RowId OUTPUT;
 
 COMMIT TRANSACTION;

@@ -929,9 +929,13 @@ lists them.
 
 On Rock's public demo, a key whose user had no role was refused with 401, and
 adding the user to **RSR - Staff Workers** was enough. That role grants far
-more than two42 needs, so don't use it for a real church. The minimum above
-comes from the requests the code makes; it is still to be confirmed on a test
-Rock by removing each permission in turn and checking what still works. Each
+more than two42 needs, so don't use it for a real church: on a fresh Rock 18.4.1
+a key in it could create a person and start a workflow over REST. The Rock
+runner proof (`.github/workflows/rock-runner-proof.yml`) puts its read key in a
+role with View on only People, Groups, GroupMembers, PhoneNumbers, Locations and
+DefinedValues, and every read the church records tests make succeeds while both
+writes it tries are refused. That shows the minimum above is enough; whether
+each permission is needed is still to be checked by removing them in turn. Each
 later feature adds the controllers it reads to this list.
 
 ### The write key's user and role
