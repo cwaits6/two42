@@ -97,7 +97,7 @@ describe("the Group tab", () => {
     supperClubEnabled.mockResolvedValue(true);
     await renderGroup("member", false);
     await screen.findByLabelText("Serving");
-    expect(rows()).toEqual(["Announcements", "Lessons, On the web", "Serving", "Supper club", "Give", "About, On the web"]);
+    expect(rows()).toEqual(["Announcements", "Lessons", "Serving", "Supper club", "Give", "About, On the web"]);
     expect(supperClubEnabled).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
     await fireEvent.press(screen.getByTestId("group-serving"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving");
