@@ -3225,6 +3225,9 @@ isOneToOne: false
 "supper_reminder_passes_prune":
 { Args: { "_before": string,"_limit": number,"_org_id": string }; Returns: number
                            },
+"supper_reply_lock":
+{ Args: { "_supper_id": string }; Returns: boolean
+                           },
 "supper_rotation_dates_replace":
 { Args: { "_rotation_id": string,"_starts_at": (string)[] }; Returns: number
                            },

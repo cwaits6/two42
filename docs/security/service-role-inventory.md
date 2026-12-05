@@ -1052,6 +1052,24 @@ revoked from `public` and `anon`; none takes an org.
   caller's own active seat and requires `seated_at <= starts_at`, so a guest
   reads a host's address only for a supper the guest was seated in time for,
   the rule `supper_food_note_party_ids()` already applied.
+- `supper_reply_lock(_supper_id)`
+  (`supabase/migrations/20261220000000_supper_club_gaps.sql`) — takes
+  `FOR SHARE` on a supper's rotation row and then on the supper row, held to
+  the end of the caller's transaction, and returns whether the rotation is
+  published and the supper has not started, read from the locked rows.
+  `supper_replies_guard()` calls it first, so a reply lands before a move, a
+  rotation end or a publish, or waits for it and is judged on the result. It
+  is definer because a row lock is taken under the table's UPDATE policies,
+  which a guest passes on neither `suppers` nor `supper_rotations`; the guard
+  itself stays invoker, since it tells a client write from a cascade by
+  `current_user`. The org is `app_request_org_id()` (NULL returns false), both
+  rows are filtered on it, and a caller not seated at the supper's table
+  (`supper_my_table_ids()`) locks nothing and gets false. It writes nothing
+  and returns one boolean. The order is rotation, then supper, the order
+  `supper_tables_publish()` takes them in. Granted to `authenticated` only.
+  The same migration replaces `supper_party_members_guard()`,
+  `suppers_guard()` and `supper_replies_guard()` in place; all three stay
+  `SECURITY INVOKER` triggers.
 
 The two private tables, `supper_party_addresses` and `supper_party_notes`,
 have no church-admin arm: a church admin outside the group reads neither. All

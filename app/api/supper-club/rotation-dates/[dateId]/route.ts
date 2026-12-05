@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { emailOutcome, type NotifyResult } from "@/lib/supperClub/emailOutcome";
 import { prepareDateDeletedEmails } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
-import { supperClubRefusal, serverError } from "@/lib/supperClub/routeErrors";
+import { DATE_HAPPENED, supperClubRefusal, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
@@ -34,9 +34,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   const { data: deleted, error } = await supabase.from("supper_rotation_dates").delete().eq("id", dateId).select("id");
   if (error) {
-    if (error.code === "SC005") {
-      return NextResponse.json({ error: "A date whose suppers have happened stays." }, { status: 400 });
-    }
+    if (error.code === "SC005") return NextResponse.json({ error: DATE_HAPPENED }, { status: 400 });
     const refused = supperClubRefusal(error);
     if (refused) return refused;
     logError("Failed to delete a rotation date", error, { route: "/api/supper-club/rotation-dates/[dateId]" });

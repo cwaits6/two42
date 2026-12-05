@@ -22,6 +22,11 @@ export function supperClubRefusal(error: { code?: string }): NextResponse | null
   }
 }
 
+/** What a move says when the database refuses it with SC005: the supper's start has passed. */
+export const SUPPER_HAPPENED = "This supper has already happened, so it can't be moved.";
+/** What moving or deleting a rotation date says when one of its suppers has happened. */
+export const DATE_HAPPENED = "A date whose suppers have happened stays.";
+
 export function serverError(): NextResponse {
   return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
 }

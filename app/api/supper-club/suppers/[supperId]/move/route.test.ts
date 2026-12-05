@@ -60,6 +60,22 @@ describe("POST /api/supper-club/suppers/[supperId]/move", () => {
     expect(notifySuppersMoved).not.toHaveBeenCalled();
   });
 
+  it("says a supper that has happened can't be moved, and emails nobody", async () => {
+    refusal.code = "SC005";
+    const res = await move();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "This supper has already happened, so it can't be moved." });
+    expect(notifySuppersMoved).not.toHaveBeenCalled();
+  });
+
+  it("asks for a date within the rotation when the new one is outside it or has passed", async () => {
+    refusal.code = "SC004";
+    const res = await move();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Choose a date and time within the rotation that hasn't passed." });
+    expect(notifySuppersMoved).not.toHaveBeenCalled();
+  });
+
   it("emails the table about the supper it moved, and says everyone heard", async () => {
     notifySuppersMoved.mockResolvedValue({ sent: 3, failed: 0, capped: false });
     const res = await move();

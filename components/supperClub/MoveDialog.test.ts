@@ -19,4 +19,10 @@ describe("postMove", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Choose a date and time." }, { status: 400 })));
     expect(await postMove("/x", "bad")).toEqual({ ok: false, message: "Choose a date and time." });
   });
+
+  it("passes through that a supper has already happened, for the toast", async () => {
+    const error = "This supper has already happened, so it can't be moved.";
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error }, { status: 400 })));
+    expect(await postMove("/api/supper-club/suppers/d/move", "2031-02-08T18:00:00.000Z")).toEqual({ ok: false, message: error });
+  });
 });
