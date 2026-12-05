@@ -1,13 +1,21 @@
-const BUILD_VARS = ["EXPO_PUBLIC_DEMO_MODE", "EAS_BUILD", "EAS_BUILD_PROFILE"] as const;
+const BUILD_VARS = ["EXPO_PUBLIC_DEMO_MODE", "EAS_BUILD", "EAS_BUILD_PROFILE", "EXPO_PUBLIC_APP_VARIANT"] as const;
 
-/** Loads app.config.ts the way the Expo CLI does, with only the given build variables set. */
+type Built = { name?: string; scheme?: string; ios?: { bundleIdentifier?: string }; android?: { package?: string } };
+
+/**
+ * Loads app.config.ts the way the Expo CLI does, with only the given build variables set,
+ * and returns the built config with the redirect the app would send in emails.
+ */
 function loadConfig(env: Partial<Record<(typeof BUILD_VARS)[number], string>>) {
   const saved = BUILD_VARS.map((name) => [name, process.env[name]] as const);
   for (const name of BUILD_VARS) delete process.env[name];
   Object.assign(process.env, env);
+  let built: Built = {};
+  let redirect = "";
   try {
     jest.isolateModules(() => {
-      jest.requireActual("./app.config");
+      built = jest.requireActual("./app.config").default({ config: {} });
+      redirect = jest.requireActual("./src/config").RESET_REDIRECT;
     });
   } finally {
     for (const [name, value] of saved) {
@@ -15,6 +23,7 @@ function loadConfig(env: Partial<Record<(typeof BUILD_VARS)[number], string>>) {
       else process.env[name] = value;
     }
   }
+  return { built, redirect };
 }
 
 describe("the demo build switch", () => {
@@ -28,6 +37,25 @@ describe("the demo build switch", () => {
   it("is allowed for a plain prebuild, and nothing is refused without it", () => {
     expect(() => loadConfig({ EXPO_PUBLIC_DEMO_MODE: "1" })).not.toThrow();
     expect(() => loadConfig({ EAS_BUILD: "true", EAS_BUILD_PROFILE: "production" })).not.toThrow();
+  });
+});
+
+describe("the development variant", () => {
+  it("is a separate app, so a build from a Mac never replaces the TestFlight one", () => {
+    const { built, redirect } = loadConfig({ EXPO_PUBLIC_APP_VARIANT: "development" });
+    expect(built.name).toBe("two42 Dev");
+    expect(built.ios?.bundleIdentifier).toBe("app.two42.mobile.dev");
+    expect(built.android?.package).toBe("app.two42.mobile.dev");
+    expect(redirect).toBe(`${built.scheme}://auth/callback`);
+    expect(built.scheme).toBe("two42-dev");
+  });
+
+  it("leaves the release app's fixed values alone", () => {
+    const { built, redirect } = loadConfig({ EAS_BUILD: "true", EAS_BUILD_PROFILE: "production" });
+    expect(built.name).toBe("two42");
+    expect(built.ios?.bundleIdentifier).toBe("app.two42.mobile");
+    expect(built.android?.package).toBe("app.two42.mobile");
+    expect(redirect).toBe("two42://auth/callback");
   });
 });
 

@@ -17,21 +17,28 @@ function assertDemoModeAllowed(env: Record<string, string | undefined>): void {
   }
 }
 
+/**
+ * The development variant is its own app on the phone: a separate bundle ID,
+ * name and link scheme, so a build from a Mac never replaces the TestFlight app.
+ */
+const IS_DEV_VARIANT = process.env.EXPO_PUBLIC_APP_VARIANT === "development";
+const BUNDLE_ID = IS_DEV_VARIANT ? "app.two42.mobile.dev" : "app.two42.mobile";
+
 // The demo build is CI-only: refuse it in any EAS build, so a store binary can
 // never ship the fixture backend.
 assertDemoModeAllowed(process.env);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: "two42",
+  name: IS_DEV_VARIANT ? "two42 Dev" : "two42",
   slug: "two42",
-  scheme: "two42",
+  scheme: IS_DEV_VARIANT ? "two42-dev" : "two42",
   version: "0.1.0",
   orientation: "default",
   icon: "./assets/icon.png",
   userInterfaceStyle: "light",
   ios: {
-    bundleIdentifier: "app.two42.mobile",
+    bundleIdentifier: BUNDLE_ID,
     supportsTablet: true,
     config: { usesNonExemptEncryption: false },
     infoPlist: {
@@ -46,7 +53,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
   },
   android: {
-    package: "app.two42.mobile",
+    package: BUNDLE_ID,
   },
   plugins: [
     "expo-router",

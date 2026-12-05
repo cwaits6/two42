@@ -6,8 +6,10 @@ export const SUPABASE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_SUPABASE_PUBLISH
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === "1";
 
-/** Where the password reset and email change emails send the member back to. Shared with the web app's allow list. */
-export const RESET_REDIRECT = "two42://auth/callback";
+/** Matches the scheme app.config.ts gives each variant. */
+const APP_SCHEME = process.env.EXPO_PUBLIC_APP_VARIANT === "development" ? "two42-dev" : "two42";
+/** Where the password reset and email change emails send the member back to. Each scheme must be on Supabase's redirect allow list. */
+export const RESET_REDIRECT = `${APP_SCHEME}://auth/callback`;
 
 export function webUrl(path: string): string {
   return `${API_URL}${path}`;
