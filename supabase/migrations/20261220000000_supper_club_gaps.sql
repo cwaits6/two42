@@ -153,7 +153,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.supper_reply_lock(uuid) from public, anon;
+revoke execute on function public.supper_reply_lock(uuid) from public, anon, service_role;
 grant execute on function public.supper_reply_lock(uuid) to authenticated;
 
 comment on function public.supper_reply_lock(uuid) is

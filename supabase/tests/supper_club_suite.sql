@@ -1064,6 +1064,7 @@ select ok(
   'the reply lock runs as its owner with an empty search path');
 select ok(not has_function_privilege('anon', 'public.supper_reply_lock(uuid)', 'execute')
   and not has_function_privilege('public', 'public.supper_reply_lock(uuid)', 'execute')
+  and not has_function_privilege('service_role', 'public.supper_reply_lock(uuid)', 'execute')
   and has_function_privilege('authenticated', 'public.supper_reply_lock(uuid)', 'execute'),
   'and only a signed-in person runs it');
 select ok(
