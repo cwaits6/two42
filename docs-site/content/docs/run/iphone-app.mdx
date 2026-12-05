@@ -8,6 +8,9 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
   - "mobile/src/app/(member)/profile/index.tsx"
   - "mobile/src/screens/TabHeader.tsx"
+  - "mobile/src/app/(member)/setup/**"
+  - "mobile/src/app/(member)/pending.tsx"
+  - "mobile/src/app/(member)/pending-profile.tsx"
 ---
 
 The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
@@ -73,6 +76,17 @@ The tester then:
 3. Signs in to two42 with their account.
 
 TestFlight offers each new build as an update. A test build stops working 90 days after it was uploaded, so testers should install the newest one.
+
+## First sign-in
+
+A member who hasn't set up their profile is taken through setup before anything else in the app, the same five steps as on the web, each its own screen: **About you**, **Gender**, **Contact**, **Household** and **Work**. **Continue** moves on, the back button at the top goes back, and **Finish setup** saves everything and opens Home. See [Set up your profile](/docs/use/sign-in#set-up-your-profile) for what each step asks.
+
+- On **Household**, **Find my household** looks for a household under the member's last name. They choose **Join this household**, or **Add a new household** if none of them is theirs; when none is found, **Add household** adds one. Then they can add the people they live with who don't have their own account.
+- Nothing is saved until **Finish setup**, apart from a photo and a household the member adds. A member who closes the app part-way comes back to setup, never to Home.
+- A photo, gender, phone numbers, the people in the household and work are optional. **Skip** on **Gender** leaves it blank.
+- The app doesn't show **Share my details with** your church's name **'s office**. Someone who ticked it when they set up their account and finishes setup in the app is not sent to the church's records. To be sent, they finish setup on the web.
+
+A person still waiting for approval sees **Waiting for approval**. **My profile** there opens their profile in the app: their name, email and anything else already on it. They go through setup once a church admin approves them.
 
 ## What a test build connects to
 

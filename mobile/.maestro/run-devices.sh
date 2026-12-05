@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Installs the simulator build on a standard iPhone, or with --all on every
-# screen shape, and runs the tab flow at the default and the largest
-# accessibility text size. The standard iPhone also runs the roles flow as a
-# leader and as the church admin, and the tab flow once more with Reduce
-# Transparency on. Screenshots land in OUT/screenshots; devices.txt records
-# the simulator each shape ran on.
+# screen shape, and runs the tab flow and then the first-time setup flow at
+# the default and the largest accessibility text size. The standard iPhone
+# also runs the roles flow as a leader and as the church admin, and the tab
+# flow once more with Reduce Transparency on. Screenshots land in
+# OUT/screenshots; devices.txt records the simulator each shape ran on.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
 # the first boot of a new simulator takes about ten minutes, which then
@@ -133,6 +133,7 @@ for shape in "${shapes[@]}"; do
     for size in large accessibility-extra-extra-extra-large; do
       label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
       run_flow "$udid" "$label" "$size" || failed=1
+      run_flow "$udid" "$label-setup" "$size" setup.yaml || failed=1
     done
     if [ "$slug" = iphone-standard ]; then
       run_flow "$udid" "$slug-leader" large roles.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || failed=1
