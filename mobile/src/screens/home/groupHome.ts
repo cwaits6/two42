@@ -26,8 +26,11 @@ export type HomeContext = {
   now: Date;
 };
 
-/** Where a row or tile goes: a screen of the app, or a page of the web app for an area the app does not hold. */
-export type HomeOpen = { app: string } | { web: string };
+/**
+ * Where a row or tile goes: a screen of the app, or a page of the web app for an area the app does not hold.
+ * `anchored` is for a screen inside another tab, so Back there reaches that tab's first screen.
+ */
+export type HomeOpen = { app: string; anchored?: true } | { web: string };
 
 export type HomeNotice = {
   kind: "skipped" | "moved";
@@ -352,8 +355,7 @@ export function weekRows(
         time: null,
         place: null,
         serving: true,
-        // Serving is a page of the web app.
-        open: { web: `/g/${groupId}/serving/${s.team_id}` },
+        open: { app: `/g/${groupId}/group/serving/${s.team_id}`, anchored: true },
         reply: null,
       },
     });

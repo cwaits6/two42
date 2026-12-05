@@ -40,6 +40,9 @@ import {
   ownProfileRecords,
   readSuggestedChildren,
 } from "./profileRecords";
+import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
+import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
+import { createSupabaseSupper } from "./supperWrites";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
 import type {
@@ -719,5 +722,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     groupAbout: (viewer, groupId) => groupAbout(client, viewer, groupId),
     aboutCandidates: (viewer, groupId) => aboutCandidates(client, viewer, groupId),
     saveAbout: (viewer, groupId, changes) => saveAbout(client, viewer, groupId, changes),
+    servingOffered: (viewer, group) => servingOffered(client, viewer, group),
+    servingTeams: (viewer, group) => readServingTeams(client, viewer, group),
+    servingTeam: (viewer, group, teamId) => readServingTeam(client, viewer, group, teamId),
+    servingSignUp: (input) => servingSignUp(client, input),
+    servingChange: (signupId, attendeeIds) => servingChange(client, signupId, attendeeIds),
+    servingCancel: (signupId) => servingCancel(client, signupId),
+    servingHome: (viewer, group) => readServingHome(client, viewer, group),
+    ...createSupabaseSupper(client),
   };
 }

@@ -1,0 +1,318 @@
+import { useRouter, type Href } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
+
+import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/data/servingBackend";
+import { useGroup } from "@/member/GroupContext";
+import { publishServingChange } from "@/member/servingChanges";
+import { backend } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+import { openDatesAfter } from "@/shared/servingDates";
+import { useLoad } from "@/shared/useLoad";
+import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { Row, RowGroup } from "@/ui/Row";
+import { Empty, Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+import { Notice } from "./Notice";
+import { cancelPrompt, NOT_ON_TEAM, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
+import { sheetOutcome, sheetRequest } from "./sheet";
+import { TeamDot } from "./TeamList";
+
+const ROUTE = "/g/[groupId]/group/serving/[teamId]";
+
+function History({ history }: { history: TeamPage["history"] }) {
+  const [open, setOpen] = useState(false);
+  if (history.length === 0) return null;
+  return (
+    <View style={styles.history}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={styles.historyToggle}
+      >
+        <SymbolView name={open ? "chevron.up" : "chevron.down"} size={16} tintColor={colors.muted} />
+        <Text variant="bodyStrong" color={colors.muted}>{`Past dates (${history.length})`}</Text>
+      </Pressable>
+      {open ? (
+        <Card style={styles.rows}>
+          {history.map((past) => (
+            <AdaptiveRow key={past.date} style={styles.row}>
+              <Text variant="callout" color={colors.muted} style={styles.rowLabel}>
+                {past.label}
+              </Text>
+              <Text variant="callout" color={past.name ? colors.espresso : colors.muted}>
+                {past.name ?? "No one signed up"}
+              </Text>
+            </AdaptiveRow>
+          ))}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * One team's dates, a line per date under its month, with the viewer's own
+ * actions on each. Nothing is shown as done before the web app answers: every
+ * answer, good or bad, is followed by a fresh read.
+ */
+export function TeamSchedule({
+  teamId,
+  onChanged,
+  reread = 0,
+  onRefreshing,
+}: {
+  teamId: string;
+  onChanged?: () => void;
+  /** The page's pull to refresh: the schedule reads again each time this changes. */
+  reread?: number;
+  /** Told while that read is under way, for the page's own indicator. */
+  onRefreshing?: (refreshing: boolean) => void;
+}) {
+  const { viewer, group } = useGroup();
+  const router = useRouter();
+  const { state, reload, refresh, refreshing } = useLoad(
+    () => backend.servingTeam(viewer, group, teamId),
+    [group.groupId, teamId],
+    ROUTE,
+  );
+  const pulled = useRef(reread);
+  useEffect(() => {
+    if (pulled.current === reread) return;
+    pulled.current = reread;
+    refresh();
+  });
+  const tell = useRef(onRefreshing);
+  useEffect(() => {
+    tell.current = onRefreshing;
+  });
+  useEffect(() => {
+    tell.current?.(refreshing);
+  }, [refreshing]);
+  const [notice, setNotice] = useState<ServingWriteResult | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function landed(result: ServingWriteResult) {
+    setNotice(result);
+    refresh();
+    publishServingChange();
+    onChanged?.();
+  }
+  const onAnswer = useRef(landed);
+  useEffect(() => {
+    onAnswer.current = landed;
+  });
+
+  // The sheet leaves its answer for the team that opened it, whose page takes it once. The page
+  // may have been unmounted while the sheet saved, so an answer already waiting is taken on mount.
+  useEffect(() => {
+    const take = () => {
+      const outcome = sheetOutcome.get();
+      if (outcome?.teamId !== teamId) return;
+      sheetOutcome.set(null);
+      onAnswer.current(outcome.result);
+    };
+    const unsubscribe = sheetOutcome.subscribe(take);
+    take();
+    return unsubscribe;
+  }, [teamId]);
+
+  async function run(write: Promise<ServingWriteResult>) {
+    setBusy(true);
+    const result = await write;
+    setBusy(false);
+    onAnswer.current(result);
+  }
+
+  if (state.status === "loading") return <Loading label="Loading the schedule" />;
+  if (state.status === "failed") return <Failed what="the schedule" reference={state.reference} onRetry={reload} />;
+  if (!state.data) return <Empty message="This team isn’t open to you." />;
+
+  const read: ServingTeamRead = state.data;
+  const page = teamPage(read, viewer.userId, managesTeams(group));
+  const sheet = `/g/${group.groupId}/group/serving/sign-up` as Href;
+  const common = { teamId, today: read.today, userId: viewer.userId };
+
+  function signUp(row: ScheduleRow) {
+    const taken = new Set(read.signups.map((s) => s.service_date));
+    const extraDates = openDatesAfter(row.date, read.dates, (d) => !taken.has(d), read.settings?.extra_weeks ?? 0);
+    if (!read.spouse && extraDates.length === 0) {
+      void run(
+        backend.servingSignUp({ teamId, date: row.date, attendeeIds: [viewer.userId], extraDates: [], today: read.today }),
+      );
+      return;
+    }
+    sheetRequest.set({ kind: "signUp", date: row.date, spouse: read.spouse, extraDates, ...common });
+    router.push(sheet);
+  }
+
+  function change(row: ScheduleRow) {
+    if (!row.entry || !read.spouse) return;
+    sheetRequest.set({
+      kind: "change",
+      signupId: row.entry.id,
+      date: row.date,
+      spouse: read.spouse,
+      attendeeIds: row.entry.attendeeIds,
+      ...common,
+    });
+    router.push(sheet);
+  }
+
+  function cancel(row: ScheduleRow) {
+    const entry = row.entry;
+    if (!entry) return;
+    const prompt = cancelPrompt(row);
+    Alert.alert(prompt.title, prompt.message, [
+      { text: "Keep serving", style: "cancel" },
+      { text: prompt.confirm, style: "destructive", onPress: () => void run(backend.servingCancel(entry.id)) },
+    ]);
+  }
+
+  function action(row: ScheduleRow) {
+    if (!row.entry) {
+      return page.canSignUp ? (
+        <Button
+          kind="secondary"
+          label="Sign up"
+          accessibilityLabel={`Sign up for ${row.label}`}
+          disabled={busy}
+          onPress={() => signUp(row)}
+        />
+      ) : (
+        <Text variant="callout" color={colors.muted}>
+          Open
+        </Text>
+      );
+    }
+    if (row.mine) {
+      return (
+        <>
+          <View style={styles.mine}>
+            <SymbolView name="checkmark.circle.fill" size={20} tintColor={colors.success} />
+            <Text variant="bodyStrong">{row.entry.ownLabel}</Text>
+          </View>
+          {read.spouse ? (
+            <Button
+              kind="secondary"
+              label="Change"
+              accessibilityLabel={`Change ${row.label}`}
+              disabled={busy}
+              onPress={() => change(row)}
+            />
+          ) : (
+            <Button
+              kind="secondary"
+              label="Cancel"
+              accessibilityLabel={`Cancel serving for ${row.label}`}
+              disabled={busy}
+              onPress={() => cancel(row)}
+            />
+          )}
+        </>
+      );
+    }
+    return (
+      <>
+        <Text variant="callout" color={colors.muted} style={styles.other}>
+          {row.entry.label}
+        </Text>
+        {page.canManage ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${row.entry.label} from ${row.label}`}
+            disabled={busy}
+            onPress={() => cancel(row)}
+            style={({ pressed }) => [styles.remove, pressed && { opacity: 0.7 }]}
+          >
+            <SymbolView name="xmark" size={16} tintColor={colors.muted} />
+          </Pressable>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <View style={styles.title}>
+        <TeamDot color={page.color} />
+        <Text variant="title" style={styles.titleText}>
+          {page.name}
+        </Text>
+      </View>
+      {page.subtitle ? (
+        <Text variant="callout" color={colors.muted}>
+          {page.subtitle}
+        </Text>
+      ) : null}
+      <Notice result={notice} />
+      {!page.signUpsOn ? <Empty message={SIGN_UPS_OFF} /> : null}
+      {page.signUpsOn && !page.canSignUp ? (
+        <Text variant="callout" color={colors.muted}>
+          {NOT_ON_TEAM}
+        </Text>
+      ) : null}
+      {page.signUpsOn && page.months.length === 0 ? <Empty message="No dates to sign up for." /> : null}
+      {page.signUpsOn
+        ? page.months.map((month) => (
+            <View key={month.title} style={styles.month} accessibilityLabel={month.title}>
+              <Text variant="eyebrow" color={colors.marigoldText} style={styles.monthTitle}>
+                {month.title.toUpperCase()}
+              </Text>
+              <Card style={styles.rows}>
+                {month.rows.map((row) => (
+                  <AdaptiveRow key={row.date} style={styles.row}>
+                    <Text variant="bodyStrong" style={styles.rowLabel}>
+                      {row.label}
+                    </Text>
+                    <AdaptiveRow style={styles.rowAction}>{action(row)}</AdaptiveRow>
+                  </AdaptiveRow>
+                ))}
+              </Card>
+            </View>
+          ))
+        : null}
+      {page.canManage ? (
+        <RowGroup>
+          <Row
+            icon="person.2"
+            label="Manage team"
+            detail="On the web"
+            onPress={() => openWeb(`/g/${group.groupId}/serving/${teamId}`)}
+            accessibilityHint="Opens the team's roster, emails and settings on the web"
+          />
+        </RowGroup>
+      ) : null}
+      {page.signUpsOn ? <History history={page.history} /> : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: { flexDirection: "row", alignItems: "center", gap: space.md },
+  titleText: { flexShrink: 1 },
+  month: { gap: space.sm },
+  monthTitle: { paddingHorizontal: space.xs },
+  rows: { padding: 0, gap: 0, overflow: "hidden" },
+  row: {
+    minHeight: MIN_TARGET + 20,
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.hairline,
+  },
+  rowLabel: adaptiveText,
+  rowAction: { gap: space.md },
+  mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
+  other: { flexShrink: 1, textAlign: "right" },
+  remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+  history: { gap: space.md },
+  historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
+});

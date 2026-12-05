@@ -84,6 +84,14 @@ A row whose page is still on the web shows **On the web** and opens it in the in
 
 **About** is a pushed page: the group's name, its summary, **Meeting time and place** when set, and **Leadership**. A leader has **Edit** in the header, which opens **Edit About** as a modal with **Cancel** and **Save** and its own stack: the list, **Add member** with the header's search bar, and one person's **Title** and **Bio** with **Done**. Each Leadership entry has a **…** button for **Edit**, **Move up**, **Move down** and **Remove from page**. The summary is edited as plain text; one that holds formatting is shown read-only there and edited on the web.
 
+**Serving** and **Supper club** open in the app. Neither row shows until its own read says the person gets it, and neither holds up the rest of the list.
+
+- **Serving** lists the group's teams and opens a team's dates. On a wide screen the list and the chosen team sit side by side. **Sign up** on a date is one tap when there is nothing to ask; when the member's spouse is on the team, or the team asks for the following weeks, the questions open in a sheet sized to its content. **Change** opens the same sheet, and **Cancel** asks in an alert.
+- **Supper club** is one page that follows the rotation: the sign-up while sign-ups are open, then the member's table. The sign-up form, **What guests bring**, **Move supper** and **Change length** are modals with **Cancel** and the action in the header. **Move supper** uses the native date picker.
+- A date or a reply is shown as taken only after the web app has answered, and the page then reads again. A refusal is shown in the web's words.
+- Setting up teams and running a rotation stay on the web: **Manage team** and **Manage rotation** are rows that say **On the web**.
+- Home shows **Your next supper** and a card for each team with an open date, each reading on its own so a failure there leaves the rest of Home in place. A card opens its page in the Group tab, with the Group tab's list beneath it.
+
 ## Profile menu
 
 The photo in the header opens a list of rows, the app's version of the web's account menu, in this order:

@@ -48,11 +48,17 @@ const MEMBER_COPIES: Record<string, string> = {
 // when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
 const UNWATCHED_COPIES: Record<string, string> = {
   "shared/aboutChanges.ts": "app/g/[groupId]/about/edit/aboutChanges.ts",
+  "shared/bookingOutcome.ts": "lib/serving/bookingOutcome.ts",
+  "shared/bringList.ts": "lib/supperClub/bringList.ts",
+  "shared/emailOutcome.ts": "lib/supperClub/emailOutcome.ts",
   "shared/errorCopy.ts": "lib/errorCopy.ts",
+  "shared/fetchAll.ts": "lib/supabase/fetchAll.ts",
   "shared/genderFilter.ts": "components/directory/genderFilter.ts",
   "shared/givingFunds.ts": "lib/giving/funds.ts",
   "shared/givingMethods.ts": "lib/giving/methods.ts",
   "shared/groupCreation.ts": "lib/groups/creation.ts",
+  "shared/groupPath.ts": "lib/groups/active.ts",
+  "shared/hostingFields.ts": "components/supperClub/HostingFields.tsx",
   "shared/household.ts": "lib/household.ts",
   "shared/lessons.ts": "lib/lessons.ts",
   "shared/liveDetails.ts": "components/directory/liveDetails.ts",
@@ -61,7 +67,13 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/ownEntry.ts": "components/directory/ownEntry.ts",
   "shared/roles.ts": "lib/roles.ts",
   "shared/rosterFilter.ts": "components/directory/rosterFilter.ts",
+  "shared/servingCards.ts": "lib/groups/groupHome.ts",
+  "shared/servingDates.ts": "lib/serving/dates.ts",
+  "shared/servingDisplay.ts": "lib/serving/display.ts",
   "shared/suggestedChildren.ts": "components/household/SuggestedChildren.tsx",
+  "shared/supperFormat.ts": "lib/supperClub/shuffle.ts",
+  "shared/supperLabels.ts": "lib/supperClub/labels.ts",
+  "shared/supperParty.ts": "supabase/functions/_shared/supper-labels.ts",
 };
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;

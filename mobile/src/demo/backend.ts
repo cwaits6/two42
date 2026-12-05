@@ -47,6 +47,8 @@ import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
+import { createDemoServing } from "./serving";
+import { createDemoSupper } from "./supperClub";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
 
@@ -631,6 +633,14 @@ export function createDemoBackend(): Backend {
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
   return {
+    ...createDemoServing(() => me().id, {
+      name: named,
+      household: (id) => {
+        const { family_id, relationship } = profileOf(id);
+        return { family_id, relationship };
+      },
+    }),
+    ...createDemoSupper(() => me().id),
     auth: demoAuth(state),
 
     async viewer() {

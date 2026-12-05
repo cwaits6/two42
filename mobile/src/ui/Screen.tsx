@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import type { ReactNode, Ref } from "react";
+import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
 
@@ -12,15 +12,18 @@ export function Screen({
   refreshing,
   onRefresh,
   wide = false,
+  scrollRef,
 }: {
   children: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
   /** Use the whole width, for list-and-detail layouts that split it themselves. */
   wide?: boolean;
+  scrollRef?: Ref<ScrollViewInstance>;
 }) {
   return (
     <ScrollView
+      ref={scrollRef}
       style={styles.page}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"

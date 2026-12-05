@@ -19,12 +19,16 @@ jest.mock("expo-router", () => {
   };
 });
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
-jest.mock("@/services", () => ({ backend: { waitingJoinRequests: jest.fn() } }));
+jest.mock("@/services", () => ({
+  backend: { waitingJoinRequests: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn() },
+}));
 jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer }));
 
 const waiting = jest.mocked(backend.waitingJoinRequests);
+const servingOffered = jest.mocked(backend.servingOffered);
+const supperClubEnabled = jest.mocked(backend.supperClubEnabled);
 
 const viewer = (role: Viewer["role"]): Viewer => ({
   userId: "u1",
@@ -60,6 +64,8 @@ async function renderGroup(role: Viewer["role"], isLeader: boolean) {
 beforeEach(() => {
   jest.clearAllMocks();
   waiting.mockResolvedValue(0);
+  servingOffered.mockResolvedValue(false);
+  supperClubEnabled.mockResolvedValue(false);
 });
 
 describe("the Group tab", () => {
@@ -84,6 +90,26 @@ describe("the Group tab", () => {
   it("keeps Group settings off a church admin who doesn't lead the group", async () => {
     await renderGroup("admin", false);
     expect(rows()).not.toContain("Group settings, On the web");
+  });
+
+  it("adds Serving and Supper club before Give once each read says the member gets it", async () => {
+    servingOffered.mockResolvedValue(true);
+    supperClubEnabled.mockResolvedValue(true);
+    await renderGroup("member", false);
+    await screen.findByLabelText("Serving");
+    expect(rows()).toEqual(["Announcements", "Lessons", "Serving", "Supper club", "Give", "About"]);
+    expect(supperClubEnabled).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
+    await fireEvent.press(screen.getByTestId("group-serving"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving");
+    await fireEvent.press(screen.getByTestId("group-supper-club"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/supper-club");
+  });
+
+  it("shows only the one the member gets", async () => {
+    supperClubEnabled.mockResolvedValue(true);
+    await renderGroup("member", false);
+    await screen.findByLabelText("Supper club");
+    expect(rows()).not.toContain("Serving");
   });
 
   it("opens Announcements in the app", async () => {

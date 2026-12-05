@@ -33,7 +33,7 @@ function WeekRowCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[`${row.weekday} ${row.day}`, row.title, detail].filter(Boolean).join(", ")}
-        accessibilityHint={"web" in row.open ? "Opens Serving on the web" : "Opens the event"}
+        accessibilityHint={row.time === null ? "Opens the team’s serving dates" : "Opens the event"}
         onPress={() => onOpen(row.open)}
         style={({ pressed }) => [styles.row, adaptiveRowStyle(stacked), pressed && styles.pressed]}
       >
