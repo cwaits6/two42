@@ -96,6 +96,11 @@ password-reset return address use the browser's origin, which is always the
 canonical host: the pages that build them are never served on the public
 host.
 
+The link-preview image a chat app fetches is also addressed on the canonical
+host, on every page of both hosts: the root metadata sets `metadataBase` to
+`siteConfig.url` (`lib/linkPreview.ts`). The image and the preview text are
+two42's own and fixed, never a church's.
+
 ## What was removed
 
 - The `org_domains` registry, its `org_domain_status` enum and the

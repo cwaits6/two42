@@ -14,6 +14,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { siteConfig } from "@/lib/config";
+import { linkPreviewMetadata } from "@/lib/linkPreview";
 import { getRequestBranding } from "@/lib/branding";
 import { getDiscoveryOn } from "@/lib/groups/discovery";
 import { getGroupCreationPolicy } from "@/lib/groups/creationPolicy";
@@ -62,6 +63,9 @@ export async function generateMetadata(): Promise<Metadata> {
     // A fallback only: every page sets its whole title through pageTitle().
     title: b.display_name,
     description: siteConfig.description,
+    // Fixed two42 text and image: a preview is fetched signed out, and the
+    // church is never named before sign-in.
+    ...linkPreviewMetadata(),
   };
 }
 
