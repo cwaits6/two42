@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.38.0](https://github.com/cwaits6/two42/compare/v0.37.1...v0.38.0) (2026-12-05)
+
+
+### Features
+
+* **mobile:** find, join and request groups, and show and edit About in the iPhone app ([#1067](https://github.com/cwaits6/two42/issues/1067)) ([9b9bc22](https://github.com/cwaits6/two42/commit/9b9bc22cc806bd4a9e2f816d54b5a38e3df9acfe))
+* **mobile:** watch lessons in the iPhone app ([#1072](https://github.com/cwaits6/two42/issues/1072)) ([2964dd1](https://github.com/cwaits6/two42/commit/2964dd1351893c53dd65374c662ac0b782ab379e))
+
 ## [0.37.1](https://github.com/cwaits6/two42/compare/v0.37.0...v0.37.1) (2026-12-05)
 
 
