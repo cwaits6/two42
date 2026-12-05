@@ -67,6 +67,15 @@ test("a leader creates a link, a stranger can use it until it is revoked, and a 
   expect(inviteUrl).toMatch(/\/join\/[0-9a-f-]{36}$/);
   const invitePath = new URL(inviteUrl).pathname;
 
+  // The QR code is offered on the active link, names the group and shows the same link.
+  await firstLink.getByRole("button", { name: "Show QR code for the Group A invite link" }).click();
+  const qrDialog = admin.page.getByRole("dialog");
+  await expect(qrDialog.getByRole("img", { name: "QR code for the Group A invite link" })).toBeVisible();
+  await expect(qrDialog.getByRole("heading", { name: "Group A" })).toBeVisible();
+  await expect(qrDialog.getByText(inviteUrl)).toBeVisible();
+  await admin.page.keyboard.press("Escape");
+  await expect(admin.page.getByRole("dialog")).toHaveCount(0);
+
   // Anonymous: the group is named and the signup form is offered.
   const anonymous = await browser.newContext({ baseURL });
   try {
@@ -80,6 +89,8 @@ test("a leader creates a link, a stranger can use it until it is revoked, and a 
   }
 
   await revokeCreatedLink();
+  await expect(linkCard(admin.page, inviteUrl).getByText("Revoked")).toBeVisible();
+  await expect(linkCard(admin.page, inviteUrl).getByRole("button", { name: /Show QR code/ })).toHaveCount(0);
 
   // Anonymous again: the one dead-link message, and no form.
   const after = await browser.newContext({ baseURL });

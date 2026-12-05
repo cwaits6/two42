@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Link2, Plus } from "lucide-react";
+import { Copy, Link2, Plus, QrCode } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import type { RevokeInviteResponse } from "@/app/api/group-invites/[inviteId]/revoke/response";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -54,10 +56,23 @@ import { logError } from "@/lib/log";
 
 const EMPTY_TEXT = "No invite links yet. Add one and share it by text or email.";
 
+// The longest delay setTimeout honors; a longer one fires at once.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+function timerDelayUntil(iso: string): number {
+  return Math.min(Math.max(new Date(iso).getTime() - Date.now(), 0), MAX_TIMER_MS);
+}
+
 interface InviteLinksManagerProps {
   groupId: string;
   groupName: string;
   timeZone: string;
+}
+
+// The one address for a link: what the card shows, what Copy link copies and
+// what the QR code holds.
+function linkFor(invite: GroupInvite): string {
+  return inviteUrl(siteConfig.url, invite.token);
 }
 
 type Creator = { id: string; first_name: string | null; last_name: string | null; preferred_name: string | null };
@@ -75,6 +90,8 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<GroupInvite | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [qrId, setQrId] = useState<string | null>(null);
+  const [expiryTick, setExpiryTick] = useState(0);
   const copyButtons = useRef<Record<string, HTMLButtonElement | null>>({});
   // Loads can overlap (create, create, revoke); only the newest may write state.
   const loadSeq = useRef(0);
@@ -141,7 +158,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
 
   async function copyLink(invite: GroupInvite) {
     try {
-      await navigator.clipboard.writeText(inviteUrl(siteConfig.url, invite.token));
+      await navigator.clipboard.writeText(linkFor(invite));
       toast.success("Link copied.");
     } catch {
       toast.error("Couldn't copy the link. Select it and copy it by hand.");
@@ -211,6 +228,19 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   }));
   const active = withStatus.filter((i) => i.status === "active");
   const past = withStatus.filter((i) => i.status !== "active");
+  // Looked up in the active list, so a link that is revoked, expires or is
+  // used up while its code is showing takes the code down with it.
+  const qrInvite = active.find((i) => i.invite.id === qrId)?.invite ?? null;
+
+  // Nothing else re-renders at the moment a link expires, so the open code
+  // re-arms a render for it. Re-armed per tick because a timer cannot wait
+  // longer than MAX_TIMER_MS.
+  const qrExpiresAt = qrInvite?.expires_at ?? null;
+  useEffect(() => {
+    if (qrExpiresAt === null) return;
+    const timer = setTimeout(() => setExpiryTick((t) => t + 1), timerDelayUntil(qrExpiresAt));
+    return () => clearTimeout(timer);
+  }, [qrExpiresAt, expiryTick]);
 
   function meta(invite: GroupInvite): string {
     const creator = invite.created_by ? creators[invite.created_by] : undefined;
@@ -256,7 +286,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                     <Card>
                       <CardContent className="space-y-4">
                         <p className="break-all font-mono text-base text-foreground">
-                          {inviteUrl(siteConfig.url, invite.token)}
+                          {linkFor(invite)}
                         </p>
                         <p className="text-base text-muted-foreground">{meta(invite)}</p>
                         <div className="flex flex-wrap gap-3">
@@ -269,6 +299,15 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                           >
                             <Copy className="mr-2 h-5 w-5" />
                             Copy link
+                          </Button>
+                          <Button
+                            size="lg"
+                            variant="outline"
+                            aria-label={`Show QR code for the ${groupName} invite link`}
+                            onClick={() => setQrId(invite.id)}
+                          >
+                            <QrCode className="mr-2 h-5 w-5" />
+                            Show QR code
                           </Button>
                           <Button size="lg" variant="outline" onClick={() => setRevoking(invite)}>
                             Revoke link
@@ -294,7 +333,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
                           {INVITE_STATUS_LABELS[status]}
                         </p>
                         <p className="break-all font-mono text-base text-muted-foreground">
-                          {inviteUrl(siteConfig.url, invite.token)}
+                          {linkFor(invite)}
                         </p>
                         <p className="text-base text-muted-foreground">{meta(invite)}</p>
                       </CardContent>
@@ -372,6 +411,36 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
             >
               {creating ? "Adding…" : "Add link"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={qrInvite !== null} onOpenChange={(open) => !open && setQrId(null)}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl lg:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-bold">{groupName}</DialogTitle>
+            <DialogDescription className="text-base">Scan with a phone camera to join.</DialogDescription>
+          </DialogHeader>
+          {qrInvite ? (
+            <>
+              {/* Literal black on white, not theme colors: a dark theme must not invert the code. */}
+              <QRCodeSVG
+                value={linkFor(qrInvite)}
+                level="M"
+                marginSize={4}
+                size={320}
+                fgColor="#000000"
+                bgColor="#FFFFFF"
+                role="img"
+                aria-label={`QR code for the ${groupName} invite link`}
+                className="mx-auto h-auto w-full rounded-lg"
+                style={{ maxWidth: "min(100%, max(12rem, calc(100dvh - 18rem)))" }}
+              />
+              <p className="break-all text-center font-mono text-base text-foreground">{linkFor(qrInvite)}</p>
+            </>
+          ) : null}
+          <DialogFooter>
+            <DialogClose render={<Button size="lg" variant="outline" />}>Close</DialogClose>
           </DialogFooter>
         </DialogContent>
       </Dialog>
