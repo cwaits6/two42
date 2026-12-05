@@ -1,0 +1,91 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+
+import type { EventDetail as EventDetailRead } from "@/data/backend";
+import type { Event, GroupMembership, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { publishReply, replyChanges } from "@/member/replyChanges";
+import { backend } from "@/services";
+
+import { EventDetail } from "./EventDetail";
+
+jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn() } }));
+jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
+
+const readEvent = jest.mocked(backend.event);
+const setReply = jest.mocked(backend.setReply);
+
+const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+
+const start = new Date(Date.now() + 48 * 3_600_000).toISOString();
+const event = {
+  id: "potluck",
+  title: "Potluck Dinner",
+  start_time: start,
+  end_time: null,
+  series_id: null,
+  series_occurrence_date: null,
+  is_rsvp_enabled: true,
+  meeting_lead_minutes: 15,
+} as Event;
+const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(start));
+
+const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { mine: infer M } ? M : never) : never): EventDetailRead => ({
+  event,
+  groupName: "Group A",
+  replies: { going: mine === "yes" ? 1 : 0, maybe: 0, goingNames: [], mine },
+});
+
+async function show() {
+  await render(
+    <GroupContext.Provider value={{ viewer, group }}>
+      <EventDetail eventId="potluck" occurrence={null} />
+    </GroupContext.Provider>,
+  );
+  await screen.findByText("Potluck Dinner");
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  replyChanges.set(null);
+});
+
+describe("an event's page and replies saved elsewhere", () => {
+  it("reads the event again when Home saves a different reply to this date", async () => {
+    readEvent.mockResolvedValueOnce(detail(null)).mockResolvedValueOnce(detail("yes"));
+    await show();
+    expect(screen.getByText("0 going · 0 maybe")).toBeTruthy();
+
+    await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
+    await waitFor(() => expect(screen.getByText("1 going · 0 maybe")).toBeTruthy());
+    expect(readEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the page alone for a reply to another date or event, or one it already shows", async () => {
+    readEvent.mockResolvedValue(detail("yes"));
+    await show();
+    await act(async () => publishReply({ eventId: "potluck", date: "2020-01-01", status: "no" }));
+    await act(async () => publishReply({ eventId: "another", date, status: "no" }));
+    await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
+    expect(readEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells Home when a reply is saved here, without reading itself again", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    setReply.mockResolvedValue({ ok: true });
+    await show();
+    await fireEvent.press(screen.getByText("Maybe"));
+    await waitFor(() => expect(replyChanges.get()).toMatchObject({ eventId: "potluck", date, status: "maybe" }));
+    expect(screen.getByText("0 going · 1 maybe")).toBeTruthy();
+    expect(readEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells no one when the save is refused", async () => {
+    readEvent.mockResolvedValue(detail(null));
+    setReply.mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
+    await show();
+    await fireEvent.press(screen.getByText("Going"));
+    await waitFor(() => expect(setReply).toHaveBeenCalled());
+    expect(replyChanges.get()).toBeNull();
+  });
+});

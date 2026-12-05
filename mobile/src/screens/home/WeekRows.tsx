@@ -1,0 +1,132 @@
+import { Pressable, StyleSheet, View } from "react-native";
+
+import type { RsvpStatus } from "@/data/types";
+import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
+import { Card } from "@/ui/Card";
+import { Row, RowGroup } from "@/ui/Row";
+import { Text } from "@/ui/Text";
+
+import type { CelebrationRow, HomeOpen, WeekReply, WeekRow } from "./groupHome";
+import { ReplyButtons } from "./ReplyButtons";
+
+/** The key a row's reply is saved and matched under. */
+export const replyId = (reply: Pick<WeekReply, "eventId" | "date">) => `${reply.eventId}|${reply.date}`;
+
+function WeekRowCard({
+  row,
+  saving,
+  onOpen,
+  onReply,
+}: {
+  row: WeekRow;
+  saving: boolean;
+  onOpen: (open: HomeOpen) => void;
+  onReply: (reply: WeekReply, status: RsvpStatus) => void;
+}) {
+  const stacked = useStacked();
+  const where = [row.time, row.place].filter(Boolean).join(" · ");
+  const detail = [where, row.serving ? "You’re serving" : ""].filter(Boolean).join(" · ");
+  const { reply } = row;
+  return (
+    <Card testID={`home-week-${row.key}`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[`${row.weekday} ${row.day}`, row.title, detail].filter(Boolean).join(", ")}
+        accessibilityHint={"web" in row.open ? "Opens Serving on the web" : "Opens the event"}
+        onPress={() => onOpen(row.open)}
+        style={({ pressed }) => [styles.row, adaptiveRowStyle(stacked), pressed && styles.pressed]}
+      >
+        <View style={styles.tile}>
+          <Text variant="eyebrow" color={colors.clayText} maxFontSizeMultiplier={1.3}>
+            {row.weekday.toUpperCase()}
+          </Text>
+          <Text variant="heading" maxFontSizeMultiplier={1.3}>
+            {row.day}
+          </Text>
+        </View>
+        <View style={styles.text}>
+          <Text variant="bodyStrong">{row.title}</Text>
+          {detail ? (
+            <Text variant="callout" color={colors.muted}>
+              {where}
+              {where && row.serving ? " · " : ""}
+              {row.serving ? (
+                <Text variant="callout" color={colors.marigoldText} style={styles.serving}>
+                  You’re serving
+                </Text>
+              ) : null}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      {reply ? (
+        <ReplyButtons
+          status={reply.status}
+          saving={saving}
+          onChoose={(status) => onReply(reply, status)}
+          testID={`home-reply-${reply.eventId}`}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+/** This week's dates, each with its reply buttons where the event asks, then the week's birthdays and anniversaries. */
+export function WeekRows({
+  rows,
+  celebrations,
+  savingReply,
+  onOpen,
+  onReply,
+}: {
+  rows: WeekRow[];
+  celebrations: CelebrationRow[];
+  /** The replyId() of the reply being saved. */
+  savingReply: string | null;
+  onOpen: (open: HomeOpen) => void;
+  onReply: (reply: WeekReply, status: RsvpStatus) => void;
+}) {
+  return (
+    <>
+      {rows.map((row) => (
+        <WeekRowCard
+          key={row.key}
+          row={row}
+          saving={!!row.reply && savingReply === replyId(row.reply)}
+          onOpen={onOpen}
+          onReply={onReply}
+        />
+      ))}
+      {celebrations.length > 0 ? (
+        <RowGroup>
+          {celebrations.map((row) => (
+            <Row
+              key={row.kind}
+              icon={row.kind === "birthday" ? "birthday.cake" : "heart"}
+              label={row.title}
+              detail={row.names}
+              accessibilityHint="Opens the Directory"
+              onPress={() => onOpen(row.open)}
+              testID={`home-${row.kind}`}
+            />
+          ))}
+        </RowGroup>
+      ) : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { gap: space.md, minHeight: MIN_TARGET },
+  pressed: { opacity: 0.7 },
+  tile: {
+    minWidth: 52,
+    paddingVertical: space.xs,
+    borderRadius: radius.sm,
+    backgroundColor: colors.panel,
+    alignItems: "center",
+  },
+  text: { ...adaptiveText, gap: 2 },
+  serving: { fontFamily: fonts.semibold },
+});

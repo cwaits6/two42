@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import type { AuthEvent, AuthPort } from "@/auth/session";
 import type { Backend } from "@/data/backend";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
+import type { GroupHomeReads } from "@/data/homeReads";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
 import { phoneOwner } from "@/data/supabaseBackend";
 import type {
@@ -18,7 +19,7 @@ import type {
   RsvpStatus,
 } from "@/data/types";
 import type { DiscoverableGroup } from "@/shared/joining";
-import { expandOccurrences } from "@/shared/recurrence";
+import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
 
 import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
@@ -124,7 +125,100 @@ function seedEvents(): Event[] {
       start_time: daysFromToday(-1, "18:00"),
       end_time: daysFromToday(1, "12:00"),
     }),
+    ...homeEvents(),
   ];
+}
+
+const MEETING = "e0000000-0000-0000-0000-000000000001";
+const BREAKFAST = "e0000000-0000-0000-0000-000000000006";
+
+/** The next date of a weekly event that starts on `first`, as the series itself would place it. */
+function nextDate(first: string): string {
+  let date = DateTime.fromISO(first, { zone: ZONE });
+  while (date.toMillis() < Date.now()) date = date.plus({ weeks: 1 });
+  return date.toUTC().toISO()!;
+}
+
+/**
+ * What Home's notices and join panel need, which the seed has none of: a date of the weekly meeting
+ * moved to another room, a deleted date of a second weekly event, and a meeting that ended a
+ * half hour ago.
+ */
+function homeEvents(): Event[] {
+  const movedDate = nextDate(weekday(3, "19:00"));
+  const breakfast = weekday(1, "07:00");
+  const deletedDate = nextDate(breakfast);
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
+  return [
+    event({
+      id: "e0000000-0000-0000-0000-000000000007",
+      group_id: GROUP_A,
+      title: "Weekly Group Meeting",
+      description: "Study and prayer. Bring your questions from this week's reading.",
+      location: "Fellowship Hall",
+      start_time: movedDate,
+      end_time: DateTime.fromISO(movedDate).plus({ minutes: 90 }).toUTC().toISO()!,
+      series_id: MEETING,
+      series_occurrence_date: movedDate,
+    }),
+    event({
+      id: BREAKFAST,
+      group_id: GROUP_A,
+      title: "Prayer Breakfast",
+      location: "Room 242",
+      start_time: breakfast,
+      end_time: weekday(1, "08:00"),
+      is_rsvp_enabled: false,
+      recurrence_frequency: "weekly",
+      recurrence_end_mode: "never",
+    }),
+    event({
+      id: "e0000000-0000-0000-0000-000000000008",
+      group_id: GROUP_A,
+      title: "Prayer Breakfast",
+      start_time: deletedDate,
+      series_id: BREAKFAST,
+      series_occurrence_date: deletedDate,
+      is_cancelled: true,
+    }),
+    event({
+      id: "e0000000-0000-0000-0000-000000000009",
+      group_id: GROUP_A,
+      title: "Midweek Check-in",
+      start_time: minutesAgo(90),
+      end_time: minutesAgo(30),
+      is_rsvp_enabled: false,
+      meeting_url: "https://example.zoom.us/j/00000000001",
+      meeting_show_on_dashboard: true,
+    }),
+  ];
+}
+
+/**
+ * Home's fixtures that are not events, for the two groups the simulator flows open on: whose birthday and
+ * anniversary fall this week, who is new, and which weekly event's next date the viewer serves on.
+ */
+const HOME_FIXTURES: Record<string, { birthday: string; anniversary: string; joined: string; servingOn: string; lesson: string }> = {
+  [GROUP_A]: {
+    birthday: "a0000000-0000-0000-0000-000000000101",
+    anniversary: "f0000000-0000-0000-0000-000000000004",
+    joined: "a0000000-0000-0000-0000-000000000108",
+    servingOn: MEETING,
+    lesson: "1e000000-0000-0000-0000-00000000000a",
+  },
+  [GROUP_B]: {
+    birthday: "a0000000-0000-0000-0000-000000000117",
+    anniversary: "f0000000-0000-0000-0000-000000000009",
+    joined: "a0000000-0000-0000-0000-000000000120",
+    servingOn: "e0000000-0000-0000-0000-000000000002",
+    lesson: "1e000000-0000-0000-0000-00000000000b",
+  },
+};
+const HOME_ANSWERED = "b1000000-0000-0000-0000-000000000004";
+
+function daysAhead(days: number): { month: number; day: number; date: string } {
+  const date = DateTime.now().setZone(ZONE).plus({ days });
+  return { month: date.month, day: date.day, date: date.toISODate()! };
 }
 
 function seedAnnouncements(): Announcement[] {
@@ -227,6 +321,17 @@ function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
       true,
       50,
     ),
+    {
+      ...row(
+        HOME_ANSWERED,
+        GROUP_A,
+        "a0000000-0000-0000-0000-000000000109",
+        "The surgery went well and recovery is ahead of schedule. Thank you for praying.",
+        false,
+        96,
+      ),
+      is_answered: true,
+    },
   ];
 }
 
@@ -407,17 +512,31 @@ export function createDemoBackend(): Backend {
       if (!anchor) return null;
       const now = new Date();
       const span = occurrenceWindow(occurrence, now);
-      const dates = anchor.recurrence_frequency ? expandOccurrences(anchor, ZONE, undefined, span.to, span.from) : [anchor];
+      const dates = anchor.recurrence_frequency
+        ? expandOccurrences(anchor, ZONE, buildExceptionMap(events, ZONE).get(anchor.id), span.to, span.from)
+        : [anchor];
       const wanted = occurrence ? dayKey(occurrence, ZONE) : null;
       const shown = wanted
         ? dates.find((d) => dayKey(d.start_time, ZONE) === wanted)
         : (dates.find((d) => new Date(d.start_time) >= now) ?? anchor);
       if (!shown) return null;
+      // A date edited on its own keeps its series' meeting details.
+      const series = shown.series_id ? events.find((e) => e.id === shown.series_id) : null;
+      const dated: Event = series
+        ? {
+            ...shown,
+            meeting_url: series.meeting_url,
+            meeting_id: series.meeting_id,
+            meeting_passcode: series.meeting_passcode,
+            meeting_show_on_dashboard: series.meeting_show_on_dashboard,
+            meeting_lead_minutes: series.meeting_lead_minutes,
+          }
+        : shown;
       const mine = replies.get(replyId(shown)) ?? null;
       // The seed's three going and the rest maybe, as its rsvps insert sets them.
       const seededGoing = anchor.id === "e0000000-0000-0000-0000-000000000003" ? 3 : 0;
       return {
-        event: shown,
+        event: dated,
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
           going: seededGoing + (mine === "yes" ? 1 : 0),
@@ -732,5 +851,70 @@ export function createDemoBackend(): Backend {
     async waitingJoinRequests(_viewer, groupId) {
       return me().groups.some((g) => g.id === groupId && g.leader) ? (WAITING[groupId] ?? 0) : 0;
     },
+
+    async groupHome(viewer, groupId): Promise<GroupHomeReads> {
+      const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+      const fixtures = HOME_FIXTURES[groupId];
+      const directory = await this.directory(viewer, [groupId]);
+      const wall = await this.prayerWall(viewer, groupId);
+      const open = wall.filter((r) => !r.is_answered);
+      const pick = open.find((r) => !r.mine && !r.i_am_praying);
+      // The seed's birthdays and anniversaries are fixed dates, so Home gets one of each dated this
+      // week; the Directory keeps the seeded dates.
+      const birthday = daysAhead(2);
+      const anniversary = daysAhead(4);
+      const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
+      return {
+        events: events.filter((e) => e.group_id === groupId),
+        rsvps: [...replies].map(([key, status]) => {
+          const [event_id, occurrence_date] = key.split(":");
+          return { event_id, user_id: viewer.userId, status, occurrence_date };
+        }),
+        lessonCount: fixtures ? 1 : 0,
+        people: directory.people.map((p) =>
+          p.id === fixtures?.birthday ? { ...p, birth_month: birthday.month, birth_day: birthday.day } : p,
+        ),
+        households: directory.households.map((h) =>
+          h.id === fixtures?.anniversary ? { ...h, anniversary_month: anniversary.month, anniversary_day: anniversary.day } : h,
+        ),
+        roster: inGroup(groupId).map((p) => ({
+          profile_id: p.id,
+          joined_at: p.id === fixtures?.joined ? hoursAgo(5) : hoursAgo(24 * 60),
+        })),
+        signups: served
+          ? [
+              {
+                team_id: "7e000000-0000-0000-0000-000000000001",
+                service_date: dayKey(nextDate(served.start_time), ZONE),
+                teams: { name: "Greeters" },
+                serving_signup_attendees: [{ profile_id: viewer.userId }],
+              },
+            ]
+          : [],
+        lessons: fixtures
+          ? [
+              {
+                id: fixtures.lesson,
+                title: "No Condemnation",
+                video_url: "https://example.test/lessons/no-condemnation",
+                lecture_date: daysAhead(-1).date,
+                scripture_reference: "Romans 8:1–17",
+                created_at: hoursAgo(20),
+              },
+            ]
+          : [],
+        announcements: await this.announcements(viewer, groupId, 3),
+        answeredPrayers: wall.filter((r) => r.is_answered).map((r) => ({ ...r, answered_at: hoursAgo(24) })),
+        openPrayers: pick ? [pick] : [],
+        hasOpenPrayer: open.length > 0,
+        failed: {},
+      };
+    },
+
+    async announcementCounts(_viewer, groupIds) {
+      return Object.fromEntries(groupIds.map((id) => [id, announcements.filter((a) => a.group_id === id).length]));
+    },
+
+    discoveryOn: async () => true,
   };
 }

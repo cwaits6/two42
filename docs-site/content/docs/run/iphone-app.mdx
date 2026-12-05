@@ -8,6 +8,9 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
   - "mobile/src/app/(member)/profile/index.tsx"
   - "mobile/src/screens/TabHeader.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/(home)/index.tsx"
+  - "mobile/src/screens/AllGroupsHome.tsx"
+  - "mobile/src/screens/home/groupHome.ts"
 ---
 
 The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
@@ -20,6 +23,22 @@ The top of each tab's first screen is the same:
 
 - **The group's name**, at the left. Tap it to switch group. A member of two or more groups can also choose **All groups**.
 - **Your photo**, or your initials, at the right. Tap it to open the profile menu.
+
+### Home
+
+Home shows the chosen group, top to bottom:
+
+- **Starting now**, while an online event is open to join, if the event has **Show the Join button on Home** on. It has the Join button, or the meeting ID and passcode to enter in your meeting app. After the event ends it says **This event has ended**, and **Watch the recording** opens Lessons on the web. That line shows for three hours, and only when the group has a lesson.
+- **A notice for each changed date** of a repeating event in the next 7 days: "No Sunday morning on Nov 8" for a deleted date, with the next one, or "Sunday morning on Nov 8 moves" with the new time or place.
+- **This week**: the group's events in the next 7 days. An event that takes replies and doesn't repeat daily or weekly has **Going**, **Maybe** and **Can’t go** on its row. Tap one to reply, and tap it again to clear it. The reply shows on the event's page and on the web. A date you are signed up to serve says **You’re serving**. Below the events, **Birthday this week** and **Anniversary this week** name who in the group has one; tap either to open the Directory.
+- **New in the group**: the three newest things from the last 14 days, from lessons, announcements, answered prayer requests and people who joined. A lesson opens on the web.
+- **Prayer**: the newest open request that isn't yours and that you aren't praying for yet.
+
+A section that couldn't load says so and offers **Try again**; the rest of Home still shows.
+
+With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". **Find a group**, beside **Your groups**, opens Find a group on the web. It shows when your church lists groups to join.
+
+The To do list, the serving cards and the Supper club card on the web's Home are not in the app yet.
 
 ### The Group tab
 

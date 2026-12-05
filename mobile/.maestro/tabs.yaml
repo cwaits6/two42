@@ -29,6 +29,22 @@ appId: app.two42.mobile
             id: "group-chip"
           timeout: 60000
 - takeScreenshot: ${SHOT}-1-home
+# Home's sections further down: This week with its reply buttons and the
+# week's birthdays, then what is new in the group.
+- scrollUntilVisible:
+    element:
+      text: "Birthday this week.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-1b-home-week
+- scrollUntilVisible:
+    element:
+      text: ".*Ethan Placeholder joined.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-1c-home-new
 - tapOn:
     id: "group-chip"
 # Reading the screen with the sheet up can take fifteen seconds on a shared
@@ -59,8 +75,11 @@ appId: app.two42.mobile
     visible:
       id: "group-chip"
     timeout: 10000
-- tapOn:
-    id: "tab-calendar"
+# Home was left scrolled down, which shrinks the tab bar.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
 - scrollUntilVisible:
     element:
       text: ".*Weekly Group Meeting.*"

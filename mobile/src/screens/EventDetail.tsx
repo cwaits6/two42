@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
+import { publishReply, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { displayName } from "@/shared/names";
-import { replyOpen } from "@/shared/replies";
+import { replyKey, replyOpen } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -38,12 +39,21 @@ function directionsUrl(location: string): string {
 /** One date of an event, read on its own so it works as a screen and as a pane beside the list. */
 export function EventDetail({ eventId, occurrence }: { eventId: string; occurrence: string | null }) {
   const { viewer, group } = useGroup();
-  const { state, reload, setData } = useLoad(
+  const { state, reload, refresh, setData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
     [group.groupId, eventId, occurrence],
     "/g/[groupId]/calendar/[id]",
   );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
+  const self = useId();
+  // A reply to this date saved somewhere else on the phone, such as Home's row, is read again here.
+  useReplyChanges((change) => {
+    if (change.from === self) return;
+    const shown = state.status === "ready" ? state.data : null;
+    if (!shown?.replies || shown.replies === "unavailable") return;
+    const key = replyKey(shown.event, viewer.timeZone);
+    if (key.eventId === change.eventId && key.date === change.date && shown.replies.mine !== change.status) refresh();
+  });
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
   if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
@@ -74,6 +84,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
       ...detail,
       replies: { ...replies, mine: next, going: count("yes", replies.going), maybe: count("maybe", replies.maybe) },
     });
+    const key = replyKey(event, zone);
+    publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
   }
 
   return (
