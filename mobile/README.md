@@ -157,6 +157,46 @@ Two things differ from the TestFlight app:
   `app.two42.mobile`. Notifications reach the dev app only after it gets its
   own push credentials.
 
+### Against a local database
+
+```bash
+cd mobile
+npm run phone:dev -- up
+```
+
+This runs everything "two42 Dev" needs on the Mac, so the phone can try a
+branch, including its migrations, without touching production:
+
+- **A throwaway Supabase stack** (`two42-phone-tmp`, API on `:56721`), built
+  from the checkout's migrations and seed. It is separate from the shared local
+  stack, which it never touches. On each `up`, new migrations from the checkout
+  are applied. If the database holds migrations the checkout doesn't (another
+  branch's) or one fails, it stops and asks for `--fresh`, which rebuilds the
+  database from scratch and erases anything made on the phone.
+- **The web app** on `:3100`, with throwaway prayer keys and email sending off.
+  Prayer, photos and web pages go through it.
+- **The Expo code server** on `:8081`.
+- **`mobile/.env.local`** for the checkout, pointing at the Mac's Wi-Fi address.
+
+Inside herdr the two servers open in a "two42 dev" tab in the current
+workspace; elsewhere they run in the background, logging to
+`mobile/.phone-dev/logs`. A server already running from the same checkout is
+left alone; one running from another checkout stops the script.
+
+Then open "two42 Dev", connect to the address it prints, and sign in as a
+seeded member, for example `henry.mockingham@example.test` / `password123`.
+The phone and the Mac must be on the same network.
+
+| Command | What it does |
+|---|---|
+| `npm run phone:dev -- up --checkout <worktree>` | Serves another checkout or worktree, for example a pull request's |
+| `npm run phone:dev -- up --fresh` | Rebuilds the throwaway database first |
+| `npm run phone:dev -- status` | Shows what's running, and from which checkout |
+| `npm run phone:dev -- down` | Stops both servers; add `--db` to stop the database too |
+
+Saved state (the database config, prayer keys and logs) lives in the main
+checkout's `mobile/.phone-dev/`, shared by every worktree and git-ignored.
+
 ## Photos
 
 People's photos are stored in private buckets. The app signs each stored photo
