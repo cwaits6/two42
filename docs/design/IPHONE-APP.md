@@ -22,6 +22,15 @@ The app looks like it was made for the current iOS release, iOS 27, and stays th
 - **App icon** is a layered icon made in Icon Composer, so it looks right in the light, dark, clear and tinted Home Screen styles.
 - **Color:** Clay text (`colors.clayText`) tints the selected tab and the header buttons, with its own value in light and in dark. Clay itself is a fill color and is too light for a tab's small label on the glass. The glass takes its color from what is behind it, so a screen never colors the glass itself, and it switches between light and dark by itself.
 
+## Before the tabs
+
+Two kinds of people don't reach the tabs yet. Neither sees a tab bar, a group chip or a profile photo.
+
+- **A member who hasn't set up their profile** gets first-time setup: one stack with a screen per step, **About you**, **Gender**, **Contact**, **Household** and **Work**, in the web's order and words. Each step's name is its stack title, the system back button goes back, and the primary button at the bottom is **Continue**, or **Finish setup** on the last step. Adding a person to the household opens a modal with **Cancel** and **Add**. Nothing else in the app opens until setup is finished, a notification's or a link's screen included; finishing opens Home.
+- **A person waiting for approval** gets **Waiting for approval**, a short list with **My profile**, **Help** and **Sign out**. **My profile** pushes a read-only page of what is on their profile.
+
+A birthday or anniversary is asked as month, day and an optional year, in three number fields: the native date picker can't leave the year out.
+
 ## Tabs
 
 The app has five tabs, in this order, the same for everyone:

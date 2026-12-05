@@ -1,0 +1,169 @@
+import { act, fireEvent, screen } from "@testing-library/react-native";
+import { renderRouter } from "expo-router/testing-library";
+import { Pressable, Text } from "react-native";
+
+import MemberLayout from "@/app/(member)/_layout";
+import Landing from "@/app/(member)/index";
+import Pending from "@/app/(member)/pending";
+import SetupLayout from "@/app/(member)/setup/_layout";
+import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
+import { useSetup } from "@/screens/setup/SetupContext";
+import { backend } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+
+import { useMember } from "./MemberContext";
+
+jest.mock("expo-notifications", () => ({
+  getLastNotificationResponse: () => null,
+  clearLastNotificationResponse: jest.fn(),
+  addNotificationResponseReceivedListener: () => ({ remove: jest.fn() }),
+}));
+jest.mock("@/push/notifications", () => ({
+  registerIfAllowed: jest.fn(async () => undefined),
+  shouldExplain: jest.fn(async () => false),
+}));
+jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
+jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
+jest.mock("@/services", () => {
+  const { createStore } = jest.requireActual("@/shared/store");
+  return {
+    session: createStore({ status: "signedIn", userId: "u1", recovering: false }),
+    backend: {
+      viewer: jest.fn(),
+      memberships: jest.fn(),
+      ownProfile: jest.fn(),
+      ownProfileRecords: jest.fn(),
+      ownHousehold: jest.fn(),
+      auth: { getUser: jest.fn() },
+    },
+    pushDevices: null,
+    activeGroup: { resolve: jest.fn(async (ids: string[]) => ids[0] ?? null), select: jest.fn() },
+  };
+});
+
+const mocked = jest.mocked(backend);
+
+const viewer = (role: Viewer["role"], setupCompleted: boolean): Viewer => ({
+  userId: "u1",
+  orgId: "o1",
+  role,
+  setupCompleted,
+  firstName: "Riley",
+  preferredName: null,
+  lastName: "Sampleton",
+  suffix: null,
+  timeZone: "America/Chicago",
+  churchName: "Sample Organization",
+});
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+
+/** Stands in for the setup steps under the real setup layout: Finish setup ends in a reread of the member. */
+function SetupStub() {
+  const { reload } = useMember();
+  const { email, household } = useSetup();
+  return (
+    <Pressable onPress={reload}>
+      <Text>Setup screens</Text>
+      <Text>{`${email}, ${household?.name ?? "no household"}`}</Text>
+    </Pressable>
+  );
+}
+
+const page = (name: string) =>
+  function Page() {
+    return <Text>{name}</Text>;
+  };
+
+const open = (initialUrl: string) =>
+  renderRouter(
+    {
+      "(member)/_layout": MemberLayout,
+      "(member)/index": Landing,
+      "(member)/setup/_layout": SetupLayout,
+      "(member)/setup/index": SetupStub,
+      "(member)/setup/gender": page("Gender step"),
+      "(member)/setup/contact": page("Contact step"),
+      "(member)/setup/household": page("Household step"),
+      "(member)/setup/work": page("Work step"),
+      "(member)/setup/add-person": page("Add person"),
+      "(member)/g/[groupId]": page("Group tabs"),
+      "(member)/pending": Pending,
+      "(member)/pending-profile": page("Pending profile"),
+      "(member)/no-group": page("No group"),
+      "(member)/switch-group": page("Switch group"),
+      "(member)/notifications-intro": page("Notifications intro"),
+    },
+    { initialUrl },
+  );
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mocked.memberships.mockResolvedValue([group]);
+  mocked.ownProfile.mockResolvedValue({
+    profile: { id: "u1", first_name: "Riley", last_name: "Sampleton", family_id: "h1", avatar_url: null } as OwnProfile,
+    email: "profile@example.test",
+  });
+  mocked.ownProfileRecords.mockResolvedValue({ settings: {}, values: {} });
+  mocked.ownHousehold.mockResolvedValue({ family_name: "Sampleton Family" } as Awaited<ReturnType<typeof backend.ownHousehold>>);
+  jest.mocked(backend.auth.getUser).mockResolvedValue({
+    data: { user: { id: "u1", email: "riley.sampleton@example.test" } },
+    error: null,
+  });
+});
+
+describe("first-time setup comes before everything else", () => {
+  it("takes a member who hasn't finished setup to it, not Home", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", false));
+    await open("/");
+    expect(await screen.findByText("Setup screens")).toBeTruthy();
+    expect(screen.queryByText("Group tabs")).toBeNull();
+    // The sign-in address, and the household a member who left part-way is already in.
+    expect(screen.getByText("riley.sampleton@example.test, Sampleton Family")).toBeTruthy();
+  });
+
+  it("offers Try again and Sign out when the profile can't be read", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", false));
+    mocked.ownProfile.mockResolvedValue(null);
+    await open("/");
+    expect(await screen.findByText("Couldn’t load your profile.")).toBeTruthy();
+    expect(screen.getByText("Sign out")).toBeTruthy();
+    expect(screen.queryByText("Group tabs")).toBeNull();
+  });
+
+  it("takes them to setup from a link into a group too", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", false));
+    await open("/g/g1");
+    expect(await screen.findByText("Setup screens")).toBeTruthy();
+    expect(screen.queryByText("Group tabs")).toBeNull();
+  });
+
+  it("opens Home for a member who has finished, and keeps setup closed to them", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    await open("/setup");
+    expect(await screen.findByText("Group tabs")).toBeTruthy();
+    expect(screen.queryByText("Setup screens")).toBeNull();
+  });
+
+  it("lands on Home once the member read says setup is finished", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", false));
+    await open("/");
+    const setup = await screen.findByText("Setup screens");
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    await act(async () => {
+      fireEvent.press(setup);
+    });
+    expect(await screen.findByText("Group tabs")).toBeTruthy();
+    expect(screen.queryByText("Setup screens")).toBeNull();
+  });
+});
+
+describe("a person waiting for approval", () => {
+  it("is not sent to setup, and My profile opens the app's own screen", async () => {
+    mocked.viewer.mockResolvedValue(viewer("pending", false));
+    mocked.memberships.mockResolvedValue([]);
+    await open("/");
+    await fireEvent.press(await screen.findByText("My profile"));
+    expect(await screen.findByText("Pending profile")).toBeTruthy();
+    expect(openWeb).not.toHaveBeenCalled();
+  });
+});

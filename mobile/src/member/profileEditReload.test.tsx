@@ -37,6 +37,7 @@ const viewer = (preferredName: string | null): Viewer => ({
   userId: "u1",
   orgId: "o1",
   role: "member",
+  setupCompleted: true,
   firstName: "Henry",
   preferredName,
   lastName: "Mockingham",

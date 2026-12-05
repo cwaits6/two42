@@ -2,6 +2,7 @@ import type { AuthPort } from "@/auth/session";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 
+import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -91,4 +92,10 @@ export type Backend = {
   ownProfileRecords(viewer: Viewer): Promise<ProfileRecords>;
   /** Requests to join the group still waiting on a leader; null when they couldn't be counted. */
   waitingJoinRequests(viewer: Viewer, groupId: string): Promise<number | null>;
+  /** Households first-time setup offers the member to join, by last name. */
+  findHouseholds(lastName: string): Promise<HouseholdSearch>;
+  /** Adds a household with the member in it. */
+  addOwnHousehold(familyName: string): Promise<HouseholdAdded>;
+  /** Saves first-time setup and, only when every write lands, marks it finished. */
+  finishSetup(viewer: Viewer, save: SetupSave): Promise<SetupFinished>;
 };

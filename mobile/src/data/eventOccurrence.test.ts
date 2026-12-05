@@ -31,6 +31,7 @@ const viewer: Viewer = {
   userId: "u1",
   orgId: "o1",
   role: "member",
+  setupCompleted: true,
   firstName: "Maya",
   preferredName: null,
   lastName: null,

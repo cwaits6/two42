@@ -1,0 +1,284 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { useState } from "react";
+import { Pressable, Text } from "react-native";
+
+import Household from "@/app/(member)/setup/household";
+import Work from "@/app/(member)/setup/work";
+import type { OwnProfile, Viewer } from "@/data/types";
+import { EMPTY_PERSON } from "@/screens/setupForm";
+import { backend } from "@/services";
+
+import { SetupProvider, useSetup, type SetupStart } from "./SetupContext";
+
+const mockPush = jest.fn();
+const mockReload = jest.fn();
+
+jest.mock("expo-router", () => ({
+  Stack: { Screen: () => null },
+  useRouter: () => ({ push: mockPush, back: jest.fn() }),
+}));
+jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
+jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ reload: mockReload }) }));
+jest.mock("@/services", () => ({
+  backend: { findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn() },
+}));
+
+const mocked = jest.mocked(backend);
+
+const viewer: Viewer = {
+  userId: "u1",
+  orgId: "o1",
+  role: "member",
+  setupCompleted: false,
+  firstName: "Riley",
+  preferredName: null,
+  lastName: "Sampleton",
+  suffix: null,
+  timeZone: "America/Chicago",
+  churchName: "Sample Organization",
+};
+
+const profile = (familyId: string | null) =>
+  ({
+    id: "u1",
+    first_name: "Riley",
+    last_name: "sampleton",
+    preferred_name: null,
+    phone_mobile: null,
+    phone_home: null,
+    phone_work: null,
+    birth_month: null,
+    birth_day: null,
+    birth_year: null,
+    occupation: null,
+    employer: null,
+    family_id: familyId,
+    relationship: "primary",
+    hide_email: false,
+    is_unlisted: false,
+    gender: null,
+    avatar_url: null,
+  }) as OwnProfile;
+
+const start = (familyId: string | null, householdName: string | null = null): SetupStart => ({
+  viewer,
+  profile: profile(familyId),
+  email: "riley.sampleton@example.test",
+  householdName,
+  records: null,
+});
+
+const MATCH = { id: "h1", family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" }] };
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("Household step", () => {
+  it("won't continue until a household is found or added", async () => {
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+      </SetupProvider>,
+    );
+    expect(screen.getByText("We’ll look for a household under your last name, Sampleton.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Continue"));
+    expect(screen.getByText("Find your household, or add a new one.")).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("finds the member's household by last name, joins it and continues", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    expect(mocked.findHouseholds).toHaveBeenCalledWith("Sampleton");
+    expect(await screen.findByText("Is one of these your household?")).toBeTruthy();
+    expect(screen.getByText("Ava Sampleton")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Join this household"));
+    expect(screen.getByText("You’re in this household.")).toBeTruthy();
+    expect(screen.getByText("People in your household")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Continue"));
+    expect(mockPush).toHaveBeenCalledWith("/setup/work");
+    // Joining writes nothing until Finish setup.
+    expect(mocked.addOwnHousehold).not.toHaveBeenCalled();
+  });
+
+  it("adds a household named for the last name when none is found", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [] });
+    mocked.addOwnHousehold.mockResolvedValue({ ok: true, id: "h2" });
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    expect(
+      await screen.findByText("No household was found under Sampleton. Add one, and you can add the people you live with next."),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByText("Add household"));
+    expect(mocked.addOwnHousehold).toHaveBeenCalledWith("Sampleton Family");
+    expect(await screen.findByText("Household added.")).toBeTruthy();
+    expect(screen.getByText("Sampleton Family")).toBeTruthy();
+  });
+
+  it("searches again after the last name changes", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+    const Rename = () => {
+      const { change } = useSetup();
+      return (
+        <Pressable onPress={() => change({ last_name: "Jones" })}>
+          <Text>Rename</Text>
+        </Pressable>
+      );
+    };
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+        <Rename />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    expect(await screen.findByText("Is one of these your household?")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Rename"));
+    expect(screen.getByText("We’ll look for a household under your last name, Jones.")).toBeTruthy();
+    expect(screen.queryByText("Join this household")).toBeNull();
+  });
+
+  it("drops a search that answers after the last name changed", async () => {
+    let answer: (result: { ok: true; matches: (typeof MATCH)[] }) => void = () => {};
+    mocked.findHouseholds.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let rename = () => {};
+    const Rename = () => {
+      const { change } = useSetup();
+      rename = () => change({ last_name: "Jones" });
+      return null;
+    };
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+        <Rename />
+      </SetupProvider>,
+    );
+    // The press settles only once the search answers.
+    const searching = fireEvent.press(screen.getByText("Find my household"));
+    await waitFor(() => expect(mocked.findHouseholds).toHaveBeenCalled());
+    await act(async () => rename());
+    answer({ ok: true, matches: [MATCH] });
+    await searching;
+    expect(screen.getByText("We’ll look for a household under your last name, Jones.")).toBeTruthy();
+    expect(screen.queryByText("Join this household")).toBeNull();
+  });
+
+  it("shows why a search failed and lets the member try again", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: false, message: "Couldn't search for your household. Try again." });
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    expect(await screen.findByText("Couldn't search for your household. Try again.")).toBeTruthy();
+    expect(screen.getByText("Find my household")).toBeTruthy();
+  });
+
+  it("opens on the household a member who left part-way is already in", async () => {
+    await render(
+      <SetupProvider start={start("h2", "Sampleton Family")}>
+        <Household />
+      </SetupProvider>,
+    );
+    expect(screen.getByText("Sampleton Family")).toBeTruthy();
+    expect(screen.getByText("You’re in this household.")).toBeTruthy();
+    expect(screen.queryByText("Find my household")).toBeNull();
+  });
+});
+
+describe("Work step", () => {
+  const open = () =>
+    render(
+      <SetupProvider start={start("h1", "Sampleton Family")}>
+        <Work />
+      </SetupProvider>,
+    );
+
+  it("saves the draft and rereads the member, which opens Home", async () => {
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    await open();
+    await fireEvent.changeText(screen.getByLabelText("Occupation"), "Teacher");
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup).toHaveBeenCalledTimes(1);
+    const [who, save] = mocked.finishSetup.mock.calls[0];
+    expect(who).toBe(viewer);
+    expect(save.profile).toMatchObject({ first_name: "Riley", last_name: "Sampleton", family_id: "h1", occupation: "Teacher" });
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays in setup with the reason when the save fails, and saves again on the next try", async () => {
+    mocked.finishSetup.mockResolvedValueOnce({
+      ok: false,
+      message: "Couldn't finish setting up your profile. Try again.",
+      peopleSaved: false,
+    });
+    await open();
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(await screen.findByText("Couldn't finish setting up your profile. Try again.")).toBeTruthy();
+    expect(mockReload).not.toHaveBeenCalled();
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("only rereads the member when Finish setup is pressed again after a save that landed", async () => {
+    jest.useFakeTimers();
+    try {
+      mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+      await open();
+      await fireEvent.press(screen.getByText("Finish setup"));
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+      });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      expect(mocked.finishSetup).toHaveBeenCalledTimes(1);
+      expect(mockReload).toHaveBeenCalledTimes(2);
+      // Nothing saves again, so the stored answers can't be changed here.
+      expect(screen.getByLabelText("Employer").props.editable).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("doesn't send the listed people again when the step is opened again after a save that landed", async () => {
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    const Steps = () => {
+      const { addPerson } = useSetup();
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <Pressable onPress={() => addPerson({ ...EMPTY_PERSON, first_name: "Ava" }, "child")}>
+            <Text>List Ava</Text>
+          </Pressable>
+          <Pressable onPress={() => setShown(!shown)}>
+            <Text>Leave or return</Text>
+          </Pressable>
+          {shown ? <Work /> : null}
+        </>
+      );
+    };
+    await render(
+      <SetupProvider start={start("h1", "Sampleton Family")}>
+        <Steps />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("List Ava"));
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup.mock.calls[0][1].people).toHaveLength(1);
+    await fireEvent.press(screen.getByText("Leave or return"));
+    await fireEvent.press(screen.getByText("Leave or return"));
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
+    expect(mocked.finishSetup.mock.calls[1][1].people).toHaveLength(0);
+  });
+});
