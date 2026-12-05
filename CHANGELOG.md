@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.37.0](https://github.com/cwaits6/two42/compare/v0.36.1...v0.37.0) (2026-12-05)
+
+
+### Features
+
+* **invites:** show a QR code for each group invite link ([#1087](https://github.com/cwaits6/two42/issues/1087)) ([5f43d7d](https://github.com/cwaits6/two42/commit/5f43d7d267eaba43a4cfb38d2a9751d00cb1486d))
+* **mobile:** follow the phone's dark mode in the iPhone app ([#1064](https://github.com/cwaits6/two42/issues/1064)) ([46f7bb5](https://github.com/cwaits6/two42/commit/46f7bb5d0e25e0958f3bf1a956e976b99561aaa1))
+* **mobile:** give from the iPhone app ([#1074](https://github.com/cwaits6/two42/issues/1074)) ([87cfc09](https://github.com/cwaits6/two42/commit/87cfc09e9f5f6d99158780d3c3f6a77fabc90eb2))
+* **mobile:** match the web calendar's multi-day events and first day of the week in the app ([#1009](https://github.com/cwaits6/two42/issues/1009)) ([1a2f3ca](https://github.com/cwaits6/two42/commit/1a2f3cafdc9a2416ca194bcd05c8fc63db6993a5))
+* **mobile:** replace More with a Group tab and a profile menu in the iPhone app ([#1060](https://github.com/cwaits6/two42/issues/1060)) ([b63aaca](https://github.com/cwaits6/two42/commit/b63aaca54969d1b0fedd40da0d626e46bcfa9c81))
+* **mobile:** search, full entries and household editing in the iPhone app's directory ([#1065](https://github.com/cwaits6/two42/issues/1065)) ([99791b8](https://github.com/cwaits6/two42/commit/99791b8e8986b239f75eb4fe583a0d4a8ee97ca2))
+* **mobile:** see every group's calendar, reply from the list and subscribe in the iPhone app ([#1066](https://github.com/cwaits6/two42/issues/1066)) ([9f773c3](https://github.com/cwaits6/two42/commit/9f773c3e7cca816d44cc9328d89d0ed42b9d71dd))
+* **mobile:** set up your profile and household in the iPhone app on first sign-in ([#1061](https://github.com/cwaits6/two42/issues/1061)) ([fb674c5](https://github.com/cwaits6/two42/commit/fb674c513f1c28039f1e04a73dd0b5c46db9d9e3))
+* **mobile:** show everything the web Home shows on the iPhone app's Home ([#1063](https://github.com/cwaits6/two42/issues/1063)) ([914a5fb](https://github.com/cwaits6/two42/commit/914a5fbae417a24f872e255f93790c4ed5a2c01a))
+
+
+### Bug Fixes
+
+* **church-records:** reset the church records copy when a person changes household any other way ([#1007](https://github.com/cwaits6/two42/issues/1007)) ([85239f2](https://github.com/cwaits6/two42/commit/85239f2ef23e86bada17d20499f203f350a6fa3a))
+* **mobile:** keep every tab in the iPhone app scrollable and tappable when people have photos ([#1014](https://github.com/cwaits6/two42/issues/1014)) ([e2e0e71](https://github.com/cwaits6/two42/commit/e2e0e71ae61242904256c0eaed3a78fffdae8a40))
+* **mobile:** show my new name right after a profile edit, and forget the chosen group on sign-out ([#1008](https://github.com/cwaits6/two42/issues/1008)) ([18788c0](https://github.com/cwaits6/two42/commit/18788c01b687a13428b51f5e6f57daaa22dc10ef))
+* **mobile:** use the logo's 42 in white on Clay for the iPhone app icon ([#1086](https://github.com/cwaits6/two42/issues/1086)) ([3047aec](https://github.com/cwaits6/two42/commit/3047aecfb0c7f43bcd683e80dfb029083043df4f))
+* **settings:** make the email switches in Settings do what they say ([#1006](https://github.com/cwaits6/two42/issues/1006)) ([1a5e426](https://github.com/cwaits6/two42/commit/1a5e42661f29b58174074b82dca2539cb90c391d))
+* **supper-club:** close four Supper club gaps carried over from the dinner club ([#1053](https://github.com/cwaits6/two42/issues/1053)) ([28b2ffb](https://github.com/cwaits6/two42/commit/28b2ffba9a15817804c32090d0d9d06569765490))
+
 ## [0.36.1](https://github.com/cwaits6/two42/compare/v0.36.0...v0.36.1) (2026-12-04)
 
 
