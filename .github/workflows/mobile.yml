@@ -158,14 +158,15 @@ jobs:
   # Xcode cache restored, each new simulator spends about ten minutes on its
   # first boot (the first one overlaps the build), and each flow may run ten
   # minutes twice. The limits fit that worst case for one shape (about 80
-  # minutes) and for five (about 280).
+  # minutes) and for five (about 280). A busy macOS runner can take twice as
+  # long to build, so one shape gets 120.
   simulator:
     name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
     if: >-
       github.event_name != 'push' && (github.event_name != 'pull_request' ||
       (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots'))
     runs-on: macos-26
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 300 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 120 || 300 }}
     env:
       SHAPES: ${{ github.event_name != 'pull_request' && '--all' || '' }}
       # The fixture backend: a simulator build with no database to sign in to.
