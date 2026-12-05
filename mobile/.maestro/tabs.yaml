@@ -31,10 +31,12 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1-home
 - tapOn:
     id: "group-chip"
+# Reading the screen with the sheet up can take fifteen seconds on a shared
+# runner, so the wait allows for two reads.
 - extendedWaitUntil:
     visible:
       id: "group-row-c0000000-0000-0000-0000-00000000000a"
-    timeout: 10000
+    timeout: 30000
 - runFlow:
     when:
       notVisible: "Group B"

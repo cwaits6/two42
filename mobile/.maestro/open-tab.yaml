@@ -1,5 +1,13 @@
 # Opens the tab whose testID is TAB.
 appId: app.two42.mobile
 ---
+# Once a page has scrolled down, the tab bar shrinks to the open tab's button,
+# which reads "Collapsed" and carries no tab id. Tapping it brings the other
+# tabs back.
+- runFlow:
+    when:
+      visible: "Collapsed"
+    commands:
+      - tapOn: "Collapsed"
 - tapOn:
     id: ${TAB}
