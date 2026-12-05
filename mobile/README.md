@@ -281,6 +281,11 @@ queues an iOS build on Expo's machines with the `production` profile and
 to TestFlight; Apple's processing takes another 10 to 20 minutes. To build any
 branch, run the workflow by hand (Actions › Mobile TestFlight › Run workflow).
 
+The app's version is the release's version: the release PR writes it into
+`app.config.ts` (`extra-files` in `release-please-config.json`), and
+`app.config.test.ts` fails if the two differ. Never edit it by hand. Each upload
+gets the next build number, so TestFlight shows a release as, say, 0.37.2 (3).
+
 Builds run on releases rather than on every push to `main` because the
 `production` profile reads EAS's `production` environment, where the three
 `EXPO_PUBLIC_` values point at production, and production only moves on a

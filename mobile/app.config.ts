@@ -38,7 +38,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: IS_DEV_VARIANT ? "two42 Dev" : "two42",
   slug: "two42",
   scheme: IS_DEV_VARIANT ? "two42-dev" : "two42",
-  version: "0.1.0",
+  version: "0.37.0", // x-release-please-version
   orientation: "default",
   icon: "./assets/icon.png",
   userInterfaceStyle: "automatic",
