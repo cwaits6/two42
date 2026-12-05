@@ -155,6 +155,8 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10
+# A Leader row would sit below About, so bring whatever follows it on screen first.
+- scroll
 - assertNotVisible: "Group settings.*"
 - takeScreenshot: ${SHOT}-7-group
 # The photo in the header opens the profile menu as a sheet over the tab.
@@ -163,8 +165,20 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000
-- assertNotVisible: "Church admin.*"
 - takeScreenshot: ${SHOT}-8-profile-menu
+# Church admin sits just above Find a group, so it is on screen whenever that row is.
+- scrollUntilVisible:
+    element:
+      text: "Find a group"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- assertNotVisible: "Church admin.*"
+- scrollUntilVisible:
+    element:
+      text: "My profile"
+    direction: UP
+    timeout: 60000
 - tapOn: "My profile"
 - scrollUntilVisible:
     element:

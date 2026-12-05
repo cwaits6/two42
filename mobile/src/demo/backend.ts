@@ -266,8 +266,9 @@ function demoAuth(state: { session: Session | null }): AuthPort {
   };
 }
 
-function directoryPerson(p: (typeof DEMO_PEOPLE)[number]): DirectoryPerson {
-  const household = DEMO_HOUSEHOLDS.find((h) => h.id === p.family_id)!;
+function directoryPerson(p: DemoPerson, photo: string | null): DirectoryPerson {
+  // The church admin's account has no household.
+  const household = DEMO_HOUSEHOLDS.find((h) => h.id === p.family_id);
   return {
     id: p.id,
     first_name: p.first_name,
@@ -278,23 +279,23 @@ function directoryPerson(p: (typeof DEMO_PEOPLE)[number]): DirectoryPerson {
     family_id: p.family_id,
     email: p.email,
     phone_mobile: null,
-    phone_home: household.phone_home,
+    phone_home: household?.phone_home ?? null,
     phone_work: null,
-    address_line1: household.address_line1,
+    address_line1: household?.address_line1 ?? null,
     address_line2: null,
-    city: household.city,
-    state: household.state,
-    postal_code: household.postal_code,
+    city: household?.city ?? null,
+    state: household?.state ?? null,
+    postal_code: household?.postal_code ?? null,
     birth_month: p.birth_month,
     birth_day: p.birth_day,
     occupation: null,
     employer: null,
     groups: p.groups.map((g) => ({ id: g.id, name: DEMO_GROUPS.find((group) => group.id === g.id)!.name })),
-    avatar_url: demoStoredPhoto(p.id),
+    avatar_url: photo,
   };
 }
 
-function householdPerson(p: (typeof DEMO_PEOPLE)[number]): HouseholdPerson {
+function householdPerson(p: DemoPerson, photo: string | null): HouseholdPerson {
   return {
     id: p.id,
     first_name: p.first_name,
@@ -304,7 +305,7 @@ function householdPerson(p: (typeof DEMO_PEOPLE)[number]): HouseholdPerson {
     birth_month: p.birth_month,
     birth_day: p.birth_day,
     noAccount: !p.email,
-    avatar_url: demoStoredPhoto(p.id),
+    avatar_url: photo,
   };
 }
 
@@ -337,10 +338,15 @@ export function createDemoBackend(): Backend {
     return { first_name, last_name, preferred_name, suffix };
   };
   const NAMELESS = { first_name: null, last_name: null, preferred_name: null, suffix: null };
-  const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
+  /** A person's stored photo as a read returns it: the seeded one unless they changed or removed it. */
+  const photoOf = (id: string) => {
+    const edited = profileEdits.get(id)?.avatar_url;
+    return edited !== undefined ? edited : demoStoredPhoto(id);
+  };
+  const inGroup = (groupId: string) => ACCOUNTS.filter((p) => p.groups.some((g) => g.id === groupId));
   const peopleIn = (householdId: string) =>
     [
-      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map(householdPerson),
+      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => householdPerson(p, photoOf(p.id))),
       ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
     ].filter((p) => !removedPeople.has(p.id));
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
@@ -362,7 +368,7 @@ export function createDemoBackend(): Backend {
         suffix: name.suffix,
         timeZone: ZONE,
         churchName: "Sample Organization",
-        avatarUrl: profileEdits.get(self.id)?.avatar_url !== undefined ? profileEdits.get(self.id)!.avatar_url : demoStoredPhoto(self.id),
+        avatarUrl: photoOf(self.id),
       };
     },
 
@@ -463,6 +469,7 @@ export function createDemoBackend(): Backend {
         authorId: self.id,
         body,
         is_anonymous: anonymous,
+        avatar_url: anonymous ? null : photoOf(self.id),
         created_at: new Date().toISOString(),
       });
       return { ok: true };
@@ -470,7 +477,7 @@ export function createDemoBackend(): Backend {
 
     async people(_viewer, groupId) {
       return inGroup(groupId)
-        .map(directoryPerson)
+        .map((p) => directoryPerson(p, photoOf(p.id)))
         .sort((a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""));
     },
 
@@ -617,7 +624,7 @@ export function createDemoBackend(): Backend {
                 last_name: p.last_name,
                 preferred_name: null,
                 suffix: null,
-                avatar_url: demoStoredPhoto(p.id),
+                avatar_url: photoOf(p.id),
                 relationship: p.relationship,
                 is_class_member: true,
                 phone_mobile: null,
@@ -641,13 +648,13 @@ export function createDemoBackend(): Backend {
                 claimed_profile_id: null,
                 graduation_year: null,
               })),
-            people: inHousehold.filter((p) => visibleIds.has(p.id) || !p.email).map(householdPerson),
+            people: inHousehold.filter((p) => visibleIds.has(p.id) || !p.email).map((p) => householdPerson(p, photoOf(p.id))),
           };
         },
       );
       return {
         people: visible
-          .map(directoryPerson)
+          .map((p) => directoryPerson(p, photoOf(p.id)))
           .sort(
             (a, b) =>
               (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),

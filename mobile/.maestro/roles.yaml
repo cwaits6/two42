@@ -53,6 +53,13 @@ appId: app.two42.mobile
     when:
       true: ${ROLE != 'admin'}
     commands:
+      # Church admin sits just above Find a group, so it is on screen whenever that row is.
+      - scrollUntilVisible:
+          element:
+            text: "Find a group"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
       - assertNotVisible: "Church admin.*"
 - takeScreenshot: ${SHOT}-3-profile-menu
 - tapOn: "Done"
