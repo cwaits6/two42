@@ -42,6 +42,9 @@ DB_CONTAINER="supabase_db_$PROJECT"
 WEB_PORT=3100
 METRO_PORT=8081
 TAB_LABEL="two42 dev"
+# First line of every mobile/.env.local this script writes, so it knows which
+# ones are its own to replace.
+ENV_MARKER="# Written by mobile/scripts/phone-dev.sh"
 
 say() { printf '› %s\n' "$*"; }
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
@@ -127,7 +130,9 @@ ensure_db() {
     say "Rebuilding the throwaway database from scratch"
     stop_db
   fi
-  if ! db_running; then start_db; return; fi
+  # A start can restore an older volume (after Docker or the Mac restarts),
+  # so the migration check below runs either way.
+  if ! db_running; then start_db; fi
 
   local applied files extra pending
   applied="$(docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc \
@@ -163,9 +168,13 @@ ensure_prayer_keys() {
 
 write_mobile_env() {
   local ip="$1" file="$CHECKOUT/mobile/.env.local" new
-  new="$(printf 'EXPO_PUBLIC_SUPABASE_URL=http://%s:%s\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\nEXPO_PUBLIC_API_URL=http://%s:%s\n' \
-    "$ip" "$API_PORT" "$PUBLISHABLE" "$ip" "$WEB_PORT")"
+  new="$(printf '%s\nEXPO_PUBLIC_SUPABASE_URL=http://%s:%s\nEXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\nEXPO_PUBLIC_API_URL=http://%s:%s\n' \
+    "$ENV_MARKER" "$ip" "$API_PORT" "$PUBLISHABLE" "$ip" "$WEB_PORT")"
   if [ -f "$file" ] && [ "$(cat "$file")" = "$new" ]; then return; fi
+  if [ -f "$file" ] && [ "$(head -1 "$file")" != "$ENV_MARKER" ]; then
+    cp "$file" "$file.bak"
+    say "Kept your own $file as $file.bak"
+  fi
   printf '%s\n' "$new" > "$file"
   ENV_CHANGED=1
   say "Wrote $file"
@@ -293,7 +302,15 @@ cmd_down() {
     herdr tab list | jq -r --arg l "$TAB_LABEL" '.result.tabs[] | select(.label | endswith($l)) | .tab_id' |
       while read -r tab; do herdr tab close "$tab" >/dev/null 2>&1 || true; done
   fi
-  if [ "$STOP_DB" = 1 ]; then CHECKOUT="$MAIN"; stop_db; say "Stopped the throwaway database"; fi
+  if [ "$STOP_DB" = 1 ]; then
+    CHECKOUT=""
+    for dir in "$SELF_CHECKOUT" "$MAIN"; do
+      [ -x "$dir/node_modules/.bin/supabase" ] && { CHECKOUT="$dir"; break; }
+    done
+    [ -n "$CHECKOUT" ] || die "No Supabase CLI found; run 'npm ci' at the repo root first."
+    supabase_cli stop --no-backup >/dev/null || die "Couldn't stop the throwaway database."
+    say "Stopped the throwaway database"
+  fi
 }
 
 ACTION="${1:-}"; shift || true
