@@ -66,6 +66,15 @@ function MemberStack() {
             sheetGrabberVisible: true,
           }}
         />
+        <Stack.Screen
+          name="subscribe-calendar"
+          options={{
+            presentation: "formSheet",
+            headerShown: false,
+            sheetAllowedDetents: "fitToContents",
+            sheetGrabberVisible: true,
+          }}
+        />
         <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen
           name="notifications-intro"

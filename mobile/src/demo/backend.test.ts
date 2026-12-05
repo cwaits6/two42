@@ -183,3 +183,71 @@ describe("demo first-time setup", () => {
     expect(password).toBe(SEED_PASSWORD);
   });
 });
+
+describe("demo calendar", () => {
+  const signIn = async (email: string) => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  };
+  const POTLUCK = "e0000000-0000-0000-0000-000000000003";
+
+  it("has a member of two groups with events in both, for the calendar for all groups", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const groups = await backend.memberships(viewer);
+    expect(groups.length).toBeGreaterThanOrEqual(2);
+    for (const group of groups.slice(0, 2)) {
+      expect((await backend.upcomingEvents(viewer, group.groupId)).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("names who is going and who answered Maybe, matching its counts and never the member", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const detail = (await backend.event(viewer, group.groupId, POTLUCK, null))!;
+    if (!detail.replies || detail.replies === "unavailable") throw new Error("no replies");
+    expect(detail.replies.goingNames).toHaveLength(detail.replies.going);
+    expect(detail.replies.maybeNames).toHaveLength(detail.replies.maybe);
+    expect(detail.replies.maybe).toBe(2);
+    const named = [...detail.replies.goingNames, ...(detail.replies.maybeNames ?? [])];
+    expect(new Set(named.map((p) => p.id)).size).toBe(named.length);
+    expect(named.map((p) => p.id)).not.toContain(viewer.userId);
+  });
+
+  it("gives a reply from the List back on the event's page and in the member's replies, and clears it", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const [first] = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.is_rsvp_enabled);
+    expect(await backend.ownReplies(viewer)).toEqual([]);
+
+    await backend.setReply(viewer, first, "maybe");
+    const detail = (await backend.event(viewer, group.groupId, first.id, first.start_time))!;
+    expect(detail.replies).toMatchObject({ mine: "maybe" });
+    const rows = await backend.ownReplies(viewer);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ event_id: first.series_id ?? first.id, user_id: viewer.userId, status: "maybe" });
+    expect(rows[0].occurrence_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    await backend.setReply(viewer, first, null);
+    expect(await backend.ownReplies(viewer)).toEqual([]);
+  });
+
+  it("keeps one member's reply out of the next member's on the same phone", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const [group] = await backend.memberships(viewer);
+    const [first] = (await backend.upcomingEvents(viewer, group.groupId)).filter((e) => e.is_rsvp_enabled);
+    await backend.setReply(viewer, first, "yes");
+
+    await backend.auth.signInWithPassword({ email: "chloe.mockingham@example.test", password: SEED_PASSWORD });
+    const next = (await backend.viewer())!;
+    expect(next.userId).not.toBe(viewer.userId);
+    expect(await backend.ownReplies(next)).toEqual([]);
+    expect((await backend.event(next, group.groupId, first.id, first.start_time))!.replies).toMatchObject({ mine: null });
+    expect(await backend.ownReplies(viewer)).toHaveLength(1);
+  });
+
+  it("makes a calendar link token without a server", async () => {
+    const { backend } = await signIn("henry.mockingham@example.test");
+    expect(await backend.calendarLinkToken()).toEqual({ ok: true, token: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+});

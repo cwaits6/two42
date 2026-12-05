@@ -28,23 +28,28 @@ jest.mocked(useIsFocused).mockReturnValue(true);
 
 // The 10th of this month at 7:00 PM, a date the month view always shows.
 const tenth = DateTime.now().setZone(ZONE).startOf("month").plus({ days: 9 }).set({ hour: 19 });
-const study = { id: "s1", title: "Weekly study", start_time: tenth.toUTC().toISO()!, end_time: null, location: null } as Event;
+const study = { id: "s1", group_id: "g1", title: "Weekly study", start_time: tenth.toUTC().toISO()!, end_time: null, location: null } as Event;
 
 // The 12th at 7:00 PM through noon on the 14th.
 const twelfth = tenth.plus({ days: 2 });
 const retreat = {
   id: "r1",
+  group_id: "g1",
   title: "Retreat",
   start_time: twelfth.toUTC().toISO()!,
   end_time: twelfth.plus({ days: 2 }).set({ hour: 12 }).toUTC().toISO()!,
   location: null,
 } as Event;
 
-async function renderMonth(events: Event[] = [study]) {
-  jest.mocked(backend.eventsBetween).mockResolvedValue(events);
+async function renderMonth(
+  events: Event[] = [study],
+  groups: GroupMembership[] = [group],
+  visible: ReadonlySet<string> = new Set(groups.map((g) => g.groupId)),
+) {
+  jest.mocked(backend.eventsBetween).mockImplementation(async (_viewer, groupId) => events.filter((e) => e.group_id === groupId));
   await render(
     <GroupContext.Provider value={{ viewer, group }}>
-      <PeriodView unit="month" viewSwitch={null} />
+      <PeriodView unit="month" top={null} groups={groups} visibleGroupIds={visible} showGroupName={groups.length > 1} />
     </GroupContext.Provider>,
   );
   await act(async () => {});
@@ -89,5 +94,28 @@ describe("the month view", () => {
     expect(screen.getByText(new RegExp(`^${days[0]} 7:00\\sPM – ${days[1]} 12:00\\sPM$`))).toBeTruthy();
     await fireEvent.press(screen.getByText("Retreat"));
     expect(push).toHaveBeenLastCalledWith(`/g/g1/calendar/r1?occurrence=${encodeURIComponent(retreat.start_time)}`);
+  });
+});
+
+describe("the month view for all groups", () => {
+  const other = { groupId: "g2", name: "Sunday class", isLeader: false, permissions: [], color: "#2F6E45" } as GroupMembership;
+  const classDate = { id: "c1", group_id: "g2", title: "Class", start_time: tenth.plus({ hours: 1 }).toUTC().toISO()!, end_time: null, location: null } as Event;
+  const day = new RegExp(`${tenth.toFormat("LLLL d")}, 2 events$`);
+
+  it("reads each group, names it on the day's rows and opens another group's event in that group", async () => {
+    await renderMonth([study, classDate], [group, other]);
+    expect(jest.mocked(backend.eventsBetween).mock.calls.map(([, groupId]) => groupId)).toEqual(["g1", "g2"]);
+    await fireEvent.press(screen.getByLabelText(day));
+    expect(screen.getByText(/^Tuesday group · /)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Class"));
+    expect(push).toHaveBeenLastCalledWith(`/g/g1/calendar/in/g2/c1?occurrence=${encodeURIComponent(classDate.start_time)}`);
+  });
+
+  it("counts only the groups the Showing row leaves on", async () => {
+    await renderMonth([study, classDate], [group, other], new Set(["g1"]));
+    expect(screen.queryByLabelText(day)).toBeNull();
+    await fireEvent.press(screen.getByLabelText(new RegExp(`${tenth.toFormat("LLLL d")}, 1 event$`)));
+    expect(screen.queryByText("Class")).toBeNull();
+    expect(screen.getByText("Weekly study")).toBeTruthy();
   });
 });

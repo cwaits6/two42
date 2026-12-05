@@ -1,0 +1,80 @@
+import { render, screen } from "@testing-library/react-native";
+
+import type { ReplySummary, Viewer } from "@/data/types";
+
+import { comingCount, comingLists, WhosComing } from "./WhosComing";
+
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+
+const viewer = {
+  userId: "u1",
+  firstName: "Maya",
+  preferredName: null,
+  lastName: "Lopez",
+  suffix: null,
+  avatarUrl: null,
+} as Viewer;
+const person = (id: string, first_name: string, last_name: string, suffix: string | null = null) => ({
+  id,
+  first_name,
+  last_name,
+  preferred_name: null,
+  suffix,
+  avatar_url: null,
+});
+const replies = (fields: Partial<ReplySummary>): ReplySummary => ({ going: 0, maybe: 0, goingNames: [], mine: null, ...fields });
+
+const names = () => screen.getAllByText(/^(Ada|Ben|Cy|Maya) /).map((node) => node.props.children as string);
+
+describe("Who's coming", () => {
+  it("lists the people going, then the people who answered Maybe, each marked", async () => {
+    await render(
+      <WhosComing
+        viewer={viewer}
+        replies={replies({
+          going: 2,
+          maybe: 1,
+          goingNames: [person("u2", "Ada", "Stone"), person("u3", "Ben", "Hart", "Jr.")],
+          maybeNames: [person("u4", "Cy", "Moss")],
+        })}
+      />,
+    );
+    expect(screen.getByText("Who’s coming")).toBeTruthy();
+    expect(screen.getByText("2 going · 1 maybe")).toBeTruthy();
+    expect(names()).toEqual(["Ada Stone", "Ben Hart Jr.", "Cy Moss"]);
+    expect(screen.getAllByText("Maybe")).toHaveLength(1);
+  });
+
+  it("shows nothing when nobody has answered Going or Maybe", async () => {
+    await render(<WhosComing viewer={viewer} replies={replies({})} />);
+    expect(screen.queryByText("Who’s coming")).toBeNull();
+  });
+
+  it("leaves out a count that is none", () => {
+    expect(comingCount(3, 0)).toBe("3 going");
+    expect(comingCount(0, 2)).toBe("2 maybe");
+    expect(comingCount(0, 0)).toBe("");
+  });
+
+  it("places the member's own row from their answer, wherever the read had them", () => {
+    const read = replies({
+      going: 2,
+      maybe: 1,
+      goingNames: [person("u1", "Maya", "Lopez"), person("u2", "Ada", "Stone")],
+      maybeNames: [person("u4", "Cy", "Moss")],
+      mine: "yes",
+    });
+    expect(comingLists(read, viewer).going.map((p) => p.id)).toEqual(["u2", "u1"]);
+
+    const changed = comingLists({ ...read, mine: "maybe" }, viewer);
+    expect(changed.going.map((p) => p.id)).toEqual(["u2"]);
+    expect(changed.maybe.map((p) => p.id)).toEqual(["u4", "u1"]);
+
+    const cleared = comingLists({ ...read, mine: null }, viewer);
+    expect([...cleared.going, ...cleared.maybe].map((p) => p.id)).toEqual(["u2", "u4"]);
+  });
+
+  it("reads a summary with no Maybe names as none", () => {
+    expect(comingLists(replies({ going: 1, goingNames: [person("u2", "Ada", "Stone")] }), viewer).maybe).toEqual([]);
+  });
+});

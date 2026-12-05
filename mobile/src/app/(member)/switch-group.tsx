@@ -43,7 +43,7 @@ export default function SwitchGroup() {
             testID="group-row-all"
             icon="square.grid.2x2"
             label="All groups"
-            detail="Home for every group"
+            detail="Home and Calendar for every group"
             selected={all}
             onPress={() => void chooseAll()}
             trailing={all ? check : undefined}

@@ -1,12 +1,12 @@
+import { useRouter } from "expo-router";
 import { useId, useState } from "react";
 import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 
-import type { RsvpStatus } from "@/data/types";
+import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
-import { displayName } from "@/shared/names";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
@@ -17,6 +17,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
+import { WhosComing } from "./calendar/WhosComing";
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
   { status: "yes", label: "Going" },
@@ -37,7 +38,16 @@ function directionsUrl(location: string): string {
 }
 
 /** One date of an event, read on its own so it works as a screen and as a pane beside the list. */
-export function EventDetail({ eventId, occurrence }: { eventId: string; occurrence: string | null }) {
+export function EventDetail({
+  eventId,
+  occurrence,
+  onReplied,
+}: {
+  eventId: string;
+  occurrence: string | null;
+  /** Told of each saved reply, for a list beside this one that shows the same answer. */
+  onReplied?: (event: Event, status: RsvpStatus | null) => void;
+}) {
   const { viewer, group } = useGroup();
   const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
@@ -58,6 +68,7 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
     // Even one that matches what is shown: a read still in flight may hold the answer before it.
     if (key.eventId === change.eventId && key.date === change.date) refresh();
   });
+  const router = useRouter();
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
   if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
@@ -91,6 +102,7 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
       return { ...held, replies: { ...was, mine: next, going: count("yes", was.going), maybe: count("maybe", was.maybe) } };
     });
     publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
+    onReplied?.(event, next);
   }
 
   return (
@@ -156,14 +168,7 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
               Replies are closed for this date.
             </Text>
           )}
-          <Text variant="callout" color={colors.muted}>
-            {`${replies.going} going · ${replies.maybe} maybe`}
-          </Text>
-          {replies.goingNames.length > 0 ? (
-            <Text variant="callout" color={colors.subtle}>
-              {replies.goingNames.map((p) => displayName(p)).join(", ")}
-            </Text>
-          ) : null}
+          <WhosComing replies={replies} viewer={viewer} />
         </Card>
       ) : detail.replies === "unavailable" ? (
         <Card>
@@ -198,6 +203,13 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
       ) : null}
 
       <Button kind="secondary" label="Add to calendar" onPress={() => addToCalendar(event)} />
+      <Button
+        kind="secondary"
+        label="Subscribe"
+        testID="event-subscribe"
+        // Subscribed to by the id its screen was opened with, as on the web: every date of a repeating event, the one date of an edited one.
+        onPress={() => router.push({ pathname: "/subscribe-calendar", params: { eventId, eventTitle: event.title } })}
+      />
     </View>
   );
 }

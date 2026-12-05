@@ -147,8 +147,17 @@ export interface ReplySummary {
   going: number;
   maybe: number;
   /** Names of the people going, for the avatar row. */
-  goingNames: { first_name: string | null; last_name: string | null; preferred_name: string | null }[];
+  goingNames: {
+    first_name: string | null;
+    last_name: string | null;
+    preferred_name: string | null;
+    id?: string;
+    suffix?: string | null;
+    avatar_url?: string | null;
+  }[];
   mine: RsvpStatus | null;
+  /** The people who answered Maybe, listed after those going. */
+  maybeNames?: ReplySummary["goingNames"];
 }
 
 /** One person from profiles_directory, which applies each person's hide settings. */

@@ -1,6 +1,7 @@
 import type { AuthPort } from "@/auth/session";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { ProfileRecords } from "@/shared/recordsTypes";
+import type { ReplyRow } from "@/shared/replies";
 
 import type { GroupHomeReads } from "./homeReads";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
@@ -45,6 +46,9 @@ export type CommentPosted = ({ ok: true } & PostedPrayerComment) | { ok: false; 
 
 /** `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read. */
 export type EventDetail = { event: Event; groupName: string; replies: ReplySummary | "unavailable" | null };
+
+/** The message is shown as is, so it is always copy, never server text. */
+export type CalendarLinkToken = { ok: true; token: string } | { ok: false; message: string };
 
 /**
  * Everything the screens read and write. The Supabase backend runs as the
@@ -107,4 +111,10 @@ export type Backend = {
   addOwnHousehold(familyName: string): Promise<HouseholdAdded>;
   /** Saves first-time setup and, only when every write lands, marks it finished. */
   finishSetup(viewer: Viewer, save: SetupSave): Promise<SetupFinished>;
+  /** Every reply the member has given, for the calendar's List to place on its dates. */
+  ownReplies(viewer: Viewer): Promise<ReplyRow[]>;
+  /** A new calendar subscription link's token. Making one stops the member's earlier link. */
+  calendarLinkToken(): Promise<CalendarLinkToken>;
+  /** Whether a link token this app holds is still the member's; a link made on the web replaces it. */
+  calendarLinkTokenCurrent(viewer: Viewer, token: string): Promise<boolean>;
 };

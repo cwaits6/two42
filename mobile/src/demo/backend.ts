@@ -564,18 +564,31 @@ export function createDemoBackend(): Backend {
           }
         : shown;
       const mine = repliesOf(viewer.userId).get(replyId(shown)) ?? null;
-      // The seed's three going and the rest maybe, as its rsvps insert sets them.
-      const seededGoing = anchor.id === "e0000000-0000-0000-0000-000000000003" ? 3 : 0;
+      // The seed's three going and two maybe, as its rsvps insert sets them.
+      const seeded = anchor.id === "e0000000-0000-0000-0000-000000000003";
+      // Replies other accounts saved on this phone count too; the member's own is counted from `mine`.
+      const saved = [...replies]
+        .filter(([userId]) => userId !== viewer.userId)
+        .map(([userId, held]) => ({ userId, status: held.get(replyId(shown)) }));
+      const savedBy = (status: RsvpStatus) => saved.filter((r) => r.status === status).map((r) => r.userId);
+      const answered = new Set(saved.filter((r) => r.status).map((r) => r.userId));
+      // Seeded names never repeat the member or anyone whose saved reply already counts.
+      const others = inGroup(groupId).filter(
+        (p) => p.relationship === "primary" && p.id !== state.session?.user.id && p.id !== viewer.userId && !answered.has(p.id),
+      );
+      const names = (ids: string[]) => ids.map((id) => ({ id, ...named(id), avatar_url: photoOf(id) }));
+      const seededGoing = seeded ? others.slice(0, 3).map((p) => p.id) : [];
+      const seededMaybe = seeded ? others.slice(3, 5).map((p) => p.id) : [];
+      const going = [...seededGoing, ...savedBy("yes")];
+      const maybe = [...seededMaybe, ...savedBy("maybe")];
       return {
         event: dated,
         groupName: DEMO_GROUPS.find((g) => g.id === groupId)!.name,
         replies: {
-          going: seededGoing + (mine === "yes" ? 1 : 0),
-          maybe: (anchor.id === "e0000000-0000-0000-0000-000000000003" ? 2 : 0) + (mine === "maybe" ? 1 : 0),
-          goingNames: inGroup(groupId)
-            .filter((p) => p.relationship === "primary")
-            .slice(0, seededGoing)
-            .map((p) => ({ first_name: p.first_name, last_name: p.last_name, preferred_name: null })),
+          going: going.length + (mine === "yes" ? 1 : 0),
+          maybe: maybe.length + (mine === "maybe" ? 1 : 0),
+          goingNames: names(going),
+          maybeNames: names(maybe),
           mine,
         },
       };
@@ -587,6 +600,21 @@ export function createDemoBackend(): Backend {
       else mine.delete(replyId(e));
       replies.set(viewer.userId, mine);
       return { ok: true };
+    },
+
+    async ownReplies(viewer) {
+      return [...(replies.get(viewer.userId) ?? [])].map(([id, status]) => {
+        const [event_id, occurrence_date] = id.split(":");
+        return { event_id, user_id: viewer.userId, status, occurrence_date };
+      });
+    },
+
+    async calendarLinkToken() {
+      return { ok: true, token: "00000000-0000-4000-8000-000000000000" };
+    },
+
+    async calendarLinkTokenCurrent() {
+      return true;
     },
 
     async prayerWall(viewer, groupId) {
