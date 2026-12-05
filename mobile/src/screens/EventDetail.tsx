@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.hairline,
-    backgroundColor: colors.white,
+    backgroundColor: colors.field,
     justifyContent: "center",
     flexGrow: 1,
     alignItems: "center",

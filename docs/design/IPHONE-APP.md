@@ -20,7 +20,16 @@ The app looks like it was made for the current iOS release, iOS 27, and stays th
 - **Sheets** are system sheets. A short one, such as the group switcher, has a grabber and sizes to its content. The profile menu is a full-height system sheet (`presentation: "modal"`) with its own stack, because its pages scroll and push inside it.
 - **iPad** shows the tabs as a sidebar in landscape (`preferredPlacement="sidebar"`).
 - **App icon** is a layered icon made in Icon Composer, so it looks right in the light, dark, clear and tinted Home Screen styles.
-- **Color:** Clay text (`colors.clayText`) tints the selected tab and the header buttons. Clay itself is a fill color and is too light for a tab's small label on the glass. The glass takes its color from what is behind it, so a screen never colors the glass itself.
+- **Color:** Clay text (`colors.clayText`) tints the selected tab and the header buttons, with its own value in light and in dark. Clay itself is a fill color and is too light for a tab's small label on the glass. The glass takes its color from what is behind it, so a screen never colors the glass itself, and it switches between light and dark by itself.
+
+## Before the tabs
+
+Two kinds of people don't reach the tabs yet. Neither sees a tab bar, a group chip or a profile photo.
+
+- **A member who hasn't set up their profile** gets first-time setup: one stack with a screen per step, **About you**, **Gender**, **Contact**, **Household** and **Work**, in the web's order and words. Each step's name is its stack title, the system back button goes back, and the primary button at the bottom is **Continue**, or **Finish setup** on the last step. Adding a person to the household opens a modal with **Cancel** and **Add**. Nothing else in the app opens until setup is finished, a notification's or a link's screen included; finishing opens Home.
+- **A person waiting for approval** gets **Waiting for approval**, a short list with **My profile**, **Help** and **Sign out**. **My profile** pushes a read-only page of what is on their profile.
+
+A birthday or anniversary is asked as month, day and an optional year, in three number fields: the native date picker can't leave the year out.
 
 ## Tabs
 
@@ -140,7 +149,74 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 - Icons are SF Symbols through `expo-symbols`, never an icon font.
 
 **Color**
-- The brand palette from `src/theme/tokens.ts`, in light mode. This deliberately differs from Expo's advice to use iOS system colors: two42's palette and contrast rules are set in DESIGN.md, and the app keeps the same look as the web.
+- The brand palette from `src/theme/tokens.ts`. This deliberately differs from Expo's advice to use iOS system colors: two42's palette and contrast rules are set in DESIGN.md, and the app keeps the same look as the web.
+- The app follows the phone's Light / Dark setting and has no setting of its own. Every token has a light and a dark value (`src/theme/palette.ts`) and is an iOS dynamic color, so a screen that uses tokens switches while it is open, without a restart.
+- A screen never writes a color value. It reads a token, and a new color is added to the palette with both values and a row in the contrast list (`contrastPairs`), which a test checks: 4.5:1 for text, 3:1 for icons and dividers.
+- Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.
+- Clay and Marigold are the same fills in both modes. Text and tints have their own dark values.
+- White text goes on a Clay fill or a group's color only (`colors.white`). Text on the chosen segment or day, which is filled with the primary text color, uses `colors.onEspresso`.
+- A group's color is chosen by a leader and is the same in both modes.
+
+The light values are DESIGN.md's. The dark values are the app's own palette:
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `clay` | `#B85C38` | `#B85C38` | Fill: primary button, today |
+| `clayPressed` | `#A65332` | `#A65332` | Fill: pressed primary button |
+| `clayText` | `#8A4227` | `#E9A483` | Text, icons and tints in Clay |
+| `clayTint` | `#F3D3C2` | `#4A2A1C` | Soft Clay ground: photo placeholder, chosen row |
+| `clayDeep` | `#5E2A16` | `#F6D9C9` | Text on `clayTint` |
+| `marigold` | `#E8A33D` | `#E8A33D` | Fill and accent |
+| `marigoldText` | `#7A5411` | `#EDB45C` | Text in Marigold |
+| `espresso` | `#2A211A` | `#F4EEE2` | Primary text; fill of the chosen segment or day |
+| `onEspresso` | `#FFFFFF` | `#1C1611` | Text on an `espresso` fill |
+| `subtle` | `#4A3F35` | `#D3C8B9` | Secondary text |
+| `muted` | `#5C5044` | `#B9AC9C` | Tertiary text |
+| `paper` | `#F4EEE2` | `#1C1611` | Page ground |
+| `card` | `#FBF7F0` | `#261E18` | Cards and row groups |
+| `panel` | `#F3E7D9` | `#2E251D` | Raised or grouped ground |
+| `sunken` | `#ECE3D5` | `#15100C` | Recessed ground |
+| `field` | `#FFFFFF` | `#15100C` | Text field ground |
+| `hairline` | `#DED3C3` | `#857564` | Dividers and borders |
+| `danger` | `#B42318` | `#FF9A8D` | Error text, destructive actions |
+| `dangerTint` | `#F7DEDB` | `#4A1F1A` | Ground behind an error |
+| `success` | `#2F6E45` | `#8FCFA3` | Success and live text |
+| `successTint` | `#DDEBDF` | `#1F3A28` | Ground behind a success |
+| `white` | `#FFFFFF` | `#FFFFFF` | Text on a Clay fill or a group's color |
+| `glass` | `rgba(255,255,255,0.8)` | `rgba(38,30,24,0.8)` | Not for navigation, which is the system's glass |
+| `scrim` | `rgba(42,33,26,0.25)` | `rgba(0,0,0,0.5)` | Dimming behind an overlay |
+
+Contrast in dark, each pair measured (WCAG 2 ratio). Text needs 4.5:1; icons and dividers need 3:1:
+
+| Pair | on `paper` | on `card` | on `panel` | on `sunken` / `field` | Floor |
+|---|---|---|---|---|---|
+| `espresso` text | 15.50 | 14.18 | 13.00 | 16.35 | 4.5 |
+| `subtle` text | 10.86 | 9.94 | 9.10 | 11.46 | 4.5 |
+| `muted` text | 8.06 | 7.37 | 6.75 | 8.50 | 4.5 |
+| `clayText` text and tint | 8.62 | 7.88 | 7.22 | 9.09 | 4.5 |
+| `marigoldText` text | 9.63 | 8.81 | 8.07 | 10.15 | 4.5 |
+| `danger` text | 8.75 | 8.01 | 7.34 | 9.23 | 4.5 |
+| `success` text | 9.91 | 9.07 | 8.31 | 10.46 | 4.5 |
+| `clay` as an icon or fill edge | 3.95 | 3.61 | 3.31 | 4.16 | 3 |
+| `marigold` as an icon | 8.31 | 7.60 | 6.96 | 8.76 | 3 |
+| `hairline` divider | 4.03 | 3.69 | 3.38 | 4.25 | 3 |
+
+| Pair on a fill or tint | Ratio | Floor |
+|---|---|---|
+| `white` on `clay` | 4.54 | 4.5 |
+| `white` on `clayPressed` | 5.38 | 4.5 |
+| `onEspresso` on `espresso` | 15.50 | 4.5 |
+| `clayDeep` on `clayTint` | 9.57 | 4.5 |
+| `clayText` on `clayTint` | 6.16 | 4.5 |
+| `espresso` on `clayTint` | 11.09 | 4.5 |
+| `subtle` on `clayTint` | 7.77 | 4.5 |
+| `muted` on `clayTint` | 5.76 | 4.5 |
+| `danger` on `dangerTint` | 6.83 | 4.5 |
+| `espresso` on `dangerTint` | 12.10 | 4.5 |
+| `success` on `successTint` | 6.86 | 4.5 |
+| `espresso` on `successTint` | 10.73 | 4.5 |
+
+The token names `espresso`, `paper` and `white` describe their light value. The light `hairline` is DESIGN.md's decorative divider and is below 3:1; only its dark value is held to that floor here.
 
 **States**
 - Loading, empty and error states use the words and layout in DESIGN.md's Page states.
@@ -152,5 +228,5 @@ Before an app change is called ready to merge:
 1. **While building:** read the Expo skills before writing screens: `expo-router` for stacks, tabs, sheets and headers, `expo-native-ui` for controls, icons and layout, and `expo-ui` before adding a new control.
 2. **Check the change against this page:** where the screen sits, its header and every pattern above that it uses.
 3. **Checks:** `npm run typecheck`, `npm run lint` and `npm test` in `mobile/`.
-4. **Simulator, Release build:** on the current iOS simulator, run the changed screens as a member, a leader and a church admin, with people who have photos. Scroll each one so content passes under the header and the tab bar, and check it once with Reduce Transparency on. Attach screenshots to the PR. The tests do not run the React Compiler, so a screen that loops or freezes only shows up in a Release build.
+4. **Simulator, Release build:** on the current iOS simulator, run the changed screens as a member, a leader and a church admin, with people who have photos, in light and in dark. Scroll each one so content passes under the header and the tab bar, and check it once with Reduce Transparency on. Attach screenshots to the PR. The tests do not run the React Compiler, so a screen that loops or freezes only shows up in a Release build.
 5. **Docs:** the matching page under `docs-site/content/docs/` describes the app.

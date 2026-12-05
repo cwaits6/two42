@@ -10,14 +10,14 @@ const ROUTE = "/household";
 // Android's fetch has no deadline of its own, so a stalled request would hold the screen forever.
 const WEB_TIMEOUT_MS = 20_000;
 
-type WebAnswer = { status: number; body: unknown } | "signedOut";
+export type WebAnswer = { status: number; body: unknown } | "signedOut";
 
 /**
  * Calls a web app route as the signed-in member. A request it does not accept
  * as signed in is redirected to the sign-in page, which fetch follows to a 200
  * page, so callers prove success by the body's shape, never the status alone.
  */
-async function callWeb(client: SupabaseClient, path: string, init: RequestInit = {}): Promise<WebAnswer> {
+export async function callWeb(client: SupabaseClient, path: string, init: RequestInit = {}): Promise<WebAnswer> {
   const { data, error } = await client.auth.getSession();
   if (error) throw error;
   const token = data.session?.access_token;

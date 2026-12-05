@@ -48,7 +48,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.hairline,
-    backgroundColor: colors.white,
+    backgroundColor: colors.field,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     fontFamily: fonts.body,

@@ -30,6 +30,7 @@ const viewer = (role: Viewer["role"]): Viewer => ({
   userId: "u1",
   orgId: "o1",
   role,
+  setupCompleted: true,
   firstName: "Henry",
   preferredName: null,
   lastName: "Mockingham",

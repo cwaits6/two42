@@ -3,7 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { usePhotoLink } from "@/data/photoLinks";
-import { colors, radius } from "@/theme/tokens";
+import { colors, radius, type Color } from "@/theme/tokens";
 
 import { Text } from "./Text";
 
@@ -20,7 +20,7 @@ export function Avatar({
 }: {
   initials: string;
   size?: number;
-  color?: string;
+  color?: Color;
   photo?: string | null;
 }) {
   const link = usePhotoLink(photo);

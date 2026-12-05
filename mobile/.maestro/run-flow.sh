@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Runs one flow (tabs.yaml unless FLOW names another in this folder) once on a
-# booted simulator at one text size and copies its screenshots to
-# OUT/screenshots. Each KEY=VALUE after FLOW is passed to the flow.
+# Runs one flow once on a booted simulator at one text size and copies its
+# screenshots to OUT/screenshots. Each KEY=VALUE after FLOW is passed to the flow.
 # Usage: run-flow.sh UDID LABEL SIZE OUT [FLOW [KEY=VALUE...]]
 # SIZE is a simctl content size: large is the default,
-# accessibility-extra-extra-extra-large the largest.
+# accessibility-extra-extra-extra-large the largest. FLOW is a file beside
+# this script, tabs.yaml unless given; LABEL names the run's output folder and
+# its screenshots, so each flow run on a simulator needs its own.
 set -euo pipefail
 
 udid=$1 label=$2 size=$3 out=$4

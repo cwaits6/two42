@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { colors, MIN_TARGET, radius, space, type Color } from "@/theme/tokens";
 
 import { Text } from "./Text";
 
@@ -48,7 +48,7 @@ export function Button({
   );
 }
 
-const labelColor: Record<Kind, string> = {
+const labelColor: Record<Kind, Color> = {
   primary: colors.white,
   secondary: colors.clayText,
   plain: colors.clayText,

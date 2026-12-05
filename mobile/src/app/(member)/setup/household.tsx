@@ -1,0 +1,217 @@
+import { useRouter, type Href } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+
+import type { HouseholdMatch } from "@/data/setupWrites";
+import { useSetup } from "@/screens/setup/SetupContext";
+import { DateFields, Failure, StepIntro } from "@/screens/setup/parts";
+import {
+  ADDABLE,
+  householdErrors,
+  newHouseholdName,
+  relationshipLabel,
+  setupSurname,
+  type SetupErrors,
+} from "@/screens/setupForm";
+import { backend } from "@/services";
+import { colors, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { Screen } from "@/ui/Screen";
+import { Text } from "@/ui/Text";
+
+export default function Household() {
+  const { fields, household, setHousehold, matches, setMatches, people, removePerson, stored, anniversary, setAnniversary } =
+    useSetup();
+  const router = useRouter();
+  const [errors, setErrors] = useState<SetupErrors>({});
+  const [busy, setBusy] = useState<"find" | "add" | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const surname = setupSurname(fields.last_name);
+  const hasSpouse = people.some((person) => person.relationship === "spouse");
+
+  async function find() {
+    if (!surname) {
+      setErrors({ household: "Enter a last name." });
+      return;
+    }
+    setBusy("find");
+    setFailure(null);
+    const result = await backend.findHouseholds(surname);
+    setBusy(null);
+    if (!result.ok) {
+      setFailure(result.message);
+      return;
+    }
+    setMatches(surname, result.matches);
+    setErrors({});
+  }
+
+  function join(match: HouseholdMatch) {
+    setHousehold({ id: match.id, name: match.family_name, added: false });
+    setErrors({});
+  }
+
+  async function add() {
+    if (!surname || busy) return;
+    setBusy("add");
+    setFailure(null);
+    const name = newHouseholdName(surname);
+    const result = await backend.addOwnHousehold(name);
+    setBusy(null);
+    if (!result.ok) {
+      setFailure(result.message);
+      return;
+    }
+    setHousehold({ id: result.id, name, added: true });
+    setErrors({});
+  }
+
+  function next() {
+    const found = householdErrors(household !== null, hasSpouse ? anniversary : undefined);
+    setErrors(found);
+    if (Object.keys(found).length === 0) router.push("/setup/work" as Href);
+  }
+
+  const unresolved = errors.household ? (
+    <Text variant="caption" color={colors.danger} accessibilityRole="alert">
+      {errors.household}
+    </Text>
+  ) : null;
+
+  return (
+    <Screen>
+      <StepIntro step="Household" intro="The people you live with, listed together in the directory." />
+      {household ? (
+        <Card>
+          <AdaptiveRow style={styles.resolved}>
+            <SymbolView name="checkmark.circle.fill" size={24} tintColor={colors.clayText} />
+            <View style={styles.text}>
+              <Text variant="bodyStrong">{household.name ?? "Your household"}</Text>
+              <Text variant="callout" color={colors.muted}>
+                {household.added ? "Household added." : "You’re in this household."}
+              </Text>
+            </View>
+          </AdaptiveRow>
+        </Card>
+      ) : matches === null ? (
+        <Card>
+          <Text variant="body">{`We’ll look for a household under your last name, ${surname}.`}</Text>
+          <Button
+            label="Find my household"
+            busy={busy === "find"}
+            disabled={!!busy}
+            onPress={find}
+            testID="setup-find-household"
+          />
+          {unresolved}
+        </Card>
+      ) : matches.length > 0 ? (
+        <>
+          <Text variant="bodyStrong">Is one of these your household?</Text>
+          {matches.map((match) => (
+            <Card key={match.id}>
+              <Text variant="bodyStrong">{match.family_name}</Text>
+              {match.members.length > 0 ? (
+                <Text variant="callout" color={colors.muted}>
+                  {match.members.map((member) => member.name).join(", ")}
+                </Text>
+              ) : null}
+              <Button
+                label="Join this household"
+                accessibilityLabel={`Join this household, ${match.family_name}`}
+                disabled={!!busy}
+                onPress={() => join(match)}
+                testID={`setup-join-${match.id}`}
+              />
+            </Card>
+          ))}
+          <Button
+            kind="secondary"
+            label="Add a new household"
+            busy={busy === "add"}
+            disabled={!!busy}
+            onPress={add}
+          />
+          {unresolved}
+        </>
+      ) : (
+        <Card>
+          <Text variant="body">
+            {`No household was found under ${surname}. Add one, and you can add the people you live with next.`}
+          </Text>
+          <Button label="Add household" busy={busy === "add"} disabled={!!busy} onPress={add} />
+          {unresolved}
+        </Card>
+      )}
+      <Failure message={failure} />
+
+      {household ? (
+        <Card>
+          <Text variant="heading">People in your household</Text>
+          <Text variant="callout" color={colors.muted}>
+            Optional. Add anyone who lives with you and doesn’t have their own account.
+          </Text>
+          {people.map((person) => (
+            <AdaptiveRow key={person.key} style={styles.person}>
+              <View style={styles.text}>
+                <Text variant="bodyStrong">{`${person.first_name} ${person.last_name || surname}`}</Text>
+                <Text variant="callout" color={colors.muted}>
+                  {relationshipLabel(person.relationship)}
+                </Text>
+              </View>
+              {/* A failed finish may already have stored this person; removing them here wouldn't delete the row. */}
+              {stored.has(person.key) ? null : (
+                <Button
+                  kind="plain"
+                  label="Remove"
+                  accessibilityLabel={`Remove ${person.first_name}`}
+                  onPress={() => removePerson(person.key)}
+                />
+              )}
+            </AdaptiveRow>
+          ))}
+          {hasSpouse ? (
+            <>
+              <Text variant="label" color={colors.subtle}>
+                Anniversary
+              </Text>
+              <DateFields
+                prefix="anniversary"
+                value={anniversary}
+                onChange={(date) => {
+                  setAnniversary(date);
+                  setErrors({});
+                }}
+                errors={errors}
+              />
+              <Text variant="caption" color={colors.muted}>
+                The year is optional.
+              </Text>
+            </>
+          ) : null}
+          <View style={styles.adds}>
+            {ADDABLE.filter((choice) => choice.relationship !== "spouse" || !hasSpouse).map((choice) => (
+              <Button
+                key={choice.relationship}
+                kind="secondary"
+                label={choice.label}
+                onPress={() => router.push(`/setup/add-person?relationship=${choice.relationship}` as Href)}
+              />
+            ))}
+          </View>
+        </Card>
+      ) : null}
+      <Button label="Continue" onPress={next} testID="setup-continue" />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  resolved: { gap: space.md },
+  person: { gap: space.sm, paddingVertical: space.xs },
+  text: { ...adaptiveText, gap: 2 },
+  adds: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+});

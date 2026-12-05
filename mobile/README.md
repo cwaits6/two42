@@ -41,7 +41,9 @@ environment variables for builds:
 | `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; the Group tab and the profile menu open its pages, and Prayer reads and posts through it, since only the web app holds the prayer key |
 
 `EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
-`supabase/seed.sql`; a unit test fails when the two drift apart. Only the
+`supabase/seed.sql`; a unit test fails when the two drift apart. It adds one
+member the seed doesn't have, `riley.sampleton@example.test`, who has
+first-time setup still to do; `.maestro/setup.yaml` signs in as them. Only the
 simulator checks in CI use it, and
 `app.config.ts` refuses it in any EAS build.
 
@@ -72,10 +74,12 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
 
 `.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
 request, adding the `ios-screenshots` label also builds the app once
-for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml` on a standard iPhone (iPhone 17, or the closest
+for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml`, then `.maestro/setup.yaml`, on a standard iPhone (iPhone 17, or the closest
 the runner has) at the default and the largest accessibility text size, as a
 member. On that iPhone it also runs `.maestro/roles.yaml` as a leader and as
-the church admin, and the tab flow once more with Reduce Transparency on. Each
+the church admin, the tab flow once more with Reduce Transparency on, and then
+the member, leader and church admin flows again with the simulator in dark mode
+(their screenshots end in `-dark`). Each
 flow is stopped after ten minutes and counted as failed. Weekly, and when run
 by hand from the Actions tab, the same job covers every screen shape: an
 iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the
@@ -103,7 +107,7 @@ scripts/ios-local-check.sh
 
 It downloads Maestro 2.13.0 once into `~/.cache/two42-maestro` and checks its
 SHA-256, generates the iOS project, makes a Release simulator build of the demo
-app, installs it on the booted iPhone, and runs `.maestro/tabs.yaml` at the
+app, installs it on the booted iPhone, and runs `.maestro/tabs.yaml` and `.maestro/setup.yaml` at the
 default and the largest text size. Screenshots land in
 `build/ios-check/screenshots`. The simulator is set back to the default text
 size at the end.
@@ -208,6 +212,29 @@ expires. Initials show while a photo loads and whenever it can't be shown.
 The seed has no photos. The demo backend gives most of its people one of two
 bundled pictures (`assets/demo/`) and leaves the rest their initials, so the
 simulator checks show both in the header and in lists.
+
+## Colors, light and dark
+
+The app follows the phone's Light / Dark setting and has no setting of its own
+(`userInterfaceStyle: "automatic"` in `app.config.ts`). `src/theme/palette.ts`
+holds every color's light and dark value; `src/theme/tokens.ts` turns each into
+an iOS dynamic color, so a view that reads `colors.<token>` switches while the
+app is open, with no render. The palette and its contrast table are in
+`docs/design/IPHONE-APP.md`.
+
+- A screen never writes a color value: `src/theme/noLiterals.test.ts` fails on
+  a hex or `rgb()` literal outside `src/theme/`. A group's color is data, the
+  same in both modes.
+- To add a color, give it a light and a dark value in `palette.ts` and a row in
+  `contrastPairs` for each ground it is drawn on. `palette.test.ts` measures
+  every row in dark: 4.5:1 for text, 3:1 for icons and dividers.
+- A token is a dynamic color object on iOS, not a string, so it cannot be
+  joined or parsed. Where a prop needs a plain value, or a different image per
+  mode, use `useScheme()` from `src/theme/useScheme.ts` in a component, or
+  `Appearance.getColorScheme()` inside an event handler. Never read
+  `Appearance` during render.
+- `white` is for text on a Clay fill or a group's color; text on an `espresso`
+  fill uses `onEspresso`, and a text field's ground is `field`.
 
 ## Drawn images
 

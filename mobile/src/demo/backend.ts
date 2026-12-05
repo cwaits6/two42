@@ -5,6 +5,7 @@ import type { Backend } from "@/data/backend";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import type { GroupHomeReads } from "@/data/homeReads";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
+import type { HouseholdMatch } from "@/data/setupWrites";
 import { phoneOwner } from "@/data/supabaseBackend";
 import type {
   Announcement,
@@ -25,6 +26,7 @@ import { dayKey } from "@/shared/zone";
 import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
+import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoPerson } from "./types";
 
 // Content from supabase/seed.sql, with its times worked out the way the seed
@@ -260,11 +262,27 @@ const ADMIN: DemoPerson = {
     { id: GROUP_B, leader: false },
   ],
 };
-const ACCOUNTS = [...DEMO_PEOPLE, ADMIN];
+
+/** A seeded person, or the member still in setup, who has no household or birthday until setup stores them. */
+type Person = Omit<DemoPerson, "family_id" | "birth_month" | "birth_day"> & {
+  family_id: string | null;
+  birth_month: number | null;
+  birth_day: number | null;
+};
+
+const SETUP_PERSON: Person = {
+  ...DEMO_SETUP_MEMBER,
+  relationship: "primary",
+  family_id: null,
+  birth_month: null,
+  birth_day: null,
+};
+
+const ACCOUNTS: Person[] = [...DEMO_PEOPLE, ADMIN, SETUP_PERSON];
 /** Requests to join waiting on each group's leaders. */
 const WAITING: Record<string, number> = { [GROUP_A]: 1, [GROUP_B]: 2 };
 
-const person = (id: string) => ACCOUNTS.find((p) => p.id === id)!;
+const person = (id: string): Person => ACCOUNTS.find((p) => p.id === id)!;
 
 function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
   const row = (
@@ -371,7 +389,7 @@ function demoAuth(state: { session: Session | null }): AuthPort {
   };
 }
 
-function directoryPerson(p: DemoPerson, photo: string | null): DirectoryPerson {
+function directoryPerson(p: Person, photo: string | null): DirectoryPerson {
   // The church admin's account has no household.
   const household = DEMO_HOUSEHOLDS.find((h) => h.id === p.family_id);
   return {
@@ -427,6 +445,17 @@ export function createDemoBackend(): Backend {
   const prayerComments: (PrayerComment & { writerId: string })[] = [];
   const addedPeople: (HouseholdPerson & { householdId: string })[] = [];
   const removedPeople = new Set<string>();
+  const setupFinished = new Set<string>();
+  const addedHouseholds = new Map<string, string>();
+  const anniversaries = new Map<string, { month: number | null; day: number | null; year: number | null }>();
+  /** A seeded household, or one added in setup, which has a name and nothing else yet. */
+  const household = (id: string | null) => {
+    const seeded = DEMO_HOUSEHOLDS.find((h) => h.id === id);
+    if (seeded) return seeded;
+    const family_name = id ? addedHouseholds.get(id) : undefined;
+    if (!id || family_name === undefined) return undefined;
+    return { id, family_name, address_line1: null, city: null, state: null, postal_code: null, phone_home: null };
+  };
 
   const me = () => person(state.session!.user.id);
   /** A person's name as a profile read returns it: the seeded name with their profile edits over it. */
@@ -467,6 +496,7 @@ export function createDemoBackend(): Backend {
         userId: self.id,
         orgId: ORG,
         role: self.id === DEMO_ADMIN_ID ? "admin" : "member",
+        setupCompleted: self.id !== SETUP_PERSON.id || setupFinished.has(self.id),
         firstName: name.first_name,
         preferredName: name.preferred_name,
         lastName: name.last_name,
@@ -653,15 +683,15 @@ export function createDemoBackend(): Backend {
     },
 
     async ownHousehold(viewer, profile) {
-      const household = DEMO_HOUSEHOLDS.find((h) => h.id === profile.family_id);
-      if (!household) return null;
-      const people = peopleIn(household.id).filter((p) => p.id !== viewer.userId);
+      const own = household(profile.family_id);
+      if (!own) return null;
+      const people = peopleIn(own.id).filter((p) => p.id !== viewer.userId);
       const details = {
-        ...household,
+        ...own,
         address_line2: null,
         photo_url: null,
         phone_profile_id: null,
-        ...householdEdits.get(household.id),
+        ...householdEdits.get(own.id),
       };
       return {
         ...details,
@@ -728,7 +758,7 @@ export function createDemoBackend(): Backend {
       const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
           const inHousehold = DEMO_PEOPLE.filter((p) => p.family_id === h.id);
-          const anniversary = DEMO_ANNIVERSARIES[h.id];
+          const anniversary = anniversaries.get(h.id) ?? DEMO_ANNIVERSARIES[h.id];
           return {
             ...h,
             address_line2: null,
@@ -916,5 +946,56 @@ export function createDemoBackend(): Backend {
     },
 
     discoveryOn: async () => true,
+
+    // The seed names a household by its last name alone; a household added in setup is "<last name> Family".
+    async findHouseholds(lastName) {
+      const wanted = lastName.trim().toLowerCase();
+      const matches = DEMO_HOUSEHOLDS.filter((h) => wanted && h.family_name.toLowerCase() === wanted).map(
+        (h): HouseholdMatch => ({
+          id: h.id,
+          family_name: h.family_name,
+          members: DEMO_PEOPLE.filter((p) => p.family_id === h.id && p.email).map((p) => ({
+            name: `${p.first_name} ${p.last_name}`,
+            relationship: p.relationship,
+          })),
+        }),
+      );
+      return { ok: true, matches };
+    },
+
+    async addOwnHousehold(familyName) {
+      const self = me();
+      const id = `f1000000-0000-0000-0000-${String(addedHouseholds.size + 1).padStart(12, "0")}`;
+      addedHouseholds.set(id, familyName);
+      profileEdits.set(self.id, { ...profileEdits.get(self.id), family_id: id });
+      return { ok: true, id };
+    },
+
+    async finishSetup(viewer, save) {
+      profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), ...save.profile });
+      for (const listed of save.people) {
+        addedPeople.push({
+          householdId: save.profile.family_id,
+          id: `d1000000-0000-0000-0000-${String(addedPeople.length + 1).padStart(12, "0")}`,
+          first_name: listed.first_name,
+          last_name: listed.last_name,
+          preferred_name: null,
+          relationship: listed.relationship,
+          birth_month: listed.birth_month,
+          birth_day: listed.birth_day,
+          noAccount: true,
+          avatar_url: null,
+        });
+      }
+      if (save.anniversary) {
+        anniversaries.set(save.profile.family_id, {
+          month: save.anniversary.anniversary_month,
+          day: save.anniversary.anniversary_day,
+          year: save.anniversary.anniversary_year,
+        });
+      }
+      setupFinished.add(viewer.userId);
+      return { ok: true, birthdayKept: false };
+    },
   };
 }

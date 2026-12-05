@@ -18,6 +18,7 @@ import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, search
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import { ownProfileRecords } from "./profileRecords";
 import { PROFILE_COLUMNS } from "./profileColumns";
+import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -177,7 +178,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!userId) return null;
       const { data: profile, error } = await client
         .from("profiles")
-        .select("org_id, role, first_name, preferred_name, last_name, suffix, avatar_url")
+        .select("org_id, role, setup_completed, first_name, preferred_name, last_name, suffix, avatar_url")
         .eq("id", userId)
         .maybeSingle();
       if (error) fail("Viewer profile read failed", error, "/", "profiles");
@@ -194,6 +195,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         userId,
         orgId: profile.org_id,
         role,
+        setupCompleted: profile.setup_completed === true,
         firstName: profile.first_name,
         preferredName: profile.preferred_name,
         lastName: profile.last_name,
@@ -621,5 +623,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     },
     announcementCounts: (viewer, groupIds) => readAnnouncementCounts(client, viewer, groupIds),
     discoveryOn: (viewer) => readDiscoveryOn(client, viewer),
+    findHouseholds: (lastName) => findHouseholds(client, lastName),
+    addOwnHousehold: (familyName) => addOwnHousehold(client, familyName),
+    finishSetup: (viewer, save) => finishSetup(client, viewer, save),
   };
 }

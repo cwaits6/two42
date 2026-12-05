@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the demo app for the iOS Simulator and runs .maestro/tabs.yaml on the
-# booted iPhone simulator at the default and the largest text size, the same
-# check the pull request job runs. Needs Xcode, jq, and openjdk@21 from
+# Builds the demo app for the iOS Simulator and runs .maestro/tabs.yaml and
+# .maestro/setup.yaml on the booted iPhone simulator at the default and the
+# largest text size, the same check the pull request job runs. Needs Xcode, jq, and openjdk@21 from
 # Homebrew. Screenshots land in build/ios-check/screenshots.
 set -euo pipefail
 
@@ -56,6 +56,8 @@ xcrun simctl install "$udid" build/ios-derived/Build/Products/Release-iphonesimu
 failed=0
 .maestro/run-flow.sh "$udid" local-default large "$out" || failed=1
 .maestro/run-flow.sh "$udid" local-largest-text accessibility-extra-extra-extra-large "$out" || failed=1
+.maestro/run-flow.sh "$udid" local-default-setup large "$out" setup.yaml || failed=1
+.maestro/run-flow.sh "$udid" local-largest-text-setup accessibility-extra-extra-extra-large "$out" setup.yaml || failed=1
 xcrun simctl ui "$udid" content_size large
 echo "Screenshots: $out/screenshots"
 exit "$failed"

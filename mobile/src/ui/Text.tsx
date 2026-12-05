@@ -1,6 +1,6 @@
 import { Text as RNText, type TextProps } from "react-native";
 
-import { colors, type } from "@/theme/tokens";
+import { colors, type, type Color } from "@/theme/tokens";
 
 export type TextVariant = keyof typeof type;
 
@@ -15,7 +15,7 @@ export function Text({
   style,
   maxFontSizeMultiplier,
   ...props
-}: TextProps & { variant?: TextVariant; color?: string }) {
+}: TextProps & { variant?: TextVariant; color?: Color }) {
   const heading = variant === "largeTitle" || variant === "title" || variant === "heading";
   return (
     <RNText

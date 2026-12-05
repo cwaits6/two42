@@ -3,6 +3,7 @@ import type { DiscoverableGroup } from "@/shared/joining";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 
 import type { GroupHomeReads } from "./homeReads";
+import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -98,4 +99,10 @@ export type Backend = {
   announcementCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
   /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
   discoveryOn(viewer: Viewer): Promise<boolean>;
+  /** Households first-time setup offers the member to join, by last name. */
+  findHouseholds(lastName: string): Promise<HouseholdSearch>;
+  /** Adds a household with the member in it. */
+  addOwnHousehold(familyName: string): Promise<HouseholdAdded>;
+  /** Saves first-time setup and, only when every write lands, marks it finished. */
+  finishSetup(viewer: Viewer, save: SetupSave): Promise<SetupFinished>;
 };
