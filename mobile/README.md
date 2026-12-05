@@ -84,8 +84,9 @@ the Household page, `.maestro/directory.yaml` as a member through the Directory'
 entries and the household pages, `.maestro/groups.yaml` (About, Edit About, Find a group and the
 Add or Request a group form) and `.maestro/serving-supper.yaml` (Serving and Supper club) as a
 member, a leader and the church admin, the tab flow once more with Reduce Transparency on, and
-then, with the simulator in dark mode, the tab flow at the default text size, the roles flows,
-the groups flows and the Serving and Supper club flows again (their screenshots end in `-dark`). Each
+then, with the simulator in dark mode, the tab flow at the default text size and the roles flows
+again (their screenshots end in `-dark`); the weekly run repeats the groups and Serving and
+Supper club flows in dark mode too. Each
 flow is stopped after ten minutes and counted as failed. Weekly, and when run
 by hand from the Actions tab, the same job covers every screen shape: an
 iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the

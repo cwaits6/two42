@@ -6,8 +6,8 @@
 # flow as a member, the groups flow and the Serving and Supper club flow as a
 # member, a leader and the church admin, the tab flow once more with Reduce
 # Transparency on, and then, with the simulator in dark mode, the tab flow at
-# the default text size and the roles, groups and Serving and Supper club flows
-# again. Screenshots land in OUT/screenshots; devices.txt
+# the default text size and the roles flows again, and with --all the groups and
+# Serving and Supper club flows too. Screenshots land in OUT/screenshots; devices.txt
 # records the simulator each shape ran on.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
@@ -183,8 +183,11 @@ for shape in "${shapes[@]}"; do
       if xcrun simctl ui "$udid" appearance dark; then
         run_flow "$udid" "$slug-dark" large || failed=1
         run_roles "$udid" "$slug" -dark || failed=1
-        run_groups "$udid" "$slug" -dark || failed=1
-        run_areas "$udid" "$slug" -dark || failed=1
+        # Weekly and by hand only: with them a pull request's run outgrows its time limit.
+        if [ "$all" = true ]; then
+          run_groups "$udid" "$slug" -dark || failed=1
+          run_areas "$udid" "$slug" -dark || failed=1
+        fi
         xcrun simctl ui "$udid" appearance light || true
       else
         echo "$slug: dark mode could not be switched on" | tee -a "$OUT/devices.txt"
