@@ -1,6 +1,6 @@
 # Signs in to the demo build as EMAIL, a leader or the church admin, and takes
-# a screenshot of Home, the Group tab and the profile menu, to show the rows
-# each role gets. ROLE is "leader" or "admin"; SHOT names the screenshots.
+# a screenshot of Home, its This week section, the Group tab and the profile menu,
+# to show the rows each role gets. ROLE is "leader" or "admin"; SHOT names the screenshots.
 # Both accounts lead the group the app opens on.
 appId: app.two42.mobile
 ---
@@ -23,6 +23,13 @@ appId: app.two42.mobile
 - assertVisible:
     id: "profile-button"
 - takeScreenshot: ${SHOT}-1-home
+- scrollUntilVisible:
+    element:
+      id: "home-birthday"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-1b-home-week
 - runFlow:
     file: open-tab.yaml
     env:

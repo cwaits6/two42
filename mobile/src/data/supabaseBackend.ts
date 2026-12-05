@@ -12,6 +12,7 @@ import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups } from "./directoryReads";
+import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts } from "./homeReads";
 import { waitingJoinRequests } from "./joinRequests";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -613,6 +614,16 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       removeHouseholdPerson(client, viewer, householdId, personId, firstName),
     ownProfileRecords: (viewer) => ownProfileRecords(client, viewer),
     waitingJoinRequests: (viewer, groupId) => waitingJoinRequests(client, viewer, groupId),
+
+    groupHome(viewer, groupId) {
+      return readGroupHome(client, EVENT_COLUMNS, viewer, groupId, {
+        directory: () => this.directory(viewer, [groupId]),
+        prayerBoard: () => readPrayerBoard(client, groupId),
+      });
+    },
+    announcementCounts: (viewer, groupIds) => readAnnouncementCounts(client, viewer, groupIds),
+    openPrayerCounts: (viewer, groupIds) => readOpenPrayerCounts(client, viewer, groupIds),
+    discoveryOn: (viewer) => readDiscoveryOn(client, viewer),
     findHouseholds: (lastName) => findHouseholds(client, lastName),
     addOwnHousehold: (familyName) => addOwnHousehold(client, familyName),
     finishSetup: (viewer, save) => finishSetup(client, viewer, save),

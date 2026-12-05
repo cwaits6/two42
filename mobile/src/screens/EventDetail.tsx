@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Alert, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
+import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { backend } from "@/services";
 import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
 import { displayName } from "@/shared/names";
-import { replyOpen } from "@/shared/replies";
+import { replyKey, replyOpen } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -38,12 +39,25 @@ function directionsUrl(location: string): string {
 /** One date of an event, read on its own so it works as a screen and as a pane beside the list. */
 export function EventDetail({ eventId, occurrence }: { eventId: string; occurrence: string | null }) {
   const { viewer, group } = useGroup();
-  const { state, reload, setData } = useLoad(
+  const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
     [group.groupId, eventId, occurrence],
     "/g/[groupId]/calendar/[id]",
   );
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
+  const self = useId();
+  // A reply to this date saved somewhere else on the phone, such as Home's row, is read again here.
+  useReplyChanges((change) => {
+    if (change.from === self) return;
+    // A first read still in flight may have started before the save, and which date it shows isn't known yet.
+    if (state.status === "loading") return refresh();
+    const shown = state.status === "ready" ? state.data : null;
+    // Unavailable replies are read again too: the save shows the connection is back.
+    if (!shown) return;
+    const key = replyKey(shown.event, viewer.timeZone);
+    // Even one that matches what is shown: a read still in flight may hold the answer before it.
+    if (key.eventId === change.eventId && key.date === change.date) refresh();
+  });
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
   if (state.status === "failed") return <Failed what="the event" reference={state.reference} onRetry={reload} />;
@@ -62,18 +76,21 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
     // Tapping the current answer again clears it, as on the web.
     const next = replies.mine === status ? null : status;
     setSaving(status);
-    const result = await backend.setReply(viewer, event, next);
+    const key = replyKey(event, zone);
+    const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
     setSaving(null);
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
       return;
     }
-    const count = (s: RsvpStatus, n: number) =>
-      n + (next === s ? 1 : 0) - (replies.mine === s && next !== s ? 1 : 0);
-    setData({
-      ...detail,
-      replies: { ...replies, mine: next, going: count("yes", replies.going), maybe: count("maybe", replies.maybe) },
+    updateData((held) => {
+      if (!held?.replies || held.replies === "unavailable") return held;
+      const was = held.replies;
+      // A refresh can land the saved answer first, so the held answer comes off even when it is the new one.
+      const count = (s: RsvpStatus, n: number) => n + Number(next === s) - Number(was.mine === s);
+      return { ...held, replies: { ...was, mine: next, going: count("yes", was.going), maybe: count("maybe", was.maybe) } };
     });
+    publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
   }
 
   return (

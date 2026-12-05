@@ -1,0 +1,297 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Alert } from "react-native";
+
+import Home from "@/app/(member)/g/[groupId]/(home)/index";
+import type { GroupHomeReads } from "@/data/homeReads";
+import type { Event, GroupMembership, PrayerWallRow, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { publishReply, replyChanges } from "@/member/replyChanges";
+import { backend } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+import { dayKey } from "@/shared/zone";
+
+const mockNavigate = jest.fn();
+const mockPush = jest.fn();
+
+jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: mockPush }) }));
+jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
+jest.mock("@/screens/AllGroupsHome", () => ({ AllGroupsHome: () => null }));
+jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }));
+jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+jest.mock("@/services", () => ({
+  backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn() },
+  activeGroup: { allGroups: { get: () => false, subscribe: () => () => {} } },
+}));
+
+const groupHome = jest.mocked(backend.groupHome);
+const setReply = jest.mocked(backend.setReply);
+
+const ZONE = "America/New_York";
+const HOUR = 3_600_000;
+const fromNow = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+const viewer: Viewer = {
+  userId: "me",
+  orgId: "o1",
+  role: "member",
+  firstName: "Henry",
+  preferredName: null,
+  lastName: "Mockingham",
+  suffix: null,
+  timeZone: ZONE,
+  churchName: "Sample Organization",
+  setupCompleted: true,
+};
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+
+function event(over: Partial<Event> & { id: string; start_time: string }): Event {
+  return {
+    group_id: "g1",
+    title: over.id,
+    description: null,
+    location: null,
+    end_time: null,
+    calendar_id: null,
+    is_rsvp_enabled: true,
+    recurrence_frequency: null,
+    recurrence_interval: 1,
+    recurrence_end_mode: null,
+    recurrence_count: null,
+    recurrence_until: null,
+    series_id: null,
+    series_occurrence_date: null,
+    meeting_url: null,
+    meeting_id: null,
+    meeting_passcode: null,
+    meeting_show_on_dashboard: false,
+    meeting_lead_minutes: 15,
+    reminder_days_before: 1,
+    is_cancelled: false,
+    ...over,
+  };
+}
+
+function reads(over: Partial<GroupHomeReads> = {}): GroupHomeReads {
+  return {
+    events: [],
+    rsvps: [],
+    lessonCount: 0,
+    people: [],
+    households: [],
+    roster: [],
+    signups: [],
+    lessons: [],
+    announcements: [],
+    answeredPrayers: [],
+    hasOpenPrayer: false,
+    openPrayers: [],
+    failed: {},
+    ...over,
+  };
+}
+
+const potluck = event({ id: "potluck", title: "Potluck Dinner", start_time: fromNow(48 * HOUR), location: "Fellowship Hall" });
+const potluckDay = dayKey(potluck.start_time, ZONE);
+
+async function show(home: GroupHomeReads) {
+  groupHome.mockResolvedValue(home);
+  await render(
+    <GroupContext.Provider value={{ viewer, group }}>
+      <Home />
+    </GroupContext.Provider>,
+  );
+  await waitFor(() => expect(screen.queryByLabelText("Loading your group")).toBeNull());
+}
+
+const selected = (label: string) => screen.getByLabelText(label).props.accessibilityState.selected as boolean;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  replyChanges.set(null);
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+});
+
+describe("one group's Home", () => {
+  it("replies from a This week row, shows the answer, and tells the event's page", async () => {
+    setReply.mockResolvedValue({ ok: true });
+    await show(reads({ events: [potluck] }));
+    expect(screen.getByText("Potluck Dinner")).toBeTruthy();
+    expect(selected("Going")).toBe(false);
+
+    await fireEvent.press(screen.getByLabelText("Going"));
+    await waitFor(() => expect(selected("Going")).toBe(true));
+    expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), "yes");
+    expect(replyChanges.get()).toEqual({ eventId: "potluck", date: potluckDay, status: "yes" });
+  });
+
+  it("clears the reply when the chosen answer is tapped again", async () => {
+    setReply.mockResolvedValue({ ok: true });
+    await show(
+      reads({ events: [potluck], rsvps: [{ event_id: "potluck", user_id: "me", status: "maybe", occurrence_date: potluckDay }] }),
+    );
+    expect(selected("Maybe")).toBe(true);
+    await fireEvent.press(screen.getByLabelText("Maybe"));
+    await waitFor(() => expect(selected("Maybe")).toBe(false));
+    expect(setReply).toHaveBeenCalledWith(viewer, expect.objectContaining({ id: "potluck" }), null);
+  });
+
+  it("keeps the row as it was and says so when the reply is refused", async () => {
+    setReply.mockResolvedValue({ ok: false, message: "Couldn't save your reply. Try again." });
+    await show(reads({ events: [potluck] }));
+    await fireEvent.press(screen.getByLabelText("Can’t go"));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Not saved", "Couldn't save your reply. Try again."));
+    expect(selected("Can’t go")).toBe(false);
+    expect(replyChanges.get()).toBeNull();
+  });
+
+  it("shows a reply saved on the event's page", async () => {
+    await show(reads({ events: [potluck] }));
+    await act(async () => publishReply({ eventId: "potluck", date: potluckDay, status: "no" }));
+    expect(selected("Can’t go")).toBe(true);
+    await act(async () => publishReply({ eventId: "another", date: potluckDay, status: "yes" }));
+    expect(selected("Going")).toBe(false);
+  });
+
+  it("marks the date the member is serving, and opens the event from its row", async () => {
+    await show(
+      reads({
+        events: [potluck],
+        signups: [{ team_id: "t1", service_date: potluckDay, teams: { name: "Greeters" }, serving_signup_attendees: [{ profile_id: "me" }] }],
+      }),
+    );
+    expect(screen.getByText("You’re serving")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText(/Potluck Dinner/));
+    expect(mockNavigate).toHaveBeenCalledWith(`/g/g1/calendar/potluck?occurrence=${encodeURIComponent(potluck.start_time)}`);
+  });
+
+  it("says an ended meeting has ended and opens the recording in Lessons on the web", async () => {
+    const ended = event({
+      id: "call",
+      title: "Midweek Check-in",
+      start_time: fromNow(-2 * HOUR),
+      end_time: fromNow(-1 * HOUR),
+      meeting_url: "https://zoom.us/j/1",
+      meeting_show_on_dashboard: true,
+    });
+    await show(reads({ events: [ended], lessonCount: 1 }));
+    expect(screen.getByText("This event has ended")).toBeTruthy();
+    expect(screen.getByText("Missed it? The recording is posted to Lessons.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Watch the recording"));
+    expect(openWeb).toHaveBeenCalledWith("/g/g1/lectures");
+  });
+
+  it("offers the Join button only for an event set to show it on Home", async () => {
+    const live = event({ id: "call", title: "Call", start_time: fromNow(-HOUR / 2), end_time: fromNow(HOUR), meeting_url: "https://zoom.us/j/1" });
+    await show(reads({ events: [{ ...live, meeting_show_on_dashboard: true }] }));
+    expect(screen.getByText("Starting now")).toBeTruthy();
+    expect(screen.getByLabelText("Join on Zoom")).toBeTruthy();
+    await screen.unmount();
+
+    await show(reads({ events: [live] }));
+    expect(screen.queryByText("Starting now")).toBeNull();
+    expect(screen.queryByLabelText("Join on Zoom")).toBeNull();
+  });
+
+  it("tells how to join a meeting that has an ID and no link", async () => {
+    const live = event({
+      id: "call",
+      start_time: fromNow(-HOUR / 2),
+      end_time: fromNow(HOUR),
+      meeting_id: "123 456",
+      meeting_passcode: "777",
+      meeting_show_on_dashboard: true,
+    });
+    await show(reads({ events: [live] }));
+    expect(screen.getByText("Open your meeting app and enter the meeting ID and passcode.")).toBeTruthy();
+    expect(screen.getByText("Meeting ID 123 456 · Passcode 777")).toBeTruthy();
+  });
+
+  it("shows a deleted date, the week's birthdays, and each kind of new thing", async () => {
+    const sundays = event({ id: "sundays", title: "Sunday morning", start_time: fromNow(-21 * 24 * HOUR), recurrence_frequency: "weekly" });
+    const next = fromNow(3 * 24 * HOUR);
+    const tomorrow = new Date(Date.now() + 24 * HOUR);
+    await show(
+      reads({
+        events: [
+          sundays,
+          event({ id: "gone", title: "Sunday morning", start_time: next, series_id: "sundays", series_occurrence_date: next, is_cancelled: true }),
+        ],
+        people: [
+          { id: "ava", first_name: "Ava", last_name: "Sampleton", preferred_name: null, family_id: null, birth_month: tomorrow.getUTCMonth() + 1, birth_day: tomorrow.getUTCDate() },
+          { id: "ethan", first_name: "Ethan", last_name: "Placeholder", preferred_name: null, family_id: null, birth_month: null, birth_day: null },
+        ] as GroupHomeReads["people"],
+        roster: [
+          { profile_id: "ava", joined_at: "2020-01-01T00:00:00Z" },
+          { profile_id: "ethan", joined_at: fromNow(-5 * HOUR) },
+        ],
+        lessonCount: 1,
+        lessons: [{ id: "l1", title: "No Condemnation", video_url: "https://example.test/v", lecture_date: null, scripture_reference: "Romans 8:1–17", created_at: fromNow(-30 * HOUR) }],
+        answeredPrayers: [
+          { id: "p1", body: "The surgery went well.", is_anonymous: false, first_name: "Grace", last_name: "Testwell", preferred_name: null, answered_at: fromNow(-10 * HOUR) } as GroupHomeReads["answeredPrayers"] extends (infer R)[] | null ? R : never,
+        ],
+      }),
+    );
+    expect(screen.getByText(/^No Sunday morning on /)).toBeTruthy();
+    expect(screen.getByText("Birthday this week")).toBeTruthy();
+    expect(screen.getByText("Ava Sampleton")).toBeTruthy();
+    expect(screen.getByText("New in the group")).toBeTruthy();
+    expect(screen.getByText("Ethan Placeholder joined")).toBeTruthy();
+    expect(screen.getByText(/^NEW TO THE GROUP · /)).toBeTruthy();
+    expect(screen.getByText(/^PRAYER ANSWERED · /)).toBeTruthy();
+    expect(screen.getByText("The surgery went well.")).toBeTruthy();
+    expect(screen.getByText("LESSON")).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("home-new-lesson"));
+    expect(openWeb).toHaveBeenCalledWith("/g/g1/lectures/l1");
+    await fireEvent.press(screen.getByTestId("home-birthday"));
+    expect(mockNavigate).toHaveBeenCalledWith("/g/g1/directory");
+  });
+
+  it("shows the newest open request that is someone else's, and hides Prayer when there is none", async () => {
+    const request = { id: "r1", group_id: "g1", body: "Pray for Ruth.", first_name: "Zoe", last_name: "Dummyfield", created_at: fromNow(-HOUR), praying_count: 0 } as PrayerWallRow;
+    await show(reads({ events: [potluck], openPrayers: [request], hasOpenPrayer: true }));
+    expect(screen.getByText("Pray for Ruth.")).toBeTruthy();
+    await screen.unmount();
+
+    await show(reads({ events: [potluck], hasOpenPrayer: true }));
+    expect(screen.queryByText("Prayer")).toBeNull();
+  });
+
+  it("fails each section on its own, with the reference it was logged under", async () => {
+    await show(
+      reads({
+        events: null,
+        people: null,
+        households: null,
+        openPrayers: null,
+        hasOpenPrayer: null,
+        answeredPrayers: null,
+        failed: { events: "REF-EVENTS", directory: "REF-PEOPLE", prayer: "REF-PRAYER" },
+      }),
+    );
+    expect(screen.getByText("Couldn’t load this week’s events.")).toBeTruthy();
+    expect(screen.getByText("Couldn’t load birthdays and anniversaries.")).toBeTruthy();
+    expect(screen.getByText("Couldn’t load what’s new in the group.")).toBeTruthy();
+    expect(screen.getByText("Couldn’t load prayer requests.")).toBeTruthy();
+    expect(screen.getByText("Reference: REF-EVENTS")).toBeTruthy();
+    expect(screen.getByText("Reference: REF-PRAYER")).toBeTruthy();
+    expect(screen.getAllByText("Reference: REF-PEOPLE")).toHaveLength(2);
+  });
+
+  it("says so in the web's words when the group has nothing at all", async () => {
+    await show(reads());
+    expect(screen.getByText("No upcoming events.")).toBeTruthy();
+    expect(screen.getByText("No announcements yet.")).toBeTruthy();
+    expect(screen.getByText("No prayer requests yet.")).toBeTruthy();
+  });
+
+  it("says the week is empty when the group's events are further off", async () => {
+    await show(reads({ events: [event({ id: "later", start_time: fromNow(20 * 24 * HOUR) })] }));
+    expect(screen.getByText("Nothing on the calendar this week.")).toBeTruthy();
+    // Nothing is new, but the heading stays for its link to older announcements.
+    expect(screen.getByText("New in the group")).toBeTruthy();
+    await fireEvent.press(screen.getByText("All announcements"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/announcements");
+  });
+});

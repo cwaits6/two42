@@ -2,6 +2,7 @@ import type { AuthPort } from "@/auth/session";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 
+import type { GroupHomeReads } from "./homeReads";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type {
   Announcement,
@@ -92,6 +93,14 @@ export type Backend = {
   ownProfileRecords(viewer: Viewer): Promise<ProfileRecords>;
   /** Requests to join the group still waiting on a leader; null when they couldn't be counted. */
   waitingJoinRequests(viewer: Viewer, groupId: string): Promise<number | null>;
+  /** Every read a one-group Home makes; each list is null when its own read failed. */
+  groupHome(viewer: Viewer, groupId: string): Promise<GroupHomeReads>;
+  /** Published announcements per group, for the All groups cards. */
+  announcementCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
+  /** Open prayer requests the member may read, per group, for the All groups cards. */
+  openPrayerCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
+  /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
+  discoveryOn(viewer: Viewer): Promise<boolean>;
   /** Households first-time setup offers the member to join, by last name. */
   findHouseholds(lastName: string): Promise<HouseholdSearch>;
   /** Adds a household with the member in it. */

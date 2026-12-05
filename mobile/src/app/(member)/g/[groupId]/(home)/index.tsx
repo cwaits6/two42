@@ -1,28 +1,30 @@
 import { useRouter, type Href } from "expo-router";
-import { Linking, StyleSheet } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, AppState, StyleSheet } from "react-native";
 
+import type { RsvpStatus } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
-import { thisWeek as eventsThisWeek } from "@/member/allGroupsHome";
+import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
-import { AnnouncementCard } from "@/screens/AnnouncementCard";
-import { occurrenceHref, occurrenceKey } from "@/screens/calendar/occurrence";
-import { EventRow } from "@/screens/EventRow";
-import { readHomePrayer } from "@/screens/homePrayer";
+import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
+import { NewTiles } from "@/screens/home/NewTiles";
+import { NoticeCard } from "@/screens/home/NoticeCard";
+import { StartingNow } from "@/screens/home/StartingNow";
+import { replyId, WeekRows } from "@/screens/home/WeekRows";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { TabHeader } from "@/screens/TabHeader";
 import { usePraying } from "@/screens/usePraying";
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
-import { getJoinState, hasMeeting, joinButtonLabel } from "@/shared/meetings";
+import { msUntilNextJoinTransition } from "@/shared/meetings";
+import { openWeb } from "@/shared/openWeb";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
-import { formatEventTime } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
-import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -44,99 +46,165 @@ export default function Home() {
   return all && offersAllGroups(groups) ? <AllGroupsHome /> : <GroupHome />;
 }
 
+/**
+ * The time Home is built for. The tab stays mounted while events start and end and the day turns, so it is
+ * read again each minute and on return to the app.
+ */
+function useNow(): { now: Date; tick: () => void } {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const timer = setInterval(tick, 60_000);
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") tick();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, []);
+  return { now, tick: () => setNow(new Date()) };
+}
+
 function GroupHome() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = `/g/${group.groupId}`;
+  const { now, tick } = useNow();
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     async () => {
-      const [events, announcements, prayer] = await Promise.all([
-        backend.upcomingEvents(viewer, group.groupId),
-        backend.announcements(viewer, group.groupId, 3),
-        readHomePrayer(viewer, group.groupId),
-      ]);
-      return { events, announcements, prayer };
+      const reads = await backend.groupHome(viewer, group.groupId);
+      tick();
+      return reads;
     },
     [group.groupId],
     "/g/[groupId]",
   );
-  const data = state.status === "ready" ? state.data : null;
-  const prayer = data?.prayer.status === "ready" ? data.prayer.data : [];
-  const openPrayer = prayer.filter((r) => !r.is_answered).slice(0, 1);
-  const praying = usePraying(viewer, (change) =>
-    updateData((home) => (home.prayer.status === "ready" ? { ...home, prayer: { ...home.prayer, data: change(home.prayer.data) } } : home)),
+  const reads = state.status === "ready" ? state.data : null;
+  const home = useMemo(
+    () => (reads ? buildGroupHome(reads, { groupId: group.groupId, userId: viewer.userId, timeZone: viewer.timeZone, now }) : null),
+    [reads, group.groupId, viewer.userId, viewer.timeZone, now],
   );
 
-  const now = new Date();
-  const thisWeek = eventsThisWeek(data?.events ?? [], now).slice(0, 3);
-  const live = (data?.events ?? []).find(
-    (e) => hasMeeting(e) && getJoinState(now, e.start_time, e.end_time, e.meeting_lead_minutes) === "live",
+  const starting = home?.startingNow ?? null;
+  const untilPanelChanges = starting ? msUntilNextJoinTransition(now, starting.startTime, starting.endTime, starting.leadMinutes) : null;
+  const panelChangesAt = untilPanelChanges === null ? null : now.getTime() + untilPanelChanges;
+  // The join panel changes on the minute the event ends, not on the next minute's tick.
+  useEffect(() => {
+    if (panelChangesAt === null) return;
+    const timer = setTimeout(tick, Math.max(0, panelChangesAt - Date.now()) + 50);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelChangesAt]);
+
+  const praying = usePraying(viewer, (change) =>
+    updateData((held) => (held.openPrayers ? { ...held, openPrayers: change(held.openPrayers) } : held)),
   );
+
+  // A reply saved here or on the event's page reaches the rows the same way.
+  useReplyChanges((change) =>
+    updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, change.status) } : held)),
+  );
+  const [savingReplies, setSavingReplies] = useState<ReadonlySet<string>>(new Set());
+  const setSaving = (id: string, saving: boolean) =>
+    setSavingReplies((ids) => {
+      const next = new Set(ids);
+      if (saving) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  async function reply(row: WeekReply, chosen: RsvpStatus) {
+    // Tapping the current answer again clears it, as on the web.
+    const next = row.status === chosen ? null : chosen;
+    setSaving(replyId(row), true);
+    const result = await queueReplySave(row, () => backend.setReply(viewer, row.event, next));
+    setSaving(replyId(row), false);
+    if (!result.ok) {
+      Alert.alert("Not saved", result.message);
+      return;
+    }
+    publishReply({ eventId: row.eventId, date: row.date, status: next });
+  }
+
+  const open = (target: HomeOpen) => {
+    if ("web" in target) void openWeb(target.web);
+    else router.navigate(target.app as Href);
+  };
+  const openCalendar = () => router.navigate(`${base}/calendar` as Href);
+  const openAnnouncements = () => router.push(`${base}/announcements` as Href);
+  const openPrayer = () => router.navigate(`${base}/prayer` as Href);
+  const refreshAll = () => {
+    tick();
+    refresh();
+  };
+
   const name = viewer.preferredName || viewer.firstName;
+  const weekEmpty = home?.weekRows?.length === 0 && home.celebrations?.length === 0;
 
   return (
     <>
       <TabHeader title="Home" />
-      <Screen onRefresh={refresh} refreshing={refreshing}>
+      <Screen onRefresh={refreshAll} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
-        {data ? (
+        {home?.nothingAtAll ? (
           <>
-            {live?.meeting_url ? (
-              <Card style={styles.live}>
-                <Text variant="eyebrow" color={colors.success}>
-                  {`LIVE NOW · STARTED ${formatEventTime(live.start_time, viewer.timeZone)}`}
-                </Text>
-                <Text variant="heading">{live.title}</Text>
-                <Button label={joinButtonLabel(live.meeting_url)} onPress={() => Linking.openURL(live.meeting_url!)} />
-                {live.meeting_id ? <Text variant="callout">{`Meeting ID ${live.meeting_id}`}</Text> : null}
-                {live.meeting_passcode ? <Text variant="callout">{`Passcode ${live.meeting_passcode}`}</Text> : null}
-              </Card>
-            ) : null}
-
-            <SectionHead title="This week" action="All events" onAction={() => router.navigate(`${base}/calendar` as Href)} />
-            {thisWeek.length === 0 ? <Empty message="Nothing on the calendar this week." /> : null}
-            {thisWeek.map((event) => (
-              <EventRow
-                key={`${event.id}:${event.start_time}`}
-                event={event}
-                zone={viewer.timeZone}
-                onPress={() => router.navigate(occurrenceHref(group.groupId, occurrenceKey(event)))}
-              />
+            <Empty message="No upcoming events." />
+            <SectionHead title="Announcements" action="All announcements" onAction={openAnnouncements} />
+            <Empty message="No announcements yet." />
+            <SectionHead title="Prayer" action="All requests" onAction={openPrayer} />
+            <Empty message="No prayer requests yet." />
+          </>
+        ) : home ? (
+          <>
+            {home.startingNow ? <StartingNow event={home.startingNow} now={now} onOpen={open} /> : null}
+            {home.notices.map((notice) => (
+              <NoticeCard key={notice.key} notice={notice} onOpen={open} />
             ))}
 
-            <SectionHead
-              title="New in the group"
-              action="All announcements"
-              onAction={() => router.push(`${base}/announcements` as Href)}
+            <SectionHead title="This week" action="Calendar" onAction={openCalendar} />
+            {home.weekRows === null ? (
+              <Failed what="this week’s events" reference={home.references.week ?? ""} onRetry={refreshAll} />
+            ) : null}
+            <WeekRows
+              rows={home.weekRows ?? []}
+              celebrations={home.celebrations ?? []}
+              savingReplies={savingReplies}
+              onOpen={open}
+              onReply={(row, status) => void reply(row, status)}
             />
-            {data.announcements.length === 0 ? <Empty message="No announcements yet." /> : null}
-            {data.announcements.map((announcement) => (
-              <AnnouncementCard
-                key={announcement.id}
-                announcement={announcement}
-                zone={viewer.timeZone}
-                onPress={() => router.push(`${base}/announcements/${announcement.id}` as Href)}
-              />
-            ))}
-
-            <SectionHead title="Prayer" action="All requests" onAction={() => router.navigate(`${base}/prayer` as Href)} />
-            {data.prayer.status === "failed" ? (
-              <Failed what="prayer requests" reference={data.prayer.reference} onRetry={refresh} />
-            ) : openPrayer.length === 0 ? (
-              <Empty message="No prayer requests right now." />
+            {home.celebrations === null ? (
+              <Failed what="birthdays and anniversaries" reference={home.references.celebrations ?? ""} onRetry={refreshAll} />
             ) : null}
-            {openPrayer.map((request) => (
-              <PrayerCard
-                key={request.id}
-                request={request}
-                zone={viewer.timeZone}
-                busy={praying.busy(request.id)}
-                onTogglePraying={() => praying.toggle(request)}
-                onPress={() => router.navigate(`${base}/prayer/${request.id}` as Href)}
-              />
-            ))}
+            {weekEmpty ? <Empty message="Nothing on the calendar this week." /> : null}
+
+            {/* The heading stays with nothing new, for its link to the group's older announcements. */}
+            <SectionHead title="New in the group" action="All announcements" onAction={openAnnouncements} />
+            {home.newTiles === null ? (
+              <Failed what="what’s new in the group" reference={home.references.fresh ?? ""} onRetry={refreshAll} />
+            ) : home.newTiles.length > 0 ? (
+              <NewTiles tiles={home.newTiles} zone={viewer.timeZone} now={now} onOpen={open} />
+            ) : null}
+
+            {home.prayerFailed || home.prayer ? (
+              <>
+                <SectionHead title="Prayer" action="All requests" onAction={openPrayer} />
+                {home.prayerFailed ? (
+                  <Failed what="prayer requests" reference={home.references.prayer ?? ""} onRetry={refreshAll} />
+                ) : home.prayer ? (
+                  <PrayerCard
+                    request={home.prayer}
+                    zone={viewer.timeZone}
+                    busy={praying.busy(home.prayer.id)}
+                    onTogglePraying={() => {
+                      if (home.prayer) void praying.toggle(home.prayer);
+                    }}
+                    onPress={() => router.navigate(`${base}/prayer/${home.prayer?.id}` as Href)}
+                  />
+                ) : null}
+              </>
+            ) : null}
           </>
         ) : null}
       </Screen>
@@ -147,5 +215,4 @@ function GroupHome() {
 const styles = StyleSheet.create({
   sectionHead: { justifyContent: "space-between", marginTop: space.sm },
   sectionTitle: adaptiveText,
-  live: { borderColor: colors.success, borderWidth: 1 },
 });

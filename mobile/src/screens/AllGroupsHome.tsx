@@ -5,13 +5,15 @@ import { StyleSheet, View } from "react-native";
 import type { Event, GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
-import { nextLine, readAllGroupsHome } from "@/member/allGroupsHome";
+import { countsLine, nextLine, readAllGroupsHome, type GroupCounts } from "@/member/allGroupsHome";
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
 import { groupInitials } from "@/shared/groups";
+import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { Button } from "@/ui/Button";
 import { PressableCard } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -31,7 +33,19 @@ function GroupTile({ group }: { group: GroupMembership }) {
   );
 }
 
-function GroupCard({ group, next, zone, onPress }: { group: GroupMembership; next: Event | null; zone: string; onPress: () => void }) {
+function GroupCard({
+  group,
+  next,
+  counts,
+  zone,
+  onPress,
+}: {
+  group: GroupMembership;
+  next: Event | null;
+  counts: GroupCounts | null;
+  zone: string;
+  onPress: () => void;
+}) {
   return (
     <PressableCard onPress={onPress} accessibilityHint="Opens the group" testID={`all-groups-card-${group.groupId}`}>
       <AdaptiveRow style={styles.cardRow}>
@@ -46,6 +60,11 @@ function GroupCard({ group, next, zone, onPress }: { group: GroupMembership; nex
           <Text variant="callout" color={colors.subtle}>
             {nextLine(next, zone)}
           </Text>
+          {counts ? (
+            <Text variant="callout" color={colors.muted}>
+              {countsLine(counts)}
+            </Text>
+          ) : null}
         </View>
         <SymbolView name="chevron.right" size={14} tintColor={colors.muted} />
       </AdaptiveRow>
@@ -83,11 +102,29 @@ export function AllGroupsHome() {
         {state.status === "failed" ? <Failed what="your groups' activity" reference={state.reference} onRetry={reload} /> : null}
         {data ? (
           <>
-            <Text variant="heading" style={styles.sectionTitle}>
-              Your groups
-            </Text>
-            {data.cards.map(({ group, next }) => (
-              <GroupCard key={group.groupId} group={group} next={next} zone={zone} onPress={() => void openGroup(group.groupId)} />
+            <AdaptiveRow style={styles.sectionHead}>
+              <Text variant="heading" style={styles.sectionHeadTitle}>
+                Your groups
+              </Text>
+              {data.discoveryOn ? (
+                <Button
+                  kind="plain"
+                  label="Find a group"
+                  accessibilityHint="Opens Find a group on the web"
+                  onPress={() => void openWeb("/find-a-group")}
+                  testID="all-groups-find"
+                />
+              ) : null}
+            </AdaptiveRow>
+            {data.cards.map(({ group, next, counts }) => (
+              <GroupCard
+                key={group.groupId}
+                group={group}
+                next={next}
+                counts={counts}
+                zone={zone}
+                onPress={() => void openGroup(group.groupId)}
+              />
             ))}
 
             <Text variant="heading" style={styles.sectionTitle}>
@@ -130,6 +167,8 @@ export function AllGroupsHome() {
 
 const styles = StyleSheet.create({
   sectionTitle: { marginTop: space.sm },
+  sectionHead: { justifyContent: "space-between", marginTop: space.sm },
+  sectionHeadTitle: adaptiveText,
   cardRow: { gap: space.md, alignItems: "center" },
   groupTile: { width: 44, height: 44, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
   text: { ...adaptiveText, gap: 2 },

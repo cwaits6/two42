@@ -1,5 +1,6 @@
-import type { Backend } from "@/data/backend";
+import { ReadError, type Backend } from "@/data/backend";
 import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types";
+import { logError } from "@/log";
 import { ENDED_GRACE_MS, meetingEndMs } from "@/shared/meetings";
 import { formatEventTime, formatInZone } from "@/shared/zone";
 
@@ -8,31 +9,83 @@ const NEWEST = 3;
 
 export type InGroup<T> = { item: T; group: GroupMembership };
 
+/** A card's published announcements and open prayer requests. */
+export type GroupCounts = { announcements: number; prayers: number };
+
 export type AllGroupsHome = {
-  cards: { group: GroupMembership; next: Event | null }[];
+  /** `counts` is null when either count couldn't be read, so the card never shows a zero it didn't count. */
+  cards: { group: GroupMembership; next: Event | null; counts: GroupCounts | null }[];
   thisWeek: InGroup<Event>[];
   announcements: InGroup<Announcement>[];
+  /** The church lists groups a member may ask to join, which shows Find a group. */
+  discoveryOn: boolean;
 };
 
-type GroupReads = { group: GroupMembership; events: Event[]; announcements: Announcement[] };
+type GroupReads = { group: GroupMembership; events: Event[]; announcements: Announcement[]; counts?: GroupCounts | null };
 
-/** Every group's events and newest announcements; one failed read fails the whole Home. */
+type HomeBackend = Pick<Backend, "upcomingEvents" | "announcements" | "announcementCounts" | "openPrayerCounts" | "discoveryOn">;
+
+/** How long Home waits on a read it can do without before showing the page without it. */
+export const OPTIONAL_READ_DEADLINE_MS = 4000;
+
+/** A read the cards can do without: null, logged, when it fails or is still pending at the deadline. */
+async function optional<T>(read: () => Promise<T>, step: string): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      logError("All groups read timed out", { code: "timeout" }, { route: "/g/[groupId]", step });
+      resolve(null);
+    }, OPTIONAL_READ_DEADLINE_MS);
+  });
+  const attempt = read().catch((error: unknown) => {
+    if (!(error instanceof ReadError)) logError("All groups count failed", error, { route: "/g/[groupId]", step });
+    return null;
+  });
+  try {
+    return await Promise.race([attempt, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Every group's events and newest announcements; one failed read of those fails the whole Home.
+ * The cards' counts and Find a group fail on their own, and are then left off.
+ */
 export async function readAllGroupsHome(
-  backend: Pick<Backend, "upcomingEvents" | "announcements">,
+  backend: HomeBackend,
   viewer: Viewer,
   groups: readonly GroupMembership[],
   now: Date = new Date(),
 ): Promise<AllGroupsHome> {
-  const reads = await Promise.all(
-    groups.map(async (group) => {
-      const [events, announcements] = await Promise.all([
-        backend.upcomingEvents(viewer, group.groupId, ENDED_GRACE_MS),
-        backend.announcements(viewer, group.groupId, NEWEST),
-      ]);
-      return { group, events, announcements };
-    }),
-  );
-  return buildAllGroupsHome(reads, now);
+  const groupIds = groups.map((g) => g.groupId);
+  const [reads, announcementCounts, prayerCounts, discoveryOn] = await Promise.all([
+    Promise.all(
+      groups.map(async (group) => {
+        const [events, announcements] = await Promise.all([
+          backend.upcomingEvents(viewer, group.groupId, ENDED_GRACE_MS),
+          backend.announcements(viewer, group.groupId, NEWEST),
+        ]);
+        return { group, events, announcements };
+      }),
+    ),
+    optional(() => backend.announcementCounts(viewer, groupIds), "announcements"),
+    optional(() => backend.openPrayerCounts(viewer, groupIds), "prayer"),
+    optional(() => backend.discoveryOn(viewer), "discovery"),
+  ]);
+  return {
+    ...buildAllGroupsHome(
+      reads.map((read) => ({
+        ...read,
+        counts:
+          announcementCounts && prayerCounts
+            ? { announcements: announcementCounts[read.group.groupId] ?? 0, prayers: prayerCounts[read.group.groupId] ?? 0 }
+            : null,
+      })),
+      now,
+    ),
+    discoveryOn: discoveryOn === true,
+  };
 }
 
 /** Home's "This week" on either Home: events still to start, within seven days. One under way is not listed. */
@@ -53,7 +106,7 @@ export function nextEvent(events: readonly Event[], now: Date): Event | null {
  * The web's All groups Home: a card per group with its next event, the week's events
  * across the groups in start order, and the newest announcements across them.
  */
-export function buildAllGroupsHome(reads: readonly GroupReads[], now: Date): AllGroupsHome {
+export function buildAllGroupsHome(reads: readonly GroupReads[], now: Date): Omit<AllGroupsHome, "discoveryOn"> {
   const week = reads
     .flatMap(({ group, events }) => thisWeek(events, now).map((item) => ({ item, group })))
     .sort((a, b) => new Date(a.item.start_time).getTime() - new Date(b.item.start_time).getTime());
@@ -62,7 +115,7 @@ export function buildAllGroupsHome(reads: readonly GroupReads[], now: Date): All
     .sort((a, b) => postedAt(b.item) - postedAt(a.item))
     .slice(0, NEWEST);
   return {
-    cards: reads.map(({ group, events }) => ({ group, next: nextEvent(events, now) })),
+    cards: reads.map(({ group, events, counts }) => ({ group, next: nextEvent(events, now), counts: counts ?? null })),
     thisWeek: week,
     announcements,
   };
@@ -77,4 +130,10 @@ export function nextLine(event: Event | null, zone: string): string {
   if (!event) return "No upcoming events";
   const weekday = formatInZone(event.start_time, zone, { weekday: "long" });
   return `Next: ${weekday} · ${formatEventTime(event.start_time, zone)}`;
+}
+
+/** "1 announcement · 3 prayer requests" */
+export function countsLine(counts: GroupCounts): string {
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return `${plural(counts.announcements, "announcement")} · ${plural(counts.prayers, "prayer request")}`;
 }
