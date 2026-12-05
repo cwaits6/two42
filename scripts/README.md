@@ -295,6 +295,19 @@ see them:
 
 Tested with fixture strings in `scripts/check-profile-email-reads.test.mjs`.
 
+## `brand/render-link-preview.mjs` — the link-preview image
+
+Renders `app/opengraph-image.png` and `app/twitter-image.png`, the image a
+chat app shows for any two42 link: `public/brand/two42-wordmark.svg`,
+unchanged, centered on Warm Paper at 1200×630. Next.js serves both files for
+every route. The build does not run the script; run it by hand after the
+wordmark changes and commit the output. `lib/linkPreview.test.ts` checks the
+committed files.
+
+```bash
+node scripts/brand/render-link-preview.mjs
+```
+
 ## `start-supabase-stack.sh` — the CI jobs' stack start
 
 The `Playwright boundaries` job in `.github/workflows/test.yml` and the weekly
