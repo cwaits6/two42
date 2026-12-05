@@ -56,6 +56,13 @@ import { logError } from "@/lib/log";
 
 const EMPTY_TEXT = "No invite links yet. Add one and share it by text or email.";
 
+// The longest delay setTimeout honors; a longer one fires at once.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+function timerDelayUntil(iso: string): number {
+  return Math.min(Math.max(new Date(iso).getTime() - Date.now(), 0), MAX_TIMER_MS);
+}
+
 interface InviteLinksManagerProps {
   groupId: string;
   groupName: string;
@@ -84,6 +91,7 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   const [revoking, setRevoking] = useState<GroupInvite | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [qrId, setQrId] = useState<string | null>(null);
+  const [expiryTick, setExpiryTick] = useState(0);
   const copyButtons = useRef<Record<string, HTMLButtonElement | null>>({});
   // Loads can overlap (create, create, revoke); only the newest may write state.
   const loadSeq = useRef(0);
@@ -223,6 +231,16 @@ export function InviteLinksManager({ groupId, groupName, timeZone }: InviteLinks
   // Looked up in the active list, so a link that is revoked, expires or is
   // used up while its code is showing takes the code down with it.
   const qrInvite = active.find((i) => i.invite.id === qrId)?.invite ?? null;
+
+  // Nothing else re-renders at the moment a link expires, so the open code
+  // re-arms a render for it. Re-armed per tick because a timer cannot wait
+  // longer than MAX_TIMER_MS.
+  const qrExpiresAt = qrInvite?.expires_at ?? null;
+  useEffect(() => {
+    if (qrExpiresAt === null) return;
+    const timer = setTimeout(() => setExpiryTick((t) => t + 1), timerDelayUntil(qrExpiresAt));
+    return () => clearTimeout(timer);
+  }, [qrExpiresAt, expiryTick]);
 
   function meta(invite: GroupInvite): string {
     const creator = invite.created_by ? creators[invite.created_by] : undefined;

@@ -160,6 +160,19 @@ describe("InviteLinksManager — QR code", () => {
     expect(qrImage()).toBeNull();
   });
 
+  it("takes the code down when its link expires while it is showing", async () => {
+    stored.invite = { ...INVITE, expires_at: new Date(Date.now() + 1500).toISOString() };
+    await mount();
+    await act(async () => buttons("Show QR code")[0].click());
+    await flush();
+    expect(qrImage()).not.toBeNull();
+
+    await act(async () => { await new Promise((r) => setTimeout(r, 1700)); });
+
+    expect(qrImage()).toBeNull();
+    expect(buttons("Show QR code")).toHaveLength(0);
+  });
+
   it.each([
     ["revoked", () => { stored.invite = { ...INVITE, revoked_at: "2026-11-30T12:00:00Z" }; }],
     ["expired", () => { stored.invite = { ...INVITE, expires_at: "2020-01-01T00:00:00Z" }; }],
