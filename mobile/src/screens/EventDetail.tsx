@@ -49,6 +49,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
   // A reply to this date saved somewhere else on the phone, such as Home's row, is read again here.
   useReplyChanges((change) => {
     if (change.from === self) return;
+    // A first read still in flight may have started before the save, and which date it shows isn't known yet.
+    if (state.status === "loading") return refresh();
     const shown = state.status === "ready" ? state.data : null;
     if (!shown?.replies || shown.replies === "unavailable") return;
     const key = replyKey(shown.event, viewer.timeZone);
@@ -82,7 +84,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
     updateData((held) => {
       if (!held?.replies || held.replies === "unavailable") return held;
       const was = held.replies;
-      const count = (s: RsvpStatus, n: number) => n + (next === s ? 1 : 0) - (was.mine === s && next !== s ? 1 : 0);
+      // A refresh can land the saved answer first, so the held answer comes off even when it is the new one.
+      const count = (s: RsvpStatus, n: number) => n + Number(next === s) - Number(was.mine === s);
       return { ...held, replies: { ...was, mine: next, going: count("yes", was.going), maybe: count("maybe", was.maybe) } };
     });
     const key = replyKey(event, zone);

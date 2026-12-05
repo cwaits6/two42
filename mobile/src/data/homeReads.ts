@@ -174,9 +174,14 @@ export async function readGroupHome(
     ),
     countLessons(),
     attempt("directory", sources.directory),
-    rows<RosterRow>(
-      "roster",
-      client.from("group_members").select("profile_id, joined_at").eq("org_id", viewer.orgId).eq("group_id", groupId),
+    paged<RosterRow>("roster", (from, to) =>
+      client
+        .from("group_members")
+        .select("profile_id, joined_at")
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .order("profile_id")
+        .range(from, to),
     ),
     rows<ServingSignupRow>(
       "signups",

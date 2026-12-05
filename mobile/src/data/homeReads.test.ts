@@ -142,6 +142,23 @@ describe("readGroupHome", () => {
     ]);
   });
 
+  it("reads the roster a page at a time, so a large group keeps every member", async () => {
+    let pages = 0;
+    const { client, chains } = stubClient((table) => {
+      if (table !== "group_members") return {};
+      pages += 1;
+      return { data: Array.from({ length: pages === 1 ? 500 : 2 }, (_, i) => ({ profile_id: `p${pages}-${i}`, joined_at: "2026-11-01T00:00:00Z" })) };
+    });
+    const home = await read(client);
+    expect(home.roster).toHaveLength(502);
+    const roster = chains.filter((c) => c.table === "group_members");
+    expect(roster.map((c) => c.calls.find(([m]) => m === "range"))).toEqual([
+      ["range", 0, 499],
+      ["range", 500, 999],
+    ]);
+    expect(roster[0].calls).toContainEqual(["order", "profile_id"]);
+  });
+
   it("fails one list only, under its own reference, when its read fails", async () => {
     for (const [table, list, name] of [
       ["events", "events", "events"],

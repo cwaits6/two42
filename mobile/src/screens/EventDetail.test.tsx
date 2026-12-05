@@ -76,6 +76,20 @@ describe("an event's page and replies saved elsewhere", () => {
     await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
   });
 
+  it("reads again for a reply saved while its first read is still out", async () => {
+    let land: (read: EventDetailRead) => void = () => {};
+    readEvent.mockReturnValueOnce(new Promise((resolve) => (land = resolve))).mockResolvedValueOnce(detail("yes"));
+    await render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <EventDetail eventId="potluck" occurrence={null} />
+      </GroupContext.Provider>,
+    );
+    await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
+    await act(async () => land(detail(null)));
+    await waitFor(() => expect(screen.getByText("1 going · 0 maybe")).toBeTruthy());
+    expect(readEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("tells Home when a reply is saved here, without reading itself again", async () => {
     readEvent.mockResolvedValue(detail(null));
     setReply.mockResolvedValue({ ok: true });

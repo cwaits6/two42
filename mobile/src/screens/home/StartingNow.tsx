@@ -1,4 +1,4 @@
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Linking, Pressable, StyleSheet, View } from "react-native";
 
 import { getJoinState, joinButtonLabel } from "@/shared/meetings";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -16,6 +16,15 @@ export function StartingNow({ event, now, onOpen }: { event: StartingNowEvent; n
   if (ended && !recordings) return null;
   const details = [meetingId && `Meeting ID ${meetingId}`, passcode && `Passcode ${passcode}`].filter(Boolean).join(" · ");
   const whatToEnter = passcode ? "the meeting ID and passcode" : "the meeting ID";
+
+  function join(url: string) {
+    Linking.openURL(url).catch(() =>
+      Alert.alert(
+        "Couldn’t open the meeting",
+        meetingId ? `Open your meeting app and enter ${whatToEnter}.` : "Check that your meeting app is installed, then try again.",
+      ),
+    );
+  }
 
   return (
     <View style={styles.panel} testID="home-starting-now">
@@ -51,7 +60,7 @@ export function StartingNow({ event, now, onOpen }: { event: StartingNowEvent; n
       ) : (
         <>
           {meetingUrl ? (
-            <Button kind="secondary" label={joinButtonLabel(meetingUrl)} onPress={() => void Linking.openURL(meetingUrl)} />
+            <Button kind="secondary" label={joinButtonLabel(meetingUrl)} onPress={() => join(meetingUrl)} />
           ) : (
             <Text variant="callout" color={colors.white}>{`Open your meeting app and enter ${whatToEnter}.`}</Text>
           )}
