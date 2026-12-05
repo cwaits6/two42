@@ -112,7 +112,7 @@ function fakeRock({ firstId = 1, staffCanWrite = false } = {}) {
     return {
       ...person,
       PrimaryFamilyId: primary?.GroupId ?? null,
-      AgeClassification: primary?.GroupRoleId === childRole() ? 2 : 1,
+      AgeClassification: person.IsDeceased ? 0 : primary?.GroupRoleId === childRole() ? 2 : 1,
     };
   };
   const join = (personId, groupId, groupRoleId) =>

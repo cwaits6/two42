@@ -103,7 +103,9 @@ async function readFixtures(read, anonymous, state, problems) {
     });
     expect(fixture.key, row.BirthMonth === fixture.birth.month && row.BirthDay === fixture.birth.day, "the birthday differs");
     expect(fixture.key, row.RecordTypeValueId === values.recordTypePerson, "the record type is not Person");
-    expect(fixture.key, row.AgeClassification === (fixture.role === "adult" ? 1 : 2), `age classification is ${row.AgeClassification}`);
+    // Rock leaves a deceased person's age classification at 0, unknown, whatever their family role.
+    const ageClassification = row.IsDeceased ? 0 : fixture.role === "adult" ? 1 : 2;
+    expect(fixture.key, row.AgeClassification === ageClassification, `age classification is ${row.AgeClassification}`);
 
     if (fixture.graduationYearOffset !== undefined) {
       facts.birthYearOffset = row.BirthYear - state.runYear;
