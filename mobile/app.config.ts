@@ -1,5 +1,10 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
+// Expo loads this file alone and cannot follow an import into src/, so the
+// palette's values are repeated here; app.config.test.ts fails when they differ.
+const PAPER = { light: "#F4EEE2", dark: "#1C1611" };
+const CLAY = "#B85C38";
+
 /** The build-time switch for the fixture backend used by the simulator checks in CI. */
 const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
 
@@ -36,7 +41,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   version: "0.1.0",
   orientation: "default",
   icon: "./assets/icon.png",
-  userInterfaceStyle: "light",
+  userInterfaceStyle: "automatic",
   ios: {
     bundleIdentifier: BUNDLE_ID,
     supportsTablet: true,
@@ -62,15 +67,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#F4EEE2",
+        backgroundColor: PAPER.light,
         image: "./assets/splash-icon.png",
         imageWidth: 120,
+        dark: { backgroundColor: PAPER.dark, image: "./assets/splash-icon.png" },
       },
     ],
     [
       "expo-notifications",
       {
-        color: "#B85C38",
+        color: CLAY,
       },
     ],
     [

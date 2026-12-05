@@ -1,29 +1,23 @@
-// Brand values from docs/design/DESIGN.md. Text colours are the text-safe
-// variants: Clay and Marigold are fills only on light grounds.
-export const colors = {
-  clay: "#B85C38",
-  clayPressed: "#A65332",
-  clayText: "#8A4227",
-  clayTint: "#F3D3C2",
-  clayDeep: "#5E2A16",
-  marigold: "#E8A33D",
-  marigoldText: "#7A5411",
-  espresso: "#2A211A",
-  paper: "#F4EEE2",
-  card: "#FBF7F0",
-  panel: "#F3E7D9",
-  sunken: "#ECE3D5",
-  muted: "#5C5044",
-  subtle: "#4A3F35",
-  hairline: "#DED3C3",
-  danger: "#B42318",
-  dangerTint: "#F7DEDB",
-  success: "#2F6E45",
-  successTint: "#DDEBDF",
-  white: "#FFFFFF",
-  glass: "rgba(255,255,255,0.8)",
-  scrim: "rgba(42,33,26,0.25)",
-} as const;
+import { DynamicColorIOS, Platform, type OpaqueColorValue } from "react-native";
+
+import { palette, type ColorToken } from "./palette";
+
+/**
+ * Brand colors, each with a light and a dark value from ./palette. On iOS each
+ * is a dynamic color, so native views follow the phone's Light / Dark setting
+ * by themselves, with no render. Clay and Marigold are fills only; text and
+ * tints use the text-safe tokens.
+ */
+export type Color = string | OpaqueColorValue;
+
+export const colors = Object.fromEntries(
+  (Object.keys(palette.light) as ColorToken[]).map((token) => [
+    token,
+    Platform.OS === "ios"
+      ? DynamicColorIOS({ light: palette.light[token], dark: palette.dark[token] })
+      : palette.light[token],
+  ]),
+) as Record<ColorToken, Color>;
 
 export const fonts = {
   display: "Fraunces_600SemiBold",

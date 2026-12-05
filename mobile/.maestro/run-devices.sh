@@ -2,9 +2,10 @@
 # Installs the simulator build on a standard iPhone, or with --all on every
 # screen shape, and runs the tab flow and then the first-time setup flow at
 # the default and the largest accessibility text size. The standard iPhone
-# also runs the roles flow as a leader and as the church admin, and the tab
-# flow once more with Reduce Transparency on. Screenshots land in
-# OUT/screenshots; devices.txt records the simulator each shape ran on.
+# also runs the roles flow as a leader and as the church admin, the tab flow
+# once more with Reduce Transparency on, and then all three people again with
+# the simulator in dark mode. Screenshots land in OUT/screenshots; devices.txt
+# records the simulator each shape ran on.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
 # the first boot of a new simulator takes about ten minutes, which then
@@ -72,6 +73,15 @@ run_flow() {
   "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@"
 }
 
+# The roles flow as a leader and as the church admin. The suffix marks the
+# labels of a run in another mode, such as -dark.
+run_roles() {
+  local status=0
+  run_flow "$1" "$2-leader$3" large roles.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  run_flow "$1" "$2-church-admin$3" large roles.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -136,13 +146,21 @@ for shape in "${shapes[@]}"; do
       run_flow "$udid" "$label-setup" "$size" setup.yaml || failed=1
     done
     if [ "$slug" = iphone-standard ]; then
-      run_flow "$udid" "$slug-leader" large roles.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || failed=1
-      run_flow "$udid" "$slug-church-admin" large roles.yaml ROLE=admin EMAIL=admin@local.dev || failed=1
+      run_roles "$udid" "$slug" "" || failed=1
       if reduce_transparency "$udid" true; then
         run_flow "$udid" "$slug-reduce-transparency" large || failed=1
         reduce_transparency "$udid" false || true
       else
         echo "$slug: Reduce Transparency could not be switched on" | tee -a "$OUT/devices.txt"
+        failed=1
+      fi
+      # Last, so a failed switch back cannot darken the light runs.
+      if xcrun simctl ui "$udid" appearance dark; then
+        run_flow "$udid" "$slug-dark" large || failed=1
+        run_roles "$udid" "$slug" -dark || failed=1
+        xcrun simctl ui "$udid" appearance light || true
+      else
+        echo "$slug: dark mode could not be switched on" | tee -a "$OUT/devices.txt"
         failed=1
       fi
     fi
