@@ -12,7 +12,7 @@ type Call = [method: string, ...args: unknown[]];
 type Result = { data?: unknown; error?: unknown; count?: number | null };
 
 /** A client that records each chain and answers it by table and selected columns. */
-function stubClient(answer: (table: string, select: string) => Result) {
+function stubClient(answer: (table: string, select: string, calls: Call[]) => Result) {
   const chains: { table: string; calls: Call[] }[] = [];
   const client = {
     from(table: string) {
@@ -24,7 +24,7 @@ function stubClient(answer: (table: string, select: string) => Result) {
       }
       query.then = (resolve: (r: Result) => void) => {
         const select = String(chain.calls.find(([method]) => method === "select")?.[1] ?? "");
-        resolve({ data: [], error: null, ...answer(table, select) });
+        resolve({ data: [], error: null, ...answer(table, select, chain.calls) });
       };
       return query;
     },
@@ -80,7 +80,7 @@ describe("readGroupHome", () => {
       chains.find((c) => c.table === table && (!select || c.calls.some(([m, columns]) => m === "select" && columns === select)))!.calls;
     expect(calls("events")).toContainEqual([
       "or",
-      "start_time.gte.2026-11-02T14:00:00.000Z,and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.2026-11-02T14:00:00.000Z))",
+      "start_time.gte.2026-11-02T14:00:00.000Z,and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.2026-11-02T14:00:00.000Z)),series_occurrence_date.gte.2026-11-02T14:00:00.000Z",
     ]);
     expect(calls("events")).toContainEqual(["select", "id, title"]);
     expect(calls("lectures", "id, title, video_url, lecture_date, scripture_reference, created_at")).toContainEqual([
@@ -244,15 +244,21 @@ describe("readGroupHome", () => {
 
 describe("readAnnouncementCounts", () => {
   it("counts each group's published announcements in the member's church", async () => {
-    const { client, chains } = stubClient(() => ({ data: [{ group_id: "a" }, { group_id: "b" }, { group_id: "a" }, { group_id: null }] }));
-    expect(await readAnnouncementCounts(client, viewer, ["a", "b", "c"], NOW)).toEqual({ a: 2, b: 1 });
-    expect(chains[0].calls).toEqual([
-      ["select", "group_id"],
-      ["eq", "org_id", "o1"],
-      ["in", "group_id", ["a", "b", "c"]],
-      ["eq", "is_published", true],
-      ["lte", "published_at", "2026-11-03T14:00:00.000Z"],
-    ]);
+    const totals: Record<string, number> = { a: 1200, b: 1, c: 0 };
+    const { client, chains } = stubClient((_table, _select, calls) => ({
+      data: null,
+      count: totals[String(calls.find(([, column]) => column === "group_id")?.[2])],
+    }));
+    expect(await readAnnouncementCounts(client, viewer, ["a", "b", "c"], NOW)).toEqual({ a: 1200, b: 1 });
+    expect(chains.map((c) => c.calls)).toEqual(
+      ["a", "b", "c"].map((groupId) => [
+        ["select", "id", { count: "exact", head: true }],
+        ["eq", "org_id", "o1"],
+        ["eq", "group_id", groupId],
+        ["eq", "is_published", true],
+        ["lte", "published_at", "2026-11-03T14:00:00.000Z"],
+      ]),
+    );
   });
 
   it("reads nothing for no groups, and fails as a read error", async () => {

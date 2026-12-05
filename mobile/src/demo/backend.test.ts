@@ -71,6 +71,9 @@ describe("demo Home", () => {
     await backend.setReply(viewer, asked.event, "yes");
     expect((await rows()).find((row) => row.reply)?.reply?.status).toBe("yes");
     expect((await backend.event(viewer, groupA, asked.event.id, asked.event.start_time))?.replies).toMatchObject({ mine: "yes" });
+    const other = { ...viewer, userId: "someone-else" };
+    expect((await backend.event(other, groupA, asked.event.id, asked.event.start_time))?.replies).toMatchObject({ mine: null });
+    expect((await backend.groupHome(other, groupA)).rsvps).toEqual([]);
   });
 });
 

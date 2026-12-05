@@ -105,13 +105,20 @@ function GroupHome() {
   useReplyChanges((change) =>
     updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, change.status) } : held)),
   );
-  const [savingReply, setSavingReply] = useState<string | null>(null);
+  const [savingReplies, setSavingReplies] = useState<ReadonlySet<string>>(new Set());
+  const setSaving = (id: string, saving: boolean) =>
+    setSavingReplies((ids) => {
+      const next = new Set(ids);
+      if (saving) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   async function reply(row: WeekReply, chosen: RsvpStatus) {
     // Tapping the current answer again clears it, as on the web.
     const next = row.status === chosen ? null : chosen;
-    setSavingReply(replyId(row));
+    setSaving(replyId(row), true);
     const result = await backend.setReply(viewer, row.event, next);
-    setSavingReply(null);
+    setSaving(replyId(row), false);
     if (!result.ok) {
       Alert.alert("Not saved", result.message);
       return;
@@ -163,7 +170,7 @@ function GroupHome() {
             <WeekRows
               rows={home.weekRows ?? []}
               celebrations={home.celebrations ?? []}
-              savingReply={savingReply}
+              savingReplies={savingReplies}
               onOpen={open}
               onReply={(row, status) => void reply(row, status)}
             />

@@ -76,14 +76,14 @@ function WeekRowCard({
 export function WeekRows({
   rows,
   celebrations,
-  savingReply,
+  savingReplies,
   onOpen,
   onReply,
 }: {
   rows: WeekRow[];
   celebrations: CelebrationRow[];
-  /** The replyId() of the reply being saved. */
-  savingReply: string | null;
+  /** The replyId() of each reply being saved. */
+  savingReplies: ReadonlySet<string>;
   onOpen: (open: HomeOpen) => void;
   onReply: (reply: WeekReply, status: RsvpStatus) => void;
 }) {
@@ -93,7 +93,7 @@ export function WeekRows({
         <WeekRowCard
           key={row.key}
           row={row}
-          saving={!!row.reply && savingReply === replyId(row.reply)}
+          saving={!!row.reply && savingReplies.has(replyId(row.reply))}
           onOpen={onOpen}
           onReply={onReply}
         />

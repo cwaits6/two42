@@ -118,27 +118,14 @@ export async function readGroupHome(
   // "This week" lists a serving date up to six days out.
   const lastServingDate = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * DAY_MS).toISOString().slice(0, 10);
 
-  async function readEvents(): Promise<Event[] | null> {
-    const all: Event[] = [];
+  /** Every row of a read too long for one response; `page` must order its rows the same way each time. */
+  async function paged<T>(name: HomeReadName, page: (from: number, to: number) => PromiseLike<Result>): Promise<T[] | null> {
+    const all: T[] = [];
     for (let from = 0; ; from += PAGE) {
-      const page = await rows<Event>(
-        "events",
-        client
-          .from("events")
-          .select(eventColumns)
-          .eq("org_id", viewer.orgId)
-          .eq("group_id", groupId)
-          .or(
-            `start_time.gte.${eventsSince},` +
-              `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince}))`,
-          )
-          .order("start_time")
-          .order("id")
-          .range(from, from + PAGE - 1),
-      );
-      if (!page) return null;
-      all.push(...page);
-      if (page.length < PAGE) return all;
+      const got = await rows<T>(name, page(from, from + PAGE - 1));
+      if (!got) return null;
+      all.push(...got);
+      if (got.length < PAGE) return all;
     }
   }
 
@@ -158,14 +145,32 @@ export async function readGroupHome(
   }
 
   const [events, rsvps, lessonCount, directory, roster, signups, lessons, announcements, answeredAt, board] = await Promise.all([
-    readEvents(),
-    rows<ReplyRow>(
-      "rsvps",
+    paged<Event>("events", (from, to) =>
+      client
+        .from("events")
+        .select(eventColumns)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        // A date moved to before the window still replaces the one it stood on, so it is read by that date too.
+        .or(
+          `start_time.gte.${eventsSince},` +
+            `and(recurrence_frequency.not.is.null,or(recurrence_until.is.null,recurrence_until.gte.${eventsSince})),` +
+            `series_occurrence_date.gte.${eventsSince}`,
+        )
+        .order("start_time")
+        .order("id")
+        .range(from, to),
+    ),
+    // A moved date keeps the replies of the day it stood on, however long ago, so no date bounds this read.
+    paged<ReplyRow>("rsvps", (from, to) =>
       client
         .from("rsvps")
         .select("event_id, user_id, status, occurrence_date")
         .eq("org_id", viewer.orgId)
-        .eq("user_id", viewer.userId),
+        .eq("user_id", viewer.userId)
+        .order("event_id")
+        .order("occurrence_date")
+        .range(from, to),
     ),
     countLessons(),
     attempt("directory", sources.directory),
@@ -262,18 +267,24 @@ export async function readAnnouncementCounts(
   now: Date = new Date(),
 ): Promise<Record<string, number>> {
   if (groupIds.length === 0) return {};
-  const { data, error } = await client
-    .from("announcements")
-    .select("group_id")
-    .eq("org_id", viewer.orgId)
-    .in("group_id", groupIds)
-    .eq("is_published", true)
-    .lte("published_at", now.toISOString());
-  if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }));
+  const nowIso = now.toISOString();
+  // Counted by the database, one group at a time: counting returned rows would stop at the response's row cap.
+  const results = await Promise.all(
+    groupIds.map((groupId) =>
+      client
+        .from("announcements")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .eq("is_published", true)
+        .lte("published_at", nowIso),
+    ),
+  );
   const counts: Record<string, number> = {};
-  for (const { group_id } of (data ?? []) as { group_id: string | null }[]) {
-    if (group_id) counts[group_id] = (counts[group_id] ?? 0) + 1;
-  }
+  results.forEach(({ count, error }, index) => {
+    if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }));
+    if (count) counts[groupIds[index]] = count;
+  });
   return counts;
 }
 

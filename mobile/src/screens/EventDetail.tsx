@@ -39,7 +39,7 @@ function directionsUrl(location: string): string {
 /** One date of an event, read on its own so it works as a screen and as a pane beside the list. */
 export function EventDetail({ eventId, occurrence }: { eventId: string; occurrence: string | null }) {
   const { viewer, group } = useGroup();
-  const { state, reload, refresh, setData } = useLoad(
+  const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
     [group.groupId, eventId, occurrence],
     "/g/[groupId]/calendar/[id]",
@@ -52,7 +52,8 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
     const shown = state.status === "ready" ? state.data : null;
     if (!shown?.replies || shown.replies === "unavailable") return;
     const key = replyKey(shown.event, viewer.timeZone);
-    if (key.eventId === change.eventId && key.date === change.date && shown.replies.mine !== change.status) refresh();
+    // Even one that matches what is shown: a read still in flight may hold the answer before it.
+    if (key.eventId === change.eventId && key.date === change.date) refresh();
   });
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
@@ -78,11 +79,11 @@ export function EventDetail({ eventId, occurrence }: { eventId: string; occurren
       Alert.alert("Not saved", result.message);
       return;
     }
-    const count = (s: RsvpStatus, n: number) =>
-      n + (next === s ? 1 : 0) - (replies.mine === s && next !== s ? 1 : 0);
-    setData({
-      ...detail,
-      replies: { ...replies, mine: next, going: count("yes", replies.going), maybe: count("maybe", replies.maybe) },
+    updateData((held) => {
+      if (!held?.replies || held.replies === "unavailable") return held;
+      const was = held.replies;
+      const count = (s: RsvpStatus, n: number) => n + (next === s ? 1 : 0) - (was.mine === s && next !== s ? 1 : 0);
+      return { ...held, replies: { ...was, mine: next, going: count("yes", was.going), maybe: count("maybe", was.maybe) } };
     });
     const key = replyKey(event, zone);
     publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });

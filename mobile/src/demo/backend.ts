@@ -438,7 +438,8 @@ export function createDemoBackend(): Backend {
   const events = seedEvents();
   const announcements = seedAnnouncements();
   const prayer = seedPrayer();
-  const replies = new Map<string, RsvpStatus>();
+  const replies = new Map<string, Map<string, RsvpStatus>>();
+  const repliesOf = (userId: string) => replies.get(userId) ?? new Map<string, RsvpStatus>();
   const praying = new Map<string, Set<string>>();
   const profileEdits = new Map<string, Partial<OwnProfile>>();
   const householdEdits = new Map<string, Partial<DirectoryHousehold>>();
@@ -537,7 +538,7 @@ export function createDemoBackend(): Backend {
       );
     },
 
-    async event(_viewer, groupId, eventId, occurrence) {
+    async event(viewer, groupId, eventId, occurrence) {
       const anchor = events.find((e) => e.group_id === groupId && e.id === eventId);
       if (!anchor) return null;
       const now = new Date();
@@ -562,7 +563,7 @@ export function createDemoBackend(): Backend {
             meeting_lead_minutes: series.meeting_lead_minutes,
           }
         : shown;
-      const mine = replies.get(replyId(shown)) ?? null;
+      const mine = repliesOf(viewer.userId).get(replyId(shown)) ?? null;
       // The seed's three going and the rest maybe, as its rsvps insert sets them.
       const seededGoing = anchor.id === "e0000000-0000-0000-0000-000000000003" ? 3 : 0;
       return {
@@ -580,9 +581,11 @@ export function createDemoBackend(): Backend {
       };
     },
 
-    async setReply(_viewer, e, status) {
-      if (status) replies.set(replyId(e), status);
-      else replies.delete(replyId(e));
+    async setReply(viewer, e, status) {
+      const mine = repliesOf(viewer.userId);
+      if (status) mine.set(replyId(e), status);
+      else mine.delete(replyId(e));
+      replies.set(viewer.userId, mine);
       return { ok: true };
     },
 
@@ -896,7 +899,7 @@ export function createDemoBackend(): Backend {
       const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
       return {
         events: events.filter((e) => e.group_id === groupId),
-        rsvps: [...replies].map(([key, status]) => {
+        rsvps: [...repliesOf(viewer.userId)].map(([key, status]) => {
           const [event_id, occurrence_date] = key.split(":");
           return { event_id, user_id: viewer.userId, status, occurrence_date };
         }),

@@ -61,13 +61,19 @@ describe("an event's page and replies saved elsewhere", () => {
     expect(readEvent).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves the page alone for a reply to another date or event, or one it already shows", async () => {
+  it("leaves the page alone for a reply to another date or event", async () => {
     readEvent.mockResolvedValue(detail("yes"));
     await show();
     await act(async () => publishReply({ eventId: "potluck", date: "2020-01-01", status: "no" }));
     await act(async () => publishReply({ eventId: "another", date, status: "no" }));
-    await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
     expect(readEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads again for a reply to this date that matches what it shows, so an older read can't land over it", async () => {
+    readEvent.mockResolvedValue(detail("yes"));
+    await show();
+    await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
+    await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
   });
 
   it("tells Home when a reply is saved here, without reading itself again", async () => {
