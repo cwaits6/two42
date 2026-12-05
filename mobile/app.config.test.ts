@@ -111,3 +111,13 @@ describe("payment apps", () => {
     expect(built.ios?.infoPlist?.LSApplicationQueriesSchemes).toEqual(["venmo"]);
   });
 });
+
+describe("the app version", () => {
+  it("is the release's version, which the release PR writes into app.config.ts", () => {
+    const { built } = loadConfig({}) as { built: { version?: string } };
+    const fs = jest.requireActual<typeof import("node:fs")>("node:fs");
+    const path = jest.requireActual<typeof import("node:path")>("node:path");
+    const release = JSON.parse(fs.readFileSync(path.join(__dirname, "../.release-please-manifest.json"), "utf8"))["."];
+    expect(built.version).toBe(release);
+  });
+});
