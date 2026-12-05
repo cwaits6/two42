@@ -66,7 +66,7 @@ describe("the Group tab", () => {
   it("shows a member the group's pages under its name, and nothing of their own account", async () => {
     await renderGroup("member", false);
     expect(screen.getByText("GROUP A")).toBeTruthy();
-    expect(rows()).toEqual(["Announcements", "Lessons", "Give", "About, On the web"]);
+    expect(rows()).toEqual(["Announcements", "Lessons", "Give", "About"]);
     expect(screen.queryByText("LEADER")).toBeNull();
     expect(waiting).not.toHaveBeenCalled();
   });
@@ -103,6 +103,12 @@ describe("the Group tab", () => {
     await renderGroup("member", false);
     await fireEvent.press(screen.getByLabelText("Lessons"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/lessons");
+  });
+
+  it("opens About in the app", async () => {
+    await renderGroup("member", false);
+    await fireEvent.press(screen.getByLabelText("About"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/about");
     expect(openWeb).not.toHaveBeenCalled();
   });
 });
@@ -151,6 +157,7 @@ describe("the profile menu", () => {
     ["Household", "/profile/household"],
     ["Notifications", "/profile/notifications"],
     ["Settings, Email and password", "/profile/settings"],
+    ["Find a group", "/profile/find-a-group"],
   ])("opens %s inside the sheet", async (label, target) => {
     mockViewer = viewer("member");
     await render(<ProfileMenu />);

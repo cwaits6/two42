@@ -1,4 +1,4 @@
-export type GroupChoice = { kind: "group"; groupId: string } | { kind: "all" };
+export type GroupChoice = { kind: "group"; groupId: string } | { kind: "all" } | { kind: "find" };
 
 let chosen: GroupChoice | null = null;
 
@@ -14,6 +14,10 @@ export const groupSwitch = {
   },
   chooseAll() {
     chosen = { kind: "all" };
+  },
+  /** Find a group, which opens over the group screen once the sheet has closed. */
+  findAGroup() {
+    chosen = { kind: "find" };
   },
   take(): GroupChoice | null {
     const choice = chosen;

@@ -44,7 +44,7 @@ export default function ProfileMenu() {
           </RowGroup>
         ) : null}
         <RowGroup>
-          <Row icon="magnifyingglass" label="Find a group" onPress={() => openWeb("/find-a-group")} />
+          <Row icon="magnifyingglass" label="Find a group" onPress={here("find-a-group")} />
         </RowGroup>
         <RowGroup>
           <Row icon="questionmark.circle" label="Help" onPress={() => openWeb(HELP_URL)} />

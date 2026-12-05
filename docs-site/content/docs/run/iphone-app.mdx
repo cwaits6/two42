@@ -29,6 +29,9 @@ sources:
   - "mobile/src/app/(member)/profile/household.tsx"
   - "mobile/src/app/(member)/profile/household-edit.tsx"
   - "mobile/src/app/(member)/profile/household-member/[id].tsx"
+  - "mobile/src/screens/groups/**"
+  - "mobile/src/screens/about/**"
+  - "mobile/src/screens/GroupsView.tsx"
 ---
 
 The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
@@ -54,7 +57,7 @@ Home shows the chosen group, top to bottom:
 
 A section that couldn't load says so and offers **Try again**; the rest of Home still shows.
 
-With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". **Find a group**, beside **Your groups**, opens Find a group on the web. It shows when your church lists groups to join.
+With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". **Find a group**, beside **Your groups**, opens the app's own Find a group. It shows when your church lists groups to join.
 
 The To do list, the serving cards and the Supper club card on the web's Home are not in the app yet.
 
@@ -80,7 +83,7 @@ The Group tab shows the chosen group's name and its pages:
 
 A leader of the group, or someone the leader has given Manage members or Manage teams, also sees **Group settings** under **Leader**. When requests to join the group are waiting, the row says how many, for example "2 waiting".
 
-A row that says **On the web** opens that page of two42 in a browser inside the app. About and Group settings do this. **Lessons** and **Give** open in the app.
+A row that says **On the web** opens that page of two42 in a browser inside the app. Group settings does this. **Lessons**, **About** and **Give** open in the app.
 
 ### Lessons
 
@@ -139,6 +142,35 @@ The profile menu opens over the tab you are on. **Done** closes it and returns y
 - Under **Suggested from your church's records**, choose **Add to household** or **Dismiss** for each child the church lists in the family.
 
 Everyone else in the household sees the same page without those controls.
+### About
+
+**Group** › **About** shows the group's summary, its **Meeting time and place** when the group has one, and **Leadership**: each person's photo, name, title and bio. A group with no summary says "The group summary hasn't been written yet.", and an empty list says "No one listed yet."
+
+A leader of the group also has **Edit** at the top, which opens **Edit About**:
+
+- **Summary** is plain text, one paragraph to a line. A summary written on the web with headings, lists, links, bold or italic shows "This summary has formatting. Edit it on the web." and can't be changed in the app, so the app never removes that formatting.
+- **Leadership** lists who is on the page. **Add member** lists the group's members who aren't on it yet, with a search; choosing one opens their **Title** and **Bio**. The **…** button beside a person has **Edit**, **Move up**, **Move down** and **Remove from page**. Removing someone from the page leaves them in the group.
+- **Save** stores everything at once and returns to About. The web shows the change straight away. **Cancel** asks before it throws changes away.
+
+Meeting time and place is changed in Group settings, on the web.
+
+### Find a group
+
+**Find a group** opens the app's own list from the profile menu, from **Switch group**, from **All groups** Home, and from the screen a member with no group sees. Each group shows its name, how many members it has and when and where it meets, then one of these:
+
+- **Join**, for a group anyone in the church can join. You are in the group at once, and it is in **Switch group** straight away.
+- **Request to join**, for a group whose leader approves new members. The row then says **Request sent** until the leader answers.
+- **You are a member**, **You lead this group** or **Private · invite only**.
+
+**Directory** › **Groups** lists the same groups. Tapping a group that says **Join** or **Request to join** there does the same thing.
+
+Above the list is the button your church's setting gives you:
+
+- **Add a group** opens a form for the **Group name** and its **Meeting time and place**. **Add group** adds it with you as its leader. A church admin can also pick another **Leader**; then the admin is not a member of the group.
+- **Request a group** opens the same form. **Send request** sends it to a church admin, and the list shows "Waiting for approval:" with the group's name until it is approved.
+- Neither shows where only church admins add groups.
+
+A church that has turned off finding groups shows no list. The button still shows wherever the church's setting gives one, and members join a group by asking its leader to add them.
 
 ### Light and dark
 

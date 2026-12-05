@@ -1,12 +1,13 @@
 import type { DirectoryPerson, DirectoryRead, GroupMembership } from "@/data/types";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
+import { joinedRow } from "@/screens/groups/joinAction";
 import { backend } from "@/services";
 import { discoveryRowSubtitle, joinRowState, memberCountLabel, type JoinRowState } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
@@ -19,8 +20,8 @@ const STANDING: Record<JoinRowState, string> = {
   member: "You are a member",
   private: "Private · invite only",
   requested: "Request sent",
-  join: "Join on the web",
-  request: "Request to join on the web",
+  join: "Join",
+  request: "Request to join",
 };
 
 const ownStanding = (group: GroupMembership) => (group.isLeader ? STANDING.leads : STANDING.member);
@@ -35,7 +36,7 @@ export function rosterPeople(directory: Pick<DirectoryRead, "people" | "rosters"
 
 /**
  * The church's groups: the member's own first, each opening its roster, then the groups they may find, which
- * they join on the web. Without that read the member's own groups still show, from their memberships.
+ * they join or ask to join here. Without that read the member's own groups still show, from their memberships.
  */
 export function GroupsView({
   directory,
@@ -53,7 +54,13 @@ export function GroupsView({
 }) {
   const { viewer, group } = useGroup();
   const { reload: reloadMemberships } = useMember();
-  const { state, reload, refresh } = useLoad(() => backend.directoryGroups(viewer), [group.groupId], "/g/[groupId]/directory");
+  const { state, reload, refresh, updateData } = useLoad(
+    () => backend.directoryGroups(viewer),
+    [group.groupId],
+    "/g/[groupId]/directory",
+  );
+  // A second tap while join_group() is answering would be refused as already joined.
+  const [joining, setJoining] = useState<string | null>(null);
   const pulled = useRef(refreshes);
   useEffect(() => {
     if (pulled.current === refreshes) return;
@@ -79,24 +86,31 @@ export function GroupsView({
           const mine = row.viewer_role ? memberships.find((g) => g.groupId === row.id) : undefined;
           if (mine) return own(mine, row.member_count);
           const standing = joinRowState(row);
-          const joinable = standing === "join" || standing === "request";
+          const joinable = (standing === "join" || standing === "request") && joining !== row.id;
           return (
             <Row
               key={row.id}
               label={row.name}
               detail={`${discoveryRowSubtitle(row)} · ${STANDING[standing]}`}
-              // The in-app browser resolves when it is closed, so a join made there shows on return. The
-              // memberships are read again too: without the new one the row has no roster to open.
+              // join_group() decides whether this joins or files a request. The memberships are read again
+              // too: without the new one the row has no roster to open.
               onPress={
                 joinable
-                  ? () =>
-                      void openWeb("/find-a-group").then(() => {
+                  ? () => {
+                      setJoining(row.id);
+                      void backend.joinGroup(row.id).then((joined) => {
+                        if (joined.ok) updateData((rows) => rows.map((r) => (r.id === row.id ? joinedRow(r, joined.outcome) : r)));
+                        else Alert.alert(joined.message);
+                        setJoining(null);
                         refresh();
                         reloadMemberships();
-                      })
+                      });
+                    }
                   : undefined
               }
-              accessibilityHint={joinable ? "Opens Find a group on the web" : undefined}
+              accessibilityHint={
+                standing === "join" ? "Joins this group" : standing === "request" ? "Asks its leader to let you join" : undefined
+              }
             />
           );
         })

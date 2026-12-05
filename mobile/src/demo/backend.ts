@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 
 import type { AuthEvent, AuthPort } from "@/auth/session";
+import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend } from "@/data/backend";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import type { GroupHomeReads } from "@/data/homeReads";
@@ -23,7 +24,10 @@ import type {
   PrayerWallRow,
   RsvpStatus,
 } from "@/data/types";
-import type { DiscoverableGroup } from "@/shared/joining";
+import type { LeaderEntry } from "@/shared/aboutChanges";
+import { failureMessage } from "@/shared/errorCopy";
+import { creationActionFor, groupCreationErrorMessage } from "@/shared/groupCreation";
+import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
@@ -44,7 +48,7 @@ import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
-import type { DemoPerson } from "./types";
+import type { DemoGroup, DemoPerson } from "./types";
 
 // Content from supabase/seed.sql, with its times worked out the way the seed
 // does: relative to this week in the seed church's zone.
@@ -301,6 +305,46 @@ const WAITING: Record<string, number> = { [GROUP_A]: 1, [GROUP_B]: 2 };
 
 const person = (id: string): Person => ACCOUNTS.find((p) => p.id === id)!;
 
+// The seed's groups all ask for approval. This one, which only the demo has, is open, so the
+// simulator flow can join a group as well as ask to join one.
+const OPEN_GROUP: DemoGroup = {
+  id: "c0000000-0000-0000-0000-00000000000d",
+  name: "Group D",
+  description: "Meets Saturday mornings.",
+};
+const OPEN_GROUP_LEADER = "a0000000-0000-0000-0000-000000000124";
+
+type DemoAbout = { summary: string | null; leaders: LeaderEntry[] };
+
+const paragraphs = (...lines: string[]) =>
+  JSON.stringify(lines.map((text) => ({ type: "paragraph", content: [{ type: "text", text, styles: {} }] })));
+
+// The seed has no About pages; these give the simulator flow a written page, and Group C the empty one.
+function seedAbout(): Map<string, DemoAbout> {
+  return new Map([
+    [
+      GROUP_A,
+      {
+        summary: paragraphs(
+          "We read through a book of the Bible together and pray for one another.",
+          "Everyone is welcome. Come as you are and bring a friend.",
+        ),
+        leaders: [
+          { profile_id: DEMO_ADMIN_ID, title: "Leader", bio: "Has led Group A since it started." },
+          { profile_id: "a0000000-0000-0000-0000-000000000101", title: "Host", bio: "" },
+        ],
+      },
+    ],
+    [
+      GROUP_B,
+      {
+        summary: paragraphs("A teaching hour before the service, with time for questions."),
+        leaders: [{ profile_id: "a0000000-0000-0000-0000-000000000116", title: "Leader", bio: "Teaches most weeks." }],
+      },
+    ],
+  ]);
+}
+
 function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
   const row = (
     id: string,
@@ -486,6 +530,21 @@ export function createDemoBackend(): Backend {
     return { id, family_name, address_line1: null, city: null, state: null, postal_code: null, phone_home: null };
   };
 
+  const addedGroups: DemoGroup[] = [OPEN_GROUP];
+  const joins: { personId: string; groupId: string; leader: boolean }[] = [
+    { personId: OPEN_GROUP_LEADER, groupId: OPEN_GROUP.id, leader: true },
+  ];
+  const joinRequests = new Set<string>();
+  const groupRequests: { id: string; name: string; by: string }[] = [];
+  const aboutPages = seedAbout();
+  const allGroups = () => [...DEMO_GROUPS, ...addedGroups];
+  /** A person's groups: the seeded ones, then those joined or added since. */
+  const groupsOf = (p: Person) => [
+    ...p.groups,
+    ...joins.filter((j) => j.personId === p.id).map((j) => ({ id: j.groupId, leader: j.leader })),
+  ];
+  const aboutPerson = (id: string): AboutPerson => ({ id, ...named(id), title: null, avatar_url: photoOf(id) });
+
   const me = () => person(state.session!.user.id);
   /** A person's name as a profile read returns it: the seeded name with their profile edits over it. */
   const named = (id: string) => {
@@ -506,7 +565,7 @@ export function createDemoBackend(): Backend {
     const edited = profileEdits.get(id)?.avatar_url;
     return edited !== undefined ? edited : demoStoredPhoto(id);
   };
-  const inGroup = (groupId: string) => ACCOUNTS.filter((p) => p.groups.some((g) => g.id === groupId));
+  const inGroup = (groupId: string) => ACCOUNTS.filter((p) => groupsOf(p).some((g) => g.id === groupId));
   const peopleIn = (householdId: string) =>
     [
       ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => ({
@@ -594,9 +653,9 @@ export function createDemoBackend(): Backend {
     },
 
     async memberships() {
-      return me().groups.map((g) => ({
+      return groupsOf(me()).map((g) => ({
         groupId: g.id,
-        name: DEMO_GROUPS.find((group) => group.id === g.id)!.name,
+        name: allGroups().find((group) => group.id === g.id)!.name,
         isLeader: g.leader,
         permissions: [],
         color: "#B85C38",
@@ -918,17 +977,18 @@ export function createDemoBackend(): Backend {
     },
 
     async directoryGroups() {
-      const own = new Map(me().groups.map((g) => [g.id, g.leader ? ("leader" as const) : ("member" as const)]));
-      return DEMO_GROUPS.map(
+      const self = me();
+      const own = new Map(groupsOf(self).map((g) => [g.id, g.leader ? ("leader" as const) : ("member" as const)]));
+      return allGroups().map(
         (g): DiscoverableGroup => ({
           id: g.id,
           name: g.name,
           description: g.description,
           member_count: inGroup(g.id).length,
           is_private: false,
-          join_policy: "approval",
+          join_policy: g.id === OPEN_GROUP.id ? "open" : "approval",
           viewer_role: own.get(g.id) ?? null,
-          request_status: null,
+          request_status: joinRequests.has(`${self.id}:${g.id}`) ? "pending" : null,
           color: null,
         }),
       ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
@@ -1255,6 +1315,105 @@ export function createDemoBackend(): Backend {
 
     async lessonSeries(_viewer, groupId, id) {
       return demoSeries(groupId, id);
+    },
+
+    // The seed church's settings: groups are listed, and a member asks a church admin for a new one.
+    async findAGroup(viewer) {
+      const creation = creationActionFor("approval", viewer.role === "admin");
+      return {
+        discoveryOn: true,
+        creation,
+        groups: await this.directoryGroups(viewer),
+        pendingRequests:
+          creation?.kind === "request"
+            ? groupRequests.filter((r) => r.by === viewer.userId).map(({ id, name }) => ({ id, name }))
+            : [],
+      };
+    },
+
+    async joinGroup(groupId) {
+      const self = me();
+      if (!allGroups().some((g) => g.id === groupId)) return { ok: false, message: joinErrorMessage("GJ001") };
+      if (groupsOf(self).some((g) => g.id === groupId)) return { ok: false, message: joinErrorMessage("GJ003") };
+      if (groupId === OPEN_GROUP.id) {
+        joins.push({ personId: self.id, groupId, leader: false });
+        return { ok: true, outcome: "joined" };
+      }
+      joinRequests.add(`${self.id}:${groupId}`);
+      return { ok: true, outcome: "requested" };
+    },
+
+    async addGroup(viewer, group, leaderId) {
+      if (viewer.role !== "admin") return { ok: false, message: groupCreationErrorMessage("GC001") };
+      const leader = leaderId ?? viewer.userId;
+      const groupId = `c1000000-0000-0000-0000-${String(addedGroups.length).padStart(12, "0")}`;
+      addedGroups.push({ id: groupId, name: group.name, description: group.description ?? "" });
+      joins.push({ personId: leader, groupId, leader: true });
+      return { ok: true, groupId, viewerIsLeader: leader === viewer.userId };
+    },
+
+    async requestGroup(viewer, group) {
+      if (groupRequests.some((r) => r.by === viewer.userId && r.name === group.name)) {
+        return { ok: false, message: "You already asked for a group with this name." };
+      }
+      const request = { id: `c2000000-0000-0000-0000-${String(groupRequests.length + 1).padStart(12, "0")}`, name: group.name };
+      groupRequests.push({ ...request, by: viewer.userId });
+      return { ok: true, request };
+    },
+
+    async leaderChoices(viewer) {
+      if (viewer.role !== "admin") return [];
+      return ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id)))
+        .map((p) => ({ id: p.id, ...named(p.id) }))
+        .sort(
+          (a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
+        )
+        .map((p) => ({ id: p.id, name: [p.preferred_name || p.first_name, p.last_name].filter(Boolean).join(" ") }));
+    },
+
+    async groupAbout(_viewer, groupId) {
+      const page = aboutPages.get(groupId);
+      return {
+        summary: page?.summary ?? null,
+        meeting: allGroups().find((g) => g.id === groupId)?.description || null,
+        leaders: (page?.leaders ?? []).map((leader) => ({ ...leader, person: aboutPerson(leader.profile_id) })),
+      };
+    },
+
+    async aboutCandidates(_viewer, groupId) {
+      return inGroup(groupId)
+        .filter((p) => p.email)
+        .map((p) => aboutPerson(p.id))
+        .sort(
+          (a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
+        );
+    },
+
+    async saveAbout(_viewer, groupId, changes) {
+      if (!groupsOf(me()).some((g) => g.id === groupId && g.leader)) {
+        return { ok: false, message: failureMessage("save the About page") };
+      }
+      const page = aboutPages.get(groupId) ?? { summary: null, leaders: [] };
+      let leaders = page.leaders;
+      if (changes.leaders) {
+        const { added, edited, removed, order } = changes.leaders;
+        const listed = new Set(leaders.map((l) => l.profile_id));
+        if (edited.some((l) => !listed.has(l.profile_id))) return { ok: false, message: ENTRY_REMOVED };
+        const members = new Set(inGroup(groupId).map((p) => p.id));
+        if (added.some((l) => !listed.has(l.profile_id) && !members.has(l.profile_id))) {
+          return { ok: false, message: NOT_A_MEMBER };
+        }
+        leaders = leaders
+          .filter((l) => !removed.includes(l.profile_id))
+          .map((l) => ({ ...l, ...edited.find((e) => e.profile_id === l.profile_id) }));
+        leaders.push(...added.filter((l) => !listed.has(l.profile_id)));
+        if (order) {
+          const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+          leaders = [...leaders].sort((a, b) => place(a.profile_id) - place(b.profile_id));
+        }
+      }
+      aboutPages.set(groupId, { summary: changes.summary ?? page.summary, leaders });
+      return { ok: true };
     },
   };
 }

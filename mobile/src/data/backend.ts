@@ -1,4 +1,5 @@
 import type { AuthPort } from "@/auth/session";
+import type { AboutChanges } from "@/shared/aboutChanges";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
@@ -7,6 +8,8 @@ import type { ReplyRow } from "@/shared/replies";
 import type { GroupHomeReads } from "./homeReads";
 import type { GiveRead } from "./giving";
 import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
+import type { AboutPerson, GroupAbout } from "./about";
+import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice, NewGroup } from "./groupFinding";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
 import type { HouseholdPersonRow } from "./householdMembers";
@@ -159,4 +162,19 @@ export type Backend = {
   lesson(viewer: Viewer, groupId: string, id: string): Promise<LessonRead | null>;
   /** One series and its lessons; null when the group has no such series. */
   lessonSeries(viewer: Viewer, groupId: string, id: string): Promise<SeriesRead | null>;
+  /** What Find a group lists and offers: the groups the member may find, the church's add or request button, and their requests still waiting. */
+  findAGroup(viewer: Viewer): Promise<GroupFinding>;
+  /** Joins an open group at once, or files a request to join one that asks for approval. */
+  joinGroup(groupId: string): Promise<JoinResult>;
+  addGroup(viewer: Viewer, group: NewGroup, leaderId: string | null): Promise<GroupAdded>;
+  /** Asks the church for a new group; a church admin reviews it. */
+  requestGroup(viewer: Viewer, group: NewGroup): Promise<GroupRequested>;
+  /** The people a church admin may name as a new group's leader. */
+  leaderChoices(viewer: Viewer): Promise<LeaderChoice[]>;
+  /** The group's About page: its summary, meeting time and place, and Leadership list. */
+  groupAbout(viewer: Viewer, groupId: string): Promise<GroupAbout>;
+  /** The group's approved members, whom a leader may add to the Leadership list. */
+  aboutCandidates(viewer: Viewer, groupId: string): Promise<AboutPerson[]>;
+  /** Saves only what the leader changed on the About page. */
+  saveAbout(viewer: Viewer, groupId: string, changes: AboutChanges): Promise<WriteResult>;
 };

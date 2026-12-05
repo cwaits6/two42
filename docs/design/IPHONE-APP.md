@@ -82,6 +82,8 @@ A row whose page is still on the web shows **On the web** and opens it in the in
 
 **Give** is a pushed list of the group's funds. A fund opens in place, one at a time, and each payment method has one button that opens the payment app or copies the account; the app takes no payments. Adding, editing and reviewing funds, and the funds hidden from members, stay on the web, behind a **Manage funds** row for whoever may add a fund. Give needs App Review's confirmation under App Store Review Guidelines 3.2.1(vii) and 3.2.2(iv) before a store build ships with it.
 
+**About** is a pushed page: the group's name, its summary, **Meeting time and place** when set, and **Leadership**. A leader has **Edit** in the header, which opens **Edit About** as a modal with **Cancel** and **Save** and its own stack: the list, **Add member** with the header's search bar, and one person's **Title** and **Bio** with **Done**. Each Leadership entry has a **…** button for **Edit**, **Move up**, **Move down** and **Remove from page**. The summary is edited as plain text; one that holds formatting is shown read-only there and edited on the web.
+
 ## Profile menu
 
 The photo in the header opens a list of rows, the app's version of the web's account menu, in this order:
@@ -94,6 +96,8 @@ The photo in the header opens a list of rows, the app's version of the web's acc
 6. **Find a group**
 7. **Help**, **Privacy**, **Terms**
 8. **Sign out**, set apart as the last row, with the app's version beneath it
+
+**Find a group** is a page inside the sheet: the church's **Add a group** or **Request a group** button, then each group with **Join**, **Request to join** or the member's standing in it. The button opens its form as a modal with **Cancel** and **Add group** or **Send request**. The same list opens as its own sheet, with **Done**, from the group switcher and from the screen a member with no group sees; **Directory** › **Groups** joins and requests in place.
 
 It opens as a sheet over the current tab, with **Done** at the top right. Its pages, My profile, Household and Church admin's pages among them, open inside the sheet with a back button, so closing it returns the person to where they were.
 

@@ -9,7 +9,6 @@ import { countsLine, nextLine, readAllGroupsHome, type GroupCounts } from "@/mem
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
 import { groupInitials } from "@/shared/groups";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -110,8 +109,7 @@ export function AllGroupsHome() {
                 <Button
                   kind="plain"
                   label="Find a group"
-                  accessibilityHint="Opens Find a group on the web"
-                  onPress={() => void openWeb("/find-a-group")}
+                  onPress={() => router.push("/find-a-group")}
                   testID="all-groups-find"
                 />
               ) : null}

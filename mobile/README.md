@@ -3,8 +3,8 @@
 The member app: Home, Calendar, Prayer, Directory and Group for the groups a
 member belongs to. It is an Expo (React Native) app that talks to the same
 Supabase backend as the web app, signed in as the member, so row-level
-security decides what it can read. Leader, church admin and operator pages
-stay on the web; the Group tab and the profile menu link out to them.
+security decides what it can read. Group settings, church admin and operator
+pages stay on the web; the Group tab and the profile menu link out to them.
 
 This folder is its own project with its own `package.json`. It is not part of
 the web app's build: the root `tsconfig.json`, `eslint.config.mjs` and
@@ -43,7 +43,9 @@ environment variables for builds:
 `EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
 `supabase/seed.sql`; a unit test fails when the two drift apart. It adds one
 member the seed doesn't have, `riley.sampleton@example.test`, who has
-first-time setup still to do; `.maestro/setup.yaml` signs in as them. Only the
+first-time setup still to do; `.maestro/setup.yaml` signs in as them. It also
+has a fourth group, Group D, which is open to join where the seed's three ask
+for approval, and About pages for Group A and Group B. Only the
 simulator checks in CI use it, and
 `app.config.ts` refuses it in any EAS build.
 
@@ -79,9 +81,11 @@ the runner has) at the default and the largest accessibility text size, as a
 member. On that iPhone it also runs `.maestro/roles.yaml` as a leader and as
 the church admin, through Home, the Group tab, the profile menu, the Directory and
 the Household page, `.maestro/directory.yaml` as a member through the Directory's filters and
-entries and the household pages, the tab flow once more with Reduce Transparency on, and then
-the member, leader and church admin flows again with the simulator in dark mode
-(their screenshots end in `-dark`). Each
+entries and the household pages, `.maestro/groups.yaml` (About, Edit About, Find a group and the
+Add or Request a group form) as a member, a leader and the church admin, the tab
+flow once more with Reduce Transparency on, and then, with the simulator in
+dark mode, the tab flow at the default text size, the roles flows and the
+groups flows again (their screenshots end in `-dark`). Each
 flow is stopped after ten minutes and counted as failed. Weekly, and when run
 by hand from the Actions tab, the same job covers every screen shape: an
 iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the

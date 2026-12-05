@@ -11,5 +11,10 @@ export default function ProfileStack() {
   const { viewer } = useMember();
   // A link can open this route for an account with no profile; its pages all read one.
   if (!viewer) return <Redirect href="/" />;
-  return <Stack screenOptions={stackOptions} />;
+  return (
+    <Stack screenOptions={stackOptions}>
+      {/* Presentation is read when a screen opens; set from inside the page, it moved the open form and left its title and typing behind. */}
+      <Stack.Screen name="add-group" options={{ presentation: "modal" }} />
+    </Stack>
+  );
 }
