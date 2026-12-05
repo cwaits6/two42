@@ -1,6 +1,6 @@
 import type { OwnProfile } from "@/data/types";
 
-import { profileForm, profileLocks, profileUpdate } from "./profileForm";
+import { profileForm, profileLocks, profileUpdate, withoutErrorsFor } from "./profileForm";
 
 const profile: OwnProfile = {
   id: "a0000000-0000-0000-0000-000000000111",
@@ -141,6 +141,7 @@ describe("profileUpdate", () => {
         gender: { state: "changed", churchValue: { gender: "male" } },
         suffix: { state: "records", churchValue: { suffix: null } },
       },
+      noticeDue: false,
     } as const;
     const locks = profileLocks(records);
     expect(locks).toEqual({ name: true, title: true, suffix: false, gender: true });
@@ -154,6 +155,16 @@ describe("profileUpdate", () => {
   });
 
   it("locks nothing without a church value behind the setting", () => {
-    expect(profileLocks({ settings: { name: "locked" }, values: {} })).toEqual(OPEN);
+    expect(profileLocks({ settings: { name: "locked" }, values: {}, noticeDue: false })).toEqual(OPEN);
+  });
+});
+
+describe("withoutErrorsFor", () => {
+  it("drops the restored detail's errors and keeps the rest", () => {
+    const errors = { first_name: "Enter a first name.", birth_day: "Enter a day.", phone_mobile: "Enter a valid phone number." };
+    expect(withoutErrorsFor(errors, ["birth_month", "birth_day", "birth_year"])).toEqual({
+      first_name: "Enter a first name.",
+      phone_mobile: "Enter a valid phone number.",
+    });
   });
 });

@@ -58,6 +58,11 @@ const PROFILE_LOCKABLE = LOCKABLE_FIELDS.filter((field) => FIELD_TABLE[field] ==
 /** The details the church's records lock, which the form shows as text and never saves. */
 export type ProfileLocks = Partial<Record<RecordsField, boolean>>;
 
+/** The errors left once a detail's columns hold its church value again, which the records already accepted. */
+export function withoutErrorsFor(errors: ProfileFormErrors, columns: readonly string[]): ProfileFormErrors {
+  return Object.fromEntries(Object.entries(errors).filter(([column]) => !columns.includes(column)));
+}
+
 export function profileLocks(records: ProfileRecords | null): ProfileLocks {
   return Object.fromEntries(PROFILE_LOCKABLE.map((field) => [field, isLocked(records, field)]));
 }

@@ -1,0 +1,130 @@
+# Signs in to the demo build as a seeded member and walks the Directory's
+# filters and entries, then the household and profile pages that edit them,
+# taking a screenshot of each. SHOT names the screenshots.
+# It never taps Save to my phone contacts: the system's permission prompt
+# would stop the flow.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: "henry.mockingham@example.test"
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+- extendedWaitUntil:
+    visible:
+      id: "directory-filter"
+    timeout: 60000
+- takeScreenshot: ${SHOT}-1-members
+- tapOn: "Female \\([0-9]+\\)"
+- takeScreenshot: ${SHOT}-2-gender
+- tapOn: "All \\([0-9]+\\)"
+- tapOn:
+    id: "directory-filter"
+- extendedWaitUntil:
+    visible: "Leaders set teams and labels in Group settings."
+    timeout: 30000
+- tapOn:
+    id: "filter-team-Serving Team"
+- takeScreenshot: ${SHOT}-3-filter-sheet
+- tapOn:
+    id: "filter-done"
+- extendedWaitUntil:
+    visible: "Clear filters"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-filtered
+- tapOn: "Henry Mockingham.*"
+- scrollUntilVisible:
+    element:
+      id: "save-contact"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- assertVisible:
+    id: "edit-my-details"
+- takeScreenshot: ${SHOT}-5-person
+- tapOn:
+    id: "BackButton"
+- tapOn: "Clear filters"
+- tapOn:
+    id: "directory-view-households"
+- scrollUntilVisible:
+    element:
+      text: "Mockingham.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+    centerElement: true
+- tapOn: "Mockingham.*"
+- scrollUntilVisible:
+    element:
+      id: "edit-household"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+    centerElement: true
+- takeScreenshot: ${SHOT}-6-household
+# Edit household opens the Household page in the profile sheet.
+- tapOn:
+    id: "edit-household"
+- scrollUntilVisible:
+    element:
+      id: "suggested-children"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-7-my-household
+- scrollUntilVisible:
+    element:
+      id: "edit-person-Ben"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "edit-person-Ben"
+- extendedWaitUntil:
+    visible: "First name \\*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-8-edit-household-member
+- tapOn:
+    id: "BackButton"
+# The menu sits under a page opened from the Directory.
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+# The preview row can start below the fold, so the wait is on the heading above it.
+- extendedWaitUntil:
+    visible: "HOW OTHERS SEE YOU"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9-my-profile
+- scrollUntilVisible:
+    element:
+      id: "preview-entry"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "preview-entry"
+- extendedWaitUntil:
+    visible: "Henry Mockingham"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-10-preview

@@ -6,23 +6,38 @@ import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import type { GroupHomeReads } from "@/data/homeReads";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
 import type { HouseholdMatch } from "@/data/setupWrites";
+import type { HouseholdPersonRow } from "@/data/householdMembers";
+import type { SuggestedChild } from "@/data/profileRecords";
 import { phoneOwner } from "@/data/supabaseBackend";
 import type {
   Announcement,
-  DirectoryHousehold,
   DirectoryHouseholdFull,
   DirectoryPerson,
   Event,
+  FamilyMemberRelationship,
   HouseholdPerson,
+  NewHouseholdPerson,
+  OwnHousehold,
   OwnProfile,
   PrayerComment,
   PrayerWallRow,
   RsvpStatus,
 } from "@/data/types";
 import type { DiscoverableGroup } from "@/shared/joining";
+import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
 
+import {
+  DEMO_GRADUATION_YEARS,
+  DEMO_LABELS,
+  DEMO_RECORDS_HOUSEHOLD,
+  DEMO_RECORDS_MEMBER,
+  DEMO_SUGGESTED_CHILD,
+  DEMO_TEAMS,
+  DEMO_UNAVAILABLE_GRADE,
+  demoGender,
+} from "./directoryExtras";
 import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
@@ -411,10 +426,13 @@ function directoryPerson(p: Person, photo: string | null): DirectoryPerson {
     postal_code: household?.postal_code ?? null,
     birth_month: p.birth_month,
     birth_day: p.birth_day,
+    birth_year: null,
     occupation: null,
     employer: null,
-    groups: p.groups.map((g) => ({ id: g.id, name: DEMO_GROUPS.find((group) => group.id === g.id)!.name })),
+    groups: DEMO_TEAMS.filter((team) => team.members.includes(p.id)).map(({ id, name, color, icon }) => ({ id, name, color, icon })),
     avatar_url: photo,
+    bio: null,
+    gender: demoGender(p.first_name),
   };
 }
 
@@ -427,6 +445,9 @@ function householdPerson(p: DemoPerson, photo: string | null): HouseholdPerson {
     relationship: p.relationship,
     birth_month: p.birth_month,
     birth_day: p.birth_day,
+    birth_year: null,
+    graduation_year: DEMO_GRADUATION_YEARS[p.id] ?? null,
+    is_class_member: !!p.email || p.relationship !== "child",
     noAccount: !p.email,
     avatar_url: photo,
   };
@@ -442,7 +463,12 @@ export function createDemoBackend(): Backend {
   const repliesOf = (userId: string) => replies.get(userId) ?? new Map<string, RsvpStatus>();
   const praying = new Map<string, Set<string>>();
   const profileEdits = new Map<string, Partial<OwnProfile>>();
-  const householdEdits = new Map<string, Partial<DirectoryHousehold>>();
+  const householdEdits = new Map<string, Partial<OwnHousehold>>();
+  const relationshipEdits = new Map<string, FamilyMemberRelationship>();
+  const personEdits = new Map<string, NewHouseholdPerson>();
+  const hiddenLive = new Set<HideableField>();
+  let noticeSeen = false;
+  let suggestionOpen = true;
   const prayerComments: (PrayerComment & { writerId: string })[] = [];
   const addedPeople: (HouseholdPerson & { householdId: string })[] = [];
   const removedPeople = new Set<string>();
@@ -481,9 +507,66 @@ export function createDemoBackend(): Backend {
   const inGroup = (groupId: string) => ACCOUNTS.filter((p) => p.groups.some((g) => g.id === groupId));
   const peopleIn = (householdId: string) =>
     [
-      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => householdPerson(p, photoOf(p.id))),
+      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => ({
+        ...householdPerson(p, photoOf(p.id)),
+        // The demo church could not give this child's grade, so the entry shows its notice until the household sets one.
+        ...(p.id === DEMO_UNAVAILABLE_GRADE ? { graduation_year: null } : {}),
+      })),
       ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
-    ].filter((p) => !removedPeople.has(p.id));
+    ]
+      .filter((p) => !removedPeople.has(p.id))
+      // Shown as each read returns them: a member's own profile edits, and the household's edits of the others.
+      .map((p) => ({
+        ...p,
+        ...(p.noAccount ? personEdits.get(p.id) : shownOf(p.id)),
+        relationship: relationshipEdits.get(p.id) ?? personEdits.get(p.id)?.relationship ?? p.relationship,
+      }));
+  /** A member's profile as a profile read returns it: the seeded values with their edits over them. */
+  const profileOf = (id: string): OwnProfile => {
+    const seeded = person(id);
+    const household = DEMO_HOUSEHOLDS.find((h) => h.id === seeded.family_id);
+    return {
+      id: seeded.id,
+      first_name: seeded.first_name,
+      last_name: seeded.last_name,
+      preferred_name: null,
+      phone_mobile: null,
+      phone_home: null,
+      phone_work: null,
+      address_line1: household?.address_line1 ?? null,
+      address_line2: null,
+      city: household?.city ?? null,
+      state: household?.state ?? null,
+      postal_code: household?.postal_code ?? null,
+      birth_month: seeded.birth_month,
+      birth_day: seeded.birth_day,
+      birth_year: null,
+      occupation: null,
+      employer: null,
+      family_id: household ? seeded.family_id : null,
+      relationship: relationshipEdits.get(id) ?? seeded.relationship,
+      hide_email: false,
+      is_unlisted: false,
+      title: null,
+      suffix: null,
+      gender: demoGender(seeded.first_name),
+      avatar_url: demoStoredPhoto(seeded.id),
+      ...profileEdits.get(id),
+    };
+  };
+  /** What a household read shows of a member with an account: their name and birthday as their profile has them. */
+  const shownOf = (id: string) => {
+    const { birth_month, birth_day, birth_year } = profileOf(id);
+    return { ...named(id), birth_month, birth_day, birth_year };
+  };
+  /** A person as the directory lists them: their profile's shared details over the seeded entry. */
+  const listed = (p: Person): DirectoryPerson => {
+    const { hide_email, is_unlisted: _, title: __, ...shared } = profileOf(p.id);
+    return { ...directoryPerson(p, photoOf(p.id)), ...shared, email: hide_email ? null : p.email };
+  };
+  /** Whether the household saved an anniversary, a cleared one included, which replaces the one shown from the church's records. */
+  const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
+  const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
   return {
@@ -659,7 +742,7 @@ export function createDemoBackend(): Backend {
 
     async people(_viewer, groupId) {
       return inGroup(groupId)
-        .map((p) => directoryPerson(p, photoOf(p.id)))
+        .map(listed)
         .sort((a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""));
     },
 
@@ -669,6 +752,7 @@ export function createDemoBackend(): Backend {
         ...h,
         address_line2: null,
         photo_url: null,
+        phone_profile_id: null,
         ...householdEdits.get(h.id),
         people: peopleIn(h.id),
       }));
@@ -676,36 +760,7 @@ export function createDemoBackend(): Backend {
 
     async ownProfile() {
       const self = me();
-      const household = DEMO_HOUSEHOLDS.find((h) => h.id === self.family_id);
-      const profile: OwnProfile = {
-        id: self.id,
-        first_name: self.first_name,
-        last_name: self.last_name,
-        preferred_name: null,
-        phone_mobile: null,
-        phone_home: null,
-        phone_work: null,
-        address_line1: household?.address_line1 ?? null,
-        address_line2: null,
-        city: household?.city ?? null,
-        state: household?.state ?? null,
-        postal_code: household?.postal_code ?? null,
-        birth_month: self.birth_month,
-        birth_day: self.birth_day,
-        birth_year: null,
-        occupation: null,
-        employer: null,
-        family_id: household ? self.family_id : null,
-        relationship: self.relationship,
-        hide_email: false,
-        is_unlisted: false,
-        title: null,
-        suffix: null,
-        gender: null,
-        avatar_url: demoStoredPhoto(self.id),
-        ...profileEdits.get(self.id),
-      };
-      return { profile, email: self.email };
+      return { profile: profileOf(self.id), email: self.email };
     },
 
     async saveProfile(viewer, update) {
@@ -717,16 +772,25 @@ export function createDemoBackend(): Backend {
       const own = household(profile.family_id);
       if (!own) return null;
       const people = peopleIn(own.id).filter((p) => p.id !== viewer.userId);
+      const anniversary = anniversaries.get(own.id) ?? DEMO_ANNIVERSARIES[own.id];
       const details = {
         ...own,
         address_line2: null,
         photo_url: null,
         phone_profile_id: null,
+        anniversary_month: anniversary?.month ?? null,
+        anniversary_day: anniversary?.day ?? null,
+        anniversary_year: anniversary?.year ?? null,
         ...householdEdits.get(own.id),
       };
       return {
         ...details,
-        phoneOwner: phoneOwner(details.phone_profile_id, viewer.userId, profile, people),
+        phoneOwner: phoneOwner(
+          details.phone_profile_id,
+          viewer.userId,
+          profile,
+          people.map((p) => (p.noAccount ? p : { ...p, phone_mobile: profileOf(p.id).phone_mobile })),
+        ),
         people,
         canEdit: profile.relationship === "primary" || profile.relationship === "spouse",
       };
@@ -784,7 +848,7 @@ export function createDemoBackend(): Backend {
     // The seed church shows members the people who share one of their groups, its default setting.
     async directory(_viewer, groupIds) {
       const mine = new Set(me().groups.map((g) => g.id));
-      const visible = ACCOUNTS.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)));
+      const visible = ACCOUNTS.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)) && !profileOf(p.id).is_unlisted);
       const visibleIds = new Set(visible.map((p) => p.id));
       const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
@@ -794,49 +858,50 @@ export function createDemoBackend(): Backend {
             ...h,
             address_line2: null,
             photo_url: null,
-            ...householdEdits.get(h.id),
+            phone_profile_id: null,
             anniversary_month: anniversary?.month ?? null,
             anniversary_day: anniversary?.day ?? null,
             anniversary_year: anniversary?.year ?? null,
+            ...householdEdits.get(h.id),
+            // This household's anniversary is the one the demo church shows live from its records.
+            ...(h.id === DEMO_RECORDS_HOUSEHOLD && !anniversaryEdited(h.id)
+              ? { anniversary_month: null, anniversary_day: null, anniversary_year: null }
+              : {}),
             members: inHousehold
               .filter((p) => visibleIds.has(p.id))
               .map((p) => ({
                 id: p.id,
-                first_name: p.first_name,
-                last_name: p.last_name,
-                preferred_name: null,
-                suffix: null,
+                ...named(p.id),
                 avatar_url: photoOf(p.id),
-                relationship: p.relationship,
+                relationship: relationshipEdits.get(p.id) ?? p.relationship,
                 is_class_member: true,
-                phone_mobile: null,
-                birth_month: p.birth_month,
-                birth_day: p.birth_day,
-                birth_year: null,
+                phone_mobile: profileOf(p.id).phone_mobile,
+                birth_month: profileOf(p.id).birth_month,
+                birth_day: profileOf(p.id).birth_day,
+                birth_year: profileOf(p.id).birth_year,
               })),
-            family_members_list: inHousehold
-              .filter((p) => !p.email)
+            family_members_list: peopleIn(h.id)
+              .filter((p) => p.noAccount)
               .map((p) => ({
                 id: p.id,
-                first_name: p.first_name,
+                first_name: p.first_name ?? "",
                 last_name: p.last_name,
-                preferred_name: null,
+                preferred_name: p.preferred_name,
                 avatar_url: null,
-                relationship: p.relationship,
-                // The seed's rule for a listed person.
-                is_class_member: p.relationship !== "child",
-                birth_month: p.birth_month,
-                birth_day: p.birth_day,
+                relationship: (p.relationship ?? "other") as FamilyMemberRelationship,
+                is_class_member: p.is_class_member ?? false,
+                birth_month: p.birth_month ?? null,
+                birth_day: p.birth_day ?? null,
                 claimed_profile_id: null,
-                graduation_year: null,
+                graduation_year: p.graduation_year ?? null,
               })),
-            people: inHousehold.filter((p) => visibleIds.has(p.id) || !p.email).map((p) => householdPerson(p, photoOf(p.id))),
+            people: peopleIn(h.id).filter((p) => visibleIds.has(p.id) || p.noAccount),
           };
         },
       );
       return {
         people: visible
-          .map((p) => directoryPerson(p, photoOf(p.id)))
+          .map(listed)
           .sort(
             (a, b) =>
               (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
@@ -846,6 +911,7 @@ export function createDemoBackend(): Backend {
         orgVisible: false,
         discoveryOn: true,
         orgName: "Sample Organization",
+        viewerFamilyId: me().family_id || null,
       };
     },
 
@@ -894,6 +960,9 @@ export function createDemoBackend(): Backend {
         relationship: person.relationship,
         birth_month: person.birth_month,
         birth_day: person.birth_day,
+        birth_year: person.birth_year,
+        graduation_year: person.graduation_year,
+        is_class_member: person.is_class_member,
         noAccount: true,
         avatar_url: null,
       });
@@ -905,8 +974,21 @@ export function createDemoBackend(): Backend {
       return { ok: true };
     },
 
-    async ownProfileRecords() {
-      return { settings: {}, values: {} };
+    async ownProfileRecords(viewer, profileId = viewer.userId) {
+      if (profileId !== DEMO_RECORDS_MEMBER) return { settings: {}, values: {}, noticeDue: false };
+      const { birth_month, birth_day } = person(DEMO_RECORDS_MEMBER);
+      const now = profileOf(DEMO_RECORDS_MEMBER);
+      const state =
+        now.birth_month === birth_month && now.birth_day === birth_day && now.birth_year === null
+          ? "records"
+          : now.birth_month === null && now.birth_day === null
+            ? "cleared"
+            : "changed";
+      return {
+        settings: {},
+        values: { birthday: { state, churchValue: { birth_month, birth_day, birth_year: null } } },
+        noticeDue: viewer.userId === DEMO_RECORDS_MEMBER && !noticeSeen,
+      };
     },
 
     async waitingJoinRequests(_viewer, groupId) {
@@ -1031,6 +1113,130 @@ export function createDemoBackend(): Backend {
       }
       setupFinished.add(viewer.userId);
       return { ok: true, birthdayKept: false };
+    },
+
+    async groupRoster(_viewer, groupId) {
+      const held = (of: { id: string; members: string[] }[]) => {
+        const byProfile = new Map<string, Set<string>>();
+        for (const { id, members } of of) {
+          for (const profileId of members) byProfile.set(profileId, new Set([...(byProfile.get(profileId) ?? []), id]));
+        }
+        return byProfile;
+      };
+      const teams = DEMO_TEAMS.filter((team) => team.groupId === groupId);
+      const labels = DEMO_LABELS.filter((label) => label.groupId === groupId);
+      return {
+        teams: teams.map(({ id, name, color, icon }) => ({ id, name, color, icon })),
+        labels: labels.map(({ id, name, color }) => ({ id, name, color })),
+        index: { teamsByProfile: held(teams), labelsByProfile: held(labels) },
+      };
+    },
+
+    // The demo church shows one household's anniversary live from its records, and could not read one child's grade.
+    async liveDirectory(): Promise<LiveDirectory> {
+      const anniversary = DEMO_ANNIVERSARIES[DEMO_RECORDS_HOUSEHOLD];
+      const own = managesRecordsHousehold();
+      const slot =
+        hiddenLive.has("anniversary") || anniversaryEdited(DEMO_RECORDS_HOUSEHOLD)
+          ? own && hiddenLive.has("anniversary")
+            ? ({ state: "hidden" } as const)
+            : undefined
+          : ({ state: "shown", value: anniversary } as const);
+      return {
+        mode: "live",
+        unavailable: false,
+        people: {},
+        households: slot ? { [DEMO_RECORDS_HOUSEHOLD]: { anniversary: slot } } : {},
+        children: { [DEMO_UNAVAILABLE_GRADE]: { grade: { state: "unavailable" } } },
+        canHide: { person: me().id, household: own ? DEMO_RECORDS_HOUSEHOLD : null },
+      };
+    },
+
+    async setLiveHidden(field, hidden) {
+      if (hidden) hiddenLive.add(field);
+      else hiddenLive.delete(field);
+      return { ok: true };
+    },
+
+    async ownDirectoryEntry(viewer) {
+      const self = me();
+      if (profileOf(self.id).is_unlisted) return { unlisted: true };
+      const { households } = await this.directory(viewer, []);
+      return { unlisted: false, person: listed(self), household: households.find((h) => h.id === self.family_id) ?? null };
+    },
+
+    ownHouseholdRecords: async () => null,
+
+    async dismissRecordsNotice() {
+      noticeSeen = true;
+      return { ok: true };
+    },
+
+    async suggestedChildren(_viewer, householdId): Promise<SuggestedChild[]> {
+      return suggestionOpen && householdId === DEMO_RECORDS_HOUSEHOLD && managesRecordsHousehold() ? [DEMO_SUGGESTED_CHILD] : [];
+    },
+
+    async addSuggestedChild(child) {
+      suggestionOpen = false;
+      return this.addHouseholdPerson(DEMO_RECORDS_HOUSEHOLD, {
+        first_name: child.first_name,
+        last_name: child.last_name,
+        preferred_name: null,
+        relationship: "child",
+        birth_month: child.birth_month,
+        birth_day: child.birth_day,
+        birth_year: null,
+        graduation_year: child.graduation_year,
+        is_class_member: false,
+      });
+    },
+
+    async dismissSuggestedChild() {
+      suggestionOpen = false;
+      return { ok: true };
+    },
+
+    async householdMemberProfile(_viewer, householdId, memberId) {
+      const member = DEMO_PEOPLE.find((p) => p.id === memberId && p.family_id === householdId && p.email);
+      return member ? profileOf(member.id) : null;
+    },
+
+    async saveHouseholdMemberProfile(_viewer, memberId, update) {
+      profileEdits.set(memberId, { ...profileEdits.get(memberId), ...update });
+      return { ok: true };
+    },
+
+    async setMemberRelationship(_viewer, memberId, relationship) {
+      relationshipEdits.set(memberId, relationship);
+      return { ok: true };
+    },
+
+    clearClaimedBirthday: async () => ({ ok: true, kept: false }),
+
+    async householdPersonForEdit(_viewer, householdId, personId): Promise<HouseholdPersonRow | null> {
+      const found = peopleIn(householdId).find((p) => p.id === personId && p.noAccount);
+      if (!found) return null;
+      return {
+        id: found.id,
+        first_name: found.first_name ?? "",
+        last_name: found.last_name,
+        preferred_name: found.preferred_name,
+        relationship: (found.relationship ?? "other") as FamilyMemberRelationship,
+        birth_month: found.birth_month ?? null,
+        birth_day: found.birth_day ?? null,
+        birth_year: found.birth_year ?? null,
+        graduation_year: found.graduation_year ?? null,
+        is_class_member: found.is_class_member ?? false,
+        claimed_profile_id: null,
+        avatar_url: null,
+      };
+    },
+
+    hasOpenInvite: async () => false,
+
+    async saveHouseholdPerson(personId, edit) {
+      personEdits.set(personId, edit);
+      return { ok: true };
     },
   };
 }

@@ -1,29 +1,109 @@
 import { Linking, StyleSheet, View } from "react-native";
 
-import type { DirectoryHousehold, DirectoryPerson } from "@/data/types";
-import { addressLines, monthDay } from "@/shared/format";
-import { displayName, initials } from "@/shared/names";
+import type { DirectoryHouseholdFull, DirectoryPerson, HouseholdFamilyMember, HouseholdMember } from "@/data/types";
+import {
+  formatAnniversary,
+  formatBirthdayShort,
+  householdPhoneLabel,
+  relLabel,
+  resolveAddress,
+  showsHouseholdPhone,
+} from "@/shared/directoryDates";
+import { childGradeLabel } from "@/shared/grade";
+import { isChildWithoutAccount } from "@/shared/household";
+import type { HideableField } from "@/shared/livePlan";
+import { displayName, formalName, initials } from "@/shared/names";
+import { isOwnEntry, isOwnHousehold } from "@/shared/ownEntry";
 import { formatPhone } from "@/shared/sanitize";
-import { colors, space } from "@/theme/tokens";
+import { colors, radius, space } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
+import type { LiveControls } from "./useDirectory";
+
+/** What a detail from the church's records shows when the records can't be reached. */
+export const NOT_AVAILABLE = "Not available right now";
+const NOT_SHOWN = "not shown in the directory";
+
 /** Digits and a leading plus only, for a tel: or sms: link. */
 const dialable = (phone: string) => phone.replace(/[^\d+]/g, "");
+const call = (phone: string) => () => void Linking.openURL(`tel:${dialable(phone)}`);
 
-export function PersonDetail({ person, household }: { person: DirectoryPerson; household: DirectoryHousehold | null }) {
+const REL_ORDER: Record<string, number> = { primary: 0, spouse: 1, child: 2, parent: 3, sibling: 4 };
+const relRank = (rel: string) => REL_ORDER[rel] ?? 9;
+
+function addressText(a: { line1: string | null; line2: string | null; city: string | null; state: string | null; postal: string | null }) {
+  const cityState = [a.city, a.state].filter(Boolean).join(", ");
+  const cityLine = [cityState, a.postal].filter(Boolean).join(" ");
+  return [a.line1, a.line2, cityLine].filter(Boolean).join("\n");
+}
+
+/** The member's own detail shown live: hide it from the directory, or show it again. */
+function hideButton(controls: LiveControls | null, field: HideableField, hidden: boolean) {
+  if (!controls) return undefined;
+  const label = hidden ? "Show again" : "Don't show";
+  return (
+    <Button
+      kind="plain"
+      label={label}
+      accessibilityLabel={`${label}: ${field}`}
+      disabled={controls.busy}
+      onPress={() => controls.hide(field, !hidden)}
+    />
+  );
+}
+
+/** On an entry, when nothing about its details from the church's records could be read. */
+function LiveUnavailableNote({ controls }: { controls: LiveControls | null }) {
+  if (!controls?.live.unavailable) return null;
+  return (
+    <Text variant="callout" color={colors.muted} accessibilityRole="alert">
+      {`Details from your church's records: ${NOT_AVAILABLE}`}
+    </Text>
+  );
+}
+
+export function PersonDetail({
+  person,
+  household,
+  viewerId,
+  controls,
+  onEdit,
+  onSaveContact,
+}: {
+  person: DirectoryPerson;
+  household: DirectoryHouseholdFull | null;
+  /** The signed-in member; left out where the entry previews their own. */
+  viewerId?: string;
+  controls: LiveControls | null;
+  onEdit?: () => void;
+  onSaveContact?: (person: DirectoryPerson) => void;
+}) {
   const mobile = person.phone_mobile;
   const callable = mobile ?? person.phone_home ?? person.phone_work;
-  const phones = [
-    { label: "mobile", value: person.phone_mobile },
-    { label: "home", value: person.phone_home },
-    { label: "work", value: person.phone_work },
-  ].filter((p): p is { label: string; value: string } => !!p.value);
-  const address = addressLines(person);
-  const birthday = monthDay(person.birth_month, person.birth_day);
-  const work = [person.occupation, person.employer].filter(Boolean).join(" · ");
+  const address = resolveAddress(person, household);
+  const live = controls?.live;
+  const birthdaySlot = live?.people[person.id]?.birthday;
+  const ownBirthday = live?.canHide.person === person.id;
+  const hasBirthday = !!(person.birth_month && person.birth_day);
+  const addressUnavailable = !address && !!household && live?.households[household.id]?.address?.state === "unavailable";
+  const householdPhone = household?.phone_home && showsHouseholdPhone(person, household) ? household.phone_home : null;
+  const showsFormal = !!person.preferred_name && !!person.first_name && person.preferred_name !== person.first_name;
+  const birthdayRow = hasBirthday ? (
+    <Row
+      label={`Birthday — ${formatBirthdayShort(person.birth_month!, person.birth_day!)}`}
+      trailing={ownBirthday && birthdaySlot?.state === "shown" ? hideButton(controls, "birthday", false) : undefined}
+    />
+  ) : birthdaySlot?.state === "unavailable" ? (
+    <Row label={`Birthday — ${NOT_AVAILABLE}`} />
+  ) : ownBirthday && birthdaySlot?.state === "hidden" ? (
+    <Row label={`Birthday — ${NOT_SHOWN}`} trailing={hideButton(controls, "birthday", true)} />
+  ) : null;
+  const nothing =
+    !mobile && !person.phone_home && !householdPhone && !person.phone_work && !person.email && !address && !addressUnavailable &&
+    !birthdayRow && !person.occupation && !person.employer;
 
   return (
     <View style={styles.stack}>
@@ -32,15 +112,33 @@ export function PersonDetail({ person, household }: { person: DirectoryPerson; h
         <Text variant="title" style={styles.center}>
           {displayName(person)}
         </Text>
+        {showsFormal ? <Text variant="callout" color={colors.muted}>{`(${formalName(person)})`}</Text> : null}
         {household?.family_name ? (
           <Text variant="callout" color={colors.muted}>{`${household.family_name} household`}</Text>
         ) : null}
+        {person.relationship && person.relationship !== "primary" ? (
+          <View style={styles.chip}>
+            <Text variant="label" color={colors.subtle}>
+              {relLabel(person.relationship)}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
+      {person.groups.length > 0 ? (
+        <View style={styles.chips} accessibilityLabel={`Teams: ${person.groups.map((g) => g.name).join(", ")}`}>
+          {person.groups.map((team) => (
+            <View key={team.id} style={styles.chip}>
+              <Text variant="label" color={colors.subtle}>
+                {team.name}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       <View style={styles.actions}>
-        {callable ? (
-          <Button kind="secondary" label="Call" onPress={() => Linking.openURL(`tel:${dialable(callable)}`)} style={styles.action} />
-        ) : null}
+        {callable ? <Button kind="secondary" label="Call" onPress={call(callable)} style={styles.action} /> : null}
         {mobile ? (
           <Button kind="secondary" label="Text" onPress={() => Linking.openURL(`sms:${dialable(mobile)}`)} style={styles.action} />
         ) : null}
@@ -49,66 +147,174 @@ export function PersonDetail({ person, household }: { person: DirectoryPerson; h
         ) : null}
       </View>
 
+      <LiveUnavailableNote controls={controls} />
+
       <RowGroup>
-        {phones.map((phone) => (
+        {mobile ? <Row label={formatPhone(mobile)} detail="mobile" onPress={call(mobile)} accessibilityHint="Calls this number" /> : null}
+        {person.phone_home ? (
+          <Row label={formatPhone(person.phone_home)} detail="home" onPress={call(person.phone_home)} accessibilityHint="Calls this number" />
+        ) : null}
+        {householdPhone && household ? (
           <Row
-            key={phone.label}
-            label={formatPhone(phone.value)}
-            detail={phone.label}
-            onPress={() => Linking.openURL(`tel:${dialable(phone.value)}`)}
+            label={formatPhone(householdPhone)}
+            detail={householdPhoneLabel(household)}
+            onPress={call(householdPhone)}
             accessibilityHint="Calls this number"
           />
-        ))}
+        ) : null}
+        {person.phone_work ? (
+          <Row label={formatPhone(person.phone_work)} detail="work" onPress={call(person.phone_work)} accessibilityHint="Calls this number" />
+        ) : null}
         {person.email ? (
           <Row label={person.email} detail="email" onPress={() => Linking.openURL(`mailto:${person.email}`)} />
         ) : null}
-        {address ? <Row label={address} detail="address" /> : null}
-        {birthday ? <Row label={birthday} detail="birthday" /> : null}
-        {work ? <Row label={work} detail="occupation" /> : null}
-        {phones.length === 0 && !person.email && !address && !birthday && !work ? (
-          <Row label="No contact details shared." />
+        {addressUnavailable ? <Row label={`Address — ${NOT_AVAILABLE}`} /> : null}
+        {address ? <Row label={addressText(address)} detail="address" /> : null}
+        {birthdayRow}
+        {person.occupation || person.employer ? (
+          <Row label={person.occupation ?? person.employer ?? ""} detail={person.occupation ? person.employer : null} />
         ) : null}
+        {nothing ? <Row label="No contact details shared." /> : null}
       </RowGroup>
+
+      <View style={styles.actions}>
+        {isOwnEntry(person, viewerId) && onEdit ? (
+          <Button label="Edit my details" onPress={onEdit} style={styles.action} testID="edit-my-details" />
+        ) : null}
+        {onSaveContact ? (
+          <Button
+            kind="secondary"
+            label="Save to my phone contacts"
+            onPress={() => onSaveContact(person)}
+            style={styles.action}
+            testID="save-contact"
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
 
-export function HouseholdDetail({ household }: { household: DirectoryHousehold }) {
-  const address = addressLines(household);
+export function HouseholdDetail({
+  household,
+  people,
+  viewerFamilyId,
+  today,
+  controls,
+  onOpenPerson,
+  onEdit,
+}: {
+  household: DirectoryHouseholdFull;
+  /** Everyone the member may open an entry for; someone outside it is listed and can't be opened. */
+  people: readonly DirectoryPerson[];
+  viewerFamilyId: string | null;
+  /** The church's calendar date, for a child's grade. */
+  today: Date;
+  controls: LiveControls | null;
+  onOpenPerson?: (person: DirectoryPerson) => void;
+  onEdit?: () => void;
+}) {
+  const live = controls?.live;
+  const slots = live?.households[household.id];
+  const own = live?.canHide.household === household.id;
+  const hasSpouse =
+    household.members.some((m) => m.relationship === "spouse") ||
+    household.family_members_list.some((fm) => fm.relationship === "spouse");
+  const showAnniversary = !!(household.anniversary_month && household.anniversary_day && hasSpouse);
+  const fallback = (shown: boolean, state: string | undefined) =>
+    shown ? null : state === "unavailable" ? NOT_AVAILABLE : own && state === "hidden" ? NOT_SHOWN : null;
+  const addressFallback = fallback(!!household.address_line1, slots?.address?.state);
+  const anniversaryFallback = fallback(showAnniversary || !hasSpouse, slots?.anniversary?.state);
+
+  const byRank = <T extends HouseholdMember | HouseholdFamilyMember>(rows: T[]) =>
+    [...rows].sort((a, b) => relRank(a.relationship) - relRank(b.relationship));
+  const members = byRank(household.members);
+  // A record someone with an account claimed is already listed as that person.
+  const listed = byRank(household.family_members_list.filter((fm) => !fm.claimed_profile_id));
+  const hasDetails = !!(household.phone_home || household.address_line1 || showAnniversary || addressFallback || anniversaryFallback);
+
   return (
     <View style={styles.stack}>
       <HouseholdPhoto photo={household.photo_url} familyName={household.family_name} />
       <Text variant="title">{household.family_name ?? "Household"}</Text>
-      <RowGroup>
-        {household.phone_home ? (
-          <Row
-            label={formatPhone(household.phone_home)}
-            detail="home"
-            onPress={() => Linking.openURL(`tel:${dialable(household.phone_home!)}`)}
-          />
-        ) : null}
-        {address ? <Row label={address} detail="address" /> : null}
-        {!household.phone_home && !address ? <Row label="No contact details shared." /> : null}
-      </RowGroup>
+      <LiveUnavailableNote controls={controls} />
       <RowGroup title="People">
-        {household.people.map((p) => {
-          const detail = [
-            p.relationship === "child" ? "Child" : null,
-            p.phone_mobile ? `mobile ${formatPhone(p.phone_mobile)}` : null,
-            p.noAccount && monthDay(p.birth_month, p.birth_day) ? `Birthday ${monthDay(p.birth_month, p.birth_day)}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
+        {members.map((m) => {
+          const entry = people.find((p) => p.id === m.id);
+          const detail = m.phone_mobile
+            ? `${formatPhone(m.phone_mobile)} · mobile`
+            : m.relationship !== "primary"
+              ? relLabel(m.relationship)
+              : null;
           return (
             <Row
-              key={p.id || displayName(p)}
-              label={displayName(p)}
-              detail={detail || null}
-              leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
+              key={m.id}
+              label={displayName(m)}
+              detail={detail}
+              leading={<Avatar initials={initials(m)} size={36} photo={m.avatar_url} />}
+              onPress={entry && onOpenPerson ? () => onOpenPerson(entry) : undefined}
             />
           );
         })}
+        {listed.map((fm) => (
+          <Row
+            key={fm.id}
+            label={displayName(fm)}
+            detail={
+              childGradeLabel(fm, today) ??
+              (live?.children[fm.id]?.grade?.state === "unavailable" ? `Grade — ${NOT_AVAILABLE}` : null) ??
+              (isChildWithoutAccount(fm) ? null : relLabel(fm.relationship))
+            }
+            leading={<Avatar initials={initials(fm)} size={36} photo={fm.avatar_url} />}
+          />
+        ))}
       </RowGroup>
+      {hasDetails ? (
+        <RowGroup>
+          {household.phone_home ? (
+            <Row
+              label={formatPhone(household.phone_home)}
+              detail={householdPhoneLabel(household)}
+              onPress={call(household.phone_home)}
+              accessibilityHint="Calls this number"
+            />
+          ) : null}
+          {household.address_line1 ? (
+            <Row
+              label={addressText({
+                line1: household.address_line1,
+                line2: household.address_line2,
+                city: household.city,
+                state: household.state,
+                postal: household.postal_code,
+              })}
+              detail="address"
+              trailing={own && slots?.address?.state === "shown" ? hideButton(controls, "address", false) : undefined}
+            />
+          ) : null}
+          {addressFallback ? (
+            <Row
+              label={`Address — ${addressFallback}`}
+              trailing={addressFallback !== NOT_AVAILABLE ? hideButton(controls, "address", true) : undefined}
+            />
+          ) : null}
+          {showAnniversary ? (
+            <Row
+              label={`Anniversary — ${formatAnniversary(household.anniversary_month!, household.anniversary_day!, household.anniversary_year)}`}
+              trailing={own && slots?.anniversary?.state === "shown" ? hideButton(controls, "anniversary", false) : undefined}
+            />
+          ) : null}
+          {anniversaryFallback ? (
+            <Row
+              label={`Anniversary — ${anniversaryFallback}`}
+              trailing={anniversaryFallback !== NOT_AVAILABLE ? hideButton(controls, "anniversary", true) : undefined}
+            />
+          ) : null}
+        </RowGroup>
+      ) : null}
+      {isOwnHousehold(household, viewerFamilyId) && onEdit ? (
+        <Button label="Edit household" onPress={onEdit} testID="edit-household" />
+      ) : null}
     </View>
   );
 }
@@ -117,6 +323,8 @@ const styles = StyleSheet.create({
   stack: { gap: space.lg },
   head: { alignItems: "center", gap: space.sm },
   center: { textAlign: "center" },
+  chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm },
+  chip: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: colors.sunken },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   action: { flexGrow: 1 },
 });

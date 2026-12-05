@@ -95,6 +95,10 @@ The photo in the header opens a list of rows, the app's version of the web's acc
 
 It opens as a sheet over the current tab, with **Done** at the top right. Its pages, My profile, Household and Church admin's pages among them, open inside the sheet with a back button, so closing it returns the person to where they were.
 
+**Preview my directory entry**, on My profile, pushes **How others see you** inside the sheet: the same entry view the Directory uses, with no edit button and no church-records notices. **Edit household member**, from Household, is a pushed form in the sheet for the household's primary member and spouse; it saves with one button at the end of the form, and changing someone to Child asks first in a system alert when the change deletes something.
+
+A page of the sheet opened from a tab, such as **Edit my details** or **Edit household** on a Directory entry, opens the sheet with the menu under it, so the back button leads to the menu and **Done** returns to the entry.
+
 ## Leader and church admin tools
 
 Leader tools sit on the screen they change, so there is no separate leader area:
@@ -133,6 +137,7 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 - Long lists are a `FlatList` or `SectionList`, start under the header (`contentInsetAdjustmentBehavior="automatic"`) and pull to refresh.
 - Short settings-style lists use `RowGroup` and `Row`.
 - Search is the header's search bar (`headerSearchBarOptions`), never a text field in the page: Directory, Prayer, Lessons and church admin Members.
+- The Directory's search bar shows on Members and Households only, and one typed query applies to whichever of the two is showing. Under the view switcher, Members has a segmented control for **All**, **Male** and **Female** with counts, and a **Filter** button when one group is shown and it has teams or labels. Filter opens a sheet sized to its content with **Teams** and **Labels** as rows that check, **Clear filters** and **Done**; the button reads "2 selected" while a filter is on.
 
 **Controls**
 - On or off is a switch. Two to four views of one list are a segmented control. Dates and times use the native date picker.

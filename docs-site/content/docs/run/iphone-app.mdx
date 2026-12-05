@@ -17,6 +17,15 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/calendar/**"
   - "mobile/src/app/(member)/subscribe-calendar.tsx"
   - "mobile/src/screens/calendar/**"
+  - "mobile/src/app/(member)/g/[groupId]/directory/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/directory/filter.tsx"
+  - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/screens/saveContact.ts"
+  - "mobile/src/app/(member)/profile/my-profile.tsx"
+  - "mobile/src/app/(member)/profile/preview.tsx"
+  - "mobile/src/app/(member)/profile/household.tsx"
+  - "mobile/src/app/(member)/profile/household-edit.tsx"
+  - "mobile/src/app/(member)/profile/household-member/[id].tsx"
 ---
 
 The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
@@ -70,6 +79,21 @@ A leader of the group, or someone the leader has given Manage members or Manage 
 
 A row that says **On the web** opens that page of two42 in a browser inside the app. Lessons, Give, About and Group settings do this.
 
+### The Directory tab
+
+The Directory opens on **Members**. **Households**, **Birthdays**, **Anniversaries** and **Groups** are beside it.
+
+- **Search by name** is at the top of Members and Households. It narrows the list as you type. On Households it also finds a household by anyone in it.
+- **All**, **Male** and **Female** narrow Members, each with a count.
+- **Filter** shows when one group is chosen under **Show people from** and that group has teams or labels. It opens a sheet of **Teams** and **Labels**. Choosing more than one shows only people on every one of them. Leaders set teams and labels in Group settings.
+- **Clear filters** removes the team, label and gender choices and keeps what you typed.
+
+A person's entry shows their name, their relationship to the household, the teams they serve on, phone numbers, email, address, birthday and what they do, for whatever they have chosen to share. **Save to my phone contacts** opens the phone's new-contact form filled in with that person. It doesn't need access to your contacts. On your own entry, **Edit my details** opens My profile.
+
+A household's entry lists its people with a child's grade, then the household phone, address and anniversary. On your own household, **Edit household** opens Household.
+
+When your church shows details from its own records, a detail it cannot reach reads **Not available right now**. On your own birthday, address or anniversary shown this way, **Don't show** hides it from the directory and **Show again** brings it back.
+
 ### The profile menu
 
 The profile menu opens over the tab you are on. **Done** closes it and returns you to where you were. Its pages open inside it, with a back button.
@@ -82,6 +106,17 @@ The profile menu opens over the tab you are on. **Done** closes it and returns y
 - **Find a group**
 - **Help**, **Privacy** and **Terms**
 - **Sign out**, with the app's version beneath it
+
+**My profile** has **Preview my directory entry**, which opens **How others see you**: your entry as other members see it, or "You're hidden from the directory." **Edit** opens the form. Under a detail your church filled in from its records, the form says **From your church's records**, **Managed by your church** when only the church can change it, or **Changed in two42** with **Use your church's value** to put the church's value back. The first time your church fills in some of your details, My profile lists the ones you can change, with **Got it** to dismiss the list.
+
+**Household** shows the household's phone, address and anniversary, and everyone in it. The household's primary member and spouse can also:
+
+- **Edit** the household's name, phone, address and anniversary.
+- Tap a member with an account to change their relationship to the household and their profile.
+- **Edit** or **Remove** someone without an account.
+- Under **Suggested from your church's records**, choose **Add to household** or **Dismiss** for each child the church lists in the family.
+
+Everyone else in the household sees the same page without those controls.
 
 ### Light and dark
 

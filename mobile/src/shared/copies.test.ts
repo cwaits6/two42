@@ -43,6 +43,20 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/weekGrid.ts": "components/events/weekGrid.ts",
 };
 
+// Member copies whose owner the workflow's path filter does not list yet: they are compared on every
+// mobile run, but a change to the owner alone does not start one. Move a row up to MEMBER_COPIES
+// when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
+const UNWATCHED_COPIES: Record<string, string> = {
+  "shared/genderFilter.ts": "components/directory/genderFilter.ts",
+  "shared/household.ts": "lib/household.ts",
+  "shared/liveDetails.ts": "components/directory/liveDetails.ts",
+  "shared/livePlan.ts": "lib/integrations/records/livePlan.ts",
+  "shared/memberSearch.ts": "components/directory/tabs/MembersTab.tsx",
+  "shared/ownEntry.ts": "components/directory/ownEntry.ts",
+  "shared/rosterFilter.ts": "components/directory/rosterFilter.ts",
+  "shared/suggestedChildren.ts": "components/household/SuggestedChildren.tsx",
+};
+
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
 
 /** Every app source file under src/, relative to it. */
@@ -88,7 +102,12 @@ describe("copies of web-app modules", () => {
         return owner ? [[path, owner]] : [];
       }),
     );
-    expect(declared).toEqual({ ...COPIES, ...MEMBER_COPIES, "data/profileColumns.ts": "lib/profileColumns.ts" });
+    expect(declared).toEqual({
+      ...COPIES,
+      ...MEMBER_COPIES,
+      ...UNWATCHED_COPIES,
+      "data/profileColumns.ts": "lib/profileColumns.ts",
+    });
   });
 
   it("runs the mobile checks when an owner changes", () => {
@@ -98,11 +117,18 @@ describe("copies of web-app modules", () => {
     }
   });
 
+  it("keeps a copy out of the unwatched list once the workflow lists its owner", () => {
+    const workflow = read(".github/workflows/mobile.yml", REPO);
+    for (const owner of Object.values(UNWATCHED_COPIES)) {
+      expect([owner, workflow.split(`- "${owner}"`).length]).toEqual([owner, 1]);
+    }
+  });
+
   it.each(Object.entries(COPIES))("%s matches %s", (copy, owner) => {
     expect(normalised(read(copy, SRC))).toBe(normalised(read(owner, REPO)));
   });
 
-  it.each(Object.entries(MEMBER_COPIES))("every member of %s matches %s", (copy, owner) => {
+  it.each(Object.entries({ ...MEMBER_COPIES, ...UNWATCHED_COPIES }))("every member of %s matches %s", (copy, owner) => {
     const web = members(read(owner, REPO));
     const app = members(read(copy, SRC));
     expect(app.size).toBeGreaterThan(0);

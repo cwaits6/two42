@@ -147,6 +147,7 @@ for shape in "${shapes[@]}"; do
     done
     if [ "$slug" = iphone-standard ]; then
       run_roles "$udid" "$slug" "" || failed=1
+      run_flow "$udid" "$slug-directory" large directory.yaml || failed=1
       if reduce_transparency "$udid" true; then
         run_flow "$udid" "$slug-reduce-transparency" large || failed=1
         reduce_transparency "$udid" false || true

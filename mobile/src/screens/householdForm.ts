@@ -3,7 +3,7 @@ import { birthdayColumns, birthdayErrors, type BirthdayErrors } from "@/shared/b
 import { graduationYearFor } from "@/shared/grade";
 import { householdUpdates } from "@/shared/householdUpdates";
 import { nameFieldError, type MemberNameErrors } from "@/shared/nameField";
-import { formatPhone, titleCaseName } from "@/shared/sanitize";
+import { formatPhone, normalizePhone, titleCaseName } from "@/shared/sanitize";
 
 export const HOUSEHOLD_FIELDS = [
   "family_name",
@@ -18,11 +18,18 @@ export const HOUSEHOLD_FIELDS = [
 /** The household phone choice for a shared home phone; any other choice is the id of the spouse whose mobile it is. */
 export const SHARED_PHONE = "shared";
 
-export type HouseholdForm = Record<(typeof HOUSEHOLD_FIELDS)[number], string> & { phone_choice: string };
+export const ANNIVERSARY_FIELDS = ["anniversary_month", "anniversary_day", "anniversary_year"] as const;
+
+export type HouseholdForm = Record<(typeof HOUSEHOLD_FIELDS)[number] | (typeof ANNIVERSARY_FIELDS)[number], string> & {
+  phone_choice: string;
+};
+
+const datePart = (value: number | null) => (value === null ? "" : String(value));
 
 export function householdForm(household: OwnHousehold): HouseholdForm {
   const form = { phone_choice: household.phone_profile_id ?? SHARED_PHONE } as HouseholdForm;
   for (const field of HOUSEHOLD_FIELDS) form[field] = household[field] ?? "";
+  for (const field of ANNIVERSARY_FIELDS) form[field] = datePart(household[field]);
   return form;
 }
 
@@ -58,11 +65,21 @@ export function householdUpdate(
   const body: Record<string, unknown> = {};
   for (const field of HOUSEHOLD_FIELDS) {
     if (field === "phone_home" && choice !== null) continue;
-    if (form[field].trim() !== (original[field] ?? "")) body[field] = form[field].trim();
+    const typed = form[field].trim();
+    // A number shown formatted is the same number as the one stored.
+    const same =
+      field === "phone_home" && typed && original.phone_home
+        ? normalizePhone(typed) === normalizePhone(original.phone_home)
+        : typed === (original[field] ?? "");
+    if (!same) body[field] = typed;
   }
   if (choice !== original.phone_profile_id) {
     body.phone_profile_id = choice;
     if (choice === null) body.phone_home = form.phone_home.trim();
+  }
+  // The anniversary is one date: its three parts are judged and stored together.
+  if (ANNIVERSARY_FIELDS.some((field) => form[field].trim() !== datePart(original[field]))) {
+    for (const field of ANNIVERSARY_FIELDS) body[field] = form[field].trim();
   }
   const result = householdUpdates(body, userId);
   if ("error" in result) return { error: result.error };

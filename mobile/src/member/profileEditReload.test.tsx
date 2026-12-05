@@ -77,7 +77,7 @@ beforeEach(() => {
   mounts = 0;
   mocked.memberships.mockResolvedValue([group]);
   mocked.ownProfile.mockResolvedValue({ profile, email: "henry.mockingham@example.test" });
-  mocked.ownProfileRecords.mockResolvedValue({ settings: {}, values: {} } satisfies ProfileRecords);
+  mocked.ownProfileRecords.mockResolvedValue({ settings: {}, values: {}, noticeDue: false } satisfies ProfileRecords);
   mocked.ownHousehold.mockResolvedValue(null);
 });
 

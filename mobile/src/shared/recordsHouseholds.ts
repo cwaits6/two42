@@ -4,3 +4,10 @@
 /** The household fields a church admin chooses a setting for; always the members' to change. */
 export const HOUSEHOLD_FIELDS = ["address", "phone_home"] as const;
 export type HouseholdField = (typeof HOUSEHOLD_FIELDS)[number];
+
+export const ADDRESS_COLUMNS = ["address_line1", "address_line2", "city", "state", "postal_code"] as const;
+
+export const HOUSEHOLD_FIELD_COLUMNS: Record<HouseholdField, readonly string[]> = {
+  address: ADDRESS_COLUMNS,
+  phone_home: ["phone_home"],
+};

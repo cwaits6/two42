@@ -103,7 +103,7 @@ beforeEach(() => {
     profile: { id: "u1", first_name: "Riley", last_name: "Sampleton", family_id: "h1", avatar_url: null } as OwnProfile,
     email: "profile@example.test",
   });
-  mocked.ownProfileRecords.mockResolvedValue({ settings: {}, values: {} });
+  mocked.ownProfileRecords.mockResolvedValue({ settings: {}, values: {}, noticeDue: false });
   mocked.ownHousehold.mockResolvedValue({ family_name: "Sampleton Family" } as Awaited<ReturnType<typeof backend.ownHousehold>>);
   jest.mocked(backend.auth.getUser).mockResolvedValue({
     data: { user: { id: "u1", email: "riley.sampleton@example.test" } },

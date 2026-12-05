@@ -1,7 +1,8 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { RecordsNoticeCard } from "@/screens/RecordsNoticeCard";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
@@ -16,7 +17,12 @@ import { Text } from "@/ui/Text";
 
 export default function Profile() {
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useOwnProfile("/profile");
+  const { state, reload, refresh: refreshProfile, refreshing } = useOwnProfile("/profile");
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = () => {
+    refreshProfile();
+    setRefreshes((n) => n + 1);
+  };
 
   const seen = useRef(false);
   useFocusEffect(
@@ -49,6 +55,11 @@ export default function Profile() {
         {state.status === "ready" && !profile ? <Empty message="Your profile isn’t set up yet. Finish it on the web." /> : null}
         {data && profile ? (
           <>
+            <RecordsNoticeCard
+              household={data.household ? { id: data.household.id, canEdit: data.household.canEdit } : null}
+              onOpen={(screen) => router.push(`/profile/${screen}` as Href)}
+              refreshes={refreshes}
+            />
             <View style={styles.head}>
               <Avatar initials={initials(profile)} size={72} photo={profile.avatar_url} />
               <Text variant="title">{displayName(profile)}</Text>
@@ -72,6 +83,12 @@ export default function Profile() {
               {profile.is_unlisted ? <Row label="Hidden from the directory" /> : null}
             </RowGroup>
             <RowGroup>
+              <Row
+                icon="eye"
+                testID="preview-entry"
+                label="Preview my directory entry"
+                onPress={() => router.push("/profile/preview" as Href)}
+              />
               <Row
                 icon="house"
                 label="Household"

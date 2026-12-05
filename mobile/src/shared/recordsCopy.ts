@@ -60,3 +60,9 @@ export const FIELD_TABLE: Record<ValueField, "profile" | "household" | "grade"> 
   photo: "profile",
   grade: "grade",
 };
+
+export const blank = (value: Cell | undefined) => value === null || value === undefined || value === "";
+
+export function isEmptyValue(value: Columns): boolean {
+  return Object.values(value).every(blank);
+}

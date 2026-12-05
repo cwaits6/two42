@@ -1,15 +1,18 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 
 import type { HouseholdPerson } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
+import { SuggestedChildrenCard } from "@/screens/SuggestedChildrenCard";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
+import { formatAnniversary } from "@/shared/directoryDates";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
-import { colors } from "@/theme/tokens";
+import { colors, space } from "@/theme/tokens";
+import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
@@ -45,6 +48,10 @@ export default function Household() {
   const data = state.status === "ready" ? state.data : null;
   const household = data?.household ?? null;
   const address = household ? addressLines(household) : "";
+  const anniversary =
+    household?.anniversary_month && household.anniversary_day
+      ? formatAnniversary(household.anniversary_month, household.anniversary_day, household.anniversary_year)
+      : "";
   const withAccount = household?.people.filter((p) => !p.noAccount) ?? [];
   const others = household?.people.filter((p) => p.noAccount) ?? [];
   const open = (screen: string) => router.push(`/profile/${screen}` as Href);
@@ -95,7 +102,9 @@ export default function Household() {
                 <Row label={household.phone_home ? formatPhone(household.phone_home) : "None"} detail="shared home phone" />
               )}
               <Row label={address || "None"} detail="address" />
+              <Row label={anniversary || "None"} detail="anniversary" />
             </RowGroup>
+            {household.canEdit ? <SuggestedChildrenCard householdId={household.id} onAdded={refresh} /> : null}
             <RowGroup title="Members with an account">
               <Row
                 label={displayName(data.profile)}
@@ -106,8 +115,13 @@ export default function Household() {
                 <Row
                   key={p.id}
                   label={displayName(p)}
-                  detail={[RELATIONSHIP[p.relationship ?? ""], "They edit their own profile"].filter(Boolean).join(" · ")}
+                  testID={`household-member-${p.first_name}`}
+                  detail={[RELATIONSHIP[p.relationship ?? ""], household.canEdit ? null : "They edit their own profile"]
+                    .filter(Boolean)
+                    .join(" · ")}
                   leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
+                  onPress={household.canEdit ? () => open(`household-member/${p.id}`) : undefined}
+                  accessibilityHint={household.canEdit ? "Edits their details" : undefined}
                 />
               ))}
               {withAccount.length === 0 ? <Row label="No one else in your household has an account yet." /> : null}
@@ -129,14 +143,24 @@ export default function Household() {
                   leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
                   trailing={
                     household.canEdit ? (
-                      <Button
-                        kind="plain"
-                        label="Remove"
-                        accessibilityLabel={`Remove ${displayName(p)}`}
-                        busy={removing === p.id}
-                        disabled={!!removing}
-                        onPress={() => confirmRemove(p)}
-                      />
+                      <AdaptiveRow style={styles.actions}>
+                        <Button
+                          kind="plain"
+                          label="Edit"
+                          testID={`edit-person-${p.first_name}`}
+                          accessibilityLabel={`Edit ${displayName(p)}`}
+                          disabled={!!removing}
+                          onPress={() => open(`household-member/${p.id}?kind=person`)}
+                        />
+                        <Button
+                          kind="plain"
+                          label="Remove"
+                          accessibilityLabel={`Remove ${displayName(p)}`}
+                          busy={removing === p.id}
+                          disabled={!!removing}
+                          onPress={() => confirmRemove(p)}
+                        />
+                      </AdaptiveRow>
                     ) : undefined
                   }
                 />
@@ -166,3 +190,7 @@ export default function Household() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  actions: { gap: space.xs },
+});
