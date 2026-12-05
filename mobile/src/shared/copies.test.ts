@@ -48,6 +48,8 @@ const MEMBER_COPIES: Record<string, string> = {
 // when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
 const UNWATCHED_COPIES: Record<string, string> = {
   "shared/genderFilter.ts": "components/directory/genderFilter.ts",
+  "shared/givingFunds.ts": "lib/giving/funds.ts",
+  "shared/givingMethods.ts": "lib/giving/methods.ts",
   "shared/household.ts": "lib/household.ts",
   "shared/liveDetails.ts": "components/directory/liveDetails.ts",
   "shared/livePlan.ts": "lib/integrations/records/livePlan.ts",

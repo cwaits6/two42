@@ -178,6 +178,11 @@ appId: app.two42.mobile
 - scroll
 - assertNotVisible: "Group settings.*"
 - takeScreenshot: ${SHOT}-7-group
+# Give opens from its row; the flow comes back to the Group tab.
+- runFlow:
+    file: give.yaml
+    env:
+      SHOT: ${SHOT}
 # The photo in the header opens the profile menu as a sheet over the tab.
 - tapOn:
     id: "profile-button"

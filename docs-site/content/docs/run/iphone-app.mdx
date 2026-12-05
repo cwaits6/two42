@@ -6,6 +6,7 @@ sources:
   - "mobile/app.config.ts"
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/give/**"
   - "mobile/src/app/(member)/profile/index.tsx"
   - "mobile/src/screens/TabHeader.tsx"
   - "mobile/src/app/(member)/g/[groupId]/(home)/index.tsx"
@@ -77,7 +78,17 @@ The Group tab shows the chosen group's name and its pages:
 
 A leader of the group, or someone the leader has given Manage members or Manage teams, also sees **Group settings** under **Leader**. When requests to join the group are waiting, the row says how many, for example "2 waiting".
 
-A row that says **On the web** opens that page of two42 in a browser inside the app. Lessons, Give, About and Group settings do this.
+A row that says **On the web** opens that page of two42 in a browser inside the app. Lessons, About and Group settings do this.
+
+### Give
+
+**Give** on the Group tab lists the group's funds, each with **Goes to** and, for a fund with a last day, its **Through** date. Tap a fund to open it; the first one starts open. Each payment method has one button:
+
+- **Open Venmo**, with an optional **Amount**, opens the payment in the Venmo app. If Venmo isn't on the phone, **Open Venmo's website** is offered.
+- **Open PayPal** and **Open Cash App** open the account in that app, or in the browser.
+- **Copy** copies a Zelle or Apple / Google Pay account, to paste in that app.
+
+The app takes no payments: every button opens another app or copies the account. Anyone who can add a fund sees **Manage funds**, which opens Give on the web, where funds are added, edited and reviewed. See [Give](/docs/use/giving).
 
 ### The Directory tab
 

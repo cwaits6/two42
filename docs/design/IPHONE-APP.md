@@ -80,6 +80,8 @@ Then, under a **Leader** heading, for the group's leaders only:
 
 A row whose page is still on the web shows **On the web** and opens it in the in-app browser.
 
+**Give** is a pushed list of the group's funds. A fund opens in place, one at a time, and each payment method has one button that opens the payment app or copies the account; the app takes no payments. Adding, editing and reviewing funds, and the funds hidden from members, stay on the web, behind a **Manage funds** row for whoever may add a fund. Give needs App Review's confirmation under App Store Review Guidelines 3.2.1(vii) and 3.2.2(iv) before a store build ships with it.
+
 ## Profile menu
 
 The photo in the header opens a list of rows, the app's version of the web's account menu, in this order:

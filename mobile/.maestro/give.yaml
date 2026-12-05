@@ -1,0 +1,42 @@
+# From the Group tab, opens Give and takes a screenshot of the fund list with
+# the first fund open, then, in the demo group that has two funds, of the second.
+# SHOT names the screenshots. No button that leaves the app is tapped. The fund ids are the demo's own.
+appId: app.two42.mobile
+---
+# The flows that run this one have scrolled the Group tab down, so the row is on screen or above it.
+- scrollUntilVisible:
+    element:
+      id: "group-give"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn:
+    id: "group-give"
+- extendedWaitUntil:
+    visible:
+      id: "give-fund-.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-give-1-funds
+# The leaders' group has one fund; the second fund's steps run in the group that has two.
+- runFlow:
+    when:
+      visible:
+        id: "give-fund-91000000-0000-0000-0000-000000000001"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "give-fund-91000000-0000-0000-0000-000000000002"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - tapOn:
+          id: "give-fund-91000000-0000-0000-0000-000000000002"
+      - scrollUntilVisible:
+          element:
+            id: "give-method-wallet"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - takeScreenshot: ${SHOT}-give-2-fund
+- tapOn:
+    id: "BackButton"

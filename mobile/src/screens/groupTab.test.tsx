@@ -66,7 +66,7 @@ describe("the Group tab", () => {
   it("shows a member the group's pages under its name, and nothing of their own account", async () => {
     await renderGroup("member", false);
     expect(screen.getByText("GROUP A")).toBeTruthy();
-    expect(rows()).toEqual(["Announcements", "Lessons, On the web", "Give, On the web", "About, On the web"]);
+    expect(rows()).toEqual(["Announcements", "Lessons, On the web", "Give", "About, On the web"]);
     expect(screen.queryByText("LEADER")).toBeNull();
     expect(waiting).not.toHaveBeenCalled();
   });
@@ -90,6 +90,13 @@ describe("the Group tab", () => {
     await renderGroup("member", false);
     await fireEvent.press(screen.getByLabelText("Announcements"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/announcements");
+  });
+
+  it("opens Give in the app, not on the web", async () => {
+    await renderGroup("member", false);
+    await fireEvent.press(screen.getByTestId("group-give"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/give");
+    expect(openWeb).not.toHaveBeenCalled();
   });
 });
 
