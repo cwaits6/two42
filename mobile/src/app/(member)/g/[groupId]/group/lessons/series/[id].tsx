@@ -1,0 +1,83 @@
+import { Stack, useLocalSearchParams, type Href } from "expo-router";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { useGroup } from "@/member/GroupContext";
+import { LessonDetail } from "@/screens/LessonDetail";
+import { seriesPage } from "@/screens/lessonLibrary";
+import { LessonRows } from "@/screens/LessonRow";
+import { backend } from "@/services";
+import { useLoad } from "@/shared/useLoad";
+import { colors, space } from "@/theme/tokens";
+import { Card } from "@/ui/Card";
+import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
+import { Screen } from "@/ui/Screen";
+import { Empty, Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+export default function SeriesScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { viewer, group } = useGroup();
+  const { state, refresh, refreshing, reload } = useLoad(
+    () => backend.lessonSeries(viewer, group.groupId, id),
+    [group.groupId, id],
+    "/g/[groupId]/lessons/series/[id]",
+  );
+  const selection = useSelection<string>((lessonId) => `/g/${group.groupId}/group/lessons/${lessonId}` as Href);
+  const [refreshes, setRefreshes] = useState(0);
+  const refreshAll = () => {
+    refresh();
+    setRefreshes((n) => n + 1);
+  };
+  const read = state.status === "ready" ? state.data : null;
+  const page = read ? seriesPage(read) : null;
+
+  return (
+    <>
+      <Stack.Screen options={{ title: read?.series.name ?? "Series" }} />
+      <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide && !!page?.lessons?.length}>
+        {state.status === "loading" ? <Loading label="Loading the series" /> : null}
+        {state.status === "failed" ? <Failed what="this series" reference={state.reference} onRetry={reload} /> : null}
+        {state.status === "ready" && !read ? (
+          <Empty message="This series isn’t available. It may have been deleted." />
+        ) : null}
+        {page ? (
+          <View style={styles.head}>
+            {page.taughtBy ? (
+              <Text variant="body" color={colors.subtle}>
+                {page.taughtBy}
+              </Text>
+            ) : null}
+            <Text variant="callout" color={colors.muted}>
+              {page.meta}
+            </Text>
+          </View>
+        ) : null}
+        {read && read.lessons === null ? (
+          <Failed what="the lessons in this series" reference={read.lessonsReference ?? ""} onRetry={reload} />
+        ) : null}
+        {page?.lessons?.length === 0 ? <Empty message="No lessons in this series yet." /> : null}
+        {page?.lessons?.length ? (
+          <ListDetail
+            wide={selection.wide}
+            placeholder="Choose a lesson to see it here."
+            list={<LessonRows lessons={page.lessons} selected={selection.selected} onOpen={selection.open} />}
+            detail={
+              selection.selected ? (
+                <DetailPane>
+                  <Card>
+                    <LessonDetail id={selection.selected} refreshes={refreshes} onOpenLesson={selection.open} />
+                  </Card>
+                </DetailPane>
+              ) : null
+            }
+          />
+        ) : null}
+      </Screen>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { gap: space.xs },
+});

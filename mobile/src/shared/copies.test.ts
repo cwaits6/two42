@@ -51,6 +51,7 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/givingFunds.ts": "lib/giving/funds.ts",
   "shared/givingMethods.ts": "lib/giving/methods.ts",
   "shared/household.ts": "lib/household.ts",
+  "shared/lessons.ts": "lib/lessons.ts",
   "shared/liveDetails.ts": "components/directory/liveDetails.ts",
   "shared/livePlan.ts": "lib/integrations/records/livePlan.ts",
   "shared/memberSearch.ts": "components/directory/tabs/MembersTab.tsx",

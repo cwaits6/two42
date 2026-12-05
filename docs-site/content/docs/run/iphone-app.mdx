@@ -7,6 +7,8 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/give/**"
+  - "mobile/src/app/(member)/g/[groupId]/group/lessons/**"
+  - "mobile/src/screens/LessonDetail.tsx"
   - "mobile/src/app/(member)/profile/index.tsx"
   - "mobile/src/screens/TabHeader.tsx"
   - "mobile/src/app/(member)/g/[groupId]/(home)/index.tsx"
@@ -78,7 +80,16 @@ The Group tab shows the chosen group's name and its pages:
 
 A leader of the group, or someone the leader has given Manage members or Manage teams, also sees **Group settings** under **Leader**. When requests to join the group are waiting, the row says how many, for example "2 waiting".
 
-A row that says **On the web** opens that page of two42 in a browser inside the app. Lessons, About and Group settings do this.
+A row that says **On the web** opens that page of two42 in a browser inside the app. About and Group settings do this. **Lessons** and **Give** open in the app.
+
+### Lessons
+
+**Lessons** opens the group's lessons in the app, in the same order and words as on the web: **Most recent** at the top, then **By series** or **All lessons**. A lesson's page has its recording, its **Lesson summary** and **More from** its series; **View series** opens the whole series.
+
+- **Watch on YouTube** opens a YouTube recording in the YouTube app, or in the browser when the app isn't installed. The recording doesn't play inside two42.
+- **Watch recording** opens any other recording in a browser inside the app.
+
+Lessons are read-only in the app. A leader, or a member with **Manage lessons**, adds and edits lessons and series on the web. See [Lessons](/docs/use/lessons).
 
 ### Give
 

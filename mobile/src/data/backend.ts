@@ -6,6 +6,7 @@ import type { ReplyRow } from "@/shared/replies";
 
 import type { GroupHomeReads } from "./homeReads";
 import type { GiveRead } from "./giving";
+import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
 import type { HouseholdPersonRow } from "./householdMembers";
@@ -152,4 +153,10 @@ export type Backend = {
   saveHouseholdPerson(personId: string, person: NewHouseholdPerson): Promise<WriteResult>;
   /** The funds the group's members can give to, and whether the viewer may add one on the web. */
   give(viewer: Viewer, group: GroupMembership): Promise<GiveRead>;
+  /** The group's lessons, newest first with undated ones last, and its series. */
+  lessons(viewer: Viewer, groupId: string): Promise<LessonLibrary>;
+  /** One lesson with its series and the series' other lessons; null when the group has no such lesson. */
+  lesson(viewer: Viewer, groupId: string, id: string): Promise<LessonRead | null>;
+  /** One series and its lessons; null when the group has no such series. */
+  lessonSeries(viewer: Viewer, groupId: string, id: string): Promise<SeriesRead | null>;
 };

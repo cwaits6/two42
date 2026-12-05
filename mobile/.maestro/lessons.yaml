@@ -1,0 +1,58 @@
+# From the Group tab: opens Lessons, the most recent lesson and its series, and
+# takes a screenshot of each, then returns to the Group tab's first screen.
+# SHOT names the screenshots, as in the flow that runs this one.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element:
+      id: "group-lessons"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "group-lessons"
+- extendedWaitUntil:
+    visible: "Recordings and lesson summaries from.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-lessons-1-list
+- scrollUntilVisible:
+    element:
+      id: "view-latest-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "view-latest-lesson"
+- scrollUntilVisible:
+    element:
+      id: "watch-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-lessons-2-lesson
+- scrollUntilVisible:
+    element:
+      id: "view-series"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "view-series"
+- extendedWaitUntil:
+    visible: "Current series.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-lessons-3-series
+# A wide window shows the lesson beside the list, so the way back is one screen shorter there.
+- repeat:
+    times: 4
+    while:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "group-lessons"
+    timeout: 10000
