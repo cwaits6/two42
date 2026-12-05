@@ -36,6 +36,22 @@ describe("linkPreviewMetadata", () => {
     }
   });
 
+  it("keeps two42's own text when the app name and description are configured", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_APP_NAME", "Hillside Church");
+    vi.stubEnv("NEXT_PUBLIC_APP_DESCRIPTION", "Hillside Church members");
+    try {
+      const { linkPreviewMetadata: configured } = await import("./linkPreview");
+      const { openGraph, twitter } = configured();
+      const texts = [openGraph?.siteName, openGraph?.title, openGraph?.description, twitter?.title, twitter?.description];
+      for (const text of texts) expect(String(text)).not.toMatch(/Hillside/);
+      expect(openGraph).toMatchObject({ siteName: "two42", title: "two42" });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("leaves the images to the files, so no page-level URL can replace them", () => {
     const { openGraph, twitter } = linkPreviewMetadata();
     expect(openGraph).not.toHaveProperty("images");
