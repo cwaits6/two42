@@ -7,11 +7,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { useScheme } from "@/theme/useScheme";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
 
 export default function SignIn() {
+  const { scheme } = useScheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export default function SignIn() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.form}>
             <Image
-              source={require("../../assets/wordmark.svg")}
+              source={scheme === "dark" ? require("../../assets/wordmark-dark.svg") : require("../../assets/wordmark.svg")}
               style={styles.wordmark}
               contentFit="contain"
               accessibilityLabel="two42"

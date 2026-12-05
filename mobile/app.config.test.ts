@@ -79,3 +79,20 @@ describe("the Expo project", () => {
     expect(config.extra?.eas?.projectId).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
+
+describe("light and dark", () => {
+  it("follows the phone's setting, with each launch screen on the palette's page ground", () => {
+    const { built } = loadConfig({}) as { built: { userInterfaceStyle?: string; plugins?: unknown[] } };
+    expect(built.userInterfaceStyle).toBe("automatic");
+    const splash = built.plugins?.find((plugin) => Array.isArray(plugin) && plugin[0] === "expo-splash-screen") as
+      | [string, { backgroundColor: string; dark: { backgroundColor: string } }]
+      | undefined;
+    const { palette } = jest.requireActual<typeof import("./src/theme/palette")>("./src/theme/palette");
+    expect(splash?.[1].backgroundColor).toBe(palette.light.paper);
+    expect(splash?.[1].dark.backgroundColor).toBe(palette.dark.paper);
+    const notifications = built.plugins?.find((plugin) => Array.isArray(plugin) && plugin[0] === "expo-notifications") as
+      | [string, { color: string }]
+      | undefined;
+    expect(notifications?.[1].color).toBe(palette.light.clay);
+  });
+});

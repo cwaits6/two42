@@ -53,7 +53,7 @@ export function DirectoryViewSwitcher({ value, onChange }: { value: DirectoryVie
             }}
             style={[styles.pill, chosen && styles.chosen]}
           >
-            <Text variant="label" color={chosen ? colors.white : colors.subtle}>
+            <Text variant="label" color={chosen ? colors.onEspresso : colors.subtle}>
               {view.label}
             </Text>
           </Pressable>

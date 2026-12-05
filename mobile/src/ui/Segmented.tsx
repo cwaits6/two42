@@ -26,7 +26,7 @@ export function Segmented<T extends string>({
             onPress={() => onChange(option.value)}
             style={[styles.option, chosen && styles.chosen]}
           >
-            <Text variant="label" color={chosen ? colors.white : colors.subtle}>
+            <Text variant="label" color={chosen ? colors.onEspresso : colors.subtle}>
               {option.label}
             </Text>
           </Pressable>

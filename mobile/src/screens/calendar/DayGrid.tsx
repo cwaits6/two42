@@ -92,7 +92,7 @@ function Day({
   onPress: () => void;
   markColor: string;
 }) {
-  const numberColor = selected ? colors.white : isToday ? colors.clayText : dimmed ? colors.muted : colors.espresso;
+  const numberColor = selected ? (isToday ? colors.white : colors.onEspresso) : isToday ? colors.clayText : dimmed ? colors.muted : colors.espresso;
   return (
     <Pressable
       accessibilityRole="button"
