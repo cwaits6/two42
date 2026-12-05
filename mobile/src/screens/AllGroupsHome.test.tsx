@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 
 import { AllGroupsHome } from "./AllGroupsHome";
 
@@ -13,10 +12,10 @@ const groups: GroupMembership[] = [
 ];
 const viewer = { userId: "me", orgId: "o1", firstName: "Henry", preferredName: null, lastName: "Mockingham", timeZone: "America/New_York" } as Viewer;
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn() }) }));
 jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));
-jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
 jest.mock("@/services", () => ({
   backend: {
     upcomingEvents: jest.fn(async () => []),
@@ -59,10 +58,10 @@ describe("All groups Home", () => {
     expect(screen.getByText("0 announcements · 0 prayer requests")).toBeTruthy();
   });
 
-  it("opens Find a group on the web", async () => {
+  it("opens the app's own Find a group", async () => {
     await show();
     await fireEvent.press(screen.getByLabelText("Find a group"));
-    expect(openWeb).toHaveBeenCalledWith("/find-a-group");
+    expect(mockPush).toHaveBeenCalledWith("/find-a-group");
   });
 
   it("has no Find a group when the church lists no groups to join", async () => {

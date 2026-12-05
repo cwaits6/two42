@@ -2,9 +2,11 @@
 # Installs the simulator build on a standard iPhone, or with --all on every
 # screen shape, and runs the tab flow and then the first-time setup flow at
 # the default and the largest accessibility text size. The standard iPhone
-# also runs the roles flow as a leader and as the church admin, the tab flow
-# once more with Reduce Transparency on, and then all three people again with
-# the simulator in dark mode. Screenshots land in OUT/screenshots; devices.txt
+# also runs the roles flow as a leader and as the church admin, the directory
+# flow as a member, the groups
+# flow as a member, a leader and the church admin, the tab flow once more with
+# Reduce Transparency on, and then, with the simulator in dark mode, the tab
+# flow at the default text size and the roles and groups flows again. Screenshots land in OUT/screenshots; devices.txt
 # records the simulator each shape ran on.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
@@ -82,6 +84,16 @@ run_roles() {
   return "$status"
 }
 
+# The groups flow: About, Edit About for the two who lead, Find a group and the
+# Add or Request a group form, as a member, a leader and the church admin.
+run_groups() {
+  local status=0
+  run_flow "$1" "$2-groups-member$3" large groups.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  run_flow "$1" "$2-groups-leader$3" large groups.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  run_flow "$1" "$2-groups-church-admin$3" large groups.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -148,6 +160,7 @@ for shape in "${shapes[@]}"; do
     if [ "$slug" = iphone-standard ]; then
       run_roles "$udid" "$slug" "" || failed=1
       run_flow "$udid" "$slug-directory" large directory.yaml || failed=1
+      run_groups "$udid" "$slug" "" || failed=1
       if reduce_transparency "$udid" true; then
         run_flow "$udid" "$slug-reduce-transparency" large || failed=1
         reduce_transparency "$udid" false || true
@@ -159,6 +172,7 @@ for shape in "${shapes[@]}"; do
       if xcrun simctl ui "$udid" appearance dark; then
         run_flow "$udid" "$slug-dark" large || failed=1
         run_roles "$udid" "$slug" -dark || failed=1
+        run_groups "$udid" "$slug" -dark || failed=1
         xcrun simctl ui "$udid" appearance light || true
       else
         echo "$slug: dark mode could not be switched on" | tee -a "$OUT/devices.txt"

@@ -34,6 +34,7 @@ export default function GroupTabs() {
       if (chosen?.kind === "group" && chosen.groupId !== groupId) router.replace(`/g/${chosen.groupId}` as Href);
       // Home and Calendar show All groups. Chosen from Calendar it stays there; from another tab it brings Home forward.
       else if (chosen?.kind === "all" && !onCalendar) router.navigate(`/g/${groupId}` as Href);
+      else if (chosen?.kind === "find") router.push("/find-a-group");
     }, [groupId, router, inTabs, onCalendar]),
   );
 

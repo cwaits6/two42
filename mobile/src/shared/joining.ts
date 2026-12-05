@@ -1,4 +1,6 @@
 // Copied from lib/groups/joining.ts in the web app; keep the two in step.
+import { failureMessage } from "@/shared/errorCopy";
+
 /** One row of discoverable_groups(), as the Groups view renders it. */
 export interface DiscoverableGroup {
   id: string;
@@ -76,4 +78,16 @@ export interface HelperSentence {
   before: string;
   link: string | null;
   after: string;
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  GJ001: "This group isn't open to join.",
+  GJ002: "Your account can't join groups yet.",
+  GJ003: "You're already in this group.",
+  GJ004: "That request is no longer pending.",
+};
+
+/** Member-facing copy for a join_group() error code. */
+export function joinErrorMessage(code: string | undefined): string {
+  return (code && ERROR_MESSAGES[code]) || failureMessage("update your membership");
 }

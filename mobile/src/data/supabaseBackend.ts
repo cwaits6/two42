@@ -7,6 +7,7 @@ import { expandOccurrences } from "@/shared/recurrence";
 import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shared/replies";
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
+import { aboutCandidates, groupAbout, saveAbout } from "./about";
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
@@ -27,6 +28,7 @@ import { saveHouseholdThroughWeb } from "./householdSave";
 import { createLiveDirectory } from "./liveDirectory";
 import { readOwnDirectoryEntry } from "./ownEntry";
 import { readGive } from "./giving";
+import { addGroup, findAGroup, joinGroup, leaderChoices, requestGroup } from "./groupFinding";
 import { waitingJoinRequests } from "./joinRequests";
 import { readLesson, readLessons, readSeries } from "./lessons";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
@@ -709,5 +711,13 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     lessons: (viewer, groupId) => readLessons(client, viewer, groupId),
     lesson: (viewer, groupId, id) => readLesson(client, viewer, groupId, id),
     lessonSeries: (viewer, groupId, id) => readSeries(client, viewer, groupId, id),
+    findAGroup: (viewer) => findAGroup(client, viewer),
+    joinGroup: (groupId) => joinGroup(client, groupId),
+    addGroup: (viewer, group, leaderId) => addGroup(client, viewer, group, leaderId),
+    requestGroup: (viewer, group) => requestGroup(client, viewer, group),
+    leaderChoices: (viewer) => leaderChoices(client, viewer),
+    groupAbout: (viewer, groupId) => groupAbout(client, viewer, groupId),
+    aboutCandidates: (viewer, groupId) => aboutCandidates(client, viewer, groupId),
+    saveAbout: (viewer, groupId, changes) => saveAbout(client, viewer, groupId, changes),
   };
 }

@@ -7,7 +7,6 @@ import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
 import { activeGroup } from "@/services";
 import { groupInitials } from "@/shared/groups";
-import { openWeb } from "@/shared/openWeb";
 import { useStore } from "@/shared/store";
 import { colors, radius, space } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
@@ -31,6 +30,11 @@ export default function SwitchGroup() {
   async function chooseAll() {
     await activeGroup.showAll(true);
     groupSwitch.chooseAll();
+    router.back();
+  }
+
+  function findAGroup() {
+    groupSwitch.findAGroup();
     router.back();
   }
 
@@ -71,7 +75,7 @@ export default function SwitchGroup() {
         ))}
       </RowGroup>
       <RowGroup>
-        <Row icon="magnifyingglass" label="Find a group" onPress={() => openWeb("/find-a-group")} />
+        <Row icon="magnifyingglass" label="Find a group" onPress={findAGroup} />
       </RowGroup>
     </ScrollView>
   );

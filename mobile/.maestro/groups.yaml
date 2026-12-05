@@ -1,0 +1,191 @@
+# Signs in to the demo build as EMAIL and takes a screenshot of each screen for
+# finding groups and for About: the About page, Edit About for a leader, Find a
+# group, a group joined and another asked for, the Add or Request a group
+# form, and Switch group listing the group just joined. ROLE is "member",
+# "leader" or "admin"; SHOT names the screenshots. The leader and the church
+# admin lead the group the app opens on, so they get Edit on its About page.
+# Group D is the demo's open group and Group C asks for approval; their ids
+# are in the join buttons' ids.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- scrollUntilVisible:
+    element:
+      text: "About"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn: "About"
+- extendedWaitUntil:
+    visible: "Leadership"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-1-about
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - tapOn: "Edit"
+      - extendedWaitUntil:
+          visible:
+            id: "about-summary"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-edit-about
+      - scrollUntilVisible:
+          element:
+            text: "Add member"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - tapOn: "Add member"
+      - extendedWaitUntil:
+          visible:
+            id: "about-add-.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-add-member
+      - tapOn:
+          id: "about-add-.*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: "about-leader-title"
+          timeout: 30000
+      - tapOn:
+          id: "about-leader-title"
+      - inputText: "Host"
+      - takeScreenshot: ${SHOT}-4-title-and-bio
+      - tapOn: "Done"
+      - scrollUntilVisible:
+          element:
+            text: "You have unsaved changes."
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - takeScreenshot: ${SHOT}-5-edit-about-changed
+      - tapOn: "Save"
+      # Save closes Edit About; the page beneath reads what was stored.
+      - extendedWaitUntil:
+          notVisible: "You have unsaved changes."
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Host"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - takeScreenshot: ${SHOT}-6-about-saved
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "profile-button"
+    timeout: 30000
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      text: "Find a group"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn: "Find a group"
+- scrollUntilVisible:
+    element:
+      id: "join-c0000000-0000-0000-0000-00000000000d"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-7-find-a-group
+- tapOn:
+    id: "join-c0000000-0000-0000-0000-00000000000d"
+- extendedWaitUntil:
+    visible: "You joined Group D\\."
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "join-c0000000-0000-0000-0000-00000000000c"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn:
+    id: "join-c0000000-0000-0000-0000-00000000000c"
+- extendedWaitUntil:
+    visible: "Request sent\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-8-joined-and-requested
+- scrollUntilVisible:
+    element:
+      id: "add-or-request-group"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn:
+    id: "add-or-request-group"
+- extendedWaitUntil:
+    visible:
+      id: "group-name"
+    timeout: 30000
+- tapOn:
+    id: "group-name"
+- inputText: "Sample group"
+- takeScreenshot: ${SHOT}-9-group-form
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - tapOn: "Add group"
+      - extendedWaitUntil:
+          visible: "Group created\\."
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${ROLE != 'admin'}
+    commands:
+      - tapOn: "Send request"
+      - extendedWaitUntil:
+          visible: "Waiting for approval: Sample group"
+          timeout: 30000
+- takeScreenshot: ${SHOT}-10-after-form
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 10000
+- tapOn:
+    id: "group-chip"
+- extendedWaitUntil:
+    visible: "Switch group"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-row-c0000000-0000-0000-0000-00000000000d"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-11-switch-group

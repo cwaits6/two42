@@ -1,0 +1,59 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// A stand-in Supabase client for unit tests: it records each statement as it is awaited, in order,
+// and answers it from the test's own function.
+
+export type Result = { data: unknown; error: { code?: string; message?: string } | null };
+
+export type Statement = {
+  table: string;
+  op: "select" | "insert" | "update" | "upsert" | "delete" | "rpc";
+  /** The row or rows written, or an RPC's arguments. */
+  values?: unknown;
+  /** Columns read, or returned from a write. */
+  columns?: string;
+  /** Each filter and modifier in the order it was applied, e.g. ["eq", "org_id", "o1"]. */
+  filters: unknown[][];
+};
+
+export const ok = (data: unknown): Result => ({ data, error: null });
+export const failed = (code = "XX000"): Result => ({ data: null, error: { code, message: "boom" } });
+
+export function recordingClient(answer: (statement: Statement) => Result) {
+  const statements: Statement[] = [];
+  const builder = (statement: Statement): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_, key: string) => {
+          if (key === "then") {
+            return (resolve: (result: Result) => void, reject: (error: unknown) => void) => {
+              statements.push(statement);
+              try {
+                resolve(answer(statement));
+              } catch (error) {
+                reject(error);
+              }
+            };
+          }
+          if (key === "select") {
+            return (columns: string) => builder({ ...statement, columns });
+          }
+          if (key === "insert" || key === "update" || key === "upsert" || key === "delete") {
+            return (values?: unknown) => builder({ ...statement, op: key, ...(values !== undefined && { values }) });
+          }
+          return (...args: unknown[]) => builder({ ...statement, filters: [...statement.filters, [key, ...args]] });
+        },
+      },
+    );
+  const client = {
+    from: (table: string) => builder({ table, op: "select", filters: [] }),
+    rpc: (name: string, values?: unknown) => builder({ table: name, op: "rpc", values, filters: [] }),
+  } as unknown as SupabaseClient;
+  return { client, statements };
+}
+
+/** Whether a statement carries this filter, e.g. has(statement, "eq", "org_id", "o1"). */
+export function has(statement: Statement, ...filter: unknown[]): boolean {
+  return statement.filters.some((applied) => JSON.stringify(applied) === JSON.stringify(filter));
+}

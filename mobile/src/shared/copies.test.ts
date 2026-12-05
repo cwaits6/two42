@@ -47,15 +47,19 @@ const MEMBER_COPIES: Record<string, string> = {
 // mobile run, but a change to the owner alone does not start one. Move a row up to MEMBER_COPIES
 // when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
 const UNWATCHED_COPIES: Record<string, string> = {
+  "shared/aboutChanges.ts": "app/g/[groupId]/about/edit/aboutChanges.ts",
+  "shared/errorCopy.ts": "lib/errorCopy.ts",
   "shared/genderFilter.ts": "components/directory/genderFilter.ts",
   "shared/givingFunds.ts": "lib/giving/funds.ts",
   "shared/givingMethods.ts": "lib/giving/methods.ts",
+  "shared/groupCreation.ts": "lib/groups/creation.ts",
   "shared/household.ts": "lib/household.ts",
   "shared/lessons.ts": "lib/lessons.ts",
   "shared/liveDetails.ts": "components/directory/liveDetails.ts",
   "shared/livePlan.ts": "lib/integrations/records/livePlan.ts",
   "shared/memberSearch.ts": "components/directory/tabs/MembersTab.tsx",
   "shared/ownEntry.ts": "components/directory/ownEntry.ts",
+  "shared/roles.ts": "lib/roles.ts",
   "shared/rosterFilter.ts": "components/directory/rosterFilter.ts",
   "shared/suggestedChildren.ts": "components/household/SuggestedChildren.tsx",
 };
