@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/cwaits6/two42/compare/v0.37.0...v0.37.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **seo:** show the two42 logo in link previews ([#1085](https://github.com/cwaits6/two42/issues/1085)) ([e262610](https://github.com/cwaits6/two42/commit/e262610ce8704ceb0a5556996df248bc5f19626c))
+
 ## [0.37.0](https://github.com/cwaits6/two42/compare/v0.36.1...v0.37.0) (2026-12-05)
 
 
