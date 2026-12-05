@@ -41,6 +41,15 @@ describe("demo photos", () => {
     expect((await backend.viewer())!.avatarUrl).toBeNull();
   });
 
+  it("drop a removed photo from a prayer request the member already posted", async () => {
+    const { backend, viewer } = await signedIn("henry.mockingham@example.test");
+    await backend.addPrayerRequest(GROUP_A, "For a steady week.", false);
+    const mine = async () => (await backend.prayerWall(viewer, GROUP_A)).find((row) => row.mine)!;
+    expect((await mine()).avatar_url).toBeTruthy();
+    await backend.removeOwnPhoto(viewer);
+    expect((await mine()).avatar_url).toBeNull();
+  });
+
   it("sign nothing for a value that is no demo photo", async () => {
     const { backend } = await signedIn("henry.mockingham@example.test");
     expect((await backend.photoLinks(["https://elsewhere.invalid/x.jpg"])).size).toBe(0);

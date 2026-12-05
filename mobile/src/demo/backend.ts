@@ -443,8 +443,9 @@ export function createDemoBackend(): Backend {
           const people = praying.get(row.id) ?? new Set();
           return {
             ...row,
-            // Named on each read, as the server joins the author's profile, so a later profile edit shows.
+            // Named and pictured on each read, as the server joins the author's profile, so a later profile edit shows.
             ...(row.is_anonymous ? NAMELESS : named(authorId)),
+            avatar_url: row.is_anonymous ? null : photoOf(authorId),
             mine: authorId === viewer.userId && !row.is_anonymous,
             praying_count: people.size,
             i_am_praying: people.has(viewer.userId),
