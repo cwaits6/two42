@@ -41,6 +41,7 @@ const viewer: Viewer = {
   suffix: null,
   timeZone: ZONE,
   churchName: "Sample Organization",
+  setupCompleted: true,
 };
 const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
 
