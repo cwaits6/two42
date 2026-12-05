@@ -112,6 +112,8 @@ export interface Viewer {
   userId: string;
   orgId: string;
   role: UserRole;
+  /** False until the member finishes first-time setup, which comes before everything else. */
+  setupCompleted: boolean;
   firstName: string | null;
   preferredName: string | null;
   lastName: string | null;

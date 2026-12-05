@@ -1,0 +1,117 @@
+# Signs in to the demo build as the member who has first-time setup still to
+# do, walks its five steps (finding and joining a household), takes a
+# screenshot of each, and ends on Home. SHOT (passed with -e) names the device
+# and text size. Nothing is typed after sign-in: the name comes filled in and
+# every other field is optional, and a number pad has no key to move on with.
+# Each button is scrolled wholly into view first, since at the largest text
+# size a step is taller than the screen; for the same reason a step is waited
+# for by its "Step N of 5" line, the one thing always above the fold.
+appId: app.two42.mobile
+---
+# Typing into a freshly launched app sometimes loses characters, so sign-in
+# starts over from a clean launch when it doesn't reach setup.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: "riley.sampleton@example.test"
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible: "Step 1 of 5"
+          timeout: 60000
+- assertNotVisible:
+    id: "group-chip"
+- takeScreenshot: ${SHOT}-1-about-you
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- extendedWaitUntil:
+    visible: "Step 2 of 5"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      text: "Female"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Female"
+- takeScreenshot: ${SHOT}-2-gender
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- extendedWaitUntil:
+    visible: "Step 3 of 5"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-3-contact
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- scrollUntilVisible:
+    element:
+      id: "setup-find-household"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-4-household
+- tapOn:
+    id: "setup-find-household"
+- scrollUntilVisible:
+    element:
+      id: "setup-join-f0000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-5-household-found
+- tapOn:
+    id: "setup-join-f0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      text: "People in your household"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-6-household-joined
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- scrollUntilVisible:
+    element:
+      id: "setup-finish"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-7-work
+- tapOn:
+    id: "setup-finish"
+# Finishing lands on Home, in the member's group.
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 60000
+- takeScreenshot: ${SHOT}-8-home

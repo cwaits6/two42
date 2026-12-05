@@ -1,0 +1,203 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logError } from "@/log";
+
+import { callWeb, type WebAnswer } from "./householdWrites";
+import type { FamilyMemberRelationship, Gender, Viewer } from "./types";
+
+const ROUTE = "/profile/setup";
+
+/** A household the web app's search offers the member to join. */
+export type HouseholdMatch = {
+  id: string;
+  family_name: string;
+  members: { name: string; relationship: string }[];
+};
+
+export type HouseholdSearch = { ok: true; matches: HouseholdMatch[] } | { ok: false; message: string };
+
+export type HouseholdAdded = { ok: true; id: string } | { ok: false; message: string };
+
+/** Someone the member lists in their household during setup, checked and ready to store. */
+export type SetupPerson = {
+  first_name: string;
+  last_name: string | null;
+  birth_month: number | null;
+  birth_day: number | null;
+  birth_year: number | null;
+  relationship: Exclude<FamilyMemberRelationship, "primary">;
+};
+
+/** The profile columns setup saves. A detail the church's records lock is left out. */
+export type SetupProfile = {
+  first_name?: string;
+  last_name?: string;
+  preferred_name: string | null;
+  birth_month: number | null;
+  birth_day: number | null;
+  birth_year: number | null;
+  phone_mobile: string | null;
+  phone_home: string | null;
+  phone_work: string | null;
+  hide_email: boolean;
+  gender?: Gender | null;
+  family_id: string;
+  occupation: string | null;
+  employer: string | null;
+};
+
+export type SetupSave = {
+  profile: SetupProfile;
+  /** The save takes away a birthday the profile had, so the household record the profile claimed loses its copy too. */
+  removesBirthday: boolean;
+  /** Set when a spouse is added and a month given. */
+  anniversary: { anniversary_month: number | null; anniversary_day: number | null; anniversary_year: number | null } | null;
+  /** The people not stored by an earlier attempt. */
+  people: SetupPerson[];
+};
+
+/**
+ * `birthdayKept` says the household record still lists a birthday the member removed.
+ * `peopleSaved` on a failure says the people were stored before it, so a retry must not send them again.
+ */
+export type SetupFinished =
+  | { ok: true; birthdayKept: boolean }
+  | { ok: false; message: string; peopleSaved: boolean };
+
+const SEARCH_FAILED = "Couldn't search for your household. Try again.";
+const SEARCH_SIGNED_OUT = "Couldn't search for your household. Sign in again, then try again.";
+const SEARCH_OFFLINE = "Couldn't search for your household. Check your connection and try again.";
+
+const field = (value: unknown, key: string): unknown =>
+  value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+
+function householdMatch(row: unknown): HouseholdMatch | null {
+  const id = field(row, "id");
+  const name = field(row, "family_name");
+  const members = field(row, "members");
+  if (typeof id !== "string" || typeof name !== "string") return null;
+  return {
+    id,
+    family_name: name,
+    members: (Array.isArray(members) ? members : []).flatMap((member) => {
+      const memberName = field(member, "name");
+      const relationship = field(member, "relationship");
+      return typeof memberName === "string"
+        ? [{ name: memberName, relationship: typeof relationship === "string" ? relationship : "other" }]
+        : [];
+    }),
+  };
+}
+
+/**
+ * Households named for the member's last name, searched through the web app,
+ * which holds the rule for which households are offered and how their people are named.
+ */
+export async function findHouseholds(client: SupabaseClient, lastName: string): Promise<HouseholdSearch> {
+  let answer: WebAnswer;
+  try {
+    answer = await callWeb(client, "/api/profile/resolve-family", {
+      method: "POST",
+      body: JSON.stringify({ last_name: lastName }),
+    });
+  } catch (error) {
+    logError("Household search failed", error, { route: ROUTE, step: "resolve_family" });
+    return { ok: false, message: SEARCH_OFFLINE };
+  }
+  if (answer === "signedOut" || answer.status === 401) return { ok: false, message: SEARCH_SIGNED_OUT };
+  const matches = field(answer.body, "matches");
+  if (answer.status === 200 && Array.isArray(matches)) {
+    return { ok: true, matches: matches.flatMap((row) => householdMatch(row) ?? []) };
+  }
+  logError("Household search refused", { status: answer.status }, { route: ROUTE, step: "resolve_family" });
+  return { ok: false, message: SEARCH_FAILED };
+}
+
+/** Adds a household and puts the member in it, so it is never left empty. */
+export async function addOwnHousehold(client: SupabaseClient, familyName: string): Promise<HouseholdAdded> {
+  const { data, error } = await client.rpc("create_own_household", { _family_name: familyName });
+  if (!error && typeof data === "string" && data) return { ok: true, id: data };
+  logError("Household add failed", error ?? { code: "no_id" }, { route: ROUTE, step: "create_own_household" });
+  return { ok: false, message: "Couldn't add the household. Try again." };
+}
+
+const FINISH_FAILED = "Couldn't finish setting up your profile. Try again.";
+
+const NO_BIRTHDAY = { birth_month: null, birth_day: null, birth_year: null };
+
+/**
+ * Saves setup in the web wizard's order: the claimed household record's
+ * birthday, the profile, the anniversary, the listed people, and only then
+ * the flag that ends setup, so a failure part-way leaves the member in setup.
+ */
+export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: SetupSave): Promise<SetupFinished> {
+  let peopleSaved = false;
+  const failed = (step: string, error: unknown): SetupFinished => {
+    logError("Profile setup failed", error ?? { code: "no_rows" }, { route: ROUTE, step });
+    return { ok: false, message: FINISH_FAILED, peopleSaved };
+  };
+
+  let birthdayKept = false;
+  if (save.removesBirthday) {
+    // Run before the profile write: a failure here leaves the profile's date in place for a retry.
+    const { error } = await client
+      .from("family_members")
+      .update(NO_BIRTHDAY)
+      .eq("org_id", viewer.orgId)
+      .eq("claimed_profile_id", viewer.userId);
+    if (error) return failed("claimed_birthday", error);
+    // Writing no row isn't an error, so the record is read back to see whether the date is still on it.
+    const { data, error: readError } = await client
+      .from("family_members")
+      .select("id")
+      .eq("org_id", viewer.orgId)
+      .eq("claimed_profile_id", viewer.userId)
+      .not("birth_month", "is", null)
+      .limit(1);
+    if (readError) return failed("claimed_birthday_read", readError);
+    birthdayKept = (data ?? []).length > 0;
+  }
+
+  const { data: saved, error: profileError } = await client
+    .from("profiles")
+    .update(save.profile)
+    .eq("id", viewer.userId)
+    .select("id");
+  // A refused update matches no rows and reports no error.
+  if (profileError || !saved || saved.length === 0) return failed("profiles", profileError);
+
+  if (save.anniversary) {
+    const { data: unit, error } = await client
+      .from("family_units")
+      .update(save.anniversary)
+      .eq("org_id", viewer.orgId)
+      .eq("id", save.profile.family_id)
+      .select("id");
+    if (error || !unit || unit.length === 0) return failed("family_units", error);
+  }
+
+  if (save.people.length > 0) {
+    const { error } = await client.from("family_members").insert(
+      save.people.map((person) => ({
+        family_id: save.profile.family_id,
+        first_name: person.first_name,
+        last_name: person.last_name,
+        birth_month: person.birth_month,
+        birth_day: person.birth_day,
+        birth_year: person.birth_year,
+        relationship: person.relationship,
+        is_class_member: false,
+      })),
+    );
+    if (error) return failed("family_members", error);
+    peopleSaved = true;
+  }
+
+  const { data: done, error: doneError } = await client
+    .from("profiles")
+    .update({ setup_completed: true })
+    .eq("id", viewer.userId)
+    .select("id");
+  if (doneError || !done || done.length === 0) return failed("setup_completed", doneError);
+  return { ok: true, birthdayKept };
+}
