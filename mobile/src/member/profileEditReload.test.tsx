@@ -44,7 +44,7 @@ const viewer = (preferredName: string | null): Viewer => ({
   timeZone: "America/Chicago",
   churchName: "Sample Organization",
 });
-const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, color: "#B85C38" };
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
 const profile = {
   id: "u1",
   first_name: "Henry",

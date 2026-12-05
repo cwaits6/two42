@@ -233,11 +233,23 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
           if (!colors.has(calendar.group_id)) colors.set(calendar.group_id, calendar.color);
         }
       }
+      const permissions = new Map<string, string[]>();
+      if (ids.length > 0) {
+        const { data: granted, error: permissionError } = await client.rpc("my_group_permissions", {
+          _org_id: viewer.orgId,
+        });
+        // Without them a member who isn't a leader is offered fewer rows, never more.
+        if (permissionError) logWarn("Group permissions read failed", permissionError, { route: "/", step: "my_group_permissions" });
+        for (const { group_id, permission } of (granted ?? []) as { group_id: string; permission: string }[]) {
+          permissions.set(group_id, [...(permissions.get(group_id) ?? []), permission]);
+        }
+      }
       return rows.map(
         (row): GroupMembership => ({
           groupId: row.group_id,
           name: row.groups?.name ?? "",
           isLeader: row.role === "leader",
+          permissions: permissions.get(row.group_id) ?? [],
           color: colorOrDefault(colors.get(row.group_id)),
         }),
       );

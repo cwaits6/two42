@@ -5,8 +5,9 @@ import { logWarn } from "@/log";
 import type { Viewer } from "./types";
 
 /**
- * How many requests to join the group are waiting. Row-level security shows
- * these rows to the group's leaders, so anyone else counts none. Null when the
+ * How many requests to join the group are waiting, as row-level security
+ * shows them to the viewer: church admins and holders of the group's Members
+ * permission see every one, a requester only their own. Null when the
  * count couldn't be read: the number is a hint beside a row, never a reason to
  * fail the page.
  */

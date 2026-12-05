@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
-import Group, { settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
+import Group, { opensGroupSettings, settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
 import ProfileMenu from "@/app/(member)/profile/index";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -37,7 +37,13 @@ const viewer = (role: Viewer["role"]): Viewer => ({
   timeZone: "America/Chicago",
   churchName: "Sample Organization",
 });
-const group = (isLeader: boolean): GroupMembership => ({ groupId: "g1", name: "Group A", isLeader, color: "#B85C38" });
+const group = (isLeader: boolean, permissions: string[] = []): GroupMembership => ({
+  groupId: "g1",
+  name: "Group A",
+  isLeader,
+  permissions,
+  color: "#B85C38",
+});
 
 /** Row labels in the order they are shown; a row reads as "label, detail". */
 const rows = () => screen.getAllByRole("button").map((row) => row.props.accessibilityLabel as string);
@@ -135,5 +141,15 @@ describe("the profile menu", () => {
     await render(<ProfileMenu />);
     await fireEvent.press(screen.getByLabelText(label));
     expect(mockPush).toHaveBeenCalledWith(target);
+  });
+});
+
+describe("who opens Group settings", () => {
+  it("follows the web: leaders, and holders of Members or Teams", () => {
+    expect(opensGroupSettings(group(true))).toBe(true);
+    expect(opensGroupSettings(group(false, ["members"]))).toBe(true);
+    expect(opensGroupSettings(group(false, ["teams"]))).toBe(true);
+    expect(opensGroupSettings(group(false, ["calendar", "announcements"]))).toBe(false);
+    expect(opensGroupSettings(group(false))).toBe(false);
   });
 });

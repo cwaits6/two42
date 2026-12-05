@@ -377,6 +377,7 @@ export function createDemoBackend(): Backend {
         groupId: g.id,
         name: DEMO_GROUPS.find((group) => group.id === g.id)!.name,
         isLeader: g.leader,
+        permissions: [],
         color: "#B85C38",
       }));
     },
@@ -603,7 +604,7 @@ export function createDemoBackend(): Backend {
     // The seed church shows members the people who share one of their groups, its default setting.
     async directory(_viewer, groupIds) {
       const mine = new Set(me().groups.map((g) => g.id));
-      const visible = DEMO_PEOPLE.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)));
+      const visible = ACCOUNTS.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)));
       const visibleIds = new Set(visible.map((p) => p.id));
       const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {

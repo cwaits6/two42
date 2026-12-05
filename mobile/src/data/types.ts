@@ -126,6 +126,8 @@ export interface GroupMembership {
   groupId: string;
   name: string;
   isLeader: boolean;
+  /** The group permissions the viewer holds, as my_group_permissions() returns them. */
+  permissions: string[];
   color: string;
 }
 

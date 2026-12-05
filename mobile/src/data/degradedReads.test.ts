@@ -19,7 +19,10 @@ function stubClient(results: Record<string, Result>): SupabaseClient {
             : () => query(result),
       },
     );
-  return { from: (table: string) => query(results[table]) } as unknown as SupabaseClient;
+  return {
+    from: (table: string) => query(results[table]),
+    rpc: (fn: string) => query(results[fn] ?? ({ data: [], error: null } as Result)),
+  } as unknown as SupabaseClient;
 }
 
 const viewer: Viewer = {
@@ -99,7 +102,7 @@ describe("labels that can't be read", () => {
       }),
     );
     expect(await backend.memberships(viewer)).toEqual([
-      { groupId: "g1", name: "Tuesday group", isLeader: true, color: colorOrDefault(null) },
+      { groupId: "g1", name: "Tuesday group", isLeader: true, permissions: [], color: colorOrDefault(null) },
     ]);
   });
 });
