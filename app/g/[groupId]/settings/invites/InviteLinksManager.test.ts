@@ -2,6 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteConfig } from "@/lib/config";
+import { inviteUrl } from "@/lib/groups/invites";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,8 +17,12 @@ const INVITE = {
   max_uses: null,
   revoked_at: null as string | null,
 };
+type StoredInvite = Omit<typeof INVITE, "expires_at" | "max_uses"> & {
+  expires_at: string | null;
+  max_uses: number | null;
+};
 
-const stored = { invite: { ...INVITE } };
+const stored: { invite: StoredInvite; uses: { invite_id: string }[] } = { invite: { ...INVITE }, uses: [] };
 function chain(result: () => unknown) {
   const builder: Record<string, unknown> = {};
   for (const method of ["select", "eq", "order", "in"]) builder[method] = () => builder;
@@ -28,10 +34,23 @@ const supabase = {
   auth: { getUser: vi.fn() },
 };
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => supabase }));
-vi.mock("@/lib/supabase/fetchAll", () => ({ fetchAll: async () => ({ data: [], error: null }) }));
+vi.mock("@/lib/supabase/fetchAll", () => ({ fetchAll: async () => ({ data: stored.uses, error: null }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
+// The real component still renders; the wrapper only records what it was asked to encode.
+const qrProps = vi.hoisted(() => [] as { value: string | string[]; level?: string }[]);
+vi.mock("qrcode.react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("qrcode.react")>();
+  const { createElement: h } = await import("react");
+  return {
+    ...actual,
+    QRCodeSVG: (props: React.ComponentProps<typeof actual.QRCodeSVG>) => {
+      qrProps.push(props);
+      return h(actual.QRCodeSVG, props);
+    },
+  };
+});
 
 const { InviteLinksManager } = await import("./InviteLinksManager");
 
@@ -40,9 +59,7 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 const buttons = (label: string) =>
   [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === label);
 
-beforeEach(async () => {
-  stored.invite = { ...INVITE };
-  toast.error.mockReset();
+async function mount() {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -50,6 +67,13 @@ beforeEach(async () => {
     root.render(createElement(InviteLinksManager, { groupId: "group-1", groupName: "Tuesday Table", timeZone: "UTC" })),
   );
   await flush();
+}
+
+beforeEach(() => {
+  stored.invite = { ...INVITE };
+  stored.uses = [];
+  qrProps.length = 0;
+  toast.error.mockReset();
 });
 
 afterEach(async () => {
@@ -60,6 +84,7 @@ afterEach(async () => {
 
 describe("InviteLinksManager — revoking", () => {
   it("reloads the list and keeps the dialog open when the revoke was saved but its setup links were not expired", async () => {
+    await mount();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -76,5 +101,78 @@ describe("InviteLinksManager — revoking", () => {
     expect(toast.error).toHaveBeenCalledWith("Couldn't revoke the link. Try again.");
     expect(document.body.textContent).toContain("Revoke this link?");
     expect(buttons("Copy link")).toHaveLength(0);
+  });
+});
+
+describe("InviteLinksManager — QR code", () => {
+  const LINK = inviteUrl(siteConfig.url, INVITE.token);
+  const qrImage = () => document.querySelector('svg[role="img"]');
+
+  it("shows a code holding the link that Copy link copies, under the group's name", async () => {
+    await mount();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    await act(async () => buttons("Copy link")[0].click());
+    await flush();
+
+    const show = buttons("Show QR code")[0];
+    expect(show.getAttribute("aria-label")).toBe("Show QR code for the Tuesday Table invite link");
+    expect(qrImage()).toBeNull();
+    await act(async () => show.click());
+    await flush();
+
+    expect(writeText).toHaveBeenCalledWith(LINK);
+    expect(qrProps.at(-1)?.value).toBe(LINK);
+    expect(qrProps.at(-1)?.level).toBe("M");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Tuesday Table");
+    expect(dialog.textContent).toContain(LINK);
+    const image = qrImage()!;
+    expect(image.getAttribute("aria-label")).toBe("QR code for the Tuesday Table invite link");
+    expect(image.querySelectorAll("path").length).toBeGreaterThan(0);
+  });
+
+  it("closes with the Close button", async () => {
+    await mount();
+    await act(async () => buttons("Show QR code")[0].click());
+    await flush();
+    expect(qrImage()).not.toBeNull();
+
+    await act(async () => buttons("Close").at(-1)!.click());
+    await flush();
+    expect(qrImage()).toBeNull();
+  });
+
+  it("takes the code down when its link is revoked while it is showing", async () => {
+    await mount();
+    await act(async () => buttons("Show QR code")[0].click());
+    await flush();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ revoked_at: "2026-11-30T12:00:00Z" }), { status: 200 })),
+    );
+    stored.invite = { ...INVITE, revoked_at: "2026-11-30T12:00:00Z" };
+    await act(async () => buttons("Revoke link")[0].click());
+    await flush();
+    await act(async () => buttons("Revoke link").at(-1)!.click());
+    await flush();
+
+    expect(qrImage()).toBeNull();
+  });
+
+  it.each([
+    ["revoked", () => { stored.invite = { ...INVITE, revoked_at: "2026-11-30T12:00:00Z" }; }],
+    ["expired", () => { stored.invite = { ...INVITE, expires_at: "2020-01-01T00:00:00Z" }; }],
+    ["used-up", () => {
+      stored.invite = { ...INVITE, max_uses: 1 };
+      stored.uses = [{ invite_id: INVITE.id }];
+    }],
+  ])("offers no QR code for a %s link", async (_status, arrange) => {
+    arrange();
+    await mount();
+
+    expect(document.body.textContent).toContain(LINK);
+    expect(buttons("Copy link")).toHaveLength(0);
+    expect(buttons("Show QR code")).toHaveLength(0);
   });
 });
