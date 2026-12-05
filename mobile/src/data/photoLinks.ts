@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useSyncExternalStore } from "react";
 
 import { backend, session } from "@/services";
 
@@ -17,8 +17,10 @@ session.subscribe(() => {
 
 /** The signed link for a stored photo value, or null while it is signed and when it can't be. */
 export function usePhotoLink(stored: string | null | undefined): string | null {
-  const [tick, rerender] = useReducer((n: number) => n + 1, 0);
-  const known = stored ? photoLinks.cached(stored) : null;
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // Read through useSyncExternalStore: the React Compiler keeps a plain call's result for as
+  // long as `stored` is unchanged, so a link signed after the first render was never seen.
+  const known = useSyncExternalStore(photoLinks.subscribe, () => (stored ? photoLinks.cached(stored) : null));
   useEffect(() => {
     if (!stored) return;
     if (known === null) {
@@ -28,14 +30,7 @@ export function usePhotoLink(stored: string | null | undefined): string | null {
       const timer = setTimeout(rerender, wait + 1);
       return () => clearTimeout(timer);
     }
-    if (known !== undefined) return;
-    let live = true;
-    void photoLinks.request(stored).then(() => {
-      if (live) rerender();
-    });
-    return () => {
-      live = false;
-    };
-  }, [stored, known, tick]);
+    if (known === undefined) void photoLinks.request(stored);
+  }, [stored, known]);
   return known ?? null;
 }

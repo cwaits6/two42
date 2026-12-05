@@ -52,6 +52,20 @@ describe("createPhotoLinks", () => {
     expect(sign).toHaveBeenCalledTimes(2);
   });
 
+  it("tells subscribers when a link is stored, forgotten or cleared", async () => {
+    const { cache } = links(signAll);
+    const listener = jest.fn();
+    const unsubscribe = cache.subscribe(listener);
+    await cache.request("a");
+    expect(listener).toHaveBeenCalledTimes(1);
+    cache.forget("a");
+    cache.clear();
+    expect(listener).toHaveBeenCalledTimes(3);
+    unsubscribe();
+    await cache.request("a");
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
   it("treats a signing call that throws as a failed value", async () => {
     const { cache } = links(() => Promise.reject(new Error("offline")));
     await expect(cache.request("a")).resolves.toBeNull();
