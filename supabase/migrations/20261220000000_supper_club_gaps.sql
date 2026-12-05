@@ -146,7 +146,8 @@ begin
   where d.id = _supper_id and d.org_id = _org
   for share;
 
-  return coalesce(_status = 'published' and _starts > pg_catalog.now(), false);
+  -- The clock, not now(): now() is the transaction's start, before any lock wait.
+  return coalesce(_status = 'published' and _starts > pg_catalog.clock_timestamp(), false);
 end;
 $$;
 
