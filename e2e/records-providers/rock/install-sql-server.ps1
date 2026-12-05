@@ -73,6 +73,6 @@ finally {
 }
 
 Import-Module (Join-Path $PSScriptRoot 'RockProof.psm1')
-$version = Invoke-ProofSqlScalar -Query "SELECT CONCAT(SERVERPROPERTY('ProductVersion'), ', ', SERVERPROPERTY('Edition'), ', ', SERVERPROPERTY('ProductLevel'))"
+$version = Invoke-ProofSqlScalar -Query "SELECT CONCAT(CONVERT(nvarchar(128), SERVERPROPERTY('ProductVersion')), ', ', CONVERT(nvarchar(128), SERVERPROPERTY('Edition')), ', ', CONVERT(nvarchar(128), SERVERPROPERTY('ProductLevel')))"
 Write-Output "SQL Server $version"
 Add-ProofFact -Name ROCK_PROOF_SQL_VERSION -Value $version
