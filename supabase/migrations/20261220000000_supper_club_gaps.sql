@@ -66,6 +66,8 @@ declare
   _starts date;
   _ends date;
   _zone text;
+  -- The clock, not now(): now() is the transaction's start, before any lock wait.
+  _now timestamptz := pg_catalog.clock_timestamp();
 begin
   if new.table_id is distinct from old.table_id
     or new.rotation_date_id is distinct from old.rotation_date_id
@@ -93,10 +95,10 @@ begin
   end if;
 
   if new.starts_at is distinct from old.starts_at then
-    if old.starts_at <= pg_catalog.now() then
+    if old.starts_at <= _now then
       raise exception 'a supper that has happened keeps its date' using errcode = 'SC005';
     end if;
-    if new.starts_at <= pg_catalog.now()
+    if new.starts_at <= _now
       or (new.starts_at at time zone _zone)::date not between _starts and _ends then
       raise exception 'the new date is outside the rotation or has passed' using errcode = 'SC004';
     end if;

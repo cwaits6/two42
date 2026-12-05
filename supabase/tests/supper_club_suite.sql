@@ -1168,6 +1168,19 @@ select is((select starts_at from public.suppers where id = pg_temp.id('bd')), '2
 select is((select count(*)::int from public.supper_replies where supper_id = pg_temp.id('bd')), 1,
   'nor lost its reply');
 
+-- now() is this transaction's start, so only the clock sees a start that passes afterwards.
+-- Triggers are off for the two fixture writes: a move would clear the replies checked below.
+set local session_replication_role = replica;
+update public.suppers set starts_at = clock_timestamp() + interval '200 milliseconds' where id = pg_temp.id('rd2');
+set local session_replication_role = origin;
+do $$ begin perform pg_sleep(0.3); end $$;
+select is(pg_temp.wrote('l', format(
+    'update public.suppers set starts_at = ''2031-10-18 18:00-05'' where id = %L', pg_temp.id('rd2'))), 'SC005',
+  'a supper that starts while its move waits keeps its date');
+set local session_replication_role = replica;
+update public.suppers set starts_at = '2031-10-11 18:00-05' where id = pg_temp.id('rd2');
+set local session_replication_role = origin;
+
 -- A running rotation's party members still change; an ended rotation's do not.
 select is(pg_temp.wrote('l', format(
     'insert into public.supper_party_members (party_id, profile_id, rotation_id, group_id) values (%L, %L, %L, %L)',
