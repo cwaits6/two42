@@ -143,8 +143,10 @@ npm run ios:device
 This builds with `EXPO_PUBLIC_APP_VARIANT=development` and installs "two42 Dev"
 on the iPhone plugged into the Mac. It has its own bundle ID, so it sits next
 to the TestFlight app instead of replacing it. Xcode signs it with your Apple
-developer team the first time. If the `ios` folder was generated for the other
-variant, run `npx expo prebuild --platform ios --clean` first.
+developer team the first time. When the `ios` folder is missing or was
+generated for the other variant (by `scripts/ios-local-check.sh`, say), the
+script regenerates it first, which adds a minute or two. Extra arguments go to
+`expo run:ios`, for example `npm run ios:device -- --configuration Release`.
 
 Two things differ from the TestFlight app:
 
