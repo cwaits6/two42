@@ -1,6 +1,8 @@
-// Draws the app icon and the splash image from the wordmark's own 42:
-//   assets/icon.png         1024×1024, the 42 in white on flat Clay, no alpha
+// Draws every two42 icon from the wordmark's own 42, in white on flat Clay:
+//   assets/icon.png         the iPhone app icon, 1024×1024, no alpha
 //   assets/splash-icon.png  the same artwork at 400×400
+//   ../app/apple-icon.png   the website's home-screen icon, 180×180, no alpha
+//   ../app/icon.svg         the website's tab icon, with rounded corners
 // The outlines are the Clay path of public/brand/two42-wordmark.svg, only scaled and moved.
 // Run from mobile/: node scripts/app-icon.js
 // sharp is the repo root's dependency, so `npm ci` must have run there first.
@@ -17,6 +19,7 @@ const WIDTH_SHARE = 0.877;
 
 const WORDMARK = path.join(__dirname, "../../public/brand/two42-wordmark.svg");
 const ASSETS = path.join(__dirname, "../assets");
+const WEB_APP = path.join(__dirname, "../../app");
 
 function wordmark42() {
   const svg = fs.readFileSync(WORDMARK, "utf8");
@@ -70,7 +73,7 @@ function boundingBox(d) {
   return box;
 }
 
-function iconSvg() {
+function iconSvg({ corner = 0, label = false } = {}) {
   const d = wordmark42();
   const box = boundingBox(d);
   const scale = (SIZE * WIDTH_SHARE) / (box.maxX - box.minX);
@@ -79,15 +82,15 @@ function iconSvg() {
   // The path is drawn y-up, as in the wordmark, so the vertical scale is negative.
   const place = `translate(${SIZE / 2} ${SIZE / 2}) scale(${scale} ${-scale}) translate(${-centerX} ${-centerY})`;
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}">` +
-    `<rect width="${SIZE}" height="${SIZE}" fill="${CLAY}"/>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}"` +
+    (label ? ` role="img" aria-label="two42"><title>two42</title>` : ">") +
+    `<rect width="${SIZE}" height="${SIZE}" rx="${corner}" fill="${CLAY}"/>` +
     `<path transform="${place}" fill="${WHITE}" d="${d}"/>` +
     `</svg>`
   );
 }
 
-async function write(name, pixels, svg) {
-  const file = path.join(ASSETS, name);
+async function write(file, pixels, svg) {
   await sharp(Buffer.from(svg), { density: (72 * pixels) / SIZE })
     .resize(pixels, pixels)
     .flatten({ background: CLAY })
@@ -99,8 +102,13 @@ async function write(name, pixels, svg) {
 
 async function main() {
   const svg = iconSvg();
-  await write("icon.png", SIZE, svg);
-  await write("splash-icon.png", 400, svg);
+  await write(path.join(ASSETS, "icon.png"), SIZE, svg);
+  await write(path.join(ASSETS, "splash-icon.png"), 400, svg);
+  await write(path.join(WEB_APP, "apple-icon.png"), 180, svg);
+  // iOS and the home screen round the PNGs themselves; a browser tab shows the SVG as drawn.
+  const tab = path.join(WEB_APP, "icon.svg");
+  fs.writeFileSync(tab, `${iconSvg({ corner: SIZE * 0.24, label: true })}\n`);
+  process.stdout.write(`${path.relative(process.cwd(), tab)}\n`);
 }
 
 main().catch((error) => {
