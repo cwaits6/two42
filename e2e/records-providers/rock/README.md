@@ -41,7 +41,7 @@ runner. None is committed, and none is in the file a run publishes.
 | Key | Security role | Used for |
 |---|---|---|
 | Seed (`ROCK_PROOF_API_KEY`) | RSR - Rock Administration | Creating the fixtures. Not part of the output |
-| Read (`ROCK_PROOF_READ_KEY`) | RSR - Staff Workers | The requests two42 makes to read a church's records |
+| Read (`ROCK_PROOF_READ_KEY`) | two42 read church records, created by the run with View on only the controllers two42 reads | The requests two42 makes to read a church's records |
 | Write (`ROCK_PROOF_WRITE_KEY`) | two42 send new people, created by the run | Starting the test workflow type, and nothing else |
 
 The write role holds exactly the three permissions in

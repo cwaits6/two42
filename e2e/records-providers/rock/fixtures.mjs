@@ -39,14 +39,25 @@ export const ROCK_CLASS_NAMES = {
   restControllerEntity: "Rock.Model.RestController",
 };
 
+/** The controllers two42 reads a church's records through: the read role may view these and nothing else. */
+export const READ_CONTROLLERS = [
+  "Rock.Rest.Controllers.PeopleController",
+  "Rock.Rest.Controllers.GroupsController",
+  "Rock.Rest.Controllers.GroupMembersController",
+  "Rock.Rest.Controllers.PhoneNumbersController",
+  "Rock.Rest.Controllers.LocationsController",
+  "Rock.Rest.Controllers.DefinedValuesController",
+];
+
 /**
  * The security roles the run's keys sit in. Rock refuses security role
  * membership over REST, so create-api-key.sql writes each key's membership,
- * and creates the write role, before Rock first starts.
+ * and creates the read and write roles, before Rock first starts. Rock's own
+ * staff roles may write through REST, so the read key has a role of its own.
  */
 export const ROLES = {
   seed: { guid: "628C51A8-4613-43ED-A18D-4A6FB999273E", name: "RSR - Rock Administration" },
-  read: { guid: "2C112948-FF4C-46E7-981A-0257681EADF4", name: "RSR - Staff Workers" },
+  read: { guid: "C3D3D1A1-EFA1-4638-B730-AA331AB3BDA4", name: "two42 read church records" },
   write: { guid: "7E1B5C0A-4D2F-4B8E-9A63-2F0C5D1E8B47", name: "two42 send new people" },
 };
 

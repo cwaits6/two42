@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { check } from "./check-rock.mjs";
-import { PEOPLE, ROCK_CLASS_NAMES, ROCK_GUIDS, ROLES, WORKFLOW_TYPE } from "./fixtures.mjs";
+import { PEOPLE, READ_CONTROLLERS, ROCK_CLASS_NAMES, ROCK_GUIDS, ROLES, WORKFLOW_TYPE } from "./fixtures.mjs";
 import { seed } from "./seed-rock.mjs";
 
 const BASE_URL = "http://127.0.0.1:8080/";
@@ -63,7 +63,7 @@ function matches(row, filter) {
   return op === "eq" ? stored === literal(value) : stored !== literal(value);
 }
 
-function fakeRock({ firstId = 1, staffCanWrite = false } = {}) {
+function fakeRock({ firstId = 1, readCanWrite = false } = {}) {
   let nextId = firstId;
   const tables = {};
   const insert = (table, row) => {
@@ -76,12 +76,16 @@ function fakeRock({ firstId = 1, staffCanWrite = false } = {}) {
   insert("FieldTypes", { Guid: ROCK_GUIDS.textFieldType.toLowerCase() });
   const entryAction = insert("RestActions", { Guid: ROCK_GUIDS.workflowEntryAction.toLowerCase() });
   const typesController = insert("RestControllers", { ClassName: ROCK_CLASS_NAMES.workflowTypesController });
+  const readControllers = Object.fromEntries(
+    READ_CONTROLLERS.map((className) => [className.split(".").pop().replace(/Controller$/, ""), insert("RestControllers", { ClassName: className }).Id]),
+  );
   const entityTypes = Object.fromEntries(
     ["workflowEntity", "workflowTypeEntity", "restActionEntity", "restControllerEntity"].map((name) => [
       name,
       insert("EntityTypes", { Name: ROCK_CLASS_NAMES[name] }).Id,
     ]),
   );
+  const readRole = insert("Groups", { Guid: ROLES.read.guid.toLowerCase(), Name: ROLES.read.name, IsSecurityRole: true });
   const writeRole = insert("Groups", { Guid: ROLES.write.guid.toLowerCase(), Name: ROLES.write.name, IsSecurityRole: true });
   for (const table of ["People", "GroupMembers", "PhoneNumbers", "Locations", "GroupLocations", "WorkflowTypes", "Attributes", "Auths", "Workflows", "AttributeValues"]) {
     tables[table] = [];
@@ -93,12 +97,16 @@ function fakeRock({ firstId = 1, staffCanWrite = false } = {}) {
   const recycle = () => {
     cachedAuths = tables.Auths.map((a) => ({ ...a }));
   };
-  const granted = (entityTypeId, entityId, action) =>
-    cachedAuths.some((a) => a.EntityTypeId === entityTypeId && a.EntityId === entityId && a.Action === action && a.AllowOrDeny === "A" && a.GroupId === writeRole.Id);
+  const granted = (entityTypeId, entityId, action, role = writeRole) =>
+    cachedAuths.some((a) => a.EntityTypeId === entityTypeId && a.EntityId === entityId && a.Action === action && a.AllowOrDeny === "A" && a.GroupId === role.Id);
 
   function allowed(who, method, path) {
     if (who === "admin") return true;
-    if (who === "read") return method === "GET" || staffCanWrite;
+    if (who === "read") {
+      if (readCanWrite) return true;
+      const controllerId = readControllers[path.split("/")[1]];
+      return method === "GET" && controllerId !== undefined && granted(entityTypes.restControllerEntity, controllerId, "View", readRole);
+    }
     if (who === "write") {
       if (method === "POST" && path.startsWith("api/Workflows/WorkflowEntry/")) return granted(entityTypes.restActionEntity, entryAction.Id, "Edit");
       if (method === "GET" && path === "api/WorkflowTypes") return granted(entityTypes.restControllerEntity, typesController.Id, "View");
@@ -245,16 +253,15 @@ test("the keys are in the output and never in the fixture file", async () => {
 });
 
 test("a read key that Rock lets write is reported, with the status Rock gave", async () => {
-  const { manifest } = await seedAndCheck({ staffCanWrite: true });
+  const { manifest } = await seedAndCheck({ readCanWrite: true });
   const refusals = manifest.probes.filter((probe) => probe.key === "read");
   assert.deepEqual(refusals.map((probe) => probe.ok), [false, false]);
   assert.equal(manifest.problems.length, 2);
   assert.match(manifest.problems[0], /^read key: POST \/api\/Workflows\/WorkflowEntry\/0 answered 200, expected refused$/);
 });
 
-test("permissions Rock has not yet read leave the write key refused, and that is reported", async () => {
-  const { manifest } = await seedAndCheck({}, { recycle: false });
-  assert.ok(manifest.problems.some((problem) => problem.startsWith("write key: POST /api/Workflows/WorkflowEntry/")));
+test("permissions Rock has not yet read leave the read key refused, and the check stops", async () => {
+  await assert.rejects(seedAndCheck({}, { recycle: false }), /GET \/api\/DefinedValues answered 401/);
 });
 
 test("the seed refuses a Rock that already holds the fixtures", async () => {

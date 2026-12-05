@@ -18,6 +18,7 @@ import {
   PHONES,
   ROCK_CLASS_NAMES,
   ROCK_GUIDS,
+  READ_CONTROLLERS,
   ROLES,
   SPLIT,
   WORKFLOW_TYPE,
@@ -65,33 +66,36 @@ async function idsByGuid(rock, path, guids) {
 async function lookups(rock) {
   const entityType = async (name) =>
     (await rock.one("api/EntityTypes", { $filter: `Name eq ${odataString(name)}`, $select: "Id" }, `entity type ${name}`)).Id;
-  const writeRole = await rock.one(
-    "api/Groups",
-    { $filter: `Guid eq ${odataGuid(ROLES.write.guid)}`, $select: "Id,Name,IsSecurityRole" },
-    "write role",
-  );
-  if (writeRole.Name !== ROLES.write.name || writeRole.IsSecurityRole !== true) {
-    throw new Error("The write role is not the security role the key step creates.");
-  }
+  const role = async (which) => {
+    const row = await rock.one(
+      "api/Groups",
+      { $filter: `Guid eq ${odataGuid(ROLES[which].guid)}`, $select: "Id,Name,IsSecurityRole" },
+      `${which} role`,
+    );
+    if (row.Name !== ROLES[which].name || row.IsSecurityRole !== true) {
+      throw new Error(`The ${which} role is not the security role the key step creates.`);
+    }
+    return row.Id;
+  };
+  const controller = async (className) =>
+    (await rock.one("api/RestControllers", { $filter: `ClassName eq ${odataString(className)}`, $select: "Id" }, `controller ${className}`)).Id;
+  const readControllers = [];
+  for (const className of READ_CONTROLLERS) readControllers.push(await controller(className));
   return {
     definedValues: await idsByGuid(rock, "api/DefinedValues", ROCK_GUIDS.definedValues),
     familyRoles: await idsByGuid(rock, "api/GroupTypeRoles", ROCK_GUIDS.familyRoles),
     textFieldType: (await idsByGuid(rock, "api/FieldTypes", { text: ROCK_GUIDS.textFieldType })).text,
     workflowEntryAction: (await idsByGuid(rock, "api/RestActions", { entry: ROCK_GUIDS.workflowEntryAction })).entry,
-    workflowTypesController: (
-      await rock.one(
-        "api/RestControllers",
-        { $filter: `ClassName eq ${odataString(ROCK_CLASS_NAMES.workflowTypesController)}`, $select: "Id" },
-        "WorkflowTypes controller",
-      )
-    ).Id,
+    workflowTypesController: await controller(ROCK_CLASS_NAMES.workflowTypesController),
+    readControllers,
     entityTypes: {
       workflow: await entityType(ROCK_CLASS_NAMES.workflowEntity),
       workflowType: await entityType(ROCK_CLASS_NAMES.workflowTypeEntity),
       restAction: await entityType(ROCK_CLASS_NAMES.restActionEntity),
       restController: await entityType(ROCK_CLASS_NAMES.restControllerEntity),
     },
-    writeRoleId: writeRole.Id,
+    readRoleId: await role("read"),
+    writeRoleId: await role("write"),
   };
 }
 
@@ -294,6 +298,24 @@ async function createWorkflowType(rock, ids) {
 
 // The whole of what the write key may do: start a workflow, list workflow
 // types, and view the test type. Rock reads these after its cache is rebuilt.
+// The whole of what the read key may do: view the controllers two42 reads.
+async function grantReadRole(rock, ids) {
+  for (const controllerId of ids.readControllers) {
+    await rock.expect([201], "POST", "api/Auths", {
+      json: {
+        EntityTypeId: ids.entityTypes.restController,
+        EntityId: controllerId,
+        Action: "View",
+        Order: 0,
+        AllowOrDeny: "A",
+        SpecialRole: 0,
+        GroupId: ids.readRoleId,
+      },
+    });
+  }
+  console.log(`granted the read role its ${ids.readControllers.length} permissions`);
+}
+
 async function grantWriteRole(rock, ids, workflowTypeId) {
   const grants = [
     { EntityTypeId: ids.entityTypes.restAction, EntityId: ids.workflowEntryAction, Action: "Edit" },
@@ -319,6 +341,7 @@ export async function seed({ baseUrl, key, runYear = new Date().getUTCFullYear()
   await moveAndSplit(rock, ids, people, families);
   await makeMemberPending(rock, people, families);
   const { workflowTypeId, attributeIds } = await createWorkflowType(rock, ids);
+  await grantReadRole(rock, ids);
   await grantWriteRole(rock, ids, workflowTypeId);
   return { runYear, people, families, phones, locations, workflowTypeId, attributeIds, writeRoleId: ids.writeRoleId };
 }

@@ -130,7 +130,7 @@ jobs:
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
           Invoke-ProofStep 'Create the API keys' {
             & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_API_KEY -KeyName 'Fixture Seed'
-            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_READ_KEY -KeyName 'Fixture Read Key' -RoleGroupGuid '2C112948-FF4C-46E7-981A-0257681EADF4' -RoleGroupName 'RSR - Staff Workers'
+            & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_READ_KEY -KeyName 'Fixture Read Key' -RoleGroupGuid 'C3D3D1A1-EFA1-4638-B730-AA331AB3BDA4' -RoleGroupName 'two42 read church records' -CreateRole
             & "./$env:ROCK_PROOF_SCRIPTS/create-api-key.ps1" -KeyEnvName ROCK_PROOF_WRITE_KEY -KeyName 'Fixture Write Key' -RoleGroupGuid '7E1B5C0A-4D2F-4B8E-9A63-2F0C5D1E8B47' -RoleGroupName 'two42 send new people' -CreateRole
           }
 
@@ -161,9 +161,9 @@ jobs:
             Add-ProofFact -Name ROCK_PROOF_SEED -Value 'done'
           }
 
-      # Rock applies the write role's new permissions only once its cache is
+      # Rock applies the key roles' new permissions only once its cache is
       # rebuilt, which a recycle forces.
-      - name: Recycle Rock so it reads the write role's permissions
+      - name: Recycle Rock so it reads the key roles' permissions
         timeout-minutes: 25
         run: |
           Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
