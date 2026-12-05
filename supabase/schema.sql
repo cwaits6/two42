@@ -5461,8 +5461,14 @@ declare
   _party_status text;
   _count integer;
 begin
+  -- Cascades and definer paths run as the owner: leaving the group or deleting
+  -- an account still takes a person out of an ended rotation's party.
   if current_user <> 'authenticated' then
     return _row;
+  end if;
+
+  if exists (select 1 from public.supper_rotations s where s.id = _row.rotation_id and s.status = 'ended') then
+    raise exception 'an ended rotation keeps its parties' using errcode = 'SC003';
   end if;
 
   if not public.has_group_permission(_row.group_id, 'supper_club') and not public.supper_signup_window_open(_row.rotation_id) then
@@ -5690,6 +5696,7 @@ CREATE OR REPLACE FUNCTION "public"."supper_replies_guard"() RETURNS "trigger"
 declare
   _supper uuid := coalesce(new.supper_id, old.supper_id);
   _profile uuid := coalesce(new.profile_id, old.profile_id);
+  _taking_replies boolean;
 begin
   if tg_op = 'UPDATE' and (new.supper_id is distinct from old.supper_id or new.profile_id is distinct from old.profile_id) then
     raise exception 'a reply stays with its supper and person' using errcode = 'SC002';
@@ -5702,6 +5709,11 @@ begin
   if current_user <> 'authenticated' then
     return coalesce(new, old);
   end if;
+
+  -- Locked before the seats are read, so a reply that waited on a publish is
+  -- checked against the seats it wrote. A reply that waited on a move finds
+  -- the old replies cleared and is kept for the new start.
+  _taking_replies := public.supper_reply_lock(_supper);
 
   if not exists (
     select 1
@@ -5717,14 +5729,7 @@ begin
     raise exception 'the person is not at this table' using errcode = 'SC001';
   end if;
 
-  if not exists (
-    select 1
-    from public.suppers d
-    join public.supper_rotations s on s.id = d.rotation_id
-    where d.id = _supper
-      and s.status = 'published'
-      and d.starts_at > pg_catalog.now()
-  ) then
+  if not _taking_replies then
     raise exception 'the supper is not taking replies' using errcode = 'SC003';
   end if;
 
@@ -5734,6 +5739,53 @@ $$;
 
 
 ALTER FUNCTION "public"."supper_replies_guard"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."supper_reply_lock"("_supper_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.app_request_org_id();
+  _rotation uuid;
+  _status text;
+  _starts timestamptz;
+begin
+  if _org is null then
+    return false;
+  end if;
+
+  -- Read unlocked: suppers_guard() keeps a supper in its rotation for every role.
+  select d.rotation_id into _rotation
+  from public.suppers d
+  where d.id = _supper_id
+    and d.org_id = _org
+    and d.table_id = any (public.supper_my_table_ids());
+  if _rotation is null then
+    return false;
+  end if;
+
+  select s.status into _status
+  from public.supper_rotations s
+  where s.id = _rotation and s.org_id = _org
+  for share;
+
+  select d.starts_at into _starts
+  from public.suppers d
+  where d.id = _supper_id and d.org_id = _org
+  for share;
+
+  -- The clock, not now(): now() is the transaction's start, before any lock wait.
+  return coalesce(_status = 'published' and _starts > pg_catalog.clock_timestamp(), false);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."supper_reply_lock"("_supper_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."supper_reply_lock"("_supper_id" "uuid") IS 'Takes FOR SHARE on a supper''s rotation row and then on the supper row, held to the end of the transaction, and returns whether the rotation is published and the supper has not started, read from the locked rows. Called by supper_replies_guard() so a reply waits for a move, a rotation end or a publish in flight. Tenant anchor: app_request_org_id(), with both rows filtered on it; a caller not seated at the supper''s table locks nothing and gets false. Writes nothing. authenticated only.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."supper_rotation_dates_carry"() RETURNS "trigger"
@@ -6310,6 +6362,8 @@ declare
   _starts date;
   _ends date;
   _zone text;
+  -- The clock, not now(): now() is the transaction's start, before any lock wait.
+  _now timestamptz := pg_catalog.clock_timestamp();
 begin
   if new.table_id is distinct from old.table_id
     or new.rotation_date_id is distinct from old.rotation_date_id
@@ -6336,11 +6390,14 @@ begin
     raise exception 'only a running rotation''s suppers change' using errcode = 'SC003';
   end if;
 
-  if new.starts_at is distinct from old.starts_at
-    and (old.starts_at <= pg_catalog.now()
-      or new.starts_at <= pg_catalog.now()
-      or (new.starts_at at time zone _zone)::date not between _starts and _ends) then
-    raise exception 'the new date is outside the rotation or has passed' using errcode = 'SC004';
+  if new.starts_at is distinct from old.starts_at then
+    if old.starts_at <= _now then
+      raise exception 'a supper that has happened keeps its date' using errcode = 'SC005';
+    end if;
+    if new.starts_at <= _now
+      or (new.starts_at at time zone _zone)::date not between _starts and _ends then
+      raise exception 'the new date is outside the rotation or has passed' using errcode = 'SC004';
+    end if;
   end if;
   return new;
 end;
@@ -13362,6 +13419,11 @@ GRANT ALL ON FUNCTION "public"."supper_reminder_passes_prune"("_org_id" "uuid", 
 GRANT ALL ON FUNCTION "public"."supper_replies_guard"() TO "anon";
 GRANT ALL ON FUNCTION "public"."supper_replies_guard"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."supper_replies_guard"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."supper_reply_lock"("_supper_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."supper_reply_lock"("_supper_id" "uuid") TO "authenticated";
 
 
 
