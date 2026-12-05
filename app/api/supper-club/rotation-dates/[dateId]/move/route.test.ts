@@ -67,6 +67,15 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: true });
   });
 
+  it("says the date stays when one of its suppers has happened, and emails nobody", async () => {
+    reads.push({ data: before, error: null });
+    update = { data: null, error: { code: "SC005", message: "keeps its date" } };
+    const res = await move();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "A date whose suppers have happened stays." });
+    expect(notifySuppersMoved).not.toHaveBeenCalled();
+  });
+
   it("says the table wasn't emailed when sending fails", async () => {
     reads.push({ data: before, error: null }, { data: after, error: null });
     notifySuppersMoved.mockRejectedValue(new Error("down"));

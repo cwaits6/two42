@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { emailOutcome } from "@/lib/supperClub/emailOutcome";
 import { notifySuppersMoved } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
-import { supperClubRefusal, instantFrom, serverError } from "@/lib/supperClub/routeErrors";
+import { DATE_HAPPENED, supperClubRefusal, instantFrom, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
@@ -40,6 +40,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ dat
     .eq("id", dateId)
     .select("id");
   if (error) {
+    // The date carries its suppers, and one of them refused the move.
+    if (error.code === "SC005") return NextResponse.json({ error: DATE_HAPPENED }, { status: 400 });
     const refused = supperClubRefusal(error);
     if (refused) return refused;
     logError("Failed to move a rotation date", error, { route: "/api/supper-club/rotation-dates/[dateId]/move" });

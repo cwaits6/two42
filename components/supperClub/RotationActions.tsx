@@ -80,7 +80,7 @@ export function RotationActions({
         open={ending}
         onOpenChange={setEnding}
         title="End this rotation?"
-        description="Members keep seeing their tables. Replies, moves and supper emails stop. This can't be undone."
+        description="Members keep seeing their tables. Replies and moves stop, and no new supper emails go out. A reminder already on its way when you end the rotation can still arrive. This can't be undone."
         confirmLabel="End rotation"
         pendingLabel="Ending…"
         confirmVariant="default"

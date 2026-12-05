@@ -767,7 +767,9 @@ The per-person calendar link (`supper_feed_tokens`) follows
 the event reminder's, and the nightly `clean-up-expired-data` job deletes a
 church's passes older than 35 days through `supper_reminder_passes_prune()`.
 A reply is written by the person or the other person in the same party, a
-rule `supper_replies_guard()` checks on the party seated at that supper.
+rule `supper_replies_guard()` checks on the party seated at that supper,
+after `supper_reply_lock()` has locked the supper's rotation and the supper
+in the caller's own org so the reply cannot race a move or a rotation end.
 Home's next-supper card reads all of this on the cookie client, so it shows
 only what the Supper club page would. Deleting a rotation date goes through a
 route that reads who to email on the service client, scoped to the caller's

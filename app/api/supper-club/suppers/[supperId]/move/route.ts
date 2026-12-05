@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { emailOutcome } from "@/lib/supperClub/emailOutcome";
 import { notifySuppersMoved } from "@/lib/supperClub/notify";
 import { isUuid } from "@/lib/groups/active";
-import { supperClubRefusal, instantFrom, serverError } from "@/lib/supperClub/routeErrors";
+import { SUPPER_HAPPENED, supperClubRefusal, instantFrom, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
@@ -50,6 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sup
     .eq("id", supperId)
     .select("id");
   if (error) {
+    if (error.code === "SC005") return NextResponse.json({ error: SUPPER_HAPPENED }, { status: 400 });
     const refused = supperClubRefusal(error);
     if (refused) return refused;
     logError("Failed to move a supper", error, { route: "/api/supper-club/suppers/[supperId]/move" });

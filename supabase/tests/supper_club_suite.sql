@@ -724,8 +724,8 @@ select is(pg_temp.wrote('h2', format(
     'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('t2d2'), pg_temp.id('h2'))), 'SC003',
   'a supper that has passed takes no reply');
 select is(pg_temp.wrote('l', format(
-    'update public.suppers set starts_at = ''2031-01-07 17:00-06'' where id = %L', pg_temp.id('t2d2'))), 'SC004',
-  'nor moves to a later date');
+    'update public.suppers set starts_at = ''2031-01-07 17:00-06'' where id = %L', pg_temp.id('t2d2'))), 'SC005',
+  'nor moves to a later date: it has happened');
 select pg_temp.draft(jsonb_build_array(
   pg_temp.one_host_table('a', current_setting('sc.t1'), 'ph', array['ph', 'pg']),
   pg_temp.one_host_table('b', null, 'ph2', array['ph2', 'pu', 'pn'])));
@@ -989,6 +989,242 @@ select throws_ok(
   format('insert into public.supper_contributions (org_id, supper_id, party_id, rotation_id, group_id, table_id, item) values (%L, %L, %L, %L, %L, %L, ''Bread'')',
     pg_temp.id('org_a'), pg_temp.id('t1d1'), pg_temp.id('ph'), pg_temp.id('ns'), pg_temp.id('grp'), pg_temp.id('t1')),
   '23503', null, 'a contribution carries its supper''s own rotation');
+
+-- ── Held suppers, replies in flight and ended rotations ─────────────────────
+-- The Turns rotation is running: h2 (rh2) and u (ru) share its table, rd1 has
+-- been held and rd2 is still to come. Org B runs a rotation of its own, led
+-- by xb with yb, a member, at its one table, to show that nothing refused or
+-- locked in org A reaches it. Its rows are written directly, so nothing in
+-- this transaction has locked them the way publishing locks a rotation.
+select pg_temp.keep('rd2', (select id::text from public.suppers where rotation_id = pg_temp.id('rs') and rotation_date_id = pg_temp.id('r2')));
+do $$
+declare
+  yb uuid := gen_random_uuid();
+  s uuid; d uuid; p uuid; t uuid; supper uuid;
+begin
+  insert into public.access_requests (org_id, name, email, status)
+  values (pg_temp.id('org_b'), 'yb', 'yb@supper-club.example.test', 'approved');
+  insert into auth.users (id, email) values (yb, 'yb@supper-club.example.test');
+  insert into public.group_members (org_id, group_id, profile_id, role)
+  values (pg_temp.id('org_b'), pg_temp.id('grp_b'), yb, 'member')
+  on conflict do nothing;
+
+  insert into public.supper_rotations (org_id, group_id, title, format, status, starts_on, ends_on, repeat_kind, repeat_weeks, weekday, signup_closes_on)
+  values (pg_temp.id('org_b'), pg_temp.id('grp_b'), 'Org B suppers', 'same_table_one_host', 'published', '2031-09-01', '2031-11-30', 'weeks', 4, 6, '2031-08-31')
+  returning id into s;
+  insert into public.supper_rotation_dates (org_id, rotation_id, group_id, starts_at)
+  values (pg_temp.id('org_b'), s, pg_temp.id('grp_b'), '2031-09-06 18:00-05') returning id into d;
+  insert into public.supper_parties (org_id, rotation_id, group_id, can_host, seats)
+  values (pg_temp.id('org_b'), s, pg_temp.id('grp_b'), true, 6) returning id into p;
+  insert into public.supper_party_members (org_id, party_id, profile_id, rotation_id, group_id)
+  values (pg_temp.id('org_b'), p, yb, s, pg_temp.id('grp_b'));
+  insert into public.supper_tables (org_id, rotation_id, group_id, position)
+  values (pg_temp.id('org_b'), s, pg_temp.id('grp_b'), 1) returning id into t;
+  insert into public.supper_seats (org_id, table_id, party_id, rotation_id, group_id)
+  values (pg_temp.id('org_b'), t, p, s, pg_temp.id('grp_b'));
+  insert into public.suppers (org_id, rotation_id, group_id, table_id, rotation_date_id, starts_at, host_party_id)
+  values (pg_temp.id('org_b'), s, pg_temp.id('grp_b'), t, d, '2031-09-06 18:00-05', p) returning id into supper;
+  insert into public.supper_replies (org_id, supper_id, profile_id, status)
+  values (pg_temp.id('org_b'), supper, yb, 'going');
+
+  perform pg_temp.keep('yb', yb::text);
+  perform pg_temp.keep('bs', s::text);
+  perform pg_temp.keep('bp', p::text);
+  perform pg_temp.keep('bd', supper::text);
+end $$;
+
+-- A row's xmax changes when a statement locks it, unless this transaction
+-- already holds a lock at least as strong, as it does on a rotation it has
+-- published. So the lock is shown on org B's rows, and an unchanged xmax
+-- there means no lock was taken. A write that changes nothing gives each row
+-- a version to compare from.
+create function pg_temp.xmax_of(_table text, _id uuid) returns text language plpgsql as $$
+declare out text;
+begin
+  execute format('select xmax::text from public.%I where id = %L', _table, _id) into out;
+  return out;
+end $$;
+create function pg_temp.mark_locks() returns void language plpgsql as $$
+begin
+  update public.supper_rotations set title = title where id in (pg_temp.id('rs'), pg_temp.id('bs'));
+  update public.suppers set host_unavailable = host_unavailable where id in (pg_temp.id('rd2'), pg_temp.id('bd'));
+  perform pg_temp.keep('x_rs', pg_temp.xmax_of('supper_rotations', pg_temp.id('rs')));
+  perform pg_temp.keep('x_rd2', pg_temp.xmax_of('suppers', pg_temp.id('rd2')));
+  perform pg_temp.keep('x_bs', pg_temp.xmax_of('supper_rotations', pg_temp.id('bs')));
+  perform pg_temp.keep('x_bd', pg_temp.xmax_of('suppers', pg_temp.id('bd')));
+end $$;
+create function pg_temp.locked_since_mark(_key text, _table text) returns boolean language sql as $$
+  select pg_temp.xmax_of(_table, pg_temp.id(_key)) <> current_setting('sc.x_' || _key);
+$$;
+
+-- The reply lock.
+select ok(
+  (select p.prosecdef and p.proconfig @> array['search_path=""']
+   from pg_proc p where p.oid = 'public.supper_reply_lock(uuid)'::regprocedure),
+  'the reply lock runs as its owner with an empty search path');
+select ok(not has_function_privilege('anon', 'public.supper_reply_lock(uuid)', 'execute')
+  and not has_function_privilege('public', 'public.supper_reply_lock(uuid)', 'execute')
+  and has_function_privilege('authenticated', 'public.supper_reply_lock(uuid)', 'execute'),
+  'and only a signed-in person runs it');
+select ok(
+  (select p.prosrc ~ 'from public\.supper_rotations s\s+where [^;]*\sfor share;.*from public\.suppers d\s+where [^;]*\sfor share;'
+     and position('for share' in p.prosrc) > position('from public.supper_rotations' in p.prosrc)
+   from pg_proc p where p.oid = 'public.supper_reply_lock(uuid)'::regprocedure),
+  'it locks the rotation row for share, and then the supper row');
+select ok(
+  (select position('public.supper_reply_lock(' in p.prosrc) between 1 and position('public.supper_seats' in p.prosrc)
+     and p.prosrc !~ 'public\.supper_rotations'
+   from pg_proc p where p.oid = 'public.supper_replies_guard()'::regprocedure),
+  'a reply takes the lock before it reads the seats, and reads the rotation nowhere else');
+
+select pg_temp.mark_locks();
+select is(pg_temp.read_as(who, format('select public.supper_reply_lock(%L)', pg_temp.id('rd2'))), 'false',
+  what || ' is told the supper takes no reply from them')
+from (values
+  ('n', 'a member of the group at no table'),
+  ('om', 'a member of another group'),
+  ('yb', 'someone in another church')) v(who, what);
+select ok(not pg_temp.locked_since_mark('rd2', 'suppers'),
+  'and none of them locked the supper');
+select is(pg_temp.read_as(who, format('select public.supper_reply_lock(%L)', pg_temp.id('bd'))), 'false',
+  what || ' is told another church''s supper takes no reply from them')
+from (values ('u', 'a guest'), ('l', 'a leader')) v(who, what);
+select is(pg_temp.read_as('xb', format('select public.supper_reply_lock(%L)', pg_temp.id('bd'))), 'false',
+  'as is that church''s own leader, who is not at the table');
+select is(pg_temp.wrote('n', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('rd2'), pg_temp.id('n'))), 'SC001',
+  'someone not at the table still cannot reply');
+select isnt(pg_temp.wrote('xb', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('rd2'), pg_temp.id('xb'))), '1',
+  'nor can someone in another church');
+select isnt(pg_temp.wrote('u', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('bd'), pg_temp.id('u'))), '1',
+  'nor does a guest reply to another church''s supper');
+select ok(not pg_temp.locked_since_mark('bs', 'supper_rotations') and not pg_temp.locked_since_mark('bd', 'suppers'),
+  'and none of that locked the other church''s rotation or supper');
+
+select is(pg_temp.read_as('u', format('select public.supper_reply_lock(%L)', pg_temp.id('rd2'))), 'true',
+  'a guest at the table is told the supper is taking replies');
+select ok(pg_temp.locked_since_mark('rd2', 'suppers'),
+  'having locked the supper row, which row security lets a guest neither update nor lock');
+select is(pg_temp.wrote('u', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('rd2'), pg_temp.id('u'))), '1',
+  'a guest replies to a supper still to come');
+select ok(not pg_temp.locked_since_mark('bs', 'supper_rotations') and not pg_temp.locked_since_mark('bd', 'suppers'),
+  'which locks nothing of another church''s');
+select is(pg_temp.wrote('yb', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''not_going'') '
+    'on conflict (supper_id, profile_id) do update set status = excluded.status', pg_temp.id('bd'), pg_temp.id('yb'))), '1',
+  'a guest in that church changes their reply');
+select ok(pg_temp.locked_since_mark('bs', 'supper_rotations'),
+  'and the reply locked its rotation row, which a guest cannot update either');
+select ok(pg_temp.locked_since_mark('bd', 'suppers'),
+  'and its supper row');
+select is((select count(*)::int from public.supper_replies where supper_id = pg_temp.id('rd2')), 1,
+  'so each supper has the one reply');
+
+-- A reply that waited on a move runs after the move cleared the replies, and
+-- is checked against the new start.
+select is(pg_temp.wrote('l', format(
+    'update public.suppers set starts_at = ''2031-10-11 18:00-05'' where id = %L', pg_temp.id('rd2'))), '1',
+  'a leader moves the supper');
+select is((select count(*)::int from public.supper_replies where supper_id = pg_temp.id('rd2')), 0,
+  'which clears its replies');
+select is(pg_temp.wrote('u', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'') '
+    'on conflict (supper_id, profile_id) do update set status = excluded.status', pg_temp.id('rd2'), pg_temp.id('u'))), '1',
+  'a reply given after the move is kept for the new start');
+select is(pg_temp.wrote('u', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''not_going'') '
+    'on conflict (supper_id, profile_id) do update set status = excluded.status', pg_temp.id('rd2'), pg_temp.id('u'))), '1',
+  'and can be changed');
+select is(pg_temp.wrote('h2', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'')', pg_temp.id('rd1'), pg_temp.id('h2'))), 'SC003',
+  'a supper that has happened takes no reply from someone at its table');
+
+-- A held supper keeps its date, and says so.
+select is(pg_temp.wrote('l', format(
+    'update public.suppers set starts_at = ''2031-09-13 18:00-05'' where id = %L', pg_temp.id('rd1'))), 'SC005',
+  'a leader cannot move a supper that has happened');
+select is(pg_temp.wrote('l', format(
+    'update public.suppers set starts_at = now() - interval ''1 hour'' where id = %L', pg_temp.id('rd2'))), 'SC004',
+  'a supper still to come cannot move into the past');
+select is(pg_temp.wrote('l', format(
+    'update public.suppers set starts_at = ''2032-01-03 18:00-06'' where id = %L', pg_temp.id('rd2'))), 'SC004',
+  'nor outside the rotation');
+update public.suppers set follows_rotation_date = true where id = pg_temp.id('rd1');
+select is(pg_temp.wrote('l', format(
+    'update public.supper_rotation_dates set starts_at = ''2031-09-13 18:00-05'' where id = %L', pg_temp.id('r1'))), 'SC005',
+  'moving a rotation date whose supper has happened is refused the same way');
+select is((select starts_at from public.supper_rotation_dates where id = pg_temp.id('r1')), '2031-09-06 18:00-05'::timestamptz,
+  'and the date stays');
+select is(pg_temp.wrote('xb', format(
+    'update public.suppers set starts_at = ''2031-10-18 18:00-05'' where id in (%L, %L)', pg_temp.id('rd1'), pg_temp.id('rd2'))), '0',
+  'someone in another church moves neither supper');
+select is((select starts_at from public.suppers where id = pg_temp.id('rd2')), '2031-10-11 18:00-05'::timestamptz,
+  'the supper still to come is where its leader put it');
+select is((select starts_at from public.suppers where id = pg_temp.id('bd')), '2031-09-06 18:00-05'::timestamptz,
+  'and another church''s supper has not moved');
+select is((select count(*)::int from public.supper_replies where supper_id = pg_temp.id('bd')), 1,
+  'nor lost its reply');
+
+-- A running rotation's party members still change; an ended rotation's do not.
+select is(pg_temp.wrote('l', format(
+    'insert into public.supper_party_members (party_id, profile_id, rotation_id, group_id) values (%L, %L, %L, %L)',
+    pg_temp.id('ru'), pg_temp.id('n'), pg_temp.id('rs'), pg_temp.id('grp'))), '1',
+  'a leader adds a person to a party while the rotation runs');
+select is(pg_temp.wrote('l', format(
+    'delete from public.supper_party_members where party_id = %L and profile_id = %L', pg_temp.id('ru'), pg_temp.id('n'))), '1',
+  'and takes them out again');
+
+select is(pg_temp.wrote('l', format('update public.supper_rotations set status = ''ended'' where id = %L', pg_temp.id('rs'))), '1',
+  'a leader ends the rotation');
+select is(pg_temp.wrote('l', format(
+    'insert into public.supper_party_members (party_id, profile_id, rotation_id, group_id) values (%L, %L, %L, %L)',
+    pg_temp.id('ru'), pg_temp.id('n'), pg_temp.id('rs'), pg_temp.id('grp'))), 'SC003',
+  'a leader cannot add a person to a party of an ended rotation');
+select is(pg_temp.wrote('l', format(
+    'delete from public.supper_party_members where party_id = %L and profile_id = %L', pg_temp.id('ru'), pg_temp.id('u'))), 'SC003',
+  'nor take one out');
+select is(pg_temp.wrote('u', format(
+    'delete from public.supper_party_members where party_id = %L and profile_id = %L', pg_temp.id('ru'), pg_temp.id('u'))), 'SC003',
+  'nor can a person leave their own party');
+select is(pg_temp.wrote('xb', format(
+    'delete from public.supper_party_members where rotation_id = %L', pg_temp.id('rs'))), '0',
+  'someone in another church takes nobody out');
+select isnt(pg_temp.wrote('xb', format(
+    'insert into public.supper_party_members (party_id, profile_id, rotation_id, group_id) values (%L, %L, %L, %L)',
+    pg_temp.id('ru'), pg_temp.id('xb'), pg_temp.id('rs'), pg_temp.id('grp'))), '1',
+  'and puts nobody in');
+select is(
+  (select string_agg(profile_id::text, ',') from public.supper_party_members where party_id = pg_temp.id('ru')),
+  current_setting('sc.u'),
+  'the ended rotation''s party keeps exactly who it had');
+select is(pg_temp.wrote('u', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''going'') '
+    'on conflict (supper_id, profile_id) do update set status = excluded.status', pg_temp.id('rd2'), pg_temp.id('u'))), 'SC003',
+  'an ended rotation''s supper takes no reply');
+select is((select status from public.supper_replies where supper_id = pg_temp.id('rd2') and profile_id = pg_temp.id('u')), 'not_going',
+  'and keeps the reply it had');
+
+-- None of it reaches the other church, whose rotation still runs.
+select is((select status from public.supper_rotations where id = pg_temp.id('bs')), 'published',
+  'another church''s rotation is still running');
+select is(pg_temp.wrote('xb', format(
+    'insert into public.supper_party_members (party_id, profile_id, rotation_id, group_id) values (%L, %L, %L, %L)',
+    pg_temp.id('bp'), pg_temp.id('xb'), pg_temp.id('bs'), pg_temp.id('grp_b'))), '1',
+  'its leader still adds a person to a party');
+select is(pg_temp.wrote('xb', format(
+    'insert into public.supper_replies (supper_id, profile_id, status) values (%L, %L, ''not_going'') '
+    'on conflict (supper_id, profile_id) do update set status = excluded.status', pg_temp.id('bd'), pg_temp.id('yb'))), '1',
+  'and its people still reply');
+select is(pg_temp.wrote('xb', format(
+    'update public.suppers set starts_at = ''2031-09-13 18:00-05'' where id = %L', pg_temp.id('bd'))), '1',
+  'and its leader still moves its supper');
+
+delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('u');
+select is((select count(*)::int from public.supper_party_members where rotation_id = pg_temp.id('rs') and profile_id = pg_temp.id('u')), 0,
+  'leaving the group still takes a person out of an ended rotation''s party');
 
 -- The dinner club objects were dropped, not renamed, so a missed one would linger.
 select is(
