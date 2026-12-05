@@ -45,3 +45,6 @@ example
 
 # simulator screenshots taken by hand or downloaded from CI
 screenshots/
+
+# phone-dev.sh state: throwaway database config, prayer keys, logs
+.phone-dev/

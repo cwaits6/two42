@@ -53,6 +53,7 @@
     "start": "expo start",
     "ios": "expo run:ios",
     "ios:device": "scripts/ios-device.sh",
+    "phone:dev": "scripts/phone-dev.sh",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "jest"
