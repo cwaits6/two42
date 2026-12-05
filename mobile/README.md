@@ -82,10 +82,10 @@ member. On that iPhone it also runs `.maestro/roles.yaml` as a leader and as
 the church admin, through Home, the Group tab, the profile menu, the Directory and
 the Household page, `.maestro/directory.yaml` as a member through the Directory's filters and
 entries and the household pages, `.maestro/groups.yaml` (About, Edit About, Find a group and the
-Add or Request a group form) as a member, a leader and the church admin, the tab
-flow once more with Reduce Transparency on, and then, with the simulator in
-dark mode, the tab flow at the default text size, the roles flows and the
-groups flows again (their screenshots end in `-dark`). Each
+Add or Request a group form) and `.maestro/serving-supper.yaml` (Serving and Supper club) as a
+member, a leader and the church admin, the tab flow once more with Reduce Transparency on, and
+then, with the simulator in dark mode, the tab flow at the default text size, the roles flows,
+the groups flows and the Serving and Supper club flows again (their screenshots end in `-dark`). Each
 flow is stopped after ten minutes and counted as failed. Weekly, and when run
 by hand from the Actions tab, the same job covers every screen shape: an
 iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the
@@ -232,6 +232,26 @@ expires. Initials show while a photo loads and whenever it can't be shown.
 The seed has no photos. The demo backend gives most of its people one of two
 bundled pictures (`assets/demo/`) and leaves the rest their initials, so the
 simulator checks show both in the header and in lists.
+
+## Serving and Supper club
+
+Signing up to serve, and moving a supper, go through the web app's routes with
+the member's token, because those routes book the date and send the emails.
+The other Supper club writes are the member's own, through the same database
+functions and tables the web page uses. The app shows a date or a reply as
+taken only after the answer, then reads the page again.
+
+The calendar link is made by the web app and shown once. The app keeps it in
+memory for that screen only and never logs it: the token in it opens the
+member's suppers and their addresses.
+
+`supabase/seed.sql` has one team and no Supper club. The demo backend adds a
+team's roster, sign-up settings and dates (`src/demo/serving.ts`) and a
+rotation in each group, one with its tables published and one taking sign-ups
+(`src/demo/supperClub.ts`), so the simulator flow has both to open.
+
+**Move supper** uses the date picker from `@expo/ui`, a native module, so a
+development build made before it was added needs rebuilding.
 
 ## Colors, light and dark
 

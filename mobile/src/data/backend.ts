@@ -10,6 +10,8 @@ import type { GiveRead } from "./giving";
 import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
 import type { AboutPerson, GroupAbout } from "./about";
 import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice, NewGroup } from "./groupFinding";
+import type { ServingBackend } from "./servingBackend";
+import type { SupperBackend } from "./supperBackend";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
 import type { HouseholdPersonRow } from "./householdMembers";
@@ -177,4 +179,4 @@ export type Backend = {
   aboutCandidates(viewer: Viewer, groupId: string): Promise<AboutPerson[]>;
   /** Saves only what the leader changed on the About page. */
   saveAbout(viewer: Viewer, groupId: string, changes: AboutChanges): Promise<WriteResult>;
-};
+} & ServingBackend & SupperBackend;

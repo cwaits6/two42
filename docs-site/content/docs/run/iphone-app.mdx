@@ -9,6 +9,11 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/give/**"
   - "mobile/src/app/(member)/g/[groupId]/group/lessons/**"
   - "mobile/src/screens/LessonDetail.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
+  - "mobile/src/app/(member)/g/[groupId]/group/supper-club/**"
+  - "mobile/src/screens/serving/**"
+  - "mobile/src/screens/supperClub/**"
+  - "mobile/src/screens/homeCards/**"
   - "mobile/src/app/(member)/profile/index.tsx"
   - "mobile/src/screens/TabHeader.tsx"
   - "mobile/src/app/(member)/g/[groupId]/(home)/index.tsx"
@@ -51,7 +56,9 @@ Home shows the chosen group, top to bottom:
 
 - **Starting now**, while an online event is open to join, if the event has **Show the Join button on Home** on. It has the Join button, or the meeting ID and passcode to enter in your meeting app. After the event ends it says **This event has ended**, and **Watch the recording** opens Lessons on the web. That line shows for three hours, and only when the group has a lesson.
 - **A notice for each changed date** of a repeating event in the next 7 days: "No Sunday morning on Nov 8" for a deleted date, with the next one, or "Sunday morning on Nov 8 moves" with the new time or place.
-- **This week**: the group's events in the next 7 days. An event that takes replies and doesn't repeat daily or weekly has **Going**, **Maybe** and **Can’t go** on its row. Tap one to reply, and tap it again to clear it. The reply shows on the event's page and on the web. A date you are signed up to serve says **You’re serving**. Below the events, **Birthday this week** and **Anniversary this week** name who in the group has one; tap either to open the Directory.
+- **Your next supper**, when you're at a table, with **Open Supper club**.
+- **A card for each of your teams with an open date**, two at most. **See open dates** opens the team. Leaders don't get the serving cards.
+- **This week**: the group's events in the next 7 days. An event that takes replies and doesn't repeat daily or weekly has **Going**, **Maybe** and **Can’t go** on its row. Tap one to reply, and tap it again to clear it. The reply shows on the event's page and on the web. A date you are signed up to serve says **You’re serving**. A date you serve with no event on it has its own row, which opens the team. Below the events, **Birthday this week** and **Anniversary this week** name who in the group has one; tap either to open the Directory.
 - **New in the group**: the three newest things from the last 14 days, from lessons, announcements, answered prayer requests and people who joined. A lesson opens on the web. **All announcements** opens the group's announcements, even when nothing is new.
 - **Prayer**: the newest open request that isn't yours and that you aren't praying for yet.
 
@@ -59,7 +66,7 @@ A section that couldn't load says so and offers **Try again**; the rest of Home 
 
 With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". **Find a group**, beside **Your groups**, opens the app's own Find a group. It shows when your church lists groups to join.
 
-The To do list, the serving cards and the Supper club card on the web's Home are not in the app yet.
+The To do list on the web's Home is not in the app yet.
 
 ### Calendar
 
@@ -78,6 +85,8 @@ The Group tab shows the chosen group's name and its pages:
 
 - **Announcements**
 - **Lessons**
+- **Serving**, for a member on a team and for anyone who manages the group's teams
+- **Supper club**, when the group has it on
 - **Give**
 - **About**
 
@@ -118,6 +127,31 @@ A person's entry shows their name, their relationship to the household, the team
 A household's entry lists its people with a child's grade, then the household phone, address and anniversary. On your own household, **Edit household** opens Household.
 
 When your church shows details from its own records, a detail it cannot reach reads **Not available right now**. On your own birthday, address or anniversary shown this way, **Don't show** hides it from the directory and **Show again** brings it back.
+
+### Serving
+
+**Serving** in the Group tab works as [Serving](/docs/use/serving) does on the web: **Sign up to serve** lists the teams taking sign-ups and **Teams** the ones that only list their members. Select a team to open its dates.
+
+- **Sign up** on an open date takes it. When your spouse is on the team, or the team asks for the following weeks, the app asks **Who's serving?** and **Also serve** those dates first.
+- On your own date, **Cancel** asks before it cancels. With a spouse on the team the button is **Change**, which lets you choose who's serving or **Cancel this date**.
+- A team lead, a leader or a member with **Manage teams** can remove anyone from a date.
+- **Past dates** at the bottom shows who served.
+- **Manage team** opens the team's settings on the web. Adding people to a team and turning sign-ups on are done there.
+
+The date shows your name once two42 has booked it. If someone took it first, the app says so and the date stays theirs.
+
+### Supper club
+
+**Supper club** in the Group tab works as [Supper club](/docs/use/supper-club) does on the web:
+
+- While sign-ups are open: **Sign up**, or **Sign up again** with last rotation's answers filled in, then **Change sign-up** or **Withdraw**.
+- Once the tables are published: your suppers, with the time, the host, the address, who is at the table and **Going** or **Not going** for you and your partner. **Add to calendar** adds one supper to the iPhone's calendar. **Calendar link** makes your private link and opens it in the calendar app.
+- If you're not at a table: **Join the waiting list**.
+- **Withdraw from this rotation** after sign-ups close.
+
+A host also gets **What guests bring**, **Can't host this supper**, **Move supper** and **Change length** on their supper. Moving a supper emails the table, the same as on the web.
+
+**Manage rotation** opens the rotation on the web. Adding a rotation, setting the tables and publishing them are done there.
 
 ### The profile menu
 

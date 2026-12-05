@@ -2,6 +2,7 @@ import { useRouter, type Href } from "expo-router";
 
 import type { GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
+import { useGroupAreas } from "@/screens/groupAreas";
 import { TabHeader } from "@/screens/TabHeader";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
@@ -31,6 +32,7 @@ export default function Group() {
     "/g/[groupId]/group",
   );
   const waiting = state.status === "ready" ? state.data : null;
+  const areas = useGroupAreas(refreshing);
 
   return (
     <>
@@ -39,6 +41,12 @@ export default function Group() {
         <RowGroup title={group.name}>
           <Row icon="megaphone" label="Announcements" onPress={() => router.push(`${base}/announcements` as Href)} />
           <Row icon="book" label="Lessons" onPress={() => router.push(`${base}/group/lessons` as Href)} testID="group-lessons" />
+          {areas.serving ? (
+            <Row icon="hand.raised" label="Serving" onPress={() => router.push(`${base}/group/serving` as Href)} testID="group-serving" />
+          ) : null}
+          {areas.supperClub ? (
+            <Row icon="fork.knife" label="Supper club" onPress={() => router.push(`${base}/group/supper-club` as Href)} testID="group-supper-club" />
+          ) : null}
           <Row icon="gift" label="Give" onPress={() => router.push(`${base}/group/give` as Href)} testID="group-give" />
           <Row icon="info.circle" label="About" onPress={() => router.push(`${base}/group/about` as Href)} />
         </RowGroup>

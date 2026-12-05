@@ -9,10 +9,12 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  disabled = false,
 }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
+  disabled?: boolean;
 }) {
   return (
     <View style={styles.row} accessibilityRole="tablist">
@@ -22,7 +24,8 @@ export function Segmented<T extends string>({
           <Pressable
             key={option.value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: chosen }}
+            accessibilityState={{ selected: chosen, disabled }}
+            disabled={disabled}
             onPress={() => onChange(option.value)}
             style={[styles.option, chosen && styles.chosen]}
           >
