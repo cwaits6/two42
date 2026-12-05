@@ -1,7 +1,7 @@
 import type { DateTime } from "luxon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { colors, fonts, MIN_TARGET, radius, space, type Color } from "@/theme/tokens";
 import { useStacked } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -21,11 +21,13 @@ type Props = {
   onSelect: (key: string) => void;
   /** Month: letter headings over the columns, and days of the next or last month dimmed. */
   month?: number;
-  markColor: string;
+  markColor: Color;
+  /** A day's own dot color, by "YYYY-MM-DD", where the calendar shows more than one group; else `markColor`. */
+  markColors?: ReadonlyMap<string, Color>;
 };
 
 /** Seven columns of days, in the order `days` gives them; a dot under a day that has events. */
-export function DayGrid({ days, counts, selectedKey, today, onSelect, month, markColor }: Props) {
+export function DayGrid({ days, counts, selectedKey, today, onSelect, month, markColor, markColors }: Props) {
   const stacked = useStacked();
   const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
   return (
@@ -61,7 +63,7 @@ export function DayGrid({ days, counts, selectedKey, today, onSelect, month, mar
                 isToday={day.hasSame(today, "day")}
                 dimmed={month !== undefined && day.month !== month}
                 onPress={() => onSelect(key)}
-                markColor={markColor}
+                markColor={markColors?.get(key) ?? markColor}
               />
             );
           })}
@@ -90,7 +92,7 @@ function Day({
   isToday: boolean;
   dimmed: boolean;
   onPress: () => void;
-  markColor: string;
+  markColor: Color;
 }) {
   const numberColor = selected ? (isToday ? colors.white : colors.onEspresso) : isToday ? colors.clayText : dimmed ? colors.muted : colors.espresso;
   return (

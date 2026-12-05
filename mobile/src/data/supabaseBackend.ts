@@ -8,6 +8,7 @@ import { repliesForDate, replyDateFilter, replyKey, type ReplyRow } from "@/shar
 import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
+import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
@@ -139,20 +140,24 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     if (error) fail("Event replies read failed", error, "/g/[groupId]/calendar/[id]", "rsvps");
     const replies = [...repliesForDate((data ?? []) as ReplyRow[], key).values()];
     const goingIds = replies.filter((r) => r.status === "yes").map((r) => r.user_id);
-    let goingNames: ReplySummary["goingNames"] = [];
-    if (goingIds.length > 0) {
-      const { data: people, error: peopleError } = await client
+    const maybeIds = replies.filter((r) => r.status === "maybe").map((r) => r.user_id);
+    const comingIds = [...goingIds, ...maybeIds];
+    let people: ReplySummary["goingNames"] = [];
+    if (comingIds.length > 0) {
+      const { data, error: peopleError } = await client
         .from("profiles")
-        .select("id, first_name, last_name, preferred_name")
+        .select("id, first_name, last_name, preferred_name, suffix, avatar_url")
         .eq("org_id", viewer.orgId)
-        .in("id", goingIds);
+        .in("id", comingIds);
       if (peopleError) fail("Event reply names read failed", peopleError, "/g/[groupId]/calendar/[id]", "profiles");
-      goingNames = people ?? [];
+      people = data ?? [];
     }
+    const named = (ids: string[]) => people.filter((person) => person.id !== undefined && ids.includes(person.id));
     return {
       going: goingIds.length,
-      maybe: replies.filter((r) => r.status === "maybe").length,
-      goingNames,
+      maybe: maybeIds.length,
+      goingNames: named(goingIds),
+      maybeNames: named(maybeIds),
       mine: replies.find((r) => r.user_id === viewer.userId)?.status ?? null,
     };
   }
@@ -422,6 +427,31 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       logError("Event reply failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: key.eventId } });
       return { ok: false, message: "Couldn't save your reply. Try again." };
     },
+
+    async ownReplies(viewer) {
+      const rows: ReplyRow[] = [];
+      // The List shows nothing older than the lookback, so older replies are never read. One cutoff for
+      // every page, so a date passing between pages can't shift a reply past the next offset.
+      const since = dayKey(lookbackStart(new Date()).toISOString(), viewer.timeZone);
+      for (let from = 0; ; from += READ_PAGE) {
+        const { data, error } = await client
+          .from("rsvps")
+          .select("event_id, user_id, status, occurrence_date")
+          .eq("org_id", viewer.orgId)
+          .eq("user_id", viewer.userId)
+          .gte("occurrence_date", since)
+          .order("event_id")
+          .order("id")
+          .range(from, from + READ_PAGE - 1);
+        if (error) fail("Own event replies read failed", error, "/g/[groupId]/calendar", "rsvps");
+        rows.push(...((data ?? []) as ReplyRow[]));
+        if (!data || data.length < READ_PAGE) return rows;
+      }
+    },
+
+    calendarLinkToken: () => requestCalendarToken(client),
+
+    calendarLinkTokenCurrent: (viewer, token) => calendarTokenCurrent(client, viewer, token),
 
     async prayerWall(_viewer, groupId) {
       return (await readPrayerBoard(client, groupId)).requests;

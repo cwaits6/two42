@@ -1,4 +1,4 @@
-import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter, useSegments, type Href } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCallback, useEffect } from "react";
 
@@ -17,6 +17,9 @@ export default function GroupTabs() {
   const { viewer, groups } = useMember();
   const router = useRouter();
   const group = groups.find((g) => g.groupId === groupId);
+  const segments: string[] = useSegments();
+  const inTabs = segments.includes("g");
+  const onCalendar = segments.includes("calendar");
 
   useEffect(() => {
     // A notification can open another of the member's groups; it becomes the active one.
@@ -25,11 +28,13 @@ export default function GroupTabs() {
 
   useFocusEffect(
     useCallback(() => {
+      // The choice waits until the sheet's own route has gone, so the tab it was made from is known.
+      if (!inTabs) return;
       const chosen = groupSwitch.take();
       if (chosen?.kind === "group" && chosen.groupId !== groupId) router.replace(`/g/${chosen.groupId}` as Href);
-      // All groups lives on Home, so choosing it from another tab brings Home forward.
-      else if (chosen?.kind === "all") router.navigate(`/g/${groupId}` as Href);
-    }, [groupId, router]),
+      // Home and Calendar show All groups. Chosen from Calendar it stays there; from another tab it brings Home forward.
+      else if (chosen?.kind === "all" && !onCalendar) router.navigate(`/g/${groupId}` as Href);
+    }, [groupId, router, inTabs, onCalendar]),
   );
 
   if (!viewer || !group) {

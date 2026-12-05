@@ -246,3 +246,40 @@ appId: app.two42.mobile
 - assertVisible:
     id: "group-chip"
     text: "Group B.*"
+# Calendar follows All groups: choosing it from the Calendar tab stays there,
+# and the Showing row and both groups' events appear. The flow ends on the
+# Subscribe sheet with no row tapped, so the simulator never leaves the app.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- tapOn:
+    id: "group-chip"
+- extendedWaitUntil:
+    visible:
+      id: "group-row-all"
+    timeout: 30000
+- tapOn:
+    id: "group-row-all"
+- extendedWaitUntil:
+    visible: "Showing"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ".*Sunday Class.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-10-calendar-all-groups
+- scrollUntilVisible:
+    element:
+      id: "calendar-subscribe"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "calendar-subscribe"
+- extendedWaitUntil:
+    visible: "All my groups"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-11-subscribe

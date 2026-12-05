@@ -10,6 +10,8 @@ import { EventDetail } from "./EventDetail";
 
 jest.mock("@/services", () => ({ backend: { event: jest.fn(), setReply: jest.fn() } }));
 jest.mock("./addToCalendar", () => ({ addToCalendar: jest.fn() }));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 
 const readEvent = jest.mocked(backend.event);
 const setReply = jest.mocked(backend.setReply);
@@ -33,7 +35,7 @@ const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).
 const detail = (mine: EventDetailRead["replies"] extends infer R ? (R extends { mine: infer M } ? M : never) : never): EventDetailRead => ({
   event,
   groupName: "Group A",
-  replies: { going: mine === "yes" ? 1 : 0, maybe: 0, goingNames: [], mine },
+  replies: { going: mine === "yes" ? 1 : 0, maybe: 0, goingNames: [], maybeNames: [], mine },
 });
 
 async function show() {
@@ -54,10 +56,10 @@ describe("an event's page and replies saved elsewhere", () => {
   it("reads the event again when Home saves a different reply to this date", async () => {
     readEvent.mockResolvedValueOnce(detail(null)).mockResolvedValueOnce(detail("yes"));
     await show();
-    expect(screen.getByText("0 going · 0 maybe")).toBeTruthy();
+    expect(screen.queryByText("1 going")).toBeNull();
 
     await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
-    await waitFor(() => expect(screen.getByText("1 going · 0 maybe")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("1 going")).toBeTruthy());
     expect(readEvent).toHaveBeenCalledTimes(2);
   });
 
@@ -67,7 +69,7 @@ describe("an event's page and replies saved elsewhere", () => {
     expect(screen.getByText("Replies unavailable. Try again later.")).toBeTruthy();
 
     await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
-    await waitFor(() => expect(screen.getByText("1 going · 0 maybe")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("1 going")).toBeTruthy());
   });
 
   it("leaves the page alone for a reply to another date or event", async () => {
@@ -95,7 +97,7 @@ describe("an event's page and replies saved elsewhere", () => {
     );
     await act(async () => publishReply({ eventId: "potluck", date, status: "yes" }));
     await act(async () => land(detail(null)));
-    await waitFor(() => expect(screen.getByText("1 going · 0 maybe")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("1 going")).toBeTruthy());
     expect(readEvent).toHaveBeenCalledTimes(2);
   });
 
@@ -105,7 +107,7 @@ describe("an event's page and replies saved elsewhere", () => {
     await show();
     await fireEvent.press(screen.getByText("Maybe"));
     await waitFor(() => expect(replyChanges.get()).toMatchObject({ eventId: "potluck", date, status: "maybe" }));
-    expect(screen.getByText("0 going · 1 maybe")).toBeTruthy();
+    expect(screen.getByText("1 maybe")).toBeTruthy();
     expect(readEvent).toHaveBeenCalledTimes(1);
   });
 

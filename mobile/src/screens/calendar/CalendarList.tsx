@@ -1,55 +1,164 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { useFocusEffect } from "expo-router";
+import { Fragment, useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { Alert } from "react-native";
 
-import { useGroup } from "@/member/GroupContext";
+import type { Event, GroupMembership, RsvpStatus } from "@/data/types";
+import { GroupContext, useGroup } from "@/member/GroupContext";
+import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { EventDetail } from "@/screens/EventDetail";
-import { EventRow } from "@/screens/EventRow";
 import { backend } from "@/services";
 import { dayHeading } from "@/shared/format";
+import { replyKey, type ReplyKey } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey } from "@/shared/zone";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
-import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
+import { DetailPane, ListDetail } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-import { occurrenceHref, occurrenceKey, splitKey } from "./occurrence";
+import { readUpcomingAcross, visibleEvents } from "./allGroups";
+import { listReply, nextStatus, replyKeyName, withReply } from "./listReplies";
+import { ListRow } from "./ListRow";
+import { occurrenceKey } from "./occurrence";
+import { useEventSelection } from "./useEventSelection";
 
 const PAGE = 20;
 
-/** Upcoming dates, a page at a time, under a heading for each day. */
-export function CalendarList({ viewSwitch }: { viewSwitch: ReactNode }) {
-  const { viewer, group } = useGroup();
-  const { state, refresh, refreshing, reload } = useLoad(
-    () => backend.upcomingEvents(viewer, group.groupId),
-    [group.groupId],
+type Props = {
+  /** What sits over the list: the view switch, and the calendar's own controls. */
+  top: ReactNode;
+  /** The groups whose events are read, in the member's order. */
+  groups: readonly GroupMembership[];
+  /** The groups the Showing row leaves on. */
+  visibleGroupIds: ReadonlySet<string>;
+  /** Rows name their group when the calendar shows more than one. */
+  showGroupName: boolean;
+};
+
+/** Upcoming dates, a page at a time, under a heading for each day; a date that takes replies is answered on its row. */
+export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Props) {
+  const { viewer, group: routeGroup } = useGroup();
+  const { state, refresh, refreshing, reload, updateData } = useLoad(
+    async () => {
+      // A failed reply read fails the list: it must not pass for the member having answered nothing.
+      const [events, replies] = await Promise.all([readUpcomingAcross(backend, viewer, groups), backend.ownReplies(viewer)]);
+      return { events, replies };
+    },
+    [viewer.userId, groups.map((g) => g.groupId).join(",")],
     "/g/[groupId]/calendar",
   );
   const [shown, setShown] = useState(PAGE);
-  const selection = useSelection<string>((key) => occurrenceHref(group.groupId, key));
-  const events = state.status === "ready" ? state.data : [];
+  const [saving, setSaving] = useState<ReadonlyMap<string, RsvpStatus | null>>(new Map());
+  const data = state.status === "ready" ? state.data : null;
+  const events = data ? visibleEvents(data.events, visibleGroupIds) : [];
+  const selection = useEventSelection(routeGroup.groupId, events, groups);
   const zone = viewer.timeZone;
-  const open = selection.selected ? splitKey(selection.selected) : null;
+  const now = new Date();
+  const groupName = new Map(groups.map((g) => [g.groupId, g.name]));
+
+  // A reply given on an event's own screen shows on its row once the list is back in view.
+  const returned = useRef(false);
+  // A read begun before a reply was saved may not hold it, so it is dropped and asked again once no row is saving.
+  const writes = useRef(0);
+  const rowsSaving = useRef(0);
+  const dropped = useRef(false);
+  // Reads can land out of order, so only the one begun last is used.
+  const reads = useRef(0);
+  function readReplies() {
+    const began = writes.current;
+    const read = ++reads.current;
+    backend.ownReplies(viewer).then(
+      (replies) => {
+        if (reads.current !== read) return;
+        if (writes.current === began) updateData((loaded) => ({ ...loaded, replies }));
+        else if (rowsSaving.current === 0) readReplies();
+        else dropped.current = true;
+      },
+      // The read logged its own failure; the rows keep the answers they show.
+      () => {},
+    );
+  }
+  function wrote() {
+    writes.current += 1;
+    if (!dropped.current || rowsSaving.current > 0) return;
+    dropped.current = false;
+    readReplies();
+  }
+  const self = useId();
+  // A reply saved elsewhere on the phone, on Home or an event's page, shows on its row.
+  useReplyChanges((change) => {
+    if (change.from === self) return;
+    updateData((loaded) => ({
+      ...loaded,
+      replies: withReply(loaded.replies, { eventId: change.eventId, date: change.date, editedId: null }, viewer.userId, change.status),
+    }));
+    wrote();
+  });
+  useFocusEffect(
+    useCallback(() => {
+      if (!returned.current) {
+        returned.current = true;
+        return;
+      }
+      readReplies();
+      // Runs on each return to the screen, with whatever the latest render holds.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [viewer.userId]),
+  );
+
+  async function reply(event: Event, key: ReplyKey, current: RsvpStatus | null, picked: RsvpStatus) {
+    const name = replyKeyName(key);
+    const next = nextStatus(current, picked);
+    setSaving((held) => new Map(held).set(name, next));
+    writes.current += 1;
+    rowsSaving.current += 1;
+    const result = await queueReplySave(key, () => backend.setReply(viewer, event, next));
+    rowsSaving.current -= 1;
+    setSaving((held) => {
+      const rest = new Map(held);
+      rest.delete(name);
+      return rest;
+    });
+    if (!result.ok) {
+      Alert.alert("Not saved", result.message);
+      wrote();
+      return;
+    }
+    updateData((loaded) => ({ ...loaded, replies: withReply(loaded.replies, key, viewer.userId, next) }));
+    wrote();
+    // Home, and the event beside the list when it is this one, read the answer from here.
+    publishReply({ eventId: key.eventId, date: key.date, status: next, from: self });
+  }
 
   const visible = events.slice(0, shown);
   const list = visible.map((event, i) => {
     const day = dayKey(event.start_time, zone);
     const firstOfDay = i === 0 || dayKey(visible[i - 1].start_time, zone) !== day;
     const key = occurrenceKey(event);
+    const mine = data ? listReply(event, data.replies, saving, viewer.userId, zone, now) : null;
     return (
-      <Fragment key={key}>
+      <Fragment key={`${event.group_id}|${key}`}>
         {firstOfDay ? (
           <Text variant="eyebrow" color={colors.marigoldText} accessibilityRole="header">
             {dayHeading(event.start_time, zone).toUpperCase()}
           </Text>
         ) : null}
-        <EventRow
+        <ListRow
+          testID={`list-row-${key}`}
           event={event}
           zone={zone}
-          showTile={false}
-          selected={selection.selected === key}
-          onPress={() => selection.open(key)}
+          groupName={showGroupName ? groupName.get(event.group_id) : undefined}
+          selected={selection.selectedKey === key}
+          onPress={() => selection.open(event)}
+          reply={
+            mine && {
+              status: mine.status,
+              busy: saving.has(replyKeyName(mine.key)),
+              onChoose: (picked) => void reply(event, mine.key, mine.status, picked),
+            }
+          }
         />
       </Fragment>
     );
@@ -57,7 +166,7 @@ export function CalendarList({ viewSwitch }: { viewSwitch: ReactNode }) {
 
   return (
     <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
-      {viewSwitch}
+      {top}
       {state.status === "loading" ? <Loading label="Loading the calendar" /> : null}
       {state.status === "failed" ? <Failed what="the calendar" reference={state.reference} onRetry={reload} /> : null}
       {state.status === "ready" && events.length === 0 ? <Empty message="No upcoming events." /> : null}
@@ -74,9 +183,22 @@ export function CalendarList({ viewSwitch }: { viewSwitch: ReactNode }) {
             </>
           }
           detail={
-            open ? (
+            selection.shown && selection.shownGroup ? (
               <DetailPane>
-                <EventDetail key={selection.selected} eventId={open[0]} occurrence={open[1]} />
+                <GroupContext.Provider value={{ viewer, group: selection.shownGroup }}>
+                  <EventDetail
+                    key={selection.selectedKey}
+                    eventId={selection.shown.id}
+                    occurrence={selection.shown.start_time}
+                    onReplied={(event, status) => {
+                      updateData((loaded) => ({
+                        ...loaded,
+                        replies: withReply(loaded.replies, replyKey(event, zone), viewer.userId, status),
+                      }));
+                      wrote();
+                    }}
+                  />
+                </GroupContext.Provider>
               </DetailPane>
             ) : null
           }

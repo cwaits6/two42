@@ -14,6 +14,9 @@ sources:
   - "mobile/src/app/(member)/setup/**"
   - "mobile/src/app/(member)/pending.tsx"
   - "mobile/src/app/(member)/pending-profile.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/calendar/**"
+  - "mobile/src/app/(member)/subscribe-calendar.tsx"
+  - "mobile/src/screens/calendar/**"
 ---
 
 The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
@@ -42,6 +45,17 @@ A section that couldn't load says so and offers **Try again**; the rest of Home 
 With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". **Find a group**, beside **Your groups**, opens Find a group on the web. It shows when your church lists groups to join.
 
 The To do list, the serving cards and the Supper club card on the web's Home are not in the app yet.
+
+### Calendar
+
+Calendar shows the chosen group's events in **Month**, **Week** or **List**. With **All groups** chosen, it shows every group's events, each row named for its group.
+
+- **Showing**, on the calendar for all groups, has a button for each group. Tap a group to hide its events, and again to show them. **Show all** brings every group back.
+- In **List**, an event that asks for replies has **Going**, **Maybe** and **Can't go** on its row. Tap the answer you already gave to clear it. It is the same reply as on the event's page.
+- An event's page lists **Who's coming**: the people who answered **Going**, then those who answered **Maybe**.
+- **Subscribe** adds a calendar to the iPhone's Calendar app that stays up to date. Choose **All my groups**, shown when you're in more than one group, or one group. On an event's page, **Subscribe** also offers **This event**. The iPhone then asks whether to subscribe.
+
+A new link replaces your earlier one, and the earlier link stops working. To follow several groups, subscribe once to **All my groups**. See [Subscribe from your calendar app](/docs/use/calendar#subscribe-from-your-calendar-app) for what a subscription includes.
 
 ### The Group tab
 

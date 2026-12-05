@@ -38,7 +38,7 @@ The app has five tabs, in this order, the same for everyone:
 | Tab | What it shows | Why it is a tab |
 |---|---|---|
 | **Home** | The chosen group, or **All groups** for a member of two or more | Where the app opens: what is new and what is next. |
-| **Calendar** | The chosen group's events | "When is the next one?" is the most common reason to open the app. |
+| **Calendar** | The chosen group's events, or every group's for **All groups** | "When is the next one?" is the most common reason to open the app. |
 | **Prayer** | The chosen group's prayer requests | Requests are posted and checked through the week, and arrive as notifications. |
 | **Directory** | The chosen group's people, with **Show people from** for other groups, All my groups or Everyone | A phone number or address is looked up mid-week. |
 | **Group** | Everything else about the chosen group: its pages and, for leaders, Group settings | One place for the group's less frequent pages, so they never crowd the tabs. |
@@ -61,7 +61,7 @@ Each tab's first screen has the same header:
 
 Screens further into a tab have a title and a back button, and no group chip or photo.
 
-**What each tab shows for All groups:** Home shows every group. Calendar shows the last single group chosen until the all-groups calendar is built; then it follows All groups too. Prayer stays per group, because a prayer request belongs to one group. Directory has its own **Show people from**. The Group tab, like Calendar, shows the last single group chosen, with that group's name at the top of the page, so the person always knows whose pages they are; switching to another group with the chip changes it.
+**What each tab shows for All groups:** Home and Calendar show every group. Choosing All groups from the Calendar tab stays on Calendar; from any other tab it brings Home forward. Calendar's **Showing** row, under the view switch, has a button for each group that hides or shows its events, and **Show all** once any is hidden; the choice holds across Month, Week and List. A row names its group, and an event of another group opens inside the tab with that group's name on it, so the tabs keep the group they show. Prayer stays per group, because a prayer request belongs to one group. Directory has its own **Show people from**. The Group tab shows the last single group chosen, with that group's name at the top of the page, so the person always knows whose pages they are; switching to another group with the chip changes it.
 
 ## The Group tab
 
@@ -108,6 +108,8 @@ Leader tools sit on the screen they change, so there is no separate leader area:
 
 A member sees the same screens without these buttons, rows and menu items. A button is shown only when it works for that person, decided by the same permission the web uses.
 
+Calendar also has two things for every member. A date in **List** that takes replies has **Going**, **Maybe** and **Can't go** on its row, under the part of the row that opens the event; the chosen one carries a check mark. **Subscribe**, under the view switch and on an event's page, opens a sheet sized to its content, the way the group switcher does: **This event** when it was opened from one, **All my groups** for a member of two or more, and a row per group.
+
 **Church admin** is a row in the profile menu, shown only to church admins. Its pages open inside the profile sheet: Members, Households, Groups, Requests and Church settings. Its row shows the number of requests waiting, and Home's To do card lists them too, so a church admin sees them without opening the menu.
 
 ## Native patterns
@@ -137,7 +139,8 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 - A new native control comes from an Expo module before a community library.
 
 **Sharing and copying**
-- An invite link, a calendar subscription or an export goes to the iOS share sheet.
+- An invite link or an export goes to the iOS share sheet.
+- A calendar subscription opens its `webcal://` link, which iOS hands to the Calendar app; Calendar asks before it subscribes. The link is never shown, copied or logged in the app.
 - A copy, such as Zelle details, confirms with a short message and a light haptic tap.
 
 **Feedback**
