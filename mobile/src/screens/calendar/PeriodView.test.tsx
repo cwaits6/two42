@@ -21,7 +21,7 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 
 const ZONE = "America/New_York";
 const viewer = { userId: "u1", orgId: "o1", timeZone: ZONE } as Viewer;
-const group = { groupId: "g1", name: "Tuesday group", isLeader: false, color: "#B85C38" } as GroupMembership;
+const group = { groupId: "g1", name: "Tuesday group", isLeader: false, permissions: [], color: "#B85C38" } as GroupMembership;
 const push = jest.fn();
 jest.mocked(useRouter).mockReturnValue({ push } as unknown as ReturnType<typeof useRouter>);
 jest.mocked(useIsFocused).mockReturnValue(true);

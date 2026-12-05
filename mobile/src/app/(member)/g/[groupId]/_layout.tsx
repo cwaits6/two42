@@ -48,7 +48,7 @@ export default function GroupTabs() {
 
   return (
     <GroupContext.Provider value={{ viewer, group }}>
-      <NativeTabs tintColor={colors.clay}>
+      <NativeTabs tintColor={colors.clayText} minimizeBehavior="onScrollDown">
         <NativeTabs.Trigger name="(home)" testID="tab-home">
           <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
@@ -58,16 +58,20 @@ export default function GroupTabs() {
           <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="prayer" testID="tab-prayer">
-          <NativeTabs.Trigger.Icon sf={{ default: "hands.sparkles", selected: "hands.sparkles.fill" }} />
+          {/* Praying hands with the symbol's sparkle layer left out; scripts/app-images.swift draws them. */}
+          <NativeTabs.Trigger.Icon
+            src={{ default: require("../../../../../assets/tabs/prayer.png"), selected: require("../../../../../assets/tabs/prayer-selected.png") }}
+            renderingMode="template"
+          />
           <NativeTabs.Trigger.Label>Prayer</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="directory" testID="tab-directory">
           <NativeTabs.Trigger.Icon sf={{ default: "person.2", selected: "person.2.fill" }} />
           <NativeTabs.Trigger.Label>Directory</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="more" testID="tab-more">
-          <NativeTabs.Trigger.Icon sf="ellipsis.circle" />
-          <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger name="group" testID="tab-group">
+          <NativeTabs.Trigger.Icon sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }} />
+          <NativeTabs.Trigger.Label>Group</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
     </GroupContext.Provider>

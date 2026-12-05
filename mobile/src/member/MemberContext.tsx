@@ -25,6 +25,13 @@ export function useMember(): Member {
   return member;
 }
 
+/** The signed-in member, on screens that only open for someone with a profile. */
+export function useViewer(): Viewer {
+  const { viewer } = useMember();
+  if (!viewer) throw new Error("useViewer without a profile");
+  return viewer;
+}
+
 /** The signed-in member's profile and groups, read once per sign-in. */
 export function MemberProvider({ children }: { children: ReactNode }) {
   const state = useStore(session);

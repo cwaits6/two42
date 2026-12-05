@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { Text } from "react-native";
 
-import EditProfile from "@/app/(member)/g/[groupId]/more/profile-edit";
+import EditProfile from "@/app/(member)/profile/profile-edit";
 import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
 import { backend } from "@/services";
 import type { ProfileRecords } from "@/shared/recordsTypes";
@@ -44,7 +44,7 @@ const viewer = (preferredName: string | null): Viewer => ({
   timeZone: "America/Chicago",
   churchName: "Sample Organization",
 });
-const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, color: "#B85C38" };
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
 const profile = {
   id: "u1",
   first_name: "Henry",

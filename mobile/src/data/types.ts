@@ -118,12 +118,16 @@ export interface Viewer {
   suffix: string | null;
   timeZone: string;
   churchName: string | null;
+  /** The stored value of the member's own photo, for the header's profile button. */
+  avatarUrl?: string | null;
 }
 
 export interface GroupMembership {
   groupId: string;
   name: string;
   isLeader: boolean;
+  /** The group permissions the viewer holds, as my_group_permissions() returns them. */
+  permissions: string[];
   color: string;
 }
 

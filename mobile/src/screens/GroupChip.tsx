@@ -7,8 +7,12 @@ import { groupInitials } from "@/shared/groups";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Text } from "@/ui/Text";
 
-/** The group's name, or All groups, in the header; it opens the group switcher. */
-export function GroupChip({ all = false }: { all?: boolean }) {
+/**
+ * The group's name, or All groups, at the left of a tab's header; it opens the
+ * group switcher. `maxWidth` is the room the header's other buttons leave, so a
+ * long name is cut short instead of running under them.
+ */
+export function GroupChip({ all = false, maxWidth = 280 }: { all?: boolean; maxWidth?: number }) {
   const { group } = useGroup();
   const router = useRouter();
   return (
@@ -16,7 +20,7 @@ export function GroupChip({ all = false }: { all?: boolean }) {
       accessibilityRole="button"
       accessibilityLabel={all ? "Switch group. Showing all groups" : `${group.name}. Switch group`}
       onPress={() => router.push("/switch-group")}
-      style={({ pressed }) => [styles.chip, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [styles.chip, { maxWidth }, pressed && { opacity: 0.7 }]}
       testID="group-chip"
     >
       {all ? null : (
@@ -35,7 +39,7 @@ export function GroupChip({ all = false }: { all?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: MIN_TARGET, maxWidth: 280 },
+  chip: { flexDirection: "row", alignItems: "center", gap: space.sm, height: MIN_TARGET },
   tile: { width: 30, height: 30, borderRadius: radius.sm / 1.5, alignItems: "center", justifyContent: "center" },
   name: { flexShrink: 1 },
 });

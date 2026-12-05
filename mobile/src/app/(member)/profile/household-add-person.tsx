@@ -3,7 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { OwnHousehold } from "@/data/types";
-import { useGroup } from "@/member/GroupContext";
+import { useViewer } from "@/member/MemberContext";
 import {
   householdSurname,
   NEW_PERSON_RELATIONSHIPS,
@@ -39,7 +39,7 @@ function churchToday(zone: string): Date {
 }
 
 function Form({ household }: { household: OwnHousehold }) {
-  const { viewer } = useGroup();
+  const viewer = useViewer();
   const router = useRouter();
   const [form, setForm] = useState<NewPersonForm>(() => newPersonForm(household));
   const [errors, setErrors] = useState<NewPersonErrors>({});

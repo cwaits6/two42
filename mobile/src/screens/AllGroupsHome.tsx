@@ -1,4 +1,4 @@
-import { Stack, useRouter, type Href } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 
@@ -19,7 +19,7 @@ import { Text } from "@/ui/Text";
 
 import { AnnouncementCard } from "./AnnouncementCard";
 import { EventRow } from "./EventRow";
-import { GroupChip } from "./GroupChip";
+import { TabHeader } from "./TabHeader";
 
 function GroupTile({ group }: { group: GroupMembership }) {
   return (
@@ -76,7 +76,7 @@ export function AllGroupsHome() {
 
   return (
     <>
-      <Stack.Screen options={{ headerTitle: () => <GroupChip all />, title: "Home" }} />
+      <TabHeader title="Home" all />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
         {state.status === "loading" ? <Loading label="Loading your groups" /> : null}

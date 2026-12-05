@@ -1,11 +1,11 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 
-import { GroupChip } from "@/screens/GroupChip";
 import { useGroup } from "@/member/GroupContext";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { PrayerDetail } from "@/screens/PrayerDetail";
+import { TabHeader } from "@/screens/TabHeader";
 import { commentPoster } from "@/screens/commentPoster";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
@@ -67,7 +67,7 @@ export default function Prayer() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Prayer", headerTitle: () => <GroupChip /> }} />
+      <TabHeader title="Prayer" />
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
           Post a request with your name or anonymously.

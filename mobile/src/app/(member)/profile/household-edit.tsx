@@ -3,7 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 
 import type { OwnHousehold, OwnProfile } from "@/data/types";
-import { useGroup } from "@/member/GroupContext";
+import { useViewer } from "@/member/MemberContext";
 import { householdForm, householdUpdate, phoneChoices, SHARED_PHONE, type HouseholdForm } from "@/screens/householdForm";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
@@ -17,7 +17,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 function Form({ household, profile }: { household: OwnHousehold; profile: OwnProfile }) {
-  const { viewer } = useGroup();
+  const viewer = useViewer();
   const router = useRouter();
   const [form, setForm] = useState<HouseholdForm>(() => householdForm(household));
   const [error, setError] = useState<string | null>(null);

@@ -1,10 +1,10 @@
 # two42 for iPhone
 
-The member app: Home, Calendar, Prayer, Directory and More for the groups a
+The member app: Home, Calendar, Prayer, Directory and Group for the groups a
 member belongs to. It is an Expo (React Native) app that talks to the same
 Supabase backend as the web app, signed in as the member, so row-level
 security decides what it can read. Leader, church admin and operator pages
-stay on the web; More links out to them.
+stay on the web; the Group tab and the profile menu link out to them.
 
 This folder is its own project with its own `package.json`. It is not part of
 the web app's build: the root `tsconfig.json`, `eslint.config.mjs` and
@@ -38,7 +38,7 @@ environment variables for builds:
 |---|---|
 | `EXPO_PUBLIC_SUPABASE_URL` | The Supabase API URL, e.g. `http://127.0.0.1:54321` for the local stack |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The project's publishable (anon) key |
-| `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; More opens its pages, and Prayer reads and posts through it, since only the web app holds the prayer key |
+| `EXPO_PUBLIC_API_URL` | The web app's origin, e.g. `https://two42.io`; the Group tab and the profile menu open its pages, and Prayer reads and posts through it, since only the web app holds the prayer key |
 
 `EXPO_PUBLIC_DEMO_MODE=1` switches to a fixture backend copied by hand from
 `supabase/seed.sql`; a unit test fails when the two drift apart. Only the
@@ -73,8 +73,10 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
 `.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
 request, adding the `ios-screenshots` label also builds the app once
 for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml` on a standard iPhone (iPhone 17, or the closest
-the runner has) at the default and the largest accessibility text size; each
-flow is stopped after six minutes and counted as failed. Weekly, and when run
+the runner has) at the default and the largest accessibility text size, as a
+member. On that iPhone it also runs `.maestro/roles.yaml` as a leader and as
+the church admin, and the tab flow once more with Reduce Transparency on. Each
+flow is stopped after ten minutes and counted as failed. Weekly, and when run
 by hand from the Actions tab, the same job covers every screen shape: an
 iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the
 widest iPhone the runner offers, and a 13-inch iPad. The screenshots are the
@@ -203,8 +205,22 @@ People's photos are stored in private buckets. The app signs each stored photo
 value as the member, so the storage policies only ever give it a link for a
 photo in the member's own church, and keeps each link until shortly before it
 expires. Initials show while a photo loads and whenever it can't be shown.
-Neither the seed nor the demo backend has photos, so the Simulator shows
-initials everywhere.
+The seed has no photos. The demo backend gives most of its people one of two
+bundled pictures (`assets/demo/`) and leaves the rest their initials, so the
+simulator checks show both in the header and in lists.
+
+## Drawn images
+
+`scripts/app-images.swift` draws the images no SF Symbol gives as is: the
+Prayer tab's praying hands without sparkles (`assets/tabs/`, template PNGs at
+@2x and @3x from `hands.sparkles` and `hands.sparkles.fill` with palette colors
+black and clear, the sparkles being the symbol's second layer) and the demo
+backend's two stand-in photos. To draw them again, on a Mac:
+
+```bash
+cd mobile
+swift scripts/app-images.swift
+```
 
 Choosing a profile photo uses `expo-image-picker` and `expo-image-manipulator`,
 which are native modules: rebuild the development build after pulling them.

@@ -89,4 +89,6 @@ export type Backend = {
   removeHouseholdPerson(viewer: Viewer, householdId: string, personId: string, firstName: string): Promise<WriteResult>;
   /** Which of the member's own details the church's records fill or lock. */
   ownProfileRecords(viewer: Viewer): Promise<ProfileRecords>;
+  /** Requests to join the group still waiting on a leader; null when they couldn't be counted. */
+  waitingJoinRequests(viewer: Viewer, groupId: string): Promise<number | null>;
 };

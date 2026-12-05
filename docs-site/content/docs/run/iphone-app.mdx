@@ -1,12 +1,51 @@
 ---
 title: iPhone app
-description: How a new build of the iPhone app reaches TestFlight, and how testers install it.
+description: Where each area of the iPhone app is, how a new build reaches TestFlight, and how testers install it.
 sources:
   - "mobile/eas.json"
   - "mobile/app.config.ts"
+  - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
+  - "mobile/src/app/(member)/profile/index.tsx"
+  - "mobile/src/screens/TabHeader.tsx"
 ---
 
 The iPhone app is in testing. Builds go to TestFlight, Apple's app for installing test builds, and they use production, the same site and data as two42.
+
+## Where things are
+
+The app has five tabs at the bottom, the same for everyone: **Home**, **Calendar**, **Prayer**, **Directory** and **Group**.
+
+The top of each tab's first screen is the same:
+
+- **The group's name**, at the left. Tap it to switch group. A member of two or more groups can also choose **All groups**.
+- **Your photo**, or your initials, at the right. Tap it to open the profile menu.
+
+### The Group tab
+
+The Group tab shows the chosen group's name and its pages:
+
+- **Announcements**
+- **Lessons**
+- **Give**
+- **About**
+
+A leader of the group, or someone the leader has given Manage members or Manage teams, also sees **Group settings** under **Leader**. When requests to join the group are waiting, the row says how many, for example "2 waiting".
+
+A row that says **On the web** opens that page of two42 in a browser inside the app. Lessons, Give, About and Group settings do this.
+
+### The profile menu
+
+The profile menu opens over the tab you are on. **Done** closes it and returns you to where you were. Its pages open inside it, with a back button.
+
+- **My profile**
+- **Household**
+- **Notifications**
+- **Settings**, for your email and password
+- **Church admin**, under **Church**, for church admins only. It opens on the web.
+- **Find a group**
+- **Help**, **Privacy** and **Terms**
+- **Sign out**, with the app's version beneath it
 
 ## When a new build is made
 

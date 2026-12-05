@@ -1,0 +1,155 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import Group, { opensGroupSettings, settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
+import ProfileMenu from "@/app/(member)/profile/index";
+import type { GroupMembership, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { backend } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockViewer: Viewer;
+
+jest.mock("expo-router", () => {
+  const Toolbar = Object.assign(() => null, { Button: () => null, View: () => null });
+  return {
+    Stack: { Screen: () => null, Toolbar },
+    useRouter: () => ({ push: mockPush, back: mockBack }),
+  };
+});
+jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
+jest.mock("@/services", () => ({ backend: { waitingJoinRequests: jest.fn() } }));
+jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
+jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
+jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer }));
+
+const waiting = jest.mocked(backend.waitingJoinRequests);
+
+const viewer = (role: Viewer["role"]): Viewer => ({
+  userId: "u1",
+  orgId: "o1",
+  role,
+  firstName: "Henry",
+  preferredName: null,
+  lastName: "Mockingham",
+  suffix: null,
+  timeZone: "America/Chicago",
+  churchName: "Sample Organization",
+});
+const group = (isLeader: boolean, permissions: string[] = []): GroupMembership => ({
+  groupId: "g1",
+  name: "Group A",
+  isLeader,
+  permissions,
+  color: "#B85C38",
+});
+
+/** Row labels in the order they are shown; a row reads as "label, detail". */
+const rows = () => screen.getAllByRole("button").map((row) => row.props.accessibilityLabel as string);
+
+async function renderGroup(role: Viewer["role"], isLeader: boolean) {
+  await render(
+    <GroupContext.Provider value={{ viewer: viewer(role), group: group(isLeader) }}>
+      <Group />
+    </GroupContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  waiting.mockResolvedValue(0);
+});
+
+describe("the Group tab", () => {
+  it("shows a member the group's pages under its name, and nothing of their own account", async () => {
+    await renderGroup("member", false);
+    expect(screen.getByText("GROUP A")).toBeTruthy();
+    expect(rows()).toEqual(["Announcements", "Lessons, On the web", "Give, On the web", "About, On the web"]);
+    expect(screen.queryByText("LEADER")).toBeNull();
+    expect(waiting).not.toHaveBeenCalled();
+  });
+
+  it("adds Group settings under Leader for a leader, with the requests waiting", async () => {
+    waiting.mockResolvedValue(2);
+    await renderGroup("member", true);
+    expect(screen.getByText("LEADER")).toBeTruthy();
+    expect(await screen.findByLabelText("Group settings, On the web · 2 waiting")).toBeTruthy();
+    expect(waiting).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
+    await fireEvent.press(screen.getByTestId("group-settings"));
+    expect(openWeb).toHaveBeenCalledWith("/g/g1/settings");
+  });
+
+  it("keeps Group settings off a church admin who doesn't lead the group", async () => {
+    await renderGroup("admin", false);
+    expect(rows()).not.toContain("Group settings, On the web");
+  });
+
+  it("opens Announcements in the app", async () => {
+    await renderGroup("member", false);
+    await fireEvent.press(screen.getByLabelText("Announcements"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/announcements");
+  });
+});
+
+describe("settingsDetail", () => {
+  it.each([
+    [0, "On the web"],
+    [null, "On the web"],
+    [1, "On the web · 1 waiting"],
+  ])("for %s waiting says %s", (count, text) => {
+    expect(settingsDetail(count)).toBe(text);
+  });
+});
+
+describe("the profile menu", () => {
+  const MEMBER_ROWS = [
+    "My profile",
+    "Household",
+    "Notifications",
+    "Settings, Email and password",
+    "Find a group",
+    "Help",
+    "Privacy",
+    "Terms",
+    "Sign out",
+  ];
+
+  it("shows a member their own pages, the links and Sign out, in order", async () => {
+    mockViewer = viewer("member");
+    await render(<ProfileMenu />);
+    expect(rows()).toEqual(MEMBER_ROWS);
+    expect(screen.queryByText("CHURCH")).toBeNull();
+  });
+
+  it("adds Church admin under Church for a church admin only", async () => {
+    mockViewer = viewer("admin");
+    await render(<ProfileMenu />);
+    expect(screen.getByText("CHURCH")).toBeTruthy();
+    expect(rows()).toEqual([...MEMBER_ROWS.slice(0, 4), "Church admin, On the web", ...MEMBER_ROWS.slice(4)]);
+    await fireEvent.press(screen.getByLabelText("Church admin, On the web"));
+    expect(openWeb).toHaveBeenCalledWith("/admin");
+  });
+
+  it.each([
+    ["My profile", "/profile/my-profile"],
+    ["Household", "/profile/household"],
+    ["Notifications", "/profile/notifications"],
+    ["Settings, Email and password", "/profile/settings"],
+  ])("opens %s inside the sheet", async (label, target) => {
+    mockViewer = viewer("member");
+    await render(<ProfileMenu />);
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(mockPush).toHaveBeenCalledWith(target);
+  });
+});
+
+describe("who opens Group settings", () => {
+  it("follows the web: leaders, and holders of Members or Teams", () => {
+    expect(opensGroupSettings(group(true))).toBe(true);
+    expect(opensGroupSettings(group(false, ["members"]))).toBe(true);
+    expect(opensGroupSettings(group(false, ["teams"]))).toBe(true);
+    expect(opensGroupSettings(group(false, ["calendar", "announcements"]))).toBe(false);
+    expect(opensGroupSettings(group(false))).toBe(false);
+  });
+});

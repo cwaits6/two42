@@ -14,8 +14,8 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace }),
 }));
 
-const a: GroupMembership = { groupId: "a", name: "Tuesday Group", isLeader: false, color: "#b5552f" };
-const b: GroupMembership = { groupId: "b", name: "Young Couples", isLeader: true, color: "#2f6fb5" };
+const a: GroupMembership = { groupId: "a", name: "Tuesday Group", isLeader: false, permissions: [], color: "#b5552f" };
+const b: GroupMembership = { groupId: "b", name: "Young Couples", isLeader: true, permissions: [], color: "#2f6fb5" };
 const mockGroups = [a, b];
 
 jest.mock("./MemberContext", () => ({ useMember: () => ({ groups: mockGroups }) }));

@@ -2,7 +2,7 @@ import type { DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, GroupMembe
 
 import { scopeChoice, scopedDirectory } from "./scopedDirectory";
 
-const group = (groupId: string, name: string): GroupMembership => ({ groupId, name, isLeader: false, color: "#B85C38" });
+const group = (groupId: string, name: string): GroupMembership => ({ groupId, name, isLeader: false, permissions: [], color: "#B85C38" });
 const A = group("a", "Group A");
 const B = group("b", "Group B");
 

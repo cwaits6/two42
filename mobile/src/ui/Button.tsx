@@ -48,15 +48,6 @@ export function Button({
   );
 }
 
-// The navigation bar keeps one height at every text size, as the system's own
-// header buttons do.
-const HEADER_MAX_SCALE = 1.2;
-
-/** A text button for a screen's navigation bar. */
-export function HeaderButton({ label, onPress }: { label: string; onPress: () => void }) {
-  return <Button kind="plain" label={label} onPress={onPress} maxFontSizeMultiplier={HEADER_MAX_SCALE} />;
-}
-
 const labelColor: Record<Kind, string> = {
   primary: colors.white,
   secondary: colors.clayText,

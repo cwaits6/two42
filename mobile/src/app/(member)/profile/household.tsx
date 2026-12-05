@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 
 import type { HouseholdPerson } from "@/data/types";
-import { useGroup } from "@/member/GroupContext";
+import { useViewer } from "@/member/MemberContext";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
 import { addressLines, monthDay } from "@/shared/format";
@@ -11,7 +11,7 @@ import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
 import { colors } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
-import { Button, HeaderButton } from "@/ui/Button";
+import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -27,7 +27,7 @@ const RELATIONSHIP: Record<string, string> = {
 };
 
 export default function Household() {
-  const { group, viewer } = useGroup();
+  const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useOwnProfile("/household");
   const [removing, setRemoving] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export default function Household() {
   const address = household ? addressLines(household) : "";
   const withAccount = household?.people.filter((p) => !p.noAccount) ?? [];
   const others = household?.people.filter((p) => p.noAccount) ?? [];
-  const open = (screen: string) => router.push(`/g/${group.groupId}/more/${screen}` as Href);
+  const open = (screen: string) => router.push(`/profile/${screen}` as Href);
 
   function confirmRemove(person: HouseholdPerson) {
     if (!household) return;
@@ -71,12 +71,12 @@ export default function Household() {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: "Household",
-          headerRight: () => (household?.canEdit ? <HeaderButton label="Edit" onPress={() => open("household-edit")} /> : null),
-        }}
-      />
+      <Stack.Screen options={{ title: "Household" }} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button hidden={!household?.canEdit} onPress={() => open("household-edit")}>
+          Edit
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading your household" /> : null}
         {state.status === "failed" ? <Failed what="your household" reference={state.reference} onRetry={reload} /> : null}

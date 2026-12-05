@@ -1,4 +1,4 @@
-import { Stack, useRouter, type Href } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { Linking, StyleSheet } from "react-native";
 
 import { offersAllGroups } from "@/groups/activeGroup";
@@ -9,9 +9,9 @@ import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
 import { occurrenceHref, occurrenceKey } from "@/screens/calendar/occurrence";
 import { EventRow } from "@/screens/EventRow";
-import { GroupChip } from "@/screens/GroupChip";
 import { readHomePrayer } from "@/screens/homePrayer";
 import { PrayerCard } from "@/screens/PrayerCard";
+import { TabHeader } from "@/screens/TabHeader";
 import { usePraying } from "@/screens/usePraying";
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
@@ -76,7 +76,7 @@ function GroupHome() {
 
   return (
     <>
-      <Stack.Screen options={{ headerTitle: () => <GroupChip />, title: "Home" }} />
+      <TabHeader title="Home" />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}

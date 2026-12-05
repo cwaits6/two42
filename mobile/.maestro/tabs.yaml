@@ -1,5 +1,5 @@
-# Signs in to the demo build as a seeded member, opens every tab and one
-# event, and takes a screenshot of each. SHOT (passed with -e) names the
+# Signs in to the demo build as a seeded member, opens every tab, one event
+# and the profile menu, and takes a screenshot of each. SHOT (passed with -e) names the
 # device and text size; a flow-level env default would override it.
 # A tappable card reads its whole content to accessibility, so text inside
 # one is matched as a substring. At the largest text size a card can be taller
@@ -31,10 +31,12 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1-home
 - tapOn:
     id: "group-chip"
+# Reading the screen with the sheet up can take fifteen seconds on a shared
+# runner, so the wait allows for two reads.
 - extendedWaitUntil:
     visible:
       id: "group-row-c0000000-0000-0000-0000-00000000000a"
-    timeout: 10000
+    timeout: 30000
 - runFlow:
     when:
       notVisible: "Group B"
@@ -145,18 +147,38 @@ appId: app.two42.mobile
 - runFlow:
     file: open-tab.yaml
     env:
-      TAB: tab-more
-# The tab bar floats over the bottom of the page, and a tap lands on whatever
-# is on top at the target's centre. Scrolling until the row below a target is
-# wholly on screen keeps the target above the bar at the large text sizes that
-# need the scroll, where that row is taller than the bar.
+      TAB: tab-group
+# The Group tab holds the group's pages only; a member has no Leader rows.
 - scrollUntilVisible:
     element:
-      text: "Household"
+      text: "About.*"
     direction: DOWN
     timeout: 60000
-    visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-7-more
+    visibilityPercentage: 10
+# A Leader row would sit below About, so bring whatever follows it on screen first.
+- scroll
+- assertNotVisible: "Group settings.*"
+- takeScreenshot: ${SHOT}-7-group
+# The photo in the header opens the profile menu as a sheet over the tab.
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-8-profile-menu
+# Church admin sits just above Find a group, so it is on screen whenever that row is.
+- scrollUntilVisible:
+    element:
+      text: "Find a group"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- assertNotVisible: "Church admin.*"
+- scrollUntilVisible:
+    element:
+      text: "My profile"
+    direction: UP
+    timeout: 60000
 - tapOn: "My profile"
 - scrollUntilVisible:
     element:
@@ -164,20 +186,27 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10
-- takeScreenshot: ${SHOT}-8-profile
-# Switching group from another tab's chip, after More held history, closes
-# the sheet and opens the chosen group.
+- takeScreenshot: ${SHOT}-9-profile
+# The menu's pages open inside the sheet, and Done returns to the tab it was
+# opened from.
 - tapOn:
     id: "BackButton"
 - scrollUntilVisible:
     element:
-      text: "Settings.*"
+      text: "Notifications"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
 - tapOn: "Notifications"
 - tapOn:
     id: "BackButton"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 10000
+# Switching group from another tab's chip, after the sheet and the Group tab
+# held history, closes the switcher and opens the chosen group.
 - runFlow:
     file: open-tab.yaml
     env:

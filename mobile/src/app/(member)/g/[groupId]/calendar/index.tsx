@@ -1,6 +1,4 @@
-import { Stack } from "expo-router";
-
-import { GroupChip } from "@/screens/GroupChip";
+import { TabHeader } from "@/screens/TabHeader";
 import { CalendarList } from "@/screens/calendar/CalendarList";
 import { PeriodView } from "@/screens/calendar/PeriodView";
 import { calendarViewChoice } from "@/screens/calendar/savedView";
@@ -14,7 +12,7 @@ export default function Calendar() {
   const viewSwitch = view ? <Segmented options={CALENDAR_VIEWS} value={view} onChange={setView} /> : null;
   return (
     <>
-      <Stack.Screen options={{ title: "Calendar", headerTitle: () => <GroupChip /> }} />
+      <TabHeader title="Calendar" />
       {view === null ? (
         <Screen>
           <Loading label="Loading the calendar" />

@@ -21,14 +21,15 @@ import type { DiscoverableGroup } from "@/shared/joining";
 import { expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
 
+import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
+import type { DemoPerson } from "./types";
 
 // Content from supabase/seed.sql, with its times worked out the way the seed
 // does: relative to this week in the seed church's zone.
 const ZONE = "America/New_York";
-// The demo church never reaches a database; any id stands in for it.
-const ORG = "de000000-0000-0000-0000-000000000000";
+const ORG = DEMO_ORG;
 const [GROUP_A, GROUP_B, GROUP_C] = DEMO_GROUPS.map((group) => group.id);
 
 function weekday(offset: number, time: string): string {
@@ -149,7 +150,27 @@ function seedAnnouncements(): Announcement[] {
   ];
 }
 
-const person = (id: string) => DEMO_PEOPLE.find((p) => p.id === id)!;
+// Kept out of DEMO_PEOPLE, which is the seed's member list field for field: the
+// seed makes this account on its own, with no household.
+const ADMIN: DemoPerson = {
+  id: DEMO_ADMIN_ID,
+  first_name: "Local",
+  last_name: "Admin",
+  relationship: "primary",
+  family_id: "",
+  email: "admin@local.dev",
+  birth_month: 1,
+  birth_day: 1,
+  groups: [
+    { id: GROUP_A, leader: true },
+    { id: GROUP_B, leader: false },
+  ],
+};
+const ACCOUNTS = [...DEMO_PEOPLE, ADMIN];
+/** Requests to join waiting on each group's leaders. */
+const WAITING: Record<string, number> = { [GROUP_A]: 1, [GROUP_B]: 2 };
+
+const person = (id: string) => ACCOUNTS.find((p) => p.id === id)!;
 
 function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
   const row = (
@@ -174,7 +195,7 @@ function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
       last_name: anonymous ? null : author.last_name,
       preferred_name: null,
       suffix: null,
-      avatar_url: null,
+      avatar_url: anonymous ? null : demoStoredPhoto(authorId),
       praying_count: 0,
       i_am_praying: false,
       audience: "group",
@@ -226,7 +247,7 @@ function demoAuth(state: { session: Session | null }): AuthPort {
       return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
     },
     async signInWithPassword({ email, password }) {
-      const match = DEMO_PEOPLE.find((p) => p.email === email.toLowerCase());
+      const match = ACCOUNTS.find((p) => p.email === email.toLowerCase());
       if (!match || password !== SEED_PASSWORD) return { error: { code: "invalid_credentials", status: 400 } };
       state.session = { user: { id: match.id } };
       emit("SIGNED_IN");
@@ -245,8 +266,9 @@ function demoAuth(state: { session: Session | null }): AuthPort {
   };
 }
 
-function directoryPerson(p: (typeof DEMO_PEOPLE)[number]): DirectoryPerson {
-  const household = DEMO_HOUSEHOLDS.find((h) => h.id === p.family_id)!;
+function directoryPerson(p: DemoPerson, photo: string | null): DirectoryPerson {
+  // The church admin's account has no household.
+  const household = DEMO_HOUSEHOLDS.find((h) => h.id === p.family_id);
   return {
     id: p.id,
     first_name: p.first_name,
@@ -257,23 +279,23 @@ function directoryPerson(p: (typeof DEMO_PEOPLE)[number]): DirectoryPerson {
     family_id: p.family_id,
     email: p.email,
     phone_mobile: null,
-    phone_home: household.phone_home,
+    phone_home: household?.phone_home ?? null,
     phone_work: null,
-    address_line1: household.address_line1,
+    address_line1: household?.address_line1 ?? null,
     address_line2: null,
-    city: household.city,
-    state: household.state,
-    postal_code: household.postal_code,
+    city: household?.city ?? null,
+    state: household?.state ?? null,
+    postal_code: household?.postal_code ?? null,
     birth_month: p.birth_month,
     birth_day: p.birth_day,
     occupation: null,
     employer: null,
     groups: p.groups.map((g) => ({ id: g.id, name: DEMO_GROUPS.find((group) => group.id === g.id)!.name })),
-    avatar_url: null,
+    avatar_url: photo,
   };
 }
 
-function householdPerson(p: (typeof DEMO_PEOPLE)[number]): HouseholdPerson {
+function householdPerson(p: DemoPerson, photo: string | null): HouseholdPerson {
   return {
     id: p.id,
     first_name: p.first_name,
@@ -283,6 +305,7 @@ function householdPerson(p: (typeof DEMO_PEOPLE)[number]): HouseholdPerson {
     birth_month: p.birth_month,
     birth_day: p.birth_day,
     noAccount: !p.email,
+    avatar_url: photo,
   };
 }
 
@@ -315,10 +338,15 @@ export function createDemoBackend(): Backend {
     return { first_name, last_name, preferred_name, suffix };
   };
   const NAMELESS = { first_name: null, last_name: null, preferred_name: null, suffix: null };
-  const inGroup = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
+  /** A person's stored photo as a read returns it: the seeded one unless they changed or removed it. */
+  const photoOf = (id: string) => {
+    const edited = profileEdits.get(id)?.avatar_url;
+    return edited !== undefined ? edited : demoStoredPhoto(id);
+  };
+  const inGroup = (groupId: string) => ACCOUNTS.filter((p) => p.groups.some((g) => g.id === groupId));
   const peopleIn = (householdId: string) =>
     [
-      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map(householdPerson),
+      ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => householdPerson(p, photoOf(p.id))),
       ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
     ].filter((p) => !removedPeople.has(p.id));
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
@@ -333,13 +361,14 @@ export function createDemoBackend(): Backend {
       return {
         userId: self.id,
         orgId: ORG,
-        role: "member",
+        role: self.id === DEMO_ADMIN_ID ? "admin" : "member",
         firstName: name.first_name,
         preferredName: name.preferred_name,
         lastName: name.last_name,
         suffix: name.suffix,
         timeZone: ZONE,
         churchName: "Sample Organization",
+        avatarUrl: photoOf(self.id),
       };
     },
 
@@ -348,6 +377,7 @@ export function createDemoBackend(): Backend {
         groupId: g.id,
         name: DEMO_GROUPS.find((group) => group.id === g.id)!.name,
         isLeader: g.leader,
+        permissions: [],
         color: "#B85C38",
       }));
     },
@@ -414,8 +444,9 @@ export function createDemoBackend(): Backend {
           const people = praying.get(row.id) ?? new Set();
           return {
             ...row,
-            // Named on each read, as the server joins the author's profile, so a later profile edit shows.
+            // Named and pictured on each read, as the server joins the author's profile, so a later profile edit shows.
             ...(row.is_anonymous ? NAMELESS : named(authorId)),
+            avatar_url: row.is_anonymous ? null : photoOf(authorId),
             mine: authorId === viewer.userId && !row.is_anonymous,
             praying_count: people.size,
             i_am_praying: people.has(viewer.userId),
@@ -440,6 +471,7 @@ export function createDemoBackend(): Backend {
         authorId: self.id,
         body,
         is_anonymous: anonymous,
+        avatar_url: anonymous ? null : photoOf(self.id),
         created_at: new Date().toISOString(),
       });
       return { ok: true };
@@ -447,7 +479,7 @@ export function createDemoBackend(): Backend {
 
     async people(_viewer, groupId) {
       return inGroup(groupId)
-        .map(directoryPerson)
+        .map((p) => directoryPerson(p, photoOf(p.id)))
         .sort((a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""));
     },
 
@@ -464,7 +496,7 @@ export function createDemoBackend(): Backend {
 
     async ownProfile() {
       const self = me();
-      const household = DEMO_HOUSEHOLDS.find((h) => h.id === self.family_id)!;
+      const household = DEMO_HOUSEHOLDS.find((h) => h.id === self.family_id);
       const profile: OwnProfile = {
         id: self.id,
         first_name: self.first_name,
@@ -473,24 +505,24 @@ export function createDemoBackend(): Backend {
         phone_mobile: null,
         phone_home: null,
         phone_work: null,
-        address_line1: household.address_line1,
+        address_line1: household?.address_line1 ?? null,
         address_line2: null,
-        city: household.city,
-        state: household.state,
-        postal_code: household.postal_code,
+        city: household?.city ?? null,
+        state: household?.state ?? null,
+        postal_code: household?.postal_code ?? null,
         birth_month: self.birth_month,
         birth_day: self.birth_day,
         birth_year: null,
         occupation: null,
         employer: null,
-        family_id: self.family_id,
+        family_id: household ? self.family_id : null,
         relationship: self.relationship,
         hide_email: false,
         is_unlisted: false,
         title: null,
         suffix: null,
         gender: null,
-        avatar_url: null,
+        avatar_url: demoStoredPhoto(self.id),
         ...profileEdits.get(self.id),
       };
       return { profile, email: self.email };
@@ -572,7 +604,7 @@ export function createDemoBackend(): Backend {
     // The seed church shows members the people who share one of their groups, its default setting.
     async directory(_viewer, groupIds) {
       const mine = new Set(me().groups.map((g) => g.id));
-      const visible = DEMO_PEOPLE.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)));
+      const visible = ACCOUNTS.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)));
       const visibleIds = new Set(visible.map((p) => p.id));
       const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
@@ -594,7 +626,7 @@ export function createDemoBackend(): Backend {
                 last_name: p.last_name,
                 preferred_name: null,
                 suffix: null,
-                avatar_url: null,
+                avatar_url: photoOf(p.id),
                 relationship: p.relationship,
                 is_class_member: true,
                 phone_mobile: null,
@@ -618,13 +650,13 @@ export function createDemoBackend(): Backend {
                 claimed_profile_id: null,
                 graduation_year: null,
               })),
-            people: inHousehold.filter((p) => visibleIds.has(p.id) || !p.email).map(householdPerson),
+            people: inHousehold.filter((p) => visibleIds.has(p.id) || !p.email).map((p) => householdPerson(p, photoOf(p.id))),
           };
         },
       );
       return {
         people: visible
-          .map(directoryPerson)
+          .map((p) => directoryPerson(p, photoOf(p.id)))
           .sort(
             (a, b) =>
               (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),
@@ -654,8 +686,7 @@ export function createDemoBackend(): Backend {
       ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
     },
 
-    // The seed stores no photos, so every person shows initials.
-    photoLinks: async () => new Map(),
+    photoLinks: async (stored) => demoPhotoLinks(stored),
 
     async uploadOwnPhoto(viewer) {
       const stored = `https://demo.invalid/storage/v1/object/public/avatars/${ORG}/profiles/${viewer.userId}/avatar.jpg`;
@@ -696,6 +727,10 @@ export function createDemoBackend(): Backend {
 
     async ownProfileRecords() {
       return { settings: {}, values: {} };
+    },
+
+    async waitingJoinRequests(_viewer, groupId) {
+      return me().groups.some((g) => g.id === groupId && g.leader) ? (WAITING[groupId] ?? 0) : 0;
     },
   };
 }

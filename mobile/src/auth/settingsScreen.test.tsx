@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { accountMessages, RESET_TOO_SOON } from "@/auth/account";
 import { account } from "@/services";
 
-import Settings from "@/app/(member)/g/[groupId]/more/settings";
+import Settings from "@/app/(member)/profile/settings";
 
 jest.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
 jest.mock("@/services", () => ({
