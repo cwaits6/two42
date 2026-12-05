@@ -12,7 +12,7 @@ export async function openWeb(pathOrUrl: string): Promise<void> {
   try {
     await WebBrowser.openBrowserAsync(url, { controlsColor: "#8A4227" });
   } catch (error) {
-    logWarn("Web page could not be opened", error, { route: "/more" });
+    logWarn("Web page could not be opened", error, { route: "/web" });
     Alert.alert("Couldn't open the page", "Check your connection and try again.");
   }
 }

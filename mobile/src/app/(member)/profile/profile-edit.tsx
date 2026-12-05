@@ -6,8 +6,7 @@ import type { WriteResult } from "@/data/backend";
 import { photoLinks } from "@/data/photoLinks";
 import type { Gender, OwnHousehold, OwnProfile } from "@/data/types";
 import { logError } from "@/log";
-import { useGroup } from "@/member/GroupContext";
-import { useMember } from "@/member/MemberContext";
+import { useMember, useViewer } from "@/member/MemberContext";
 import { pickSquareJpeg } from "@/screens/pickPhoto";
 import {
   householdHasAddress,
@@ -77,7 +76,8 @@ const UPLOAD_FAILED = "Couldn't upload the photo. Try again.";
 
 /** Change and remove save at once and reload, as they do on the web. */
 function PhotoCard({ profile, onChanged }: { profile: OwnProfile; onChanged: () => void }) {
-  const { viewer } = useGroup();
+  const viewer = useViewer();
+  const { reload: reloadMember } = useMember();
   const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -95,6 +95,8 @@ function PhotoCard({ profile, onChanged }: { profile: OwnProfile; onChanged: () 
     // The new photo is stored under the same value, so its old link must not be reused.
     if (profile.avatar_url) photoLinks.forget(profile.avatar_url);
     onChanged();
+    // The photo in every tab's header comes from the member read once per sign-in.
+    reloadMember();
   }
 
   const change = () =>
@@ -155,7 +157,7 @@ function Form({
   records: ProfileRecords | null;
   onPhotoChanged: () => void;
 }) {
-  const { viewer } = useGroup();
+  const viewer = useViewer();
   const router = useRouter();
   const { reload } = useMember();
   // The draft is compared with the values it started from: a photo change reloads the profile, and

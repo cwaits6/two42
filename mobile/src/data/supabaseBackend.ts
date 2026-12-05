@@ -12,6 +12,7 @@ import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups } from "./directoryReads";
+import { waitingJoinRequests } from "./joinRequests";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import { ownProfileRecords } from "./profileRecords";
@@ -175,7 +176,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       if (!userId) return null;
       const { data: profile, error } = await client
         .from("profiles")
-        .select("org_id, role, first_name, preferred_name, last_name, suffix")
+        .select("org_id, role, first_name, preferred_name, last_name, suffix, avatar_url")
         .eq("id", userId)
         .maybeSingle();
       if (error) fail("Viewer profile read failed", error, "/", "profiles");
@@ -198,6 +199,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         suffix: profile.suffix,
         timeZone: zone,
         churchName: org?.name ?? null,
+        avatarUrl: profile.avatar_url,
       };
     },
 
@@ -596,5 +598,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     removeHouseholdPerson: (viewer, householdId, personId, firstName) =>
       removeHouseholdPerson(client, viewer, householdId, personId, firstName),
     ownProfileRecords: (viewer) => ownProfileRecords(client, viewer),
+    waitingJoinRequests: (viewer, groupId) => waitingJoinRequests(client, viewer, groupId),
   };
 }

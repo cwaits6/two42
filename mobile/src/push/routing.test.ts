@@ -17,6 +17,14 @@ describe("pushTarget", () => {
     );
   });
 
+  it("opens screens that sit outside the profile menu and the Group tab", () => {
+    const targets = [
+      pushTarget({ kind: "event_reminder", groupId: GROUP, eventId: EVENT }),
+      pushTarget({ kind: "announcement", groupId: GROUP, announcementId: ANNOUNCEMENT }),
+    ];
+    for (const target of targets) expect(target).not.toMatch(/\/(more|group|profile)(\/|$)/);
+  });
+
   it.each([
     ["no group", { kind: "event_reminder", eventId: EVENT }],
     ["no event", { kind: "event_reminder", groupId: GROUP }],

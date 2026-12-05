@@ -79,4 +79,13 @@ describe("demo fixtures", () => {
     expect(password).toBe(SEED_PASSWORD);
     expect(SEED).toContain(`crypt('${SEED_PASSWORD}'`);
   });
+
+  it("hold the leader the roles flow signs in as, and the seed holds its church admin", () => {
+    const devices = readFileSync(new URL("../../.maestro/run-devices.sh", `file://${__filename}`), "utf8");
+    const emails = [...devices.matchAll(/EMAIL=(\S+)/g)].map(([, email]) => email);
+    expect(emails).toEqual(["zoe.dummyfield@example.test", "admin@local.dev"]);
+    const leader = DEMO_PEOPLE.find((p) => p.email === emails[0])!;
+    expect(leader.groups.some((g) => g.leader)).toBe(true);
+    expect(SEED).toContain(`'${emails[1]}'`);
+  });
 });

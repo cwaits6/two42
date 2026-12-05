@@ -2,7 +2,6 @@ import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { useGroup } from "@/member/GroupContext";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
@@ -10,14 +9,12 @@ import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors, space } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
-import { HeaderButton } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 export default function Profile() {
-  const { group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useOwnProfile("/profile");
 
@@ -40,15 +37,12 @@ export default function Profile() {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: "My profile",
-          headerRight: () =>
-            profile ? (
-              <HeaderButton label="Edit" onPress={() => router.push(`/g/${group.groupId}/more/profile-edit` as Href)} />
-            ) : null,
-        }}
-      />
+      <Stack.Screen options={{ title: "My profile" }} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button hidden={!profile} onPress={() => router.push("/profile/profile-edit" as Href)}>
+          Edit
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading your profile" /> : null}
         {state.status === "failed" ? <Failed what="your profile" reference={state.reference} onRetry={reload} /> : null}
@@ -82,7 +76,7 @@ export default function Profile() {
                 icon="house"
                 label="Household"
                 detail={data.household?.family_name ?? null}
-                onPress={() => router.push(`/g/${group.groupId}/more/household` as Href)}
+                onPress={() => router.push("/profile/household" as Href)}
               />
               <Row icon="key" label="Settings" detail="Change email or password" onPress={() => openWeb("/settings")} />
             </RowGroup>

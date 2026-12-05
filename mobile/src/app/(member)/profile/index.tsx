@@ -1,17 +1,20 @@
+import Constants from "expo-constants";
 import { Stack, useRouter, type Href } from "expo-router";
 import { Alert } from "react-native";
 
 import { signOutHere } from "@/auth/signOutHere";
-import { useGroup } from "@/member/GroupContext";
+import { useViewer } from "@/member/MemberContext";
 import { HELP_URL, openWeb } from "@/shared/openWeb";
+import { colors } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
+import { Text } from "@/ui/Text";
 
-export default function More() {
-  const { viewer, group } = useGroup();
+export default function ProfileMenu() {
+  const viewer = useViewer();
   const router = useRouter();
-  const base = `/g/${group.groupId}`;
-  const here = (path: string) => () => router.push(`${base}/more/${path}` as Href);
+  const here = (path: string) => () => router.push(`/profile/${path}` as Href);
+  const version = Constants.expoConfig?.version;
 
   function signOut() {
     Alert.alert("Sign out of two42?", undefined, [
@@ -22,21 +25,15 @@ export default function More() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "More" }} />
+      <Stack.Screen options={{ title: "Profile" }} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button variant="done" onPress={() => router.back()}>
+          Done
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
       <Screen>
-        <RowGroup title={group.name}>
-          <Row icon="megaphone" label="Announcements" onPress={() => router.push(`${base}/announcements` as Href)} />
-          <Row icon="book" label="Lessons" detail="On the web" onPress={() => openWeb(`${base}/lectures`)} />
-          <Row icon="gift" label="Give" detail="On the web" onPress={() => openWeb(`${base}/give`)} />
-          <Row icon="info.circle" label="About" detail="On the web" onPress={() => openWeb(`${base}/about`)} />
-        </RowGroup>
-        {group.isLeader ? (
-          <RowGroup title="Leader">
-            <Row icon="gearshape" label="Group settings" detail="On the web" onPress={() => openWeb(`${base}/settings`)} />
-          </RowGroup>
-        ) : null}
-        <RowGroup title="You">
-          <Row icon="person.crop.circle" label="My profile" onPress={here("profile")} />
+        <RowGroup>
+          <Row icon="person.crop.circle" label="My profile" onPress={here("my-profile")} />
           <Row icon="house" label="Household" onPress={here("household")} />
           <Row icon="bell" label="Notifications" onPress={here("notifications")} />
           <Row icon="key" label="Settings" detail="Email and password" onPress={here("settings")} />
@@ -48,6 +45,8 @@ export default function More() {
         ) : null}
         <RowGroup>
           <Row icon="magnifyingglass" label="Find a group" onPress={() => openWeb("/find-a-group")} />
+        </RowGroup>
+        <RowGroup>
           <Row icon="questionmark.circle" label="Help" onPress={() => openWeb(HELP_URL)} />
           <Row icon="hand.raised" label="Privacy" onPress={() => openWeb("/privacy")} />
           <Row icon="doc.text" label="Terms" onPress={() => openWeb("/terms")} />
@@ -55,6 +54,11 @@ export default function More() {
         <RowGroup>
           <Row icon="rectangle.portrait.and.arrow.right" label="Sign out" destructive onPress={signOut} />
         </RowGroup>
+        {version ? (
+          <Text variant="caption" color={colors.muted} style={{ textAlign: "center" }}>
+            {`Version ${version}`}
+          </Text>
+        ) : null}
       </Screen>
     </>
   );

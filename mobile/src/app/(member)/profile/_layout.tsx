@@ -1,0 +1,12 @@
+import { Redirect, Stack } from "expo-router";
+
+import { useMember } from "@/member/MemberContext";
+import { stackOptions } from "@/ui/stackOptions";
+
+/** The profile menu's own stack, so its pages open inside the sheet with a back button. */
+export default function ProfileStack() {
+  const { viewer } = useMember();
+  // A link can open this route for an account with no profile; its pages all read one.
+  if (!viewer) return <Redirect href="/" />;
+  return <Stack screenOptions={stackOptions} />;
+}

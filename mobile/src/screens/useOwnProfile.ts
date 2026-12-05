@@ -1,4 +1,4 @@
-import { useGroup } from "@/member/GroupContext";
+import { useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import type { ProfileRecords } from "@/shared/recordsTypes";
@@ -8,7 +8,7 @@ import type { ProfileRecords } from "@/shared/recordsTypes";
  * with `records` which of their details the church's records lock.
  */
 export function useOwnProfile(route: string, { records = false }: { records?: boolean } = {}) {
-  const { viewer } = useGroup();
+  const viewer = useViewer();
   return useLoad(
     async () => {
       const [own, ownRecords] = await Promise.all([

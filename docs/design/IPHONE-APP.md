@@ -15,9 +15,9 @@ The app looks like it was made for the current iOS release, iOS 27, and stays th
 - **Glass is for navigation only.** The tab bar, header buttons, toolbars, sheets and menus are glass. Content is not: cards and lists stay solid on Warm Paper. Never draw a custom tab bar, header or sheet, and never imitate glass with a blur.
 - **Tab bar:** the floating system bar. It shrinks while the person scrolls down (`minimizeBehavior="onScrollDown"`) and content scrolls under it. No tab is marked prominent: none of the five is a single main action.
 - **Headers:** the system's transparent header. Content scrolls under it with the system's scroll edge effect, and the title adapts its color. No screen sets a solid header background.
-- **Header buttons** are toolbar items (`Stack.Toolbar.Button`, `Stack.Toolbar.Menu`), which iOS draws as glass buttons: the leader's **+** and the profile photo (the button's `image`). The group chip is the only custom view in the header.
+- **Header buttons** are toolbar items (`Stack.Toolbar.Button`, `Stack.Toolbar.Menu`), which iOS draws as glass buttons: the leader's **+**, and text buttons such as **Edit** and **Done**. The group chip and the profile photo are the only custom views in the header (`Stack.Toolbar.View`, with no shared glass background): a toolbar button takes a photo only in a bottom toolbar, and draws a header icon unclipped, so the photo is the app's own round `Avatar` in a 44-point target. `TabHeader` sets all of it for a tab's first screen.
 - **Search** is the system search bar. Where a screen has a bottom toolbar it sits there (`Stack.Toolbar.SearchBarSlot`), within reach of the thumb.
-- **Sheets** are system sheets with a grabber and a transparent background, so iOS draws them as glass and floats them above the page at partial height.
+- **Sheets** are system sheets. A short one, such as the group switcher, has a grabber and sizes to its content. The profile menu is a full-height system sheet (`presentation: "modal"`) with its own stack, because its pages scroll and push inside it.
 - **iPad** shows the tabs as a sidebar in landscape (`preferredPlacement="sidebar"`).
 - **App icon** is a layered icon made in Icon Composer, so it looks right in the light, dark, clear and tinted Home Screen styles.
 - **Color:** Clay text (`colors.clayText`) tints the selected tab and the header buttons. Clay itself is a fill color and is too light for a tab's small label on the glass. The glass takes its color from what is behind it, so a screen never colors the glass itself.
@@ -38,8 +38,8 @@ A tab earns its place by being opened several times a week. Anything opened less
 
 - **No one rearranges the tabs.** iOS offers tab editing on iPhone only in iPad-style sidebars, and fixed places let help, docs and a person helping someone over the phone say "tap Prayer at the bottom". If usage counts show a tab is in the wrong place, the default changes for everyone. A church that never uses an area may later get a church setting that hides its tab; there is no per-person setting.
 - **The tab is labelled Group, never the group's name.** A long name would be cut short, and a label that changes from group to group is harder to learn. The Group tab's page shows the group's name.
-- **Icons** are SF Symbols, the filled variant when the tab is selected: `house`, `calendar`, praying hands, `person.2` and `square.grid.2x2` for Group, the group's pages.
-- **Prayer's icon is praying hands without sparkles.** SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the tab uses that symbol drawn with the second layer left out.
+- **Icons** are SF Symbols, the filled variant when the tab is selected: `house`, `calendar`, praying hands, `person.2` and `square.grid.2x2` for Group, the group's pages. `calendar` has no filled variant, so it is the same in both states.
+- **Prayer's icon is praying hands without sparkles.** SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the tab uses that symbol drawn with the second layer left out: template images in `mobile/assets/tabs/`, drawn by `mobile/scripts/app-images.swift`.
 - **The tab bar floats** and shrinks on scroll, as in Current iOS look above.
 
 ## Header

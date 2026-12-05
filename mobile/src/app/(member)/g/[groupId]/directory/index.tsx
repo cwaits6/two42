@@ -1,4 +1,4 @@
-import { Stack, type Href } from "expo-router";
+import type { Href } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 
@@ -8,7 +8,7 @@ import { useMember } from "@/member/MemberContext";
 import { anniversaryEntries, birthdayEntries, churchToday } from "@/screens/celebrationEntries";
 import { CelebrationList } from "@/screens/CelebrationList";
 import { DirectoryViewSwitcher, ScopeChooser, type DirectoryView } from "@/screens/DirectoryViews";
-import { GroupChip } from "@/screens/GroupChip";
+import { TabHeader } from "@/screens/TabHeader";
 import { GroupRoster, GroupsView, rosterPeople } from "@/screens/GroupsView";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
@@ -194,7 +194,7 @@ export default function Directory() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Directory", headerTitle: () => <GroupChip /> }} />
+      <TabHeader title="Directory" />
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
         <DirectoryViewSwitcher
           value={view}

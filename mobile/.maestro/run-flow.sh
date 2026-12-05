@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Runs tabs.yaml once on a booted simulator at one text size and copies its
-# screenshots to OUT/screenshots. Usage: run-flow.sh UDID LABEL SIZE OUT
+# Runs one flow (tabs.yaml unless FLOW names another in this folder) once on a
+# booted simulator at one text size and copies its screenshots to
+# OUT/screenshots. Each KEY=VALUE after FLOW is passed to the flow.
+# Usage: run-flow.sh UDID LABEL SIZE OUT [FLOW [KEY=VALUE...]]
 # SIZE is a simctl content size: large is the default,
 # accessibility-extra-extra-extra-large the largest.
 set -euo pipefail
 
 udid=$1 label=$2 size=$3 out=$4
-flow="$(cd "$(dirname "$0")" && pwd)/tabs.yaml"
+flow="$(cd "$(dirname "$0")" && pwd)/${5:-tabs.yaml}"
+extra=()
+if [ $# -gt 5 ]; then
+  for pair in "${@:6}"; do extra+=(-e "$pair"); done
+fi
 # A whole flow takes about three minutes once the driver is up, plus about two
 # for its opening clearState launch, which reinstalls the app, and a sign-in
 # retry. When the driver stops answering, the CLI can report the error and
@@ -17,7 +23,7 @@ mkdir -p "$out/screenshots"
 xcrun simctl ui "$udid" content_size "$size"
 status=0
 perl -e "alarm $limit; exec @ARGV or die \"cannot run \$ARGV[0]: \$!\\n\"" \
-  maestro --device "$udid" test --test-output-dir "$out/maestro-$label" -e SHOT="$label" "$flow" || status=$?
+  maestro --device "$udid" test --test-output-dir "$out/maestro-$label" -e SHOT="$label" ${extra[@]+"${extra[@]}"} "$flow" || status=$?
 if [ "$status" -ne 0 ]; then
   echo "$label: flow failed or ran past ${limit}s (status $status)" | tee -a "$out/devices.txt"
   # The XCTest driver outlives a killed CLI on the simulator.

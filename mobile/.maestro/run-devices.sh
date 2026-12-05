@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Installs the simulator build on a standard iPhone, or with --all on every
 # screen shape, and runs the tab flow at the default and the largest
-# accessibility text size. Screenshots land in OUT/screenshots; devices.txt
-# records the simulator each shape ran on.
+# accessibility text size. The standard iPhone also runs the roles flow as a
+# leader and as the church admin, and the tab flow once more with Reduce
+# Transparency on. Screenshots land in OUT/screenshots; devices.txt records
+# the simulator each shape ran on.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
 # the first boot of a new simulator takes about ten minutes, which then
@@ -62,11 +64,18 @@ quiet_keyboard() {
 # and then. The first attempt's Maestro output is kept beside the second's.
 run_flow() {
   local udid=$1 label=$2 size=$3
-  "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" && return 0
+  shift 3
+  "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@" && return 0
   echo "$label: retrying" | tee -a "$OUT/devices.txt"
   rm -rf "$OUT/maestro-$label-first-try"
   mv "$OUT/maestro-$label" "$OUT/maestro-$label-first-try" 2>/dev/null || true
-  "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT"
+  "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@"
+}
+
+# simctl has no switch for Reduce Transparency; this is the setting the
+# Settings app writes. The flow's clean launch starts the app after it.
+reduce_transparency() {
+  xcrun simctl spawn "$1" defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -bool "$2"
 }
 
 if [ -n "$boot" ]; then
@@ -125,6 +134,17 @@ for shape in "${shapes[@]}"; do
       label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
       run_flow "$udid" "$label" "$size" || failed=1
     done
+    if [ "$slug" = iphone-standard ]; then
+      run_flow "$udid" "$slug-leader" large roles.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || failed=1
+      run_flow "$udid" "$slug-church-admin" large roles.yaml ROLE=admin EMAIL=admin@local.dev || failed=1
+      if reduce_transparency "$udid" true; then
+        run_flow "$udid" "$slug-reduce-transparency" large || failed=1
+        reduce_transparency "$udid" false || true
+      else
+        echo "$slug: Reduce Transparency could not be switched on" | tee -a "$OUT/devices.txt"
+        failed=1
+      fi
+    fi
   fi
   if [ -n "$udid" ]; then
     xcrun simctl shutdown "$udid" || true

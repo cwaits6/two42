@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { Text } from "react-native";
 
-import EditProfile from "@/app/(member)/g/[groupId]/more/profile-edit";
+import EditProfile from "@/app/(member)/profile/profile-edit";
 import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
 import { backend } from "@/services";
 import type { ProfileRecords } from "@/shared/recordsTypes";

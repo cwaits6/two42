@@ -118,6 +118,8 @@ export interface Viewer {
   suffix: string | null;
   timeZone: string;
   churchName: string | null;
+  /** The stored value of the member's own photo, for the header's profile button. */
+  avatarUrl?: string | null;
 }
 
 export interface GroupMembership {

@@ -1,0 +1,62 @@
+# Signs in to the demo build as EMAIL, a leader or the church admin, and takes
+# a screenshot of Home, the Group tab and the profile menu, to show the rows
+# each role gets. ROLE is "leader" or "admin"; SHOT names the screenshots.
+# Both accounts lead the group the app opens on.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- assertVisible:
+    id: "profile-button"
+- takeScreenshot: ${SHOT}-1-home
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- scrollUntilVisible:
+    element:
+      text: "Group settings.*waiting"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-2-group
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Church admin.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+- runFlow:
+    when:
+      true: ${ROLE != 'admin'}
+    commands:
+      - assertNotVisible: "Church admin.*"
+- takeScreenshot: ${SHOT}-3-profile-menu
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 10000
