@@ -26,8 +26,11 @@ appId: app.two42.mobile
     when:
       true: ${ROLE == 'member'}
     commands:
-      - extendedWaitUntil:
-          visible: "This week"
+      # Notices and the supper card can push This week below the fold on a small screen.
+      - scrollUntilVisible:
+          element:
+            text: "This week"
+          direction: DOWN
           timeout: 60000
       - assertNotVisible: "To do"
       - takeScreenshot: ${SHOT}-1-home
@@ -111,13 +114,22 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-6-invite-links
       - tapOn: "Share the .* invite link"
+      # A URL share shows the site's name and domain, not the link, and has no Close button.
       - extendedWaitUntil:
-          visible: ".*join.*"
+          visible:
+            id: "ActivityListView"
           timeout: 30000
       - takeScreenshot: ${SHOT}-7-share-sheet
       - tapOn:
           text: "Close"
           optional: true
+      - runFlow:
+          when:
+            visible:
+              id: "ActivityListView"
+          commands:
+            - swipe:
+                direction: DOWN
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
