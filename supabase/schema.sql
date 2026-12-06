@@ -1501,6 +1501,75 @@ $$;
 ALTER FUNCTION "public"."group_member_removed_leaves_teams"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  _org uuid;
+  _first text := nullif(btrim(_first_name), '');
+  _last text := nullif(btrim(_last_name), '');
+  _mail text := nullif(btrim(_email), '');
+  _tel text := nullif(btrim(_phone), '');
+begin
+  if auth.uid() is null then
+    raise exception 'member edit rejected: no authenticated principal' using errcode = 'NA001';
+  end if;
+
+  select g.org_id into _org
+  from public.groups g
+  where g.id = _group_id;
+
+  -- One answer for an unknown group, another org's group and a caller without
+  -- the permission, so the function does not say which groups exist.
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin() or public.has_group_permission(_group_id, 'members')) then
+    raise exception 'member edit rejected: caller may not manage members of group %', _group_id
+      using errcode = 'NA001';
+  end if;
+
+  if not exists (
+    select 1
+    from public.group_members gm
+    join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+    where gm.group_id = _group_id
+      and gm.org_id = _org
+      and gm.profile_id = _profile_id
+      and p.has_login = false
+  ) then
+    raise exception 'member edit rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'NA002';
+  end if;
+
+  if _first is null or _last is null
+     or char_length(_first) > 100 or char_length(_last) > 100
+     or char_length(_mail) > 254 or char_length(_tel) > 40
+     or (_mail is not null and _mail !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$') then
+    raise exception 'member edit rejected: a first and last name are required, and an email must be an address'
+      using errcode = 'NA004';
+  end if;
+
+  -- The address is checked by profiles_member_without_account_email.
+  update public.profiles p
+     set first_name = _first,
+         last_name = _last,
+         email = _mail,
+         phone_mobile = _tel
+   where p.id = _profile_id
+     and p.org_id = _org
+     and p.has_login = false;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") IS 'Sets the name, email and mobile phone of a member without an account. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."group_members_keep_a_leader"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1720,7 +1789,7 @@ ALTER FUNCTION "public"."handle_auth_user_email_change"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."handle_new_user"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
-    AS $$
+    AS $_$
 declare
   _full_name text := new.raw_user_meta_data->>'full_name';
   _first text;
@@ -1734,6 +1803,34 @@ declare
   _invite_id uuid;
   _voucher uuid;
 begin
+  -- Deleting is the claim: a withdrawal that commits first leaves nothing to
+  -- use, and one that comes later waits on this row and finds it gone.
+  delete from public.member_without_account_adds a
+  where a.id = new.id
+  returning a.org_id, a.group_id, a.first_name, a.last_name, a.created_by
+    into _org_id, _invite_group_id, _first, _last, _voucher;
+
+  if found then
+    if new.email is null or new.email !~ '^no-login-[0-9a-f-]{36}@no-login\.invalid$' then
+      raise exception 'signup rejected: a member without an account takes only its placeholder address'
+        using errcode = 'TN001';
+    end if;
+
+    -- The profile starts with no address: the one on the auth user is the
+    -- placeholder. Event and Supper club email start off, because only the
+    -- person can turn those switches and this person cannot sign in.
+    insert into public.profiles (
+      id, first_name, last_name, email, role, relationship, org_id,
+      has_login, email_event_reminders, email_supper_club
+    )
+    values (new.id, _first, _last, null, 'member', 'primary', _org_id, false, false, false);
+
+    insert into public.group_members (org_id, group_id, profile_id, role, added_by)
+    values (_org_id, _invite_group_id, new.id, 'member', _voucher);
+
+    return new;
+  end if;
+
   -- An approval issued from an invite link that has been revoked admits
   -- nobody. Every link the reads below can use is share-locked until this
   -- signup commits, so a concurrent revoke waits for it or is seen by it:
@@ -1884,7 +1981,7 @@ begin
 
   return new;
 end;
-$$;
+$_$;
 
 
 ALTER FUNCTION "public"."handle_new_user"() OWNER TO "postgres";
@@ -2233,6 +2330,22 @@ ALTER FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" "uuid
 
 COMMENT ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" "uuid") IS 'The join_policy branch: open enrols _actor_id and returns joined; approval files a pending group_join_requests row and returns requested. No discovery or privacy gate and no client grant: reached only through join_group() today, and through an invite-link wrapper later. Org from the groups row; _actor_id must be an approved member of it (GJ002). GJ001 unknown group, GJ003 already a member.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_email_lock"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.profiles:member_without_account_email'),
+    pg_catalog.hashtext(new.org_id::text));
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_without_account_email_lock"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."my_group_permissions"("_org_id" "uuid") RETURNS TABLE("group_id" "uuid", "permission" "public"."group_permission")
@@ -2603,6 +2716,22 @@ $$;
 ALTER FUNCTION "public"."profiles_email_by_owner_or_admin"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."profiles_keep_has_login"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'has_login cannot be changed' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_keep_has_login"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."profiles_keep_id"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -2662,6 +2791,37 @@ ALTER FUNCTION "public"."profiles_keep_one_church_admin"() OWNER TO "postgres";
 
 COMMENT ON FUNCTION "public"."profiles_keep_one_church_admin"() IS 'Trigger function on profiles: refuses a role change or delete that would leave the row''s org with no church admin. Serializes on a per-org advisory lock so concurrent demotions cannot both commit. SECURITY INVOKER; raises CA001.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."profiles_member_without_account_email"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.profiles:member_without_account_email'),
+    pg_catalog.hashtext(new.org_id::text));
+
+  if exists (
+      select 1 from public.profiles p
+      where p.org_id = new.org_id and p.id <> new.id and lower(p.email) = lower(new.email)
+    )
+    or exists (
+      select 1 from public.access_requests ar
+      where ar.org_id = new.org_id and ar.status in ('pending', 'approved') and lower(ar.email) = lower(new.email)
+    )
+    or exists (
+      select 1 from public.family_invites fi
+      where fi.org_id = new.org_id and fi.accepted_at is null and lower(fi.invite_email) = lower(new.email)
+    ) then
+    raise exception 'member edit rejected: that email is already in use in this church' using errcode = 'NA003';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_member_without_account_email"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."profiles_own_event_reminders"() RETURNS "trigger"
@@ -4876,6 +5036,126 @@ COMMENT ON FUNCTION "public"."serving_signup_apply"("_group_id" "uuid", "_servic
 
 
 
+CREATE OR REPLACE FUNCTION "public"."serving_signup_assign"("_team_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) RETURNS TABLE("signup_id" "uuid", "signup_org_id" "uuid")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _actor uuid;
+  _org uuid;
+  _total bigint;
+  _known bigint;
+  _on_team bigint;
+  _enabled boolean;
+  _schedule text;
+  _window_weeks integer;
+  _date_from date;
+  _date_to date;
+  _zone text;
+  _today date;
+  _first date;
+  _signup_id uuid;
+begin
+  _actor := auth.uid();
+  if _actor is null then
+    raise exception 'serving assign rejected: no authenticated principal' using errcode = 'SV002';
+  end if;
+
+  select t.org_id into _org
+  from public.teams t
+  where t.id = _team_id;
+
+  if _org is null or _org is distinct from public.app_request_org_id() then
+    raise exception 'serving assign rejected: team % does not resolve to the request org', _team_id
+      using errcode = 'SV002';
+  end if;
+
+  if not public.can_change_team_members(_team_id, false) then
+    raise exception 'serving assign rejected: actor % may not fill dates of team %', _actor, _team_id
+      using errcode = 'SV004';
+  end if;
+
+  if _attendee_ids is null or coalesce(array_length(_attendee_ids, 1), 0) = 0 then
+    raise exception 'serving assign rejected: attendees must be non-empty' using errcode = 'SV002';
+  end if;
+
+  -- count(*) over the DISTINCT subquery so a NULL element still counts on the
+  -- total side and fails the comparison.
+  select count(*) into _total
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids;
+
+  select count(*) into _known
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+  join public.profiles p on p.id = ids.pid
+  where p.org_id = _org and p.role <> 'pending';
+
+  if _known <> _total then
+    raise exception 'serving assign rejected: an attendee is not a member of the team''s org'
+      using errcode = 'SV002';
+  end if;
+
+  select count(*) into _on_team
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+  join public.team_members tm on tm.profile_id = ids.pid
+  where tm.team_id = _team_id and tm.org_id = _org;
+
+  if _on_team <> _total then
+    raise exception 'serving assign rejected: an attendee is not on team %', _team_id
+      using errcode = 'SV004';
+  end if;
+
+  select sts.enabled, sts.schedule, sts.window_weeks, sts.date_from, sts.date_to, o.timezone
+    into _enabled, _schedule, _window_weeks, _date_from, _date_to, _zone
+  from public.serving_team_settings sts
+  join public.organizations o on o.id = sts.org_id
+  where sts.team_id = _team_id
+    and sts.org_id = _org;
+
+  if not coalesce(_enabled, false) then
+    raise exception 'serving signups not enabled for team %', _team_id
+      using errcode = 'SV003';
+  end if;
+
+  _today := (pg_catalog.now() at time zone _zone)::date;
+  _first := _today + (7 - extract(dow from _today)::integer) % 7;
+
+  if _service_date is null
+     or extract(dow from _service_date) <> 0
+     or _service_date < _today
+     or (_schedule = 'set' and (_service_date < _date_from or _service_date > _date_to))
+     or (_schedule <> 'set' and _service_date >= _first + _window_weeks * 7) then
+    raise exception 'serving assign rejected: % is not one of the dates of team %', _service_date, _team_id
+      using errcode = 'SV006';
+  end if;
+
+  -- unique (team_id, service_date) is the race guard: a date someone holds is
+  -- never taken over here, whoever holds it.
+  insert into public.serving_signups (org_id, team_id, service_date, family_id, created_by, assigned_by)
+  values (_org, _team_id, _service_date, null, _attendee_ids[1], _actor)
+  on conflict (team_id, service_date) do nothing
+  returning id into _signup_id;
+
+  if _signup_id is null then
+    raise exception 'serving slot already taken for team % on %', _team_id, _service_date
+      using errcode = 'SV001';
+  end if;
+
+  insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
+  select _org, _signup_id, ids.pid
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids;
+
+  return query select _signup_id, _org;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."serving_signup_assign"("_team_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."serving_signup_assign"("_team_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) IS 'A leader or team lead puts team members on an open date. Actor from auth.uid(); tenant anchor: the teams row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false) and every attendee must be a non-pending person on the team in that org. Raises SV001 (date taken), SV002, SV003 (sign-ups off), SV004 (actor not allowed, or an attendee off the team) or SV006 (not one of the team''s dates).';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."serving_signup_change"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) RETURNS TABLE("added" integer, "removed" integer)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4902,7 +5182,8 @@ begin
 
   select s.org_id, s.team_id, s.family_id, s.created_by into _org, _team, _family, _created_by
   from public.serving_signups s
-  where s.id = _signup_id;
+  where s.id = _signup_id
+  for update;
 
   if _org is null or _org is distinct from public.app_request_org_id() then
     raise exception 'serving change rejected: signup % does not resolve to the request org', _signup_id
@@ -5055,6 +5336,147 @@ ALTER FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_da
 
 
 COMMENT ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) IS 'Authenticated serving signup entry point. Actor from auth.uid(); tenant anchor: the team''s org pinned against app_request_org_id(), fail-closed on NULL; the RLS INSERT-policy arms (non-pending team member, team lead, or the teams permission in the team''s group) are re-checked before delegating to serving_signup_apply().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) RETURNS TABLE("added" integer, "removed" integer)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _actor uuid;
+  _org uuid;
+  _team uuid;
+  _assigned_by uuid;
+  _service_date date;
+  _total bigint;
+  _known bigint;
+  _on_team bigint;
+  _enabled boolean;
+  _schedule text;
+  _window_weeks integer;
+  _date_from date;
+  _date_to date;
+  _zone text;
+  _today date;
+  _first date;
+  _added integer;
+  _removed integer;
+begin
+  _actor := auth.uid();
+  if _actor is null then
+    raise exception 'serving reassign rejected: no authenticated principal' using errcode = 'SV002';
+  end if;
+
+  select s.org_id, s.team_id, s.assigned_by, s.service_date into _org, _team, _assigned_by, _service_date
+  from public.serving_signups s
+  where s.id = _signup_id
+  for update;
+
+  if _org is null or _org is distinct from public.app_request_org_id() then
+    raise exception 'serving reassign rejected: signup % does not resolve to the request org', _signup_id
+      using errcode = 'SV002';
+  end if;
+
+  if not public.can_change_team_members(_team, false) then
+    raise exception 'serving reassign rejected: actor % may not fill dates of team %', _actor, _team
+      using errcode = 'SV004';
+  end if;
+
+  if _assigned_by is null then
+    raise exception 'serving reassign rejected: signup % was not filled by a leader', _signup_id
+      using errcode = 'SV005';
+  end if;
+
+  select sts.enabled, sts.schedule, sts.window_weeks, sts.date_from, sts.date_to, o.timezone
+    into _enabled, _schedule, _window_weeks, _date_from, _date_to, _zone
+  from public.serving_team_settings sts
+  join public.organizations o on o.id = sts.org_id
+  where sts.team_id = _team
+    and sts.org_id = _org;
+
+  if not coalesce(_enabled, false) then
+    raise exception 'serving signups not enabled for team %', _team
+      using errcode = 'SV003';
+  end if;
+
+  _today := (pg_catalog.now() at time zone _zone)::date;
+  _first := _today + (7 - extract(dow from _today)::integer) % 7;
+
+  -- Who served on a date that has passed is a record, not a plan, and
+  -- changing it would email someone about a Sunday that is over.
+  if _service_date < _today then
+    raise exception 'serving reassign rejected: signup % is for a date that has passed', _signup_id
+      using errcode = 'SV006';
+  end if;
+
+  -- A schedule shortened since the date was filled no longer offers it.
+  if (_schedule = 'set' and (_service_date < _date_from or _service_date > _date_to))
+     or (_schedule <> 'set' and _service_date >= _first + _window_weeks * 7) then
+    raise exception 'serving reassign rejected: % is not one of the dates of team %', _service_date, _team
+      using errcode = 'SV006';
+  end if;
+
+  if _attendee_ids is null or coalesce(array_length(_attendee_ids, 1), 0) = 0 then
+    raise exception 'serving reassign rejected: attendees must be non-empty' using errcode = 'SV002';
+  end if;
+
+  select count(*) into _total
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids;
+
+  select count(*) into _known
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+  join public.profiles p on p.id = ids.pid
+  where p.org_id = _org and p.role <> 'pending';
+
+  if _known <> _total then
+    raise exception 'serving reassign rejected: an attendee is not a member of the team''s org'
+      using errcode = 'SV002';
+  end if;
+
+  select count(*) into _on_team
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+  join public.team_members tm on tm.profile_id = ids.pid
+  where tm.team_id = _team and tm.org_id = _org;
+
+  if _on_team <> _total then
+    raise exception 'serving reassign rejected: an attendee is not on team %', _team
+      using errcode = 'SV004';
+  end if;
+
+  with gone as (
+    delete from public.serving_signup_attendees a
+    where a.signup_id = _signup_id
+      and a.org_id = _org
+      and a.profile_id <> all (_attendee_ids)
+    returning 1
+  )
+  select count(*) into _removed from gone;
+
+  with came as (
+    insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
+    select _org, _signup_id, ids.pid
+    from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+    on conflict on constraint serving_signup_attendees_pkey do nothing
+    returning 1
+  )
+  select count(*) into _added from came;
+
+  update public.serving_signups s
+     set created_by = _attendee_ids[1],
+         assigned_by = case when _added > 0 then _actor else s.assigned_by end,
+         family_id = null
+   where s.id = _signup_id and s.org_id = _org;
+
+  return query select _added, _removed;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) IS 'Replaces who is serving on a date a leader filled. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false), the date must carry assigned_by, and every attendee must be a non-pending person on the team in that org. Raises SV002, SV003 (sign-ups off), SV004 (actor not allowed, or an attendee off the team), SV005 (the person signed up themselves) or SV006 (the date has passed or is no longer one of the team''s dates).';
 
 
 
@@ -6981,6 +7403,7 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "gender" "text",
     "title" "text",
     "suffix" "text",
+    "has_login" boolean DEFAULT true NOT NULL,
     CONSTRAINT "profiles_birth_day_check" CHECK ((("birth_day" >= 1) AND ("birth_day" <= 31))),
     CONSTRAINT "profiles_birth_month_check" CHECK ((("birth_month" >= 1) AND ("birth_month" <= 12))),
     CONSTRAINT "profiles_birth_year_check" CHECK ((("birth_year" >= 1900) AND ("birth_year" <= 2100))),
@@ -7012,6 +7435,10 @@ COMMENT ON COLUMN "public"."profiles"."title" IS 'Shown only on the person''s pr
 
 
 COMMENT ON COLUMN "public"."profiles"."suffix" IS 'Part of the name everywhere a name shows.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."has_login" IS 'False for a member a leader added who has no way to sign in. Set only by handle_new_user(); no client can change it.';
 
 
 
@@ -7455,6 +7882,26 @@ CREATE TABLE IF NOT EXISTS "public"."lectures" (
 ALTER TABLE "public"."lectures" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."member_without_account_adds" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "first_name" "text" NOT NULL,
+    "last_name" "text" NOT NULL,
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "member_without_account_adds_first_name_check" CHECK (((("char_length"("first_name") >= 1) AND ("char_length"("first_name") <= 100)) AND ("first_name" = "btrim"("first_name")))),
+    CONSTRAINT "member_without_account_adds_last_name_check" CHECK (((("char_length"("last_name") >= 1) AND ("char_length"("last_name") <= 100)) AND ("last_name" = "btrim"("last_name"))))
+);
+
+
+ALTER TABLE "public"."member_without_account_adds" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."member_without_account_adds" IS 'One row while a leader is adding a member without an account: written by the leader under RLS, then matched by id and deleted by handle_new_user() when the server creates the auth user. Normally empty.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."org_domain_worker_events" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -7698,7 +8145,8 @@ SELECT
     NULL::"jsonb" AS "groups",
     NULL::"uuid" AS "org_id",
     NULL::"text" AS "suffix",
-    NULL::"text" AS "gender";
+    NULL::"text" AS "gender",
+    NULL::boolean AS "has_login";
 
 
 ALTER VIEW "public"."profiles_directory" OWNER TO "postgres";
@@ -8140,7 +8588,8 @@ CREATE TABLE IF NOT EXISTS "public"."serving_signups" (
     "family_id" "uuid",
     "created_by" "uuid" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "assigned_by" "uuid"
 );
 
 
@@ -8148,6 +8597,10 @@ ALTER TABLE "public"."serving_signups" OWNER TO "postgres";
 
 
 COMMENT ON COLUMN "public"."serving_signups"."team_id" IS 'Team id (references teams).';
+
+
+
+COMMENT ON COLUMN "public"."serving_signups"."assigned_by" IS 'The leader or team lead who put the person on the date; null when the person signed up themselves.';
 
 
 
@@ -8932,6 +9385,11 @@ ALTER TABLE ONLY "public"."lectures"
 
 
 
+ALTER TABLE ONLY "public"."member_without_account_adds"
+    ADD CONSTRAINT "member_without_account_adds_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."org_domain_worker_events"
     ADD CONSTRAINT "org_domain_worker_events_pkey" PRIMARY KEY ("id");
 
@@ -9576,6 +10034,18 @@ CREATE INDEX "lectures_series_id_idx" ON "public"."lectures" USING "btree" ("ser
 
 
 
+CREATE INDEX "member_without_account_adds_created_by_idx" ON "public"."member_without_account_adds" USING "btree" ("created_by");
+
+
+
+CREATE INDEX "member_without_account_adds_group_id_idx" ON "public"."member_without_account_adds" USING "btree" ("group_id");
+
+
+
+CREATE INDEX "member_without_account_adds_org_id_idx" ON "public"."member_without_account_adds" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "org_domain_worker_events_unacknowledged_idx" ON "public"."org_domain_worker_events" USING "btree" ("org_id", "domain") WHERE ("acknowledged_at" IS NULL);
 
 
@@ -9769,6 +10239,10 @@ CREATE INDEX "serving_signup_attendees_org_id_idx" ON "public"."serving_signup_a
 
 
 CREATE INDEX "serving_signup_attendees_profile_idx" ON "public"."serving_signup_attendees" USING "btree" ("profile_id");
+
+
+
+CREATE INDEX "serving_signups_assigned_by_idx" ON "public"."serving_signups" USING "btree" ("assigned_by");
 
 
 
@@ -9993,12 +10467,21 @@ CREATE OR REPLACE VIEW "public"."profiles_directory" WITH ("security_invoker"='t
     COALESCE("jsonb_agg"("jsonb_build_object"('id', "mg"."id", 'name', "mg"."name", 'color', "mg"."color", 'icon', "mg"."icon") ORDER BY "mg"."display_order") FILTER (WHERE ("mg"."id" IS NOT NULL)), '[]'::"jsonb") AS "groups",
     "p"."org_id",
     "p"."suffix",
-    "p"."gender"
+    "p"."gender",
+    "p"."has_login"
    FROM (("public"."profiles" "p"
      LEFT JOIN "public"."team_members" "pg" ON ((("p"."id" = "pg"."profile_id") AND ("pg"."org_id" = "p"."org_id"))))
      LEFT JOIN "public"."teams" "mg" ON ((("pg"."team_id" = "mg"."id") AND ("mg"."org_id" = "p"."org_id"))))
   WHERE (("p"."is_unlisted" = false) AND ("p"."role" = ANY (ARRAY['member'::"text", 'admin'::"text"])) AND ("p"."org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")))
   GROUP BY "p"."id";
+
+
+
+CREATE OR REPLACE TRIGGER "access_requests_member_without_account_email_lock" BEFORE INSERT OR UPDATE OF "email", "status" ON "public"."access_requests" FOR EACH ROW EXECUTE FUNCTION "public"."member_without_account_email_lock"();
+
+
+
+CREATE OR REPLACE TRIGGER "family_invites_member_without_account_email_lock" BEFORE INSERT OR UPDATE OF "invite_email" ON "public"."family_invites" FOR EACH ROW EXECUTE FUNCTION "public"."member_without_account_email_lock"();
 
 
 
@@ -10066,11 +10549,19 @@ CREATE OR REPLACE TRIGGER "profiles_email_by_owner_or_admin" BEFORE UPDATE OF "e
 
 
 
+CREATE OR REPLACE TRIGGER "profiles_keep_has_login" BEFORE UPDATE OF "has_login" ON "public"."profiles" FOR EACH ROW WHEN (("old"."has_login" IS DISTINCT FROM "new"."has_login")) EXECUTE FUNCTION "public"."profiles_keep_has_login"();
+
+
+
 CREATE OR REPLACE TRIGGER "profiles_keep_id" BEFORE UPDATE OF "id" ON "public"."profiles" FOR EACH ROW WHEN (("old"."id" IS DISTINCT FROM "new"."id")) EXECUTE FUNCTION "public"."profiles_keep_id"();
 
 
 
 CREATE OR REPLACE TRIGGER "profiles_keep_one_church_admin" BEFORE DELETE OR UPDATE OF "role" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."profiles_keep_one_church_admin"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_member_without_account_email" BEFORE UPDATE OF "email" ON "public"."profiles" FOR EACH ROW WHEN (((NOT "new"."has_login") AND ("new"."email" IS NOT NULL) AND ("lower"("new"."email") IS DISTINCT FROM "lower"("old"."email")))) EXECUTE FUNCTION "public"."profiles_member_without_account_email"();
 
 
 
@@ -10688,6 +11179,21 @@ ALTER TABLE ONLY "public"."lectures"
 
 
 
+ALTER TABLE ONLY "public"."member_without_account_adds"
+    ADD CONSTRAINT "member_without_account_adds_created_by_fkey" FOREIGN KEY ("created_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."member_without_account_adds"
+    ADD CONSTRAINT "member_without_account_adds_group_id_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."member_without_account_adds"
+    ADD CONSTRAINT "member_without_account_adds_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."org_domain_worker_events"
     ADD CONSTRAINT "org_domain_worker_events_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE RESTRICT;
 
@@ -11025,6 +11531,11 @@ ALTER TABLE ONLY "public"."serving_signup_attendees"
 
 ALTER TABLE ONLY "public"."serving_signup_attendees"
     ADD CONSTRAINT "serving_signup_attendees_signup_id_fkey" FOREIGN KEY ("signup_id", "org_id") REFERENCES "public"."serving_signups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."serving_signups"
+    ADD CONSTRAINT "serving_signups_assigned_by_fkey" FOREIGN KEY ("assigned_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("assigned_by");
 
 
 
@@ -11804,6 +12315,10 @@ CREATE POLICY "Member managers and admins can view group invites" ON "public"."g
 
 
 
+CREATE POLICY "Member managers and admins start adding a member without an acc" ON "public"."member_without_account_adds" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_leader"("group_id") OR "public"."has_group_permission"("group_id", 'members'::"public"."group_permission"))));
+
+
+
 CREATE POLICY "Members and admins can view group labels" ON "public"."group_labels" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_member"("group_id"))));
 
 
@@ -12084,6 +12599,14 @@ CREATE POLICY "Unavailable dates read by party, tablemates and managers" ON "pub
 
 
 
+CREATE POLICY "Whoever started an add reads it" ON "public"."member_without_account_adds" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
+CREATE POLICY "Whoever started an add withdraws it" ON "public"."member_without_account_adds" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
 ALTER TABLE "public"."about_page" ENABLE ROW LEVEL SECURITY;
 
 
@@ -12166,6 +12689,9 @@ ALTER TABLE "public"."lecture_series" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."lectures" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."member_without_account_adds" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "org isolation" ON "public"."about_page" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
@@ -12277,6 +12803,10 @@ CREATE POLICY "org isolation" ON "public"."lecture_series" AS RESTRICTIVE TO "au
 
 
 CREATE POLICY "org isolation" ON "public"."lectures" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."member_without_account_adds" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -12842,6 +13372,12 @@ GRANT ALL ON FUNCTION "public"."group_member_removed_leaves_teams"() TO "service
 
 
 
+REVOKE ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."group_member_without_account_update"("_group_id" "uuid", "_profile_id" "uuid", "_first_name" "text", "_last_name" "text", "_email" "text", "_phone" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."group_members_keep_a_leader"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."group_members_keep_a_leader"() TO "service_role";
 
@@ -12962,6 +13498,11 @@ REVOKE ALL ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_i
 
 
 
+REVOKE ALL ON FUNCTION "public"."member_without_account_email_lock"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_email_lock"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."my_group_permissions"("_org_id" "uuid") TO "service_role";
@@ -13032,6 +13573,12 @@ GRANT ALL ON FUNCTION "public"."profiles_email_by_owner_or_admin"() TO "service_
 
 
 
+GRANT ALL ON FUNCTION "public"."profiles_keep_has_login"() TO "anon";
+GRANT ALL ON FUNCTION "public"."profiles_keep_has_login"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."profiles_keep_has_login"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."profiles_keep_id"() TO "anon";
 GRANT ALL ON FUNCTION "public"."profiles_keep_id"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."profiles_keep_id"() TO "service_role";
@@ -13040,6 +13587,11 @@ GRANT ALL ON FUNCTION "public"."profiles_keep_id"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."profiles_keep_one_church_admin"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profiles_keep_one_church_admin"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profiles_member_without_account_email"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_member_without_account_email"() TO "service_role";
 
 
 
@@ -13302,6 +13854,12 @@ GRANT ALL ON FUNCTION "public"."serving_signup_apply"("_group_id" "uuid", "_serv
 
 
 
+REVOKE ALL ON FUNCTION "public"."serving_signup_assign"("_team_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."serving_signup_assign"("_team_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."serving_signup_assign"("_team_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."serving_signup_change"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."serving_signup_change"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."serving_signup_change"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) TO "service_role";
@@ -13311,6 +13869,12 @@ GRANT ALL ON FUNCTION "public"."serving_signup_change"("_signup_id" "uuid", "_at
 REVOKE ALL ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."serving_signup_create"("_group_id" "uuid", "_service_date" "date", "_attendee_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."serving_signup_reassign"("_signup_id" "uuid", "_attendee_ids" "uuid"[]) TO "service_role";
 
 
 
@@ -13786,6 +14350,11 @@ GRANT SELECT("suffix") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
+GRANT SELECT("has_login") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("has_login") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."families_directory" TO "anon";
 GRANT ALL ON TABLE "public"."families_directory" TO "authenticated";
 GRANT ALL ON TABLE "public"."families_directory" TO "service_role";
@@ -13910,6 +14479,11 @@ GRANT ALL ON TABLE "public"."lecture_series" TO "service_role";
 GRANT ALL ON TABLE "public"."lectures" TO "anon";
 GRANT ALL ON TABLE "public"."lectures" TO "authenticated";
 GRANT ALL ON TABLE "public"."lectures" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."member_without_account_adds" TO "service_role";
+GRANT SELECT,INSERT,DELETE ON TABLE "public"."member_without_account_adds" TO "authenticated";
 
 
 
