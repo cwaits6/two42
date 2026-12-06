@@ -173,6 +173,7 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 **Color**
 - The brand palette from `src/theme/tokens.ts`. This deliberately differs from Expo's advice to use iOS system colors: two42's palette and contrast rules are set in DESIGN.md, and the app keeps the same look as the web.
 - The app follows the phone's Light / Dark setting and has no setting of its own. Every token has a light and a dark value (`src/theme/palette.ts`) and is an iOS dynamic color, so a screen that uses tokens switches while it is open, without a restart.
+- Headers take the phone's setting too: every stack passes `useStackOptions()` (`src/ui/stackOptions.ts`), because a stack with no header style keeps its bar in Light. Text placed in a header through `Stack.Toolbar.View` (the group chip's name, the profile button's initials) takes its color from `useHeaderColors()` (`src/theme/useHeaderColors.ts`) instead of a token, so it changes when the phone switches while the app is open.
 - A screen never writes a color value. It reads a token, and a new color is added to the palette with both values and a row in the contrast list (`contrastPairs`), which a test checks: 4.5:1 for text, 3:1 for icons and dividers.
 - Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.
 - Clay and Marigold are the same fills in both modes. Text and tints have their own dark values.

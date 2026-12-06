@@ -8,12 +8,13 @@ import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Empty, Failed, Loading } from "@/ui/States";
-import { stackOptions } from "@/ui/stackOptions";
+import { useStackOptions } from "@/ui/stackOptions";
 
 /** Edit About: one stack sharing one draft, read once when it opens. */
 export default function AboutEditStack() {
   const { viewer, group } = useGroup();
   const router = useRouter();
+  const options = useStackOptions();
   const { state, reload } = useLoad(
     () => backend.groupAbout(viewer, group.groupId),
     [group.groupId],
@@ -38,7 +39,7 @@ export default function AboutEditStack() {
 
   return (
     <AboutDraftProvider about={state.data}>
-      <Stack screenOptions={stackOptions} />
+      <Stack screenOptions={options} />
     </AboutDraftProvider>
   );
 }

@@ -1,7 +1,8 @@
 import { Stack } from "expo-router";
 
-import { stackOptions } from "@/ui/stackOptions";
+import { useStackOptions } from "@/ui/stackOptions";
 
 export default function TabStack() {
-  return <Stack screenOptions={stackOptions} />;
+  const options = useStackOptions();
+  return <Stack screenOptions={options} />;
 }

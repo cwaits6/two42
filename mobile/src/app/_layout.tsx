@@ -7,13 +7,14 @@ import { useEffect } from "react";
 
 import { session } from "@/services";
 import { useStore } from "@/shared/store";
-import { stackOptions } from "@/ui/stackOptions";
+import { useStackOptions } from "@/ui/stackOptions";
 
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({ Fraunces_600SemiBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const state = useStore(session);
+  const options = useStackOptions();
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -36,7 +37,7 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar style="auto" />
-      <Stack screenOptions={stackOptions}>
+      <Stack screenOptions={options}>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           <Stack.Screen name="forgot-password" options={{ title: "Reset your password" }} />

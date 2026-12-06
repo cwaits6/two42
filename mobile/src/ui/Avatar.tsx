@@ -10,17 +10,20 @@ import { Text } from "./Text";
 /**
  * Initials in a circle, with the person's photo over them once it loads.
  * `photo` is the stored value from the person's row; initials stay while it
- * loads and whenever it can't be shown.
+ * loads and whenever it can't be shown. In a header toolbar view, pass the
+ * colors from `useHeaderColors()`.
  */
 export function Avatar({
   initials,
   size = 44,
   color = colors.clayTint,
+  textColor = colors.clayDeep,
   photo,
 }: {
   initials: string;
   size?: number;
   color?: Color;
+  textColor?: Color;
   photo?: string | null;
 }) {
   const link = usePhotoLink(photo);
@@ -32,7 +35,7 @@ export function Avatar({
       importantForAccessibility="no-hide-descendants"
       style={[styles.circle, round, { backgroundColor: color }]}
     >
-      <Text variant="label" color={colors.clayDeep} maxFontSizeMultiplier={1.2}>
+      <Text variant="label" color={textColor} maxFontSizeMultiplier={1.2}>
         {initials}
       </Text>
       {link && failed !== link ? (

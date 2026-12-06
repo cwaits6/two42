@@ -8,7 +8,7 @@ import { needsSetup } from "@/member/needsSetup";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
 import { openTap } from "@/push/routing";
 import { pushDevices } from "@/services";
-import { stackOptions } from "@/ui/stackOptions";
+import { useStackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
   const router = useRouter();
@@ -42,10 +42,11 @@ function useRegistration(ready: boolean) {
 function MemberStack() {
   const { viewer } = useMember();
   const inSetup = needsSetup(viewer);
+  const options = useStackOptions();
   usePushTaps();
   useRegistration(!inSetup);
   return (
-    <Stack screenOptions={stackOptions}>
+    <Stack screenOptions={options}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       {/* A member who hasn't finished setup can open nothing else, a notification's or a link's screen included. */}
       <Stack.Protected guard={inSetup}>
