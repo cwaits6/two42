@@ -3,6 +3,9 @@ title: Joining a group and a household
 description: Join a group from an invite link or Find a group, ask for a new group, and join your household.
 sources:
   - "app/join/**"
+  - "app/link-account/**"
+  - "app/api/account/link-member/**"
+  - "lib/members/linkAccount.ts"
   - "components/groups/NoGroupCard.tsx"
   - "app/api/join/**"
   - "app/api/family-invites/**"
@@ -114,3 +117,26 @@ If you're signed in with a different email, the page says **This link is for a d
 ### From a church admin's invite
 
 When a church admin invites you to the church and names your household, setting up your account puts you in that household. You don't need to do anything else.
+
+## When a leader added you before you had an account
+
+A leader can add someone to their group who doesn't use two42, so they can be on the roster, on teams and on serving dates. When you start using two42, your account takes over that member, so there is one of you.
+
+### From a leader's invite
+
+If you have no two42 account, the leader sends you an invite. The email is the usual one: choose **Set up account** and set a password. See [Set up your account](/docs/use/sign-in#set-up-your-account). You keep the group, teams and serving dates the leader gave you. The link works for 14 days and once.
+
+### Confirm a member is you
+
+If you already have a two42 account, the leader asks to link that member to it instead. You get an email with the subject "Is" the member's name "in" the group "you?" and a **Review request** button. Nothing has changed when it arrives.
+
+1. Select **Review request**. If you aren't signed in, select **Sign in** and sign in to the account the email was sent to.
+2. The page, **Is this you?**, names who asked, the member and the group.
+3. Select **Link to my account** if the member is you. The member's groups, teams and serving dates move to your account, the member without an account is deleted, and you go to that group's Home. This can't be undone.
+4. Select **Don't link** if it isn't you. The page says "Not linked. Nothing changed on your account."
+
+Where you and the member were both in a group, on a team or on a serving date, you are there once. Your own household, photo and settings stay as they are.
+
+The link works for 7 days and once, and only for the account the leader chose. If the page says **This link isn't valid anymore**, the link has expired, been used or replaced, or you're signed in to a different account: sign in with the account the email was sent to, or ask a leader of the group for a new link. After too many tries from one network the page says "This link has been tried too many times from your network. Wait 10 minutes, then try again."
+
+You can also ignore the email. Nothing moves unless you select **Link to my account**.

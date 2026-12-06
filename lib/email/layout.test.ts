@@ -71,6 +71,12 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
       resend.sendFamilyInviteEmail("ava@example.org", "Walter Nullington", "Ava Sampleton", SETUP, BRANDING)),
     "invite-group": await appEmail(() =>
       resend.sendGroupInviteEmail("ava@example.org", "Ava Sampleton", "Tuesday Table", SETUP, BRANDING)),
+    "member-link-confirm": await appEmail(() =>
+      resend.sendMemberLinkConfirmEmail(
+        "ava@example.org",
+        { requesterName: "Walter Nullington", memberName: "Ava Sampleton", groupName: "Tuesday Table", confirmLink: SETUP },
+        BRANDING,
+      )),
     feedback: await appEmail(() =>
       resend.sendFeedbackEmail(
         ["admin@example.org"],
@@ -314,6 +320,12 @@ describe("escaping", () => {
       await appEmail(() => resend.sendInviteEmail("a@b.org", hostile, SETUP, branded)),
       await appEmail(() => resend.sendFamilyInviteEmail("a@b.org", hostile, hostile, SETUP, branded)),
       await appEmail(() => resend.sendGroupInviteEmail("a@b.org", hostile, hostile, SETUP, branded)),
+      await appEmail(() =>
+        resend.sendMemberLinkConfirmEmail(
+          "a@b.org",
+          { requesterName: hostile, memberName: hostile, groupName: hostile, confirmLink: SETUP },
+          branded,
+        )),
       await appEmail(() => resend.sendFeedbackEmail(["a@b.org"], hostile, hostile, "idea", hostile, branded)),
       await appEmail(() =>
         serving.sendServingBroadcastEmail({

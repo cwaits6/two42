@@ -34,7 +34,8 @@ Rules that make these safe:
   org means everything" branch anywhere, and no header can name an org.
 - **Anonymous entry points are token rows.** Nothing anonymous resolves an
   org through the helpers: `/setup-account` (the `access_requests.signup_token`
-  row), `/join/family/[token]` (the `family_invites` row), `/serving/go`
+  row, or for a member without an account the `member_account_requests` row
+  found by the hash of the token), `/join/family/[token]` (the `family_invites` row), `/serving/go`
   (the HMAC-validated `teams` row) and `/join/[token]` (the `group_invites`
   row) each read their row on the service client under an `// org-anchor:`
   marker, fail closed on a lookup error and on no row, and scope everything

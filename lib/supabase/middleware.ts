@@ -188,6 +188,7 @@ export async function updateSession(request: NextRequest) {
       "/setup-account",
       "/update-password",
       "/join",
+      "/link-account",
       "/serving/go",
       "/privacy",
       "/terms",

@@ -985,6 +985,68 @@ isOneToOne: false
       referencedColumns: ["id","org_id","group_id"]
     }
                   ]
+                },"member_account_requests": {
+                  Row: {
+                    "account_id": string | null,"armed_at": string | null,"claim_id": string | null,"claimed_at": string | null,"created_at": string,"created_by": string | null,"email": string | null,"expires_at": string,"group_id": string,"id": string,"kind": string,"member_id": string,"org_id": string,"token_hash": string,"used_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id"?: string | null,"armed_at"?: string | null,"claim_id"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at": string,"group_id": string,"id"?: string,"kind": string,"member_id": string,"org_id"?: string,"token_hash": string,"used_at"?: string | null
+                  }
+                  Update: {
+                    "account_id"?: string | null,"armed_at"?: string | null,"claim_id"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at"?: string,"group_id"?: string,"id"?: string,"kind"?: string,"member_id"?: string,"org_id"?: string,"token_hash"?: string,"used_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "member_account_requests_account_id_fkey"
+      columns: ["account_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_account_id_fkey"
+      columns: ["account_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_created_by_fkey"
+      columns: ["created_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_created_by_fkey"
+      columns: ["created_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_group_id_fkey"
+      columns: ["group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "groups"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_member_id_fkey"
+      columns: ["member_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_member_id_fkey"
+      columns: ["member_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_account_requests_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"member_without_account_adds": {
                   Row: {
                     "created_at": string,"created_by": string,"first_name": string,"group_id": string,"id": string,"last_name": string,"org_id": string
@@ -3080,6 +3142,82 @@ isOneToOne: false
                            },
 "join_group_apply":
 { Args: { "_actor_id": string,"_group_id": string }; Returns: string
+                           },
+"member_account_invite_arm":
+{ Args: { "_org_id": string,"_request_id": string,"_token_hash": string }; Returns: undefined
+                           },
+"member_account_invite_claim":
+{ Args: { "_org_id": string,"_request_id": string,"_token_hash": string }; Returns: {
+              "claim": string,"invite_email": string,"invite_group_id": string
+            }[]
+                           },
+"member_account_invite_complete":
+{ Args: { "_claim": string,"_org_id": string,"_request_id": string }; Returns: undefined
+                           },
+"member_account_invite_fence":
+{ Args: { "_claim": string,"_org_id": string,"_request_id": string }; Returns: string
+                           },
+"member_account_invite_release":
+{ Args: { "_claim": string,"_org_id": string,"_request_id": string }; Returns: undefined
+                           },
+"member_account_link_arm":
+{ Args: { "_request_id": string }; Returns: undefined
+                           },
+"member_account_link_resolve":
+{ Args: { "_token_hash": string }; Returns: {
+              "account_id": string | null,
+"armed_at": string | null,
+"claim_id": string | null,
+"claimed_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"expires_at": string,
+"group_id": string,
+"id": string,
+"kind": string,
+"member_id": string,
+"org_id": string,
+"token_hash": string,
+"used_at": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "member_account_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"member_account_request_withdraw":
+{ Args: { "_request_id": string }; Returns: undefined
+                           },
+"member_without_account_caller_holds_all_groups":
+{ Args: { "_org_id": string,"_profile_id": string }; Returns: boolean
+                           },
+"member_without_account_convertible":
+{ Args: { "_group_id": string }; Returns: string[]
+                           },
+"member_without_account_invite":
+{ Args: { "_email": string,"_group_id": string,"_profile_id": string }; Returns: {
+              "first_name": string,"fresh": boolean,"group_name": string,"request_id": string,"request_org_id": string
+            }[]
+                           },
+"member_without_account_link_confirm":
+{ Args: { "_token_hash": string }; Returns: {
+              "photo_keys": (string)[],"request_group_id": string
+            }[]
+                           },
+"member_without_account_link_decline":
+{ Args: { "_token_hash": string }; Returns: undefined
+                           },
+"member_without_account_link_preview":
+{ Args: { "_token_hash": string }; Returns: {
+              "group_name": string,"member_name": string,"requester_name": string
+            }[]
+                           },
+"member_without_account_link_request":
+{ Args: { "_account_id": string,"_group_id": string,"_profile_id": string,"_token_hash": string }; Returns: {
+              "group_name": string,"member_name": string,"request_id": string,"request_org_id": string,"requester_name": string
+            }[]
                            },
 "my_group_permissions":
 { Args: { "_org_id": string }; Returns: {

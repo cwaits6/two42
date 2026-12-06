@@ -10,9 +10,11 @@ import type { FamilyUnit } from "@/lib/types";
 import { PROFILE_COLUMNS, type MemberEmail, type ProfileColumns } from "@/lib/profileColumns";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { pageTitle } from "@/lib/pageTitle";
-import { toUserRole } from "@/lib/roles";
+import { STORED_MEMBER_ROLES, toUserRole } from "@/lib/roles";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { roleLockReason } from "../memberRoles";
 import { MemberRole } from "./MemberRole";
+import { MemberAccountActions } from "./MemberAccountActions";
 import { logError } from "@/lib/log";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { readProfileRecords } from "@/lib/integrations/records/profileRecords";
@@ -80,6 +82,43 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
     });
   }
   const adminCount = admins.count ?? 1;
+  // Read only for a member without an account, whose card offers the two ways
+  // to give them one. A failed read is shown on that card alone: the editor
+  // below does not depend on it.
+  let memberGroups: { id: string; name: string }[] | null = [];
+  let accounts: { id: string; name: string }[] | null = [];
+  if (!hasLogin) {
+    const [groupRows, accountRows] = await Promise.all([
+      supabase
+        .from("group_members")
+        .select("group:groups!inner(id, name)")
+        .eq("profile_id", profile.id)
+        .returns<{ group: { id: string; name: string } }[]>(),
+      fetchAll((from, to) =>
+        supabase
+          .from("profiles")
+          .select("id, first_name, last_name, preferred_name")
+          .eq("has_login", true)
+          .in("role", [...STORED_MEMBER_ROLES])
+          .order("last_name")
+          .order("first_name")
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    if (groupRows.error) {
+      logError("Failed to load the member's groups", groupRows.error, { route: "/admin/members/[id]" });
+      memberGroups = null;
+    } else {
+      memberGroups = (groupRows.data ?? []).map((row) => row.group).sort((a, b) => a.name.localeCompare(b.name));
+    }
+    if (accountRows.error) {
+      logError("Failed to load the church's accounts", accountRows.error, { route: "/admin/members/[id]" });
+      accounts = null;
+    } else {
+      accounts = (accountRows.data ?? []).map((row) => ({ id: row.id, name: displayName(row) }));
+    }
+  }
   const records = await readProfileRecords([profile.id]);
   if (!records.ok) {
     return (
@@ -110,6 +149,11 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
           <p className="mt-2 text-base text-muted-foreground">
             A leader added this member. They cannot sign in, so they have no church role or household here.
           </p>
+          <MemberAccountActions
+            member={{ id: profile.id, name: displayName(profile), email: profile.email ?? "" }}
+            groups={memberGroups}
+            accounts={accounts}
+          />
         </div>
       )}
 

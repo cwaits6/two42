@@ -23,6 +23,8 @@ const { ErrorState } = vi.hoisted(() => ({ ErrorState: () => null }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState }));
 const { ProfileForm } = vi.hoisted(() => ({ ProfileForm: () => null }));
 vi.mock("@/components/profile/ProfileForm", () => ({ ProfileForm }));
+const { MemberAccountActions } = vi.hoisted(() => ({ MemberAccountActions: () => null }));
+vi.mock("./MemberAccountActions", () => ({ MemberAccountActions }));
 
 type CountRead = { count: number | null; error: { message: string } | null; status: number };
 const db = vi.hoisted(() => ({
@@ -34,6 +36,10 @@ const db = vi.hoisted(() => ({
   hidden: false,
   /** A member a leader added who cannot sign in. */
   hasLogin: true,
+  /** The read of the church's accounts for Link to account fails. */
+  accountsFail: false,
+  /** The roles the accounts read was filtered to. */
+  accountRoles: null as unknown,
 }));
 
 const READ_FAILED = { data: null, error: { message: "boom", code: "08006" } };
@@ -52,9 +58,13 @@ vi.mock("@/lib/supabase/server", () => ({
           filters[column] = value;
           return chain;
         },
-        in: () => chain,
+        in: (column: string, values: unknown) => {
+          if (table === "profiles" && column === "role") db.accountRoles = values;
+          return chain;
+        },
         neq: () => chain,
         order: () => chain,
+        range: () => chain,
         returns: () => chain,
         single: async () => ({
           data: { id: filters.id, role: "admin", family_id: null, relationship: null, first_name: "Ada", last_name: "Test" },
@@ -70,6 +80,9 @@ vi.mock("@/lib/supabase/server", () => ({
         then: (resolve: (value: unknown) => void) => {
           if (table.startsWith("records_")) return resolve({ data: [], error: null });
           if (table !== "profiles") return resolve(db.failed === "households" ? READ_FAILED : { data: [], error: null });
+          if (filters.has_login === true) {
+            return resolve(db.accountsFail ? READ_FAILED : { data: [], error: null });
+          }
           if (db.failedCount) return resolve(db.failedCount);
           // A count that loses its role filter counts everyone in the church.
           const count = filters.role === "admin" ? db.admins : db.everyone;
@@ -115,6 +128,8 @@ const ASK_ANOTHER = "Another church admin can change your role.";
 
 beforeEach(() => {
   db.admins = 1;
+  db.accountsFail = false;
+  db.accountRoles = null;
   db.failedCount = null;
   db.failed = null;
   db.hidden = false;
@@ -191,6 +206,21 @@ describe("Edit member without an account", () => {
     const page = await renderFor(SOMEONE_ELSE);
     expect(find(page, MemberRole)).toBeNull();
     expect(find(page, ProfileForm)?.props.withoutAccount).toBe(true);
+  });
+
+  it("offers every account that can sign in, whatever its stored role", async () => {
+    db.hasLogin = false;
+    await renderFor(SOMEONE_ELSE);
+    expect([...(db.accountRoles as string[])].sort()).toEqual(["admin", "content_editor", "member"]);
+  });
+
+  it("keeps the form when the church's accounts cannot be read, and tells only the account actions", async () => {
+    db.hasLogin = false;
+    db.accountsFail = true;
+    const page = await renderFor(SOMEONE_ELSE);
+    expect(find(page, ProfileForm)).not.toBeNull();
+    expect(find(page, ErrorState)).toBeNull();
+    expect(find(page, MemberAccountActions)?.props.accounts).toBeNull();
   });
 
   it("keeps the role and the whole form for a member with an account", async () => {
