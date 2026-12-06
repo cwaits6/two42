@@ -160,11 +160,25 @@ describe("setUpInvitedMember", () => {
     rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
     expect((await setUp()).status).toBe(500);
     expect(rpc).toHaveBeenCalledTimes(2);
+    // Read once before the sign-in is taken back and once after.
     expect(filters).toEqual([
+      ["profiles", "id", "nora"],
+      ["profiles", "org_id", "org-a"],
       ["profiles", "id", "nora"],
       ["profiles", "org_id", "org-a"],
     ]);
     expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
+  });
+
+  it("gives the sign-in back when another request finished the setup while it was being taken back", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
+    updateUserById.mockImplementation((_id: string, attrs: { ban_duration?: string }) => {
+      if (attrs.ban_duration === "876000h") memberRow = { data: { has_login: true }, error: null };
+      return Promise.resolve({ data: {}, error: null });
+    });
+    expect((await setUp()).status).toBe(500);
+    expect(updateUserById).toHaveBeenCalledTimes(3);
+    expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "none" });
   });
 
   it("keeps the sign-in when both answers were lost but the member is an account", async () => {

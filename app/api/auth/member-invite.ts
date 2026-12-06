@@ -122,6 +122,23 @@ export async function setUpInvitedMember(
 
   const complete = () =>
     service.rpc("member_account_invite_complete", { _request_id: invite.id, _org_id: invite.orgId });
+  // Whether the profile says setup finished; null when it cannot be read.
+  const readFinished = async (): Promise<boolean | null> => {
+    const { data: member, error: memberError } = await service
+      .from("profiles")
+      .select("has_login")
+      .eq("id", invite.memberId)
+      .eq("org_id", invite.orgId)
+      .maybeSingle();
+    if (memberError || !member) {
+      logError("Setup account: reading whether the member invite finished failed", memberError, {
+        route: "/api/auth/setup-account",
+        ids,
+      });
+      return null;
+    }
+    return member.has_login;
+  };
   let { error: completeError } = await complete();
   if (completeError && completeError.code !== REFUSED) {
     // An error other than a refusal can arrive after the write committed.
@@ -136,20 +153,9 @@ export async function setUpInvitedMember(
   if (completeError && completeError.code !== REFUSED) {
     // Still no answer. A finished setup cannot be repaired from its used link,
     // so the sign-in is taken back only once the profile says it did not finish.
-    const { data: member, error: memberError } = await service
-      .from("profiles")
-      .select("has_login")
-      .eq("id", invite.memberId)
-      .eq("org_id", invite.orgId)
-      .maybeSingle();
-    if (memberError || !member) {
-      logError("Setup account: reading whether the member invite finished failed", memberError, {
-        route: "/api/auth/setup-account",
-        ids,
-      });
-      return failed();
-    }
-    if (member.has_login) completeError = null;
+    const finished = await readFinished();
+    if (finished === null) return failed();
+    if (finished) completeError = null;
   }
   if (completeError) {
     logError("Setup account: finishing the member invite failed", completeError, { route: "/api/auth/setup-account", ids });
@@ -159,6 +165,15 @@ export async function setUpInvitedMember(
     });
     if (banError) {
       logError("Setup account: taking the sign-in back failed", banError, { route: "/api/auth/setup-account", ids });
+      return failed();
+    }
+    // A second request on the same link can finish setup while this one is
+    // failing, and a finished account cannot be repaired from its used link.
+    if (await readFinished()) {
+      const { error: liftError } = await service.auth.admin.updateUserById(invite.memberId, { ban_duration: "none" });
+      if (liftError) {
+        logError("Setup account: giving the sign-in back failed", liftError, { route: "/api/auth/setup-account", ids });
+      }
     }
     return failed();
   }
