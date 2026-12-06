@@ -10,7 +10,8 @@ import type { FamilyUnit } from "@/lib/types";
 import { PROFILE_COLUMNS, type MemberEmail, type ProfileColumns } from "@/lib/profileColumns";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { pageTitle } from "@/lib/pageTitle";
-import { toUserRole } from "@/lib/roles";
+import { STORED_MEMBER_ROLES, toUserRole } from "@/lib/roles";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { roleLockReason } from "../memberRoles";
 import { MemberRole } from "./MemberRole";
 import { MemberAccountActions } from "./MemberAccountActions";
@@ -81,9 +82,11 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
     });
   }
   const adminCount = admins.count ?? 1;
-  // Read only for a member without an account, whose card offers the two ways to give them one.
-  let memberGroups: { id: string; name: string }[] = [];
-  let accounts: { id: string; name: string }[] = [];
+  // Read only for a member without an account, whose card offers the two ways
+  // to give them one. A failed read is shown on that card alone: the editor
+  // below does not depend on it.
+  let memberGroups: { id: string; name: string }[] | null = [];
+  let accounts: { id: string; name: string }[] | null = [];
   if (!hasLogin) {
     const [groupRows, accountRows] = await Promise.all([
       supabase
@@ -91,27 +94,30 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
         .select("group:groups!inner(id, name)")
         .eq("profile_id", profile.id)
         .returns<{ group: { id: string; name: string } }[]>(),
-      supabase
-        .from("profiles")
-        .select("id, first_name, last_name, preferred_name")
-        .eq("has_login", true)
-        .in("role", ["member", "admin"])
-        .order("last_name")
-        .order("first_name"),
+      fetchAll((from, to) =>
+        supabase
+          .from("profiles")
+          .select("id, first_name, last_name, preferred_name")
+          .eq("has_login", true)
+          .in("role", [...STORED_MEMBER_ROLES])
+          .order("last_name")
+          .order("first_name")
+          .order("id")
+          .range(from, to),
+      ),
     ]);
-    if (groupRows.error || accountRows.error) {
-      logError("Failed to load the member's groups and the church's accounts", groupRows.error ?? accountRows.error, {
-        route: "/admin/members/[id]",
-      });
-      return (
-        <PageContainer size="reading">
-          <PageHeader title="Edit member" backHref="/admin/members" backLabel="Back to Members" />
-          <ErrorState thing="this member" />
-        </PageContainer>
-      );
+    if (groupRows.error) {
+      logError("Failed to load the member's groups", groupRows.error, { route: "/admin/members/[id]" });
+      memberGroups = null;
+    } else {
+      memberGroups = (groupRows.data ?? []).map((row) => row.group).sort((a, b) => a.name.localeCompare(b.name));
     }
-    memberGroups = (groupRows.data ?? []).map((row) => row.group).sort((a, b) => a.name.localeCompare(b.name));
-    accounts = (accountRows.data ?? []).map((row) => ({ id: row.id, name: displayName(row) }));
+    if (accountRows.error) {
+      logError("Failed to load the church's accounts", accountRows.error, { route: "/admin/members/[id]" });
+      accounts = null;
+    } else {
+      accounts = (accountRows.data ?? []).map((row) => ({ id: row.id, name: displayName(row) }));
+    }
   }
   const records = await readProfileRecords([profile.id]);
   if (!records.ok) {

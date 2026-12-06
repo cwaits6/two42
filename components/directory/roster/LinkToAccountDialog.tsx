@@ -58,9 +58,12 @@ export function LinkToAccountDialog({
   const [chosen, setChosen] = useState<LinkAccountCandidate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // Same-named accounts cannot be told apart by typing more, so every match
+  // stays reachable through Show more.
+  const [limit, setLimit] = useState(MAX_RESULTS);
 
   const matches = useMemo(() => matchingAccounts(accounts, query), [accounts, query]);
-  const shown = matches.slice(0, MAX_RESULTS);
+  const shown = matches.slice(0, limit);
 
   async function send() {
     if (!chosen) return;
@@ -122,7 +125,10 @@ export function LinkToAccountDialog({
                   placeholder="Search by name"
                   aria-label="Search accounts"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setLimit(MAX_RESULTS);
+                  }}
                   className="h-13 rounded-xl pl-12 text-base"
                 />
               </div>
@@ -147,7 +153,12 @@ export function LinkToAccountDialog({
                 </ul>
               )}
               {matches.length > shown.length && (
-                <p className="text-base text-muted-foreground">Keep typing to narrow the list.</p>
+                <div className="space-y-2">
+                  <p className="text-base text-muted-foreground">Keep typing to narrow the list.</p>
+                  <Button variant="outline" onClick={() => setLimit((n) => n + MAX_RESULTS)}>
+                    Show more
+                  </Button>
+                </div>
               )}
             </>
           )}

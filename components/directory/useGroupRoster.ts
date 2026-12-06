@@ -62,6 +62,8 @@ export interface GroupRoster {
 const UNIQUE_VIOLATION = "23505";
 const EMAIL_IN_USE = "NA003";
 const INVALID_VALUES = "NA004";
+// The address is held by an account setup that is under way.
+const SETTING_UP = "MA007";
 
 /**
  * One group's roster for the Members tab: memberships, teams, labels and
@@ -294,6 +296,9 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
       if (!error) return null;
       if (error.code === EMAIL_IN_USE) return { email: "Someone in this church already uses that email." };
       if (error.code === INVALID_VALUES) return { firstName: "Check the name and email, then try again." };
+      if (error.code === SETTING_UP) {
+        return { email: "They're setting up their account right now. Try again in a few minutes." };
+      }
       return { firstName: "Could not save this member." };
     },
     [supabase, groupId],

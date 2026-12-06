@@ -24,6 +24,10 @@ import type { SetupAccountResponse } from "../setup-response";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";
 import { recordConsent } from "@/lib/integrations/records/intake";
 
+// A member invite's setup holds the invite for five minutes at most
+// (member_account_invite_claim()); the route must finish well inside that.
+export const maxDuration = 60;
+
 const invalid = () => NextResponse.json<SetupAccountResponse>(INVALID_LINK, { status: 404 });
 const failed = () =>
   NextResponse.json<SetupAccountResponse>({ error: "Couldn't create your account." }, { status: 500 });
@@ -81,7 +85,7 @@ export async function POST(request: Request) {
   const link = classifySetupRow(row);
   if (link.state === "unknown") {
     const memberInvite = await findMemberInvite(service, token);
-    if (memberInvite.state === "live") return setUpInvitedMember(service, memberInvite.invite, password, share);
+    if (memberInvite.state === "live") return setUpInvitedMember(service, memberInvite.invite, token, password, share);
     if (memberInvite.state === "used") return setUpResponse();
     if (memberInvite.state === "expired") return NextResponse.json<SetupAccountResponse>(EXPIRED_LINK, { status: 410 });
     if (memberInvite.state === "error") return invalid();

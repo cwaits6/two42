@@ -156,6 +156,7 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     ["MA004", 400, "Enter a valid email address."],
     ["MA005", 409, "A church admin declined that email. Ask a church admin about it."],
     ["MA006", 409, "Someone in this church already uses that email, or has an invite waiting at it."],
+    ["MA008", 409, "We can't invite that email address. Ask them for another one."],
   ])("maps %s to %i and sends nothing", async (code, status, message) => {
     rpcResults.member_without_account_invite = refusal(code);
     const res = await post(invite, { email: "nora@example.test" });
@@ -165,6 +166,16 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
     expect(reserveEmailQuota).not.toHaveBeenCalled();
     expect(serviceRpcCalls).toEqual([]);
+  });
+
+  it("tells the leader to wait while the member is setting up their account, and sends nothing", async () => {
+    rpcResults.member_without_account_invite = refusal("MA007");
+    const res = await post(invite, { email: "nora@example.test" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: "They're setting up their account right now. Try again in a few minutes.",
+    });
+    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
   });
 
   it("stops when the request row names another org", async () => {
@@ -254,6 +265,25 @@ describe("POST /api/groups/[groupId]/members/[profileId]/link", () => {
     expect(hashToken(token)).toBe(called("member_without_account_link_request")[0].args._token_hash);
   });
 
+  it("makes the request answerable only once the email has left", async () => {
+    let armedBeforeSend = true;
+    sendMemberLinkConfirmEmail.mockImplementation(async () => {
+      armedBeforeSend = called("member_account_link_arm").length > 0;
+    });
+    expect((await post(link, { accountId: ACCOUNT })).status).toBe(200);
+    expect(armedBeforeSend).toBe(false);
+    expect(called("member_account_link_arm")).toEqual([
+      { name: "member_account_link_arm", args: { _request_id: "req-2" } },
+    ]);
+    expect(called("member_account_request_withdraw")).toEqual([]);
+  });
+
+  it("withdraws the unanswerable request when it cannot be made answerable", async () => {
+    rpcResults.member_account_link_arm = refusal("ML006");
+    expect((await post(link, { accountId: ACCOUNT })).status).toBe(500);
+    expect(called("member_account_request_withdraw")[0].args).toEqual({ _request_id: "req-2" });
+  });
+
   it("withdraws the request when the account has no address to mail", async () => {
     accountRow = { data: null, error: null };
     expect((await post(link, { accountId: ACCOUNT })).status).toBe(500);
@@ -265,6 +295,8 @@ describe("POST /api/groups/[groupId]/members/[profileId]/link", () => {
     sendMemberLinkConfirmEmail.mockRejectedValue(new Error("smtp"));
     expect((await post(link, { accountId: ACCOUNT })).status).toBe(500);
     expect(called("member_account_request_withdraw")).toHaveLength(1);
+    // Never armed, so the link delivered earlier is still the one that works.
+    expect(called("member_account_link_arm")).toEqual([]);
     const request = sendMemberLinkConfirmEmail.mock.calls[0][1] as { confirmLink: string };
     const token = request.confirmLink.replace("https://two42.example/link-account/", "");
     expect(logged()).not.toContain(token);

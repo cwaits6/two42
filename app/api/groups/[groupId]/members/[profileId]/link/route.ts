@@ -20,7 +20,9 @@ const failed = () => json({ error: "Could not send the request." }, 500);
  * database function decides who may ask and that the account is in the same
  * church, on the caller's own client, and moves nothing. This route mints the
  * link's token and mails it to the account holder, whose confirmation is what
- * moves the member's groups, teams and serving dates.
+ * moves the member's groups, teams and serving dates. The request cannot be
+ * answered until it is armed once the email has left, which is also what ends
+ * an earlier request, so a resend that fails leaves the delivered link working.
  */
 export async function POST(
   request: Request,
@@ -129,6 +131,16 @@ export async function POST(
     logError("Link member without an account: the email failed", sendError, { route: "/api/groups/[groupId]/members/[profileId]/link", ids });
     await withdraw();
     return json({ error: INVITE_NOT_SENT }, 500);
+  }
+
+  const { error: armError } = await supabase.rpc("member_account_link_arm", { _request_id: row.request_id });
+  if (armError) {
+    logError("Link member without an account: making the link answerable failed", armError, {
+      route: "/api/groups/[groupId]/members/[profileId]/link",
+      ids,
+    });
+    await withdraw();
+    return failed();
   }
 
   return json({ sent: true }, 200);

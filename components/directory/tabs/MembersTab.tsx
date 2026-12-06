@@ -50,6 +50,12 @@ import { LabelPills } from "@/components/directory/roster/LabelPills";
 import { RemoveMemberDialog } from "@/components/directory/roster/RemoveMemberDialog";
 import { RosterFilterMenu } from "@/components/directory/roster/RosterFilterMenu";
 import type { DirectoryProfile } from "@/lib/types";
+import { createClient } from "@/lib/supabase/client";
+import { logError } from "@/lib/log";
+
+// An invite or a link carries every group the member is in, so the database
+// lets only a church admin, or someone who manages each of those groups, start one.
+const OTHER_GROUPS = "Only a church admin can do this for someone in more than one group.";
 
 function sortKey(m: DirectoryProfile): string {
   return `${m.last_name ?? ""} ${m.preferred_name ?? m.first_name ?? ""}`.trim().toLowerCase();
@@ -97,6 +103,10 @@ function MembersTabInner() {
   const [addingWithoutAccount, setAddingWithoutAccount] = useState(false);
   const [inviting, setInviting] = useState<DirectoryProfile | null>(null);
   const [linking, setLinking] = useState<DirectoryProfile | null>(null);
+  // Whether the viewer may invite or link the member being edited; unknown
+  // until the database answers, and on a failed read.
+  const [convertible, setConvertible] = useState<{ id: string; allowed: boolean } | null>(null);
+  const supabase = useMemo(() => createClient(), []);
   // A directory reload unmounts this tab and the open editor with it, so a
   // saved name, email or phone is reloaded only once the editor closes.
   const detailsSaved = useRef(false);
@@ -104,6 +114,29 @@ function MembersTabInner() {
   useEffect(() => {
     if (personParam && profileMap[personParam]) setSelected(profileMap[personParam]);
   }, [personParam, profileMap]);
+
+  const editingWithoutAccountId = editing?.has_login === false ? editing.id : null;
+  useEffect(() => {
+    if (!editingWithoutAccountId || !scopedGroupId) return;
+    let current = true;
+    supabase
+      .rpc("member_without_account_convertible", { _group_id: scopedGroupId })
+      .then(({ data, error }) => {
+        if (!current) return;
+        if (error) {
+          logError("Failed to read who may be invited to two42", error, {
+            route: "/g/[groupId]/directory",
+            ids: { group: scopedGroupId },
+          });
+          return;
+        }
+        setConvertible({ id: editingWithoutAccountId, allowed: (data ?? []).includes(editingWithoutAccountId) });
+      });
+    return () => {
+      current = false;
+    };
+  }, [supabase, editingWithoutAccountId, scopedGroupId]);
+  const editingConvertible = convertible?.id === editingWithoutAccountId ? convertible.allowed : undefined;
   // The reloaded row, so an edit shows in the open panel.
   const selected = selectedProfile ? (profileMap[selectedProfile.id] ?? selectedProfile) : null;
 
@@ -538,16 +571,18 @@ function MembersTabInner() {
               : undefined
           }
           onInvite={
-            editing.has_login === false
-              ? () => {
+            editing.has_login === false && editingConvertible
+              ? (saved) => {
                   // The reload a saved detail is owed waits for the invite to close: it would unmount it.
-                  setInviting(editing);
+                  // The editor's saved details, not the row it opened with: a save may have changed the email.
+                  setInviting({ ...editing, first_name: saved.firstName, last_name: saved.lastName, email: saved.email });
                   setEditing(null);
                 }
               : undefined
           }
+          accountActionsBlocked={editing.has_login === false && editingConvertible === false ? OTHER_GROUPS : undefined}
           onLink={
-            editing.has_login === false && isLeader
+            editing.has_login === false && isLeader && editingConvertible
               ? () => {
                   setLinking(editing);
                   setEditing(null);

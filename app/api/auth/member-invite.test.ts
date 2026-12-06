@@ -108,91 +108,159 @@ describe("findMemberInvite", () => {
 });
 
 describe("setUpInvitedMember", () => {
-  const setUp = () => setUpInvitedMember(service as unknown as Service, INVITE, "a long password", false);
+  const TOKEN = "a".repeat(64);
+  const setUp = () => setUpInvitedMember(service as unknown as Service, INVITE, TOKEN, "a long password", false);
+  const CLAIM = { data: [{ claim: "claim-1", invite_email: "Nora@example.test", invite_group_id: GROUP }], error: null };
+  type Answer = { data?: unknown; error?: unknown };
+  // The answer each database function gives, by name; a list is used up in order.
+  let answers: Record<string, Answer | Answer[]>;
+  const calls = () => rpc.mock.calls.map(([name]) => name);
 
-  it("gives the member's own auth user the sign-in, then finishes the invite, and creates nobody", async () => {
+  beforeEach(() => {
+    answers = { member_account_invite_claim: CLAIM, member_account_invite_fence: { data: "fence-1" } };
+    rpc.mockImplementation((name: string) => {
+      const answer = answers[name];
+      const next = Array.isArray(answer) ? (answer.length > 1 ? answer.shift() : answer[0]) : answer;
+      return Promise.resolve({ data: next?.data ?? null, error: next?.error ?? null });
+    });
+  });
+
+  it("holds the invite under the token's hash, gives the member's own auth user the sign-in, then finishes under that hold", async () => {
     const res = await setUp();
     expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
+    expect(rpc).toHaveBeenNthCalledWith(1, "member_account_invite_claim", {
+      _request_id: "req-1",
+      _org_id: "org-a",
+      _token_hash: hashToken(TOKEN),
+    });
     expect(updateUserById).toHaveBeenCalledWith("nora", {
       email: "Nora@example.test",
       password: "a long password",
       email_confirm: true,
       ban_duration: "none",
     });
-    expect(rpc).toHaveBeenCalledWith("member_account_invite_complete", { _request_id: "req-1", _org_id: "org-a" });
-    expect(updateUserById.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
+    expect(rpc).toHaveBeenNthCalledWith(2, "member_account_invite_complete", {
+      _request_id: "req-1",
+      _org_id: "org-a",
+      _claim: "claim-1",
+    });
+    expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(updateUserById.mock.invocationCallOrder[0]);
+    expect(updateUserById.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[1]);
     expect(createUser).not.toHaveBeenCalled();
   });
 
-  it("answers account-exists when the address was taken since the invite, and finishes nothing", async () => {
+  it("writes the address the hold returned to the sign-in", async () => {
+    answers.member_account_invite_claim = {
+      data: [{ claim: "claim-1", invite_email: "held@example.test", invite_group_id: GROUP }],
+    };
+    await setUp();
+    expect(updateUserById.mock.calls[0][1]).toMatchObject({ email: "held@example.test" });
+  });
+
+  it.each([
+    ["the invite was replaced, changed or expired", "MC001", 410],
+    ["another setup holds the invite", "MC003", 429],
+    ["the invite is used", "MC004", 409],
+    ["the hold failed", "XX000", 500],
+  ])("changes no sign-in when %s", async (_label, code, status) => {
+    answers.member_account_invite_claim = { error: { code } };
+    expect((await setUp()).status).toBe(status);
+    expect(updateUserById).not.toHaveBeenCalled();
+    expect(calls()).toEqual(["member_account_invite_claim"]);
+  });
+
+  it("answers account-exists when the address was taken since the invite, and lets the hold go", async () => {
     updateUserById.mockResolvedValue({ data: null, error: { code: "email_exists" } });
     const res = await setUp();
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ status: "account_exists" });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(calls()).toEqual(["member_account_invite_claim", "member_account_invite_release"]);
   });
 
-  it("answers beside the password field for a weak password", async () => {
+  it("answers beside the password field for a weak password, and lets the hold go", async () => {
     updateUserById.mockResolvedValue({ data: null, error: { code: "weak_password" } });
     const res = await setUp();
     expect(res.status).toBe(400);
     expect((await res.json()).field).toBe("password");
-    expect(rpc).not.toHaveBeenCalled();
+    expect(calls()).toEqual(["member_account_invite_claim", "member_account_invite_release"]);
   });
 
-  it("takes the sign-in back when the invite cannot be finished", async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: "MC001" } });
+  it("fences the hold, then takes the sign-in back and lets the hold go, when the invite cannot be finished", async () => {
+    answers.member_account_invite_complete = { error: { code: "MC001" } };
     const res = await setUp();
     expect(res.status).toBe(500);
+    expect(calls()).toEqual([
+      "member_account_invite_claim",
+      "member_account_invite_complete",
+      "member_account_invite_fence",
+      "member_account_invite_release",
+    ]);
+    expect(rpc).toHaveBeenNthCalledWith(3, "member_account_invite_fence", {
+      _request_id: "req-1",
+      _org_id: "org-a",
+      _claim: "claim-1",
+    });
     expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
-    expect(rpc).toHaveBeenCalledTimes(1);
+    // The ban lands while the fence still keeps every completion out.
+    expect(updateUserById.mock.invocationCallOrder[1]).toBeLessThan(rpc.mock.invocationCallOrder[3]);
+    expect(rpc).toHaveBeenLastCalledWith("member_account_invite_release", {
+      _request_id: "req-1",
+      _org_id: "org-a",
+      _claim: "fence-1",
+    });
   });
 
   it("keeps the sign-in when the completion committed but its answer was lost", async () => {
-    rpc.mockResolvedValueOnce({ data: null, error: { message: "fetch failed" } });
+    answers.member_account_invite_complete = [{ error: { message: "fetch failed" } }, {}];
     const res = await setUp();
     expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(calls()).toEqual([
+      "member_account_invite_claim",
+      "member_account_invite_complete",
+      "member_account_invite_complete",
+    ]);
     expect(updateUserById).toHaveBeenCalledTimes(1);
   });
 
-  it("takes the sign-in back when the completion fails twice and the member is still without one", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
+  it("keeps the sign-in when both answers were lost but the fence says the setup finished", async () => {
+    answers.member_account_invite_complete = { error: { message: "fetch failed" } };
+    answers.member_account_invite_fence = { data: null };
+    const res = await setUp();
+    expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
+    expect(updateUserById).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the sign-in back when the completion fails twice and the fence says it did not finish", async () => {
+    answers.member_account_invite_complete = { error: { message: "fetch failed" } };
     expect((await setUp()).status).toBe(500);
-    expect(rpc).toHaveBeenCalledTimes(2);
-    // Read once before the sign-in is taken back and once after.
-    expect(filters).toEqual([
-      ["profiles", "id", "nora"],
-      ["profiles", "org_id", "org-a"],
-      ["profiles", "id", "nora"],
-      ["profiles", "org_id", "org-a"],
-    ]);
     expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
   });
 
-  it("gives the sign-in back when another request finished the setup while it was being taken back", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
-    updateUserById.mockImplementation((_id: string, attrs: { ban_duration?: string }) => {
-      if (attrs.ban_duration === "876000h") memberRow = { data: { has_login: true }, error: null };
-      return Promise.resolve({ data: {}, error: null });
-    });
+  it("bans nothing when the fence gives no answer, so a finished setup is never banned", async () => {
+    answers.member_account_invite_complete = { error: { message: "fetch failed" } };
+    answers.member_account_invite_fence = { error: { message: "fetch failed" } };
     expect((await setUp()).status).toBe(500);
-    expect(updateUserById).toHaveBeenCalledTimes(3);
-    expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "none" });
-  });
-
-  it("keeps the sign-in when both answers were lost but the member is an account", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
-    memberRow = { data: { has_login: true }, error: null };
-    const res = await setUp();
-    expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
     expect(updateUserById).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the sign-in alone when nothing can say whether the setup finished", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
-    memberRow = { data: null, error: { message: "fetch failed" } };
+  it("bans nothing when another setup holds the invite by the time this one fails", async () => {
+    answers.member_account_invite_complete = { error: { code: "MC001" } };
+    answers.member_account_invite_fence = { error: { code: "MC001" } };
     expect((await setUp()).status).toBe(500);
     expect(updateUserById).toHaveBeenCalledTimes(1);
+  });
+
+  it("fences and takes the sign-in back when the Auth write fails without a refusal", async () => {
+    updateUserById.mockResolvedValueOnce({ data: null, error: { message: "fetch failed" } });
+    expect((await setUp()).status).toBe(500);
+    expect(calls()).toEqual(["member_account_invite_claim", "member_account_invite_fence", "member_account_invite_release"]);
+    expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
+  });
+
+  it("never logs the token or its hash", async () => {
+    answers.member_account_invite_complete = { error: { code: "MC001" } };
+    await setUp();
+    expect(JSON.stringify(logError.mock.calls)).not.toContain(TOKEN);
+    expect(JSON.stringify(logError.mock.calls)).not.toContain(hashToken(TOKEN));
   });
 });

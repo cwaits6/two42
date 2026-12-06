@@ -6,7 +6,7 @@ import { recordConsent } from "@/lib/integrations/records/intake";
 import { logError } from "@/lib/log";
 import { hashToken, isAccountRequestToken } from "@/lib/members/accountRequests";
 import type { createServiceClient } from "@/lib/supabase/server";
-import { accountExistsResponse } from "./setup-link";
+import { EXPIRED_LINK, accountExistsResponse, setUpResponse } from "./setup-link";
 import type { SetupAccountResponse } from "./setup-response";
 
 type ServiceClient = Awaited<ReturnType<typeof createServiceClient>>;
@@ -84,17 +84,24 @@ export async function findMemberInvite(
 }
 
 const NO_SIGN_IN = "876000h";
-// The completion function's one refusal: the request is gone or expired, or the member's address changed.
+// The database's refusals: the invite is gone, replaced, expired or held under
+// another claim, or the member's address changed (MC001); another setup holds
+// it (MC003); it is used (MC004).
 const REFUSED = "MC001";
+const HELD = "MC003";
+const USED = "MC004";
 
 /**
- * Gives the invited member's auth user the address and password, then marks
- * the member as an account. The invite is used up last, so a failure before
- * that leaves the link live and a retry repeats steps that are safe to repeat.
+ * Gives the invited member's auth user the address and a password, then marks
+ * the member as an account. The setup first claims the invite under the token
+ * it validated, so while it runs nothing can replace that token, change the
+ * member's address or start a second setup. The invite is used up last, so a
+ * failure before that releases the claim and leaves the link live for a retry.
  */
 export async function setUpInvitedMember(
   service: ServiceClient,
   invite: LiveMemberInvite,
+  token: string,
   password: string,
   share: boolean,
 ): Promise<NextResponse> {
@@ -102,87 +109,109 @@ export async function setUpInvitedMember(
   const failed = () =>
     NextResponse.json<SetupAccountResponse>({ error: "Couldn't create your account." }, { status: 500 });
 
+  const { data: claimRows, error: claimError } = await service.rpc("member_account_invite_claim", {
+    _request_id: invite.id,
+    _org_id: invite.orgId,
+    _token_hash: hashToken(token),
+  });
+  if (claimError) {
+    if (claimError.code === USED) return setUpResponse();
+    if (claimError.code === REFUSED) return NextResponse.json<SetupAccountResponse>(EXPIRED_LINK, { status: 410 });
+    // 429 asks the person to wait a minute and try again.
+    if (claimError.code === HELD) {
+      return NextResponse.json<SetupAccountResponse>({ error: "Couldn't create your account." }, { status: 429 });
+    }
+    logError("Setup account: holding the member invite failed", claimError, { route: "/api/auth/setup-account", ids });
+    return failed();
+  }
+  const claimed = claimRows?.[0];
+  if (!claimed?.claim) {
+    logError("Setup account: holding the member invite returned no claim", undefined, { route: "/api/auth/setup-account", ids });
+    return failed();
+  }
+  let claim: string = claimed.claim;
+
+  // A failed release only keeps the link busy until the hold lapses.
+  const release = async () => {
+    const { error } = await service.rpc("member_account_invite_release", {
+      _request_id: invite.id,
+      _org_id: invite.orgId,
+      _claim: claim,
+    });
+    if (error) logError("Setup account: releasing the member invite failed", error, { route: "/api/auth/setup-account", ids });
+  };
+
+  const finished = async (): Promise<NextResponse> => {
+    if (share && recordsIntegrationEnabled()) {
+      await recordConsent(invite.orgId, invite.memberId).catch((err) =>
+        logError("Setup account: saving the records consent failed", err, { route: "/api/auth/setup-account", ids }),
+      );
+    }
+    return NextResponse.json<SetupAccountResponse>({ redirect: groupPath(invite.groupId, "/dashboard") });
+  };
+
+  /**
+   * Takes back the sign-in a setup that did not finish may have given. The
+   * fence answers whether it finished after all, and otherwise swaps the claim
+   * so no completion of this request lands after the ban, while still keeping
+   * every other setup out. With no answer from it nothing is banned: the
+   * person cannot have finished, the link stays unused, and opening it again
+   * repeats the setup once the hold lapses.
+   */
+  const takeBack = async (): Promise<NextResponse> => {
+    const { data: fence, error: fenceError } = await service.rpc("member_account_invite_fence", {
+      _request_id: invite.id,
+      _org_id: invite.orgId,
+      _claim: claim,
+    });
+    if (fenceError) {
+      logError("Setup account: fencing the member invite failed", fenceError, { route: "/api/auth/setup-account", ids });
+      return failed();
+    }
+    if (fence === null) return finished();
+    claim = fence;
+    const { error: banError } = await service.auth.admin.updateUserById(invite.memberId, {
+      ban_duration: NO_SIGN_IN,
+    });
+    if (banError) logError("Setup account: taking the sign-in back failed", banError, { route: "/api/auth/setup-account", ids });
+    await release();
+    return failed();
+  };
+
   const { error: updateError } = await service.auth.admin.updateUserById(invite.memberId, {
-    email: invite.email,
+    email: claimed.invite_email,
     password,
     email_confirm: true,
     ban_duration: "none",
   });
   if (updateError) {
-    if (updateError.code === "email_exists") return accountExistsResponse();
-    if (updateError.code === "weak_password") {
+    // A refused Auth write gave no sign-in; any other failure may have, and
+    // takeBack() decides whether to take it back.
+    if (updateError.code === "email_exists" || updateError.code === "weak_password") {
+      await release();
+      if (updateError.code === "email_exists") return accountExistsResponse();
       return NextResponse.json<SetupAccountResponse>(
         { field: "password", error: PASSWORD_AUTH_ERRORS.weak_password },
         { status: 400 },
       );
     }
     logError("Setup account: giving the member a sign-in failed", updateError, { route: "/api/auth/setup-account", ids });
-    return failed();
+    return takeBack();
   }
 
   const complete = () =>
-    service.rpc("member_account_invite_complete", { _request_id: invite.id, _org_id: invite.orgId });
-  // Whether the profile says setup finished; null when it cannot be read.
-  const readFinished = async (): Promise<boolean | null> => {
-    const { data: member, error: memberError } = await service
-      .from("profiles")
-      .select("has_login")
-      .eq("id", invite.memberId)
-      .eq("org_id", invite.orgId)
-      .maybeSingle();
-    if (memberError || !member) {
-      logError("Setup account: reading whether the member invite finished failed", memberError, {
-        route: "/api/auth/setup-account",
-        ids,
-      });
-      return null;
-    }
-    return member.has_login;
-  };
+    service.rpc("member_account_invite_complete", { _request_id: invite.id, _org_id: invite.orgId, _claim: claim });
   let { error: completeError } = await complete();
   if (completeError && completeError.code !== REFUSED) {
     // An error other than a refusal can arrive after the write committed.
-    // Repeating the call is safe and answers whether it did, so an account
-    // that finished setup is never banned below.
-    logError("Setup account: finishing the member invite failed, trying once more", completeError, {
-      route: "/api/auth/setup-account",
-      ids,
-    });
+    // Repeating it under the same claim is safe.
+    logError("Setup account: finishing the member invite failed, trying once more", completeError, { route: "/api/auth/setup-account", ids });
     ({ error: completeError } = await complete());
-  }
-  if (completeError && completeError.code !== REFUSED) {
-    // Still no answer. A finished setup cannot be repaired from its used link,
-    // so the sign-in is taken back only once the profile says it did not finish.
-    const finished = await readFinished();
-    if (finished === null) return failed();
-    if (finished) completeError = null;
   }
   if (completeError) {
     logError("Setup account: finishing the member invite failed", completeError, { route: "/api/auth/setup-account", ids });
-    // The profile still says the person cannot sign in, so the sign-in just given is taken back.
-    const { error: banError } = await service.auth.admin.updateUserById(invite.memberId, {
-      ban_duration: NO_SIGN_IN,
-    });
-    if (banError) {
-      logError("Setup account: taking the sign-in back failed", banError, { route: "/api/auth/setup-account", ids });
-      return failed();
-    }
-    // A second request on the same link can finish setup while this one is
-    // failing, and a finished account cannot be repaired from its used link.
-    if (await readFinished()) {
-      const { error: liftError } = await service.auth.admin.updateUserById(invite.memberId, { ban_duration: "none" });
-      if (liftError) {
-        logError("Setup account: giving the sign-in back failed", liftError, { route: "/api/auth/setup-account", ids });
-      }
-    }
-    return failed();
+    return takeBack();
   }
 
-  if (share && recordsIntegrationEnabled()) {
-    await recordConsent(invite.orgId, invite.memberId).catch((err) =>
-      logError("Setup account: saving the records consent failed", err, { route: "/api/auth/setup-account", ids }),
-    );
-  }
-
-  return NextResponse.json<SetupAccountResponse>({ redirect: groupPath(invite.groupId, "/dashboard") });
+  return finished();
 }

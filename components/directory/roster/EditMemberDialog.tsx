@@ -61,10 +61,15 @@ interface EditMemberDialogProps {
    * edits. Their role is not offered: a leader needs a sign-in.
    */
   withoutAccount?: WithoutAccountDraft;
-  /** Opens the invite for a member without an account; absent when the viewer may not send one. */
-  onInvite?: () => void;
+  /**
+   * Opens the invite for a member without an account, with the details as
+   * saved; absent when the viewer may not send one.
+   */
+  onInvite?: (saved: WithoutAccountDraft) => void;
   /** Opens the link request for a member without an account; absent unless the viewer leads the group. */
   onLink?: () => void;
+  /** Why the viewer cannot invite or link this member, shown in place of those actions. */
+  accountActionsBlocked?: string;
   /** Resolves to messages for the name, email and phone fields when those were refused. */
   onSave: (changes: EditMemberChanges) => Promise<WithoutAccountErrors | null | void>;
 }
@@ -83,6 +88,7 @@ export function EditMemberDialog({
   withoutAccount,
   onInvite,
   onLink,
+  accountActionsBlocked,
   onSave,
 }: EditMemberDialogProps) {
   // Mounted fresh per person (keyed by the caller), so the draft starts
@@ -105,6 +111,17 @@ export function EditMemberDialog({
       return next;
     });
   }
+
+  // Invite and Link start from what is saved, so they wait for any change here
+  // to be saved or cancelled rather than drop it.
+  const unsaved =
+    (details !== undefined &&
+      savedDetails !== undefined &&
+      (Object.keys(details) as (keyof WithoutAccountDraft)[]).some(
+        (field) => details[field].trim() !== savedDetails[field].trim(),
+      )) ||
+    draftLabels.size !== appliedLabelIds.size ||
+    [...draftLabels].some((id) => !appliedLabelIds.has(id));
 
   async function save() {
     if (details) {
@@ -163,28 +180,40 @@ export function EditMemberDialog({
             />
           )}
 
-          {details && (onInvite || onLink) && (
+          {details && (onInvite || onLink || accountActionsBlocked) && (
             <section aria-labelledby="member-two42-account" className="space-y-3">
               <h3 id="member-two42-account" className="text-base font-medium">
                 two42 account
               </h3>
-              <p className="text-base text-muted-foreground">
-                {onLink
-                  ? "Invite them to set up an account, or link them to the account they already have. Either way they keep their groups, teams and serving dates."
-                  : "Invite them to set up an account. They keep their groups, teams and serving dates."}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {onInvite && (
-                  <Button type="button" variant="outline" onClick={onInvite} disabled={saving}>
-                    Invite to two42
-                  </Button>
-                )}
-                {onLink && (
-                  <Button type="button" variant="outline" onClick={onLink} disabled={saving}>
-                    Link to account
-                  </Button>
-                )}
-              </div>
+              {accountActionsBlocked ? (
+                <p className="text-base text-muted-foreground">{accountActionsBlocked}</p>
+              ) : (
+                <>
+                  <p className="text-base text-muted-foreground">
+                    {onLink
+                      ? "Invite them to set up an account, or link them to the account they already have. Either way they keep their groups, teams and serving dates."
+                      : "Invite them to set up an account. They keep their groups, teams and serving dates."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {onInvite && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => onInvite(savedDetails ?? details)}
+                        disabled={saving || unsaved}
+                      >
+                        Invite to two42
+                      </Button>
+                    )}
+                    {onLink && (
+                      <Button type="button" variant="outline" onClick={onLink} disabled={saving || unsaved}>
+                        Link to account
+                      </Button>
+                    )}
+                  </div>
+                  {unsaved && <p className="text-base text-muted-foreground">Save your changes first.</p>}
+                </>
+              )}
             </section>
           )}
 

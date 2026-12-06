@@ -15,10 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
 import {
   INVITE_DECLINED,
+  INVITE_ELSEWHERE,
   INVITE_HAS_ACCOUNT,
   INVITE_IN_USE,
   INVITE_LIMIT,
   INVITE_NOT_SENT,
+  INVITE_SETTING_UP,
   type MemberAccountResponse,
 } from "@/app/api/groups/[groupId]/members/[profileId]/response";
 import { EMAIL } from "@/lib/emailAddress";
@@ -45,6 +47,8 @@ const REFUSALS = new Set([
   INVITE_IN_USE,
   INVITE_NOT_SENT,
   INVITE_LIMIT,
+  INVITE_ELSEWHERE,
+  INVITE_SETTING_UP,
 ]);
 
 /** Sends a member without an account the email that sets up their account. */

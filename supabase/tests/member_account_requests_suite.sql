@@ -5,9 +5,10 @@
 -- the rows it left untouched.
 --
 -- Lena leads group one, Mona holds Manage members in it and Pat is a plain
--- member with an account. Otto leads group two. Quin has an account and is in
--- no group. Nora and Ned are members without an account in group one; Ned is
--- in group two as well. Org B has its own owner, who is also Bea's church.
+-- member with an account. Otto leads group two, and Leo leads both. Quin has
+-- an account and is in no group. Nora and Ned are members without an account
+-- in group one; Ned is in group two as well. Org B has its own owner, who is
+-- also Bea's church.
 --
 -- Run locally through the shared stack's container (never `supabase test db`):
 --
@@ -16,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(102);
+select plan(141);
 
 do $$
 declare
@@ -29,6 +30,7 @@ declare
   mona uuid := gen_random_uuid();
   pat uuid := gen_random_uuid();
   otto uuid := gen_random_uuid();
+  leo uuid := gen_random_uuid();
   quin uuid := gen_random_uuid();
   nora uuid := gen_random_uuid();
   ned uuid := gen_random_uuid();
@@ -50,6 +52,7 @@ begin
     (org_a, 'Mona', 'mona@macct.example.test', 'approved'),
     (org_a, 'Pat', 'pat@macct.example.test', 'approved'),
     (org_a, 'Otto', 'otto@macct.example.test', 'approved'),
+    (org_a, 'Leo', 'leo@macct.example.test', 'approved'),
     (org_a, 'Quin', 'quin@macct.example.test', 'approved'),
     (org_b, 'Bea', 'bea@macct.example.test', 'approved'),
     (org_a, 'Ivy', 'waiting@macct.example.test', 'pending'),
@@ -63,16 +66,19 @@ begin
     (mona, 'mona@macct.example.test'),
     (pat, 'pat@macct.example.test'),
     (otto, 'otto@macct.example.test'),
+    (leo, 'leo@macct.example.test'),
     (quin, 'quin@macct.example.test');
 
   update public.profiles set first_name = 'Lena', last_name = 'Lead' where id = lena;
+  update public.profiles set first_name = 'Leo', last_name = 'Long' where id = leo;
 
   insert into public.groups (org_id, name) values (org_a, 'group one') returning id into g1;
   insert into public.groups (org_id, name) values (org_a, 'group two') returning id into g2;
   insert into public.groups (org_id, name) values (org_b, 'group b') returning id into gb;
   insert into public.group_members (org_id, group_id, profile_id, role) values
     (org_a, g1, lena, 'leader'), (org_a, g1, mona, 'member'), (org_a, g1, pat, 'member'),
-    (org_a, g2, otto, 'leader'), (org_b, gb, owner_b, 'leader');
+    (org_a, g2, otto, 'leader'), (org_a, g1, leo, 'leader'), (org_a, g2, leo, 'leader'),
+    (org_b, gb, owner_b, 'leader');
   insert into public.group_member_permissions (org_id, group_id, profile_id, permission)
     values (org_a, g1, mona, 'members');
 
@@ -117,6 +123,7 @@ begin
   perform set_config('ma.mona', mona::text, true);
   perform set_config('ma.pat', pat::text, true);
   perform set_config('ma.otto', otto::text, true);
+  perform set_config('ma.leo', leo::text, true);
   perform set_config('ma.quin', quin::text, true);
   perform set_config('ma.nora', nora::text, true);
   perform set_config('ma.ned', ned::text, true);
@@ -210,6 +217,61 @@ begin
   return n;
 end $$;
 
+-- A setup's hold on a member's open invite, taken with _token: the claim, or the SQLSTATE.
+create function pg_temp.claim(_token text, _org text default 'org_a') returns text language plpgsql as $$
+declare r text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+  set local role service_role;
+  begin
+    select c.claim::text into r
+    from public.member_account_invite_claim(pg_temp.id('invite'), pg_temp.id(_org), pg_temp.hash(_token)) c;
+  exception when others then r := sqlstate;
+  end;
+  set local role none;
+  return r;
+end $$;
+
+create function pg_temp.complete(_claim text, _org text default 'org_a') returns text language sql as $$
+  select pg_temp.serve(format('select public.member_account_invite_complete(%L, %L, %L)',
+    pg_temp.id('invite'), pg_temp.id(_org), _claim));
+$$;
+
+-- How many requests are left once _who has opened a fresh invite and withdrawn it. Undone afterwards.
+create function pg_temp.left_after_fresh_withdraw(_who text, _group text, _member text, _email text)
+  returns bigint language plpgsql as $$
+declare n bigint; req uuid;
+begin
+  perform pg_temp.enter(_who);
+  begin
+    execute pg_temp.invite_sql(_group, _member, _email) into req;
+    perform public.member_account_request_withdraw(req);
+    set local role none;
+    select count(*) into n from public.member_account_requests where id = req;
+    raise exception using errcode = 'P0U01';
+  exception when sqlstate 'P0U01' then null;
+  end;
+  set local role none;
+  return n;
+end $$;
+
+-- A link request made answerable by _who, as the route does once its email has left.
+create function pg_temp.link_arm_sql(_token text) returns text language sql stable as $$
+  select format('select public.member_account_link_arm(%L)',
+    (select id from public.member_account_requests where token_hash = pg_temp.hash(_token)));
+$$;
+
+-- The members without an account in _group whom _who may invite or link.
+create function pg_temp.convertible(_who text, _group text) returns uuid[] language plpgsql as $$
+declare r uuid[];
+begin
+  perform pg_temp.enter(_who);
+  select coalesce(array_agg(x order by x), '{}') into r
+  from public.member_without_account_convertible(pg_temp.id(_group)) x;
+  set local role none;
+  return r;
+end $$;
+
 create function pg_temp.link_sql(_group text, _who text, _account text, _token text) returns text language sql stable as $$
   select format('select * from public.member_without_account_link_request(%L, %L, %L, %L)',
     pg_temp.id(_group), pg_temp.id(_who), pg_temp.id(_account), pg_temp.hash(_token));
@@ -248,16 +310,25 @@ select ok(
     and not has_function_privilege('anon', 'public.member_without_account_link_confirm(text)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_decline(text)', 'execute')
     and not has_function_privilege('anon', 'public.member_account_request_withdraw(uuid)', 'execute')
-    and not has_function_privilege('anon', 'public.member_account_invite_complete(uuid, uuid)', 'execute')
-    and not has_function_privilege('anon', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute'),
+    and not has_function_privilege('anon', 'public.member_account_invite_complete(uuid, uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute')
+    and not has_function_privilege('anon', 'public.member_account_link_arm(uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.member_without_account_convertible(uuid)', 'execute'),
   'a signed-out visitor can call none of the functions');
 select ok(
-  not has_function_privilege('authenticated', 'public.member_account_invite_complete(uuid, uuid)', 'execute')
+  not has_function_privilege('authenticated', 'public.member_account_invite_complete(uuid, uuid, uuid)', 'execute')
     and not has_function_privilege('authenticated', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute')
+    and not has_function_privilege('authenticated', 'public.member_account_invite_claim(uuid, uuid, text)', 'execute')
+    and not has_function_privilege('authenticated', 'public.member_account_invite_fence(uuid, uuid, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.member_account_invite_release(uuid, uuid, uuid)', 'execute')
     and not has_function_privilege('authenticated', 'public.member_account_link_resolve(text)', 'execute')
-    and has_function_privilege('service_role', 'public.member_account_invite_complete(uuid, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.member_without_account_caller_holds_all_groups(uuid, uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.member_account_invite_complete(uuid, uuid, uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.member_account_invite_claim(uuid, uuid, text)', 'execute')
+    and has_function_privilege('service_role', 'public.member_account_invite_fence(uuid, uuid, uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.member_account_invite_release(uuid, uuid, uuid)', 'execute')
     and has_function_privilege('service_role', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute'),
-  'only the server gives an invite its link or finishes it, and no client resolves a link on its own');
+  'only the server gives an invite its link, holds it or finishes it, and no client resolves a link on its own');
 
 -- ── Who may invite ──────────────────────────────────────────────────────────
 select is(pg_temp.try('pat', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test')), 'MA001',
@@ -271,15 +342,35 @@ select is(pg_temp.try('otto', pg_temp.invite_sql('g2', 'nora', 'nora@macct.examp
 select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'pat', 'pat2@macct.example.test')), 'MA002',
   'a person who already has an account cannot be invited');
 
+-- ── A member in more than one group ─────────────────────────────────────────
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'ned', 'ned@macct.example.test')), 'MA001',
+  'a leader of only one of the member''s two groups cannot invite them, and is told only that it is not allowed');
+select is(pg_temp.try('mona', pg_temp.invite_sql('g1', 'ned', 'ned@macct.example.test')), 'MA001',
+  'nor can Manage members in only one of them');
+select is(pg_temp.try('leo', pg_temp.invite_sql('g1', 'ned', 'ned@macct.example.test')), 'rows:1',
+  'a leader of both groups can invite them');
+select is(pg_temp.try('owner_a', pg_temp.invite_sql('g1', 'ned', 'ned@macct.example.test')), 'rows:1',
+  'and so can a church admin');
+select is(pg_temp.convertible('lena', 'g1'), array[pg_temp.id('nora')],
+  'a leader of one group is offered the actions only for the members in no other group');
+select is(pg_temp.convertible('leo', 'g1'),
+  (select array_agg(x order by x) from unnest(array[pg_temp.id('nora'), pg_temp.id('ned')]) x),
+  'a leader of every group the members are in is offered them for both');
+select is(pg_temp.convertible('owner_a', 'g1'),
+  (select array_agg(x order by x) from unnest(array[pg_temp.id('nora'), pg_temp.id('ned')]) x),
+  'and so is a church admin');
+select is(pg_temp.convertible('pat', 'g1'), '{}'::uuid[], 'a plain member is offered nothing');
+select is(pg_temp.convertible('owner_b', 'g1'), '{}'::uuid[], 'nor is another church''s admin');
+
 -- ── Which addresses an invite refuses ───────────────────────────────────────
 select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'not an address')), 'MA004',
   'an invite needs an address');
 select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'Pat@macct.example.test')), 'MA003',
   'an address that already has an account in this church is refused, whatever its letter case');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'bea@macct.example.test')), 'MA003',
-  'an address that has an account in another church is refused');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'elsewhere@macct.example.test')), 'MA003',
-  'an address approved in another church is refused');
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'bea@macct.example.test')), 'MA008',
+  'an address that has an account in another church is refused, with an answer of its own');
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'elsewhere@macct.example.test')), 'MA008',
+  'an address approved in another church is refused the same way');
 select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'declined@macct.example.test')), 'MA005',
   'an address a church admin declined stays refused');
 select is(pg_temp.try('owner_a', pg_temp.invite_sql('g1', 'nora', 'declined@macct.example.test')), 'MA005',
@@ -370,8 +461,10 @@ select is(
 select is(pg_temp.requests(), 1::bigint, 'and leaves it in place too');
 select is(pg_temp.left_after_withdraw('mona', pg_temp.open_invite('nora')), 1::bigint,
   'measured the same way, someone else''s withdrawal removes nothing');
-select is(pg_temp.left_after_withdraw('lena', pg_temp.open_invite('nora')), 0::bigint,
-  'whoever opened a request can withdraw it');
+select is(pg_temp.left_after_withdraw('lena', pg_temp.open_invite('nora')), 1::bigint,
+  'a request whose link has been sent cannot be withdrawn, even by whoever opened it');
+select is(pg_temp.left_after_fresh_withdraw('owner_a', 'g1', 'ned', 'ned@macct.example.test'), 0::bigint,
+  'whoever opened a request whose email never left can withdraw it');
 
 -- ── Finishing an invite ─────────────────────────────────────────────────────
 select set_config('ma.invite',
@@ -380,23 +473,62 @@ select set_config('ma.nora_before', pg_temp.holdings('nora'), true);
 select set_config('ma.people_before', (select count(*)::text from public.profiles), true);
 
 select is(
-  pg_temp.try('lena', format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
-  '42501', 'a leader cannot finish an invite themselves');
-select is(
-  pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_b'))),
-  'MC001', 'the server cannot finish it under another church''s id');
+  pg_temp.try('lena', format('select * from public.member_account_invite_claim(%L, %L, %L)',
+    pg_temp.id('invite'), pg_temp.id('org_a'), pg_temp.hash('t-lena'))),
+  '42501', 'a leader cannot start a setup themselves');
+select is(pg_temp.claim('t-lena', 'org_b'), 'MC001', 'the server cannot hold the invite under another church''s id');
+select is(pg_temp.claim('t-mona'), 'MC001', 'nor with a link that was replaced');
 update public.profiles set email = 'someone.else@macct.example.test' where id = pg_temp.id('nora');
-select is(
-  pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
-  'MC001', 'an invite cannot be finished once the member''s address has been changed');
-select is(
-  (select has_login from public.profiles where id = pg_temp.id('nora')), false,
-  'and the member still has no sign-in');
+select is(pg_temp.claim('t-lena'), 'MC001', 'nor once the member''s address has been changed');
 update public.profiles set email = 'nora.nolan@macct.example.test' where id = pg_temp.id('nora');
 
+select set_config('ma.held', pg_temp.claim('t-lena'), true);
+select ok(current_setting('ma.held') ~ '^[0-9a-f-]{36}$', 'the server holds the invite with the emailed link');
+select is(pg_temp.claim('t-lena'), 'MC003', 'a second setup cannot start while one holds it');
+select is(pg_temp.arm('nora', 't-swap'), 'MC002', 'the invite cannot be given a new link while held');
 select is(
-  pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
-  'done', 'the server finishes the invite');
+  (select token_hash from public.member_account_requests where id = pg_temp.id('invite')), pg_temp.hash('t-lena'),
+  'so the link that was validated is the one being set up');
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'nora.nolan@macct.example.test')), 'MA007',
+  'nor sent again');
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'nora.new@macct.example.test')), 'MA007',
+  'nor sent to another address');
+select is(
+  pg_temp.try('lena', format('select public.group_member_without_account_update(%L, %L, %L, %L, %L, %L)',
+    pg_temp.id('g1'), pg_temp.id('nora'), 'Nora', 'Nolan', 'nora.edit@macct.example.test', '')),
+  'MA007', 'and the member''s address cannot be changed while the setup writes it to the sign-in');
+select is(
+  pg_temp.try('lena', format('select public.member_account_invite_complete(%L, %L, %L)',
+    pg_temp.id('invite'), pg_temp.id('org_a'), current_setting('ma.held'))),
+  '42501', 'a leader cannot finish an invite themselves');
+select is(pg_temp.complete(current_setting('ma.held'), 'org_b'), 'MC001',
+  'the server cannot finish it under another church''s id');
+select is(pg_temp.complete(gen_random_uuid()::text), 'MC001', 'nor under a claim that does not hold it');
+
+select set_config('ma.fence',
+  (select pg_temp.serve(format('select set_config(%L, public.member_account_invite_fence(%L, %L, %L)::text, true)',
+     'ma.fenced', pg_temp.id('invite'), pg_temp.id('org_a'), current_setting('ma.held')))), true);
+select ok(current_setting('ma.fenced') ~ '^[0-9a-f-]{36}$', 'a failing setup fences the invite before it takes the sign-in back');
+select is(pg_temp.complete(current_setting('ma.held')), 'MC001',
+  'after which a completion under the old claim cannot land');
+select is(pg_temp.claim('t-lena'), 'MC003', 'and no other setup can start before the sign-in is taken back');
+select is(
+  pg_temp.serve(format('select public.member_account_invite_release(%L, %L, %L)',
+    pg_temp.id('invite'), pg_temp.id('org_a'), current_setting('ma.fenced'))),
+  'done', 'the setup then lets the invite go');
+select is(
+  (select row(claim_id, claimed_at, used_at)::text from public.member_account_requests where id = pg_temp.id('invite')),
+  '(,,)', 'leaving it unused and free for the link to be opened again');
+select is((select has_login from public.profiles where id = pg_temp.id('nora')), false,
+  'and the member still has no sign-in');
+
+select set_config('ma.stale', pg_temp.claim('t-lena'), true);
+update public.member_account_requests set claimed_at = claimed_at - interval '6 minutes' where id = pg_temp.id('invite');
+select set_config('ma.held', pg_temp.claim('t-lena'), true);
+select ok(current_setting('ma.held') ~ '^[0-9a-f-]{36}$', 'a hold lapses, so a setup that died holding one does not block the link for good');
+select is(pg_temp.complete(current_setting('ma.stale')), 'MC001', 'and the lapsed setup can no longer finish');
+
+select is(pg_temp.complete(current_setting('ma.held')), 'done', 'the server finishes the invite under its hold');
 select is(
   (select row(has_login, email_event_reminders, email_supper_club, org_id)::text
      from public.profiles where id = pg_temp.id('nora')),
@@ -409,16 +541,20 @@ select is((select count(*)::text from public.profiles), current_setting('ma.peop
 select isnt(
   (select used_at from public.member_account_requests where id = pg_temp.id('invite')), null,
   'the invite is used up');
-select is(
-  pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
-  'done', 'finishing it a second time changes nothing and raises nothing');
+select is(pg_temp.complete(current_setting('ma.held')), 'done',
+  'finishing it a second time under the same hold changes nothing and raises nothing');
 update public.profiles set email_supper_club = false where id = pg_temp.id('nora');
-select is(
-  pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
-  'done', 'nor does finishing it again after the person turned Supper club email off');
+select is(pg_temp.complete(current_setting('ma.held')), 'done',
+  'nor does finishing it again after the person turned Supper club email off');
 select is(
   (select email_supper_club from public.profiles where id = pg_temp.id('nora')), false,
   'which stays off');
+select is(
+  pg_temp.serve(format('select set_config(%L, coalesce(public.member_account_invite_fence(%L, %L, %L)::text, %L), true)',
+    'ma.after', pg_temp.id('invite'), pg_temp.id('org_a'), current_setting('ma.held'), 'finished')),
+  'done', 'a fence after the setup finished raises nothing');
+select is(current_setting('ma.after'), 'finished', 'and says the setup finished, so nothing is taken back');
+select is(pg_temp.claim('t-lena'), 'MC004', 'a used invite cannot be held again');
 select is(
   pg_temp.serve(format('select public.member_account_invite_arm(%L, %L, %L)',
     pg_temp.id('invite'), pg_temp.id('org_a'), pg_temp.hash('t-late'))),
@@ -435,15 +571,17 @@ select is(pg_temp.try('owner_b', pg_temp.link_sql('g1', 'ned', 'bea', 'l-b')), '
   'another church''s admin cannot link');
 select is(pg_temp.try('lena', pg_temp.link_sql('g2', 'ned', 'pat', 'l-lena')), 'ML002',
   'a leader cannot link through a group they do not lead');
+select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'ned', 'pat', 'l-lena')), 'ML002',
+  'a leader of only one of the member''s two groups cannot link them');
 select is(pg_temp.try('otto', pg_temp.link_sql('g2', 'nora', 'pat', 'l-otto')), 'ML003',
   'a leader cannot link a person who is not a member without an account in their group');
 select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'pat', 'quin', 'l-lena')), 'ML003',
   'a person with an account cannot be linked away');
-select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'ned', 'bea', 'l-lena')), 'ML004',
+select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'bea', 'l-leo')), 'ML004',
   'a leader cannot link to an account in another church');
 select is(pg_temp.try('owner_a', pg_temp.link_sql('g1', 'ned', 'bea', 'l-admin')), 'ML004',
   'and neither can a church admin');
-select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'ned', 'ned', 'l-lena')), 'ML004',
+select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'ned', 'l-leo')), 'ML004',
   'a member without an account is not an account to link to');
 select is(pg_temp.requests(), 1::bigint, 'no refusal leaves a request behind');
 
@@ -452,8 +590,8 @@ select set_config('ma.ned_before', pg_temp.holdings('ned'), true);
 select set_config('ma.pat_before', pg_temp.holdings('pat'), true);
 select is(pg_temp.try('owner_a', pg_temp.link_sql('g1', 'ned', 'quin', 'l-admin')), 'rows:1',
   'a church admin can ask');
-select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'ned', 'pat', 'l-first'), true), 'rows:1',
-  'a leader of the group can ask');
+select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'pat', 'l-first'), true), 'rows:1',
+  'a leader of every group the member is in can ask');
 select is(pg_temp.holdings('ned'), current_setting('ma.ned_before'), 'asking moves nothing off the member');
 select is(pg_temp.holdings('pat'), current_setting('ma.pat_before'), 'and nothing onto the account');
 select ok(
@@ -462,8 +600,17 @@ select ok(
      from public.member_account_requests where token_hash = pg_temp.hash('l-first')),
   'the request names the account and lasts a week');
 
+-- ── A request is answerable once its email has left ─────────────────────────
+select is(
+  pg_temp.try('pat', format('select * from public.member_without_account_link_preview(%L)', pg_temp.hash('l-first'))),
+  'ML001', 'the account holder cannot answer a request whose email has not left');
+select is(pg_temp.try('lena', pg_temp.link_arm_sql('l-first')), 'ML006',
+  'only whoever asked can make it answerable');
+select is(pg_temp.try('leo', pg_temp.link_arm_sql('l-first'), true), 'rows:1',
+  'whoever asked makes it answerable once the email has left');
+
 -- ── Only the account holder answers ─────────────────────────────────────────
-select is(pg_temp.try('lena', pg_temp.confirm_sql('l-first')), 'ML001',
+select is(pg_temp.try('leo', pg_temp.confirm_sql('l-first')), 'ML001',
   'the leader who asked cannot confirm it');
 select is(pg_temp.try('owner_a', pg_temp.confirm_sql('l-first')), 'ML001',
   'a church admin who is not the account holder cannot confirm it');
@@ -487,7 +634,7 @@ select pg_temp.enter('pat');
 select is(
   (select row(member_name, group_name, requester_name)::text
      from public.member_without_account_link_preview(pg_temp.hash('l-first'))),
-  '("Ned Nash","group one","Lena Lead")',
+  '("Ned Nash","group one","Leo Long")',
   'the account holder is shown the member, the group and who asked');
 set local role none;
 
@@ -508,9 +655,16 @@ select is(pg_temp.try('pat', pg_temp.confirm_sql('l-first')), 'ML001', 'a declin
 select is(pg_temp.holdings('ned'), current_setting('ma.ned_before'), 'declining moves nothing');
 
 -- ── Confirming ──────────────────────────────────────────────────────────────
-select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'ned', 'pat', 'l-old'), true), 'rows:1', 'the leader asks again');
-select is(pg_temp.try('lena', pg_temp.link_sql('g1', 'ned', 'pat', 'l-second'), true), 'rows:1', 'and once more');
-select is(pg_temp.try('pat', pg_temp.confirm_sql('l-old')), 'ML001', 'the replaced link no longer works');
+select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'pat', 'l-old'), true), 'rows:1', 'the leader asks again');
+select is(pg_temp.try('leo', pg_temp.link_arm_sql('l-old'), true), 'rows:1', 'and the email leaves');
+select is(pg_temp.try('leo', pg_temp.link_sql('g1', 'ned', 'pat', 'l-second'), true), 'rows:1', 'and asks once more');
+select is(
+  pg_temp.try('pat', format('select * from public.member_without_account_link_preview(%L)', pg_temp.hash('l-old'))),
+  'rows:1', 'until the new email has left, the link already delivered still works');
+select is(pg_temp.left_after_withdraw('leo', (select id from public.member_account_requests where token_hash = pg_temp.hash('l-old'))),
+  1::bigint, 'and a failed resend cannot withdraw it');
+select is(pg_temp.try('leo', pg_temp.link_arm_sql('l-second'), true), 'rows:1', 'the new email leaves');
+select is(pg_temp.try('pat', pg_temp.confirm_sql('l-old')), 'ML001', 'and the replaced link no longer works');
 
 select set_config('ma.people_before', (select count(*)::text from public.profiles), true);
 select is(pg_temp.try('pat', pg_temp.confirm_sql('l-second'), true), 'rows:1', 'the account holder confirms');

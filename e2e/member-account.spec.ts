@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "./fixtures/auth";
-import { GROUP_B, PERSONAS } from "./fixtures/personas";
+import { GROUP_B, GROUP_C, PERSONAS } from "./fixtures/personas";
 
 // The seed has nobody without an account, so the hooks add Nia Newell to
-// Group B the way the app adds one, and remove her afterwards. No email is
+// Group B the way the app adds one, and remove her afterwards; one test also
+// puts her in Group C for its duration. No email is
 // sent: the tests stop at the dialogs, and the refused requests never reach one.
 test.describe.configure({ mode: "serial" });
 
@@ -12,6 +13,14 @@ const NIA_ID = "b0000000-0000-0000-0000-0000000000f1";
 const NIA = "Nia Newell";
 const DIRECTORY = `/g/${GROUP_B}/directory`;
 const { oneGroup, leadsB } = PERSONAS;
+
+const ALSO_IN_C_SQL = `
+  insert into public.group_members (org_id, group_id, profile_id, role)
+    select g.org_id, g.id, '${NIA_ID}', 'member' from public.groups g where g.id = '${GROUP_C}';
+`;
+const NOT_IN_C_SQL = `
+  delete from public.group_members where group_id = '${GROUP_C}' and profile_id = '${NIA_ID}';
+`;
 
 const DROP_SQL = `
   delete from public.member_without_account_adds where id = '${NIA_ID}';
@@ -72,6 +81,30 @@ test.describe("the group's leader", () => {
     await link.getByLabel("Search accounts").fill(oneGroup.name);
     await expect(link.getByRole("button", { name: oneGroup.name })).toBeVisible();
     await expect(link.getByRole("button", { name: "Send request" })).toBeDisabled();
+  });
+
+  test("gets no Invite to two42 or Link to account once the member is also in a group they don't lead", async ({
+    page,
+  }) => {
+    runSql(ALSO_IN_C_SQL);
+    try {
+      await page.goto(DIRECTORY);
+      await page.getByRole("button", { name: "Edit members" }).click();
+      await page.getByRole("button", { name: `Edit ${NIA}` }).click();
+
+      const edit = page.getByRole("dialog", { name: "Edit member" });
+      await expect(edit.getByText("Only a church admin can do this for someone in more than one group.")).toBeVisible();
+      await expect(edit.getByRole("button", { name: "Invite to two42" })).toHaveCount(0);
+      await expect(edit.getByRole("button", { name: "Link to account" })).toHaveCount(0);
+
+      const base = `/api/groups/${GROUP_B}/members/${NIA_ID}`;
+      const invite = await page.request.post(`${base}/invite`, { data: { email: "nia.newell@example.test" } });
+      expect(invite.status()).toBe(403);
+      const link = await page.request.post(`${base}/link`, { data: { accountId: NIA_ID } });
+      expect(link.status()).toBe(403);
+    } finally {
+      runSql(NOT_IN_C_SQL);
+    }
   });
 
   test("gets no Invite to two42 or Link to account on a member who has an account", async ({ page }) => {

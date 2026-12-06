@@ -987,14 +987,14 @@ isOneToOne: false
                   ]
                 },"member_account_requests": {
                   Row: {
-                    "account_id": string | null,"created_at": string,"created_by": string | null,"email": string | null,"expires_at": string,"group_id": string,"id": string,"kind": string,"member_id": string,"org_id": string,"token_hash": string,"used_at": string | null
+                    "account_id": string | null,"armed_at": string | null,"claim_id": string | null,"claimed_at": string | null,"created_at": string,"created_by": string | null,"email": string | null,"expires_at": string,"group_id": string,"id": string,"kind": string,"member_id": string,"org_id": string,"token_hash": string,"used_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at": string,"group_id": string,"id"?: string,"kind": string,"member_id": string,"org_id"?: string,"token_hash": string,"used_at"?: string | null
+                    "account_id"?: string | null,"armed_at"?: string | null,"claim_id"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at": string,"group_id": string,"id"?: string,"kind": string,"member_id": string,"org_id"?: string,"token_hash": string,"used_at"?: string | null
                   }
                   Update: {
-                    "account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at"?: string,"group_id"?: string,"id"?: string,"kind"?: string,"member_id"?: string,"org_id"?: string,"token_hash"?: string,"used_at"?: string | null
+                    "account_id"?: string | null,"armed_at"?: string | null,"claim_id"?: string | null,"claimed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at"?: string,"group_id"?: string,"id"?: string,"kind"?: string,"member_id"?: string,"org_id"?: string,"token_hash"?: string,"used_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -3146,12 +3146,29 @@ isOneToOne: false
 "member_account_invite_arm":
 { Args: { "_org_id": string,"_request_id": string,"_token_hash": string }; Returns: undefined
                            },
+"member_account_invite_claim":
+{ Args: { "_org_id": string,"_request_id": string,"_token_hash": string }; Returns: {
+              "claim": string,"invite_email": string,"invite_group_id": string
+            }[]
+                           },
 "member_account_invite_complete":
-{ Args: { "_org_id": string,"_request_id": string }; Returns: undefined
+{ Args: { "_claim": string,"_org_id": string,"_request_id": string }; Returns: undefined
+                           },
+"member_account_invite_fence":
+{ Args: { "_claim": string,"_org_id": string,"_request_id": string }; Returns: string
+                           },
+"member_account_invite_release":
+{ Args: { "_claim": string,"_org_id": string,"_request_id": string }; Returns: undefined
+                           },
+"member_account_link_arm":
+{ Args: { "_request_id": string }; Returns: undefined
                            },
 "member_account_link_resolve":
 { Args: { "_token_hash": string }; Returns: {
               "account_id": string | null,
+"armed_at": string | null,
+"claim_id": string | null,
+"claimed_at": string | null,
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
@@ -3172,6 +3189,12 @@ isOneToOne: false
       } },
 "member_account_request_withdraw":
 { Args: { "_request_id": string }; Returns: undefined
+                           },
+"member_without_account_caller_holds_all_groups":
+{ Args: { "_org_id": string,"_profile_id": string }; Returns: boolean
+                           },
+"member_without_account_convertible":
+{ Args: { "_group_id": string }; Returns: string[]
                            },
 "member_without_account_invite":
 { Args: { "_email": string,"_group_id": string,"_profile_id": string }; Returns: {

@@ -27,6 +27,7 @@ async function render(
   onSave: (changes: EditMemberChanges) => Promise<null>,
   withoutAccount?: WithoutAccountDraft,
   onOpenChange: (open: boolean) => void = () => {},
+  extra: Record<string, unknown> = {},
 ) {
   await act(async () => {
     root.render(
@@ -43,6 +44,7 @@ async function render(
         canChangeRole: true,
         withoutAccount,
         onSave,
+        ...extra,
       }),
     );
   });
@@ -149,5 +151,29 @@ describe("EditMemberDialog", () => {
     await type("Email", "taken@example.test");
     await save();
     expect(document.body.textContent).toContain("Someone in this church already uses that email.");
+  });
+
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name);
+
+  it("opens the invite with the details as saved, and waits while a change is unsaved", async () => {
+    const onInvite = vi.fn();
+    await render(vi.fn().mockResolvedValue(null), NORA, () => {}, { onInvite });
+    await type("Email", "nora@example.test");
+    expect(button("Invite to two42")?.disabled).toBe(true);
+    expect(document.body.textContent).toContain("Save your changes first.");
+
+    await save();
+    expect(button("Invite to two42")?.disabled).toBe(false);
+    await act(async () => button("Invite to two42")!.click());
+    expect(onInvite).toHaveBeenCalledWith({ ...NORA, email: "nora@example.test" });
+  });
+
+  it("shows why in place of Invite to two42 and Link to account when the viewer may not use them", async () => {
+    await render(vi.fn().mockResolvedValue(null), NORA, () => {}, {
+      accountActionsBlocked: "Only a church admin can do this for someone in more than one group.",
+    });
+    expect(document.body.textContent).toContain("Only a church admin can do this for someone in more than one group.");
+    expect(button("Invite to two42")).toBeUndefined();
+    expect(button("Link to account")).toBeUndefined();
   });
 });

@@ -349,8 +349,28 @@ client reaches it only through the functions below. Only the sha-256 of a
 link's token is stored. Nothing in this flow matches people by name or
 address: each request starts from a leader's choice on one member.
 
-All of these but `member_account_invite_arm()` are `SECURITY DEFINER`; all set
-`search_path = ''`, and EXECUTE is revoked from `public` and `anon`.
+All of these but `member_account_invite_arm()`, `_claim()`, `_fence()`,
+`_release()` and `member_without_account_caller_holds_all_groups()` are
+`SECURITY DEFINER`; all set `search_path = ''`, and EXECUTE is revoked from
+`public` and `anon`.
+
+**A member in more than one group.** An invite or a link carries every group
+the member is in, so a leader of only one of them would otherwise decide for
+the others: invite an address they control, or link their own account, confirm
+it themselves and become a member of the other groups. Both functions therefore
+also require `member_without_account_caller_holds_all_groups(org, member)`:
+`is_admin()`, or `is_group_leader(g)` or `has_group_permission(g, 'members')`
+for every `group_members` row of the member in that org. It is `SECURITY
+INVOKER`, EXECUTE revoked from every client role, and called only from the
+definer functions after they have pinned the org. A caller who fails it gets
+the same `MA001` / `ML002` as one with no permission at all, which says nothing
+about the member's other groups.
+**`member_without_account_convertible(_group_id)`** — EXECUTE:
+`authenticated`, `SECURITY DEFINER`, read-only. Returns the ids of the
+`has_login = false` members of the group whom the caller passes that check,
+only when the `groups` row's org is `app_request_org_id()` and the caller
+manages the group; nothing otherwise. The group's member list uses it to offer
+Invite to two42 and Link to account only where they will work.
 
 **`member_without_account_invite(_group_id, _profile_id, _email)`**
 — EXECUTE: `authenticated`. Saves the member's email and opens the invite its
@@ -363,12 +383,17 @@ resend is delivered; one at another address is replaced. Actor from
 `auth.uid()`; the org from the `groups` row, pinned against
 `app_request_org_id()` and fail-closed on NULL; the caller must pass
 `is_admin()`, `is_group_leader()` or `has_group_permission(_group_id,
-'members')`; the target must be a `has_login = false` member of that group in
+'members')`, and the every-group check above; the target must be a `has_login = false` member of that group in
 that org. The expiry (14 days) is set in the functions, not passed in. Refusals:
-`MA001` unknown group, another org's group or no permission, one answer for all
-three; `MA002` not such a member; `MA003` the address belongs to another auth
-user or a `has_login` profile in any org, or is approved or invited in another
-org (the invite cannot be aimed at an address that already has an account);
+`MA001` unknown group, another org's group, no permission or a group of the
+member's the caller does not manage, one answer for all four; `MA002` not such
+a member; `MA003` the address is a `has_login` profile in this org (Link to
+account is the way); `MA008` the address belongs to another auth user or a
+`has_login` profile elsewhere, or is approved or invited in another org (the
+invite cannot be aimed at an address that already has an account). `MA008`
+says only that the address cannot be invited from here, the same thing
+`/api/join/[token]` already answers anyone holding a group invite link;
+`MA007` a setup holds the member's invite right now;
 `MA004` invalid values; `MA005` an `access_requests` row for the address in
 this org is `denied`, the same rule `group_invite_redeem()` holds as `GI004`;
 `MA006` the address is on another profile, a pending or approved request or an
@@ -379,22 +404,38 @@ _token_hash)`** — EXECUTE: `authenticated`. Opens the request an account holde
 must confirm; it moves nothing. Same org anchor. The caller must pass
 `is_admin()` or `is_group_leader(_group_id)`: Manage members is not enough. The
 account must be a non-pending `has_login` profile `where org_id = ` the group's
-org, which is the cross-church refusal (`ML004`). `ML002` not allowed, `ML003`
-not a member without an account in that group. Expires in 7 days.
+org, which is the cross-church refusal (`ML004`). `ML002` not allowed,
+including a group of the member's the caller does not manage, `ML003` not a
+member without an account in that group. Expires in 7 days. The row is written
+unarmed (`armed_at` null): no one can answer it, and the member's earlier
+request stays live, until the route arms it.
+
+**`member_account_link_arm(_request_id)`** — EXECUTE: `authenticated`. Called
+by the link route once the email has left. Locks the member's profile, then
+the request `where org_id = app_request_org_id() and created_by = auth.uid()`,
+unused and unarmed, re-checks that the caller is still a church admin or a
+leader of the request's group who passes the every-group check (`ML006`
+otherwise), deletes the member's earlier armed `link` row in that org, and
+stamps `armed_at`. A partial unique index allows one armed open link per
+member.
 
 **`member_account_invite_arm(_request_id, _org_id, _token_hash)`** — EXECUTE:
 `service_role` only, `SECURITY INVOKER`. Called by the invite route once the
 email has left, with the hash of the token it minted. Updates only an unused
 `invite` row `where id = _request_id and org_id = _org_id`, setting the hash
-and 14 days from now; `MC002` for an invalid hash or when no such row matches.
+and 14 days from now, stamping `armed_at` and clearing any lapsed setup hold;
+`MC002` for an invalid hash, when no such row matches, or while a setup holds
+the invite.
 
 **`member_account_request_withdraw(_request_id)`** — EXECUTE: `authenticated`.
 Deletes an open request only `where org_id = app_request_org_id() and
-created_by = auth.uid()`. The routes call it when the email never left.
+created_by = auth.uid()` and `armed_at is null`. The routes call it when the
+email never left; a request another send to the same address armed in the
+meantime is kept, because its link is in the person's inbox.
 
 **`member_account_link_resolve(_token_hash)`** — EXECUTE: nobody but the
 functions below. Locks the request by its hash and raises `ML001` unless it is
-an unused, unexpired `link` row whose `account_id` is `auth.uid()` and whose
+an armed, unused, unexpired `link` row whose `account_id` is `auth.uid()` and whose
 `org_id` is `app_request_org_id()`. One answer for unknown, used, expired and
 someone else's, so it says nothing about other people's links.
 
@@ -419,16 +460,41 @@ reminder send logs, church records links and the household are not moved. It
 returns the member's photo keys, which the route removes through
 `removeAvatarObjects()` under the caller's own org.
 
-**`member_account_invite_complete(_request_id, _org_id)`** — EXECUTE:
-`service_role` only. Called by `app/api/auth/setup-account/route.ts` after it
-has given the member's auth user the address and a password. The request row
-must be an `invite` in `_org_id`, an id the route read from that same row; the
-profile is updated only `where org_id = ` the row's org and only while its
-address is still the invited one (`MC001` otherwise). Sets `has_login`, turns
-event and Supper club email on, and stamps `used_at`. Repeating it on a used
-request does nothing, which is how the route learns whether a call that
-answered with an error had committed: it repeats the call once before it takes
-the sign-in back.
+**Setting up from an invite: `member_account_invite_claim(_request_id,
+_org_id, _token_hash)`, `member_account_invite_complete(_request_id, _org_id,
+_claim)`, `member_account_invite_fence(_request_id, _org_id, _claim)` and
+`member_account_invite_release(_request_id, _org_id, _claim)`** — EXECUTE:
+`service_role` only; all but complete are `SECURITY INVOKER`. Called by
+`app/api/auth/setup-account/route.ts` through `app/api/auth/member-invite.ts`;
+`_org_id` is always the one the route read from the request row. Each binds a
+step to the row the earlier one validated, and the rows each statement changes
+decide the outcome:
+
+- *claim* locks the member's profile, then the `invite` row `where id and
+  org_id and token_hash = _token_hash`, and refuses unless it is unused,
+  unexpired, not held by another setup in the last five minutes, and its member
+  is still a `has_login = false` profile at the invited address (`MC001`;
+  `MC003` held; `MC004` used). It stamps a fresh `claim_id` and `claimed_at`
+  and returns them with the row's address and group. While held,
+  `member_account_invite_arm()` refuses to re-arm the row,
+  `member_without_account_invite()` refuses with `MA007`, and the
+  `profiles_member_invite_claim_guard` trigger refuses any change to the
+  member's address with `MA007`, so the route's Auth write cannot put back a
+  replaced address (which `handle_auth_user_email_change()` would copy onto the
+  profile) or finish a replaced token.
+- *complete* refuses unless the row's `claim_id` is `_claim` (`MC001`), then
+  updates the profile only `where org_id = ` the row's org, `has_login = false`
+  and the address is still the invited one; sets `has_login`, turns event and
+  Supper club email on, and stamps `used_at`. Repeating it under the same claim
+  on a used row does nothing, so the route repeats one call that answered with
+  an error other than `MC001`.
+- *fence* is what a failing setup calls before it takes the sign-in back: under
+  the row lock, `NULL` if the row is used (the setup finished, nothing is
+  banned); otherwise it swaps `claim_id` for a new one, so a completion of this
+  setup still in flight cannot land after the ban and no other setup can start
+  before it. `MC001` when the claim no longer holds the row; the route then
+  bans nothing.
+- *release* clears the hold `where claim_id = _claim and used_at is null`.
 
 The confirm route, `app/api/account/link-member/route.ts`, creates no service
 client: it calls confirm and decline on the cookie-bound request client, and
@@ -1669,7 +1735,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/api/serving/broadcast/route.ts` | Fans out email to all team members regardless of caller's RLS visibility | RLS-scoped `teams` row (`org_id` and `group_id`); the caller must lead the team or its group (a `group_members` read on the request client) | `team_members` (recipients, on `team_id`), `group_settings` (link mode, on `org_id` + `group_id`) |
 | `app/api/calendar/feed.ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); owner role re-checked; the owner's `group_members` rows are the group boundary | `group_members` (the owner's groups), `events` `.in("group_id", …)` (every repeating series whatever its start, and exception rows, cancelled ones included, by the original slot `series_occurrence_date` — they remove deleted and moved dates), `organizations` `.eq("id", org_id)` (the time zone series dates are expanded in), `group_settings` `.in("group_id", …)` (each group's calendar sharing defaults — join details, notes, location — which an event or series may override on its own row; a failed read is a 500), `serving_signups` `.in("teams.group_id", …)`, `profiles` (owner), token expiry update. A `?group=` outside the owner's groups yields an empty 200; a failed membership read is a 500 |
 | `app/api/supper-club/feed.ics/route.ts` | Bearer-token Supper club calendar link; no session. The one unscoped read is the token lookup, because the token row is what resolves the person and their org | `supper_feed_tokens` row (the SHA-256 of the token; `org_id` stamped at issuance by the cookie client's DEFAULT); owner role re-checked; the owner's own `supper_party_members` rows and their seats are the boundary | `profiles` (owner role), token expiry update, `supper_party_members` `.eq("profile_id", owner)`, `supper_seats` `.in("party_id", the owner's parties)` with `left_at` null, `group_settings` (Supper club on), `supper_rotations` (published or ended), `suppers` `.in("table_id", the owner's tables)`, `supper_party_addresses` and `supper_party_members` `.in("party_id", those suppers' hosts)`, `profiles` (host names), `organizations` (time zone) — every chain `.eq("org_id", token row's org)`. A host's address goes on a supper only under the address policy's own rule: the host is still seated at the table, and one of their suppers there is one the owner's seat was in place for (`seated_at <= starts_at`). A missing, unknown, replaced or expired token, and a failed token read, all get the same `401` with `Cache-Control: private, no-store`; the feed itself is `private, max-age=300`. The token is never logged |
-| `app/api/auth/setup-account/route.ts` | Pre-login account creation; no session yet, and the `auth.admin` API needs the service key | The `access_requests` token row looked up by `signup_token` alone (unscoped — the row is what resolves the org; `org_id` required non-null); a lookup error and no row each take the one invalid answer; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired | `auth.admin` `getUserById` / `createUser` (the row's email and name, `email_confirm`, `app_metadata.org_id` from the row) / `updateUserById` (retry of an unfinished setup only), all under the id derived from the token; `family_invites` select by the row's `invite_token` and update, `family_members` select (an invite whose member has moved to another household is skipped), `profiles` `family_id` update (zero rows fatal) and `family_members` update on the invite's `family_id`, all `.eq("org_id", row.org_id)`; `access_requests` consume on `(id, org_id, signup_token)`, then on `(id, org_id)` when that changed no row, so a token that replaced this one mid-request is retired too; `group_invites` `revoked_at` select by the row's `group_invite_id` `.eq("org_id", row.org_id)`, before the account is created and again when creating it fails, so a revoke answers expired (`handle_new_user()` is what refuses the account); with `share: true`, the person's consent through `records_intake_consent(_org_id => row.org_id, …)` in `lib/integrations/records/intake.ts`, after the link is consumed (a failure is logged and never fails the setup). A token with no `access_requests` row is looked up once more, through `findMemberInvite()` in `app/api/auth/member-invite.ts`: `member_account_requests` by `token_hash` (the sha-256 of the token) and `kind = 'invite'`, unscoped because that row is what resolves the org; then `profiles` `.eq("id", row.member_id).eq("org_id", row.org_id)`, which must still be a `has_login = false` profile at the invited address; then `auth.admin.updateUserById(row.member_id, …)` (the row's email, the password, `email_confirm`, the ban lifted) and `member_account_invite_complete(_request_id, _org_id => row.org_id)`, repeated once when it answers with anything but its `MC001` refusal. If neither call answers, `profiles` `has_login` is read `.eq("id", row.member_id).eq("org_id", row.org_id)`: `true` means the setup finished. The ban is put back on a refusal or when that read says `false`, and left alone when the read fails. After the ban the same read runs once more, and the ban is lifted again when it says `true`: a second request on the same link finished the setup meanwhile. No auth user and no profile is created on this path |
+| `app/api/auth/setup-account/route.ts` | Pre-login account creation; no session yet, and the `auth.admin` API needs the service key | The `access_requests` token row looked up by `signup_token` alone (unscoped — the row is what resolves the org; `org_id` required non-null); a lookup error and no row each take the one invalid answer; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired | `auth.admin` `getUserById` / `createUser` (the row's email and name, `email_confirm`, `app_metadata.org_id` from the row) / `updateUserById` (retry of an unfinished setup only), all under the id derived from the token; `family_invites` select by the row's `invite_token` and update, `family_members` select (an invite whose member has moved to another household is skipped), `profiles` `family_id` update (zero rows fatal) and `family_members` update on the invite's `family_id`, all `.eq("org_id", row.org_id)`; `access_requests` consume on `(id, org_id, signup_token)`, then on `(id, org_id)` when that changed no row, so a token that replaced this one mid-request is retired too; `group_invites` `revoked_at` select by the row's `group_invite_id` `.eq("org_id", row.org_id)`, before the account is created and again when creating it fails, so a revoke answers expired (`handle_new_user()` is what refuses the account); with `share: true`, the person's consent through `records_intake_consent(_org_id => row.org_id, …)` in `lib/integrations/records/intake.ts`, after the link is consumed (a failure is logged and never fails the setup). A token with no `access_requests` row is looked up once more, through `findMemberInvite()` in `app/api/auth/member-invite.ts`: `member_account_requests` by `token_hash` (the sha-256 of the token) and `kind = 'invite'`, unscoped because that row is what resolves the org; then `profiles` `.eq("id", row.member_id).eq("org_id", row.org_id)`, which must still be a `has_login = false` profile at the invited address; then `member_account_invite_claim(_request_id, _org_id => row.org_id, _token_hash)`, bound to the hash this request validated; then `auth.admin.updateUserById(row.member_id, …)` (the address the claim returned, the password, `email_confirm`, the ban lifted) and `member_account_invite_complete(_request_id, _org_id => row.org_id, _claim)`, repeated once when it answers with anything but its `MC001` refusal. A setup that does not finish calls `member_account_invite_fence()`: `NULL` means it finished after all; a new claim means the ban goes back on, then `member_account_invite_release()` under that claim; an error bans nothing, and the unused link works again once the five-minute hold lapses. A refused Auth write (`email_exists`, `weak_password`) releases the hold. No auth user and no profile is created on this path |
 | `app/api/auth/verify-token/route.ts` | Pre-login token flow; no session yet | The `access_requests` token row itself (`org_id` selected and required non-null) | Token row is the anchor; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired; for a link with no live row, `auth.admin.getUserById` under the id derived from the token answers "already set up"; for a live link, whether the church sends new people to its records and its name, through `lib/integrations/records/intake.ts` with the row's `org_id` (a failed read leaves the box out). A token with no `access_requests` row is looked up once more through `findMemberInvite()` in `app/api/auth/member-invite.ts`, as in the row above: `member_account_requests` by `token_hash`, then the member's `profiles` row `.eq("org_id", row.org_id)`; a used request answers "already set up" and an expired one, or one whose member has another address, answers expired |
 | `app/api/feedback/route.ts` | Rate-limit counts before and after the insert, and admin email fan-out (RLS exposes feedback only to admins) | Caller's own RLS-scoped profile | `feedback` (two counts), `profiles` (admin recipients — was a latent cross-tenant email leak; a correctness-under-change risk, not a live one at single-org scale) |
 | `app/api/group-invites/[inviteId]/revoke/route.ts` | Revoking an invite link also expires the account setup links people got from it; holders of the group's `members` permission cannot update `access_requests` | `resolveRequestOrgId()` on the cookie-bound request client; the invite is revoked on that client first, so its RLS policies prove the caller may manage it before any service write; 404 when the revoke matches no row | `access_requests` update of `token_expires_at` `.eq("org_id", orgId).eq("group_invite_id", inviteId).eq("status", "approved")`, a non-null `signup_token` and an expiry that is null or still ahead; zero rows is success |

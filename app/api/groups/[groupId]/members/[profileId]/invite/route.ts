@@ -11,10 +11,12 @@ import { resolveRequestOrgId } from "@/lib/org";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import {
   INVITE_DECLINED,
+  INVITE_ELSEWHERE,
   INVITE_HAS_ACCOUNT,
   INVITE_IN_USE,
   INVITE_LIMIT,
   INVITE_NOT_SENT,
+  INVITE_SETTING_UP,
   type MemberAccountResponse,
 } from "../response";
 
@@ -75,6 +77,10 @@ export async function POST(
       case "MA006":
       case "NA003":
         return emailError(INVITE_IN_USE, 409);
+      case "MA007":
+        return json({ error: INVITE_SETTING_UP }, 409);
+      case "MA008":
+        return emailError(INVITE_ELSEWHERE, 409);
       default:
         logError("Invite member without an account: opening the request failed", error, {
           route: "/api/groups/[groupId]/members/[profileId]/invite",
@@ -95,7 +101,8 @@ export async function POST(
   const ids = { user: user.id, group: groupId, profile: profileId, org: orgId, request: row.request_id };
 
   // A request opened here for an email that never left is removed. One that was
-  // already open keeps the link sent before.
+  // already open keeps the link sent before, and the database keeps one that
+  // another send armed in the meantime.
   async function withdraw() {
     if (!row!.fresh) return;
     const { error: withdrawError } = await supabase.rpc("member_account_request_withdraw", {

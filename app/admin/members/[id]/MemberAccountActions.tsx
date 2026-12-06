@@ -20,17 +20,25 @@ import {
 
 interface MemberAccountActionsProps {
   member: { id: string; name: string; email: string };
-  /** The groups the member is in. The invite and the request name one of them. */
-  groups: { id: string; name: string }[];
-  accounts: LinkAccountCandidate[];
+  /** The groups the member is in, or null when they could not be read. The invite and the request name one of them. */
+  groups: { id: string; name: string }[] | null;
+  /** The church's accounts, or null when they could not be read. */
+  accounts: LinkAccountCandidate[] | null;
 }
 
 /** The church admin's Invite to two42 and Link to account for a member without an account. */
 export function MemberAccountActions({ member, groups, accounts }: MemberAccountActionsProps) {
   const router = useRouter();
-  const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
+  const [groupId, setGroupId] = useState(groups?.[0]?.id ?? "");
   const [open, setOpen] = useState<"invite" | "link" | null>(null);
 
+  if (groups === null) {
+    return (
+      <p role="alert" className="mt-3 text-base text-destructive">
+        Couldn&apos;t load this member&apos;s groups. Reload the page to try again.
+      </p>
+    );
+  }
   if (groups.length === 0) {
     return (
       <p className="mt-3 text-base text-muted-foreground">
@@ -70,10 +78,15 @@ export function MemberAccountActions({ member, groups, accounts }: MemberAccount
         <Button variant="outline" onClick={() => setOpen("invite")}>
           Invite to two42
         </Button>
-        <Button variant="outline" onClick={() => setOpen("link")}>
+        <Button variant="outline" onClick={() => setOpen("link")} disabled={accounts === null}>
           Link to account
         </Button>
       </div>
+      {accounts === null && (
+        <p role="alert" className="text-base text-destructive">
+          Couldn&apos;t load the church&apos;s accounts, so Link to account is off. Reload the page to try again.
+        </p>
+      )}
 
       {open === "invite" && (
         <InviteToTwo42Dialog
@@ -88,7 +101,7 @@ export function MemberAccountActions({ member, groups, accounts }: MemberAccount
           }}
         />
       )}
-      {open === "link" && (
+      {open === "link" && accounts && (
         <LinkToAccountDialog
           open
           onOpenChange={(next) => !next && setOpen(null)}

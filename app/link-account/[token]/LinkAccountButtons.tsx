@@ -45,8 +45,8 @@ export function LinkAccountButtons({ token, memberName }: LinkAccountButtonsProp
       setError(failureMessage(attempt, "network"));
       return;
     }
-    setBusy(null);
     if (!response.ok) {
+      setBusy(null);
       setError(failureMessage(attempt, response.status, KNOWN_FAILURES));
       return;
     }
@@ -54,6 +54,8 @@ export function LinkAccountButtons({ token, memberName }: LinkAccountButtonsProp
       setDeclined(true);
       return;
     }
+    // Left busy until the page changes: the link is used, and a second press
+    // would be told it is no longer valid.
     toast.success(`${memberName} is linked to your account.`);
     router.replace(body.redirect ?? "/dashboard");
     router.refresh();

@@ -27,6 +27,13 @@ create table public.member_account_requests (
     constraint member_account_requests_token_hash_check check (token_hash ~ '^[0-9a-f]{64}$'),
   expires_at timestamptz not null,
   used_at timestamptz,
+  -- Set once the email carrying the token has left: a link request is not
+  -- answerable, and an unsent request may be withdrawn, only before then.
+  armed_at timestamptz,
+  -- The setup request that holds an invite while it gives the member a
+  -- sign-in. See member_account_invite_claim().
+  claim_id uuid,
+  claimed_at timestamptz,
   created_by uuid,
   created_at timestamptz not null default now(),
   constraint member_account_requests_token_hash_key unique (token_hash),
@@ -44,10 +51,13 @@ create table public.member_account_requests (
     foreign key (created_by, org_id) references public.profiles (id, org_id) on delete set null (created_by)
 );
 
--- One open request of a kind per member: a corrected address or a delivered
--- resend ends the earlier link.
-create unique index member_account_requests_one_open_idx
-  on public.member_account_requests (member_id, kind) where used_at is null;
+-- One open invite per member: a corrected address ends the earlier link. A
+-- link request waits unarmed until its email has left, so one answerable link
+-- per member, and a resend that fails leaves the delivered one working.
+create unique index member_account_requests_one_open_invite_idx
+  on public.member_account_requests (member_id) where kind = 'invite' and used_at is null;
+create unique index member_account_requests_one_live_link_idx
+  on public.member_account_requests (member_id) where kind = 'link' and used_at is null and armed_at is not null;
 create index member_account_requests_org_id_idx on public.member_account_requests (org_id);
 create index member_account_requests_member_id_idx on public.member_account_requests (member_id);
 create index member_account_requests_group_id_idx on public.member_account_requests (group_id);
@@ -68,6 +78,54 @@ revoke all on public.member_account_requests from anon, authenticated;
 comment on table public.member_account_requests is
   'An invite to two42 sent to a member without an account, or a request that an existing account take that member over. Holds the sha-256 of the emailed token, never the token. Written and read only by the member_without_account_* and member_account_* functions and the org-filtered service client.';
 
+-- ── Who may decide for every group ──────────────────────────────────────────
+-- An invite or a link carries every group the member is in, so a leader of one
+-- of them would otherwise decide for the others. A church admin may; anyone
+-- else must lead, or hold Manage members in, each of those groups. Called only
+-- from the SECURITY DEFINER functions below, with an org they already pinned.
+create function public.member_without_account_caller_holds_all_groups(_org_id uuid, _profile_id uuid)
+  returns boolean
+  language sql stable set search_path = ''
+as $$
+  select public.is_admin()
+      or not exists (
+        select 1 from public.group_members gm
+        where gm.org_id = _org_id
+          and gm.profile_id = _profile_id
+          and not (public.is_group_leader(gm.group_id)
+                   or public.has_group_permission(gm.group_id, 'members')));
+$$;
+
+revoke execute on function public.member_without_account_caller_holds_all_groups(uuid, uuid) from public, anon, authenticated;
+
+comment on function public.member_without_account_caller_holds_all_groups(uuid, uuid) is
+  'True when the caller is a church admin, or leads or holds Manage members in every group the member is in within _org_id. Internal to the member_without_account_* functions, which pin _org_id first; no client role may call it.';
+
+-- Which members without an account in a group the caller may invite or link,
+-- so the group's member list offers those actions only where they will work.
+create function public.member_without_account_convertible(_group_id uuid)
+  returns setof uuid
+  language sql stable security definer set search_path = ''
+as $$
+  select gm.profile_id
+  from public.groups g
+  join public.group_members gm on gm.group_id = g.id and gm.org_id = g.org_id
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where g.id = _group_id
+    and g.org_id = (select public.app_request_org_id())
+    and p.has_login = false
+    and (public.is_admin()
+         or public.is_group_leader(_group_id)
+         or public.has_group_permission(_group_id, 'members'))
+    and public.member_without_account_caller_holds_all_groups(g.org_id, gm.profile_id);
+$$;
+
+revoke execute on function public.member_without_account_convertible(uuid) from public, anon;
+grant execute on function public.member_without_account_convertible(uuid) to authenticated;
+
+comment on function public.member_without_account_convertible(uuid) is
+  'The ids of the has_login = false members of a group whom the caller may invite to two42 or link to an account: the caller manages the group and every other group the member is in, or is a church admin. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL (no rows).';
+
 -- ── Inviting the member ─────────────────────────────────────────────────────
 -- SECURITY DEFINER, so the checks here are the whole permission: the org comes
 -- from the groups row and is pinned to the request org, the caller must be a
@@ -78,7 +136,7 @@ comment on table public.member_account_requests is
 -- under a hash nothing hashes to, and only member_account_invite_arm(), which
 -- the server calls once the email has left, gives it one that works. Whoever
 -- may invite could otherwise finish the setup themselves at an address they do
--- not own.
+-- not own. The caller must also manage every other group the member is in.
 create function public.member_without_account_invite(
   _group_id   uuid,
   _profile_id uuid,
@@ -139,9 +197,33 @@ begin
       using errcode = 'MA002';
   end if;
 
-  -- An address with a sign-in anywhere is that person's account: Link to
-  -- account is the way to join the two. One approved or invited in another
-  -- church is refused for the reason group_invite_redeem() refuses it.
+  -- The same answer as a caller without the permission: it says nothing about
+  -- the member's other groups.
+  if not public.member_without_account_caller_holds_all_groups(_org, _profile_id) then
+    raise exception 'member invite rejected: caller may not manage members of group %', _group_id
+      using errcode = 'MA001';
+  end if;
+
+  -- The member's profile is locked above, the lock member_account_invite_claim()
+  -- takes first, so a setup cannot start between this check and the write.
+  if exists (
+    select 1 from public.member_account_requests r
+    where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null
+      and r.claimed_at > pg_catalog.clock_timestamp() - interval '5 minutes') then
+    raise exception 'member invite rejected: the member is setting up their account' using errcode = 'MA007';
+  end if;
+
+  -- An address with a sign-in in this church is that person's account: Link to
+  -- account is the way to join the two.
+  if exists (
+    select 1 from public.profiles p
+    where p.org_id = _org and lower(p.email) = _mail_norm and p.id <> _profile_id and p.has_login) then
+    raise exception 'member invite rejected: that address already has an account' using errcode = 'MA003';
+  end if;
+
+  -- Elsewhere it cannot be invited or linked from here. One approved or
+  -- invited in another church is refused for the reason group_invite_redeem()
+  -- refuses it.
   if exists (select 1 from auth.users u where lower(u.email) = _mail_norm and u.id <> _profile_id)
      or exists (
        select 1 from public.profiles p
@@ -152,7 +234,7 @@ begin
      or exists (
        select 1 from public.family_invites fi
        where lower(fi.invite_email) = _mail_norm and fi.accepted_at is null and fi.org_id <> _org) then
-    raise exception 'member invite rejected: that address already has an account' using errcode = 'MA003';
+    raise exception 'member invite rejected: that address cannot be invited from this church' using errcode = 'MA008';
   end if;
 
   if exists (
@@ -212,11 +294,12 @@ revoke execute on function public.member_without_account_invite(uuid, uuid, text
 grant execute on function public.member_without_account_invite(uuid, uuid, text) to authenticated;
 
 comment on function public.member_without_account_invite(uuid, uuid, text) is
-  'Saves the email of a member without an account and opens the request its setup link is checked against. The caller passes no token: a new request holds a hash nothing hashes to until member_account_invite_arm() sets the emailed link''s. An open request at the same address is kept (fresh = false), so its link works until a resend is delivered; one at another address is replaced. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, a leader of the group or hold Manage members in it, and the target a has_login = false member of it. Raises MA001 (not allowed), MA002 (not such a member), MA003 (the address has an account, or is approved or invited in another church), MA004 (invalid values), MA005 (denied by a church admin) or MA006 (in use in this church).';
+  'Saves the email of a member without an account and opens the request its setup link is checked against. The caller passes no token: a new request holds a hash nothing hashes to until member_account_invite_arm() sets the emailed link''s. An open request at the same address is kept (fresh = false), so its link works until a resend is delivered; one at another address is replaced. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, or lead or hold Manage members in this group and every other group the member is in, and the target a has_login = false member of it. Raises MA001 (not allowed), MA002 (not such a member), MA003 (the address has an account in this church), MA004 (invalid values), MA005 (denied by a church admin), MA006 (in use in this church), MA007 (the member is setting up their account right now) or MA008 (the address has an account, or is approved or invited, in another church).';
 
 -- ── Making an invite's link work ────────────────────────────────────────────
 -- SECURITY INVOKER and service_role only: the invite route calls it once the
--- email has left, with the hash of the token it minted and mailed.
+-- email has left, with the hash of the token it minted and mailed. An invite a
+-- setup holds keeps its token until that setup ends.
 create function public.member_account_invite_arm(_request_id uuid, _org_id uuid, _token_hash text)
   returns void
   language plpgsql set search_path = ''
@@ -228,11 +311,15 @@ begin
 
   update public.member_account_requests r
      set token_hash = _token_hash,
-         expires_at = pg_catalog.now() + interval '14 days'
+         expires_at = pg_catalog.now() + interval '14 days',
+         armed_at = pg_catalog.clock_timestamp(),
+         claim_id = null,
+         claimed_at = null
    where r.id = _request_id
      and r.org_id = _org_id
      and r.kind = 'invite'
-     and r.used_at is null;
+     and r.used_at is null
+     and (r.claimed_at is null or r.claimed_at <= pg_catalog.clock_timestamp() - interval '5 minutes');
   if not found then
     raise exception 'member invite arming rejected: no such open request' using errcode = 'MC002';
   end if;
@@ -243,12 +330,14 @@ revoke execute on function public.member_account_invite_arm(uuid, uuid, text) fr
 grant execute on function public.member_account_invite_arm(uuid, uuid, text) to service_role;
 
 comment on function public.member_account_invite_arm(uuid, uuid, text) is
-  'Gives an open invite the hash of the token that was emailed, and 14 days from now. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row, which must carry the org id the caller resolved for the request that opened it. Raises MC002 for an invalid hash or when no open invite matches.';
+  'Gives an open invite the hash of the token that was emailed, and 14 days from now. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row, which must carry the org id the caller resolved for the request that opened it. Raises MC002 for an invalid hash, when no open invite matches, or while a setup holds it.';
 
 -- ── Asking an account to take the member over ───────────────────────────────
 -- Leaders and church admins only: Manage members adds and removes people, and
 -- joining two people is more than that. The account must be in the same org.
--- Nothing moves here; member_without_account_link_confirm() does that.
+-- Nothing moves here; member_without_account_link_confirm() does that. The
+-- request cannot be answered until member_account_link_arm() runs, once its
+-- email has left, and only that ends an earlier request.
 create function public.member_without_account_link_request(
   _group_id   uuid,
   _profile_id uuid,
@@ -296,6 +385,11 @@ begin
       using errcode = 'ML003';
   end if;
 
+  if not public.member_without_account_caller_holds_all_groups(_org, _profile_id) then
+    raise exception 'member link rejected: caller does not lead group %', _group_id
+      using errcode = 'ML002';
+  end if;
+
   -- The org filter is the cross-church refusal: an account id from another
   -- church finds no row here.
   if not exists (
@@ -313,9 +407,6 @@ begin
   from public.profiles p
   where p.id = auth.uid() and p.org_id = _org;
 
-  delete from public.member_account_requests r
-  where r.org_id = _org and r.member_id = _profile_id and r.kind = 'link' and r.used_at is null;
-
   insert into public.member_account_requests
     (org_id, kind, member_id, group_id, account_id, token_hash, expires_at, created_by)
   values
@@ -330,9 +421,65 @@ revoke execute on function public.member_without_account_link_request(uuid, uuid
 grant execute on function public.member_without_account_link_request(uuid, uuid, uuid, text) to authenticated;
 
 comment on function public.member_without_account_link_request(uuid, uuid, uuid, text) is
-  'Opens the request an account holder confirms before a member without an account is joined to their account, replacing an earlier one. Moves nothing. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or a leader of the group, the target a has_login = false member of it, and the account a non-pending has_login profile in the same org. The link lasts 7 days. Raises ML002 (not allowed), ML003 (not such a member), ML004 (not an account in this church) or ML005 (invalid values).';
+  'Opens the request an account holder confirms before a member without an account is joined to their account, unanswerable until member_account_link_arm() sets it live. Moves nothing. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, or a leader of the group who also leads or holds Manage members in every other group the member is in; the target a has_login = false member of it, and the account a non-pending has_login profile in the same org. The link lasts 7 days. Raises ML002 (not allowed), ML003 (not such a member), ML004 (not an account in this church) or ML005 (invalid values).';
+
+-- ── Making a link request answerable ────────────────────────────────────────
+-- The link route calls it once the email has left. The earlier request for the
+-- member ends only here, so a resend that fails leaves it working.
+create function public.member_account_link_arm(_request_id uuid)
+  returns void
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+begin
+  -- The member is locked before the request, the order
+  -- member_without_account_link_confirm() takes them in.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r
+    where r.id = _request_id and r.org_id = public.app_request_org_id())
+  for update;
+
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id
+    and r.org_id = public.app_request_org_id()
+    and r.kind = 'link'
+    and r.created_by = auth.uid()
+    and r.used_at is null
+    and r.armed_at is null
+  for update;
+  if not found
+     or not (public.is_admin()
+             or (public.is_group_leader(_row.group_id)
+                 and public.member_without_account_caller_holds_all_groups(_row.org_id, _row.member_id))) then
+    raise exception 'member link arming rejected: no such unsent request' using errcode = 'ML006';
+  end if;
+
+  delete from public.member_account_requests r
+  where r.org_id = _row.org_id
+    and r.member_id = _row.member_id
+    and r.kind = 'link'
+    and r.used_at is null
+    and r.armed_at is not null;
+
+  update public.member_account_requests r
+     set armed_at = pg_catalog.clock_timestamp()
+   where r.id = _row.id and r.org_id = _row.org_id;
+end;
+$$;
+
+revoke execute on function public.member_account_link_arm(uuid) from public, anon;
+grant execute on function public.member_account_link_arm(uuid) to authenticated;
+
+comment on function public.member_account_link_arm(uuid) is
+  'Makes a link request the caller opened answerable once its email has left, and ends the member''s earlier one. Actor from auth.uid(), who must have opened it and still be allowed to; tenant anchor: app_request_org_id(), fail-closed on NULL. Raises ML006 otherwise.';
 
 -- ── Withdrawing a request whose email never left ────────────────────────────
+-- Only an unarmed request: another send to the same address may have armed a
+-- request this caller opened, and its link is in the person's inbox.
 create function public.member_account_request_withdraw(_request_id uuid)
   returns void
   language sql security definer set search_path = ''
@@ -341,14 +488,15 @@ as $$
   where r.id = _request_id
     and r.org_id = public.app_request_org_id()
     and r.created_by = auth.uid()
-    and r.used_at is null;
+    and r.used_at is null
+    and r.armed_at is null;
 $$;
 
 revoke execute on function public.member_account_request_withdraw(uuid) from public, anon;
 grant execute on function public.member_account_request_withdraw(uuid) to authenticated;
 
 comment on function public.member_account_request_withdraw(uuid) is
-  'Deletes an open member_account_requests row the caller opened, so a link nobody received does not stay live. Actor from auth.uid(); tenant anchor: app_request_org_id(), fail-closed on NULL. A row that is not the caller''s, is used, or is in another org is left alone.';
+  'Deletes an unarmed member_account_requests row the caller opened, so a request whose email never left does not stay open. Actor from auth.uid(); tenant anchor: app_request_org_id(), fail-closed on NULL. A row that is not the caller''s, is armed, is used, or is in another org is left alone.';
 
 -- ── The account holder's answer ─────────────────────────────────────────────
 -- The request row is the tenant anchor: it is found by the token's hash, and
@@ -369,6 +517,7 @@ begin
   if not found
      or auth.uid() is null
      or _row.kind <> 'link'
+     or _row.armed_at is null
      or _row.used_at is not null
      -- The time after the lock was taken, not when the transaction began.
      or _row.expires_at <= pg_catalog.clock_timestamp()
@@ -383,7 +532,7 @@ $$;
 revoke execute on function public.member_account_link_resolve(text) from public, anon, authenticated;
 
 comment on function public.member_account_link_resolve(text) is
-  'Locks and returns the open link request a token hash names, for the confirm and decline functions only. Raises ML001 unless the row is a live link whose account is auth.uid() in app_request_org_id().';
+  'Locks and returns the open link request a token hash names, for the confirm and decline functions only. Raises ML001 unless the row is an armed, live link whose account is auth.uid() in app_request_org_id().';
 
 -- What the account holder is shown before answering. The names are the only
 -- thing it returns, and only to the account the request names.
@@ -557,10 +706,108 @@ comment on function public.member_without_account_link_decline(text) is
   'The account holder refuses a link request: the request is deleted and nothing moves. Same anchor and the same ML001 answer as member_without_account_link_confirm().';
 
 -- ── Finishing an invite ─────────────────────────────────────────────────────
--- Called by the setup route after it has given the member's auth user the
--- address and a password. Safe to repeat: a retry after a failure finds the
--- request used and the member already an account.
-create function public.member_account_invite_complete(_request_id uuid, _org_id uuid)
+-- The setup route holds the invite for one request while it gives the
+-- member's auth user the address and a password, then finishes it:
+--
+--   claim     binds the request to the token that passed validation and to
+--             the address the member still has. While held, nothing re-arms
+--             the invite, changes the member's address or starts a second
+--             setup, so the Auth write cannot restore a replaced address or
+--             finish a replaced token.
+--   complete  only under the claim it was given.
+--   fence     before a failed setup takes the sign-in back: answers whether
+--             the setup finished after all, and otherwise swaps the claim so
+--             a completion still in flight cannot land after the ban.
+--   release   ends the hold of a setup that did not finish, so the link can
+--             be used again.
+--
+-- A hold lapses after five minutes, longer than the setup route may run, so a
+-- request that died holding one does not block the link for long.
+-- All four are service_role only.
+create function public.member_account_invite_claim(_request_id uuid, _org_id uuid, _token_hash text)
+  returns table (claim uuid, invite_email text, invite_group_id uuid)
+  language plpgsql set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+  _claim uuid := pg_catalog.gen_random_uuid();
+begin
+  -- The member is locked before the request, the order
+  -- member_without_account_invite() takes them in.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r
+    where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite')
+  for update;
+
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id
+    and r.org_id = _org_id
+    and r.kind = 'invite'
+    and r.token_hash = _token_hash
+  for update;
+  if not found or _row.expires_at <= pg_catalog.clock_timestamp() then
+    raise exception 'member invite claim rejected: no such live invite' using errcode = 'MC001';
+  end if;
+  if _row.used_at is not null then
+    raise exception 'member invite claim rejected: the invite is used' using errcode = 'MC004';
+  end if;
+  if _row.claimed_at > pg_catalog.clock_timestamp() - interval '5 minutes' then
+    raise exception 'member invite claim rejected: a setup holds the invite' using errcode = 'MC003';
+  end if;
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = _row.member_id
+      and p.org_id = _row.org_id
+      and p.has_login = false
+      and lower(p.email) = lower(_row.email)) then
+    raise exception 'member invite claim rejected: the member is gone or has another address' using errcode = 'MC001';
+  end if;
+
+  update public.member_account_requests r
+     set claim_id = _claim,
+         claimed_at = pg_catalog.clock_timestamp()
+   where r.id = _row.id and r.org_id = _row.org_id;
+
+  return query select _claim, _row.email, _row.group_id;
+end;
+$$;
+
+revoke execute on function public.member_account_invite_claim(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.member_account_invite_claim(uuid, uuid, text) to service_role;
+
+comment on function public.member_account_invite_claim(uuid, uuid, text) is
+  'Holds an open invite for one setup request, bound to the token hash that request validated, and returns the claim, the address to give the auth user and the group. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row, which must carry the org id the caller read from that same row. Raises MC001 (unknown, replaced, expired, or the member is gone or has another address), MC003 (another setup holds it) or MC004 (already used).';
+
+-- Stops an address change on a member without an account while a setup holds
+-- their invite: the setup is writing the held address to their sign-in.
+create function public.profiles_member_invite_claim_guard()
+  returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  if exists (
+    select 1 from public.member_account_requests r
+    where r.org_id = new.org_id
+      and r.member_id = new.id
+      and r.kind = 'invite'
+      and r.used_at is null
+      and r.claimed_at > pg_catalog.clock_timestamp() - interval '5 minutes') then
+    raise exception 'member edit rejected: the member is setting up their account' using errcode = 'MA007';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.profiles_member_invite_claim_guard() from public, anon, authenticated;
+create trigger profiles_member_invite_claim_guard
+  before update of email on public.profiles
+  for each row when (not new.has_login and lower(new.email) is distinct from lower(old.email))
+  execute function public.profiles_member_invite_claim_guard();
+
+-- Safe to repeat under the same claim: a retry after a failure that committed
+-- finds the request used and returns.
+create function public.member_account_invite_complete(_request_id uuid, _org_id uuid, _claim uuid)
   returns void
   language plpgsql security definer set search_path = ''
 as $$
@@ -581,8 +828,8 @@ begin
   from public.member_account_requests r
   where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite'
   for update;
-  if not found then
-    raise exception 'member invite completion rejected: no such request' using errcode = 'MC001';
+  if not found or _row.claim_id is distinct from _claim then
+    raise exception 'member invite completion rejected: no such held request' using errcode = 'MC001';
   end if;
   if _row.used_at is not null then
     return;
@@ -599,6 +846,7 @@ begin
          email_supper_club = true
    where p.id = _row.member_id
      and p.org_id = _row.org_id
+     and p.has_login = false
      and lower(p.email) = lower(_row.email);
   if not found then
     raise exception 'member invite completion rejected: the member is gone or has another address'
@@ -611,11 +859,64 @@ begin
 end;
 $$;
 
-revoke execute on function public.member_account_invite_complete(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.member_account_invite_complete(uuid, uuid) to service_role;
+revoke execute on function public.member_account_invite_complete(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.member_account_invite_complete(uuid, uuid, uuid) to service_role;
 
-comment on function public.member_account_invite_complete(uuid, uuid) is
-  'Marks a member without an account as an account once the setup route has given its auth user a sign-in, and uses up the invite. service_role only. Tenant anchor: the member_account_requests row, which must carry the org id the caller read from that same row; the profile is updated only in that org and only while its address is still the invited one. Raises MC001 otherwise. Repeating it on a used request does nothing.';
+comment on function public.member_account_invite_complete(uuid, uuid, uuid) is
+  'Marks a member without an account as an account once the setup route has given its auth user a sign-in, and uses up the invite, only under the claim member_account_invite_claim() gave that route. service_role only. Tenant anchor: the member_account_requests row, which must carry the org id the caller read from that same row; the profile is updated only in that org and only while its address is still the invited one. Raises MC001 otherwise. Repeating it under the same claim on a used request does nothing.';
+
+create function public.member_account_invite_fence(_request_id uuid, _org_id uuid, _claim uuid)
+  returns uuid
+  language plpgsql set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+  _fence uuid := pg_catalog.gen_random_uuid();
+begin
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite'
+  for update;
+  if not found or _row.claim_id is distinct from _claim then
+    raise exception 'member invite fence rejected: no such held request' using errcode = 'MC001';
+  end if;
+  if _row.used_at is not null then
+    return null;
+  end if;
+
+  update public.member_account_requests r
+     set claim_id = _fence,
+         claimed_at = pg_catalog.clock_timestamp()
+   where r.id = _row.id and r.org_id = _row.org_id;
+  return _fence;
+end;
+$$;
+
+revoke execute on function public.member_account_invite_fence(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.member_account_invite_fence(uuid, uuid, uuid) to service_role;
+
+comment on function public.member_account_invite_fence(uuid, uuid, uuid) is
+  'For a setup about to take back the sign-in it gave: returns NULL when the invite was used under that claim, which means the setup finished, and otherwise swaps the claim for a new one it returns, so no completion under the old claim can land afterwards. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row and the caller''s org id for it. Raises MC001 when the claim no longer holds the request.';
+
+create function public.member_account_invite_release(_request_id uuid, _org_id uuid, _claim uuid)
+  returns void
+  language sql set search_path = ''
+as $$
+  update public.member_account_requests r
+     set claim_id = null,
+         claimed_at = null
+   where r.id = _request_id
+     and r.org_id = _org_id
+     and r.kind = 'invite'
+     and r.claim_id = _claim
+     and r.used_at is null;
+$$;
+
+revoke execute on function public.member_account_invite_release(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.member_account_invite_release(uuid, uuid, uuid) to service_role;
+
+comment on function public.member_account_invite_release(uuid, uuid, uuid) is
+  'Ends a setup''s hold on an unused invite, so its link can be used again. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row and the caller''s org id for it. A request held under another claim, used, or in another org is left alone.';
 
 -- ── Usage patterns ──────────────────────────────────────────────────────────
 -- The previous list plus the page where an account holder answers a link request.
