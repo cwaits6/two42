@@ -38,11 +38,20 @@ export function createDemoEventWrites(events: Event[]): EventWritesBackend {
     ...fields,
   });
   const find = (groupId: string, id: string) => events.findIndex((e) => e.group_id === groupId && e.id === id);
-  const columnsOf = <T extends object>(row: T): [Omit<T, keyof SharingColumns>, SharingColumns | null] => {
+  const columnsOf = <T extends object>(row: T): [Omit<T, keyof SharingColumns>, Partial<SharingColumns>] => {
     const { calendar_meeting_details, calendar_event_notes, calendar_event_location, ...rest } = row as T & Partial<SharingColumns>;
-    return calendar_meeting_details === undefined
-      ? [rest as Omit<T, keyof SharingColumns>, null]
-      : [rest as Omit<T, keyof SharingColumns>, { calendar_meeting_details, calendar_event_notes: calendar_event_notes ?? null, calendar_event_location: calendar_event_location ?? null }];
+    const own: Partial<SharingColumns> = {};
+    for (const [key, value] of [
+      ["calendar_meeting_details", calendar_meeting_details],
+      ["calendar_event_notes", calendar_event_notes],
+      ["calendar_event_location", calendar_event_location],
+    ] as const) {
+      if (value !== undefined) own[key] = value;
+    }
+    return [rest as Omit<T, keyof SharingColumns>, own];
+  };
+  const keepSharing = (id: string, own: Partial<SharingColumns>) => {
+    if (Object.keys(own).length > 0) sharing.set(id, { ...(sharing.get(id) ?? FOLLOW_GROUP), ...own });
   };
 
   return {
@@ -59,7 +68,7 @@ export function createDemoEventWrites(events: Event[]): EventWritesBackend {
       const [row, own] = columnsOf(event);
       const created = base({ ...row, group_id: group.groupId });
       events.push(created);
-      if (own) sharing.set(created.id, own);
+      keepSharing(created.id, own);
       return { ok: true, id: created.id };
     },
 
@@ -68,7 +77,7 @@ export function createDemoEventWrites(events: Event[]): EventWritesBackend {
       if (at < 0) return { ok: false, message: "Couldn't save the event. Try again." };
       const [row, own] = columnsOf(update);
       events[at] = { ...events[at], ...row };
-      if (own) sharing.set(eventId, own);
+      keepSharing(eventId, own);
       return { ok: true };
     },
 

@@ -33,6 +33,25 @@ describe("the demo's event writes", () => {
     expect(await writes.eventForEdit(viewer, "g2", added.id)).toBeNull();
   });
 
+  it("keeps the calendar choices a save leaves out", async () => {
+    const writes = createDemoEventWrites([]);
+    const added = await writes.addEvent(viewer, { groupId: "g1", name: "Group" }, {
+      title: "Supper",
+      group_id: "g1",
+      start_time: "2027-03-10T15:00:00.000Z",
+      calendar_meeting_details: false,
+      calendar_event_notes: null,
+      calendar_event_location: true,
+    } as NewEvent);
+    if (!added.ok) throw new Error("not added");
+    await writes.saveEvent(viewer, "g1", added.id, { calendar_event_notes: false });
+    expect(await writes.eventForEdit(viewer, "g1", added.id)).toMatchObject({
+      calendar_meeting_details: false,
+      calendar_event_notes: false,
+      calendar_event_location: true,
+    });
+  });
+
   it("deletes a series with every date that hangs off it", async () => {
     const events: Event[] = [series];
     const writes = createDemoEventWrites(events);
