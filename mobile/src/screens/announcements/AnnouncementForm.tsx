@@ -99,8 +99,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     announcementSession.wrote({ kind: "success", text: successMessage(choice, fields.published_at, zone) });
     // A published announcement's own page may be beneath the form; it can't show a draft or a scheduled one.
     const leavesPublished = announcement && announcementStatus(announcement) === "Published" && choice !== "now";
-    if (leavesPublished) router.dismissTo(`/g/${group.groupId}/announcements` as Href);
-    else back();
+    back(leavesPublished ? (`/g/${group.groupId}/announcements` as Href) : undefined);
   }
 
   function confirmDelete() {
@@ -125,7 +124,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     }
     announcementSession.wrote({ kind: "success", text: "Announcement deleted." });
     // The announcement's own page may be beneath the form, and it is gone.
-    router.dismissTo(`/g/${group.groupId}/announcements` as Href);
+    back(`/g/${group.groupId}/announcements` as Href);
   }
 
   const action = ACTION[choice];
