@@ -65,6 +65,43 @@ Semantic colors (success / warning / danger) are separate from these four. The d
 
 Clay (the primary accent) is the one color a tenant can override (see [Theming](#theming-multi-tenant)).
 
+### Dark mode
+
+The iPhone app follows the phone's Light / Dark setting. Its dark palette is built from the same four colors:
+
+- Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.
+- Clay and Marigold are the same fills in both modes. Text and tints have their own dark values.
+- A group's color is chosen by a leader and is the same in both modes.
+
+Each token has a light and a dark value. The app's `mobile/src/theme/palette.ts` holds them and must match this table; the contrast each dark pair is held to is in [IPHONE-APP.md](IPHONE-APP.md).
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `clay` | `#B85C38` | `#B85C38` | Fill: primary button, today |
+| `clayPressed` | `#A65332` | `#A65332` | Fill: pressed primary button |
+| `clayText` | `#8A4227` | `#E9A483` | Text, icons and tints in Clay |
+| `clayTint` | `#F3D3C2` | `#4A2A1C` | Soft Clay ground: photo placeholder, chosen row |
+| `clayDeep` | `#5E2A16` | `#F6D9C9` | Text on `clayTint` |
+| `marigold` | `#E8A33D` | `#E8A33D` | Fill and accent |
+| `marigoldText` | `#7A5411` | `#EDB45C` | Text in Marigold |
+| `espresso` | `#2A211A` | `#F4EEE2` | Primary text; fill of the chosen segment or day |
+| `onEspresso` | `#FFFFFF` | `#1C1611` | Text on an `espresso` fill |
+| `subtle` | `#4A3F35` | `#D3C8B9` | Secondary text |
+| `muted` | `#5C5044` | `#B9AC9C` | Tertiary text |
+| `paper` | `#F4EEE2` | `#1C1611` | Page ground |
+| `card` | `#FBF7F0` | `#261E18` | Cards and row groups |
+| `panel` | `#F3E7D9` | `#2E251D` | Raised or grouped ground |
+| `sunken` | `#ECE3D5` | `#15100C` | Recessed ground |
+| `field` | `#FFFFFF` | `#15100C` | Text field ground |
+| `hairline` | `#DED3C3` | `#857564` | Dividers and borders |
+| `danger` | `#B42318` | `#FF9A8D` | Error text, destructive actions |
+| `dangerTint` | `#F7DEDB` | `#4A1F1A` | Ground behind an error |
+| `success` | `#2F6E45` | `#8FCFA3` | Success and live text |
+| `successTint` | `#DDEBDF` | `#1F3A28` | Ground behind a success |
+| `white` | `#FFFFFF` | `#FFFFFF` | Text on a Clay fill or a group's color |
+| `glass` | `rgba(255,255,255,0.8)` | `rgba(38,30,24,0.8)` | Not for navigation, which is the system's glass |
+| `scrim` | `rgba(42,33,26,0.25)` | `rgba(0,0,0,0.5)` | Dimming behind an overlay |
+
 ---
 
 ## Theming (multi-tenant)
