@@ -49,6 +49,7 @@ import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
 import { createDemoServing } from "./serving";
+import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper } from "./supperClub";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
@@ -642,6 +643,7 @@ export function createDemoBackend(): Backend {
       },
     }),
     ...createDemoSupper(() => me().id),
+    ...createDemoEventWrites(events),
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);

@@ -1,0 +1,93 @@
+import type { SharingColumns } from "@/data/eventColumns";
+import type { EventWritesBackend } from "@/data/eventWrites";
+import type { Event } from "@/data/types";
+import { SHARE_ALL } from "@/shared/calendarSharing";
+import { GROUP_REMINDERS_DEFAULT } from "@/shared/eventReminders";
+
+const FOLLOW_GROUP: SharingColumns = { calendar_meeting_details: null, calendar_event_notes: null, calendar_event_location: null };
+
+/**
+ * Event writes on the demo's own list, so a flow sees what it added, edited or deleted. A series'
+ * moved and cancelled dates are rows of the list, and go with the series, as the database's
+ * cascade does.
+ */
+export function createDemoEventWrites(events: Event[]): EventWritesBackend {
+  const sharing = new Map<string, SharingColumns>();
+  let added = 0;
+  const base = (fields: Partial<Event> & Pick<Event, "group_id" | "title" | "start_time">): Event => ({
+    id: `e1000000-0000-4000-8000-${String(++added).padStart(12, "0")}`,
+    description: null,
+    location: null,
+    end_time: null,
+    calendar_id: null,
+    is_rsvp_enabled: true,
+    recurrence_frequency: null,
+    recurrence_interval: 1,
+    recurrence_end_mode: null,
+    recurrence_count: null,
+    recurrence_until: null,
+    series_id: null,
+    series_occurrence_date: null,
+    is_cancelled: false,
+    meeting_url: null,
+    meeting_id: null,
+    meeting_passcode: null,
+    meeting_show_on_dashboard: true,
+    meeting_lead_minutes: 15,
+    reminder_days_before: 1,
+    ...fields,
+  });
+  const find = (groupId: string, id: string) => events.findIndex((e) => e.group_id === groupId && e.id === id);
+  const columnsOf = <T extends object>(row: T): [Omit<T, keyof SharingColumns>, SharingColumns | null] => {
+    const { calendar_meeting_details, calendar_event_notes, calendar_event_location, ...rest } = row as T & Partial<SharingColumns>;
+    return calendar_meeting_details === undefined
+      ? [rest as Omit<T, keyof SharingColumns>, null]
+      : [rest as Omit<T, keyof SharingColumns>, { calendar_meeting_details, calendar_event_notes: calendar_event_notes ?? null, calendar_event_location: calendar_event_location ?? null }];
+  };
+
+  return {
+    async eventFormSettings() {
+      return { sharing: SHARE_ALL, reminders: GROUP_REMINDERS_DEFAULT };
+    },
+
+    async eventForEdit(_viewer, groupId, eventId) {
+      const event = events[find(groupId, eventId)];
+      return event ? { ...event, ...(sharing.get(event.id) ?? FOLLOW_GROUP) } : null;
+    },
+
+    async addEvent(_viewer, group, event) {
+      const [row, own] = columnsOf(event);
+      const created = base({ ...row, group_id: group.groupId });
+      events.push(created);
+      if (own) sharing.set(created.id, own);
+      return { ok: true, id: created.id };
+    },
+
+    async saveEvent(_viewer, groupId, eventId, update) {
+      const at = find(groupId, eventId);
+      if (at < 0) return { ok: false, message: "Couldn't save the event. Try again." };
+      const [row, own] = columnsOf(update);
+      events[at] = { ...events[at], ...row };
+      if (own) sharing.set(eventId, own);
+      return { ok: true };
+    },
+
+    async saveEventDate(_viewer, row) {
+      events.push(base(row));
+      return { ok: true };
+    },
+
+    async cancelEventDate(_viewer, row) {
+      events.push(base(row));
+      return { ok: true };
+    },
+
+    async deleteEvent(_viewer, groupId, eventId) {
+      if (find(groupId, eventId) < 0) return { ok: false, message: "Couldn't delete the event. Try again." };
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i].id === eventId || events[i].series_id === eventId) events.splice(i, 1);
+      }
+      return { ok: true };
+    },
+  };
+}

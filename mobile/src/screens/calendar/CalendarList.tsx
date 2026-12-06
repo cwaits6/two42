@@ -20,6 +20,7 @@ import { Text } from "@/ui/Text";
 
 import { readUpcomingAcross, visibleEvents } from "./allGroups";
 import { listReply, nextStatus, replyKeyName, withReply } from "./listReplies";
+import { useEventChanges } from "./eventChanges";
 import { ListRow } from "./ListRow";
 import { occurrenceKey } from "./occurrence";
 import { useEventSelection } from "./useEventSelection";
@@ -49,6 +50,8 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     [viewer.userId, groups.map((g) => g.groupId).join(",")],
     "/g/[groupId]/calendar",
   );
+  // An event added, saved or deleted on this phone changes the dates listed.
+  useEventChanges(refresh);
   const [shown, setShown] = useState(PAGE);
   const [saving, setSaving] = useState<ReadonlyMap<string, RsvpStatus | null>>(new Map());
   const data = state.status === "ready" ? state.data : null;
@@ -190,6 +193,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
                     key={selection.selectedKey}
                     eventId={selection.shown.id}
                     occurrence={selection.shown.start_time}
+                    manage="inline"
                     onReplied={(event, status) => {
                       updateData((loaded) => ({
                         ...loaded,

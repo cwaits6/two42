@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { ActionSheetIOS } from "react-native";
 
 import Calendar from "@/app/(member)/g/[groupId]/calendar/index";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
@@ -16,9 +17,11 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 let mockHeaderAll: boolean | undefined;
+let mockAdd: { label: string; onPress: () => void } | undefined;
 jest.mock("@/screens/TabHeader", () => ({
-  TabHeader: ({ all }: { all?: boolean }) => {
+  TabHeader: ({ all, add }: { all?: boolean; add?: { label: string; onPress: () => void } }) => {
     mockHeaderAll = all;
+    mockAdd = add;
     return null;
   },
 }));
@@ -44,13 +47,13 @@ const event = (id: string, group_id: string, title: string, start_time: string) 
   ({ id, group_id, title, start_time, end_time: null, location: null, is_rsvp_enabled: false }) as Event;
 const events = [event("s1", "g1", "Weekly study", "2099-03-05T00:00:00Z"), event("c1", "g2", "Class meets", "2099-03-06T00:00:00Z")];
 
-async function renderCalendar(groups: GroupMembership[], all: boolean) {
+async function renderCalendar(groups: GroupMembership[], all: boolean, shown: GroupMembership = a) {
   mockGroups = groups;
   mockAll = all;
   jest.mocked(backend.upcomingEvents).mockImplementation(async (_viewer, groupId) => events.filter((e) => e.group_id === groupId));
   jest.mocked(backend.ownReplies).mockResolvedValue([]);
   await render(
-    <GroupContext.Provider value={{ viewer, group: a }}>
+    <GroupContext.Provider value={{ viewer, group: shown }}>
       <Calendar />
     </GroupContext.Provider>,
   );
@@ -107,5 +110,34 @@ describe("Calendar for one group", () => {
     await renderCalendar([a], false);
     await fireEvent.press(screen.getByTestId("calendar-subscribe"));
     expect(mockPush).toHaveBeenCalledWith("/subscribe-calendar");
+  });
+});
+
+describe("Calendar's add button", () => {
+  const leading = { ...a, isLeader: true };
+  const managing = { ...b, permissions: ["calendar"] };
+
+  it("is not shown to a member who can't manage any shown group's calendar", async () => {
+    await renderCalendar([a, { ...b, permissions: ["teams"] }], true);
+    expect(mockAdd).toBeUndefined();
+  });
+
+  it("opens Add event for a leader's group", async () => {
+    await renderCalendar([leading], false, leading);
+    expect(mockAdd?.label).toBe("Add event");
+    mockAdd?.onPress();
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/[groupId]/calendar/new", params: { groupId: "g1", in: "g1" } });
+  });
+
+  it("asks which group for All groups, listing only those the member manages", async () => {
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((options, callback) => {
+      expect(options.title).toBe("Add to");
+      expect(options.options).toEqual(["Tuesday group", "Sunday class", "Cancel"]);
+      callback(1);
+    });
+    await renderCalendar([leading, managing, { ...b, groupId: "g3", name: "Other" }], true);
+    mockAdd?.onPress();
+    expect(sheet).toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/[groupId]/calendar/new", params: { groupId: "g1", in: "g2" } });
   });
 });

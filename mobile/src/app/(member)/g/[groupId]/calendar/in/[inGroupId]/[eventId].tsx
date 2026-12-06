@@ -12,7 +12,7 @@ export default function EventInGroupScreen() {
       <Stack.Screen options={{ title: "Event" }} />
       <Screen>
         <ItemGroupScope>
-          <EventDetail eventId={eventId} occurrence={occurrence ?? null} />
+          <EventDetail eventId={eventId} occurrence={occurrence ?? null} manage="header" />
         </ItemGroupScope>
       </Screen>
     </>

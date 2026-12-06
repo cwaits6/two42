@@ -17,6 +17,7 @@ import { Text } from "@/ui/Text";
 import { DayGrid } from "./DayGrid";
 import { datesByDay, dayTitle, monthPeriod, spanLabel, step, weekPeriod, type PeriodUnit } from "./grid";
 import { dayMarks, readBetweenAcross, visibleEvents } from "./allGroups";
+import { useEventChanges } from "./eventChanges";
 import { occurrenceKey } from "./occurrence";
 import { PeriodNav } from "./PeriodNav";
 import { useEventSelection } from "./useEventSelection";
@@ -54,6 +55,8 @@ export function PeriodView({
     [groups.map((g) => g.groupId).join(","), unit, from],
     "/g/[groupId]/calendar",
   );
+  // An event added, saved or deleted on this phone changes the dates shown.
+  useEventChanges(refresh);
   const byDay = useMemo(
     () =>
       state.status === "ready"
@@ -138,7 +141,7 @@ export function PeriodView({
           selection.shown && selection.shownGroup ? (
             <DetailPane>
               <GroupContext.Provider value={{ viewer, group: selection.shownGroup }}>
-                <EventDetail key={selection.selectedKey} eventId={selection.shown.id} occurrence={selection.shown.start_time} />
+                <EventDetail key={selection.selectedKey} eventId={selection.shown.id} occurrence={selection.shown.start_time} manage="inline" />
               </GroupContext.Provider>
             </DetailPane>
           ) : null

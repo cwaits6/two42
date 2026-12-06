@@ -9,7 +9,7 @@ export default function EventScreen() {
     <>
       <Stack.Screen options={{ title: "Event" }} />
       <Screen>
-        <EventDetail eventId={eventId} occurrence={occurrence ?? null} />
+        <EventDetail eventId={eventId} occurrence={occurrence ?? null} manage="header" />
       </Screen>
     </>
   );

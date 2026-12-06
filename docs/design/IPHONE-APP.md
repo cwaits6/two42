@@ -125,7 +125,7 @@ A page of the sheet opened from a tab, such as **Edit my details** or **Edit hou
 
 Leader tools sit on the screen they change, so there is no separate leader area:
 
-- **Calendar:** **+** adds an event; an event's page has Edit and Delete.
+- **Calendar:** **+** adds an event; with **All groups** chosen it first asks **Add to** in an action sheet listing the groups the person manages. An event's page has a **…** menu in the header with **Edit event** and **Delete event**; beside the calendar on a wide screen, the same two are a **…** button next to the event's group name.
 - **Announcements:** **+** adds an announcement; drafts and scheduled ones are listed for leaders.
 - **Directory:** a person's page has the member actions; **+** adds a member.
 - **Prayer:** a request's menu has Remove for anyone who can moderate prayer.
