@@ -20,8 +20,10 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
       else void openWeb(target.path);
       return initial ? "/" : null;
     }
-    // Signed out, the member screens give way to sign-in; the link opens once the member is in.
-    if (isMemberPath(target.path) && session.get().status !== "signedIn") pendingLinks.holdMember(target.path);
+    // Signed out or in first-time setup, the member screens give way; the link opens once the member is through.
+    if (isMemberPath(target.path) && (session.get().status !== "signedIn" || !pendingLinks.memberReady())) {
+      pendingLinks.holdMember(target.path);
+    }
     return target.path;
   } catch (error) {
     logWarn("Opened link could not be read", error, { route: "/native-intent" });

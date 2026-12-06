@@ -16,7 +16,7 @@ jest.mock("@/services", () => {
   const { createStore } = jest.requireActual("@/shared/store");
   const store = createStore({ status: "signedOut" });
   return {
-    session: { ...store, signIn: jest.fn(), signOut: jest.fn() },
+    session: { ...store, signIn: jest.fn(), signOut: jest.fn(async () => ({ ok: true })) },
     backend: {
       groupInvite: jest.fn(),
       requestGroupInvite: jest.fn(),

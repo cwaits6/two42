@@ -45,6 +45,10 @@ function usePendingLink(ready: boolean) {
   const router = useRouter();
   const pathname = usePathname();
   useEffect(() => {
+    pendingLinks.setMemberReady(ready);
+    return () => pendingLinks.setMemberReady(false);
+  }, [ready]);
+  useEffect(() => {
     if (!ready) return;
     const target = pendingLinks.takeMember();
     // A link that launched the app signed in has already opened its screen.

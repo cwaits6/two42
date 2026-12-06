@@ -2,7 +2,8 @@ import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
 
 import { markGroupsChanged } from "@/member/groupsChanged";
-import { backend, session } from "@/services";
+import { signOutHere } from "@/auth/signOutHere";
+import { backend } from "@/services";
 import { INVITE_INVALID_HELP } from "@/shared/invites";
 import { useLoad } from "@/shared/useLoad";
 import { Button } from "@/ui/Button";
@@ -54,7 +55,7 @@ export function JoinGroup({ token }: { token: string }) {
           title="This link is for a different account"
           kicker="Sign out, then open the link again to join with another email address."
         />
-        <Button kind="secondary" label="Sign out" onPress={() => void session.signOut()} />
+        <Button kind="secondary" label="Sign out" onPress={() => void signOutHere()} />
       </>
     );
   }
@@ -122,16 +123,18 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
-  const [sentTo, setSentTo] = useState<string | null>(null);
+  // What was sent, so a resend goes to the address the confirmation names even if the fields changed meanwhile.
+  const [sent, setSent] = useState<{ name: string; email: string } | null>(null);
+  const sentTo = sent?.email ?? null;
   const [held, setHeld] = useState(false);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function send(): Promise<"sent" | "held" | false> {
+  async function send(to: { name: string; email: string }): Promise<"sent" | "held" | false> {
     setError(null);
     setSending(true);
-    const result = await backend.requestGroupInvite(token, name.trim(), email.trim());
+    const result = await backend.requestGroupInvite(token, to.name, to.email);
     setSending(false);
     if (!result.ok) {
       setError(result.message);
@@ -145,15 +148,17 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
       setNameError(NAME_REQUIRED);
       return;
     }
-    const result = await send();
+    const to = { name: name.trim(), email: email.trim() };
+    const result = await send(to);
     if (!result) return;
     setHeld(result === "held");
-    setSentTo(email.trim());
+    setSent(to);
   }
 
   async function sendAgain() {
+    if (!sent) return;
     setResent(false);
-    const result = await send();
+    const result = await send(sent);
     if (!result) return;
     setHeld(result === "held");
     setResent(result === "sent");

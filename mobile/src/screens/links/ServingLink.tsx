@@ -17,6 +17,14 @@ export function ServingLink({ group, team, token }: { group: string | null; team
   const router = useRouter();
   const status = useStore(session).status;
   const handled = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (status === "loading" || handled.current) return;
@@ -32,6 +40,8 @@ export function ServingLink({ group, team, token }: { group: string | null; team
       return;
     }
     void (group ? Promise.resolve(group) : backend.teamGroup(teamId)).then((groupId) => {
+      // Someone who left while the lookup ran is not pulled back to it.
+      if (!mounted.current) return;
       if (groupId) router.replace(`/g/${groupId}/group/serving/${teamId}` as Href);
       else toWeb();
     });

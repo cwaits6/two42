@@ -287,7 +287,7 @@ When the app is installed, two42 links open in it instead of Safari:
 - **A household invite link** opens **Household invite**, with who they were **Invited as**. Someone without an account selects **Request access**; someone signed in with the invited email selects **Join household**.
 - **The account setup email** opens **Set up your account**: choose a **Password**, enter it again in **Confirm password**, tick **Share my details with** your church's name **'s office** if the church asked for it, and select **Create account**. The app signs in and opens first-time setup.
 - **An event or announcement link** opens that event or announcement. Opened signed out, it opens once they sign in.
-- **A serving email's button** opens the team's page for someone signed in. Signed out, the web page opens in the app's browser, where the button works without signing in.
+- **A serving email's button** opens the team's page for someone signed in. Signed out, the web page opens in the app's browser. There the button works without signing in, unless serving links are set to ask for sign-in (see `SERVING_LINK_MODE` in [Environment variables](/docs/run/environment#serving)).
 
 A link that no longer works shows the web's own words, such as **This link isn't valid anymore**. Any other two42 page opens in the app's browser. Each link screen has **Go to Home**, or **Already have an account?** with **Sign in**, to leave it.
 

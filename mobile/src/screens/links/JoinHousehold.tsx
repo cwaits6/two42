@@ -2,7 +2,8 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 
 import { markGroupsChanged } from "@/member/groupsChanged";
-import { backend, session } from "@/services";
+import { signOutHere } from "@/auth/signOutHere";
+import { backend } from "@/services";
 import { DIFFERENT_ACCOUNT_TEXT } from "@/shared/householdJoin";
 import { CHURCH_ADMIN_INVALID_HELP } from "@/shared/invites";
 import { useLoad } from "@/shared/useLoad";
@@ -72,7 +73,7 @@ export function JoinHousehold({ token }: { token: string }) {
     return (
       <>
         <LinkHeading title="This link is for a different account" kicker={DIFFERENT_ACCOUNT_TEXT} />
-        <Button kind="secondary" label="Sign out" onPress={() => void session.signOut()} />
+        <Button kind="secondary" label="Sign out" onPress={() => void signOutHere()} />
       </>
     );
   }
@@ -118,7 +119,7 @@ function JoinHouseholdButton({ token }: { token: string }) {
     <>
       <FormError message={error} />
       <Button label={busy ? "Joining…" : "Join household"} busy={busy} onPress={join} testID="join-household" />
-      <Button kind="secondary" label="Cancel" onPress={() => router.replace("/")} />
+      <Button kind="secondary" label="Cancel" disabled={busy} onPress={() => router.replace("/")} />
     </>
   );
 }

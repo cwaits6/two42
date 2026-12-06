@@ -34,8 +34,17 @@ describe("redirectSystemPath", () => {
 
   it("holds nothing for a signed-in member, whose screen opens at once", () => {
     session.set({ status: "signedIn", userId: "u", recovering: false });
+    pendingLinks.setMemberReady(true);
     redirectSystemPath({ path: `https://app.two42.io/g/${G}/announcements`, initial: false });
     expect(pendingLinks.takeMember()).toBeNull();
+    pendingLinks.setMemberReady(false);
+  });
+
+  it("holds a member screen opened during first-time setup", () => {
+    session.set({ status: "signedIn", userId: "u", recovering: false });
+    pendingLinks.setMemberReady(false);
+    redirectSystemPath({ path: `https://app.two42.io/g/${G}/announcements`, initial: false });
+    expect(pendingLinks.takeMember()).toBe(`/g/${G}/announcements`);
   });
 
   it("opens a page the app has no screen for on the web and stays where it is", () => {
