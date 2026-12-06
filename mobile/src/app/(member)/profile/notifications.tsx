@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, Linking } from "react-native";
 
 import { EMAIL_SETTING_ROWS, type EmailSetting, type EmailSettings } from "@/data/accountWrites";
+import { ReadError } from "@/data/backend";
 import type { PushSettings } from "@/data/types";
 import { logWarn } from "@/log";
 import {
@@ -30,16 +31,18 @@ type Loaded = {
   registration: Registration;
   token: string | null;
   settings: PushSettings | null;
-  email: EmailSettings;
+  /** Null when the read failed; the phone's own controls don't depend on it. */
+  email: EmailSettings | null;
 };
 
 export default function Notifications() {
   const viewer = useViewer();
-  const { state, reload, refresh, refreshing, setData } = useLoad<Loaded>(
+  const { state, reload, refresh, refreshing, setData, updateData } = useLoad<Loaded>(
     async () => {
-      const emailRead = backend.emailSettings(viewer);
-      // Awaited last, so it is marked handled while the phone's own reads run.
-      emailRead.catch(() => undefined);
+      const emailRead = backend.emailSettings(viewer).catch((error: unknown) => {
+        if (!(error instanceof ReadError)) logWarn("Email settings read failed", error, { route: "/settings/notifications" });
+        return null;
+      });
       const allowed = await permission();
       // Registering again on every open is how a phone the server refused earlier gets another try.
       const registration = allowed === "granted" ? await registerIfAllowed(pushDevices) : "off";
@@ -75,8 +78,11 @@ export default function Notifications() {
   }
 
   // The switches are disabled while a save is pending, so saves can't overlap and a late answer can't undo a newer choice.
-  async function changeEmail(data: Loaded, key: EmailSetting, value: boolean) {
-    setData({ ...data, email: { ...data.email, [key]: value } });
+  // updateData, not setData: a pull-to-refresh read that started before the save would otherwise land the old value.
+  async function changeEmail(key: EmailSetting, value: boolean) {
+    const show = (shown: boolean) =>
+      updateData((data) => (data.email ? { ...data, email: { ...data.email, [key]: shown } } : data));
+    show(value);
     setSaving(true);
     let result;
     try {
@@ -86,10 +92,8 @@ export default function Notifications() {
     } finally {
       setSaving(false);
     }
-    if (!result.ok) {
-      setData(data);
-      Alert.alert("Not saved", result.message);
-    }
+    show(result.ok ? value : !value);
+    if (!result.ok) Alert.alert("Not saved", result.message);
   }
 
   const data = state.status === "ready" ? state.data : null;
@@ -153,11 +157,16 @@ export default function Notifications() {
               <SwitchRow
                 key={row.key}
                 label={row.label}
-                value={data.email[row.key]}
-                disabled={saving}
-                onChange={(value) => void changeEmail(data, row.key, value)}
+                value={data.email?.[row.key] ?? true}
+                disabled={!data.email || saving}
+                onChange={(value) => void changeEmail(row.key, value)}
               />
             ))}
+            {!data.email ? (
+              <Text variant="caption" color={colors.muted}>
+                Couldn’t load your email settings. Pull down to try again.
+              </Text>
+            ) : null}
           </Card>
         ) : null}
       </Screen>

@@ -642,7 +642,11 @@ export function createDemoBackend(): Backend {
       },
     }),
     ...createDemoSupper(() => me().id),
-    ...createDemoAccount(() => ({ ...me(), groups: groupsOf(me()), admin: me().id === DEMO_ADMIN_ID })),
+    ...createDemoAccount(() => {
+      const self = me();
+      const { first_name, last_name } = named(self.id);
+      return { ...self, first_name: first_name ?? "", last_name: last_name ?? "", groups: groupsOf(self), admin: self.id === DEMO_ADMIN_ID };
+    }),
     auth: demoAuth(state),
 
     async viewer() {

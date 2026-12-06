@@ -75,6 +75,13 @@ describe("demo account settings", () => {
     expect(data.feedback).toEqual([expect.objectContaining({ type: "idea", message: "More suppers" })]);
   });
 
+  it("puts the name the member saved in the data file", async () => {
+    const { backend, viewer } = await signedIn(MEMBER);
+    await backend.saveProfile(viewer, { first_name: "Hank" });
+    const result = await backend.exportOwnData();
+    expect(result.ok && JSON.parse(result.json).profile.first_name).toBe("Hank");
+  });
+
   it("reviews a member's delete with their shared household staying", async () => {
     const { backend } = await signedIn(MEMBER);
     const review = await backend.deletionReview();

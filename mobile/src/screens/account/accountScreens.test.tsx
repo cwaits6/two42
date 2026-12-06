@@ -8,6 +8,7 @@ import SendFeedback from "@/app/(member)/profile/feedback";
 import Notifications from "@/app/(member)/profile/notifications";
 import Settings from "@/app/(member)/profile/settings";
 import { EMAIL_SETTING_ROWS, FEEDBACK_EMPTY, FEEDBACK_KINDS, FEEDBACK_SENT, reviewOf } from "@/data/accountWrites";
+import { ReadError } from "@/data/backend";
 import { backend, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
@@ -304,6 +305,14 @@ describe("Email switches in Notifications", () => {
     await fireEvent(await screen.findByLabelText("Email me event reminders"), "valueChange", false);
     expect(alert).toHaveBeenCalledWith("Not saved", message);
     expect(screen.getByLabelText("Email me event reminders").props.value).toBe(true);
+  });
+
+  it("keeps the phone's controls when the email settings can't be read", async () => {
+    mocked.emailSettings.mockRejectedValue(new ReadError("ref-1"));
+    await render(<Notifications />);
+    expect(await screen.findByText("Turn on notifications")).toBeTruthy();
+    expect(screen.getByText("Couldn’t load your email settings. Pull down to try again.")).toBeTruthy();
+    expect(screen.getByLabelText("Email me event reminders").props.disabled).toBe(true);
   });
 });
 
