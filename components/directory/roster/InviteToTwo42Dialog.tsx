@@ -13,8 +13,16 @@ import {
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
-import type { MemberAccountResponse } from "@/app/api/groups/[groupId]/members/[profileId]/response";
+import {
+  INVITE_DECLINED,
+  INVITE_HAS_ACCOUNT,
+  INVITE_IN_USE,
+  INVITE_LIMIT,
+  INVITE_NOT_SENT,
+  type MemberAccountResponse,
+} from "@/app/api/groups/[groupId]/members/[profileId]/response";
 import { EMAIL } from "@/lib/emailAddress";
+import { failureMessage } from "@/lib/errorCopy";
 
 interface InviteToTwo42DialogProps {
   open: boolean;
@@ -26,6 +34,18 @@ interface InviteToTwo42DialogProps {
 }
 
 const FIELD_ID = "invite-to-two42-email";
+const INVALID_EMAIL = "Enter a valid email address.";
+
+// The route's answers that are shown as sent. Anything else it says is
+// replaced with fixed copy, so no other server text reaches the dialog.
+const REFUSALS = new Set([
+  INVALID_EMAIL,
+  INVITE_HAS_ACCOUNT,
+  INVITE_DECLINED,
+  INVITE_IN_USE,
+  INVITE_NOT_SENT,
+  INVITE_LIMIT,
+]);
 
 /** Sends a member without an account the email that sets up their account. */
 export function InviteToTwo42Dialog({ open, onOpenChange, groupId, member, onSent }: InviteToTwo42DialogProps) {
@@ -46,7 +66,7 @@ export function InviteToTwo42Dialog({ open, onOpenChange, groupId, member, onSen
     event.preventDefault();
     const address = email.trim();
     if (!address || !EMAIL.test(address)) {
-      setError("Enter a valid email address.");
+      setError(INVALID_EMAIL);
       document.getElementById(FIELD_ID)?.focus();
       return;
     }
@@ -62,12 +82,14 @@ export function InviteToTwo42Dialog({ open, onOpenChange, groupId, member, onSen
       body = (await response.json()) as MemberAccountResponse;
     } catch {
       setSending(false);
-      setError("Could not send the invite. Check your connection and try again.");
+      setError(failureMessage("send the invite", "network"));
       return;
     }
     setSending(false);
     if (!response.ok || !body.sent) {
-      setError(body.error ?? "Could not send the invite.");
+      setError(
+        body.error && REFUSALS.has(body.error) ? body.error : failureMessage("send the invite", response.status),
+      );
       if (body.field === "email") setRefocus(true);
       return;
     }
