@@ -67,6 +67,11 @@ appId: app.two42.mobile
       - tapOn:
           id: "announcement-content"
       - inputText: "No group tonight."
+      # The keyboard covers the publish choices; a tap off the fields closes it.
+      - tapOn: "When to publish"
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
       - tapOn: "Save as draft"
       - takeScreenshot: ${SHOT}-3-add-draft
       - tapOn: "Save draft"
@@ -85,9 +90,11 @@ appId: app.two42.mobile
             id: "announcement-title"
           timeout: 30000
       - tapOn: "Schedule"
-      - extendedWaitUntil:
-          visible: "Times are in .*"
-          timeout: 10000
+      # The inline calendar pushes the zone line below the screen.
+      - scrollUntilVisible:
+          element: "Times are in .*"
+          direction: DOWN
+          timeout: 20000
       - takeScreenshot: ${SHOT}-5-edit-schedule
       - scrollUntilVisible:
           element:
