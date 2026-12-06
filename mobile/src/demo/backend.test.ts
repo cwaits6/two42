@@ -529,4 +529,16 @@ describe("demo announcements", () => {
     expect(await backend.deleteAnnouncement(viewer, GROUP_A, added.id)).toEqual({ ok: true });
     expect((await backend.announcements(viewer, GROUP_A)).map((a) => a.title)).not.toContain("Snow day");
   });
+
+  it("never gives a new announcement the id of one still kept after a delete", async () => {
+    const { backend, viewer } = await signedIn("admin@local.dev");
+    const draft = { content: "[]", is_published: false, published_at: null };
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "First", ...draft });
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "Second", ...draft });
+    const first = (await backend.unpublishedAnnouncements(viewer, GROUP_A)).find((a) => a.title === "First")!;
+    await backend.deleteAnnouncement(viewer, GROUP_A, first.id);
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "Third", ...draft });
+    const ids = (await backend.unpublishedAnnouncements(viewer, GROUP_A)).map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });

@@ -541,6 +541,8 @@ export function createDemoBackend(): Backend {
   const state: { session: Session | null } = { session: null };
   const events = seedEvents();
   const announcements = seedAnnouncements();
+  // Deleting must never hand a later add an id that is still in use.
+  let announcementSerial = announcements.length;
   const prayer = seedPrayer();
   const replies = new Map<string, Map<string, RsvpStatus>>();
   const repliesOf = (userId: string) => replies.get(userId) ?? new Map<string, RsvpStatus>();
@@ -784,7 +786,7 @@ export function createDemoBackend(): Backend {
     async addAnnouncement(_viewer, groupId, input) {
       if (!managesIn(groupId)) return { ok: false, message: failureMessage("add the announcement") };
       announcements.unshift({
-        id: `a1000000-0000-0000-0000-${String(announcements.length + 1).padStart(12, "0")}`,
+        id: `a1000000-0000-0000-0000-${String(++announcementSerial).padStart(12, "0")}`,
         group_id: groupId,
         ...input,
         created_at: new Date().toISOString(),

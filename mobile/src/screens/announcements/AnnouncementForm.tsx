@@ -7,9 +7,8 @@ import type { AnnouncementInput, ManagedAnnouncement } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { announcementParagraphs } from "@/shared/announcementText";
-import { PUBLISH_CHOICES, announcementStatus, publishChoiceOf, publishFields, type PublishChoice } from "@/shared/announcements";
+import { PUBLISH_CHOICES, announcementStatus, publishChoiceOf, publishFields, type PublishChoice, type PublishFields } from "@/shared/announcements";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { isoToLocalInput } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -65,7 +64,14 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     if (sending.current) return;
     const found: FieldErrors = {};
     if (!title.trim()) found.title = "Enter a title.";
-    const fields = publishFields(choice, isoToLocalInput(scheduledAt.toISOString(), zone), zone, new Date(), announcement ?? null);
+    const now = new Date();
+    // The picker already holds an instant; a wall-clock round trip would move one in a repeated hour.
+    const fields: PublishFields =
+      choice !== "schedule"
+        ? publishFields(choice, "", zone, now, announcement ?? null)
+        : scheduledAt > now
+          ? { ok: true, is_published: true, published_at: scheduledAt.toISOString() }
+          : { ok: false, error: "Enter a time that hasn't passed yet." };
     if (!fields.ok) found.scheduled_at = fields.error;
     setErrors(found);
     setFailure(null);

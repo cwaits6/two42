@@ -14,14 +14,17 @@ import { Empty, Failed, Loading } from "@/ui/States";
 
 import { announcementSession } from "./announcementSession";
 import { listedDate } from "./announcementContent";
+import { managesAnnouncements } from "./managesAnnouncements";
 
 /** Drafts and scheduled: the announcements members can't see yet, each opening its edit form. */
 export function DraftsScreen() {
   const { viewer, group } = useGroup();
   const router = useRouter();
+  const manages = managesAnnouncements(group);
+  // Group members can read scheduled rows, so the route itself stays shut to everyone else.
   const { state, refresh, refreshing, reload } = useLoad(
-    () => backend.unpublishedAnnouncements(viewer, group.groupId),
-    [group.groupId],
+    () => (manages ? backend.unpublishedAnnouncements(viewer, group.groupId) : Promise.resolve([])),
+    [group.groupId, manages],
     "/g/[groupId]/announcements/drafts",
   );
   const session = useStore(announcementSession);
@@ -32,6 +35,16 @@ export function DraftsScreen() {
     refresh();
   }, [session.writes, refresh]);
 
+  if (!manages) {
+    return (
+      <>
+        <Stack.Screen options={{ title: "Drafts and scheduled" }} />
+        <Screen>
+          <Empty message="Only people who manage this group’s announcements can see drafts and scheduled announcements." />
+        </Screen>
+      </>
+    );
+  }
   const now = new Date();
   const list = state.status === "ready" ? state.data : [];
   return (
