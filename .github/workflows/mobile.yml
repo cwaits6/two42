@@ -109,9 +109,12 @@ on:
 permissions:
   contents: read
 
+# A push to main is not cancelled: its run saves the caches pull requests
+# restore, and a merge landing mid-build would otherwise throw that build away.
+# The next push waits instead, and only the newest one waiting runs.
 concurrency:
   group: mobile-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && (github.event.label.name == 'ios-screenshots' && 'screenshots' || 'other-label') || 'main' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 defaults:
   run:
