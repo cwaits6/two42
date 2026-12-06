@@ -2,6 +2,9 @@ import { Stack } from "expo-router";
 
 import { useStackOptions } from "@/ui/stackOptions";
 
+// A cold-opened announcement form or page gets Home beneath it, so Cancel and the close after a save have somewhere to go.
+export const unstable_settings = { anchor: "index" };
+
 export default function TabStack() {
   const options = useStackOptions();
   return (
