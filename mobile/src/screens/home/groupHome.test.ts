@@ -420,14 +420,14 @@ describe("This week", () => {
     });
   });
 
-  it("gives a serving date with no event its own row, in date order, opening Serving on the web", () => {
+  it("gives a serving date with no event its own row, in date order, opening the team", () => {
     const wed = event({ id: "wed", start_time: "2026-11-04T23:00:00Z" });
     const rows = buildGroupHome(reads({ events: [wed], signups: [signup("Greeters", "2026-11-08", [USER])] }), ctx()).weekRows ?? [];
     expect(rows.map((r) => [r.title, r.time, r.serving, r.weekday, r.day])).toEqual([
       ["wed", "6:00 PM", false, "Wed", "4"],
       ["Greeters", null, true, "Sun", "8"],
     ]);
-    expect(rows[1].open).toEqual({ web: `/g/${GROUP}/serving/Greeters` });
+    expect(rows[1].open).toEqual({ app: `/g/${GROUP}/group/serving/Greeters`, anchored: true });
   });
 
   it("does not list a date someone else is serving, or a serving date past the week", () => {

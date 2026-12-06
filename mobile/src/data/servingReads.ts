@@ -1,0 +1,285 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logError, logWarn } from "@/log";
+import { servingCards, teamCoverage, type ServingCard, type ServingSignupRow, type ServingTeamRow } from "@/shared/servingCards";
+import { DEFAULT_TEAM_DATES, SIGNUP_SETTINGS_SELECT, teamServiceDates, todayIn } from "@/shared/servingDates";
+import { spouseFirstName } from "@/shared/servingDisplay";
+
+import { ReadError } from "./backend";
+import {
+  managesTeams,
+  type ServingIndexRead,
+  type ServingPerson,
+  type ServingRosterMember,
+  type ServingSettings,
+  type ServingSignup,
+  type ServingTeam,
+  type ServingTeamRead,
+} from "./servingBackend";
+import type { GroupMembership, Viewer } from "./types";
+
+const LIST_ROUTE = "/g/[groupId]/group/serving";
+const TEAM_ROUTE = "/g/[groupId]/group/serving/[teamId]";
+const HOME_ROUTE = "/g/[groupId]";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const TEAM_COLUMNS = "id, name, description, color, is_serving_role";
+const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, suffix";
+const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profiles(${PERSON_COLUMNS}))`;
+
+/** The two household roles that make a couple, as the sign-up route checks them. */
+const COUPLE_RELATIONSHIPS = ["primary", "spouse"];
+
+export function isCoupleMember(p: { family_id: string | null; relationship: string | null }): p is {
+  family_id: string;
+  relationship: string;
+} {
+  return p.family_id !== null && COUPLE_RELATIONSHIPS.includes(p.relationship ?? "");
+}
+
+function fail(what: string, error: unknown, route: string, step: string): never {
+  throw new ReadError(logError(what, error, { route, step }));
+}
+
+type RosterRow = {
+  team_id: string;
+  is_leader: boolean;
+  profiles: (ServingPerson & { role: string | null; avatar_url: string | null }) | null;
+};
+
+type SignupRow = {
+  id: string;
+  service_date: string;
+  created_by: string | null;
+  serving_signup_attendees: { profiles: ServingPerson | null }[] | null;
+};
+
+function signup(row: SignupRow): ServingSignup {
+  return {
+    id: row.id,
+    service_date: row.service_date,
+    created_by: row.created_by,
+    attendees: (row.serving_signup_attendees ?? []).flatMap((a) => (a.profiles ? [a.profiles] : [])),
+  };
+}
+
+/**
+ * Whether the viewer is on a team in the group. A failed read answers no:
+ * the row is an entry point, never a reason to fail the Group tab.
+ */
+export async function servingOffered(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<boolean> {
+  if (managesTeams(group)) return true;
+  const { data, error } = await client
+    .from("team_members")
+    .select("team_id, teams!inner(group_id)")
+    .eq("org_id", viewer.orgId)
+    .eq("profile_id", viewer.userId)
+    .eq("teams.group_id", group.groupId)
+    .limit(1);
+  if (error) {
+    logWarn("Serving row read failed", error, { route: "/g/[groupId]/group", step: "team_members" });
+    return false;
+  }
+  return (data ?? []).length > 0;
+}
+
+export async function readServingTeams(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ServingIndexRead> {
+  const today = todayIn(viewer.timeZone);
+  const teamRead = await client
+    .from("teams")
+    .select(TEAM_COLUMNS)
+    .eq("org_id", viewer.orgId)
+    .eq("group_id", group.groupId)
+    .order("display_order");
+  if (teamRead.error) fail("Serving teams read failed", teamRead.error, LIST_ROUTE, "teams");
+  const teams = (teamRead.data ?? []) as ServingTeam[];
+  const empty: ServingIndexRead = { today, teams, settings: {}, rosters: {}, memberships: {}, covered: {} };
+  if (teams.length === 0) return empty;
+  const teamIds = teams.map((t) => t.id);
+
+  const [settings, roster, memberships, signups] = await Promise.all([
+    client.from("serving_team_settings").select(`team_id, ${SIGNUP_SETTINGS_SELECT}`).eq("org_id", viewer.orgId).in("team_id", teamIds),
+    client
+      .from("team_members")
+      .select(`team_id, is_leader, profiles(${PERSON_COLUMNS}, role, avatar_url)`)
+      .eq("org_id", viewer.orgId)
+      .in("team_id", teamIds),
+    client
+      .from("team_members")
+      .select("team_id, is_leader")
+      .eq("org_id", viewer.orgId)
+      .eq("profile_id", viewer.userId)
+      .in("team_id", teamIds),
+    client
+      .from("serving_signups")
+      .select("team_id, service_date")
+      .eq("org_id", viewer.orgId)
+      .in("team_id", teamIds)
+      .gte("service_date", today),
+  ]);
+  if (settings.error) fail("Serving settings read failed", settings.error, LIST_ROUTE, "serving_team_settings");
+  if (roster.error) fail("Team rosters read failed", roster.error, LIST_ROUTE, "team_members");
+  if (memberships.error) fail("Own teams read failed", memberships.error, LIST_ROUTE, "own_team_members");
+  if (signups.error) fail("Serving dates read failed", signups.error, LIST_ROUTE, "serving_signups");
+
+  const read = { ...empty };
+  for (const row of (settings.data ?? []) as unknown as (ServingSettings & { team_id: string })[]) {
+    read.settings[row.team_id] = row;
+  }
+  for (const row of (roster.data ?? []) as unknown as RosterRow[]) {
+    // A null embed is a profile the viewer may not read; a pending one never signed in.
+    if (!row.profiles || row.profiles.role === "pending") continue;
+    const { role: _role, ...person } = row.profiles;
+    const member: ServingRosterMember = { ...person, is_leader: row.is_leader };
+    read.rosters[row.team_id] = [...(read.rosters[row.team_id] ?? []), member];
+  }
+  for (const row of (memberships.data ?? []) as { team_id: string; is_leader: boolean }[]) {
+    read.memberships[row.team_id] = row.is_leader === true;
+  }
+  for (const row of (signups.data ?? []) as { team_id: string; service_date: string }[]) {
+    read.covered[row.team_id] = [...(read.covered[row.team_id] ?? []), row.service_date];
+  }
+  return read;
+}
+
+/**
+ * The viewer's spouse as someone who can serve with them: the other primary
+ * or spouse of their household, while that person is on the team. Read as the
+ * member, so a spouse row-level security hides is not offered; the sign-up
+ * route reads attendees the same way and would refuse them. A failed read
+ * leaves the choice out.
+ */
+export async function findSpouse(
+  client: SupabaseClient,
+  viewer: Viewer,
+  self: { family_id: string | null; relationship: string | null },
+  teamId: string,
+): Promise<{ id: string; name: string } | null> {
+  if (!isCoupleMember(self)) return null;
+  const { data, error } = await client
+    .from("team_members")
+    .select(`profiles!inner(${PERSON_COLUMNS})`)
+    .eq("team_id", teamId)
+    .eq("org_id", viewer.orgId)
+    .eq("profiles.family_id", self.family_id)
+    .in("profiles.relationship", COUPLE_RELATIONSHIPS)
+    .neq("profiles.id", viewer.userId)
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logWarn("Serving spouse read failed", error, { route: TEAM_ROUTE, step: "spouse" });
+    return null;
+  }
+  const spouse = (data as { profiles: ServingPerson | null } | null)?.profiles;
+  return spouse ? { id: spouse.id, name: spouseFirstName(spouse) } : null;
+}
+
+export async function readServingTeam(
+  client: SupabaseClient,
+  viewer: Viewer,
+  group: GroupMembership,
+  teamId: string,
+): Promise<ServingTeamRead | null> {
+  const [self, team, settings, membership] = await Promise.all([
+    client.from("profiles").select("id, family_id, relationship").eq("id", viewer.userId).maybeSingle(),
+    client
+      .from("teams")
+      .select(TEAM_COLUMNS)
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", group.groupId)
+      .eq("id", teamId)
+      .maybeSingle(),
+    client
+      .from("serving_team_settings")
+      .select(SIGNUP_SETTINGS_SELECT)
+      .eq("org_id", viewer.orgId)
+      .eq("team_id", teamId)
+      .maybeSingle(),
+    client
+      .from("team_members")
+      .select("is_leader")
+      .eq("org_id", viewer.orgId)
+      .eq("profile_id", viewer.userId)
+      .eq("team_id", teamId)
+      .maybeSingle(),
+  ]);
+  if (self.error) fail("Own profile read failed", self.error, TEAM_ROUTE, "profiles");
+  if (team.error) fail("Serving team read failed", team.error, TEAM_ROUTE, "teams");
+  if (settings.error) fail("Serving settings read failed", settings.error, TEAM_ROUTE, "serving_team_settings");
+  if (membership.error) fail("Own team read failed", membership.error, TEAM_ROUTE, "team_members");
+  if (!team.data) return null;
+
+  const teamSettings = settings.data as unknown as ServingSettings | null;
+  const own = membership.data ? { is_leader: membership.data.is_leader === true } : null;
+  // A team with sign-ups off is a roster only, open to whoever can turn them on.
+  if (!teamSettings?.enabled && !(managesTeams(group) || own?.is_leader)) return null;
+
+  const today = todayIn(viewer.timeZone);
+  const dates = teamServiceDates(teamSettings ?? DEFAULT_TEAM_DATES, today);
+  const [signups, past, spouse] = await Promise.all([
+    dates.length > 0
+      ? client
+          .from("serving_signups")
+          .select(SIGNUP_SELECT)
+          .eq("org_id", viewer.orgId)
+          .eq("team_id", teamId)
+          .gte("service_date", dates[0])
+          .lte("service_date", dates[dates.length - 1])
+      : Promise.resolve({ data: [], error: null }),
+    client
+      .from("serving_signups")
+      .select(SIGNUP_SELECT)
+      .eq("org_id", viewer.orgId)
+      .eq("team_id", teamId)
+      .lt("service_date", dates[0] ?? today)
+      .order("service_date", { ascending: false }),
+    findSpouse(client, viewer, self.data ?? { family_id: null, relationship: null }, teamId),
+  ]);
+  if (signups.error) fail("Serving schedule read failed", signups.error, TEAM_ROUTE, "serving_signups");
+  if (past.error) fail("Past serving dates read failed", past.error, TEAM_ROUTE, "past_serving_signups");
+
+  return {
+    today,
+    team: team.data as ServingTeam,
+    settings: teamSettings,
+    membership: own,
+    dates,
+    signups: ((signups.data ?? []) as unknown as SignupRow[]).map(signup),
+    past: ((past.data ?? []) as unknown as SignupRow[]).map(signup),
+    spouse,
+  };
+}
+
+/** Home's serving cards, from the reads the web's Home makes. A leader gets none: theirs is a To do. */
+export async function readServingHome(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ServingCard[]> {
+  if (group.isLeader) return [];
+  const today = todayIn(viewer.timeZone);
+  const lastDate = new Date(Date.parse(`${today}T00:00:00Z`) + 366 * DAY_MS).toISOString().slice(0, 10);
+  const [teams, mine, signups] = await Promise.all([
+    client
+      .from("serving_team_settings")
+      .select("team_id, schedule, window_weeks, date_from, date_to, teams!inner(name, group_id)")
+      .eq("org_id", viewer.orgId)
+      .eq("enabled", true)
+      .eq("teams.group_id", group.groupId),
+    client.from("team_members").select("team_id").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId),
+    client
+      .from("serving_signups")
+      .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
+      .eq("org_id", viewer.orgId)
+      .eq("teams.group_id", group.groupId)
+      .gte("service_date", today)
+      .lte("service_date", lastDate),
+  ]);
+  if (teams.error) fail("Home serving teams read failed", teams.error, HOME_ROUTE, "serving_team_settings");
+  if (mine.error) fail("Home own teams read failed", mine.error, HOME_ROUTE, "team_members");
+  if (signups.error) fail("Home serving dates read failed", signups.error, HOME_ROUTE, "serving_signups");
+  const coverage = teamCoverage(
+    (teams.data ?? []) as unknown as ServingTeamRow[],
+    (signups.data ?? []) as unknown as ServingSignupRow[],
+    viewer.userId,
+    today,
+  );
+  const myTeamIds = ((mine.data ?? []) as { team_id: string }[]).map((m) => m.team_id);
+  return servingCards(coverage, myTeamIds, group.groupId, today);
+}

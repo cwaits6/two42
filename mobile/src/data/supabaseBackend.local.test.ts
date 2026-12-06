@@ -113,6 +113,30 @@ describe("Supabase backend against the seeded local stack", () => {
     expect(household.people.map((p) => p.first_name)).toEqual(expect.arrayContaining(["Chloe", "Jack"]));
   });
 
+  it("reads Serving: the group's teams, a team's page and Home's cards", async () => {
+    const { viewer, groups } = await scope();
+    const group = groups.find((g) => g.name === "Group A")!;
+    expect(typeof (await backend.servingOffered(viewer, group))).toBe("boolean");
+    const index = await backend.servingTeams(viewer, group);
+    expect(index.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(index.teams.map((t) => t.name)).toContain("Serving Team");
+    const team = index.teams.find((t) => t.name === "Serving Team")!;
+    // A team taking no sign-ups is closed to a member; either answer means every query was accepted.
+    const page = await backend.servingTeam(viewer, group, team.id);
+    if (page) expect(page.team.id).toBe(team.id);
+    expect(Array.isArray(await backend.servingHome(viewer, group))).toBe(true);
+  });
+
+  it("reads the Supper club: the setting, the page and Home's card", async () => {
+    const { viewer, groups, groupA } = await scope();
+    const group = groups.find((g) => g.name === "Group A")!;
+    expect(typeof (await backend.supperClubEnabled(viewer, groupA))).toBe("boolean");
+    const club = await backend.supperClub(viewer, group);
+    expect(typeof club.canManage).toBe("boolean");
+    const next = await backend.nextSupper(viewer, groupA);
+    if (next) expect(typeof next.startsAt).toBe("string");
+  });
+
   it("marks and unmarks praying on a request", async () => {
     const { viewer, groupA } = await scope();
     const request = (await backend.prayerWall(viewer, groupA))[0];

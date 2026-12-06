@@ -13,19 +13,21 @@ import { dayKey } from "@/shared/zone";
 const mockNavigate = jest.fn();
 const mockPush = jest.fn();
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: mockPush }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: mockPush }), useFocusEffect: () => {} }));
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/screens/AllGroupsHome", () => ({ AllGroupsHome: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }));
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("@/services", () => ({
-  backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn() },
+  backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn(), nextSupper: jest.fn(), servingHome: jest.fn() },
   activeGroup: { allGroups: { get: () => false, subscribe: () => () => {} } },
 }));
 
 const groupHome = jest.mocked(backend.groupHome);
 const setReply = jest.mocked(backend.setReply);
+const nextSupper = jest.mocked(backend.nextSupper);
+const servingHome = jest.mocked(backend.servingHome);
 
 const ZONE = "America/New_York";
 const HOUR = 3_600_000;
@@ -108,11 +110,30 @@ const selected = (label: string) => screen.getByLabelText(label).props.accessibi
 
 beforeEach(() => {
   jest.clearAllMocks();
+  nextSupper.mockResolvedValue(null);
+  servingHome.mockResolvedValue([]);
   replyChanges.set(null);
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
 });
 
 describe("one group's Home", () => {
+  const greeters = { teamId: "t1", title: "Greeters needs you", detail: "2 open dates", signedUp: false, href: "" };
+
+  it("shows a serving card that opens the team", async () => {
+    servingHome.mockResolvedValue([greeters]);
+    await show(reads({ events: [potluck] }));
+    expect(await screen.findByText("Greeters needs you")).toBeTruthy();
+    await fireEvent.press(screen.getByText("See open dates"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/t1", { withAnchor: true });
+  });
+
+  it("shows a serving card when the group has nothing else", async () => {
+    servingHome.mockResolvedValue([greeters]);
+    await show(reads());
+    expect(await screen.findByText("Greeters needs you")).toBeTruthy();
+    expect(screen.getByText("No upcoming events.")).toBeTruthy();
+  });
+
   it("replies from a This week row, shows the answer, and tells the event's page", async () => {
     setReply.mockResolvedValue({ ok: true });
     await show(reads({ events: [potluck] }));

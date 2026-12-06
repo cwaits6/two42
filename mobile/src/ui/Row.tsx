@@ -17,6 +17,7 @@ export function Row({
   onPress,
   accessibilityHint,
   selected,
+  disabled,
   destructive,
   testID,
 }: {
@@ -28,6 +29,8 @@ export function Row({
   onPress?: () => void;
   accessibilityHint?: string;
   selected?: boolean;
+  /** Keeps the row a button that can't be pressed, so it still says whether it is selected. */
+  disabled?: boolean;
   destructive?: boolean;
   testID?: string;
 }) {
@@ -63,7 +66,8 @@ export function Row({
       accessibilityRole="button"
       accessibilityLabel={detail ? `${label}, ${detail}` : label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ selected: !!selected }}
+      accessibilityState={{ selected: !!selected, disabled: !!disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.row, (pressed || selected) && styles.pressed]}
     >

@@ -7,12 +7,15 @@ import { offersAllGroups } from "@/groups/activeGroup";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
+import { useServingChanges } from "@/member/servingChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
 import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
 import { NoticeCard } from "@/screens/home/NoticeCard";
 import { StartingNow } from "@/screens/home/StartingNow";
 import { replyId, WeekRows } from "@/screens/home/WeekRows";
+import { NextSupperCard } from "@/screens/homeCards/NextSupperCard";
+import { ServingCards } from "@/screens/homeCards/ServingCards";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { TabHeader } from "@/screens/TabHeader";
 import { usePraying } from "@/screens/usePraying";
@@ -105,6 +108,8 @@ function GroupHome() {
   useReplyChanges((change) =>
     updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, change, viewer.userId, change.status) } : held)),
   );
+  // A date taken or cancelled on a team's page changes this week's serving marks.
+  useServingChanges(refresh);
   const [savingReplies, setSavingReplies] = useState<ReadonlySet<string>>(new Set());
   const setSaving = (id: string, saving: boolean) =>
     setSavingReplies((ids) => {
@@ -128,6 +133,7 @@ function GroupHome() {
 
   const open = (target: HomeOpen) => {
     if ("web" in target) void openWeb(target.web);
+    else if (target.anchored) router.push(target.app as Href, { withAnchor: true });
     else router.navigate(target.app as Href);
   };
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);
@@ -150,6 +156,8 @@ function GroupHome() {
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
         {home?.nothingAtAll ? (
           <>
+            <NextSupperCard refreshing={refreshing} />
+            <ServingCards refreshing={refreshing} />
             <Empty message="No upcoming events." />
             <SectionHead title="Announcements" action="All announcements" onAction={openAnnouncements} />
             <Empty message="No announcements yet." />
@@ -162,6 +170,9 @@ function GroupHome() {
             {home.notices.map((notice) => (
               <NoticeCard key={notice.key} notice={notice} onOpen={open} />
             ))}
+
+            <NextSupperCard refreshing={refreshing} />
+            <ServingCards refreshing={refreshing} />
 
             <SectionHead title="This week" action="Calendar" onAction={openCalendar} />
             {home.weekRows === null ? (

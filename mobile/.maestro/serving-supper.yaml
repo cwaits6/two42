@@ -1,0 +1,133 @@
+# Signs in to the demo build as EMAIL and opens Serving and Supper club from
+# the Group tab, taking a screenshot of each page. ROLE is "member", "leader"
+# or "admin"; SHOT names the screenshots. The member is on the Serving Team
+# with their spouse and at a table in the group's rotation, so they also take
+# a serving date. The church admin leads that group and is on no team and at
+# no table; the leader's group has no teams and a rotation taking sign-ups.
+# Both get the row to manage the rotation on the web.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "next-supper-card"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - takeScreenshot: ${SHOT}-1-home-cards
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-serving"
+    timeout: 30000
+- tapOn:
+    id: "group-serving"
+# The leader's group has no teams; the member's and the church admin's has two.
+- runFlow:
+    when:
+      true: ${ROLE == 'leader'}
+    commands:
+      - extendedWaitUntil:
+          visible: "No teams are serving yet."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-serving
+- runFlow:
+    when:
+      true: ${ROLE != 'leader'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "serving-team-b0000000-0000-0000-0000-000000000001"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-serving
+      - tapOn:
+          id: "serving-team-b0000000-0000-0000-0000-000000000001"
+      - extendedWaitUntil:
+          visible: "Sign up for .*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-team
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - tapOn:
+          text: "Sign up for .*"
+          index: 0
+      - extendedWaitUntil:
+          visible: "Who.s serving .*\\?"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-sign-up
+      # The date after the first open one is taken, so the sheet asks only who is serving.
+      - tapOn: "Me & .*"
+      - extendedWaitUntil:
+          visible:
+            id: "serving-notice"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-5-signed-up
+- runFlow:
+    when:
+      true: ${ROLE != 'leader'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "serving-team-b0000000-0000-0000-0000-000000000001"
+          timeout: 30000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "group-supper-club"
+    timeout: 30000
+- tapOn:
+    id: "group-supper-club"
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "supper-5e000000-0000-0000-0000-000000000002"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-supper-club
+      - scrollUntilVisible:
+          element:
+            text: "Calendar link"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - takeScreenshot: ${SHOT}-7-calendar-link
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "supper-manage"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - takeScreenshot: ${SHOT}-6-supper-club

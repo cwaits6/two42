@@ -1,0 +1,201 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { ReadError } from "./backend";
+import { currentRotation, managesSupperClub, readNextSupper, readSupperClub, supperClubEnabled } from "./supperReads";
+import type { RotationRow } from "./supperTypes";
+import type { Viewer } from "./types";
+
+const viewer = { userId: "u1", orgId: "o1" } as Viewer;
+
+function settings(answer: { data: unknown; error: unknown }) {
+  const filters: [string, unknown][] = [];
+  const builder = {
+    select: () => builder,
+    eq: (column: string, value: unknown) => {
+      filters.push([column, value]);
+      return builder;
+    },
+    maybeSingle: async () => answer,
+  };
+  return { client: { from: () => builder } as unknown as SupabaseClient, filters };
+}
+
+const rotation = (id: string, status: RotationRow["status"]) => ({ id, status }) as RotationRow;
+
+describe("supperClubEnabled", () => {
+  it("reads the group's setting inside the member's org", async () => {
+    const { client, filters } = settings({ data: { supper_club_enabled: true }, error: null });
+    await expect(supperClubEnabled(client, viewer, "g1")).resolves.toBe(true);
+    expect(filters).toEqual([
+      ["org_id", "o1"],
+      ["group_id", "g1"],
+    ]);
+  });
+
+  it("is off when the setting is off, missing or couldn't be read", async () => {
+    await expect(supperClubEnabled(settings({ data: { supper_club_enabled: false }, error: null }).client, viewer, "g1")).resolves.toBe(false);
+    await expect(supperClubEnabled(settings({ data: null, error: null }).client, viewer, "g1")).resolves.toBe(false);
+    await expect(supperClubEnabled(settings({ data: null, error: { code: "500" } }).client, viewer, "g1")).resolves.toBe(false);
+  });
+});
+
+it("picks the rotation taking sign-ups or running, then a draft, then the last ended", () => {
+  expect(currentRotation([rotation("a", "ended"), rotation("b", "draft"), rotation("c", "published")])?.id).toBe("c");
+  expect(currentRotation([rotation("a", "ended"), rotation("b", "draft")])?.id).toBe("b");
+  expect(currentRotation([rotation("a", "ended"), rotation("z", "ended")])?.id).toBe("a");
+  expect(currentRotation([])).toBeNull();
+});
+
+it("lets a leader or a holder of the Supper club permission manage it", () => {
+  expect(managesSupperClub({ isLeader: true, permissions: [] })).toBe(true);
+  expect(managesSupperClub({ isLeader: false, permissions: ["supper_club"] })).toBe(true);
+  expect(managesSupperClub({ isLeader: false, permissions: ["serving"] })).toBe(false);
+});
+
+type Answer = { data: unknown; error: unknown };
+type Call = { table: string; select: string; filters: [method: string, ...args: unknown[]][] };
+
+/** A client that answers each table's queries in the order given, recording what each one asked. */
+function stubClient(results: Record<string, Answer[]>) {
+  const calls: Call[] = [];
+  const left = Object.fromEntries(Object.entries(results).map(([table, answers]) => [table, [...answers]]));
+  const query = (call: Call): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_, key) => {
+          if (key === "then") {
+            return (resolve: (answer: Answer) => void) => resolve(left[call.table]?.shift() ?? { data: [], error: null });
+          }
+          return (...args: unknown[]) => {
+            if (key === "select") call.select = String(args[0]);
+            else call.filters.push([String(key), ...args]);
+            return query(call);
+          };
+        },
+      },
+    );
+  const client = {
+    from: (table: string) => {
+      const call: Call = { table, select: "", filters: [] };
+      calls.push(call);
+      return query(call);
+    },
+  } as unknown as SupabaseClient;
+  return { client, calls };
+}
+
+const rowsOf = (...data: unknown[]): Answer => ({ data, error: null });
+const everyCallInOrg = (calls: Call[]) =>
+  calls.every((c) => c.filters.some(([method, column, value]) => method === "eq" && column === "org_id" && value === "o1"));
+const member = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
+const NOW = new Date("2026-11-04T12:00:00Z");
+
+describe("readNextSupper", () => {
+  const published = {
+    group_settings: [rowsOf({ supper_club_enabled: true })],
+    supper_rotations: [rowsOf({ id: "r1", title: "Winter suppers", bring_list_enabled: true })],
+    supper_party_members: [rowsOf({ party_id: "p1" }), rowsOf({ profile_id: "u7" }, { profile_id: "u8" })],
+    supper_seats: [rowsOf({ table_id: "t1" })],
+    suppers: [rowsOf({ id: "s1", starts_at: "2026-11-08T23:00:00Z", host_party_id: "p2" })],
+    supper_party_addresses: [
+      rowsOf({ party_id: "p2", address_line1: "101 Example Street", address_line2: null, city: "Springfield", state: "IL", postal_code: "62701" }),
+    ],
+    supper_replies: [rowsOf({ status: "going" })],
+    supper_contributions: [rowsOf({ item: "Dessert" })],
+    profiles: [rowsOf({ id: "u7", first_name: "Ava", preferred_name: null }, { id: "u8", first_name: "Noah", preferred_name: null })],
+  };
+
+  it("reads the member's next supper, every query inside their church and none asking for an email", async () => {
+    const { client, calls } = stubClient(published);
+    const next = await readNextSupper(client, member, "g1", NOW);
+    expect(next).toMatchObject({
+      startsAt: "2026-11-08T23:00:00Z",
+      rotationTitle: "Winter suppers",
+      isHost: false,
+      hostNames: "Ava and Noah",
+      reply: "going",
+      bringing: "Dessert",
+    });
+    expect(next?.address).toContain("101 Example Street");
+    expect(everyCallInOrg(calls)).toBe(true);
+    expect(calls.map((c) => c.select).join(" ")).not.toMatch(/email|\*/);
+    expect(calls.find((c) => c.table === "suppers")!.filters).toContainEqual(["gt", "starts_at", NOW.toISOString()]);
+  });
+
+  it("asks only for a published rotation and a seat the member still holds", async () => {
+    const { client, calls } = stubClient(published);
+    await readNextSupper(client, member, "g1", NOW);
+    expect(calls.find((c) => c.table === "supper_rotations")!.filters).toContainEqual(["eq", "status", "published"]);
+    expect(calls.find((c) => c.table === "supper_seats")!.filters).toContainEqual(["is", "left_at", null]);
+  });
+
+  it("asks nothing more once the group has the Supper club off", async () => {
+    const { client, calls } = stubClient({ group_settings: [rowsOf({ supper_club_enabled: false })] });
+    await expect(readNextSupper(client, member, "g1", NOW)).resolves.toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("is nothing for someone who is in no party, or at no table", async () => {
+    const noParty = stubClient({ ...published, supper_party_members: [rowsOf()] });
+    await expect(readNextSupper(noParty.client, member, "g1", NOW)).resolves.toBeNull();
+    const noSeat = stubClient({ ...published, supper_seats: [rowsOf()] });
+    await expect(readNextSupper(noSeat.client, member, "g1", NOW)).resolves.toBeNull();
+  });
+
+  it("fails when a read fails", async () => {
+    const { client } = stubClient({ ...published, suppers: [{ data: null, error: { code: "500" } }] });
+    await expect(readNextSupper(client, member, "g1", NOW)).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("readSupperClub", () => {
+  const group = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+  const rotationRow = (status: string) => ({
+    id: "r1",
+    title: "Winter suppers",
+    status,
+    format: "same_table_rotating",
+    signup_closes_on: "2026-10-01",
+    previous_rotation_id: null,
+    bring_list_enabled: false,
+  });
+
+  it("stops at a group with no rotation", async () => {
+    const { client, calls } = stubClient({});
+    const read = await readSupperClub(client, member, group, NOW);
+    expect(read).toMatchObject({ rotation: null, data: null, canManage: false });
+    expect(calls).toHaveLength(1);
+    expect(everyCallInOrg(calls)).toBe(true);
+  });
+
+  it("reads a published rotation inside the member's church, the link's row without its token", async () => {
+    const { client, calls } = stubClient({
+      supper_rotations: [rowsOf(rotationRow("published"))],
+      supper_party_members: [rowsOf({ party_id: "p1", profile_id: "u1" })],
+      supper_feed_tokens: [rowsOf({ profile_id: "u1" })],
+      profiles: [rowsOf({ id: "u1", first_name: "Henry", last_name: "Mockingham", preferred_name: null, suffix: null, family_id: "f1", role: "member" })],
+    });
+    const read = await readSupperClub(client, member, group, NOW);
+    expect(read.hasFeedLink).toBe(true);
+    expect(read.tablePeople.map((p) => p.name)).toEqual(["Henry Mockingham"]);
+    expect(everyCallInOrg(calls)).toBe(true);
+    expect(calls.map((c) => c.select).join(" ")).not.toMatch(/email|\*/);
+    const feed = calls.find((c) => c.table === "supper_feed_tokens")!;
+    expect(feed.select).toBe("profile_id");
+    expect(feed.filters).toContainEqual(["eq", "profile_id", "u1"]);
+  });
+
+  it("leaves out a rotation whose status the app does not know", async () => {
+    const { client } = stubClient({ supper_rotations: [rowsOf(rotationRow("archived"))] });
+    expect((await readSupperClub(client, member, group, NOW)).rotation).toBeNull();
+  });
+
+  it("fails when the rotation's rows cannot be read", async () => {
+    const { client } = stubClient({
+      supper_rotations: [rowsOf(rotationRow("published"))],
+      supper_parties: [{ data: null, error: { code: "500" } }],
+    });
+    await expect(readSupperClub(client, member, group, NOW)).rejects.toBeInstanceOf(ReadError);
+  });
+});

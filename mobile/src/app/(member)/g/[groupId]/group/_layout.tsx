@@ -2,11 +2,28 @@ import { Stack } from "expo-router";
 
 import { stackOptions } from "@/ui/stackOptions";
 
+// A page opened from another tab still has the Group tab's list under it.
+export const unstable_settings = { anchor: "index" };
+
 export default function TabStack() {
   return (
     <Stack screenOptions={stackOptions}>
       {/* Edit About is a form with pages of its own, so it opens as a modal holding its own stack. */}
       <Stack.Screen name="about-edit" options={{ presentation: "modal", headerShown: false }} />
+      <Stack.Screen
+        name="serving/sign-up"
+        options={{
+          presentation: "formSheet",
+          // The sheet sizes to its own content, which a native header is not part of.
+          headerShown: false,
+          sheetAllowedDetents: "fitToContents",
+          sheetGrabberVisible: true,
+        }}
+      />
+      <Stack.Screen name="supper-club/sign-up" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/bring-list" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/move" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/length" options={{ presentation: "modal" }} />
     </Stack>
   );
 }
