@@ -6,7 +6,6 @@ import { RecordsNoticeCard } from "@/screens/RecordsNoticeCard";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { colors, space } from "@/theme/tokens";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
@@ -95,7 +94,13 @@ export default function Profile() {
                 detail={data.household?.family_name ?? null}
                 onPress={() => router.push("/profile/household" as Href)}
               />
-              <Row icon="key" label="Settings" detail="Change email or password" onPress={() => openWeb("/settings")} />
+              <Row
+                icon="key"
+                label="Settings"
+                detail="Email, password and your data"
+                testID="profile-settings"
+                onPress={() => router.push("/profile/settings" as Href)}
+              />
             </RowGroup>
           </>
         ) : null}

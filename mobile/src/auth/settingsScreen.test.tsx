@@ -5,10 +5,17 @@ import { account } from "@/services";
 
 import Settings from "@/app/(member)/profile/settings";
 
-jest.mock("expo-router", () => ({ Stack: { Screen: () => null } }));
+jest.mock("expo-router", () => ({
+  Stack: { Screen: () => null },
+  useRouter: () => ({ push: jest.fn() }),
+  useFocusEffect: () => {},
+}));
 jest.mock("@/services", () => ({
   account: { signInEmail: jest.fn(), sendResetLink: jest.fn(), changePassword: jest.fn(), changeEmail: jest.fn() },
+  backend: { exportOwnData: jest.fn() },
 }));
+jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "u1", role: "member" }) }));
+jest.mock("@/screens/account/shareDataFile", () => ({ shareDataFile: jest.fn() }));
 
 const mocked = jest.mocked(account);
 

@@ -3,7 +3,7 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 
 import type { PushDevices, PushOutcome } from "./devices";
-import { registerIfAllowed, resumeRegistration, unregisterThisDevice } from "./notifications";
+import { forgetThisDevice, registerIfAllowed, resumeRegistration, unregisterThisDevice } from "./notifications";
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(),
@@ -159,5 +159,23 @@ describe("registerIfAllowed", () => {
     expect(push.register).not.toHaveBeenCalled();
     resumeRegistration();
     await expect(registerIfAllowed(push)).resolves.toBe("ok");
+  });
+
+  it("forgets this phone's token without waiting on a server registration that never answers", async () => {
+    allow("granted");
+    const order: string[] = [];
+    store.setItemAsync.mockImplementation(async () => {
+      order.push("saved");
+    });
+    store.deleteItemAsync.mockImplementation(async () => {
+      order.push("forgotten");
+    });
+    const push = { register: jest.fn(() => new Promise<PushOutcome>(() => {})) } as unknown as PushDevices;
+    void registerIfAllowed(push);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(push.register).toHaveBeenCalled();
+    await expect(forgetThisDevice()).resolves.toBeUndefined();
+    expect(order).toEqual(["saved", "forgotten"]);
+    await expect(registerIfAllowed(push)).resolves.toBe("off");
   });
 });

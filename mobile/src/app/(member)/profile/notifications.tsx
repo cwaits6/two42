@@ -1,7 +1,9 @@
 import { Stack } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Linking } from "react-native";
 
+import { EMAIL_SETTING_ROWS, type EmailSetting, type EmailSettings } from "@/data/accountWrites";
+import { ReadError } from "@/data/backend";
 import type { PushSettings } from "@/data/types";
 import { logWarn } from "@/log";
 import {
@@ -12,9 +14,11 @@ import {
   type Permission,
   type Registration,
 } from "@/push/notifications";
-import { pushDevices } from "@/services";
+import { useViewer } from "@/member/MemberContext";
+import { backend, pushDevices } from "@/services";
+import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -27,19 +31,29 @@ type Loaded = {
   registration: Registration;
   token: string | null;
   settings: PushSettings | null;
+  /** Null when the read failed; the phone's own controls don't depend on it. */
+  email: EmailSettings | null;
 };
 
 export default function Notifications() {
-  const { state, reload, refresh, refreshing, setData } = useLoad<Loaded>(
+  const viewer = useViewer();
+  // The email settings on screen, so a refresh whose email read fails keeps them rather than blanking the card.
+  const shownEmail = useRef<{ userId: string; email: EmailSettings } | null>(null);
+  const { state, reload, refresh, refreshing, setData, updateData } = useLoad<Loaded>(
     async () => {
+      const emailRead = backend.emailSettings(viewer).catch((error: unknown) => {
+        if (!(error instanceof ReadError)) logWarn("Email settings read failed", error, { route: "/settings/notifications" });
+        const shown = shownEmail.current;
+        return shown && shown.userId === viewer.userId ? shown.email : null;
+      });
       const allowed = await permission();
       // Registering again on every open is how a phone the server refused earlier gets another try.
       const registration = allowed === "granted" ? await registerIfAllowed(pushDevices) : "off";
       const token = allowed === "granted" ? await registeredToken() : null;
       const settings = token && pushDevices ? await pushDevices.settings(token) : null;
-      return { permission: allowed, registration, token, settings };
+      return { permission: allowed, registration, token, settings, email: await emailRead };
     },
-    [],
+    [viewer.userId],
     "/settings/notifications",
   );
   const [saving, setSaving] = useState(false);
@@ -66,7 +80,30 @@ export default function Notifications() {
     }
   }
 
+  // The switches are disabled while a save is pending, so saves can't overlap and a late answer can't undo a newer choice.
+  // updateData, not setData: a pull-to-refresh read that started before the save would otherwise land the old value.
+  async function changeEmail(key: EmailSetting, value: boolean) {
+    const show = (shown: boolean) =>
+      updateData((data) => (data.email ? { ...data, email: { ...data.email, [key]: shown } } : data));
+    show(value);
+    setSaving(true);
+    let result;
+    try {
+      result = await backend.saveEmailSetting(viewer, key, value);
+    } catch {
+      result = { ok: false as const, message: failureMessage("save your email setting") };
+    } finally {
+      setSaving(false);
+    }
+    show(result.ok ? value : !value);
+    if (!result.ok) Alert.alert("Not saved", result.message);
+  }
+
   const data = state.status === "ready" ? state.data : null;
+  const loadedEmail = data?.email ?? null;
+  useEffect(() => {
+    shownEmail.current = loadedEmail ? { userId: viewer.userId, email: loadedEmail } : null;
+  }, [loadedEmail, viewer.userId]);
 
   return (
     <>
@@ -113,6 +150,28 @@ export default function Notifications() {
             ) : !data.settings ? (
               <Text variant="caption" color={colors.muted}>
                 These switches aren’t available yet. Pull down to try again.
+              </Text>
+            ) : null}
+          </Card>
+        ) : null}
+        {data ? (
+          <Card style={{ gap: space.md }}>
+            <Text variant="heading">Email</Text>
+            <Text variant="body" color={colors.subtle}>
+              Saved as soon as you change it.
+            </Text>
+            {EMAIL_SETTING_ROWS.map((row) => (
+              <SwitchRow
+                key={row.key}
+                label={row.label}
+                value={data.email?.[row.key] ?? true}
+                disabled={!data.email || saving}
+                onChange={(value) => void changeEmail(row.key, value)}
+              />
+            ))}
+            {!data.email ? (
+              <Text variant="caption" color={colors.muted}>
+                Couldn’t load your email settings. Pull down to try again.
               </Text>
             ) : null}
           </Card>

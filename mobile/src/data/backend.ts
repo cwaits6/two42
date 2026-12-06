@@ -5,6 +5,7 @@ import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
 
+import type { DataExport, DeletionResult, DeletionReview, EmailSetting, EmailSettings, FeedbackKind, FeedbackResult } from "./accountWrites";
 import type { GroupHomeReads } from "./homeReads";
 import type { GiveRead } from "./giving";
 import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
@@ -179,4 +180,14 @@ export type Backend = {
   aboutCandidates(viewer: Viewer, groupId: string): Promise<AboutPerson[]>;
   /** Saves only what the leader changed on the About page. */
   saveAbout(viewer: Viewer, groupId: string, changes: AboutChanges): Promise<WriteResult>;
+  /** Which emails the member gets; a setting never chosen reads as on. */
+  emailSettings(viewer: Viewer): Promise<EmailSettings>;
+  saveEmailSetting(viewer: Viewer, key: EmailSetting, value: boolean): Promise<WriteResult>;
+  sendFeedback(kind: FeedbackKind, message: string): Promise<FeedbackResult>;
+  /** The member's own data as the text of the file the web downloads. */
+  exportOwnData(): Promise<DataExport>;
+  /** What deleting the member's account removes and leaves, or why it can't be deleted. */
+  deletionReview(): Promise<DeletionReview>;
+  /** Sends one delete and never a second: a delete with no answer may still have landed. */
+  deleteOwnAccount(): Promise<DeletionResult>;
 } & ServingBackend & SupperBackend;

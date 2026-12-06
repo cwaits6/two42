@@ -1,4 +1,6 @@
 // Copied from lib/errorCopy.ts in the web app; keep the two in step.
+export const NETWORK_ERROR = "Couldn't reach the server. Check your connection and try again.";
+
 const NEXT_STEP: Partial<Record<number, string>> = {
   401: "Sign in again, then try again.",
   403: "You don't have permission to do that.",

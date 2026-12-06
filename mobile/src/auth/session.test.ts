@@ -288,3 +288,32 @@ describe("openAuthLink", () => {
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 });
+
+describe("forgetHere", () => {
+  it("forgets the session on this phone without asking the server anything", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    const beforeSignOut = jest.fn(async () => true);
+    const forgetDevice = jest.fn(async () => undefined);
+    const store = createSessionStore(auth, { redirectTo, beforeSignOut, forgetDevice });
+    await store.start();
+    await store.forgetHere();
+    expect(store.get()).toEqual({ status: "signedOut" });
+    expect(auth.signOut.mock.calls).toEqual([[{ scope: "local" }]]);
+    expect(beforeSignOut).not.toHaveBeenCalled();
+    expect(forgetDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("still signs out when this phone's cleanup or its sign-out fails", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    auth.signOut.mockRejectedValueOnce(new Error("keychain"));
+    const store = createSessionStore(auth, {
+      redirectTo,
+      forgetDevice: async () => {
+        throw new Error("keychain");
+      },
+    });
+    await store.start();
+    await store.forgetHere();
+    expect(store.get()).toEqual({ status: "signedOut" });
+  });
+});

@@ -1,0 +1,144 @@
+# Signs in to the demo build as EMAIL and takes a screenshot of the Email switches in
+# Notifications, of Settings, the Send feedback form, the share sheet holding the data
+# file, and the Delete my account review with its confirmation, which it cancels.
+# It never confirms a delete. ROLE is "member", "leader" or "admin": the demo's church
+# admin is the only one, so that account gets the refusal and no delete button.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "Notifications"
+- scrollUntilVisible:
+    element:
+      text: "Email me about Supper club suppers"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Email me serving reminders and open dates"
+- assertVisible: "Email me event reminders"
+- takeScreenshot: ${SHOT}-1-notifications-email
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+# My profile's own Settings row opens the same screen.
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- extendedWaitUntil:
+    visible: "Sign-in and security"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-settings
+- scrollUntilVisible:
+    element:
+      id: "send-feedback"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "send-feedback"
+- extendedWaitUntil:
+    visible: "What kind of feedback is this\\?"
+    timeout: 10000
+- tapOn: "Something's broken"
+- tapOn:
+    id: "feedback-message"
+- inputText: "The calendar is blank."
+- takeScreenshot: ${SHOT}-3-send-feedback
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Feedback sent\\."
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "download-my-data"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-4-your-data
+- tapOn:
+    id: "download-my-data"
+- extendedWaitUntil:
+    visible: ".*my-two42-data.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-5-share-sheet
+- tapOn:
+    text: "Close"
+    optional: true
+- runFlow:
+    when:
+      visible: ".*my-two42-data.*"
+    commands:
+      - swipe:
+          direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "delete-my-account"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "delete-my-account"
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "delete-refused"
+          timeout: 30000
+      - assertNotVisible:
+          id: "delete-account-confirm"
+      - takeScreenshot: ${SHOT}-6-delete-refused
+- runFlow:
+    when:
+      true: ${ROLE != 'admin'}
+    commands:
+      - extendedWaitUntil:
+          visible: "What goes"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-delete-review
+      - scrollUntilVisible:
+          element:
+            id: "delete-account-confirm"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-7-delete-review-end
+      - tapOn:
+          id: "delete-account-confirm"
+      - extendedWaitUntil:
+          visible: "You can't undo this\\."
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-8-delete-confirm
+      # The flow stops here: the other button deletes.
+      - tapOn: "Cancel"
+      - assertVisible:
+          id: "delete-account-confirm"

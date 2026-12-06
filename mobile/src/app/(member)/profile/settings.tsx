@@ -1,5 +1,5 @@
-import { Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View, type TextInputInstance } from "react-native";
 
 import {
@@ -10,7 +10,12 @@ import {
   type PasswordField,
   type ResetNotice,
 } from "@/auth/account";
-import { account } from "@/services";
+import { useViewer } from "@/member/MemberContext";
+import { settingsNotice } from "@/screens/account/settingsNotice";
+import { shareDataFile } from "@/screens/account/shareDataFile";
+import { account, backend, session } from "@/services";
+import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
+import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
@@ -30,6 +35,37 @@ export default function Settings() {
   // `opened` counts openings, so a save from a form that was cancelled and reopened cannot close the new one.
   const [{ panel, opened }, setOpen] = useState<{ panel: Panel; opened: number }>({ panel: "none", opened: 0 });
   const [done, setDone] = useState<string | null>(null);
+  const viewer = useViewer();
+  const router = useRouter();
+  const [downloading, setDownloading] = useState(false);
+  const [dataFailure, setDataFailure] = useState<string | null>(null);
+  const downloadRunning = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      const left = settingsNotice.take();
+      if (left) setDone(left);
+    }, []),
+  );
+
+  async function download() {
+    if (downloadRunning.current) return;
+    downloadRunning.current = true;
+    setDataFailure(null);
+    setDownloading(true);
+    const startedAs = viewer.userId;
+    try {
+      const result = await backend.exportOwnData();
+      const now = session.get();
+      // A member who signed out while it downloaded never has their data offered to whoever holds the phone next.
+      if (now.status !== "signedIn" || now.userId !== startedAs) return;
+      if (!result.ok) setDataFailure(result.message);
+      else if (!(await shareDataFile(result.json))) setDataFailure(failureMessage("download your data"));
+    } finally {
+      downloadRunning.current = false;
+      setDownloading(false);
+    }
+  }
 
   function toggle(target: Exclude<Panel, "none">) {
     setDone(null);
@@ -52,13 +88,13 @@ export default function Settings() {
         {state.status === "failed" ? (
           <Failed what="your sign-in details" reference={state.reference} onRetry={reload} />
         ) : null}
+        {done ? (
+          <Text variant="bodyStrong" accessibilityRole="alert" testID="settings-notice">
+            {done}
+          </Text>
+        ) : null}
         {state.status === "ready" ? (
           <>
-            {done ? (
-              <Text variant="bodyStrong" accessibilityRole="alert">
-                {done}
-              </Text>
-            ) : null}
             <Card style={styles.card}>
               <Text variant="heading">Sign-in and security</Text>
               <Text variant="body" color={colors.subtle}>
@@ -95,6 +131,51 @@ export default function Settings() {
             </Card>
           </>
         ) : null}
+        {viewer.role !== "pending" ? (
+          <Card style={styles.card}>
+            <Text variant="heading">Feedback</Text>
+            <Text variant="body" color={colors.subtle}>
+              Spotted a problem, or have an idea to make the app better? Tell us here.
+            </Text>
+            <AdaptiveRow style={styles.actions}>
+              <Button
+                kind="secondary"
+                label="Send feedback"
+                testID="send-feedback"
+                onPress={() => {
+                  setDone(null);
+                  router.push("/profile/feedback" as Href);
+                }}
+              />
+            </AdaptiveRow>
+          </Card>
+        ) : null}
+        <Card style={styles.card}>
+          <Text variant="heading">Your data</Text>
+          <Text variant="body" color={colors.subtle}>
+            {`Download a copy of your data, or delete your account. ${DOWNLOAD_COVERS} ${DOWNLOAD_LEAVES_OUT}`}
+          </Text>
+          {dataFailure ? (
+            <Text variant="callout" color={colors.danger} accessibilityRole="alert">
+              {dataFailure}
+            </Text>
+          ) : null}
+          <AdaptiveRow style={styles.actions}>
+            <Button
+              kind="secondary"
+              label={downloading ? "Downloading…" : "Download my data"}
+              busy={downloading}
+              testID="download-my-data"
+              onPress={() => void download()}
+            />
+            <Button
+              kind="danger"
+              label="Delete my account"
+              testID="delete-my-account"
+              onPress={() => router.push("/profile/delete-account" as Href)}
+            />
+          </AdaptiveRow>
+        </Card>
       </Screen>
     </>
   );

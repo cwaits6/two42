@@ -32,6 +32,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/branding.ts": "lib/branding.ts",
   "shared/calendarViewState.ts": "components/events/calendarViewState.ts",
   "shared/celebrations.ts": "components/directory/celebrations.ts",
+  "shared/deletionCopy.ts": "lib/account/deletionCopy.ts",
   "shared/directoryDates.ts": "components/directory/utils.ts",
   "shared/householdPeople.ts": "components/directory/householdPeople.ts",
   "shared/joining.ts": "lib/groups/joining.ts",

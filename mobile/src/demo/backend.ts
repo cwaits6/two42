@@ -47,6 +47,7 @@ import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
+import { createDemoAccount } from "./account";
 import { createDemoServing } from "./serving";
 import { createDemoSupper } from "./supperClub";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
@@ -641,6 +642,32 @@ export function createDemoBackend(): Backend {
       },
     }),
     ...createDemoSupper(() => me().id),
+    ...createDemoAccount(() => {
+      const self = me();
+      const { first_name, last_name } = named(self.id);
+      return {
+        ...self,
+        first_name: first_name ?? "",
+        last_name: last_name ?? "",
+        family_id: profileOf(self.id).family_id,
+        groups: groupsOf(self),
+        admin: self.id === DEMO_ADMIN_ID,
+      };
+    }, {
+      household(id) {
+        const found = household(id);
+        if (!found) return undefined;
+        const { family_name, address_line1, city, state, postal_code, phone_home } = {
+          ...found,
+          ...householdEdits.get(found.id),
+        };
+        return { id: found.id, family_name, address_line1, city, state, postal_code, phone_home };
+      },
+      peopleIn,
+      groupName: (id) => allGroups().find((g) => g.id === id)?.name,
+      ledByAnother: (groupId, selfId) =>
+        inGroup(groupId).some((p) => p.id !== selfId && groupsOf(p).some((g) => g.id === groupId && g.leader)),
+    }),
     auth: demoAuth(state),
 
     async viewer() {

@@ -31,6 +31,7 @@ import { readGive } from "./giving";
 import { addGroup, findAGroup, joinGroup, leaderChoices, requestGroup } from "./groupFinding";
 import { waitingJoinRequests } from "./joinRequests";
 import { readLesson, readLessons, readSeries } from "./lessons";
+import { deleteOwnAccount, deletionReview, emailSettings, exportOwnData, saveEmailSetting, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
 import {
@@ -722,6 +723,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     groupAbout: (viewer, groupId) => groupAbout(client, viewer, groupId),
     aboutCandidates: (viewer, groupId) => aboutCandidates(client, viewer, groupId),
     saveAbout: (viewer, groupId, changes) => saveAbout(client, viewer, groupId, changes),
+    emailSettings: (viewer) => emailSettings(client, viewer),
+    saveEmailSetting: (viewer, key, value) => saveEmailSetting(client, viewer, key, value),
+    sendFeedback: (kind, message) => sendFeedback(client, kind, message),
+    exportOwnData: () => exportOwnData(client),
+    deletionReview: () => deletionReview(client),
+    deleteOwnAccount: () => deleteOwnAccount(client),
     servingOffered: (viewer, group) => servingOffered(client, viewer, group),
     servingTeams: (viewer, group) => readServingTeams(client, viewer, group),
     servingTeam: (viewer, group, teamId) => readServingTeam(client, viewer, group, teamId),

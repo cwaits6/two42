@@ -10,7 +10,7 @@ import { createSupabaseBackend } from "@/data/supabaseBackend";
 import { createDemoBackend } from "@/demo/backend";
 import { createActiveGroupStore } from "@/groups/activeGroup";
 import { createPushDevices, type PushDb, type PushDevices } from "@/push/devices";
-import { resumeRegistration, unregisterThisDevice } from "@/push/notifications";
+import { forgetThisDevice, resumeRegistration, unregisterThisDevice } from "@/push/notifications";
 
 function create(): { backend: Backend; push: PushDevices | null } {
   if (DEMO_MODE) return { backend: createDemoBackend(), push: null };
@@ -28,6 +28,7 @@ export const pushDevices = created.push;
 export const session = createSessionStore(backend.auth, {
   redirectTo: RESET_REDIRECT,
   beforeSignOut: () => unregisterThisDevice(pushDevices),
+  forgetDevice: forgetThisDevice,
 });
 
 export const account = createAccount(backend.auth, { redirectTo: RESET_REDIRECT });
