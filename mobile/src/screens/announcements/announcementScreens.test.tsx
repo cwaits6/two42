@@ -131,6 +131,27 @@ describe("Announcements", () => {
     expect(mockPush).toHaveBeenCalledWith("/g/g1/announcements/drafts");
   });
 
+  it("says there are none only when there are no drafts or scheduled ones either", async () => {
+    api.announcements.mockResolvedValue([]);
+    await render(<Announcements />);
+    expect(await screen.findByText("1 announcement")).toBeTruthy();
+    expect(screen.queryByText("No announcements yet.")).toBeNull();
+  });
+
+  it("says there are none when nothing is published or waiting", async () => {
+    api.announcements.mockResolvedValue([]);
+    api.unpublishedAnnouncements.mockResolvedValue([]);
+    await render(<Announcements />);
+    expect(await screen.findByText("No announcements yet.")).toBeTruthy();
+  });
+
+  it("says there are none to a member with nothing published", async () => {
+    as("member");
+    api.announcements.mockResolvedValue([]);
+    await render(<Announcements />);
+    expect(await screen.findByText("No announcements yet.")).toBeTruthy();
+  });
+
   it("reads again and says so when the form saves", async () => {
     await render(<Announcements />);
     await screen.findByText("Potluck sign-up is open");
@@ -254,6 +275,21 @@ describe("Edit announcement", () => {
     await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
     expect(api.saveAnnouncement.mock.calls[0].slice(1, 3)).toEqual(["g1", "a2"]);
     expect(api.saveAnnouncement.mock.calls[0][3]).toMatchObject({ content: draft.content, is_published: true });
+  });
+
+  it("goes back to Drafts and scheduled after saving a draft opened from it", async () => {
+    await render(<AnnouncementForm announcement={draft} />);
+    await fireEvent.press(screen.getByLabelText("Save draft"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
+  it("closes to the list when a published announcement becomes a draft, as its own page can't show one", async () => {
+    await render(<AnnouncementForm announcement={published} />);
+    await fireEvent.press(screen.getByText("Save as draft"));
+    await fireEvent.press(screen.getByLabelText("Save draft"));
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith("/g/g1/announcements"));
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it("keeps formatted content as stored and says to edit it on the web", async () => {

@@ -7,7 +7,7 @@ import type { AnnouncementInput, ManagedAnnouncement } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { announcementParagraphs } from "@/shared/announcementText";
-import { PUBLISH_CHOICES, publishChoiceOf, publishFields, type PublishChoice } from "@/shared/announcements";
+import { PUBLISH_CHOICES, announcementStatus, publishChoiceOf, publishFields, type PublishChoice } from "@/shared/announcements";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { isoToLocalInput } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
@@ -92,7 +92,8 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     // Busy stays set through the close: a second tap would add it again.
     announcementSession.wrote({ kind: "success", text: successMessage(choice, fields.published_at, zone) });
     // A published announcement's own page may be beneath the form; it can't show a draft or a scheduled one.
-    if (announcement && choice !== "now") router.dismissTo(`/g/${group.groupId}/announcements` as Href);
+    const leavesPublished = announcement && announcementStatus(announcement) === "Published" && choice !== "now";
+    if (leavesPublished) router.dismissTo(`/g/${group.groupId}/announcements` as Href);
     else back();
   }
 

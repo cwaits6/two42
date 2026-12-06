@@ -87,7 +87,8 @@ export default function Announcements() {
         ) : null}
         {state.status === "loading" ? <Loading label="Loading announcements" /> : null}
         {state.status === "failed" ? <Failed what="announcements" reference={state.reference} onRetry={reload} /> : null}
-        {state.status === "ready" && list.length === 0 ? (
+        {/* As on the web, the empty line waits for the drafts read, so it never sits under a drafts count. */}
+        {state.status === "ready" && list.length === 0 && (!manages || drafts?.length === 0) ? (
           <Empty
             message="No announcements yet."
             action={manages ? { label: "Add announcement", onPress: () => router.push(`${base}/new` as Href) } : undefined}

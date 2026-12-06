@@ -46,7 +46,6 @@ describe("readManagedAnnouncement", () => {
     expect(has(read, "eq", "org_id", "o1")).toBe(true);
     expect(has(read, "eq", "group_id", "g1")).toBe(true);
     expect(has(read, "eq", "id", "a1")).toBe(true);
-    expect(read.filters.some(([name]) => name === "eq" && read.filters.length > 0 && false)).toBe(false);
     expect(has(read, "eq", "is_published", true)).toBe(false);
   });
 
