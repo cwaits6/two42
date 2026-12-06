@@ -34,6 +34,17 @@ export function validateWithoutAccountDraft(draft: WithoutAccountDraft): Without
   return errors;
 }
 
+/** The messages without the one for a field the person has just edited. */
+export function withoutFieldError(
+  errors: WithoutAccountErrors,
+  field: keyof WithoutAccountDraft,
+): WithoutAccountErrors {
+  if (!(field in errors)) return errors;
+  const rest = { ...errors };
+  delete rest[field];
+  return rest;
+}
+
 const FIELD_ORDER: (keyof WithoutAccountDraft)[] = ["firstName", "lastName", "email", "phone"];
 
 /**
@@ -56,7 +67,7 @@ interface MemberWithoutAccountFieldsProps {
   draft: WithoutAccountDraft;
   errors: WithoutAccountErrors;
   disabled?: boolean;
-  onChange: (draft: WithoutAccountDraft) => void;
+  onChange: (draft: WithoutAccountDraft, field: keyof WithoutAccountDraft) => void;
 }
 
 /** Name, email and phone of a member who does not use two42. */
@@ -68,7 +79,7 @@ export function MemberWithoutAccountFields({
   onChange,
 }: MemberWithoutAccountFieldsProps) {
   const id = (field: keyof WithoutAccountDraft) => `${idPrefix}-${field}`;
-  const set = (field: keyof WithoutAccountDraft, value: string) => onChange({ ...draft, [field]: value });
+  const set = (field: keyof WithoutAccountDraft, value: string) => onChange({ ...draft, [field]: value }, field);
 
   return (
     <div className="space-y-5">

@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(65);
+select plan(67);
 
 do $$
 declare
@@ -344,6 +344,10 @@ select is(pg_temp.reassign('tina', pg_temp.signup('greeters', pg_temp.week(0)), 
   'the team''s lead changes a date the group leader filled');
 select is(pg_temp.state(pg_temp.signup('greeters', pg_temp.week(0))), 'nora by nora from tina',
   'the date is the new person''s');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(0)), array['nora']), 'added:0 removed:0',
+  'saving the same person changes nothing');
+select is(pg_temp.state(pg_temp.signup('greeters', pg_temp.week(0))), 'nora by nora from tina',
+  'and the date still names the leader who put them there');
 select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(1)), array['henry']), 'added:1 removed:1',
   'the group leader changes a date the team''s lead filled');
 select is(pg_temp.reassign('mona', pg_temp.signup('greeters', pg_temp.week(2)), array['henry']), 'added:1 removed:1',

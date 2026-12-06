@@ -23,6 +23,7 @@ import {
   MemberWithoutAccountFields,
   useFocusFirstInvalid,
   validateWithoutAccountDraft,
+  withoutFieldError,
   type WithoutAccountDraft,
   type WithoutAccountErrors,
 } from "@/components/directory/roster/MemberWithoutAccountFields";
@@ -140,7 +141,10 @@ export function EditMemberDialog({
               draft={details}
               errors={errors}
               disabled={saving}
-              onChange={setDetails}
+              onChange={(next, field) => {
+                setDetails(next);
+                setErrors((prev) => withoutFieldError(prev, field));
+              }}
             />
           )}
 

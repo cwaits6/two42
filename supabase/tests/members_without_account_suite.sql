@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(61);
+select plan(63);
 
 do $$
 declare
@@ -191,8 +191,8 @@ select is(pg_temp.try('pat', pg_temp.start_sql('g1', pg_temp.id('ned'), 'pat')),
   'a plain member cannot start an add');
 select is(pg_temp.try('otto', pg_temp.start_sql('g1', pg_temp.id('ned'), 'otto')), '42501',
   'the leader of another group cannot start one for this group');
--- The row defaults to the caller's org, so the composite key into groups
--- refuses it before any policy is asked.
+-- The row defaults to the caller's org and a church admin passes the insert
+-- policy there, so it is the composite key into groups that refuses it.
 select is(pg_temp.try('owner_b', pg_temp.start_sql('g1', pg_temp.id('ned'), 'owner_b')), '23503',
   'another church cannot start one');
 select is(pg_temp.try('lena', pg_temp.start_sql('g1', pg_temp.id('ned'), 'pat')), '42501',
@@ -316,11 +316,18 @@ select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'invited@
   'an address someone was invited at is refused');
 select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'Spouse@noacct.example.test', null)), 'NA003',
   'so is one with a household invite not yet accepted');
-select is(pg_temp.try('owner_a', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan', null, null)), 'rows:1',
+select is(pg_temp.try('owner_a', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan-Reed', null, null), true), 'rows:1',
   'a church admin, who may add them, edits them without a role in the group');
+select is(
+  (select last_name from public.profiles where id = pg_temp.id('nora')), 'Nolan-Reed',
+  'and the profile carries the church admin''s edit');
 
-select is(pg_temp.try('mona', pg_temp.edit_sql('g1', 'nora', 'Norah', 'Nolan', null, '555-0100')), 'rows:1',
+select is(pg_temp.try('mona', pg_temp.edit_sql('g1', 'nora', 'Norah', 'Nolan', null, '555-0100'), true), 'rows:1',
   'a member with Manage members edits them');
+select is(
+  (select row(first_name, last_name, phone_mobile)::text from public.profiles where id = pg_temp.id('nora')),
+  '(Norah,Nolan,555-0100)',
+  'and the profile carries their edit');
 
 -- ── Email only once they have an address ────────────────────────────────────
 select pg_temp.enter('lena');

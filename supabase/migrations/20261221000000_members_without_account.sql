@@ -685,7 +685,7 @@ begin
 
   update public.serving_signups s
      set created_by = _attendee_ids[1],
-         assigned_by = _actor,
+         assigned_by = case when _added > 0 then _actor else s.assigned_by end,
          family_id = null
    where s.id = _signup_id and s.org_id = _org;
 

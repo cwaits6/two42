@@ -15,6 +15,7 @@ import {
   MemberWithoutAccountFields,
   useFocusFirstInvalid,
   validateWithoutAccountDraft,
+  withoutFieldError,
   type WithoutAccountDraft,
   type WithoutAccountErrors,
 } from "@/components/directory/roster/MemberWithoutAccountFields";
@@ -75,7 +76,10 @@ export function AddMemberWithoutAccountDialog({
               draft={draft}
               errors={errors}
               disabled={saving}
-              onChange={setDraft}
+              onChange={(next, field) => {
+                setDraft(next);
+                setErrors((prev) => withoutFieldError(prev, field));
+              }}
             />
           </div>
 

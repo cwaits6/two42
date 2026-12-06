@@ -286,9 +286,12 @@ describe("notifyAssigned", () => {
 
   it("sends the signed cancel link on the canonical host, for the person put on the date", async () => {
     vi.useFakeTimers({ now: new Date("2026-11-01T12:00:00Z") });
-    getServingLinkMode.mockResolvedValue("signed");
-    expect(await notifyAssigned(stubClient() as never, { ...opts, recipient: person })).toBe(true);
-    vi.useRealTimers();
+    try {
+      getServingLinkMode.mockResolvedValue("signed");
+      expect(await notifyAssigned(stubClient() as never, { ...opts, recipient: person })).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(createServingToken).toHaveBeenCalledWith({ a: "cancel", g: "team-1", d: "2026-11-08", p: "henry" }, 60);
     expect(resolveEmailBranding).toHaveBeenCalledWith("org-1");
     expect(sendServingAssignedEmail).toHaveBeenCalledWith(
