@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(67);
+select plan(69);
 
 do $$
 declare
@@ -352,6 +352,20 @@ select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(1)), 
   'the group leader changes a date the team''s lead filled');
 select is(pg_temp.reassign('mona', pg_temp.signup('greeters', pg_temp.week(2)), array['henry']), 'added:1 removed:1',
   'a member with Manage teams changes a date');
+-- A date a leader filled that has passed, and one on a team whose sign-ups
+-- are off, made here because neither can be filled through the function.
+insert into public.serving_signups (org_id, team_id, service_date, family_id, created_by, assigned_by)
+  select t.org_id, t.id, pg_temp.week(-1), null, pg_temp.id('henry'), pg_temp.id('lena')
+  from public.teams t where t.id = pg_temp.id('greeters');
+insert into public.serving_signups (org_id, team_id, service_date, family_id, created_by, assigned_by)
+  select t.org_id, t.id, pg_temp.week(1), null, pg_temp.id('vic'), pg_temp.id('uma')
+  from public.teams t where t.id = pg_temp.id('ushers');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(-1)), array['nora']), 'SV006',
+  'a date that has passed is not changed');
+select is(pg_temp.reassign('uma', pg_temp.signup('ushers', pg_temp.week(1)), array['vic']), 'SV003',
+  'nor one on a team whose sign-ups are off');
+delete from public.serving_signups
+  where id in (pg_temp.signup('greeters', pg_temp.week(-1)), pg_temp.signup('ushers', pg_temp.week(1)));
 select is(pg_temp.reassign('lena', pg_temp.id('self_signup'), array['henry']), 'SV005',
   'a date the person took themselves is not a leader''s to change');
 select is(pg_temp.state(pg_temp.id('self_signup')), 'tina by tina from self', 'and it is unchanged');

@@ -34,6 +34,48 @@ create trigger profiles_keep_has_login
   for each row when (old.has_login is distinct from new.has_login)
   execute function public.profiles_keep_has_login();
 
+-- ── An address that is someone else's ──────────────────────────────────────
+-- An address someone in the church already has, or was invited at, belongs to
+-- that person: giving it to a member without an account would make them a
+-- second time. A trigger, so the church admin's Edit member form, which
+-- updates profiles directly, is held to it as well as the leader's function.
+-- The lock makes two edits in one church take turns, so the second sees the
+-- first's address.
+create function public.profiles_member_without_account_email()
+  returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.profiles:member_without_account_email'),
+    pg_catalog.hashtext(new.org_id::text));
+
+  if exists (
+      select 1 from public.profiles p
+      where p.org_id = new.org_id and p.id <> new.id and lower(p.email) = lower(new.email)
+    )
+    or exists (
+      select 1 from public.access_requests ar
+      where ar.org_id = new.org_id and ar.status in ('pending', 'approved') and lower(ar.email) = lower(new.email)
+    )
+    or exists (
+      select 1 from public.family_invites fi
+      where fi.org_id = new.org_id and fi.accepted_at is null and lower(fi.invite_email) = lower(new.email)
+    ) then
+    raise exception 'member edit rejected: that email is already in use in this church' using errcode = 'NA003';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.profiles_member_without_account_email() from public, anon, authenticated;
+create trigger profiles_member_without_account_email
+  before update of email on public.profiles
+  for each row when (
+    not new.has_login
+    and new.email is not null
+    and lower(new.email) is distinct from lower(old.email)
+  )
+  execute function public.profiles_member_without_account_email();
+
 -- ── Who is about to be added ────────────────────────────────────────────────
 -- The admin API writes app_metadata only after the row is in auth.users, so
 -- handle_new_user() cannot be told anything through it. The leader instead
@@ -410,33 +452,7 @@ begin
       using errcode = 'NA004';
   end if;
 
-  -- An address someone in the church already has, or was invited at, belongs
-  -- to that person: taking it here would make them a second time. The lock
-  -- makes two edits in one church take turns, so the second sees the first's
-  -- address.
-  if _mail is not null then
-    perform pg_catalog.pg_advisory_xact_lock(
-      pg_catalog.hashtext('public.profiles:member_without_account_email'),
-      pg_catalog.hashtext(_org::text));
-  end if;
-
-  if _mail is not null and (
-    exists (
-      select 1 from public.profiles p
-      where p.org_id = _org and p.id <> _profile_id and lower(p.email) = lower(_mail)
-    )
-    or exists (
-      select 1 from public.access_requests ar
-      where ar.org_id = _org and ar.status in ('pending', 'approved') and lower(ar.email) = lower(_mail)
-    )
-    or exists (
-      select 1 from public.family_invites fi
-      where fi.org_id = _org and fi.accepted_at is null and lower(fi.invite_email) = lower(_mail)
-    )
-  ) then
-    raise exception 'member edit rejected: that email is already in use in this church' using errcode = 'NA003';
-  end if;
-
+  -- The address is checked by profiles_member_without_account_email.
   update public.profiles p
      set first_name = _first,
          last_name = _last,
@@ -607,6 +623,7 @@ declare
   _org uuid;
   _team uuid;
   _assigned_by uuid;
+  _service_date date;
   _total bigint;
   _known bigint;
   _on_team bigint;
@@ -618,7 +635,7 @@ begin
     raise exception 'serving reassign rejected: no authenticated principal' using errcode = 'SV002';
   end if;
 
-  select s.org_id, s.team_id, s.assigned_by into _org, _team, _assigned_by
+  select s.org_id, s.team_id, s.assigned_by, s.service_date into _org, _team, _assigned_by, _service_date
   from public.serving_signups s
   where s.id = _signup_id
   for update;
@@ -636,6 +653,24 @@ begin
   if _assigned_by is null then
     raise exception 'serving reassign rejected: signup % was not filled by a leader', _signup_id
       using errcode = 'SV005';
+  end if;
+
+  if not coalesce((
+    select sts.enabled from public.serving_team_settings sts
+    where sts.team_id = _team and sts.org_id = _org
+  ), false) then
+    raise exception 'serving signups not enabled for team %', _team
+      using errcode = 'SV003';
+  end if;
+
+  -- Who served on a date that has passed is a record, not a plan, and
+  -- changing it would email someone about a Sunday that is over.
+  if _service_date < (
+    select (pg_catalog.now() at time zone o.timezone)::date
+    from public.organizations o where o.id = _org
+  ) then
+    raise exception 'serving reassign rejected: signup % is for a date that has passed', _signup_id
+      using errcode = 'SV006';
   end if;
 
   if _attendee_ids is null or coalesce(array_length(_attendee_ids, 1), 0) = 0 then
@@ -697,4 +732,4 @@ revoke execute on function public.serving_signup_reassign(uuid, uuid[]) from pub
 grant execute on function public.serving_signup_reassign(uuid, uuid[]) to authenticated, service_role;
 
 comment on function public.serving_signup_reassign(uuid, uuid[]) is
-  'Replaces who is serving on a date a leader filled. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false), the date must carry assigned_by, and every attendee must be a non-pending person on the team in that org. Raises SV002, SV004 (actor not allowed, or an attendee off the team) or SV005 (the person signed up themselves).';
+  'Replaces who is serving on a date a leader filled. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false), the date must carry assigned_by, and every attendee must be a non-pending person on the team in that org. Raises SV002, SV003 (sign-ups off), SV004 (actor not allowed, or an attendee off the team), SV005 (the person signed up themselves) or SV006 (the date has passed).';

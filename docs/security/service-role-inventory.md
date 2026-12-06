@@ -244,7 +244,9 @@ holds (`SV003` sign-ups off, `SV006` not one of the team's dates) and never
 takes over a held date: `unique (team_id, service_date)` with `DO NOTHING`,
 then `SV001`. `serving_signup_reassign` refuses a date whose `assigned_by` is
 NULL (`SV005`): a date a person took themselves stays theirs to change,
-through `serving_signup_change()`.
+through `serving_signup_change()`. It also refuses a team whose sign-ups are
+off (`SV003`) and a date before the church's local today (`SV006`), so who
+served on a past Sunday is never rewritten, nor mailed about.
 
 `created_by` is the first person on the date, never the leader, and the leader
 goes in `assigned_by` (composite FK, `on delete set null (assigned_by)`). So
@@ -308,7 +310,12 @@ without the permission all raise `NA001`. A target with an account, or one
 outside the group, raises `NA002`, so the function can never edit a person who
 can sign in. An address already on another profile, on a pending or
 approved access request, or on a household invite not yet accepted, in the org
-raises `NA003`.
+raises `NA003`. That check is the `profiles_member_without_account_email`
+trigger (SECURITY DEFINER, `search_path = ''`, EXECUTE revoked from `public`,
+`anon` and `authenticated`), on any update of the email of a `has_login =
+false` profile, so the church admin's Edit member form, which updates
+`profiles` directly, is held to it too. It reads only rows in `new.org_id`, and
+an advisory lock per org makes two edits take turns.
 
 `profiles.has_login` is kept by the `profiles_keep_has_login` trigger: no
 `anon` or `authenticated` update changes it, a church admin's included.

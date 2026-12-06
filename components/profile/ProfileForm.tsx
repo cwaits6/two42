@@ -174,6 +174,9 @@ type FieldErrors = Partial<
 >;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
+// Raised by the database when a member without an account is given an address
+// someone in the church already has or was invited at.
+const EMAIL_IN_USE = "NA003";
 
 export function ProfileForm({
   profile,
@@ -496,6 +499,11 @@ export function ProfileForm({
 
     setSaving(false);
 
+    if (error?.code === EMAIL_IN_USE) {
+      setErrors({ email: "Someone in this church already uses that email." });
+      setFocusTarget({ id: "email" });
+      return;
+    }
     if (error || saved.length === 0) {
       if (error) logError("Failed to save the profile", error);
       toast.error(failureMessage("save the profile"));

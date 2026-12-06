@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(66);
 
 do $$
 declare
@@ -316,6 +316,15 @@ select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'invited@
   'an address someone was invited at is refused');
 select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'Spouse@noacct.example.test', null)), 'NA003',
   'so is one with a household invite not yet accepted');
+select is(pg_temp.try('owner_a', format('update public.profiles set email = %L where id = %L',
+    'PAT@noacct.example.test', pg_temp.id('nora'))), 'NA003',
+  'the church admin''s Edit member form, which updates the profile, is refused the same address');
+select is(pg_temp.try('owner_a', format('update public.profiles set email = %L where id = %L',
+    'invited@noacct.example.test', pg_temp.id('nora'))), 'NA003',
+  'and an address someone was invited at');
+select is(pg_temp.try('owner_a', format('update public.profiles set email = %L where id = %L',
+    'nora@noacct.example.test', pg_temp.id('nora'))), 'rows:1',
+  'but gives them an address no one has');
 select is(pg_temp.try('owner_a', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan-Reed', null, null), true), 'rows:1',
   'a church admin, who may add them, edits them without a role in the group');
 select is(
