@@ -31,7 +31,7 @@ import { LabelDot } from "./LabelDot";
 import { changesRole, memberActions } from "./memberActions";
 import { managedGroup } from "./MemberMenu";
 import { memberChanged, rosterChanged } from "./peopleChanges";
-import { WithoutAccountFields } from "./WithoutAccountFields";
+import { WithoutAccountFields, type WithoutAccountFieldsHandle } from "./WithoutAccountFields";
 
 const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
   { value: "leader", label: "Leader" },
@@ -122,6 +122,9 @@ function EditFields({
     : null;
   const [draftRole, setDraftRole] = useState<MemberRole>(membership.role);
   const [draftLabels, setDraftLabels] = useState<ReadonlySet<string>>(new Set(applied));
+  // The role and labels as saved, which move with each write that lands so a retry sends only the rest.
+  const [savedRole, setSavedRole] = useState<MemberRole>(membership.role);
+  const [savedLabels, setSavedLabels] = useState<readonly string[]>(applied);
   const [details, setDetails] = useState<WithoutAccountDraft | null>(initialDetails);
   // What the profile holds: a save that wrote the details and then failed on a label stays open,
   // and a second try compares against what it wrote.
@@ -130,8 +133,9 @@ function EditFields({
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const fields = useRef<WithoutAccountFieldsHandle>(null);
   const name = displayName(person);
-  const changes = editChanges({ role: membership.role, draftRole, applied, draftLabels, saved, details });
+  const changes = editChanges({ role: savedRole, draftRole, applied: savedLabels, draftLabels, saved, details });
   const dirty = hasChanges(changes);
 
   function toggle(id: string) {
@@ -159,7 +163,10 @@ function EditFields({
     if (details) {
       const found = validateWithoutAccountDraft(details);
       setErrors(found);
-      if (Object.keys(found).length > 0) return;
+      if (Object.keys(found).length > 0) {
+        fields.current?.focusFirstError(found);
+        return;
+      }
     }
     if (!dirty) {
       router.back();
@@ -174,6 +181,7 @@ function EditFields({
         const refused = await backend.saveMemberWithoutAccount(group.groupId, person.id, changes.details);
         if (refused) {
           setErrors(refused);
+          fields.current?.focusFirstError(refused);
           return;
         }
         changed = true;
@@ -182,12 +190,19 @@ function EditFields({
       const problems: string[] = [];
       if (changes.role) {
         const result = await backend.setMemberRole(viewer, group.groupId, membership.id, changes.role);
-        if (result.ok) changed = true;
-        else problems.push(result.message);
+        if (result.ok) {
+          changed = true;
+          setSavedRole(changes.role);
+        } else problems.push(result.message);
       }
       if (changes.add.length > 0 || changes.remove.length > 0) {
         const result = await backend.setMemberLabels(viewer, group.groupId, membership.id, changes.add, changes.remove);
-        if (result.ok || result.changed) changed = true;
+        const added = result.ok ? changes.add : result.added;
+        const removed = result.ok ? changes.remove : result.removed;
+        if (added.length > 0 || removed.length > 0) {
+          changed = true;
+          setSavedLabels((held) => [...held.filter((id) => !removed.includes(id)), ...added]);
+        }
         if (!result.ok) problems.push(result.message);
       }
       if (problems.length > 0) {
@@ -234,6 +249,7 @@ function EditFields({
         ) : null}
         {details ? (
           <WithoutAccountFields
+            ref={fields}
             draft={details}
             errors={errors}
             disabled={busy}

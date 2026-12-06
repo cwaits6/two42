@@ -19,6 +19,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { Notice, type NoticeMessage } from "./Notice";
+import { rosterChanged } from "./peopleChanges";
 
 const ROUTE = "/g/[groupId]/settings/requests";
 
@@ -54,6 +55,7 @@ export function RequestsList() {
     if (result.ok || result.gone) {
       updateData((held) => ({ ...held, requests: held.requests.filter((r) => r.id !== request.id) }));
     }
+    if (result.ok && approve) rosterChanged();
     setNotice(
       result.ok
         ? { ok: true, message: approve ? `${displayName(request)} joined ${group.name}.` : "Request declined." }

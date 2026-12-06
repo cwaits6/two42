@@ -26,7 +26,7 @@ export function LabelsList() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.groupLabels(viewer, group.groupId), [group.groupId], ROUTE);
+  const { state, reload, refresh, refreshing, updateData } = useLoad(() => backend.groupLabels(viewer, group.groupId), [group.groupId], ROUTE);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
@@ -62,7 +62,10 @@ export function LabelsList() {
             .catch(() => ({ ok: false as const, message: "Couldn't delete the label. Try again." }));
           setDeleting(null);
           setNotice(result.ok ? { ok: true, message: "Label deleted." } : { ok: false, message: result.message });
-          if (result.ok) refresh();
+          if (result.ok) {
+            updateData((held) => held.filter((l) => l.id !== label.id));
+            refresh();
+          }
         },
       },
     ]);

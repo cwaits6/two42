@@ -9,7 +9,7 @@ export type EditMemberChanges = {
   details: WithoutAccountDraft | null;
 };
 
-/** What Save writes: only what differs from the member as read. */
+/** What Save writes: only what differs from what is saved. */
 export function editChanges(input: {
   role: MemberRole;
   draftRole: MemberRole;

@@ -1,6 +1,7 @@
-import { Stack, useRouter } from "expo-router";
+import { Redirect, Stack, useRouter, type Href } from "expo-router";
 import { useRef, useState } from "react";
 
+import { managesMembers } from "@/data/peopleBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import {
@@ -47,6 +48,7 @@ export function AddInviteLink() {
     router.back();
   }
 
+  if (!managesMembers(group)) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
   return (
     <>
       {/* Closed mid-add, the add's own close would then dismiss the screen underneath. */}

@@ -16,7 +16,16 @@ import type { AddMemberWithoutAccountResponse } from "@/shared/withoutAccountRes
 
 import type { WriteResult } from "./backend";
 import { callWeb, type WebAnswer } from "./householdWrites";
-import type { InviteAdded, InviteLink, InviteRevoked, LabelSaved, MemberRole, ReviewResult, WithoutAccountAdded } from "./peopleBackend";
+import type {
+  InviteAdded,
+  InviteLink,
+  InviteRevoked,
+  LabelSaved,
+  LabelsSet,
+  MemberRole,
+  ReviewResult,
+  WithoutAccountAdded,
+} from "./peopleBackend";
 import type { Viewer } from "./types";
 
 const EMAIL_IN_USE = "NA003";
@@ -155,6 +164,8 @@ export async function addGroupMember(client: SupabaseClient, viewer: Viewer, gro
 /** Adds a member who doesn't use two42 through the web route, which makes the person they are. */
 export async function addMemberWithoutAccount(client: SupabaseClient, groupId: string, draft: WithoutAccountDraft): Promise<WithoutAccountAdded> {
   const notAdded = { added: false, errors: { firstName: "Could not add this member." } };
+  // The route makes a new person on every call, so an add that may have landed must not be retried blind.
+  const unknown = { added: false, unknown: true as const, errors: null };
   let answer: WebAnswer;
   try {
     answer = await callWeb(client, `/api/groups/${encodeURIComponent(groupId)}/members/without-account`, {
@@ -162,11 +173,15 @@ export async function addMemberWithoutAccount(client: SupabaseClient, groupId: s
       body: JSON.stringify(draft),
     });
   } catch (error) {
-    logWarn("Member without an account add failed", error, { route: "/g/[groupId]/directory", step: "without_account" });
-    return notAdded;
+    logWarn("Member without an account add unanswered", error, { route: "/g/[groupId]/directory", step: "without_account" });
+    return unknown;
   }
   if (answer === "signedOut") return notAdded;
   const body = (answer.body ?? {}) as AddMemberWithoutAccountResponse;
+  if (answer.status >= 500 && typeof body.error !== "string") {
+    logWarn("Member without an account add unanswered", undefined, { route: "/g/[groupId]/directory", step: "without_account", ids: { status: answer.status } });
+    return unknown;
+  }
   const added = answer.status === 200 && typeof body.id === "string" && body.id !== "";
   if (!added && answer.status >= 500) {
     logWarn("Member without an account add refused", undefined, { route: "/g/[groupId]/directory", step: "without_account", ids: { status: answer.status } });
@@ -227,9 +242,10 @@ export async function setMemberLabels(
   membershipId: string,
   add: string[],
   remove: string[],
-): Promise<WriteResult> {
+): Promise<LabelsSet> {
   let first: string | null = null;
-  let landed = false;
+  const added: string[] = [];
+  const removed: string[] = [];
   for (const labelId of add) {
     const { error } = await client
       .from("group_member_labels")
@@ -240,7 +256,7 @@ export async function setMemberLabels(
     if (error) {
       logError("Label apply failed", error, { route: "/g/[groupId]/directory", step: "group_member_labels" });
       first ??= "Could not apply the label.";
-    } else landed = true;
+    } else added.push(labelId);
   }
   for (const labelId of remove) {
     const { data, error } = await client
@@ -254,10 +270,9 @@ export async function setMemberLabels(
     if (error || !(data as unknown[] | null)?.length) {
       logError("Label remove failed", error ?? "no row", { route: "/g/[groupId]/directory", step: "group_member_labels" });
       first ??= "Could not remove the label.";
-    } else landed = true;
+    } else removed.push(labelId);
   }
-  if (first) return landed ? { ok: false, message: first, changed: true } : refused(first);
-  return { ok: true };
+  return first ? { ok: false, message: first, added, removed } : { ok: true };
 }
 
 export async function removeGroupMember(client: SupabaseClient, viewer: Viewer, groupId: string, membershipId: string): Promise<WriteResult> {

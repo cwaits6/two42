@@ -1,34 +1,32 @@
 // A leader's people pages for the demo backend: requests to join, invite links, labels and the
 // Directory's member actions, held in memory so the simulator flow can approve, add and remove.
-// The requesters and the links are the demo's own; the labels start from the directory's.
+// Who is in which group, the people added and the labels are the backend's, so the Directory
+// reads back what these pages write. The requesters and the links are the demo's own.
 import type { WriteResult } from "@/data/backend";
-import type {
-  GroupLabel,
-  InviteLink,
-  JoinRequest,
-  Membership,
-  MemberRole,
-  PeopleBackend,
-} from "@/data/peopleBackend";
+import type { InviteLink, JoinRequest, Membership, PeopleBackend } from "@/data/peopleBackend";
 import { expiresAtFromPreset, maxUsesFromPreset } from "@/shared/invites";
 import { NO_PENDING_TEXT } from "@/shared/joining";
 import { labelFormErrors } from "@/shared/labelForm";
 import { DUPLICATE_NAME } from "@/shared/labelsCopy";
 import { LAST_LEADER_MESSAGE } from "@/shared/lastLeader";
 import { validateWithoutAccountDraft } from "@/shared/memberWithoutAccount";
+import { normalizePhone } from "@/shared/sanitize";
 import { EMAIL_IN_USE } from "@/shared/withoutAccountResponse";
 import { todoRows } from "@/shared/servingCards";
 import { todayIn } from "@/shared/servingDates";
 
-import { DEMO_LABELS } from "./directoryExtras";
+import { DEMO_LABELS, type DemoLabel } from "./directoryExtras";
 import { DEMO_GROUPS } from "./seedPeople";
 
 const ZONE = "America/New_York";
 const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((group) => group.id);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const requester = (id: string, first: string, last: string, email: string | null, daysAgo: number): JoinRequest => ({
-  id,
+type Requester = JoinRequest & { profileId: string };
+
+const requester = (n: number, first: string, last: string, email: string | null, daysAgo: number): Requester => ({
+  id: `9b000000-0000-0000-0000-00000000000${n}`,
+  profileId: `9b000000-0000-0000-0001-00000000000${n}`,
   created_at: new Date(Date.now() - daysAgo * DAY_MS).toISOString(),
   first_name: first,
   last_name: last,
@@ -37,21 +35,35 @@ const requester = (id: string, first: string, last: string, email: string | null
   email,
 });
 
+/** The labels the demo starts with: the directory's, and one in the leader's group. */
+export function demoGroupLabels(): DemoLabel[] {
+  return [
+    ...DEMO_LABELS.map((label) => ({ ...label, members: [...label.members] })),
+    { id: "9d000000-0000-0000-0000-000000000001", groupId: GROUP_B, name: "Tuesday table", color: "#7C9885", members: [] },
+  ];
+}
+
+export type DemoProfile = { first_name: string; last_name: string; email: string | null; phone: string | null };
+
 export type DemoPeopleHooks = {
   me: () => string;
-  /** Who the seed puts in the group, and whether they lead it. */
+  /** Who is in the group now, and whether they lead it. */
   roster: (groupId: string) => { profileId: string; leader: boolean }[];
-  /** The email addresses the demo church already holds. */
-  emails: () => string[];
+  /** The email addresses the demo church holds, but for the one person named. */
+  emails: (except?: string) => string[];
+  /** The labels the Directory filters by, which these pages change in place. */
+  labels: DemoLabel[];
+  join: (profileId: string, groupId: string) => void;
+  leave: (profileId: string, groupId: string) => void;
+  setLeader: (profileId: string, groupId: string, leader: boolean) => void;
+  /** Adds a profile, or replaces the details of one these pages added. */
+  savePerson: (profileId: string, person: DemoProfile) => void;
 };
 
 export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
-  const requests: Record<string, JoinRequest[]> = {
-    [GROUP_A]: [requester("9b000000-0000-0000-0000-000000000001", "Paula", "Examplar", "paula.examplar@example.test", 2)],
-    [GROUP_B]: [
-      requester("9b000000-0000-0000-0000-000000000002", "Rhea", "Samplewood", "rhea.samplewood@example.test", 1),
-      requester("9b000000-0000-0000-0000-000000000003", "Silas", "Mockford", null, 3),
-    ],
+  const requests: Record<string, Requester[]> = {
+    [GROUP_A]: [requester(1, "Paula", "Examplar", "paula.examplar@example.test", 2)],
+    [GROUP_B]: [requester(2, "Rhea", "Samplewood", "rhea.samplewood@example.test", 1), requester(3, "Silas", "Mockford", null, 3)],
   };
   const invites: Record<string, (InviteLink & { creatorId: string })[]> = {
     [GROUP_B]: [
@@ -68,39 +80,30 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       },
     ],
   };
-  const labels: Record<string, GroupLabel[]> = {
-    [GROUP_A]: DEMO_LABELS.filter((l) => l.groupId === GROUP_A).map(({ id, name, color }) => ({ id, name, color })),
-    [GROUP_B]: [{ id: "9d000000-0000-0000-0000-000000000001", name: "Tuesday table", color: "#7C9885" }],
-  };
-  const memberships = new Map<string, Membership[]>();
-  const applied = new Map<string, Set<string>>();
-  const noAccount: { id: string; email: string | null }[] = [];
+  const noAccount: string[] = [];
+  const membershipIds = new Map<string, string>();
   let next = 0;
   const newId = (prefix: string) => `${prefix}000000-0000-0000-0001-${String(++next).padStart(12, "0")}`;
-
-  /** The group's memberships, built from the seed the first time they are read. */
-  const membersOf = (groupId: string): Membership[] => {
-    let held = memberships.get(groupId);
-    if (!held) {
-      held = hooks.roster(groupId).map(({ profileId, leader }) => ({
-        id: newId("9e"),
-        profileId,
-        role: (leader ? "leader" : "member") as MemberRole,
-      }));
-      for (const label of DEMO_LABELS.filter((l) => l.groupId === groupId)) {
-        for (const profileId of label.members) {
-          const membership = held.find((m) => m.profileId === profileId);
-          if (membership) applied.set(membership.id, new Set([...(applied.get(membership.id) ?? []), label.id]));
-        }
-      }
-      memberships.set(groupId, held);
-    }
-    return held;
+  const idOf = (groupId: string, profileId: string) => {
+    const key = `${groupId}:${profileId}`;
+    let id = membershipIds.get(key);
+    if (!id) membershipIds.set(key, (id = newId("9e")));
+    return id;
   };
+
+  const membersOf = (groupId: string): Membership[] =>
+    hooks.roster(groupId).map(({ profileId, leader }) => ({ id: idOf(groupId, profileId), profileId, role: leader ? "leader" : "member" }));
+  const membershipOf = (groupId: string, membershipId: string) => membersOf(groupId).find((m) => m.id === membershipId);
   const leadersOf = (groupId: string) => membersOf(groupId).filter((m) => m.role === "leader").length;
-  const labelsOf = (groupId: string) => (labels[groupId] ??= []);
+  const labelsOf = (groupId: string) => hooks.labels.filter((l) => l.groupId === groupId);
+  const shown = (label: DemoLabel) => ({ id: label.id, name: label.name, color: label.color });
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   const sameName = (groupId: string, name: string, except?: string) =>
     labelsOf(groupId).some((l) => l.id !== except && l.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const emailTaken = (email: string | null, except?: string) => email !== null && hooks.emails(except).includes(email);
+  const join = (groupId: string, profileId: string) => {
+    if (!hooks.roster(groupId).some((m) => m.profileId === profileId)) hooks.join(profileId, groupId);
+  };
 
   return {
     async groupToDo(_viewer, group) {
@@ -109,7 +112,7 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
     },
 
     async joinRequests(_viewer, groupId) {
-      return { requests: [...(requests[groupId] ?? [])], emptyText: NO_PENDING_TEXT };
+      return { requests: (requests[groupId] ?? []).map(({ profileId: _, ...request }) => request), emptyText: NO_PENDING_TEXT };
     },
 
     async reviewJoinRequest(requestId, approve) {
@@ -117,7 +120,10 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
         const found = waiting.find((r) => r.id === requestId);
         if (!found) continue;
         requests[groupId] = waiting.filter((r) => r.id !== requestId);
-        if (approve) membersOf(groupId).push({ id: newId("9f"), profileId: requestId, role: "member" });
+        if (approve) {
+          hooks.savePerson(found.profileId, { first_name: found.first_name ?? "", last_name: found.last_name ?? "", email: found.email, phone: null });
+          join(groupId, found.profileId);
+        }
         return { ok: true };
       }
       return { ok: false, message: "That request is no longer pending.", gone: true };
@@ -140,8 +146,8 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
         creatorId: hooks.me(),
       };
       (invites[groupId] ??= []).unshift(invite);
-      const { creatorId: _, ...shown } = invite;
-      return { ok: true, invite: shown };
+      const { creatorId: _, ...shownInvite } = invite;
+      return { ok: true, invite: shownInvite };
     },
 
     async revokeInviteLink(inviteId) {
@@ -155,13 +161,10 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
     },
 
     async groupLabels(_viewer, groupId) {
-      const ids = new Set(membersOf(groupId).map((m) => m.id));
-      return [...labelsOf(groupId)]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((label) => ({
-          ...label,
-          members: [...applied].filter(([membershipId, held]) => ids.has(membershipId) && held.has(label.id)).length,
-        }));
+      const members = new Set(membersOf(groupId).map((m) => m.profileId));
+      return labelsOf(groupId)
+        .map((label) => ({ ...shown(label), members: label.members.filter((id) => members.has(id)).length }))
+        .sort(byName);
     },
 
     async addLabel(_viewer, groupId, name, color) {
@@ -169,7 +172,7 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       if (errors.name) return { ok: false, field: "name", message: errors.name };
       if (errors.color) return { ok: false, message: errors.color };
       if (sameName(groupId, name)) return { ok: false, field: "name", message: DUPLICATE_NAME };
-      labelsOf(groupId).push({ id: newId("9d"), name: name.trim(), color });
+      hooks.labels.push({ id: newId("9d"), groupId, name: name.trim(), color, members: [] });
       return { ok: true };
     },
 
@@ -186,30 +189,26 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
     },
 
     async deleteLabel(_viewer, groupId, labelId): Promise<WriteResult> {
-      if (!labelsOf(groupId).some((l) => l.id === labelId)) return { ok: false, message: "Couldn't delete the label. Try again." };
-      labels[groupId] = labelsOf(groupId).filter((l) => l.id !== labelId);
-      for (const held of applied.values()) held.delete(labelId);
+      const at = hooks.labels.findIndex((l) => l.groupId === groupId && l.id === labelId);
+      if (at < 0) return { ok: false, message: "Couldn't delete the label. Try again." };
+      hooks.labels.splice(at, 1);
       return { ok: true };
     },
 
     async memberAdmin(_viewer, groupId) {
       const held = membersOf(groupId);
-      const byProfile: Record<string, string[]> = {};
-      for (const membership of held) {
-        const ids = applied.get(membership.id);
-        if (ids?.size) byProfile[membership.profileId] = [...ids];
+      const labels = labelsOf(groupId);
+      const applied: Record<string, string[]> = {};
+      for (const { profileId } of held) {
+        const ids = labels.filter((l) => l.members.includes(profileId)).map((l) => l.id);
+        if (ids.length) applied[profileId] = ids;
       }
-      return {
-        memberships: held.map((m) => ({ ...m })),
-        labels: [...labelsOf(groupId)].sort((a, b) => a.name.localeCompare(b.name)),
-        applied: byProfile,
-        noAccount: noAccount.map((p) => p.id),
-      };
+      return { memberships: held, labels: labels.map(shown).sort(byName), applied, noAccount: [...noAccount] };
     },
 
     async addGroupMember(_viewer, groupId, profileId) {
       if (membersOf(groupId).some((m) => m.profileId === profileId)) return { ok: false, message: "Already in this group." };
-      membersOf(groupId).push({ id: newId("9f"), profileId, role: "member" });
+      join(groupId, profileId);
       return { ok: true };
     },
 
@@ -217,50 +216,59 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       const errors = validateWithoutAccountDraft(draft);
       if (Object.keys(errors).length > 0) return { added: false, errors };
       const id = newId("9a");
-      const email = draft.email.trim() || null;
-      const taken = email !== null && [...hooks.emails(), ...noAccount.map((p) => p.email)].includes(email.toLowerCase());
-      noAccount.push({ id, email: taken ? null : email?.toLowerCase() ?? null });
-      membersOf(groupId).push({ id: newId("9f"), profileId: id, role: "member" });
+      const email = draft.email.trim().toLowerCase() || null;
+      const taken = emailTaken(email);
+      hooks.savePerson(id, {
+        first_name: draft.firstName.trim(),
+        last_name: draft.lastName.trim(),
+        email: taken ? null : email,
+        phone: normalizePhone(draft.phone),
+      });
+      noAccount.push(id);
+      join(groupId, id);
       return { added: true, errors: taken ? { email: EMAIL_IN_USE } : null };
     },
 
     async saveMemberWithoutAccount(_groupId, profileId, draft) {
-      const person = noAccount.find((p) => p.id === profileId);
       const email = draft.email.trim().toLowerCase() || null;
-      if (email !== null && [...hooks.emails(), ...noAccount.filter((p) => p.id !== profileId).map((p) => p.email)].includes(email)) {
-        return { email: "Someone in this church already uses that email." };
+      if (emailTaken(email, profileId)) return { email: "Someone in this church already uses that email." };
+      if (noAccount.includes(profileId)) {
+        hooks.savePerson(profileId, {
+          first_name: draft.firstName.trim(),
+          last_name: draft.lastName.trim(),
+          email,
+          phone: normalizePhone(draft.phone),
+        });
       }
-      if (person) person.email = email;
       return null;
     },
 
     async setMemberRole(_viewer, groupId, membershipId, role) {
-      const membership = membersOf(groupId).find((m) => m.id === membershipId);
+      const membership = membershipOf(groupId, membershipId);
       if (!membership) return { ok: false, message: "Could not change the role." };
       if (membership.role === "leader" && role !== "leader" && leadersOf(groupId) === 1) return { ok: false, message: LAST_LEADER_MESSAGE };
-      membership.role = role;
+      hooks.setLeader(membership.profileId, groupId, role === "leader");
       return { ok: true };
     },
 
     async setMemberLabels(_viewer, groupId, membershipId, add, remove) {
-      if (!membersOf(groupId).some((m) => m.id === membershipId)) return { ok: false, message: "Could not apply the label." };
-      const held = applied.get(membershipId) ?? new Set<string>();
-      for (const id of add) if (labelsOf(groupId).some((l) => l.id === id)) held.add(id);
-      for (const id of remove) held.delete(id);
-      applied.set(membershipId, held);
+      const membership = membershipOf(groupId, membershipId);
+      if (!membership) return { ok: false, message: "Could not apply the label.", added: [], removed: [] };
+      for (const label of labelsOf(groupId)) {
+        const on = label.members.includes(membership.profileId);
+        if (add.includes(label.id) && !on) label.members.push(membership.profileId);
+        if (remove.includes(label.id) && on) label.members = label.members.filter((id) => id !== membership.profileId);
+      }
       return { ok: true };
     },
 
     async removeGroupMember(_viewer, groupId, membershipId) {
-      const held = membersOf(groupId);
-      const membership = held.find((m) => m.id === membershipId);
+      const membership = membershipOf(groupId, membershipId);
       if (!membership) return { ok: false, message: "Could not remove this member." };
       if (membership.role === "leader" && leadersOf(groupId) === 1) return { ok: false, message: LAST_LEADER_MESSAGE };
-      memberships.set(
-        groupId,
-        held.filter((m) => m.id !== membershipId),
-      );
-      applied.delete(membershipId);
+      for (const label of labelsOf(groupId)) label.members = label.members.filter((id) => id !== membership.profileId);
+      membershipIds.delete(`${groupId}:${membership.profileId}`);
+      hooks.leave(membership.profileId, groupId);
       return { ok: true };
     },
   };

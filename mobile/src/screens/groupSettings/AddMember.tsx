@@ -30,7 +30,7 @@ export function AddMember() {
   const { groups } = useMember();
   const router = useRouter();
   const group = managedGroup(groups, groupId);
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, updateData } = useLoad(
     async () => {
       if (!group) return null;
       const [admin, directory] = await Promise.all([
@@ -45,7 +45,6 @@ export function AddMember() {
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
-  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
 
   // A member added without an account says so here once that form closes, and the list reads again.
   const seen = useRef(false);
@@ -74,13 +73,16 @@ export function AddMember() {
       setNotice({ ok: false, message: result.message });
       return;
     }
-    setAdded((held) => new Set([...held, person.id]));
+    // Held in the loaded list, so the next read decides whether they are still in the group.
+    updateData((held) =>
+      held ? { ...held, admin: { ...held.admin, memberships: [...held.admin.memberships, { id: "", profileId: person.id, role: "member" }] } } : held,
+    );
     setNotice({ ok: true, message: `Added ${displayName(person)}.` });
     rosterChanged();
   }
 
   const loaded = state.status === "ready" ? state.data : null;
-  const inGroup = new Set([...(loaded?.admin.memberships.map((m) => m.profileId) ?? []), ...added]);
+  const inGroup = new Set(loaded?.admin.memberships.map((m) => m.profileId) ?? []);
   const noAccount = new Set(loaded?.admin.noAccount ?? []);
   const candidates = loaded ? addCandidates(loaded.people, inGroup, query) : [];
 

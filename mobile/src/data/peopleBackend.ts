@@ -47,6 +47,8 @@ export type GroupLabelCount = GroupLabel & { members: number };
 export type LabelSaved = { ok: true } | { ok: false; message: string; field?: "name" };
 
 export type MemberRole = "leader" | "member";
+/** A refused label change names the labels that did change, so the next Save sends only the rest. */
+export type LabelsSet = { ok: true } | { ok: false; message: string; added: string[]; removed: string[] };
 export type Membership = { id: string; profileId: string; role: MemberRole };
 
 /** What the Directory's member actions read about one group. */
@@ -59,8 +61,11 @@ export type MemberAdmin = {
   noAccount: string[];
 };
 
-/** `added` says whether the person is in the group; `errors` can come with it when only a contact detail was refused. */
-export type WithoutAccountAdded = { added: boolean; errors: WithoutAccountErrors | null };
+/**
+ * `added` says whether the person is in the group; `errors` can come with it when only a contact detail was refused.
+ * `unknown` marks an add that got no answer, which may have landed.
+ */
+export type WithoutAccountAdded = { added: boolean; unknown?: true; errors: WithoutAccountErrors | null };
 
 export type PeopleBackend = {
   /** Home's To do, under the web's rules for leaders and team leads. */
@@ -82,7 +87,7 @@ export type PeopleBackend = {
   saveMemberWithoutAccount(groupId: string, profileId: string, draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null>;
   setMemberRole(viewer: Viewer, groupId: string, membershipId: string, role: MemberRole): Promise<WriteResult>;
   /** Applies and removes labels on one member; the first refusal is the message. */
-  setMemberLabels(viewer: Viewer, groupId: string, membershipId: string, add: string[], remove: string[]): Promise<WriteResult>;
+  setMemberLabels(viewer: Viewer, groupId: string, membershipId: string, add: string[], remove: string[]): Promise<LabelsSet>;
   removeGroupMember(viewer: Viewer, groupId: string, membershipId: string): Promise<WriteResult>;
 };
 

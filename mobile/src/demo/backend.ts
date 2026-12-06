@@ -35,7 +35,6 @@ import { dayKey } from "@/shared/zone";
 
 import {
   DEMO_GRADUATION_YEARS,
-  DEMO_LABELS,
   DEMO_RECORDS_HOUSEHOLD,
   DEMO_RECORDS_MEMBER,
   DEMO_SUGGESTED_CHILD,
@@ -49,7 +48,7 @@ import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
-import { createDemoPeople } from "./people";
+import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoServing, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper } from "./supperClub";
@@ -578,11 +577,18 @@ export function createDemoBackend(): Backend {
   const groupRequests: { id: string; name: string; by: string }[] = [];
   const aboutPages = seedAbout();
   const allGroups = () => [...DEMO_GROUPS, ...addedGroups];
-  /** A person's groups: the seeded ones, then those joined or added since. */
-  const groupsOf = (p: Person) => [
-    ...p.groups,
-    ...joins.filter((j) => j.personId === p.id).map((j) => ({ id: j.groupId, leader: j.leader })),
-  ];
+  // What a leader's people pages change: the people they add, and who is in and leads each group.
+  const newMembers: Person[] = [];
+  const left = new Set<string>();
+  const leads = new Map<string, boolean>();
+  const labels = demoGroupLabels();
+  const everyone = () => [...ACCOUNTS, ...newMembers];
+  const anyone = (id: string): Person => newMembers.find((p) => p.id === id) ?? person(id);
+  /** A person's groups: the seeded ones, then those joined or added since, less those they were removed from. */
+  const groupsOf = (p: Person) =>
+    [...p.groups, ...joins.filter((j) => j.personId === p.id).map((j) => ({ id: j.groupId, leader: j.leader }))]
+      .filter((g) => !left.has(`${p.id}:${g.id}`))
+      .map((g) => ({ id: g.id, leader: leads.get(`${p.id}:${g.id}`) ?? g.leader }));
   // Demo memberships carry no permissions, so a leader is whoever manages announcements here.
   const managesIn = (groupId: string) => groupsOf(me()).some((g) => g.id === groupId && g.leader);
   const aboutPerson = (id: string): AboutPerson => ({ id, ...named(id), title: null, avatar_url: photoOf(id) });
@@ -590,7 +596,7 @@ export function createDemoBackend(): Backend {
   const me = () => person(state.session!.user.id);
   /** A person's name as a profile read returns it: the seeded name with their profile edits over it. */
   const named = (id: string) => {
-    const seeded = person(id);
+    const seeded = anyone(id);
     // Spread, as ownProfile does, so a name the person cleared stays cleared.
     const { first_name, last_name, preferred_name, suffix } = {
       first_name: seeded.first_name,
@@ -607,7 +613,7 @@ export function createDemoBackend(): Backend {
     const edited = profileEdits.get(id)?.avatar_url;
     return edited !== undefined ? edited : demoStoredPhoto(id);
   };
-  const inGroup = (groupId: string) => ACCOUNTS.filter((p) => groupsOf(p).some((g) => g.id === groupId));
+  const inGroup = (groupId: string) => everyone().filter((p) => groupsOf(p).some((g) => g.id === groupId));
   const peopleIn = (householdId: string) =>
     [
       ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => ({
@@ -626,7 +632,7 @@ export function createDemoBackend(): Backend {
       }));
   /** A member's profile as a profile read returns it: the seeded values with their edits over them. */
   const profileOf = (id: string): OwnProfile => {
-    const seeded = person(id);
+    const seeded = anyone(id);
     const household = DEMO_HOUSEHOLDS.find((h) => h.id === seeded.family_id);
     return {
       id: seeded.id,
@@ -704,7 +710,28 @@ export function createDemoBackend(): Backend {
       me: () => me().id,
       roster: (groupId) =>
         inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
-      emails: () => ACCOUNTS.map((p) => p.email?.toLowerCase()).filter((email): email is string => !!email),
+      emails: (except) =>
+        everyone()
+          .filter((p) => p.id !== except)
+          .map((p) => p.email?.toLowerCase())
+          .filter((email): email is string => !!email),
+      labels,
+      join(profileId, groupId) {
+        const key = `${profileId}:${groupId}`;
+        left.delete(key);
+        leads.set(key, false);
+        if (!groupsOf(anyone(profileId)).some((g) => g.id === groupId)) joins.push({ personId: profileId, groupId, leader: false });
+      },
+      leave: (profileId, groupId) => left.add(`${profileId}:${groupId}`),
+      setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
+      savePerson(profileId, { first_name, last_name, email, phone }) {
+        const held = newMembers.find((p) => p.id === profileId);
+        if (held) Object.assign(held, { first_name, last_name, email });
+        else {
+          newMembers.push({ id: profileId, first_name, last_name, email, relationship: "primary", family_id: null, birth_month: null, birth_day: null, groups: [] });
+        }
+        profileEdits.set(profileId, { ...profileEdits.get(profileId), phone_mobile: phone });
+      },
     }),
     ...createDemoAccount(() => {
       const self = me();
@@ -1053,7 +1080,9 @@ export function createDemoBackend(): Backend {
     // The seed church shows members the people who share one of their groups, its default setting.
     async directory(_viewer, groupIds) {
       const mine = new Set(me().groups.map((g) => g.id));
-      const visible = ACCOUNTS.filter((p) => p.email && p.groups.some((g) => mine.has(g.id)) && !profileOf(p.id).is_unlisted);
+      // People the leader's pages added share a group through those pages, and some have no email.
+      const shares = (p: Person) => (newMembers.includes(p) ? groupsOf(p) : p.groups).some((g) => mine.has(g.id));
+      const visible = everyone().filter((p) => (p.email || newMembers.includes(p)) && shares(p) && !profileOf(p.id).is_unlisted);
       const visibleIds = new Set(visible.map((p) => p.id));
       const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
@@ -1336,11 +1365,11 @@ export function createDemoBackend(): Backend {
         return byProfile;
       };
       const teams = DEMO_TEAMS.filter((team) => team.groupId === groupId);
-      const labels = DEMO_LABELS.filter((label) => label.groupId === groupId);
+      const own = labels.filter((label) => label.groupId === groupId);
       return {
         teams: teams.map(({ id, name, color, icon }) => ({ id, name, color, icon })),
-        labels: labels.map(({ id, name, color }) => ({ id, name, color })),
-        index: { teamsByProfile: held(teams), labelsByProfile: held(labels) },
+        labels: own.map(({ id, name, color }) => ({ id, name, color })),
+        index: { teamsByProfile: held(teams), labelsByProfile: held(own) },
       };
     },
 

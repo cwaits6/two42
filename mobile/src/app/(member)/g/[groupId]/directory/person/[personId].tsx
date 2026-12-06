@@ -1,7 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
+import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { PersonDetail } from "@/screens/PersonDetail";
 import { saveContact } from "@/screens/saveContact";
 import { householdOf, useDirectory } from "@/screens/useDirectory";
@@ -15,6 +17,12 @@ export default function PersonScreen() {
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
+  // A save from this person's Edit member changes the details shown here.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
+  useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
   return (
     <>
       <Stack.Screen options={{ title: "" }} />

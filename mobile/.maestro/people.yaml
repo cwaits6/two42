@@ -163,7 +163,7 @@ appId: app.two42.mobile
           file: open-tab.yaml
           env:
             TAB: tab-directory
-      # The leader's group has no teams or labels to filter by, so the list is what is waited on.
+      # The list is what is waited on: the filter shows only once the group has a team or label.
       - extendedWaitUntil:
           visible: "Caleb Dummyfield.*|Ava Sampleton.*"
           timeout: 60000

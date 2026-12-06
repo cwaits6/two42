@@ -17,7 +17,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, pu
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/screens/AllGroupsHome", () => ({ AllGroupsHome: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }));
-jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
+jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("@/services", () => ({
   backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn(), nextSupper: jest.fn(), servingHome: jest.fn(), groupToDo: jest.fn() },
@@ -342,8 +342,11 @@ describe("Home's To do", () => {
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/requests", { withAnchor: true });
     await fireEvent.press(screen.getByLabelText("Greeters has 2 open dates, Next is Sun, Dec 13"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/t1", { withAnchor: true });
+    const before = groupToDo.mock.calls.length;
     await fireEvent.press(screen.getByLabelText("1 announcement to publish, Picnic"));
     expect(openWeb).toHaveBeenCalledWith("/g/g1/announcements");
+    // A draft published in the in-app browser leaves the list once it closes.
+    await waitFor(() => expect(groupToDo.mock.calls.length).toBeGreaterThan(before));
   });
 
   it("shows nothing with nothing waiting", async () => {

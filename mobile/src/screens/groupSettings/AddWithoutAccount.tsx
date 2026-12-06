@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 
+import type { WithoutAccountAdded } from "@/data/peopleBackend";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import {
@@ -17,13 +18,18 @@ import { Text } from "@/ui/Text";
 
 import { managedGroup } from "./MemberMenu";
 import { memberAdded, rosterChanged } from "./peopleChanges";
-import { WithoutAccountFields } from "./WithoutAccountFields";
+import { WithoutAccountFields, type WithoutAccountFieldsHandle } from "./WithoutAccountFields";
 
 /** What the page beneath says once the member is added: a refused contact detail comes after the name. */
 export function addedMessage(draft: WithoutAccountDraft, errors: WithoutAccountErrors | null): string {
   const name = `${draft.firstName.trim()} ${draft.lastName.trim()}`;
   const refused = errors ? Object.values(errors)[0] : undefined;
   return refused ? `Added ${name}. ${refused}` : `Added ${name}.`;
+}
+
+/** What the page beneath says when the add got no answer: the Directory it reloads shows whether it landed. */
+export function unconfirmedMessage(draft: WithoutAccountDraft): string {
+  return `Couldn't confirm that ${draft.firstName.trim()} ${draft.lastName.trim()} was added. Check the Directory before you add them again.`;
 }
 
 /** Add member without an account: a name, and an email and phone when the leader has them. */
@@ -36,21 +42,32 @@ export function AddWithoutAccount() {
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
   const [busy, setBusy] = useState(false);
   const adding = useRef(false);
+  const fields = useRef<WithoutAccountFieldsHandle>(null);
 
   async function add() {
     if (!group || adding.current) return;
     const found = validateWithoutAccountDraft(draft);
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) {
+      fields.current?.focusFirstError(found);
+      return;
+    }
     adding.current = true;
     setBusy(true);
-    const result = await backend
+    const result: WithoutAccountAdded = await backend
       .addMemberWithoutAccount(group.groupId, draft)
-      .catch(() => ({ added: false, errors: { firstName: "Could not add this member." } }));
+      .catch(() => ({ added: false, unknown: true, errors: null }));
     adding.current = false;
     setBusy(false);
+    if (result.unknown) {
+      memberAdded.leave(unconfirmedMessage(draft));
+      rosterChanged();
+      router.back();
+      return;
+    }
     if (!result.added) {
       setErrors(result.errors ?? {});
+      if (result.errors) fields.current?.focusFirstError(result.errors);
       return;
     }
     memberAdded.leave(addedMessage(draft, result.errors));
@@ -68,7 +85,7 @@ export function AddWithoutAccount() {
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button variant="done" hidden={!group} disabled={busy} onPress={() => void add()}>
-          Add
+          {busy ? "Adding…" : "Add"}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
@@ -78,6 +95,7 @@ export function AddWithoutAccount() {
               {`For someone in ${group.name} who does not use two42. They cannot sign in. You can put them on teams and serving dates.`}
             </Text>
             <WithoutAccountFields
+              ref={fields}
               draft={draft}
               errors={errors}
               disabled={busy}

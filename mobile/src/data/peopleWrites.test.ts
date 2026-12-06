@@ -171,11 +171,19 @@ describe("members", () => {
       added: false,
       errors: { phone: "Enter a valid phone number." },
     });
-    respond(500, {});
+    respond(500, { error: "Could not add this member." });
     await expect(addMemberWithoutAccount(webClient("t"), "g1", { firstName: "A", lastName: "B", email: "", phone: "" })).resolves.toEqual({
       added: false,
       errors: { firstName: "Could not add this member." },
     });
+  });
+
+  it("calls an add with no answer unknown, since it may have landed", async () => {
+    const draft = { firstName: "A", lastName: "B", email: "", phone: "" };
+    respond(502, null);
+    await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: false, unknown: true, errors: null });
+    jest.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("timed out"));
+    await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: false, unknown: true, errors: null });
   });
 
   it("saves a member without an account's details through the web's RPC", async () => {
@@ -231,12 +239,13 @@ describe("members", () => {
     expect(has(statements[1], "eq", "label_id", "l2")).toBe(true);
   });
 
-  it("says a label change half landed, so the form's page reads again", async () => {
+  it("names the label changes that landed when another was refused", async () => {
     const { client } = recordingClient((s) => (s.op === "upsert" ? ok(null) : ok([])));
     await expect(setMemberLabels(client, viewer, "g1", "m1", ["l1"], ["l2"])).resolves.toEqual({
       ok: false,
       message: "Could not remove the label.",
-      changed: true,
+      added: ["l1"],
+      removed: [],
     });
   });
 });

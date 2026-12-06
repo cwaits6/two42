@@ -14,6 +14,7 @@ import { GroupSettings } from "./GroupSettings";
 import { InviteLinks } from "./InviteLinks";
 import { LabelsList } from "./LabelsList";
 import { PersonMemberActions } from "./MemberMenu";
+import { memberAdded } from "./peopleChanges";
 import { RequestsList } from "./RequestsList";
 
 const mockPush = jest.fn();
@@ -254,6 +255,30 @@ describe("Edit member", () => {
     expect(b.saveMemberWithoutAccount).toHaveBeenCalledWith("g1", "p2", expect.objectContaining({ firstName: "Ann", phone: "(217) 555-0199" }));
     expect(b.setMemberLabels).toHaveBeenCalledWith(viewer, "g1", "m2", ["l1"], []);
   });
+
+  it("retries only what did not land", async () => {
+    mockParams = { personId: "p2", group: "g1" };
+    b.memberAdmin.mockResolvedValue({
+      memberships: [{ id: "m2", profileId: "p2", role: "member" }],
+      labels: [
+        { id: "l1", name: "Men", color: null },
+        { id: "l2", name: "Greeter", color: null },
+      ],
+      applied: { p2: ["l2"] },
+      noAccount: ["p2"],
+    });
+    b.directory.mockResolvedValue({ people: [person], orgName: "Sample Organization" } as never);
+    b.setMemberLabels.mockResolvedValueOnce({ ok: false, message: "Could not remove the label.", added: ["l1"], removed: [] });
+    b.setMemberLabels.mockResolvedValueOnce({ ok: true });
+    await withGroup(<EditMember />);
+    await fireEvent.press(await screen.findByLabelText("Men"));
+    await fireEvent.press(screen.getByLabelText("Greeter"));
+    await fireEvent.press(screen.getByText("Save"));
+    expect(await screen.findByText("Could not remove the label.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Save"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.setMemberLabels).toHaveBeenLastCalledWith(viewer, "g1", "m2", [], ["l2"]);
+  });
 });
 
 describe("Add member", () => {
@@ -281,6 +306,17 @@ describe("Add member", () => {
     await fireEvent.press(screen.getByText("Add"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
     expect(b.addMemberWithoutAccount).toHaveBeenCalledWith("g1", { firstName: "Ann", lastName: "Lee", email: "", phone: "" });
+  });
+
+  it("closes an add with no answer, so the Directory shows whether it landed", async () => {
+    mockParams = { group: "g1" };
+    b.addMemberWithoutAccount.mockResolvedValue({ added: false, unknown: true, errors: null });
+    await withGroup(<AddWithoutAccount />);
+    await fireEvent.changeText(screen.getByLabelText("First name *"), "Ann");
+    await fireEvent.changeText(screen.getByLabelText("Last name *"), "Lee");
+    await fireEvent.press(screen.getByText("Add"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(memberAdded.take()).toBe("Couldn't confirm that Ann Lee was added. Check the Directory before you add them again.");
   });
 
   it("offers nothing to someone who can't add to the group", async () => {

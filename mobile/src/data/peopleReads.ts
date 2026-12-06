@@ -21,8 +21,6 @@ import { ReadError } from "./backend";
 import type { GroupLabel, GroupLabelCount, InviteLink, JoinRequest, JoinRequestsRead, MemberAdmin, MemberRole } from "./peopleBackend";
 import type { GroupMembership, Viewer } from "./types";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 type Page = { data: unknown[] | null; error: unknown };
 
 function fail(what: string, error: unknown, route: string, step: string): never {
@@ -57,16 +55,20 @@ export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, grou
     return moreDatesRows(led, group.groupId, today);
   }
 
-  const lastDate = new Date(Date.parse(`${today}T00:00:00Z`) + 366 * DAY_MS).toISOString().slice(0, 10);
+  // Every booking from today on: a set block can end more than a year out, and coverage counts all of its dates.
   const [teams, signups, waiting, drafts] = await Promise.all([
     settings,
-    client
-      .from("serving_signups")
-      .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
-      .eq("org_id", viewer.orgId)
-      .eq("teams.group_id", group.groupId)
-      .gte("service_date", today)
-      .lte("service_date", lastDate),
+    fetchAll(
+      (from, to) =>
+        client
+          .from("serving_signups")
+          .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
+          .eq("org_id", viewer.orgId)
+          .eq("teams.group_id", group.groupId)
+          .gte("service_date", today)
+          .order("id")
+          .range(from, to) as PromiseLike<Page>,
+    ),
     client
       .from("group_join_requests")
       .select("id", { count: "exact", head: true })
