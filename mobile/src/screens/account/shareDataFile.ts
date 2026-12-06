@@ -1,4 +1,4 @@
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import { Share } from "react-native";
 
 import { logError } from "@/log";
@@ -7,15 +7,21 @@ export const DATA_FILE_NAME = "my-two42-data.json";
 
 const ROUTE = "/settings";
 
+let exports = 0;
+
 /**
  * Hands the member's data to the share sheet as a file, and removes the file once the sheet
  * closes, whether it was shared, cancelled or never opened. False when it couldn't be offered.
  * The file holds the member's own data, so neither its contents nor its path is logged.
+ * Each export gets its own folder, so one export can't overwrite or remove the file another is sharing.
  */
 export async function shareDataFile(json: string): Promise<boolean> {
-  const file = new File(Paths.cache, DATA_FILE_NAME);
+  exports += 1;
+  const folder = new Directory(Paths.cache, `data-export-${Date.now()}-${exports}`);
   try {
-    file.create({ overwrite: true });
+    folder.create();
+    const file = new File(folder, DATA_FILE_NAME);
+    file.create();
     await file.write(json);
     await Share.share({ url: file.uri });
     return true;
@@ -24,7 +30,7 @@ export async function shareDataFile(json: string): Promise<boolean> {
     return false;
   } finally {
     try {
-      if (file.exists) file.delete();
+      if (folder.exists) folder.delete();
     } catch (error) {
       logError("Data file could not be removed", error, { route: ROUTE, step: "share_data" });
     }
