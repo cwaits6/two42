@@ -108,7 +108,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
       return;
     }
     // Busy stays set through the close: a second tap would add it again.
-    announcementSession.wrote({ kind: "success", text: successMessage(choice, fields.published_at, zone) });
+    announcementSession.wrote(group.groupId, { kind: "success", text: successMessage(choice, fields.published_at, zone) });
     // A published announcement's own page may be beneath the form; it can't show a draft or a scheduled one.
     const leavesPublished = announcement && announcementStatus(announcement) === "Published" && choice !== "now";
     close(leavesPublished ? (`/g/${group.groupId}/announcements` as Href) : undefined);
@@ -134,7 +134,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
       setFailure(result.message);
       return;
     }
-    announcementSession.wrote({ kind: "success", text: "Announcement deleted." });
+    announcementSession.wrote(group.groupId, { kind: "success", text: "Announcement deleted." });
     // The announcement's own page may be beneath the form, and it is gone.
     close(`/g/${group.groupId}/announcements` as Href);
   }

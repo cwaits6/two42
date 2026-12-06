@@ -156,9 +156,16 @@ describe("Announcements", () => {
     await render(<Announcements />);
     await screen.findByText("Potluck sign-up is open");
     api.announcements.mockResolvedValue([published, { ...published, id: "a9", title: "Snow day" }]);
-    await waitFor(() => announcementSession.wrote({ kind: "success", text: "Announcement published." }));
+    await waitFor(() => announcementSession.wrote("g1", { kind: "success", text: "Announcement published." }));
     expect(await screen.findByText("Snow day")).toBeTruthy();
     expect(screen.getByText("Announcement published.")).toBeTruthy();
+  });
+
+  it("leaves out a line about another group's announcement", async () => {
+    await render(<Announcements />);
+    await screen.findByText("Potluck sign-up is open");
+    await waitFor(() => announcementSession.wrote("g2", { kind: "success", text: "Announcement published." }));
+    expect(screen.queryByText("Announcement published.")).toBeNull();
   });
 });
 

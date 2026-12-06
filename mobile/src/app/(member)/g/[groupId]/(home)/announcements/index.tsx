@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useGroup } from "@/member/GroupContext";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
 import { AnnouncementBody } from "@/screens/AnnouncementDetail";
-import { announcementSession } from "@/screens/announcements/announcementSession";
+import { announcementSession, noticeFor } from "@/screens/announcements/announcementSession";
 import { managesAnnouncements } from "@/screens/announcements/managesAnnouncements";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
@@ -73,7 +73,7 @@ export default function Announcements() {
         <Text variant="callout" color={colors.muted}>
           {`News and updates for ${group.name}.`}
         </Text>
-        <Notice notice={session.notice} />
+        <Notice notice={noticeFor(session, group.groupId)} />
         {manages ? (
           <Card>
             <Row

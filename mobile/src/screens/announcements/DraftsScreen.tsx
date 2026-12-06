@@ -12,7 +12,7 @@ import { Row } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
-import { announcementSession } from "./announcementSession";
+import { announcementSession, noticeFor } from "./announcementSession";
 import { listedDate } from "./announcementContent";
 import { managesAnnouncements } from "./managesAnnouncements";
 
@@ -51,7 +51,7 @@ export function DraftsScreen() {
     <>
       <Stack.Screen options={{ title: "Drafts and scheduled" }} />
       <Screen onRefresh={refresh} refreshing={refreshing}>
-        <Notice notice={session.notice} />
+        <Notice notice={noticeFor(session, group.groupId)} />
         {state.status === "loading" ? <Loading label="Loading drafts and scheduled announcements" /> : null}
         {state.status === "failed" ? (
           <Failed what="drafts and scheduled announcements" reference={state.reference} onRetry={reload} />
