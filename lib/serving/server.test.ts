@@ -34,7 +34,9 @@ vi.mock("@/lib/email/quota", () => ({
 
 const sendServingConfirmationEmail = vi.fn();
 const sendServingCancelNoticeEmail = vi.fn();
+const sendServingAssignedEmail = vi.fn();
 vi.mock("@/lib/email/serving", () => ({
+  sendServingAssignedEmail: (...args: unknown[]) => sendServingAssignedEmail(...args),
   sendServingConfirmationEmail: (...args: unknown[]) => sendServingConfirmationEmail(...args),
   sendServingCancelNoticeEmail: (...args: unknown[]) => sendServingCancelNoticeEmail(...args),
 }));
@@ -43,7 +45,7 @@ vi.mock("@/lib/ics-utils", () => ({
   generateServingICS: () => "BEGIN:VCALENDAR...",
 }));
 
-const { sendSignupConfirmation, notifyLeadersOfCancel } = await import(
+const { sendSignupConfirmation, notifyLeadersOfCancel, notifyAssigned } = await import(
   "@/lib/serving/server"
 );
 
@@ -114,7 +116,8 @@ describe("sendSignupConfirmation", () => {
     const call = sendServingConfirmationEmail.mock.calls[0][0];
     expect(call.cancelUrl).toMatch(/^https:\/\/two42\.io\/serving\/go\?token=/);
     expect(createServingToken).toHaveBeenCalledWith(
-      expect.objectContaining({ a: "cancel", g: "team-1", p: "member-1" })
+      expect.objectContaining({ a: "cancel", g: "team-1", p: "member-1" }),
+      expect.any(Number)
     );
   });
 
@@ -238,5 +241,108 @@ describe("notifyLeadersOfCancel", () => {
     expect(sendServingCancelNoticeEmail).toHaveBeenCalledTimes(2);
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(consoleError.mock.calls.flat().map(String).join(" ")).not.toMatch(/Leah|example\.com/);
+  });
+});
+
+describe("notifyAssigned", () => {
+  const person = {
+    id: "henry",
+    first_name: "Henry",
+    last_name: "Mockingham",
+    preferred_name: "Hank",
+    email: "henry@example.test" as string | null,
+    role: "member" as string | null,
+    email_announcements: true as boolean | null,
+  };
+  const opts = {
+    signupId: "signup-1",
+    orgId: "org-1",
+    groupId: "group-1",
+    teamId: "team-1",
+    teamName: "Greeters",
+    serviceDate: "2026-11-08",
+    assignedByName: "Leo Sampleton",
+  };
+
+  beforeEach(() => {
+    sendServingAssignedEmail.mockReset();
+    resolveEmailBranding.mockReset();
+    resolveEmailBranding.mockResolvedValue(BRANDING);
+    getServingLinkMode.mockReset();
+    createServingToken.mockClear();
+  });
+
+  it("keeps the cancel link working through a date further out than a link usually lasts", async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-01T12:00:00Z") });
+    try {
+      getServingLinkMode.mockResolvedValue("signed");
+      await notifyAssigned(stubClient() as never, { ...opts, recipient: person });
+      // 160 days to the date, and two more so the day itself is covered in any zone.
+      expect(createServingToken).toHaveBeenCalledWith(expect.objectContaining({ d: "2026-11-08" }), 162);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends the signed cancel link on the canonical host, for the person put on the date", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-01T12:00:00Z") });
+    try {
+      getServingLinkMode.mockResolvedValue("signed");
+      expect(await notifyAssigned(stubClient() as never, { ...opts, recipient: person })).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(createServingToken).toHaveBeenCalledWith({ a: "cancel", g: "team-1", d: "2026-11-08", p: "henry" }, 60);
+    expect(resolveEmailBranding).toHaveBeenCalledWith("org-1");
+    expect(sendServingAssignedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "henry@example.test",
+        name: "Hank",
+        teamName: "Greeters",
+        serviceDate: "2026-11-08",
+        assignedByName: "Leo Sampleton",
+        cancelUrl: "https://two42.io/serving/go?token=signed-token",
+        branding: BRANDING,
+      }),
+    );
+  });
+
+  it("links to the team page when signed links are off", async () => {
+    getServingLinkMode.mockResolvedValue("login");
+    await notifyAssigned(stubClient() as never, { ...opts, recipient: person });
+    expect(sendServingAssignedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ cancelUrl: "https://two42.io/g/group-1/serving/team-1" }),
+    );
+  });
+
+  it("leaves the cancel link out for a member without an account when it would need a sign-in", async () => {
+    getServingLinkMode.mockResolvedValue("login");
+    await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, has_login: false } });
+    expect(sendServingAssignedEmail).toHaveBeenCalledWith(expect.objectContaining({ cancelUrl: null }));
+  });
+
+  it("keeps the signed cancel link for a member without an account", async () => {
+    getServingLinkMode.mockResolvedValue("signed");
+    await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, has_login: false } });
+    expect(sendServingAssignedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ cancelUrl: "https://two42.io/serving/go?token=signed-token" }),
+    );
+  });
+
+  it.each([
+    ["has no email, as a member without an account does until a leader enters one", { email: null }],
+    ["turned serving email off", { email_announcements: false }],
+    ["is pending", { role: "pending" }],
+    ["could not be read", { email: null, role: null, email_announcements: null }],
+  ])("sends nothing to someone who %s", async (_why, change) => {
+    getServingLinkMode.mockResolvedValue("signed");
+    expect(await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, ...change } })).toBe(false);
+    expect(sendServingAssignedEmail).not.toHaveBeenCalled();
+  });
+
+  it("does not throw when the send fails", async () => {
+    getServingLinkMode.mockResolvedValue("signed");
+    sendServingAssignedEmail.mockRejectedValue(new Error("provider down"));
+    expect(await notifyAssigned(stubClient() as never, { ...opts, recipient: person })).toBe(false);
   });
 });

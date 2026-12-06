@@ -101,6 +101,8 @@ export interface DirectoryProfile {
   created_at: string;
   suffix: string | null;
   gender: Gender | null;
+  /** False for a member a leader added who cannot sign in. Absent means true. */
+  has_login?: boolean;
 }
 
 export interface AccessRequest {

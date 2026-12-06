@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Search, Users, X } from "lucide-react";
 import { toast } from "sonner";
@@ -35,6 +35,13 @@ import {
 } from "@/components/directory/genderFilter";
 import { useGroupRoster } from "@/components/directory/useGroupRoster";
 import { AddMemberPanel } from "@/components/directory/roster/AddMemberPanel";
+import { AddMemberWithoutAccountDialog } from "@/components/directory/roster/AddMemberWithoutAccountDialog";
+import type {
+  WithoutAccountDraft,
+  WithoutAccountErrors,
+} from "@/components/directory/roster/MemberWithoutAccountFields";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
+import { formatPhone } from "@/lib/sanitize";
 import { BulkLabelBar } from "@/components/directory/roster/BulkLabelBar";
 import { EditMemberDialog, type EditMemberChanges } from "@/components/directory/roster/EditMemberDialog";
 import { LabelPills } from "@/components/directory/roster/LabelPills";
@@ -65,7 +72,7 @@ function MembersTabInner() {
     useDirectory();
   const [query, setQuery] = useState("");
   const [gender, setGender] = useState<GenderFilter>("all");
-  const [selected, setSelected] = useState<DirectoryProfile | null>(null);
+  const [selectedProfile, setSelected] = useState<DirectoryProfile | null>(null);
   const personParam = useSearchParams().get("person");
 
   // The roster controls exist only at single-group scope; the scope control
@@ -85,10 +92,16 @@ function MembersTabInner() {
   const [editing, setEditing] = useState<DirectoryProfile | null>(null);
   const [removing, setRemoving] = useState<DirectoryProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [addingWithoutAccount, setAddingWithoutAccount] = useState(false);
+  // A directory reload unmounts this tab and the open editor with it, so a
+  // saved name, email or phone is reloaded only once the editor closes.
+  const detailsSaved = useRef(false);
 
   useEffect(() => {
     if (personParam && profileMap[personParam]) setSelected(profileMap[personParam]);
   }, [personParam, profileMap]);
+  // The reloaded row, so an edit shows in the open panel.
+  const selected = selectedProfile ? (profileMap[selectedProfile.id] ?? selectedProfile) : null;
 
   useEffect(() => {
     setFilter(EMPTY_FILTER);
@@ -161,10 +174,30 @@ function MembersTabInner() {
     reload();
   }
 
-  async function saveEdit(changes: EditMemberChanges) {
-    if (!editing) return;
+  async function addWithoutAccount(draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null> {
+    const { added, errors } = await roster.addWithoutAccount(draft);
+    if (!added) return errors;
+    const name = `${draft.firstName.trim()} ${draft.lastName.trim()}`;
+    if (errors) {
+      // In the group, but a contact detail was refused: Edit members is where it is set.
+      toast.warning(`Added ${name}. ${Object.values(errors)[0]}`);
+    } else {
+      toast.success(`Added ${name}.`);
+    }
+    setAddingWithoutAccount(false);
+    reload();
+    return null;
+  }
+
+  async function saveEdit(changes: EditMemberChanges): Promise<WithoutAccountErrors | null> {
+    if (!editing) return null;
     const membership = roster.membershipByProfile.get(editing.id);
-    if (!membership) return;
+    if (!membership) return null;
+    if (changes.details) {
+      const refused = await roster.editWithoutAccount(editing.id, changes.details);
+      if (refused) return refused;
+      detailsSaved.current = true;
+    }
     const errors: string[] = [];
     if (changes.role !== membership.role) {
       const error = await roster.setRole(membership.id, changes.role);
@@ -183,10 +216,19 @@ function MembersTabInner() {
       // against what is actually applied.
       await roster.reload();
       toast.error(errors[0]);
-      return;
+      return null;
     }
     toast.success("Member updated.");
+    closeEdit();
+    return null;
+  }
+
+  function closeEdit() {
     setEditing(null);
+    if (detailsSaved.current) {
+      detailsSaved.current = false;
+      reload();
+    }
   }
 
   async function confirmRemove() {
@@ -265,13 +307,24 @@ function MembersTabInner() {
 
   if (mode === "add" && scopedGroupId) {
     return (
-      <AddMemberPanel
-        groupName={groupName}
-        candidates={candidates}
-        busyId={busyId}
-        onAdd={addMember}
-        onDone={leaveMode}
-      />
+      <>
+        <AddMemberPanel
+          groupName={groupName}
+          candidates={candidates}
+          busyId={busyId}
+          onAdd={addMember}
+          onAddWithoutAccount={() => setAddingWithoutAccount(true)}
+          onDone={leaveMode}
+        />
+        {addingWithoutAccount && (
+          <AddMemberWithoutAccountDialog
+            open
+            onOpenChange={setAddingWithoutAccount}
+            groupName={groupName}
+            onAdd={addWithoutAccount}
+          />
+        )}
+      </>
     );
   }
 
@@ -325,6 +378,7 @@ function MembersTabInner() {
                     const managing = canManage && mode === "edit";
                     const removable = isLeader || roster.membershipByProfile.get(m.id)?.role !== "leader";
                     const selfNoteId = `remove-self-${m.id}`;
+                    const noAccount = m.has_login === false;
                     return (
                       <DirRow
                         key={m.id}
@@ -344,6 +398,11 @@ function MembersTabInner() {
                         below={
                           scopedGroupId ? (
                             <>
+                              {noAccount && (
+                                <span className="mb-1.5 block last:mb-0">
+                                  <NoAccountBadge />
+                                </span>
+                              )}
                               <LabelPills labels={labelsFor(m.id)} />
                               {managing && isSelf && (
                                 <span id={selfNoteId} className="mt-1 block text-base text-muted-foreground first:mt-0">
@@ -354,7 +413,14 @@ function MembersTabInner() {
                               )}
                             </>
                           ) : (
-                            <GroupChips profileId={m.id} />
+                            <>
+                              {noAccount && (
+                                <span className="mb-1.5 block last:mb-0">
+                                  <NoAccountBadge />
+                                </span>
+                              )}
+                              <GroupChips profileId={m.id} />
+                            </>
                           )
                         }
                         leading={
@@ -369,8 +435,8 @@ function MembersTabInner() {
                         actions={
                           managing ? (
                             <>
-                              {/* Without leadership, Edit only applies labels. */}
-                              {(isLeader || roster.labels.length > 0) && (
+                              {/* Without leadership, Edit only applies labels, and sets the details of a member without an account. */}
+                              {(isLeader || noAccount || roster.labels.length > 0) && (
                                 <Button
                                   variant="ghost"
                                   size="icon"
@@ -434,7 +500,7 @@ function MembersTabInner() {
         <EditMemberDialog
           key={editing.id}
           open
-          onOpenChange={(open) => !open && setEditing(null)}
+          onOpenChange={(open) => !open && closeEdit()}
           personName={displayName(editing)}
           role={editingMembership.role}
           labels={roster.labels}
@@ -443,6 +509,16 @@ function MembersTabInner() {
           orgName={orgName}
           isSelf={editing.id === currentUserId}
           canChangeRole={isLeader}
+          withoutAccount={
+            editing.has_login === false
+              ? {
+                  firstName: editing.first_name ?? "",
+                  lastName: editing.last_name ?? "",
+                  email: editing.email ?? "",
+                  phone: formatPhone(editing.phone_mobile),
+                }
+              : undefined
+          }
           onSave={saveEdit}
         />
       )}

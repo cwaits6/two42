@@ -56,6 +56,7 @@ export async function GET(request: Request) {
     .neq("id", user.id)
     .in("role", STORED_MEMBER_ROLES)
     .eq("setup_completed", true)
+    .eq("has_login", true)
     .or(`first_name.ilike.%${safe}%,last_name.ilike.%${safe}%,preferred_name.ilike.%${safe}%`)
     .order("first_name")
     .limit(10);

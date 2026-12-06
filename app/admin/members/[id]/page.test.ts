@@ -21,7 +21,8 @@ const { MemberRole } = vi.hoisted(() => ({ MemberRole: () => null }));
 vi.mock("./MemberRole", () => ({ MemberRole }));
 const { ErrorState } = vi.hoisted(() => ({ ErrorState: () => null }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState }));
-vi.mock("@/components/profile/ProfileForm", () => ({ ProfileForm: () => null }));
+const { ProfileForm } = vi.hoisted(() => ({ ProfileForm: () => null }));
+vi.mock("@/components/profile/ProfileForm", () => ({ ProfileForm }));
 
 type CountRead = { count: number | null; error: { message: string } | null; status: number };
 const db = vi.hoisted(() => ({
@@ -31,6 +32,8 @@ const db = vi.hoisted(() => ({
   failed: null as "person" | "email" | "households" | null,
   /** A member RLS hides, such as one in another church. */
   hidden: false,
+  /** A member a leader added who cannot sign in. */
+  hasLogin: true,
 }));
 
 const READ_FAILED = { data: null, error: { message: "boom", code: "08006" } };
@@ -59,7 +62,10 @@ vi.mock("@/lib/supabase/server", () => ({
         maybeSingle: async () => {
           if (db.failed === "person") return READ_FAILED;
           if (db.hidden) return { data: null, error: null };
-          return { data: { id: filters.id, role: "member", first_name: "Ada", last_name: "Test" }, error: null };
+          return {
+            data: { id: filters.id, role: "member", first_name: "Ada", last_name: "Test", has_login: db.hasLogin },
+            error: null,
+          };
         },
         then: (resolve: (value: unknown) => void) => {
           if (table.startsWith("records_")) return resolve({ data: [], error: null });
@@ -112,6 +118,7 @@ beforeEach(() => {
   db.failedCount = null;
   db.failed = null;
   db.hidden = false;
+  db.hasLogin = true;
 });
 
 afterEach(() => {
@@ -175,5 +182,22 @@ describe("Edit member's reads", () => {
 
   it("says Page not found for an id that is not a member id", async () => {
     await expect(renderFor("not-an-id")).rejects.toThrow("notFound");
+  });
+});
+
+describe("Edit member without an account", () => {
+  it("offers no church role, and tells the form to leave out what needs a sign-in", async () => {
+    db.hasLogin = false;
+    const page = await renderFor(SOMEONE_ELSE);
+    expect(find(page, MemberRole)).toBeNull();
+    expect(find(page, ProfileForm)?.props.withoutAccount).toBe(true);
+  });
+
+  it("keeps the role and the whole form for a member with an account", async () => {
+    const page = await renderFor(SOMEONE_ELSE);
+    expect(find(page, MemberRole)).not.toBeNull();
+    const form = find(page, ProfileForm)?.props;
+    expect(form?.withoutAccount).toBe(false);
+    expect(form?.profile).not.toHaveProperty("has_login");
   });
 });

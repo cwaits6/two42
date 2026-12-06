@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, Search, Users } from "lucide-react";
+import { Plus, Search, UserPlus, Users } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DirRow, PhoneText } from "@/components/directory/DirRow";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { EmptyState } from "@/components/states/EmptyState";
 import { displayName, initials } from "@/lib/names";
 import type { DirectoryProfile } from "@/lib/types";
@@ -17,6 +18,7 @@ interface AddMemberPanelProps {
   /** The profile id of an add in flight, so its button is disabled. */
   busyId: string | null;
   onAdd: (profile: DirectoryProfile) => void;
+  onAddWithoutAccount: () => void;
   onDone: () => void;
 }
 
@@ -29,7 +31,14 @@ function matches(p: DirectoryProfile, q: string): boolean {
 }
 
 /** Add mode: the people the directory shows the leader, minus the roster. */
-export function AddMemberPanel({ groupName, candidates, busyId, onAdd, onDone }: AddMemberPanelProps) {
+export function AddMemberPanel({
+  groupName,
+  candidates,
+  busyId,
+  onAdd,
+  onAddWithoutAccount,
+  onDone,
+}: AddMemberPanelProps) {
   const [query, setQuery] = useState("");
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -55,6 +64,14 @@ export function AddMemberPanel({ groupName, candidates, busyId, onAdd, onDone }:
         </Button>
       </div>
 
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button variant="outline" onClick={onAddWithoutAccount}>
+          <UserPlus aria-hidden="true" />
+          Add member without an account
+        </Button>
+        <p className="text-base text-muted-foreground">For someone who does not use two42.</p>
+      </div>
+
       {visible.length === 0 ? (
         <EmptyState
           icon={Users}
@@ -77,6 +94,7 @@ export function AddMemberPanel({ groupName, candidates, busyId, onAdd, onDone }:
               }
               title={displayName(p)}
               subtitle={p.phone_mobile ? <PhoneText phone={p.phone_mobile} /> : undefined}
+              below={p.has_login === false ? <NoAccountBadge /> : undefined}
               actions={
                 <Button
                   variant="outline"

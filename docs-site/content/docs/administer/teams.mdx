@@ -9,6 +9,9 @@ sources:
   - "lib/serving/config.ts"
   - "app/g/[groupId]/serving/[teamId]/**"
   - "components/serving/TeamRoster.tsx"
+  - "components/serving/AssignDialog.tsx"
+  - "components/serving/ServingSchedule.tsx"
+  - "app/api/serving/assignments/**"
 ---
 
 ## What a team is
@@ -39,6 +42,8 @@ Use **Move up** and **Move down** to set the order teams are listed in. Choose *
 
 To make someone the team's lead, choose the star beside their name. Choose it again to remove them as team lead. A team can have more than one team lead.
 
+A member a leader added without an account can be on a team like anyone else in the group, and shows **No account** beside their name. They can't be made a team lead, because a team lead needs to sign in. See [Groups](/docs/administer/groups#add-a-member-who-doesnt-use-two42).
+
 A team lead can add members of the group to their own team and remove members who aren't team leads, from the team's page under **Serving**. Only a leader or a member with **Manage teams** makes or removes a team lead. See [Roles](/docs/administer/roles#team-leads).
 
 ## Set a team's serving dates and reminders
@@ -56,6 +61,27 @@ A team lead can add members of the group to their own team and remove members wh
 Choose **Save settings**.
 
 Reminder emails go to the people on the next serving date. Sending them is the job of the scheduled edge functions; see [Edge functions](/docs/run/edge-functions).
+
+## Put someone on a date
+
+A team's lead, the group's leaders and members with **Manage teams** can fill a date for someone, on the team's page under **Serving**, once **People can sign up** is on. On the prayer team, only a leader or the team's lead can.
+
+1. On an open date, choose **Add someone**.
+2. Under **Who's serving?**, choose one person. The list holds only the people on that team; **Search team members** shows when the team has more than 8. To put on someone who isn't listed, add them to the team first.
+3. Choose **Save**.
+
+The date then shows that person, the same as if they had signed up. If someone took the date in the meantime, two42 says "Someone is already on that date." and the date stays theirs.
+
+On a date you or another leader filled:
+
+- **Change** opens the same list. Choose a different person and **Save**. On a date you put yourself on, it reads **Change person** when your household's **Change** is there too.
+- The remove button beside the name takes them off and opens the date, after you confirm with **Remove from date**.
+
+A date a person took themselves has no **Change** for you; you can still remove them from it.
+
+The person you put on a date gets the **You're serving** email, with a **Cancel my turn** button, when they have an email address, aren't waiting for a church admin's approval, and have **Email me serving reminders and open dates** on. They get the team's reminders like anyone else on a date. They can also cancel the date themselves on the team's page. A member without an account shows on the date by name, and gets these emails only once a leader has entered an email for them; otherwise, tell them yourself. When **Let people respond from the email without signing in** is off, their email has no **Cancel my turn** button, because they can't sign in; it asks them to tell the person who put them on the date instead.
+
+When you change the person on a date, only the new person is emailed. When you remove a person, they aren't emailed; the team's other leads who have an email address get the email that the date is open again.
 
 ## The prayer team
 

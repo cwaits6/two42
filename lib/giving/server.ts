@@ -85,6 +85,7 @@ type PickerProfile = {
   avatar_url: string | null;
   role: string;
   is_unlisted: boolean;
+  has_login?: boolean;
 };
 
 function byLastThenFirstName(a: PickerProfile, b: PickerProfile): number {
@@ -113,7 +114,7 @@ export async function loadFundFormData(
   const memberships = readList<{ profiles: PickerProfile | null }>(
     await supabase
       .from("group_members")
-      .select("profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, role, is_unlisted)")
+      .select("profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, role, is_unlisted, has_login)")
       .eq("org_id", orgId)
       .eq("group_id", groupId)
       .returns<{ profiles: PickerProfile | null }[]>(),
@@ -123,7 +124,10 @@ export async function loadFundFormData(
 
   const rows = memberships
     .flatMap((m) =>
-      m.profiles && m.profiles.role !== "pending" && !m.profiles.is_unlisted ? [m.profiles] : []
+      // A recipient sets up how they are paid, which takes a sign-in.
+      m.profiles && m.profiles.role !== "pending" && !m.profiles.is_unlisted && m.profiles.has_login !== false
+        ? [m.profiles]
+        : []
     )
     .sort(byLastThenFirstName);
 
@@ -134,7 +138,7 @@ export async function loadFundFormData(
 // the pickers. Signing goes through lib/storageRead's own cookie-bound client,
 // never the caller's `supabase` parameter: a passed-in client is untyped as to
 // privilege (Tier C).
-async function toMemberOptions(rows: Omit<PickerProfile, "role" | "is_unlisted">[]): Promise<MemberOption[]> {
+async function toMemberOptions(rows: Omit<PickerProfile, "role" | "is_unlisted" | "has_login">[]): Promise<MemberOption[]> {
   const signedAvatars = await mintSignedUrls(rows.map((p) => p.avatar_url));
   return rows.map((p, i) => ({
     id: p.id,

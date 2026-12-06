@@ -59,6 +59,8 @@ A group can have several leaders, each with the same rights. A church admin can 
 3. To swap one leader for another, choose **Replace** beside them and pick the new leader.
 4. To take someone off the leaders, choose **Remove**. They stay in the group as a member.
 
+A member without an account isn't offered here, because a leader needs to sign in.
+
 Leaders can also make another member a leader, from the roster. See [Manage the roster](#manage-the-roster).
 
 A group needs at least one leader. Nobody, a church admin included, can remove a group's last leader or make them a member; add another leader first. A group loses its last leader only when that person's account is deleted. Such a group shows **No leader** on **Groups** until a church admin adds one.
@@ -68,6 +70,7 @@ A group needs at least one leader. Nobody, a church admin included, can remove a
 A group's leaders, and members a leader gives **Manage members**, keep its roster in the Directory, inside the group. See [Permissions](/docs/administer/roles#permissions).
 
 - **Add member** lists the people you can see in the directory who aren't in the group yet. Choose **Add** beside a person.
+- **Add member without an account**, at the top of that list, adds someone who does not use two42. See [Add a member who doesn't use two42](#add-a-member-who-doesnt-use-two42).
 - **Edit members** puts a pencil and a remove button beside each person.
   - The pencil opens **Edit member**, where you set their labels and, if you're a leader, their **Role** in the group (**Leader** or **Member**). This changes the group only, not their profile.
   - The remove button takes them out of the group after you confirm with **Remove from group**. They keep their profile and stay in their other groups. Only a leader sees it beside another leader.
@@ -76,6 +79,24 @@ A group's leaders, and members a leader gives **Manage members**, keep its roste
 Only leaders change roles. You can't change your own role or remove yourself in **Edit members**; another leader can. A change that would leave the group with no leader shows "A group needs at least one leader."
 
 Who you can add depends on **Directory visible to the whole church**: when it is off, the list holds only people who share a group with them.
+
+### Add a member who doesn't use two42
+
+Some people in a group never use two42. A leader, or a member with **Manage members**, can add them so they show on the roster and can be put on teams and serving dates.
+
+1. In the group's Directory, choose **Add member**, then **Add member without an account**.
+2. Enter a **First name** and **Last name**, which are required, and if you have them an **Email** and a **Phone**.
+3. Choose **Add member**.
+
+They are a member of the group and show **No account** under their name on the roster, on team rosters and on their directory entry. People see them in the directory exactly as they see any other member of the group. Their entry starts with the name and whichever of email and phone you entered; when a church admin later edits them and adds other details, such as an address or birthday, the directory shows those too.
+
+- They cannot sign in, so nothing that needs a sign-in is offered for them: they can't be made a leader or a team lead, given a permission, linked to a household, chosen to receive a fund, or signed up with for Supper club. They don't post prayer requests or reply to events.
+- With **Edit members** on, the pencil opens **Edit member** with their **First name**, **Last name**, **Email** and **Phone** and their labels, and no **Role**. The name, email and phone show everywhere in the church; labels are for the group only.
+- The remove button takes them out of the group like anyone else. They stay in the church's **Members** list, where a church admin can delete them.
+- An email someone else in the church already uses, or was invited at, is refused: "Someone in this church already uses that email." When that happens while adding, the person is still added, without the email.
+- They get no email until you enter one. With an email they get serving emails only: the email that a leader put them on a date, the team's reminders and its open-dates emails. See [Put someone on a date](/docs/administer/teams#put-someone-on-a-date).
+
+Turning a member without an account into someone who signs in isn't available yet. Until it is, their email can't be invited from **Members** or join through an invite link, because it already belongs to them.
 
 People also join through [invite links](/docs/administer/invite-links) and requests to join. See [Approve people](/docs/administer/approving-people#approve-a-request-to-join-a-group).
 

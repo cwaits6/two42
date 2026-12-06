@@ -6,6 +6,7 @@ import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DirRow } from "@/components/directory/DirRow";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +28,8 @@ export interface TeamRosterPerson {
   avatar_url: string | null;
   family_id: string | null;
   relationship: string | null;
+  /** False for a member a leader added who cannot sign in. Absent means true. */
+  has_login?: boolean;
 }
 
 const COUPLE = ["primary", "spouse"];
@@ -178,6 +181,7 @@ export function TeamRoster({
                 avatar={avatar(m)}
                 title={personName(m)}
                 subtitle={m.is_leader ? "Team lead" : undefined}
+                below={m.has_login === false ? <NoAccountBadge /> : undefined}
                 actions={
                   m.is_leader ? undefined : (
                     <Button
@@ -220,6 +224,7 @@ export function TeamRoster({
                   key={p.id}
                   avatar={avatar(p)}
                   title={personName(p)}
+                  below={p.has_login === false ? <NoAccountBadge /> : undefined}
                   actions={
                     <Button
                       variant="outline"

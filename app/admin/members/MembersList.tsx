@@ -63,7 +63,7 @@ const STATUS_TABS: { value: StatusFilter; label: string }[] = [
 
 export function MembersList() {
   const [requests, setRequests] = useState<AccessRequest[]>([]);
-  const [members, setMembers] = useState<Profile[]>([]);
+  const [members, setMembers] = useState<(Profile & { has_login: boolean })[]>([]);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [query, setQuery] = useState("");
@@ -87,10 +87,10 @@ export function MembersList() {
         .order("created_at", { ascending: false }),
       supabase
         .from("profiles")
-        .select(PROFILE_COLUMNS)
+        .select(`${PROFILE_COLUMNS}, has_login`)
         .order("last_name", { ascending: true })
         .order("first_name", { ascending: true })
-        .returns<ProfileColumns[]>(),
+        .returns<(ProfileColumns & { has_login: boolean })[]>(),
       supabase.rpc("admin_member_emails"),
       supabase.auth.getUser(),
     ]);
@@ -371,7 +371,7 @@ export function MembersList() {
                                   variant="destructive"
                                   onClick={() => deletion.request(`/api/admin/members/${profileId}`)}
                                 >
-                                  Delete account
+                                  {row.status === "noAccount" ? "Delete member" : "Delete account"}
                                 </DropdownMenuItem>
                               )}
                             </DropdownMenuContent>

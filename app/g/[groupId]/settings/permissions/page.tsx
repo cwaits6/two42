@@ -14,7 +14,13 @@ export const generateMetadata = groupPageTitle("Permissions");
 type MemberRow = {
   profile_id: string;
   role: string;
-  profiles: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null;
+  profiles: {
+    first_name: string | null;
+    last_name: string | null;
+    preferred_name: string | null;
+    suffix: string | null;
+    has_login: boolean;
+  } | null;
 };
 
 export default async function GroupPermissionsSettingsPage({
@@ -31,7 +37,7 @@ export default async function GroupPermissionsSettingsPage({
   const [members, permissions] = await Promise.all([
     supabase
       .from("group_members")
-      .select("profile_id, role, profiles(first_name, last_name, preferred_name, suffix)")
+      .select("profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)")
       .eq("group_id", group.id),
     supabase.from("group_member_permissions").select("profile_id, permission").eq("group_id", group.id),
   ]);
@@ -56,9 +62,10 @@ export default async function GroupPermissionsSettingsPage({
     ticks.set(profile_id, [...(ticks.get(profile_id) ?? []), permission]);
   }
 
-  // Leaders hold every permission already, so only members are listed.
+  // Leaders hold every permission already, and a permission is no use to a
+  // member who cannot sign in, so neither is listed.
   const people: PermissionPerson[] = ((members.data ?? []) as unknown as MemberRow[])
-    .filter((m) => m.role !== "leader")
+    .filter((m) => m.role !== "leader" && m.profiles?.has_login !== false)
     .map((m) => ({ id: m.profile_id, name: displayName(m.profiles), permissions: ticks.get(m.profile_id) ?? [] }))
     .sort((a, b) => a.name.localeCompare(b.name));
 

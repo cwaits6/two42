@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { formatPhone } from "@/lib/sanitize";
 import { displayName, formalName, initials } from "@/lib/names";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { GroupBadge } from "@/components/directory/GroupBadge";
 import { EDIT_MY_DETAILS_HREF, isOwnEntry } from "@/components/directory/ownEntry";
 import {
@@ -108,6 +109,11 @@ export function PersonCard({ profile, family, viewerId }: PersonCardProps) {
             <Badge variant="outline" className="text-base mt-1 capitalize">
               {relLabel(profile.relationship)}
             </Badge>
+          )}
+          {profile.has_login === false && (
+            <div className="mt-1">
+              <NoAccountBadge className="text-base" />
+            </div>
           )}
         </div>
       </div>

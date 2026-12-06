@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   // Verify the target profile exists, has no household, and is a member
   const { data: target } = await supabase
     .from("profiles")
-    .select("id, org_id, first_name, last_name, family_id, role, setup_completed")
+    .select("id, org_id, first_name, last_name, family_id, role, setup_completed, has_login")
     .eq("id", profile_id)
     .single();
 
@@ -88,7 +88,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Member not found." }, { status: 404 });
   }
 
-  if (!isMemberRole(target.role)) {
+  // A member without an account cannot agree to join a household.
+  if (!isMemberRole(target.role) || !target.has_login) {
     return NextResponse.json({ error: "This person is not an enrolled member." }, { status: 400 });
   }
 

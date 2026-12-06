@@ -10,6 +10,7 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { signupDisplayName } from "@/lib/serving/display";
 import { createServingToken } from "@/lib/serving/links";
 import {
+  sendServingAssignedEmail,
   sendServingCancelNoticeEmail,
   sendServingConfirmationEmail,
 } from "@/lib/email/serving";
@@ -73,6 +74,47 @@ export async function findSpouse(
   return (member?.profiles as SpouseProfile | null | undefined) ?? null;
 }
 
+/**
+ * The link an email's "Cancel my turn" opens: one tap in signed mode, the
+ * team's schedule otherwise. Always on the canonical host.
+ */
+async function cancelTurnUrl(
+  supabase: SupabaseClient,
+  opts: { orgId: string; groupId: string; teamId: string; serviceDate: string; profileId: string }
+): Promise<string> {
+  return (await cancelTurnLink(supabase, opts)).url;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * A team's dates can be further out than a link's usual 60 days, and a person
+ * who cannot sign in has no other way to cancel, so the link lasts through the
+ * date.
+ */
+function cancelLinkDays(serviceDate: string): number {
+  const untilDate = Math.ceil((Date.parse(`${serviceDate}T00:00:00Z`) - Date.now()) / DAY_MS);
+  return Math.max(60, untilDate + 2);
+}
+
+/** The same link, and whether opening it needs a sign-in. */
+async function cancelTurnLink(
+  supabase: SupabaseClient,
+  opts: { orgId: string; groupId: string; teamId: string; serviceDate: string; profileId: string }
+): Promise<{ url: string; needsSignIn: boolean }> {
+  const baseUrl = siteConfig.url;
+  const linkMode = await getServingLinkMode(supabase, opts.orgId, opts.groupId);
+  return linkMode === "signed"
+    ? {
+        url: `${baseUrl}/serving/go?token=${createServingToken(
+          { a: "cancel", g: opts.teamId, d: opts.serviceDate, p: opts.profileId },
+          cancelLinkDays(opts.serviceDate)
+        )}`,
+        needsSignIn: false,
+      }
+    : { url: `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`, needsSignIn: true };
+}
+
 export async function sendSignupConfirmation(
   supabase: SupabaseClient,
   opts: {
@@ -92,18 +134,7 @@ export async function sendSignupConfirmation(
   // resolveEmailBranding never throws — it degrades to platform defaults —
   // so this needs no guard of its own.
   const branding = await resolveEmailBranding(opts.orgId);
-  const baseUrl = siteConfig.url;
-
-  const linkMode = await getServingLinkMode(supabase, opts.orgId, opts.groupId);
-  const cancelUrl =
-    linkMode === "signed"
-      ? `${baseUrl}/serving/go?token=${createServingToken({
-          a: "cancel",
-          g: opts.teamId,
-          d: opts.serviceDate,
-          p: opts.recipient.id,
-        })}`
-      : `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`;
+  const cancelUrl = await cancelTurnUrl(supabase, { ...opts, profileId: opts.recipient.id });
 
   await sendServingConfirmationEmail({
     to: opts.recipient.email,
@@ -119,6 +150,70 @@ export async function sendSignupConfirmation(
     }),
     branding,
   });
+}
+
+/** Whether a serving email a leader caused may go to this person. */
+export function takesServingEmail(p: {
+  email: string | null;
+  role: string | null;
+  email_announcements: boolean | null;
+}): p is { email: string; role: string; email_announcements: boolean | null } {
+  return !!p.email && p.role !== null && p.role !== "pending" && p.email_announcements !== false;
+}
+
+/**
+ * Tells someone a leader or team lead put them on a date, with the same
+ * cancel link the confirmation carries. A member without an account gets the
+ * link only when it is signed: the team page would send them to sign in. Sent only to a person with an
+ * address who is not pending and has serving email on; a member without an
+ * account has no address until a leader enters one. Never throws: an email
+ * failure must not undo a date that is already filled.
+ */
+export async function notifyAssigned(
+  supabase: SupabaseClient,
+  opts: {
+    signupId: string;
+    orgId: string;
+    groupId: string;
+    teamId: string;
+    teamName: string;
+    serviceDate: string;
+    /** The leader or team lead who filled the date; null when their name could not be read. */
+    assignedByName: string | null;
+    recipient: NamedProfile & {
+      email: string | null;
+      role: string | null;
+      email_announcements: boolean | null;
+      has_login?: boolean | null;
+    };
+  }
+): Promise<boolean> {
+  const { recipient } = opts;
+  if (!takesServingEmail(recipient)) return false;
+  try {
+    const branding = await resolveEmailBranding(opts.orgId);
+    const link = await cancelTurnLink(supabase, { ...opts, profileId: recipient.id });
+    const cancelUrl = link.needsSignIn && recipient.has_login === false ? null : link.url;
+    await sendServingAssignedEmail({
+      to: recipient.email,
+      name: greetingName(recipient.preferred_name, recipient.first_name),
+      teamName: opts.teamName,
+      serviceDate: opts.serviceDate,
+      assignedByName: opts.assignedByName,
+      cancelUrl,
+      icsContent: generateServingICS({
+        signupId: opts.signupId,
+        serviceDate: opts.serviceDate,
+        teamName: opts.teamName,
+      }),
+      branding,
+    });
+    return true;
+  } catch (err) {
+    // A provider's message can echo the address.
+    logError("Serving assigned email failed", err, { ids: { attendee: recipient.id } });
+    return false;
+  }
 }
 
 /** Quietly tell the team's leaders Sundays opened back up, reading them once and sending one notice per date. */

@@ -22,7 +22,7 @@ vi.mock("@/lib/integrations/records/householdMove", () => ({
 const { POST } = await import("./route");
 
 const CALLER = { org_id: "org-1", role: "member", family_id: "fam-1", setup_completed: true, relationship: "primary" };
-const TARGET = { id: "p-2", org_id: "org-1", family_id: null, role: "member", setup_completed: true };
+const TARGET = { id: "p-2", org_id: "org-1", family_id: null, role: "member", setup_completed: true, has_login: true };
 const link = () =>
   POST(
     new Request("http://localhost/api/household/link-member", {
@@ -43,7 +43,7 @@ describe("POST /api/household/link-member when the database refuses", () => {
     db.answers = {
       profiles: [
         { data: { org_id: "org-1", role: "member", family_id: "fam-1", setup_completed: true, relationship: "primary" }, error: null },
-        { data: { id: "p-2", org_id: "org-1", family_id: null, role: "member", setup_completed: true }, error: null },
+        { data: TARGET, error: null },
       ],
     };
     db.service = { profiles: [{ data: null, error: SCHEMA_REVEALING_ERROR }] };
@@ -91,6 +91,16 @@ describe("POST /api/household/link-member and the church's records", () => {
     db.answers = { profiles: [{ data: CALLER, error: null }, { data: { ...TARGET, family_id: "fam-2" }, error: null }] };
 
     expect((await link()).status).toBe(409);
+    expect(records.copy).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/household/link-member and a member without an account", () => {
+  it("refuses them without writing anything", async () => {
+    db.answers = { profiles: [{ data: CALLER, error: null }, { data: { ...TARGET, has_login: false }, error: null }] };
+    db.service = { profiles: [] };
+
+    expect((await link()).status).toBe(400);
     expect(records.copy).not.toHaveBeenCalled();
   });
 });

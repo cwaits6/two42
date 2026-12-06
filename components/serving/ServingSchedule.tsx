@@ -17,6 +17,7 @@ import { failureMessage } from "@/lib/errorCopy";
 import { CheckCircle2, X } from "lucide-react";
 import { bookingMessage, type BookingOutcome } from "@/lib/serving/bookingOutcome";
 import { formatMonth, formatMonthDay, formatServingDate, openDatesAfter } from "@/lib/serving/dates";
+import { AssignDialog, type AssignableMember } from "./AssignDialog";
 import { SignupChoices, signupTitle, type SignupChoice } from "./SignupChoices";
 
 export interface ScheduleEntry {
@@ -28,10 +29,13 @@ export interface ScheduleEntry {
   label: string;
   /** What the viewer sees on their own date: "You", "You & Ben" */
   ownLabel: string;
+  /** The leader or team lead who filled the date; null when the person signed up themselves. */
+  assignedBy?: string | null;
 }
 
 interface ServingScheduleProps {
   teamId: string;
+  teamName: string;
   /** The team's dates from today on, "YYYY-MM-DD" */
   dates: string[];
   /** Today in the church's time zone, "YYYY-MM-DD" */
@@ -43,11 +47,17 @@ interface ServingScheduleProps {
   extraWeeks: number;
   canSignUp: boolean;
   canManage: boolean;
+  /** The viewer may put the team's members on its dates: a leader or the team's lead. */
+  canAssign?: boolean;
+  /** The team's members, passed only with canAssign. */
+  teamMembers?: AssignableMember[];
 }
 
 type Who = "both" | "me" | "spouse";
 
 const TAKEN_COPY = { 409: "Someone just signed up for that date. Thank you anyway." };
+const ASSIGN_TAKEN_COPY = { 409: "Someone is already on that date." };
+const ASSIGN_CHANGE_COPY = { 403: "Couldn't change who's serving. They signed up themselves, or are no longer on the team." };
 
 /**
  * One line per date on one card per month, with Sign up on each open date —
@@ -55,6 +65,7 @@ const TAKEN_COPY = { 409: "Someone just signed up for that date. Thank you anywa
  */
 export function ServingSchedule({
   teamId,
+  teamName,
   dates,
   today,
   entries,
@@ -63,12 +74,15 @@ export function ServingSchedule({
   extraWeeks,
   canSignUp,
   canManage,
+  canAssign = false,
+  teamMembers = [],
 }: ServingScheduleProps) {
   const [asking, setAsking] = useState<{ date: string; extraDates: string[] } | null>(null);
   const [changing, setChanging] = useState<ScheduleEntry | null>(null);
   const [who, setWho] = useState<Who>("both");
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState<ScheduleEntry | null>(null);
+  const [assigning, setAssigning] = useState<{ date: string; entry: ScheduleEntry | null } | null>(null);
   const router = useRouter();
 
   const isOpen = (date: string) => !entries[date];
@@ -145,6 +159,34 @@ export function ServingSchedule({
     router.refresh();
   }
 
+  async function assign(profileId: string) {
+    if (!assigning) return;
+    const { date, entry } = assigning;
+    const action = entry ? "change who's serving" : "add them to the date";
+    setBusy(true);
+    try {
+      const res = await fetch("/api/serving/assignments", {
+        method: entry ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          entry ? { signupId: entry.id, profileId } : { teamId, serviceDate: date, profileId },
+        ),
+      });
+      if (res.ok) {
+        const name = teamMembers.find((m) => m.id === profileId)?.name;
+        toast.success(name ? `${name} is serving on ${short(date)}.` : "Saved.");
+        setAssigning(null);
+      } else {
+        toast.error(failureMessage(action, res.status, entry ? ASSIGN_CHANGE_COPY : ASSIGN_TAKEN_COPY));
+      }
+    } catch {
+      toast.error(failureMessage(action, "network"));
+    } finally {
+      setBusy(false);
+    }
+    router.refresh();
+  }
+
   async function cancel() {
     if (!cancelling) return;
     const entry = cancelling;
@@ -195,8 +237,19 @@ export function ServingSchedule({
                 const entry = entries[date];
                 const mine = entry && isMine(entry);
                 const label = formatServingDate(date, today);
+                // A leader who put themselves on a date still hands it to someone else.
+                const reassign = entry && canAssign && entry.assignedBy && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setAssigning({ date, entry })}
+                    aria-label={`Change who is serving on ${label}`}
+                  >
+                    {mine && spouse ? "Change person" : "Change"}
+                  </Button>
+                );
                 return (
-                  <div key={date} className="flex min-h-16 items-center gap-4 px-4 py-2">
+                  <div key={date} className="flex min-h-16 flex-wrap items-center justify-end gap-x-4 gap-y-2 px-4 py-2">
                     <p className="flex-1 shrink-0 text-lg font-semibold">{label}</p>
 
                     {!entry && canSignUp && (
@@ -210,6 +263,16 @@ export function ServingSchedule({
                       </Button>
                     )}
                     {!entry && !canSignUp && <p className="text-base text-muted-foreground">Open</p>}
+                    {!entry && canAssign && (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setAssigning({ date, entry: null })}
+                        aria-label={`Add someone to ${label}`}
+                      >
+                        Add someone
+                      </Button>
+                    )}
 
                     {entry && mine && (
                       <>
@@ -236,12 +299,14 @@ export function ServingSchedule({
                             Cancel
                           </Button>
                         )}
+                        {reassign}
                       </>
                     )}
 
                     {entry && !mine && (
                       <>
                         <p className="min-w-0 text-right text-base text-muted-foreground">{entry.label}</p>
+                        {reassign}
                         {canManage && (
                           <Button
                             variant="ghost"
@@ -317,6 +382,19 @@ export function ServingSchedule({
           )}
         </DialogContent>
       </Dialog>
+
+      {assigning && (
+        <AssignDialog
+          key={assigning.date}
+          dateLabel={formatServingDate(assigning.date, today)}
+          teamName={teamName}
+          members={teamMembers}
+          currentId={assigning.entry?.attendeeIds.length === 1 ? assigning.entry.attendeeIds[0] : null}
+          busy={busy}
+          onSave={assign}
+          onClose={() => setAssigning(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={cancelling !== null}

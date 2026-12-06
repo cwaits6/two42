@@ -70,7 +70,28 @@ describe("statusCounts", () => {
         }
       }
     }
-    expect(statusCounts(rows, { query: "", role: "all" })).toEqual({ all: 5, invited: 1, pending: 1 });
+    expect(statusCounts(rows, { query: "", role: "all" })).toEqual({ all: 5, invited: 1, pending: 1, noAccount: 0 });
+  });
+});
+
+describe("a member without an account", () => {
+  const withNora = toMemberRows(
+    [
+      profile("p2", "Ben", "Young", "member"),
+      { ...profile("p5", "Nora", "Nolan", "member"), email: null, has_login: false },
+    ],
+    [],
+  );
+  const nora = withNora.find((r) => r.name === "Nora Nolan")!;
+
+  it("is a member with the No account status, counted under its own tab", () => {
+    expect([nora.role, nora.status, nora.email]).toEqual(["member", "noAccount", null]);
+    expect(statusCounts(withNora, { query: "", role: "all" })).toEqual({ all: 2, invited: 0, pending: 0, noAccount: 1 });
+    expect(filterMemberRows(withNora, { query: "", role: "all", status: "noAccount" })).toEqual([nora]);
+  });
+
+  it("is offered Edit and Delete, never a move to pending", () => {
+    expect(memberActions(nora, "p1")).toEqual(["edit", "delete"]);
   });
 });
 

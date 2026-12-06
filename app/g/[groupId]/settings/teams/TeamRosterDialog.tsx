@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { ArrowLeft, Plus, Search, Star, X } from "lucide-react";
 import { setGroupMembership } from "@/lib/memberGroups";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { displayName, initials } from "@/lib/names";
 import type { MemberGroup, Profile } from "@/lib/types";
 import { logError } from "@/lib/log";
@@ -24,7 +25,7 @@ import { logError } from "@/lib/log";
 type RosterProfile = Pick<
   Profile,
   "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "avatar_url"
->;
+> & { has_login: boolean };
 
 interface TeamRosterDialogProps {
   team: MemberGroup | null;
@@ -82,7 +83,7 @@ export function TeamRosterDialog({
             fetchAll((from, to) =>
               supabase
                 .from("group_members")
-                .select("profile_id, profiles(id, first_name, last_name, preferred_name, suffix, avatar_url)")
+                .select("profile_id, profiles(id, first_name, last_name, preferred_name, suffix, avatar_url, has_login)")
                 .eq("group_id", groupId)
                 .order("id")
                 .range(from, to)
@@ -331,9 +332,11 @@ export function TeamRosterDialog({
                       </span>
                     )}
                   </span>
+                  {!p.has_login && <NoAccountBadge className="shrink-0" />}
                   {readOnly ? null : mode === "roster" ? (
                     <>
-                      {canChangeLeads && (
+                      {/* A team lead works from the app, so only someone who can sign in is made one. */}
+                      {canChangeLeads && (p.has_login || leaders.has(p.id)) && (
                         <Button
                           variant="ghost"
                           size="icon"

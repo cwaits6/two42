@@ -3,7 +3,7 @@ import { displayName } from "@/lib/names";
 import type { AccessRequest, Profile } from "@/lib/types";
 import type { AssignedRole } from "./memberRoles";
 
-export const STATUS_LABELS = { invited: "Invited", pending: "Pending" } as const;
+export const STATUS_LABELS = { invited: "Invited", pending: "Pending", noAccount: "No account" } as const;
 export type MemberStatus = keyof typeof STATUS_LABELS;
 export type RoleFilter = "all" | AssignedRole;
 export type StatusFilter = "all" | MemberStatus;
@@ -16,13 +16,16 @@ export interface MemberRow {
   email: string | null;
   /** Null until the person has signed up and been approved. */
   role: AssignedRole | null;
+  /** noAccount: a member a leader added who cannot sign in. */
   status: MemberStatus | null;
   search: (string | null)[];
 }
 
 /** One row per person and per invite still waiting on a sign-up, sorted by the name shown. */
 export function toMemberRows(
-  members: Pick<Profile, "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "email" | "role">[],
+  members: (Pick<Profile, "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "email" | "role"> & {
+    has_login?: boolean;
+  })[],
   invited: Pick<AccessRequest, "id" | "name" | "email">[],
 ): MemberRow[] {
   const rows: MemberRow[] = [
@@ -32,7 +35,8 @@ export function toMemberRows(
       name: displayName(m),
       email: m.email,
       role: m.role === "pending" ? null : m.role,
-      status: m.role === "pending" ? ("pending" as const) : null,
+      status:
+        m.role === "pending" ? ("pending" as const) : m.has_login === false ? ("noAccount" as const) : null,
       search: [displayName(m), m.first_name, m.last_name, m.email],
     })),
     ...invited.map((r) => ({
@@ -65,7 +69,7 @@ export function statusCounts(
   rows: MemberRow[],
   { query, role }: { query: string; role: RoleFilter },
 ): Record<StatusFilter, number> {
-  const counts: Record<StatusFilter, number> = { all: 0, invited: 0, pending: 0 };
+  const counts: Record<StatusFilter, number> = { all: 0, invited: 0, pending: 0, noAccount: 0 };
   for (const row of rows) {
     if (!matches(row, query, role)) continue;
     counts.all += 1;
@@ -80,9 +84,10 @@ export type MemberAction = "edit" | "pending" | "delete";
  * What a row's menu offers. Nobody moves themselves to pending or deletes
  * their own account from here, and an invite has no account to act on. With
  * the viewer unknown any row could be their own, so every row offers Edit only.
+ * Pending is a state of an account, so a member without one is never moved to it.
  */
 export function memberActions(row: MemberRow, viewerId: string | null): MemberAction[] {
   if (row.profileId === null) return [];
   if (viewerId === null || row.profileId === viewerId) return ["edit"];
-  return row.status === "pending" ? ["edit", "delete"] : ["edit", "pending", "delete"];
+  return row.status === null ? ["edit", "pending", "delete"] : ["edit", "delete"];
 }
