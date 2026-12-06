@@ -13,6 +13,7 @@ import type { DeletionSummary } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE } from "./seedPeople";
+import type { DemoHousehold } from "./types";
 
 type DemoAccount = Pick<
   Backend,
@@ -32,11 +33,19 @@ export type DemoSelf = {
 
 const ALL_ON: EmailSettings = { email_announcements: true, email_event_reminders: true, email_supper_club: true };
 
+/** A household added in the session has a name and nothing else yet. */
+type KnownHousehold = Pick<DemoHousehold, "id" | "family_name"> & {
+  [K in Exclude<keyof DemoHousehold, "id" | "family_name">]: DemoHousehold[K] | null;
+};
+type HouseholdLookup = (id: string | null) => KnownHousehold | undefined;
+
+const seededHousehold: HouseholdLookup = (id) => DEMO_HOUSEHOLDS.find((h) => h.id === id);
+
 const fullName = (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`;
 
 /** What the web's review would name for this person, from the fixtures alone. */
-export function demoDeletionSummary(self: DemoSelf): DeletionSummary {
-  const household = DEMO_HOUSEHOLDS.find((h) => h.id === self.family_id);
+export function demoDeletionSummary(self: DemoSelf, householdOf: HouseholdLookup = seededHousehold): DeletionSummary {
+  const household = householdOf(self.family_id);
   const others = DEMO_PEOPLE.filter((p) => p.family_id === self.family_id && p.id !== self.id);
   const shared = others.some((p) => p.email);
   const led = self.groups.filter((g) => g.leader).map((g) => g.id);
@@ -60,7 +69,7 @@ export function demoDeletionSummary(self: DemoSelf): DeletionSummary {
   };
 }
 
-export function createDemoAccount(me: () => DemoSelf): DemoAccount {
+export function createDemoAccount(me: () => DemoSelf, householdOf: HouseholdLookup = seededHousehold): DemoAccount {
   const settings = new Map<string, EmailSettings>();
   const feedback: { personId: string; type: FeedbackKind; message: string; created_at: string }[] = [];
 
@@ -85,7 +94,7 @@ export function createDemoAccount(me: () => DemoSelf): DemoAccount {
 
     async exportOwnData() {
       const self = me();
-      const household = DEMO_HOUSEHOLDS.find((h) => h.id === self.family_id) ?? null;
+      const household = householdOf(self.family_id) ?? null;
       const data = {
         profile: { first_name: self.first_name, last_name: self.last_name, email: self.email },
         household,
@@ -116,7 +125,7 @@ export function createDemoAccount(me: () => DemoSelf): DemoAccount {
     },
 
     async deletionReview() {
-      return reviewOf(demoDeletionSummary(me()));
+      return reviewOf(demoDeletionSummary(me(), householdOf));
     },
 
     async deleteOwnAccount() {

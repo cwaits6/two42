@@ -645,8 +645,15 @@ export function createDemoBackend(): Backend {
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);
-      return { ...self, first_name: first_name ?? "", last_name: last_name ?? "", groups: groupsOf(self), admin: self.id === DEMO_ADMIN_ID };
-    }),
+      return {
+        ...self,
+        first_name: first_name ?? "",
+        last_name: last_name ?? "",
+        family_id: profileOf(self.id).family_id,
+        groups: groupsOf(self),
+        admin: self.id === DEMO_ADMIN_ID,
+      };
+    }, household),
     auth: demoAuth(state),
 
     async viewer() {

@@ -75,6 +75,15 @@ describe("demo account settings", () => {
     expect(data.feedback).toEqual([expect.objectContaining({ type: "idea", message: "More suppers" })]);
   });
 
+  it("puts a household added in this session in the data file and the delete review", async () => {
+    const { backend } = await signedIn(MEMBER);
+    await backend.addOwnHousehold("Mockingham Family");
+    const result = await backend.exportOwnData();
+    expect(result.ok && JSON.parse(result.json).household.family_name).toBe("Mockingham Family");
+    const review = await backend.deletionReview();
+    expect(review.kind === "review" && review.copy.goes.join(" ")).toContain("Mockingham Family");
+  });
+
   it("puts the name the member saved in the data file", async () => {
     const { backend, viewer } = await signedIn(MEMBER);
     await backend.saveProfile(viewer, { first_name: "Hank" });
