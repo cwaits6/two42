@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   EMPTY_WITHOUT_ACCOUNT_DRAFT,
+  InviteToTwo42Checkbox,
   MemberWithoutAccountFields,
   useFocusFirstInvalid,
   validateWithoutAccountDraft,
@@ -24,8 +25,12 @@ interface AddMemberWithoutAccountDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   groupName: string;
-  /** Resolves to the messages to show beside the fields, or null once the member is added. */
-  onAdd: (draft: WithoutAccountDraft) => Promise<WithoutAccountErrors | null>;
+  /**
+   * Resolves to the messages to show beside the fields, or null once the
+   * member is added. `invite` is true when an email was entered and the
+   * invite box is ticked.
+   */
+  onAdd: (draft: WithoutAccountDraft, options: { invite: boolean }) => Promise<WithoutAccountErrors | null>;
 }
 
 export function AddMemberWithoutAccountDialog({
@@ -36,6 +41,7 @@ export function AddMemberWithoutAccountDialog({
 }: AddMemberWithoutAccountDialogProps) {
   const [draft, setDraft] = useState<WithoutAccountDraft>(EMPTY_WITHOUT_ACCOUNT_DRAFT);
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
+  const [invite, setInvite] = useState(true);
   const [saving, setSaving] = useState(false);
   const focusFirstInvalid = useFocusFirstInvalid("add-without-account");
 
@@ -50,7 +56,7 @@ export function AddMemberWithoutAccountDialog({
     setSaving(true);
     let refused: WithoutAccountErrors | null;
     try {
-      refused = await onAdd(draft);
+      refused = await onAdd(draft, { invite: invite && draft.email.trim() !== "" });
     } finally {
       setSaving(false);
     }
@@ -60,6 +66,7 @@ export function AddMemberWithoutAccountDialog({
       return;
     }
     setDraft(EMPTY_WITHOUT_ACCOUNT_DRAFT);
+    setInvite(true);
   }
 
   return (
@@ -75,7 +82,7 @@ export function AddMemberWithoutAccountDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="py-4">
+          <div className="space-y-5 py-4">
             <MemberWithoutAccountFields
               idPrefix="add-without-account"
               draft={draft}
@@ -85,6 +92,13 @@ export function AddMemberWithoutAccountDialog({
                 setDraft(next);
                 setErrors((prev) => withoutFieldError(prev, field));
               }}
+            />
+            <InviteToTwo42Checkbox
+              idPrefix="add-without-account"
+              email={draft.email}
+              checked={invite}
+              disabled={saving}
+              onChange={setInvite}
             />
           </div>
 

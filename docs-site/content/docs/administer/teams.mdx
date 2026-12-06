@@ -11,6 +11,7 @@ sources:
   - "components/serving/TeamRoster.tsx"
   - "components/serving/AssignDialog.tsx"
   - "components/serving/ServingSchedule.tsx"
+  - "components/serving/addSomeoneNew.ts"
   - "app/api/serving/assignments/**"
 ---
 
@@ -67,10 +68,28 @@ Reminder emails go to the people on the next serving date. Sending them is the j
 A team's lead, the group's leaders and members with **Manage teams** can fill a date for someone, on the team's page under **Serving**, once **People can sign up** is on. On the prayer team, only a leader or the team's lead can.
 
 1. On an open date, choose **Add someone**.
-2. Under **Who's serving?**, choose one person. The list holds only the people on that team; **Search team members** shows when the team has more than 8. To put on someone who isn't listed, add them to the team first.
+2. Under **Who's serving?**, choose one person. The list holds only the people on that team; **Search team members** shows when the team has more than 8. To put on someone who isn't listed, add them to the team first, or use **Add someone new**.
 3. Choose **Save**.
 
 The date then shows that person, the same as if they had signed up. If someone took the date in the meantime, two42 says "Someone is already on that date." and the date stays theirs.
+
+### Add someone new
+
+For someone who does not use two42 and isn't in the group yet. **Add someone new** shows under **Who's serving?**, on **Add someone** and **Change**, to people who can put someone on the date, as above, and can also add members to the group: a leader, a member with **Manage members**, or a church admin. A team lead or a member with **Manage teams** who is neither a church admin nor has **Manage members** doesn't see it.
+
+1. Choose **Add someone new**.
+2. Enter a **First name** and **Last name**, which are required, and if you have them an **Email** and a **Phone**.
+3. With an email entered, **Invite them to two42** shows, ticked. Leave it ticked to also send them the email that sets up their account. See [Turn a member without an account into an account](/docs/administer/groups#turn-a-member-without-an-account-into-an-account). When they finish setting it up, they keep the group, the team and the date.
+4. Choose **Save**.
+
+Saving does these in order: adds them to the group as a [member without an account](/docs/administer/groups#add-a-member-who-doesnt-use-two42), adds them to the team, puts them on the date, and sends the invite if the box is ticked. They get the **You're serving** email when you entered an email, the same as anyone you put on a date. **Back** returns to the team's list without adding anyone.
+
+If a step fails, two42 says which one, and the steps before it stay done. For example, "Added Wren Ashby to Welcome desk, but the date wasn't saved: Someone is already on that date."
+
+- If adding them to the team failed, they are in the group but not on the team, so **Add someone** doesn't list them. Add them to the team first with **Add to team** (see [Choose who is on a team](#choose-who-is-on-a-team)), then put them on the date with **Add someone**.
+- If a later step failed, they show on the team's list, so you can put them on a date with **Add someone**, or send the invite later from **Edit member** with **Invite to two42**.
+
+An email someone in the church already uses is refused, as in **Add member without an account**: "Someone in this church already uses that email." They are still added and put on the date, without the email, and no invite is sent.
 
 On a date you or another leader filled:
 

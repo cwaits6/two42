@@ -8,7 +8,9 @@ import type { ScheduleEntry } from "./ServingSchedule";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+const setGroupMembership = vi.fn();
+vi.mock("@/lib/memberGroups", () => ({ setGroupMembership }));
 
 const { ServingSchedule } = await import("./ServingSchedule");
 
@@ -53,7 +55,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(viewer: { userId: string; canAssign: boolean; canManage: boolean }) {
+async function mount(viewer: { userId: string; canAssign: boolean; canManage: boolean; canAddNew?: boolean }) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -72,6 +74,9 @@ async function mount(viewer: { userId: string; canAssign: boolean; canManage: bo
         canManage: viewer.canManage,
         canAssign: viewer.canAssign,
         teamMembers: viewer.canAssign ? TEAM : undefined,
+        canAddNew: viewer.canAddNew,
+        groupId: "g1",
+        groupName: "Young Families",
       }),
     ),
   );
@@ -182,5 +187,74 @@ describe("ServingSchedule for a member", () => {
     const cancel = buttons("Cancel");
     expect(cancel).toHaveLength(1);
     expect(cancel[0].getAttribute("aria-label")).toBe("Cancel serving for Sun, Nov 15");
+  });
+});
+
+describe("ServingSchedule Add someone new", () => {
+  const LEADER = { userId: "p-zoe", canAssign: true, canManage: true, canAddNew: true };
+
+  async function fillAndSave() {
+    await click(buttons("Add someone")[0]);
+    await click(buttons("Add someone new")[0]);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    for (const [id, value] of [["assign-new-firstName", "Ruth"], ["assign-new-lastName", "Rowe"]]) {
+      const el = document.getElementById(id) as HTMLInputElement;
+      await act(async () => {
+        setter.call(el, value);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await click(buttons("Save")[0]);
+  }
+
+  beforeEach(() => {
+    setGroupMembership.mockReset().mockResolvedValue(null);
+    vi.mocked(toast.warning).mockClear();
+  });
+
+  it("is not offered to a team lead without Manage members", async () => {
+    await mount({ ...LEADER, canAddNew: false });
+    await click(buttons("Add someone")[0]);
+    expect(buttons("Add someone new")).toHaveLength(0);
+  });
+
+  it("adds them, puts them on the team and the date, and says so", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: "p-ruth" }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+    await mount(LEADER);
+    await fillAndSave();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "/api/groups/g1/members/without-account",
+      "/api/serving/assignments",
+    ]);
+    expect(setGroupMembership).toHaveBeenCalledWith(
+      { id: "p-ruth", name: "Ruth Rowe" },
+      { id: "t1", name: "Greeters" },
+      true,
+    );
+    expect(toast.success).toHaveBeenCalledWith("Ruth Rowe is serving on Nov 8.");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("closes and names the date step when the date was taken", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: "p-ruth" }) })
+      .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({}) });
+    await mount(LEADER);
+    await fillAndSave();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Added Ruth Rowe to Greeters, but the date wasn't saved: Someone is already on that date.",
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("keeps the form open with the message when the add is refused", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "Forbidden" }) });
+    await mount(LEADER);
+    await fillAndSave();
+    expect(setGroupMembership).not.toHaveBeenCalled();
+    expect(document.getElementById("assign-new-firstName")).not.toBeNull();
+    expect(document.body.textContent).toContain("Forbidden");
   });
 });

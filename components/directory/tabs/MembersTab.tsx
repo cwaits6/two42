@@ -45,6 +45,7 @@ import { formatPhone } from "@/lib/sanitize";
 import { BulkLabelBar } from "@/components/directory/roster/BulkLabelBar";
 import { EditMemberDialog, type EditMemberChanges } from "@/components/directory/roster/EditMemberDialog";
 import { InviteToTwo42Dialog } from "@/components/directory/roster/InviteToTwo42Dialog";
+import { inviteAfterAdd } from "@/components/directory/roster/addedNotice";
 import { LinkToAccountDialog } from "@/components/directory/roster/LinkToAccountDialog";
 import { LabelPills } from "@/components/directory/roster/LabelPills";
 import { RemoveMemberDialog } from "@/components/directory/roster/RemoveMemberDialog";
@@ -221,16 +222,16 @@ function MembersTabInner() {
     reload();
   }
 
-  async function addWithoutAccount(draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null> {
-    const { added, errors } = await roster.addWithoutAccount(draft);
-    if (!added) return errors;
-    const name = `${draft.firstName.trim()} ${draft.lastName.trim()}`;
-    if (errors) {
-      // In the group, but a contact detail was refused: Edit members is where it is set.
-      toast.warning(`Added ${name}. ${Object.values(errors)[0]}`);
-    } else {
-      toast.success(`Added ${name}.`);
-    }
+  async function addWithoutAccount(
+    draft: WithoutAccountDraft,
+    { invite }: { invite: boolean },
+  ): Promise<WithoutAccountErrors | null> {
+    const { id, errors } = await roster.addWithoutAccount(draft);
+    if (!id || !scopedGroupId) return errors;
+    // A refused contact detail is set later under Edit member.
+    const notice = await inviteAfterAdd({ groupId: scopedGroupId, profileId: id, draft, refused: errors }, invite);
+    if (notice.tone === "warning") toast.warning(notice.message);
+    else toast.success(notice.message);
     setAddingWithoutAccount(false);
     reload();
     return null;

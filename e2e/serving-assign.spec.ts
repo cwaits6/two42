@@ -5,7 +5,8 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 
 // The seed has no Group B team and nobody without an account, so the hooks
 // build a team with Leo as its lead and Henry, Chloe and Nora on it. Nora has
-// no account. Isaac is in the group and not on the team.
+// no account. Isaac is in the group and not on the team. Wren Ashby is the
+// person Zoe adds with Add someone new; nobody by that name is in the seed.
 test.describe.configure({ mode: "serial" });
 
 const DB_CONTAINER = "supabase_db_small-group-hub";
@@ -15,8 +16,16 @@ const WINDOW_WEEKS = 8;
 const TEAM_PATH = `/g/${GROUP_B}/serving/${TEAM_ID}`;
 const { householdPrimary, spouse, oneGroup, twoGroups, leadsB } = PERSONAS;
 
+const NEW_PERSON = { first: "Wren", last: "Ashby" };
+
 const DROP_SQL = `
   delete from public.teams where id = '${TEAM_ID}';
+  delete from auth.users where id in (
+    select p.id from public.profiles p
+    join public.group_members gm on gm.profile_id = p.id
+    where gm.group_id = '${GROUP_B}' and not p.has_login
+      and p.first_name = '${NEW_PERSON.first}' and p.last_name = '${NEW_PERSON.last}'
+  );
   delete from public.member_without_account_adds where id = '${NORA_ID}';
   delete from auth.users where id = '${NORA_ID}';
 `;
@@ -138,5 +147,49 @@ test.describe("a member on the team", () => {
 
     await page.reload();
     await expect(openDates(page)).toHaveCount(WINDOW_WEEKS - 1);
+  });
+});
+
+test.describe("Add someone new", () => {
+  test.describe("for a team lead without Manage members", () => {
+    test.use({ persona: "twoGroups" });
+
+    test("is not offered", async ({ page }) => {
+      await page.goto(TEAM_PATH);
+      await addSomeone(page).first().click();
+      await expect(picker(page)).toBeVisible();
+      await expect(page.getByRole("dialog").getByRole("button", { name: "Add someone new" })).toHaveCount(0);
+    });
+  });
+
+  test.describe("for the group leader", () => {
+    test.use({ persona: "leadsB" });
+
+    test("adds them to the group and the team and puts them on the date in one save", async ({ page }) => {
+      const name = `${NEW_PERSON.first} ${NEW_PERSON.last}`;
+      await page.goto(TEAM_PATH);
+      await addSomeone(page).first().click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Add someone new" }).click();
+
+      await dialog.getByLabel("First name").fill(NEW_PERSON.first);
+      await dialog.getByLabel("Last name").fill(NEW_PERSON.last);
+      const invite = dialog.getByRole("checkbox", { name: "Invite them to two42" });
+      await expect(invite).toHaveCount(0);
+      // Typed and cleared again, so no email is ever saved or sent.
+      await dialog.getByLabel("Email").fill("wren@example.test");
+      await expect(invite).toBeChecked();
+      await dialog.getByLabel("Email").fill("");
+      await expect(invite).toHaveCount(0);
+
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText(new RegExp(`^${name} is serving on `))).toBeVisible();
+
+      await page.reload();
+      await expect(addSomeone(page)).toHaveCount(WINDOW_WEEKS - 1);
+      await expect(page.getByRole("button", { name: new RegExp(`^Remove ${name} from .*\\d`) })).toHaveCount(1);
+      await addSomeone(page).first().click();
+      await expect(picker(page).getByRole("radio", { name: new RegExp(`^${name}`) })).toBeVisible();
+    });
   });
 });
