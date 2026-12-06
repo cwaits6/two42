@@ -52,6 +52,14 @@ appId: app.two42.mobile
             id: "directory-filter"
           timeout: 60000
       - assertNotVisible: "Add member"
+      # The tab bar floats over the list, so a row at the bottom edge must be centered first.
+      - scrollUntilVisible:
+          element:
+            text: "Ava Sampleton.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
       - tapOn: "Ava Sampleton.*"
       - extendedWaitUntil:
           visible: "Ava Sampleton"
