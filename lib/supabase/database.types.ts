@@ -985,6 +985,44 @@ isOneToOne: false
       referencedColumns: ["id","org_id","group_id"]
     }
                   ]
+                },"member_without_account_adds": {
+                  Row: {
+                    "created_at": string,"created_by": string,"first_name": string,"group_id": string,"id": string,"last_name": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by": string,"first_name": string,"group_id": string,"id"?: string,"last_name": string,"org_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"first_name"?: string,"group_id"?: string,"id"?: string,"last_name"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "member_without_account_adds_created_by_fkey"
+      columns: ["created_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_without_account_adds_created_by_fkey"
+      columns: ["created_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_without_account_adds_group_id_fkey"
+      columns: ["group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "groups"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "member_without_account_adds_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"org_domain_worker_events": {
                   Row: {
                     "acknowledged_at": string | null,"created_at": string,"detail": string | null,"domain": string,"event": string,"id": string,"org_id": string
@@ -1253,14 +1291,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"approved_at": string | null,"approved_by": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"email_announcements": boolean,"email_event_reminders": boolean,"email_supper_club": boolean,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"hide_email": boolean,"id": string,"is_unlisted": boolean,"last_name": string | null,"occupation": string | null,"org_id": string,"phone": string | null,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"setup_completed": boolean,"state": string | null,"suffix": string | null,"title": string | null,"updated_at": string
+                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"approved_at": string | null,"approved_by": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"email_announcements": boolean,"email_event_reminders": boolean,"email_supper_club": boolean,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"has_login": boolean,"hide_email": boolean,"id": string,"is_unlisted": boolean,"last_name": string | null,"occupation": string | null,"org_id": string,"phone": string | null,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"setup_completed": boolean,"state": string | null,"suffix": string | null,"title": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"hide_email"?: boolean,"id": string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string
+                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"has_login"?: boolean,"hide_email"?: boolean,"id": string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"hide_email"?: boolean,"id"?: string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string
+                    "address_line1"?: string | null,"address_line2"?: string | null,"anniversary"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"city"?: string | null,"created_at"?: string,"email"?: string | null,"email_announcements"?: boolean,"email_event_reminders"?: boolean,"email_supper_club"?: boolean,"employer"?: string | null,"family_id"?: string | null,"first_name"?: string | null,"gender"?: string | null,"has_login"?: boolean,"hide_email"?: boolean,"id"?: string,"is_unlisted"?: boolean,"last_name"?: string | null,"occupation"?: string | null,"org_id"?: string,"phone"?: string | null,"phone_home"?: string | null,"phone_mobile"?: string | null,"phone_work"?: string | null,"postal_code"?: string | null,"preferred_name"?: string | null,"relationship"?: string,"role"?: string,"setup_completed"?: boolean,"state"?: string | null,"suffix"?: string | null,"title"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2019,17 +2057,29 @@ isOneToOne: false
                   ]
                 },"serving_signups": {
                   Row: {
-                    "created_at": string,"created_by": string,"family_id": string | null,"id": string,"org_id": string,"service_date": string,"team_id": string
+                    "assigned_by": string | null,"created_at": string,"created_by": string,"family_id": string | null,"id": string,"org_id": string,"service_date": string,"team_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by": string,"family_id"?: string | null,"id"?: string,"org_id"?: string,"service_date": string,"team_id": string
+                    "assigned_by"?: string | null,"created_at"?: string,"created_by": string,"family_id"?: string | null,"id"?: string,"org_id"?: string,"service_date": string,"team_id": string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string,"family_id"?: string | null,"id"?: string,"org_id"?: string,"service_date"?: string,"team_id"?: string
+                    "assigned_by"?: string | null,"created_at"?: string,"created_by"?: string,"family_id"?: string | null,"id"?: string,"org_id"?: string,"service_date"?: string,"team_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "serving_signups_assigned_by_fkey"
+      columns: ["assigned_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "serving_signups_assigned_by_fkey"
+      columns: ["assigned_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
       foreignKeyName: "serving_signups_created_by_fkey"
       columns: ["created_by","org_id"]
 isOneToOne: false
@@ -2864,7 +2914,7 @@ isOneToOne: false
                   ]
                 },"profiles_directory": {
                   Row: {
-                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"groups": Json | null,"id": string,"last_name": string | null,"occupation": string | null,"org_id": string,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"state": string | null,"suffix": string | null
+                    "address_line1": string | null,"address_line2": string | null,"anniversary": string | null,"avatar_url": string | null,"bio": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"city": string | null,"created_at": string,"email": string | null,"employer": string | null,"family_id": string | null,"first_name": string | null,"gender": string | null,"groups": Json | null,"has_login": boolean,"id": string,"last_name": string | null,"occupation": string | null,"org_id": string,"phone_home": string | null,"phone_mobile": string | null,"phone_work": string | null,"postal_code": string | null,"preferred_name": string | null,"relationship": string,"role": string,"state": string | null,"suffix": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -2976,6 +3026,9 @@ isOneToOne: false
 { Args: { "_email": string,"_name": string,"_signup_token": string,"_token": string,"_token_expires_at": string }; Returns: {
               "access_request_id": string,"group_id": string,"group_name": string,"org_id": string
             }[]
+                           },
+"group_member_without_account_update":
+{ Args: { "_email": string,"_first_name": string,"_group_id": string,"_last_name": string,"_phone": string,"_profile_id": string }; Returns: undefined
                            },
 "group_model_backfill":
 { Args: Record<PropertyKey, never>; Returns: undefined
@@ -3177,6 +3230,11 @@ isOneToOne: false
               "created": boolean,"signup_id": string,"signup_org_id": string
             }[]
                            },
+"serving_signup_assign":
+{ Args: { "_attendee_ids": (string)[],"_service_date": string,"_team_id": string }; Returns: {
+              "signup_id": string,"signup_org_id": string
+            }[]
+                           },
 "serving_signup_change":
 { Args: { "_attendee_ids": (string)[],"_signup_id": string }; Returns: {
               "added": number,"removed": number
@@ -3185,6 +3243,11 @@ isOneToOne: false
 "serving_signup_create":
 { Args: { "_attendee_ids": (string)[],"_group_id": string,"_service_date": string }; Returns: {
               "created": boolean,"signup_id": string,"signup_org_id": string
+            }[]
+                           },
+"serving_signup_reassign":
+{ Args: { "_attendee_ids": (string)[],"_signup_id": string }; Returns: {
+              "added": number,"removed": number
             }[]
                            },
 "serving_team_email_count":

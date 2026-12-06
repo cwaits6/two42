@@ -84,6 +84,8 @@ export async function loadLeaderRoster(client: Client, groupId: string): Promise
         .from("profiles")
         .select("id, first_name, last_name, preferred_name, suffix")
         .in("role", STORED_MEMBER_ROLES)
+        // A leader needs a sign-in.
+        .eq("has_login", true)
         .order("id")
         .range(from, to),
     ),

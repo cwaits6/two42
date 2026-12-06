@@ -89,6 +89,12 @@ interface ProfileFormProps {
   onSaved?: () => void;
   /** Which details came from the church's records, for their labels and locks. */
   records?: ProfileRecords | null;
+  /**
+   * The person has no sign-in: an email is not required, and the controls
+   * that only make sense for an account (hiding the email, the household)
+   * are left out.
+   */
+  withoutAccount?: boolean;
 }
 
 /** Form state — strings for all inputs (conversion happens on save) */
@@ -178,6 +184,7 @@ export function ProfileForm({
   avatarCaller = null,
   onSaved,
   records = null,
+  withoutAccount = false,
 }: ProfileFormProps) {
   const router = useRouter();
   const [state, setState] = useState<FormState>(initialState(profile));
@@ -405,7 +412,7 @@ export function ProfileForm({
     // Only admins can edit the email; a member's own is managed in Settings.
     const email = state.email.trim();
     if (isAdmin && !email) {
-      found.email = "Enter an email address.";
+      if (!withoutAccount) found.email = "Enter an email address.";
     } else if (isAdmin && !EMAIL_PATTERN.test(email)) {
       found.email = "Enter an email address like name@example.com.";
     }
@@ -465,7 +472,7 @@ export function ProfileForm({
       ...birthdayColumns(birthday),
       occupation: trimText(state.occupation),
       employer: trimText(state.employer),
-      ...(isAdmin
+      ...(isAdmin && !withoutAccount
         ? { family_id: state.family_id || null }
         : {}),
       hide_email: state.hide_email,
@@ -719,7 +726,7 @@ export function ProfileForm({
           <div className="space-y-2">
             {canSeeEmail && (
               <>
-                <Label htmlFor="email" className="text-base" required={isAdmin}>
+                <Label htmlFor="email" className="text-base" required={isAdmin && !withoutAccount}>
                   Email
                 </Label>
                 <Input
@@ -728,7 +735,7 @@ export function ProfileForm({
                   value={state.email}
                   onChange={(e) => update("email", e.target.value)}
                   disabled={!isAdmin}
-                  aria-required={isAdmin || undefined}
+                  aria-required={(isAdmin && !withoutAccount) || undefined}
                   className="py-5 text-base"
                   {...invalidFieldProps("email", errors.email)}
                 />
@@ -736,12 +743,14 @@ export function ProfileForm({
                 {!isAdmin && <EmailChangeHint />}
               </>
             )}
-            <CheckRow
-              id="hide_email"
-              label={someoneElse ? "Hide email from the directory" : "Hide my email from the directory"}
-              checked={state.hide_email}
-              onChange={(v) => update("hide_email", v)}
-            />
+            {!withoutAccount && (
+              <CheckRow
+                id="hide_email"
+                label={someoneElse ? "Hide email from the directory" : "Hide my email from the directory"}
+                checked={state.hide_email}
+                onChange={(v) => update("hide_email", v)}
+              />
+            )}
           </div>
 
           {/* Phones */}
@@ -1040,7 +1049,7 @@ export function ProfileForm({
           </div>
 
           {/* Household assignment (admin only) */}
-          {isAdmin && (
+          {isAdmin && !withoutAccount && (
             <>
               <Separator />
               <div className="space-y-2">

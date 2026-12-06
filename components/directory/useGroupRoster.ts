@@ -7,6 +7,12 @@ import type { RosterIndex } from "@/components/directory/rosterFilter";
 import type { GroupRole } from "@/lib/groups/active";
 import { LAST_LEADER, LAST_LEADER_MESSAGE } from "@/lib/groups/lastLeader";
 import { logError } from "@/lib/log";
+import { normalizePhone } from "@/lib/sanitize";
+import type {
+  WithoutAccountDraft,
+  WithoutAccountErrors,
+} from "@/components/directory/roster/MemberWithoutAccountFields";
+import type { AddMemberWithoutAccountResponse } from "@/app/api/groups/[groupId]/members/without-account/response";
 
 export interface RosterMembership {
   id: string;
@@ -39,6 +45,14 @@ export interface GroupRoster {
   reload: () => Promise<void>;
   /** Each mutation resolves to an error message to show, or null on success. */
   addMember: (profileId: string) => Promise<string | null>;
+  /**
+   * Adds a member who does not use two42. `added` says whether the person is
+   * in the group; `errors` are messages for the fields, and can come with
+   * `added` when only a contact detail was refused.
+   */
+  addWithoutAccount: (draft: WithoutAccountDraft) => Promise<{ added: boolean; errors: WithoutAccountErrors | null }>;
+  /** Saves the name, email and phone of a member without an account. */
+  editWithoutAccount: (profileId: string, draft: WithoutAccountDraft) => Promise<WithoutAccountErrors | null>;
   setRole: (membershipId: string, role: GroupRole) => Promise<string | null>;
   removeMember: (membershipId: string) => Promise<string | null>;
   applyLabel: (membershipIds: string[], labelId: string) => Promise<string | null>;
@@ -46,6 +60,8 @@ export interface GroupRoster {
 }
 
 const UNIQUE_VIOLATION = "23505";
+const EMAIL_IN_USE = "NA003";
+const INVALID_VALUES = "NA004";
 
 /**
  * One group's roster for the Members tab: memberships, teams, labels and
@@ -240,6 +256,49 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
     [supabase, groupId, userId, reload],
   );
 
+  const addWithoutAccount = useCallback(
+    async (draft: WithoutAccountDraft) => {
+      if (!groupId) return { added: false, errors: { firstName: "No group is selected." } };
+      let response: Response;
+      let body: AddMemberWithoutAccountResponse;
+      try {
+        response = await fetch(`/api/groups/${groupId}/members/without-account`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(draft),
+        });
+        body = (await response.json()) as AddMemberWithoutAccountResponse;
+      } catch {
+        return { added: false, errors: { firstName: "Could not add this member." } };
+      }
+      const added = response.ok && Boolean(body.id);
+      if (added) await reload();
+      const message = body.error ?? (added ? null : "Could not add this member.");
+      const errors = message ? { [body.field ?? "firstName"]: message } : null;
+      return { added, errors };
+    },
+    [groupId, reload],
+  );
+
+  const editWithoutAccount = useCallback(
+    async (profileId: string, draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null> => {
+      if (!groupId) return { firstName: "No group is selected." };
+      const { error } = await supabase.rpc("group_member_without_account_update", {
+        _group_id: groupId,
+        _profile_id: profileId,
+        _first_name: draft.firstName.trim(),
+        _last_name: draft.lastName.trim(),
+        _email: draft.email.trim(),
+        _phone: normalizePhone(draft.phone) ?? "",
+      });
+      if (!error) return null;
+      if (error.code === EMAIL_IN_USE) return { email: "Someone in this church already uses that email." };
+      if (error.code === INVALID_VALUES) return { firstName: "Check the name and email, then try again." };
+      return { firstName: "Could not save this member." };
+    },
+    [supabase, groupId],
+  );
+
   const setRole = useCallback(
     async (membershipId: string, role: GroupRole) => {
       if (!groupId) return "No group is selected.";
@@ -323,6 +382,8 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
     error,
     reload,
     addMember,
+    addWithoutAccount,
+    editWithoutAccount,
     setRole,
     removeMember,
     applyLabel,

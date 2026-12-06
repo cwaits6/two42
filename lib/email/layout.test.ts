@@ -88,6 +88,23 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
         cancelUrl: GO,
         icsContent: "BEGIN:VCALENDAR",
       })),
+    "serving-assigned": await appEmail(() =>
+      serving.sendServingAssignedEmail({
+        ...person,
+        serviceDate: date,
+        assignedByName: "Walter Nullington",
+        cancelUrl: GO,
+        icsContent: "BEGIN:VCALENDAR",
+      })),
+    "serving-assigned-no-name": await appEmail(() =>
+      serving.sendServingAssignedEmail({
+        ...person,
+        name: null,
+        serviceDate: date,
+        assignedByName: null,
+        cancelUrl: GO,
+        icsContent: "BEGIN:VCALENDAR",
+      })),
     "serving-cancel-notice": await appEmail(() =>
       serving.sendServingCancelNoticeEmail({
         ...person,
@@ -234,7 +251,7 @@ describe("copy", () => {
     );
   });
 
-  it.each(["serving-confirmation", "serving-cancel-notice", "serving-broadcast", "reminder-serving", "reminder-open-dates"])(
+  it.each(["serving-confirmation", "serving-assigned", "serving-cancel-notice", "serving-broadcast", "reminder-serving", "reminder-open-dates"])(
     "%s shows the actual service date",
     (name) => {
       expect(mondayEmails[name].html).toContain("Monday, November 9, 2026");

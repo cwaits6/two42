@@ -14,6 +14,7 @@ import { toUserRole } from "@/lib/roles";
 import { roleLockReason } from "../memberRoles";
 import { MemberRole } from "./MemberRole";
 import { logError } from "@/lib/log";
+import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { readProfileRecords } from "@/lib/integrations/records/profileRecords";
 
 export const generateMetadata = () => pageTitle("Edit member");
@@ -39,7 +40,11 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
   if (!isUuid(id)) notFound();
 
   const [person, address, families, admins] = await Promise.all([
-    supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", id).maybeSingle<ProfileColumns>(),
+    supabase
+      .from("profiles")
+      .select(`${PROFILE_COLUMNS}, has_login`)
+      .eq("id", id)
+      .maybeSingle<ProfileColumns & { has_login: boolean }>(),
     supabase.rpc("admin_member_emails").eq("profile_id", id).maybeSingle<MemberEmail>(),
     supabase
       .from("family_units")
@@ -64,7 +69,8 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
   }
   // RLS returns no row for a member of another church.
   if (!person.data) notFound();
-  const profile = { ...person.data, email: address.data?.email ?? null };
+  const { has_login: hasLogin, ...columns } = person.data;
+  const profile = { ...columns, email: address.data?.email ?? null };
   // An unknown count reads as one, the stricter of the two reasons the viewer's own role is locked.
   // A HEAD response has no body, so a failed count may carry no error and never a code.
   if (admins.error || admins.count === null) {
@@ -93,10 +99,19 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
         backLabel="Back to Members"
       />
 
-      <MemberRole
-        member={{ id: profile.id, name: displayName(profile), role: toUserRole(profile.role) }}
-        lockReason={roleLockReason(profile.id, user.id, adminCount)}
-      />
+      {hasLogin ? (
+        <MemberRole
+          member={{ id: profile.id, name: displayName(profile), role: toUserRole(profile.role) }}
+          lockReason={roleLockReason(profile.id, user.id, adminCount)}
+        />
+      ) : (
+        <div className="mb-8 rounded-2xl border border-border bg-card px-5 py-4">
+          <NoAccountBadge className="text-base" />
+          <p className="mt-2 text-base text-muted-foreground">
+            A leader added this member. They cannot sign in, so they have no church role or household here.
+          </p>
+        </div>
+      )}
 
       <ProfileForm
         profile={profile}
@@ -113,6 +128,7 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
           relationship: currentProfile.relationship,
         }}
         records={records.byProfile[profile.id]}
+        withoutAccount={!hasLogin}
       />
     </PageContainer>
   );

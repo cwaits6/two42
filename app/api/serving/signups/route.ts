@@ -9,6 +9,7 @@ import {
   notifyLeadersOfCancel,
   type NamedProfile,
 } from "@/lib/serving/server";
+import { withAddresses } from "@/lib/serving/addresses";
 import { logError } from "@/lib/log";
 
 // A function, not a constant: a Response body can be sent only once.
@@ -17,33 +18,6 @@ const failed = () =>
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string"))] : [];
-}
-
-/**
- * Adds each person's address for a confirmation. The request client does not
- * read profiles.email, and a spouse may hide theirs from the directory, so
- * this is a service-role read. `orgId` comes from the RLS-read team or signup row. A
- * failed read leaves the addresses out, which skips the confirmation and
- * keeps the booking.
- */
-async function withAddresses<T extends NamedProfile>(
-  people: T[],
-  orgId: string
-): Promise<Array<T & { email: string | null }>> {
-  const emailById = new Map<string, string | null>();
-  try {
-    const service = await createServiceClient();
-    const { data, error } = await service
-      .from("profiles")
-      .select("id, email")
-      .eq("org_id", orgId)
-      .in("id", people.map((p) => p.id));
-    if (error) logError("Serving confirmation address read failed", error, { route: "/api/serving/signups" });
-    for (const row of data ?? []) emailById.set(row.id, row.email);
-  } catch {
-    logError("Serving confirmation address read failed: no service client", undefined, { route: "/api/serving/signups" });
-  }
-  return people.map((p) => ({ ...p, email: emailById.get(p.id) ?? null }));
 }
 
 export async function POST(request: Request) {

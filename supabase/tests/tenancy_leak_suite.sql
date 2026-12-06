@@ -96,6 +96,8 @@ begin
     values (_org, _group, _tag || ' announcement', 'body', true, _owner) returning id into _announcement;
   insert into public.push_devices (org_id, profile_id, expo_push_token, platform)
     values (_org, _owner, 'ExponentPushToken[' || _tag || '-leak]', 'ios');
+  insert into public.member_without_account_adds (org_id, group_id, first_name, last_name, created_by)
+    values (_org, _group, _tag, 'Leak', _owner);
   -- The announcement push record is service-role-only, like the reminders'.
   insert into public.announcement_push_sends (org_id, announcement_id)
     values (_org, _announcement);

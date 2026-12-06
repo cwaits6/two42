@@ -64,6 +64,49 @@ ${cancelTurn(opts.cancelUrl, b.accent)}`,
   }
 }
 
+/** Tells someone a leader or team lead put them on a date. */
+export async function sendServingAssignedEmail(opts: {
+  to: string;
+  name: string | null;
+  teamName: string;
+  serviceDate: string;
+  /** Who filled the date; null reads as "A leader". */
+  assignedByName: string | null;
+  cancelUrl: string;
+  icsContent: string;
+  branding?: EmailBranding;
+}) {
+  const b = opts.branding ?? (await resolveRequestEmailBranding());
+  const dateLabel = formatServiceDateWithYear(opts.serviceDate);
+  const by = opts.assignedByName ? escapeHtml(opts.assignedByName) : "A leader";
+  const { error } = await sendEmail({
+    from: formatFromHeader(b.orgName, b.fromAddress),
+    to: opts.to,
+    ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+    subject: `You're serving: ${opts.teamName}, ${dateLabel}`,
+    html: emailLayout(
+      b.orgName,
+      `${heading("You're serving")}
+${paragraph(`${greeting(opts.name)} ${by} added you to serve with ${strong(opts.teamName)}.`)}
+${panel(factLines([["When", dateLabel]]))}
+${paragraph("A calendar file is attached so you can add this date to your calendar.")}
+${cancelTurn(opts.cancelUrl, b.accent)}`,
+    ),
+    attachments: [
+      {
+        filename: `serving-${opts.serviceDate}.ics`,
+        content: Buffer.from(opts.icsContent).toString("base64"),
+      },
+    ],
+  });
+
+  if (error) {
+    // A provider's message can echo the address.
+    logError("Failed to send serving assigned email", error);
+    throw error;
+  }
+}
+
 /** Quiet heads-up to a team leader when a signup is cancelled. */
 export async function sendServingCancelNoticeEmail(opts: {
   to: string;

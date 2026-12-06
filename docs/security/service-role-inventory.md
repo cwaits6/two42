@@ -212,6 +212,113 @@ and on the signup's team (`SV004` otherwise, from an org-filtered
 refused: they cancel it instead. The grants, each refusal and the attendee row counts are pinned by
 `supabase/tests/serving_signup_change_suite.sql`.
 
+## Filling a date for a team member — definer-function bypass surfaces
+
+`serving_signup_assign(_team_id, _service_date, _attendee_ids)` and
+`serving_signup_reassign(_signup_id, _attendee_ids)`
+(`20261221000000_members_without_account.sql`) let a leader or a team's lead
+put that team's members on an open date, and change who is on a date a leader
+filled. EXECUTE: `authenticated` and `service_role`, no `anon` grant; reached
+from `POST` and `PATCH /api/serving/assignments` on the cookie-bound client.
+
+`SECURITY DEFINER` bypasses RLS, and neither `serving_signups` nor
+`serving_signup_attendees` has an INSERT policy, so **the checks in the bodies
+are the whole permission.** In both:
+
+- the actor comes from `auth.uid()` only;
+- the org comes from a server-owned row (the `teams` row for assign, the
+  `serving_signups` row for reassign), pinned against `app_request_org_id()`
+  and fail-closed on NULL (`SV002`). No parameter names an org;
+- the actor must pass `can_change_team_members(team, false)`: the group's
+  leader, a member with Manage teams, a church admin, or the team's lead; on
+  the prayer team, the group's leader and its lead only (`SV004`). This is the
+  rule the `team_members` policies use, so whoever can edit a team's roster
+  can fill its dates and nobody else can;
+- every attendee must be a non-pending profile in that org (`SV002`) holding
+  a `team_members` row for that team, read with the org filter (`SV004`). A
+  group member who is not on the team cannot be put on its dates. The
+  comparison counts over the DISTINCT list, so a NULL element fails it.
+
+`serving_signup_assign` also holds the date rule `serving_signup_apply()`
+holds (`SV003` sign-ups off, `SV006` not one of the team's dates) and never
+takes over a held date: `unique (team_id, service_date)` with `DO NOTHING`,
+then `SV001`. `serving_signup_reassign` refuses a date whose `assigned_by` is
+NULL (`SV005`): a date a person took themselves stays theirs to change,
+through `serving_signup_change()`.
+
+`created_by` is the first person on the date, never the leader, and the leader
+goes in `assigned_by` (composite FK, `on delete set null (assigned_by)`). So
+the person's own Cancel, the couple's Change and the signed cancel link decide
+exactly as they do for a self sign-up, and deleting a leader's account does
+not delete the dates they filled. Removing a date is the unchanged DELETE
+policy on `serving_signups`.
+
+The grants, each refusal and the rows left untouched are pinned by
+`supabase/tests/serving_signup_assign_suite.sql`, for a plain member, a team
+member who is not the lead, the leader of another group, the lead of another
+team and another org, on assign, change and remove.
+
+## Members without an account — definer-function bypass surfaces
+
+A member without an account is an `auth.users` row that no sign-in route can
+produce a session for, plus a `profiles` row with `has_login = false`
+(`20261221000000_members_without_account.sql`). Three pieces bypass RLS.
+
+**`handle_new_user()`'s new branch.** The trigger function is `SECURITY
+DEFINER` and writes `profiles` and `group_members`. The branch is taken only
+for an auth user whose `id` is a row of `member_without_account_adds`, and the
+org, the group and the name all come from that row:
+
+- the row is written by the signed-in leader on the cookie-bound client. Its
+  INSERT policy is the tenant and permission check: `org_id =
+  app_request_org_id()`, `created_by = auth.uid()`, and a church admin, the
+  group's leader or a member with Manage members, the same people the
+  `group_members` INSERT policy lets add a plain member. `org_id` defaults to
+  `app_current_org_id()` and the FKs into `groups` and `profiles` are
+  composite, so the row cannot name another org's group;
+- only the service-role admin API can choose a new auth user's `id`, so a
+  sign-up request can never match a row. The admin API writes `app_metadata`
+  in a second statement after the insert, so the trigger cannot be told
+  anything through it, which is why this branch keys on the id;
+- the auth user's address must match `no-login-<uuid>@no-login.invalid`
+  (`TN001` otherwise). `.invalid` is a reserved top-level domain that can
+  never receive mail, and the random part is not the person's id;
+- the trigger deletes the row as it uses it, so the table is normally empty.
+
+**The `auth.admin.createUser` call** in
+`app/api/groups/[groupId]/members/without-account/route.ts` (in the table
+below) creates the user with no password, `email_confirm: true` and a ban.
+Confirmed is load-bearing: GoTrue treats an unconfirmed address as free to
+sign up again, and where email confirmation is off that returns a session.
+Confirmed and banned, sign-up answers `user_already_exists`, a password
+sign-in answers `user_banned`, and a sign-in link or a password reset is
+mailed to the `.invalid` address and refused with `user_banned` if redeemed.
+
+**`group_member_without_account_update(_group_id, _profile_id, _first_name,
+_last_name, _email, _phone)`** sets the person's name, email and mobile phone.
+EXECUTE: `authenticated` only. The profiles UPDATE policy admits the person,
+their household and a church admin; a group's leader is none of those, so the
+function's checks replace it: the actor from `auth.uid()`; the org from the
+`groups` row, pinned against `app_request_org_id()` and fail-closed on NULL;
+the caller must pass `has_group_permission(_group_id, 'members')`; and the
+target must be a `has_login = false` profile with a `group_members` row in
+that group, in that org. An unknown group, another org's group and a caller
+without the permission all raise `NA001`. A target with an account, or one
+outside the group, raises `NA002`, so the function can never edit a person who
+can sign in. An address already on another profile, or on a pending or
+approved access request, in the org raises `NA003`.
+
+`profiles.has_login` is kept by the `profiles_keep_has_login` trigger: no
+`anon` or `authenticated` update changes it, a church admin's included.
+
+Contact email lives only in `profiles.email`. No sender reads
+`auth.users.email`, and every sender skips a NULL `profiles.email`, so nothing
+is mailed to a member without an account until a leader enters an address.
+
+Pinned by `supabase/tests/members_without_account_suite.sql`: who may start an
+add, which auth users the trigger admits, who may edit, and what a plain
+member, the leader of another group and another org can add, see and edit.
+
 ## Serving reminder claim — service-key only, SECURITY INVOKER
 
 `serving_reminder_claim(_org_id, _send_date, _service_date, _team_ids)` (same
@@ -1414,7 +1521,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 `supabase/tests/church_records_household_anniversary_suite.sql` and
 `tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
-## App routes and pages (33 sites)
+## App routes and pages (34 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |
 |------|--------------------------|------------------|----------------|
@@ -1432,7 +1539,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/api/family-invites/join/route.ts` | A signed-in household invitee joins the household; the claim writes another household's member row and the invite, which RLS does not let the invitee write | The `family_invites` row looked up by `token` alone (the org anchor); 404 on no row, a used invite or a stale member, 500 on a lookup error. The caller's own `profiles` row is read on the request client. Another address is refused (403); the invited address on a pending account or in another church gets the same 404 as a dead link, so another church's invite is never confirmed | `family_members` select `.eq("id", invite.family_member_id).eq("org_id", invite.org_id)`; `profiles` update of `family_id` / `relationship` on `(id, org_id)` and the `family_id` the check read (null or the invite's); on zero rows the profile's `family_id` is re-read on `(id, org_id)`, and only a household other than the invite's is a 409; when the caller had no household and this request made the link, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)` with `invite.org_id`; a failure is logged and never fails the join; `family_members` claim on `(id, org_id, family_id)` and the `claimed_profile_id` the check read (null or the caller); `family_invites` accept on `(id, org_id, accepted_at IS NULL)`, last |
 | `app/join/[token]/page.tsx` | Group invite link resolved before login (and for a signed-in member, before the group's own policies can see them); no session | The `group_invites` row looked up by `token` alone (unscoped — the row is what resolves the org); a lookup error renders "Couldn't load this invite." with a retry, no row or a dead link renders the one invalid message | `group_invites` (with `groups` / `organizations` embeds by the row's own FKs); `group_invite_uses` count `.eq("invite_id", id).eq("org_id", org_id)`. The signed-in viewer's own `profiles` and `group_members` rows are read on the request client |
 | `app/api/join/[token]/route.ts` | `group_invite_redeem()` is EXECUTE-granted to `service_role` only, and the route holds the signup token it mails | The function resolves the org from the token row inside the transaction (`// org-anchor:` on the `.rpc()`); the returned `org_id` anchors the quota reservation, the branding read and the rollback | `rpc("group_invite_redeem")`; `access_requests` token-clearing update `.eq("id", access_request_id).eq("org_id", org_id)` when quota refuses or the send fails |
-| `app/api/serving/signups/route.ts` | Post-delete notification email lookups for affected members; the addresses a booking or change confirmation goes to, which the app does not read on the request client and a spouse may hide | The deleted signup row's own `org_id` (authorised by the RLS-checked delete); the link's group from its `teams` embed. For confirmations, the RLS-read `teams` row's `org_id` on a booking and the RLS-read signup row's on a change, after the attendees were validated on the request client | `team_members` (leaders, on `team_id`); `profiles` (`id, email`, on `org_id` and the validated attendee ids) |
+| `app/api/serving/signups/route.ts` | Post-delete notification email lookups for affected members. The addresses a booking or change confirmation goes to are read by `lib/serving/addresses.ts` (below) | The deleted signup row's own `org_id` (authorised by the RLS-checked delete); the link's group from its `teams` embed | `team_members` (leaders, on `team_id`); `profiles` (`id, email`, on `org_id`) |
 | `app/api/serving/link-action/route.ts` | Same HMAC signed-link pattern as `serving/go`; no session | HMAC-validated `teams` row (`org_id` and `group_id`); link rejected when `profiles.org_id` disagrees | `group_settings` (link mode), `serving_team_settings`, `team_members`, `serving_signups` (read/delete — cancel path; all on `team_id`), `rpc(serving_signup_apply)` (once per date; the signup + attendee insert pair, one transaction; the function re-derives the org from the `teams` row and enforces it internally — CWA-47 / #313), `team_members` with embedded `profiles` through `findSpouse()` (spouse, on `org_id` and `team_id`), `organizations` `.eq("id", org_id)` (the time zone that decides which dates have passed) |
 | `app/api/serving/broadcast/route.ts` | Fans out email to all team members regardless of caller's RLS visibility | RLS-scoped `teams` row (`org_id` and `group_id`); the caller must lead the team or its group (a `group_members` read on the request client) | `team_members` (recipients, on `team_id`), `group_settings` (link mode, on `org_id` + `group_id`) |
 | `app/api/calendar/feed.ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); owner role re-checked; the owner's `group_members` rows are the group boundary | `group_members` (the owner's groups), `events` `.in("group_id", …)` (every repeating series whatever its start, and exception rows, cancelled ones included, by the original slot `series_occurrence_date` — they remove deleted and moved dates), `organizations` `.eq("id", org_id)` (the time zone series dates are expanded in), `group_settings` `.in("group_id", …)` (each group's calendar sharing defaults — join details, notes, location — which an event or series may override on its own row; a failed read is a 500), `serving_signups` `.in("teams.group_id", …)`, `profiles` (owner), token expiry update. A `?group=` outside the owner's groups yields an empty 200; a failed membership read is a 500 |
@@ -1441,6 +1548,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/api/auth/verify-token/route.ts` | Pre-login token flow; no session yet | The `access_requests` token row itself (`org_id` selected and required non-null) | Token row is the anchor; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired; for a link with no live row, `auth.admin.getUserById` under the id derived from the token answers "already set up"; for a live link, whether the church sends new people to its records and its name, through `lib/integrations/records/intake.ts` with the row's `org_id` (a failed read leaves the box out) |
 | `app/api/feedback/route.ts` | Rate-limit counts before and after the insert, and admin email fan-out (RLS exposes feedback only to admins) | Caller's own RLS-scoped profile | `feedback` (two counts), `profiles` (admin recipients — was a latent cross-tenant email leak; a correctness-under-change risk, not a live one at single-org scale) |
 | `app/api/group-invites/[inviteId]/revoke/route.ts` | Revoking an invite link also expires the account setup links people got from it; holders of the group's `members` permission cannot update `access_requests` | `resolveRequestOrgId()` on the cookie-bound request client; the invite is revoked on that client first, so its RLS policies prove the caller may manage it before any service write; 404 when the revoke matches no row | `access_requests` update of `token_expires_at` `.eq("org_id", orgId).eq("group_invite_id", inviteId).eq("status", "approved")`, a non-null `signup_token` and an expiry that is null or still ahead; zero rows is success |
+| `app/api/groups/[groupId]/members/without-account/route.ts` | Adding a member who does not use two42 creates an auth user, and only the admin API can create one with a chosen id, no password and a ban | The `groups` row read on the cookie-bound request client inside `resolveRequestOrgId()`'s org; the caller then inserts the `member_without_account_adds` row on that client, so its RLS policy (church admin, the group's leader, or Manage members) proves the caller may add before any service call; 403 when it refuses | No table query: `auth.admin.createUser()` only, with the id of the row just inserted. `handle_new_user()` takes the org, group and name from that row, never from the call |
 | `app/api/household/link-member/route.ts` | Household manager updating another profile's `family_id` (RLS blocks cross-profile writes), then restarting that person's church records copy, which only the service key writes | Caller's own RLS-scoped profile; target's org asserted equal | `profiles` update on `(id, org_id, family_id IS NULL)`; when it linked them, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)`; all with the caller's `org_id`, a records failure logged and never failing the link |
 | `app/api/events/[id]/ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); the owner's membership of the event's group re-checked | `events` (404 on cross-org id; a moved date's series row read on `(id, org_id, group_id)` for its meeting details and calendar sharing; a series' exception rows on `(series_id, org_id, group_id)`), `organizations` `.eq("id", org_id)` (time zone), `group_settings` on `(org_id, group_id)` (the group's calendar sharing defaults), `group_members` (404 when the owner is not in the event's group), `profiles` (owner), token expiry update |
 | `app/api/admin/email-domain/route.ts` | Every method 404s before auth while `CUSTOM_SENDING_DOMAINS_ENABLED` (`lib/email/sendingDomains.ts`) is false. GET reads `organizations.custom_email_domain_enabled` through the service client; the admin's request client has no SELECT grant on that column. The `org_email_domains` row is read through the request client. POST gates on that flag, then claims the row through `org_email_domain_claim()` — the `service_role`-only RPC (see the "Email domain claim RPC" section above) that enforces the platform-wide domain cap atomically, so the route no longer holds an unscoped count read — then Resend `domains.create` returns `resend_domain_id`/`status`/`dns_records`, columns the admin's own client has no UPDATE grant on — the write must happen server-side (CWA-70 / #363); when the follow-up write fails and the Resend removal also fails, the row is kept as `status = 'cleanup_pending'` (server-set-only columns again) rather than deleted. DELETE now removes the Resend domain first and needs the same server-set-only writes when that fails | The caller's own RLS-scoped `profiles.org_id`, read on the request client; the `organizations` reads take `.eq("id", orgId)` (tenant root); the insert carries that `org_id` in its payload, and every subsequent read/write is predicate-scoped `.eq("org_id", orgId)` / `.eq("id", ...).eq("org_id", orgId)` | `organizations` `.eq("id", orgId)` (flag); `org_email_domains` existing-row select `.eq("org_id", orgId)`, unscoped head count (org-anchor), insert (payload: `org_id`, `domain`), update (`resend_domain_id`, `status`, `dns_records`, `cleanup_failed_at`) and rollback/remove deletes on `(id, org_id)` |
@@ -1452,7 +1560,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/g/[groupId]/prayer/requests/route.ts` | POST posts a prayer request, to the whole group or the group's prayer team. Only server code holding the prayer keys can seal the text and hash an anonymous author, so no client role writes `prayer_requests` at all | Caller's own RLS-scoped profile (`prayerWriter()` in `requests/context.ts`); the group from `getGroupMemberships()`, which 404s a non-member; the prayer team from `group_settings` read on the request client | `prayer_requests` insert carrying `org_id`, the verified `group_id` and, for the prayer team, its `audience` and `prayer_team_id`; the id is generated here and bound into the ciphertext |
 | `app/g/[groupId]/prayer/requests/[requestId]/route.ts` | PATCH (mark answered, edit the text, switch between by-name and anonymous), for the author only, and DELETE, for the author or a moderator. The author of a hashed anonymous request is recognised only by recomputing the hash with the key, and the rewrite reseals the text | Caller's own RLS-scoped profile, as above; the request is read on the request client (`prayer_wall`), so the database decides whether the caller sees it and whether they moderate it (`can_moderate`). Only the author may edit and the author or a moderator may delete; anyone else gets the same 404 as a missing request | No service read. `prayer_requests` update and delete on `(id, org_id, group_id)` with the id the request client returned; the update is also guarded on the `updated_at` it read, so a write that read the row before a switch to anonymous cannot undo it |
 
-## Lib helpers (12 sites)
+## Lib helpers (13 sites)
 
 Unlike the rows above — inherited from Phase 2 with their mitigations still
 outstanding — this site was introduced *during* Phase 3 with its mitigation
@@ -1472,6 +1580,7 @@ column below describes what a regression would cost, not a pending work item.
 | `lib/integrations/records/photo.ts` | `storeRecordsPhoto(orgId, profileId, bytes)` — stores a photo copied from a church's records during the church admin's Refresh now (`lib/integrations/records/refresh.ts`). There is no member session for the person whose photo it is, and the church admin's own storage write arm covers only their household | The client ignores the org partition on `storage.objects`, so a wrong prefix would write into another church's folder | The key is `orgObjectPath(orgId, relObjectPath("profiles", profileId, "records-photo"))` with `orgId` from `requireOrgAdmin()`, and `profileId` a linked profile read on that org. The chain carries an `org-anchor` marker because storage has no `org_id` column; the key's first segment is the boundary. `photo.test.ts` holds the key to the nightly function's `recordsPhotoKey()`. An added child's photo goes the same way to `orgObjectPath(orgId, relObjectPath("family-members", familyMemberId, "records-photo"))`, for a `family_members` row read on that org |
 | `lib/integrations/records/refresh.ts` | `refreshNow(orgId, loaded)` — the church admin's Refresh now (`app/api/admin/church-records/refresh`), the same refresh the nightly `refresh-church-records` runs. It writes other people's profiles and the service-only records tables | A dropped filter in the shared refresh would copy into, or list for review, another church's people | `orgId` is `requireOrgAdmin()`'s. The client goes only to `refreshOrg()` (`supabase/functions/_shared/records-refresh.ts`), whose every chain filters `.eq("org_id", orgId)`, carries `org_id` on each upsert, or passes `_org_id` to `records_apply_copy()` and the household functions; the guard's edge tier checks that file and `tests/records-refresh_test.ts` asserts the org on every chain against a recording fake |
 | `lib/members/invite.ts` | `findExistingInvitees(orgId, emails)` and `sendMemberInvite(invite)` — the one path a church admin's invitations take, one person from `/admin/members/invite` (`app/api/admin/members/invite`) or many from the importer (`app/api/admin/invite-bulk`). `access_requests` has no INSERT policy for any client role, so the approved request carrying the signup token can only be written server-side; the household rows (`family_members`, `family_invites`) and every rollback delete use the same client so a failed send leaves nothing behind (`family_invites` has no DELETE policy) | An unscoped existing-account read would report, or skip, another org's people; an insert without `org_id`, or a household id from another org, would admit the invitee to the wrong church | `orgId` is the caller's `requireOrgAdmin()` result — the admin's own RLS-scoped profile row — never a body field. The `profiles` / `access_requests` reads filter `.eq("org_id", orgId)`; every insert carries `org_id: orgId`; every rollback delete is on `(id or signup_token, org_id)`. The body's household id reaches only the `family_members` insert, whose composite `(family_id, org_id)` FK rejects a household outside `orgId` |
+| `lib/serving/addresses.ts` | `withAddresses(people, orgId)` — the addresses a serving confirmation, a change notice or a leader's "You're serving" email goes to, with each person's role and serving-email switch. The app does not read `profiles.email` on the request client, and a spouse may hide theirs | A dropped filter would read, and then mail, another church's people by id | `orgId` is never a parameter of the request: a sign-up passes the RLS-read `teams` row's `org_id`, a spouse change and a leader's change the RLS-read `serving_signups` row's, and a leader's add the `signup_org_id` that `serving_signup_assign()` returned. `profiles` (`id, email, role, email_announcements`) `.eq("org_id", orgId).in("id", …)` over people the rpc or the request client already validated. A failed read sends nothing |
 | `lib/supperClub/notify.ts` | `notifyTablesPublished(orgId, rotationId, profileIds)`, `notifySuppersMoved(orgId, moves, actorId)` and `prepareDateDeletedEmails(orgId, dateId, actorId)` — the Supper club emails sent from the app (a person's tables once published, a supper's new date once moved, a supper that is off once its rotation date is deleted). The recipients' addresses are readable only on the service client | An email fan-out: an unscoped read here would mail another church's members, and the moved-supper email names a table's dates | `orgId` comes only from `resolveRequestOrgId()` on the cookie client in the publish, move and delete-date routes. Publish and move send after the write passed row security. The delete-date route reads its recipients first, because the delete takes the suppers and seats they come from, and sends only once the cookie client's delete has removed the date — row security keeps it to holders of the group's `supper_club` permission (its leaders always), so a caller who may not delete it gets nothing sent. Every chain is `.eq("org_id", orgId)`; recipients come only from the seats of the tables concerned (`supper_seats` of the rotation, or of the moved or deleted suppers' tables) and from the profile ids `supper_tables_publish()` returned, then drop pending people, no address and `email_supper_club` off. One `reserveEmailQuota(orgId, n)` per batch, which sends nothing when refused. Pinned as a Tier A fan-out (`supper_party_members`) in `scripts/check-service-role-org-scope.mjs` |
 
 `lib/branding.ts` is deliberately **not** a service-role site: `getOrgBranding()`

@@ -998,6 +998,16 @@ one org → raises (`TN002`). Server-set `raw_app_meta_data ->> 'org_id'` may
 disambiguate within the matched set, never widen it; client-supplied
 `raw_user_meta_data` is never consulted for org selection.
 
+The one other server-owned row it admits is a `member_without_account_adds`
+row whose `id` is the new auth user's `id`: a leader adding a member who does
+not use two42. The org, group and name come from that row, which the leader
+wrote under an INSERT policy that checks the org and Manage members; only the
+service-role admin API can choose a new user's id, so no sign-up request can
+match one. Such a user's address must be a `no-login-<uuid>@no-login.invalid`
+placeholder, and the profile is created with `has_login = false`. Details:
+[`service-role-inventory.md`](service-role-inventory.md) ("Members without an
+account").
+
 A child without an account never has a `family_invites` row, so their email can't
 sign up through that match: `family_invites_refuse_child()` raises `HP002` on any
 write naming one, including the service role's, and

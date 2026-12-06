@@ -51,10 +51,10 @@ const byName = (a: TeamRosterPerson, b: TeamRosterPerson) =>
   personName(a).localeCompare(personName(b));
 
 const SIGNUP_SELECT =
-  "id, service_date, created_by, serving_signup_attendees(profiles(id, first_name, last_name, preferred_name, suffix))";
+  "id, service_date, created_by, assigned_by, serving_signup_attendees(profiles(id, first_name, last_name, preferred_name, suffix))";
 
 const ROSTER_PROFILE =
-  "profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship)";
+  "profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship, has_login)";
 
 export default async function ServingSchedulePage({
   params,
@@ -169,6 +169,7 @@ export default async function ServingSchedulePage({
       avatar_url: p.avatar_url,
       family_id: p.family_id,
       relationship: p.relationship,
+      has_login: p.has_login,
     });
     const onTeam = new Set<string>();
     for (const row of memberRows ?? []) {
@@ -201,6 +202,11 @@ export default async function ServingSchedulePage({
       avatar_url: signed[rosterMembers.length + i],
     }));
   }
+
+  // Whoever may change the roster may fill the team's dates from it: the same
+  // rule serving_signup_assign() holds. Without the roster there is nobody
+  // to offer, so the control is not shown.
+  const canAssign = canManageRoster && !rosterUnavailable && !!settings?.enabled;
 
   const today = todayIn(await getOrgTimeZone());
   const teamDates = settings
@@ -248,6 +254,7 @@ export default async function ServingSchedulePage({
       attendeeIds: attendees.map((a) => a.id),
       label: signupDisplayName(attendees),
       ownLabel: ownSignupLabel(attendees, user.id),
+      assignedBy: s.assigned_by,
     };
   };
 
@@ -340,6 +347,7 @@ export default async function ServingSchedulePage({
 
           <ServingSchedule
             teamId={teamId}
+            teamName={team.name}
             dates={dates}
             today={today}
             entries={entries}
@@ -348,6 +356,12 @@ export default async function ServingSchedulePage({
             extraWeeks={settings?.extra_weeks ?? 0}
             canSignUp={canSignUp}
             canManage={canManageServing}
+            canAssign={canAssign}
+            teamMembers={
+              canAssign
+                ? rosterMembers.map((m) => ({ id: m.id, name: personName(m), hasLogin: m.has_login !== false }))
+                : undefined
+            }
           />
         </>
       )}

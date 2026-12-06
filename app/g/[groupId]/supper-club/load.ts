@@ -199,7 +199,10 @@ export async function loadRotationData(supabase: Client, rotationId: string): Pr
   return { ...(read as { [K in keyof typeof read]: NonNullable<(typeof read)[K]> }), replies, contributions };
 }
 
-/** The group's approved members, by name. */
+/**
+ * The group's approved members who can sign in, by name: the people a party
+ * can be made of. Signing up, replying and hosting all take a sign-in.
+ */
 export async function loadGroupPeople(supabase: Client, groupId: string): Promise<Person[] | null> {
   const members = readList(
     await supabase.from("group_members").select("profile_id").eq("group_id", groupId),
@@ -208,22 +211,27 @@ export async function loadGroupPeople(supabase: Client, groupId: string): Promis
   if (!members) return null;
   return loadPeople(
     supabase,
-    members.map((m) => m.profile_id)
+    members.map((m) => m.profile_id),
+    { withSignInOnly: true }
   );
 }
 
-export async function loadPeople(supabase: Client, ids: string[]): Promise<Person[] | null> {
+export async function loadPeople(
+  supabase: Client,
+  ids: string[],
+  { withSignInOnly = false }: { withSignInOnly?: boolean } = {}
+): Promise<Person[] | null> {
   if (ids.length === 0) return [];
   const rows = readList(
     await supabase
       .from("profiles")
-      .select("id, first_name, last_name, preferred_name, suffix, family_id, role")
+      .select("id, first_name, last_name, preferred_name, suffix, family_id, role, has_login")
       .in("id", [...new Set(ids)]),
     "Supper club names"
   );
   if (!rows) return null;
   return rows
-    .filter((p) => p.role !== "pending")
+    .filter((p) => p.role !== "pending" && (!withSignInOnly || p.has_login !== false))
     .map((p) => ({
       id: p.id,
       name: displayName(p),

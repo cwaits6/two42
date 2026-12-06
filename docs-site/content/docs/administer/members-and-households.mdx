@@ -22,11 +22,13 @@ sources:
 
 - Search by name or email with **Search members**.
 - Filter by **Role**: **All roles**, **Member** or **Church admin**.
-- Choose a tab: **All**, **Invited** or **Pending**. Each shows how many people it holds.
+- Choose a tab: **All**, **Invited**, **Pending** or **No account**. Each shows how many people it holds.
 
 **Invited** lists people a church admin invited, or approved, who haven't set up their account yet. **Pending** lists people waiting for approval. See [Approve people](/docs/administer/approving-people#approve-a-pending-person).
 
-Choose a person's name, or anywhere on their row, to open **Edit member**. The menu at the end of each row offers **Edit**, **Move to pending** and **Delete account**. An invited person's row has no menu, because there is no account to act on yet.
+**No account** lists people a group's leader added who don't use two42, so you can see they are already in the church before inviting them. They show **No account** in the **Status** column and **Member** as their role. See [Groups](/docs/administer/groups#add-a-member-who-doesnt-use-two42).
+
+Choose a person's name, or anywhere on their row, to open **Edit member**. The menu at the end of each row offers **Edit**, **Move to pending** and **Delete account**. An invited person's row has no menu, because there is no account to act on yet. A member without an account has **Edit** and **Delete member** only.
 
 ## Invite a person
 
@@ -37,7 +39,7 @@ Choose a person's name, or anywhere on their row, to open **Edit member**. The m
 
 They get an email with a link to set up their account. The link works for 14 days. When they set it up, they are a member of the church.
 
-An address that already has an account, an invite or a request to join can't be invited again: the form says no invite was sent.
+An address that already has an account, an invite or a request to join can't be invited again: the form says no invite was sent. That includes an email a leader entered for a member without an account.
 
 Each invite counts against your church's daily email limit. When the invite would go over it, the form says "The invite wasn't sent. Your church may have reached its daily email limit. Try again later." To invite many people at once, see [Imports](/docs/administer/imports).
 
@@ -51,11 +53,13 @@ Each invite counts against your church's daily email limit. When the invite woul
 - **Household** puts them in a household, or **No household**. **Manage households** opens the Households page.
 - When your church copies details from its records, the form carries the same labels the person sees: **Managed by your church** on a locked detail, which no one can change here, **From your church's records**, and **Changed in two42** with **Use your church's value**. See [Church records](/docs/administer/church-records#what-two42-copies).
 
+For a member without an account, **Edit member** shows **No account** and "A leader added this member. They cannot sign in, so they have no church role or household here." in place of **Role**. The form below it holds their name, phone numbers and the rest; **Email** is optional, and **Hide email from the directory** and **Household** are left out.
+
 You can't change your own role. A church needs at least one church admin, so the last one can't be changed to member; add another church admin first.
 
 ## Delete a person's account
 
-1. On **Members**, open the menu at the end of the person's row and choose **Delete account**.
+1. On **Members**, open the menu at the end of the person's row and choose **Delete account**, or **Delete member** for a member without an account.
 2. Read what goes and what stays, then choose **Delete account**.
 
 This permanently deletes them from the church and can't be undone. Their profile, photo, sign-in, group and team memberships, RSVPs, serving turns, Supper club replies, prayer requests and comments go, and so do their Supper club sign-ups unless someone else signed up with them. The confirmation also lists what stays: announcements, events and lessons they added stay without their name, Supper club sign-ups shared with someone else stay with that person, and any household that others still live in stays. It also says how many groups will be left with no leader, and how many funds that go to them will be off Give until a leader or a member with **Manage giving** confirms them or chooses who receives them. A household nobody else lives in is deleted with them.

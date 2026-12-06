@@ -1,0 +1,88 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  EMPTY_WITHOUT_ACCOUNT_DRAFT,
+  MemberWithoutAccountFields,
+  validateWithoutAccountDraft,
+  type WithoutAccountDraft,
+  type WithoutAccountErrors,
+} from "@/components/directory/roster/MemberWithoutAccountFields";
+
+interface AddMemberWithoutAccountDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  groupName: string;
+  /** Resolves to the messages to show beside the fields, or null once the member is added. */
+  onAdd: (draft: WithoutAccountDraft) => Promise<WithoutAccountErrors | null>;
+}
+
+export function AddMemberWithoutAccountDialog({
+  open,
+  onOpenChange,
+  groupName,
+  onAdd,
+}: AddMemberWithoutAccountDialogProps) {
+  const [draft, setDraft] = useState<WithoutAccountDraft>(EMPTY_WITHOUT_ACCOUNT_DRAFT);
+  const [errors, setErrors] = useState<WithoutAccountErrors>({});
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const found = validateWithoutAccountDraft(draft);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setSaving(true);
+    const refused = await onAdd(draft);
+    setSaving(false);
+    if (refused) {
+      setErrors(refused);
+      return;
+    }
+    setDraft(EMPTY_WITHOUT_ACCOUNT_DRAFT);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={submit} noValidate>
+          <DialogHeader>
+            <DialogTitle>Add member without an account</DialogTitle>
+            <DialogDescription className="text-base">
+              For someone in {groupName} who does not use two42. They cannot sign in. You can put them on
+              teams and serving dates.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-4">
+            <MemberWithoutAccountFields
+              idPrefix="add-without-account"
+              draft={draft}
+              errors={errors}
+              disabled={saving}
+              onChange={setDraft}
+            />
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Adding…" : "Add member"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

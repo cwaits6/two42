@@ -19,6 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  MemberWithoutAccountFields,
+  validateWithoutAccountDraft,
+  type WithoutAccountDraft,
+  type WithoutAccountErrors,
+} from "@/components/directory/roster/MemberWithoutAccountFields";
 import type { RosterLabel } from "@/components/directory/useGroupRoster";
 import type { GroupRole } from "@/lib/groups/active";
 
@@ -31,6 +37,8 @@ export interface EditMemberChanges {
   role: GroupRole;
   addLabelIds: string[];
   removeLabelIds: string[];
+  /** Set only for a member without an account, and only when a value changed. */
+  details?: WithoutAccountDraft;
 }
 
 interface EditMemberDialogProps {
@@ -46,7 +54,13 @@ interface EditMemberDialogProps {
   isSelf: boolean;
   /** Only a leader changes roles; anyone else edits the labels alone. */
   canChangeRole: boolean;
-  onSave: (changes: EditMemberChanges) => Promise<void>;
+  /**
+   * The name, email and phone of a member without an account, which the group
+   * edits. Their role is not offered: a leader needs a sign-in.
+   */
+  withoutAccount?: WithoutAccountDraft;
+  /** Resolves to messages for the name, email and phone fields when those were refused. */
+  onSave: (changes: EditMemberChanges) => Promise<WithoutAccountErrors | null | void>;
 }
 
 export function EditMemberDialog({
@@ -60,12 +74,15 @@ export function EditMemberDialog({
   orgName,
   isSelf,
   canChangeRole,
+  withoutAccount,
   onSave,
 }: EditMemberDialogProps) {
   // Mounted fresh per person (keyed by the caller), so the draft starts
   // from the row once and survives a failed save.
   const [draftRole, setDraftRole] = useState<GroupRole>(role);
   const [draftLabels, setDraftLabels] = useState<ReadonlySet<string>>(appliedLabelIds);
+  const [details, setDetails] = useState<WithoutAccountDraft | undefined>(withoutAccount);
+  const [errors, setErrors] = useState<WithoutAccountErrors>({});
   const [saving, setSaving] = useState(false);
 
   function toggleLabel(id: string, checked: boolean) {
@@ -78,13 +95,26 @@ export function EditMemberDialog({
   }
 
   async function save() {
+    if (details) {
+      const found = validateWithoutAccountDraft(details);
+      setErrors(found);
+      if (Object.keys(found).length > 0) return;
+    }
+    const detailsChanged =
+      details !== undefined &&
+      withoutAccount !== undefined &&
+      (Object.keys(details) as (keyof WithoutAccountDraft)[]).some(
+        (field) => details[field].trim() !== withoutAccount[field].trim(),
+      );
     setSaving(true);
-    await onSave({
+    const refused = await onSave({
       role: draftRole,
       addLabelIds: [...draftLabels].filter((id) => !appliedLabelIds.has(id)),
       removeLabelIds: [...appliedLabelIds].filter((id) => !draftLabels.has(id)),
+      details: detailsChanged ? details : undefined,
     });
     setSaving(false);
+    if (refused) setErrors(refused);
   }
 
   return (
@@ -96,7 +126,17 @@ export function EditMemberDialog({
         </DialogHeader>
 
         <div className="space-y-6 py-2">
-          {canChangeRole && (
+          {details && (
+            <MemberWithoutAccountFields
+              idPrefix="edit-without-account"
+              draft={details}
+              errors={errors}
+              disabled={saving}
+              onChange={setDetails}
+            />
+          )}
+
+          {canChangeRole && !details && (
             <div className="space-y-2">
               <Label htmlFor="member-role" className="text-base">
                 Role
@@ -153,7 +193,9 @@ export function EditMemberDialog({
           )}
 
           <p className="text-base text-muted-foreground">
-            In {groupName} only. Their {orgName} profile does not change.
+            {details
+              ? `The name, email and phone show everywhere in ${orgName}. Labels are for ${groupName} only.`
+              : `In ${groupName} only. Their ${orgName} profile does not change.`}
           </p>
         </div>
 

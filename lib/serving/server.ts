@@ -10,6 +10,7 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { signupDisplayName } from "@/lib/serving/display";
 import { createServingToken } from "@/lib/serving/links";
 import {
+  sendServingAssignedEmail,
   sendServingCancelNoticeEmail,
   sendServingConfirmationEmail,
 } from "@/lib/email/serving";
@@ -73,6 +74,26 @@ export async function findSpouse(
   return (member?.profiles as SpouseProfile | null | undefined) ?? null;
 }
 
+/**
+ * The link an email's "Cancel my turn" opens: one tap in signed mode, the
+ * team's schedule otherwise. Always on the canonical host.
+ */
+async function cancelTurnUrl(
+  supabase: SupabaseClient,
+  opts: { orgId: string; groupId: string; teamId: string; serviceDate: string; profileId: string }
+): Promise<string> {
+  const baseUrl = siteConfig.url;
+  const linkMode = await getServingLinkMode(supabase, opts.orgId, opts.groupId);
+  return linkMode === "signed"
+    ? `${baseUrl}/serving/go?token=${createServingToken({
+        a: "cancel",
+        g: opts.teamId,
+        d: opts.serviceDate,
+        p: opts.profileId,
+      })}`
+    : `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`;
+}
+
 export async function sendSignupConfirmation(
   supabase: SupabaseClient,
   opts: {
@@ -92,18 +113,7 @@ export async function sendSignupConfirmation(
   // resolveEmailBranding never throws — it degrades to platform defaults —
   // so this needs no guard of its own.
   const branding = await resolveEmailBranding(opts.orgId);
-  const baseUrl = siteConfig.url;
-
-  const linkMode = await getServingLinkMode(supabase, opts.orgId, opts.groupId);
-  const cancelUrl =
-    linkMode === "signed"
-      ? `${baseUrl}/serving/go?token=${createServingToken({
-          a: "cancel",
-          g: opts.teamId,
-          d: opts.serviceDate,
-          p: opts.recipient.id,
-        })}`
-      : `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`;
+  const cancelUrl = await cancelTurnUrl(supabase, { ...opts, profileId: opts.recipient.id });
 
   await sendServingConfirmationEmail({
     to: opts.recipient.email,
@@ -119,6 +129,63 @@ export async function sendSignupConfirmation(
     }),
     branding,
   });
+}
+
+/** Whether a serving email a leader caused may go to this person. */
+export function takesServingEmail(p: {
+  email: string | null;
+  role: string | null;
+  email_announcements: boolean | null;
+}): p is { email: string; role: string; email_announcements: boolean | null } {
+  return !!p.email && p.role !== null && p.role !== "pending" && p.email_announcements !== false;
+}
+
+/**
+ * Tells someone a leader or team lead put them on a date, with the same
+ * cancel link the confirmation carries. Sent only to a person with an
+ * address who is not pending and has serving email on; a member without an
+ * account has no address until a leader enters one. Never throws: an email
+ * failure must not undo a date that is already filled.
+ */
+export async function notifyAssigned(
+  supabase: SupabaseClient,
+  opts: {
+    signupId: string;
+    orgId: string;
+    groupId: string;
+    teamId: string;
+    teamName: string;
+    serviceDate: string;
+    /** The leader or team lead who filled the date; null when their name could not be read. */
+    assignedByName: string | null;
+    recipient: NamedProfile & { email: string | null; role: string | null; email_announcements: boolean | null };
+  }
+): Promise<boolean> {
+  const { recipient } = opts;
+  if (!takesServingEmail(recipient)) return false;
+  try {
+    const branding = await resolveEmailBranding(opts.orgId);
+    const cancelUrl = await cancelTurnUrl(supabase, { ...opts, profileId: recipient.id });
+    await sendServingAssignedEmail({
+      to: recipient.email,
+      name: greetingName(recipient.preferred_name, recipient.first_name),
+      teamName: opts.teamName,
+      serviceDate: opts.serviceDate,
+      assignedByName: opts.assignedByName,
+      cancelUrl,
+      icsContent: generateServingICS({
+        signupId: opts.signupId,
+        serviceDate: opts.serviceDate,
+        teamName: opts.teamName,
+      }),
+      branding,
+    });
+    return true;
+  } catch (err) {
+    // A provider's message can echo the address.
+    logError("Serving assigned email failed", err, { ids: { attendee: recipient.id } });
+    return false;
+  }
 }
 
 /** Quietly tell the team's leaders Sundays opened back up, reading them once and sending one notice per date. */
