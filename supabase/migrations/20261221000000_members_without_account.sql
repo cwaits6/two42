@@ -76,6 +76,27 @@ create trigger profiles_member_without_account_email
   )
   execute function public.profiles_member_without_account_email();
 
+-- An access request or household invite claims its address too, and the check
+-- above cannot see one another transaction has not committed. Taking the same
+-- lock here makes that check wait until the request or invite is committed.
+create function public.member_without_account_email_lock()
+  returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.profiles:member_without_account_email'),
+    pg_catalog.hashtext(new.org_id::text));
+  return new;
+end;
+$$;
+revoke execute on function public.member_without_account_email_lock() from public, anon, authenticated;
+create trigger access_requests_member_without_account_email_lock
+  before insert or update of email, status on public.access_requests
+  for each row execute function public.member_without_account_email_lock();
+create trigger family_invites_member_without_account_email_lock
+  before insert or update of invite_email on public.family_invites
+  for each row execute function public.member_without_account_email_lock();
+
 -- ── Who is about to be added ────────────────────────────────────────────────
 -- The admin API writes app_metadata only after the row is in auth.users, so
 -- handle_new_user() cannot be told anything through it. The leader instead
@@ -627,6 +648,14 @@ declare
   _total bigint;
   _known bigint;
   _on_team bigint;
+  _enabled boolean;
+  _schedule text;
+  _window_weeks integer;
+  _date_from date;
+  _date_to date;
+  _zone text;
+  _today date;
+  _first date;
   _added integer;
   _removed integer;
 begin
@@ -655,21 +684,32 @@ begin
       using errcode = 'SV005';
   end if;
 
-  if not coalesce((
-    select sts.enabled from public.serving_team_settings sts
-    where sts.team_id = _team and sts.org_id = _org
-  ), false) then
+  select sts.enabled, sts.schedule, sts.window_weeks, sts.date_from, sts.date_to, o.timezone
+    into _enabled, _schedule, _window_weeks, _date_from, _date_to, _zone
+  from public.serving_team_settings sts
+  join public.organizations o on o.id = sts.org_id
+  where sts.team_id = _team
+    and sts.org_id = _org;
+
+  if not coalesce(_enabled, false) then
     raise exception 'serving signups not enabled for team %', _team
       using errcode = 'SV003';
   end if;
 
+  _today := (pg_catalog.now() at time zone _zone)::date;
+  _first := _today + (7 - extract(dow from _today)::integer) % 7;
+
   -- Who served on a date that has passed is a record, not a plan, and
   -- changing it would email someone about a Sunday that is over.
-  if _service_date < (
-    select (pg_catalog.now() at time zone o.timezone)::date
-    from public.organizations o where o.id = _org
-  ) then
+  if _service_date < _today then
     raise exception 'serving reassign rejected: signup % is for a date that has passed', _signup_id
+      using errcode = 'SV006';
+  end if;
+
+  -- A schedule shortened since the date was filled no longer offers it.
+  if (_schedule = 'set' and (_service_date < _date_from or _service_date > _date_to))
+     or (_schedule <> 'set' and _service_date >= _first + _window_weeks * 7) then
+    raise exception 'serving reassign rejected: % is not one of the dates of team %', _service_date, _team
       using errcode = 'SV006';
   end if;
 
@@ -732,4 +772,133 @@ revoke execute on function public.serving_signup_reassign(uuid, uuid[]) from pub
 grant execute on function public.serving_signup_reassign(uuid, uuid[]) to authenticated, service_role;
 
 comment on function public.serving_signup_reassign(uuid, uuid[]) is
-  'Replaces who is serving on a date a leader filled. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false), the date must carry assigned_by, and every attendee must be a non-pending person on the team in that org. Raises SV002, SV003 (sign-ups off), SV004 (actor not allowed, or an attendee off the team), SV005 (the person signed up themselves) or SV006 (the date has passed).';
+  'Replaces who is serving on a date a leader filled. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must pass can_change_team_members(team, false), the date must carry assigned_by, and every attendee must be a non-pending person on the team in that org. Raises SV002, SV003 (sign-ups off), SV004 (actor not allowed, or an attendee off the team), SV005 (the person signed up themselves) or SV006 (the date has passed or is no longer one of the team''s dates).';
+
+-- ── Changing who is serving, one change at a time ───────────────────────────
+-- The previous definition with the signup row locked before the involvement
+-- check, so a member's change waits for a leader's reassignment of the same
+-- date to commit and is then judged against who is on it now.
+create or replace function public.serving_signup_change(_signup_id uuid, _attendee_ids uuid[])
+  returns table (added integer, removed integer)
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _actor uuid;
+  _org uuid;
+  _team uuid;
+  _family uuid;
+  _actor_family uuid;
+  _actor_relationship text;
+  _created_by uuid;
+  _involved boolean;
+  _total bigint;
+  _valid bigint;
+  _off_team bigint;
+  _added integer;
+  _removed integer;
+begin
+  _actor := auth.uid();
+  if _actor is null then
+    raise exception 'serving change rejected: no authenticated principal' using errcode = 'SV002';
+  end if;
+
+  select s.org_id, s.team_id, s.family_id, s.created_by into _org, _team, _family, _created_by
+  from public.serving_signups s
+  where s.id = _signup_id
+  for update;
+
+  if _org is null or _org is distinct from public.app_request_org_id() then
+    raise exception 'serving change rejected: signup % does not resolve to the request org', _signup_id
+      using errcode = 'SV002';
+  end if;
+
+  select p.family_id, p.relationship into _actor_family, _actor_relationship
+  from public.profiles p
+  where p.id = _actor and p.org_id = _org;
+
+  _involved := _created_by = _actor or exists (
+    select 1 from public.serving_signup_attendees a
+    where a.signup_id = _signup_id and a.org_id = _org and a.profile_id = _actor
+  );
+  if not _involved then
+    raise exception 'serving change rejected: actor % is not on signup %', _actor, _signup_id
+      using errcode = 'SV005';
+  end if;
+
+  if _attendee_ids is null or coalesce(array_length(_attendee_ids, 1), 0) = 0 then
+    raise exception 'serving change rejected: attendees must be non-empty' using errcode = 'SV002';
+  end if;
+
+  -- The household rule from the actor's side: the actor, or the actor's
+  -- spouse when the actor is the primary or spouse of a household. count(*) over the DISTINCT subquery so a NULL element
+  -- still counts on the total side and fails the comparison.
+  select count(*) into _total
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids;
+
+  select count(*) into _valid
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+  join public.profiles p on p.id = ids.pid
+  where p.org_id = _org
+    and (
+      p.id = _actor
+      or (
+        _actor_family is not null
+        and _actor_relationship in ('primary', 'spouse')
+        and p.family_id = _actor_family
+        and p.relationship in ('primary', 'spouse')
+      )
+    );
+
+  if _valid <> _total then
+    raise exception 'serving change rejected: attendee outside actor %''s household', _actor
+      using errcode = 'SV002';
+  end if;
+
+  -- Being on the team is the one rule for who can serve: the actor's own
+  -- standing was checked when the date was taken, and anyone else put on
+  -- it has to hold a team_members row for the signup's team.
+  select count(*) into _off_team
+  from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+  where ids.pid is distinct from _actor
+    and not exists (
+      select 1 from public.team_members tm
+      where tm.team_id = _team and tm.org_id = _org and tm.profile_id = ids.pid
+    );
+
+  if _off_team > 0 then
+    raise exception 'serving change rejected: an attendee is not on team %', _team
+      using errcode = 'SV004';
+  end if;
+
+  with gone as (
+    delete from public.serving_signup_attendees a
+    where a.signup_id = _signup_id
+      and a.org_id = _org
+      and a.profile_id <> all (_attendee_ids)
+    returning 1
+  )
+  select count(*) into _removed from gone;
+
+  with came as (
+    insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
+    select _org, _signup_id, ids.pid
+    from (select distinct att.pid from unnest(_attendee_ids) as att(pid)) ids
+    on conflict on constraint serving_signup_attendees_pkey do nothing
+    returning 1
+  )
+  select count(*) into _added from came;
+
+  -- The household label on the schedule follows the people now on the date.
+  update public.serving_signups s
+     set family_id = case when _total > 1 then _actor_family else null end
+   where s.id = _signup_id and s.org_id = _org;
+
+  return query select _added, _removed;
+end;
+$$;
+
+revoke execute on function public.serving_signup_change(uuid, uuid[]) from public, anon;
+grant execute on function public.serving_signup_change(uuid, uuid[]) to authenticated, service_role;
+
+comment on function public.serving_signup_change(uuid, uuid[]) is
+  'Replaces who is serving on one date. Actor from auth.uid(); tenant anchor: the signup row''s org pinned against app_request_org_id(), fail-closed on NULL. The actor must have tapped Sign up or be listed on the date, and every new attendee must be the actor or the actor''s spouse, on the team. Raises SV002, SV004 or SV005.';

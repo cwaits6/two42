@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(66);
+select plan(72);
 
 do $$
 declare
@@ -377,6 +377,53 @@ select is(
     'delete from public.group_members where group_id = %L and profile_id = %L',
     pg_temp.id('g1'), pg_temp.id('nora'))),
   'rows:0', 'a plain member''s remove touches nothing');
+
+-- ── Requests and invites take the address lock ──────────────────────────────
+-- One session cannot race another, so these show the lock is taken; while it
+-- is held, an address edit in the same church waits for it.
+select trigger_is('public', 'access_requests', 'access_requests_member_without_account_email_lock',
+  'public', 'member_without_account_email_lock', 'an access request takes the address lock');
+select trigger_is('public', 'family_invites', 'family_invites_member_without_account_email_lock',
+  'public', 'member_without_account_email_lock', 'so does a household invite');
+
+create function pg_temp.holds_email_lock(_org uuid) returns boolean language sql stable as $$
+  select exists (
+    select 1 from pg_catalog.pg_locks l
+    where l.locktype = 'advisory'
+      and l.pid = pg_catalog.pg_backend_pid()
+      and l.granted
+      and l.classid = pg_catalog.hashtext('public.profiles:member_without_account_email')::oid
+      and l.objid = pg_catalog.hashtext(_org::text)::oid
+      and l.objsubid = 2
+  );
+$$;
+
+select set_config('na.org_c', gen_random_uuid()::text, true);
+select set_config('na.org_d', gen_random_uuid()::text, true);
+insert into public.organizations (id, name) values
+  (pg_temp.id('org_c'), 'No Account Org C'), (pg_temp.id('org_d'), 'No Account Org D');
+
+select ok(not pg_temp.holds_email_lock(pg_temp.id('org_c')), 'a new church''s address lock is free');
+insert into public.access_requests (org_id, name, email, status)
+  values (pg_temp.id('org_c'), 'Ria', 'ria@noacct.example.test', 'pending');
+select ok(pg_temp.holds_email_lock(pg_temp.id('org_c')),
+  'an access request holds its church''s address lock until it commits');
+
+select ok(not pg_temp.holds_email_lock(pg_temp.id('org_d')), 'another new church''s lock is free');
+do $$
+declare
+  fam uuid;
+  spouse uuid;
+begin
+  insert into public.family_units (org_id, family_name) values (pg_temp.id('org_d'), 'Household D')
+    returning id into fam;
+  insert into public.family_members (org_id, family_id, first_name, relationship)
+    values (pg_temp.id('org_d'), fam, 'Sky', 'spouse') returning id into spouse;
+  insert into public.family_invites (org_id, family_id, family_member_id, invite_email)
+    values (pg_temp.id('org_d'), fam, spouse, 'sky@noacct.example.test');
+end $$;
+select ok(pg_temp.holds_email_lock(pg_temp.id('org_d')),
+  'a household invite holds its church''s address lock until it commits');
 
 select * from finish();
 rollback;

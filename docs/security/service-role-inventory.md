@@ -315,7 +315,15 @@ trigger (SECURITY DEFINER, `search_path = ''`, EXECUTE revoked from `public`,
 `anon` and `authenticated`), on any update of the email of a `has_login =
 false` profile, so the church admin's Edit member form, which updates
 `profiles` directly, is held to it too. It reads only rows in `new.org_id`, and
-an advisory lock per org makes two edits take turns.
+an advisory lock per org makes two edits take turns. The same lock is taken by
+the `access_requests_member_without_account_email_lock` trigger (before an
+insert, or an update of `email` or `status`) and the
+`family_invites_member_without_account_email_lock` trigger (before an insert,
+or an update of `invite_email`), through
+`member_without_account_email_lock()`: not SECURITY DEFINER, since it only
+takes the lock, `search_path = ''`, EXECUTE revoked from `public`, `anon` and
+`authenticated`. An edit that runs while a request or invite is being written
+waits for it to commit, so it sees that address instead of missing it.
 
 `profiles.has_login` is kept by the `profiles_keep_has_login` trigger: no
 `anon` or `authenticated` update changes it, a church admin's included.

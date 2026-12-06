@@ -107,6 +107,12 @@ describe("POST /api/serving/assignments", () => {
     expect(logError).toHaveBeenCalledTimes(code === "SV001" ? 0 : 1);
   });
 
+  it("answers SV006 with copy that fits a date that has passed as well as one off the schedule", async () => {
+    createClient.mockResolvedValue(client({ rpc: { data: null, error: { code: "SV006" } } }));
+    const res = await post(ASSIGN);
+    expect(await res.json()).toEqual({ error: "That date has passed or isn't one of the team's dates." });
+  });
+
   it("passes the one person to the function and emails them, scoped to the org it returned", async () => {
     const calls: { name: string; args: unknown }[] = [];
     createClient.mockResolvedValue(

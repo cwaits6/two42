@@ -105,6 +105,14 @@ describe("ServingSchedule for a leader or team lead", () => {
     expect(change[0].getAttribute("aria-label")).toBe("Change who is serving on Sun, Nov 15");
   });
 
+  it("offers Change beside Cancel on a leader-filled date that is their own", async () => {
+    await mount({ userId: "p-henry", canAssign: true, canManage: true });
+    expect(buttons("Cancel")[0].getAttribute("aria-label")).toBe("Cancel serving for Sun, Nov 15");
+    const change = buttons("Change");
+    expect(change).toHaveLength(1);
+    expect(change[0].getAttribute("aria-label")).toBe("Change who is serving on Sun, Nov 15");
+  });
+
   it("offers Remove on both taken dates", async () => {
     await mount(LEAD);
     expect(labelled("Remove ")).toHaveLength(2);

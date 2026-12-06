@@ -33,7 +33,7 @@ function refusal(code: string | undefined): NextResponse | null {
         { status: 403 }
       );
     case "SV006":
-      return NextResponse.json({ error: "That date is not one of the team's dates" }, { status: 400 });
+      return NextResponse.json({ error: "That date has passed or isn't one of the team's dates." }, { status: 400 });
   }
   return null;
 }

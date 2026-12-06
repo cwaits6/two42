@@ -61,7 +61,8 @@ export function AssignDialog({
         <DialogHeader>
           <DialogTitle className="text-xl">{dateLabel}</DialogTitle>
           <DialogDescription className="text-base">
-            Choose someone on {teamName}. If they have an email, they get a message about the date.
+            Choose someone on {teamName}. We send them an email about the date if they have an email
+            address and serving emails on. Choosing yourself sends no email.
           </DialogDescription>
         </DialogHeader>
 

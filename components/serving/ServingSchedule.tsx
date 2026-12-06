@@ -237,6 +237,17 @@ export function ServingSchedule({
                 const entry = entries[date];
                 const mine = entry && isMine(entry);
                 const label = formatServingDate(date, today);
+                // A leader who put themselves on a date still hands it to someone else.
+                const reassign = entry && canAssign && entry.assignedBy && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setAssigning({ date, entry })}
+                    aria-label={`Change who is serving on ${label}`}
+                  >
+                    {mine && spouse ? "Change person" : "Change"}
+                  </Button>
+                );
                 return (
                   <div key={date} className="flex min-h-16 flex-wrap items-center justify-end gap-x-4 gap-y-2 px-4 py-2">
                     <p className="flex-1 shrink-0 text-lg font-semibold">{label}</p>
@@ -288,22 +299,14 @@ export function ServingSchedule({
                             Cancel
                           </Button>
                         )}
+                        {reassign}
                       </>
                     )}
 
                     {entry && !mine && (
                       <>
                         <p className="min-w-0 text-right text-base text-muted-foreground">{entry.label}</p>
-                        {canAssign && entry.assignedBy && (
-                          <Button
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => setAssigning({ date, entry })}
-                            aria-label={`Change who is serving on ${label}`}
-                          >
-                            Change
-                          </Button>
-                        )}
+                        {reassign}
                         {canManage && (
                           <Button
                             variant="ghost"

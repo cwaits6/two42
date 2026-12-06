@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(69);
+select plan(75);
 
 do $$
 declare
@@ -352,6 +352,23 @@ select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(1)), 
   'the group leader changes a date the team''s lead filled');
 select is(pg_temp.reassign('mona', pg_temp.signup('greeters', pg_temp.week(2)), array['henry']), 'added:1 removed:1',
   'a member with Manage teams changes a date');
+update public.serving_team_settings set window_weeks = 4 where team_id = pg_temp.id('greeters');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(7)), array['nora']), 'SV006',
+  'a date a shortened window no longer reaches is not changed');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(1)), array['henry']), 'added:0 removed:0',
+  'one still inside it is');
+update public.serving_team_settings
+   set schedule = 'set', date_from = pg_temp.week(0), date_to = pg_temp.week(3), window_weeks = 8
+ where team_id = pg_temp.id('greeters');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(7)), array['nora']), 'SV006',
+  'nor a date after the set dates end');
+select is(pg_temp.assign('lena', 'greeters', pg_temp.week(5), array['henry']), 'SV006',
+  'and none past them is filled');
+update public.serving_team_settings
+   set schedule = 'rolling', date_from = null, date_to = null
+ where team_id = pg_temp.id('greeters');
+select is(pg_temp.state(pg_temp.signup('greeters', pg_temp.week(7))), 'henry by henry from lena',
+  'and the date out of reach is as it was');
 -- A date a leader filled that has passed, and one on a team whose sign-ups
 -- are off, made here because neither can be filled through the function.
 insert into public.serving_signups (org_id, team_id, service_date, family_id, created_by, assigned_by)
@@ -369,6 +386,10 @@ delete from public.serving_signups
 select is(pg_temp.reassign('lena', pg_temp.id('self_signup'), array['henry']), 'SV005',
   'a date the person took themselves is not a leader''s to change');
 select is(pg_temp.state(pg_temp.id('self_signup')), 'tina by tina from self', 'and it is unchanged');
+
+select ok(
+  pg_catalog.pg_get_functiondef('public.serving_signup_change(uuid,uuid[])'::regprocedure) ~* 'for update',
+  'a member''s change locks the date first, so it waits for a leader''s change to commit');
 
 -- ── Removing ────────────────────────────────────────────────────────────────
 select is(pg_temp.remove('pat', pg_temp.signup('greeters', pg_temp.week(0))), 0::bigint,
