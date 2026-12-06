@@ -6,6 +6,8 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 
 import { session } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
 import { useStackOptions } from "@/ui/stackOptions";
 
@@ -27,7 +29,10 @@ export default function RootLayout() {
   // Text falls back to the system font when a bundled font fails to load.
   const ready = (fontsLoaded || fontError !== null) && state.status !== "loading";
   useEffect(() => {
-    if (ready) void SplashScreen.hideAsync();
+    if (!ready) return;
+    void SplashScreen.hideAsync();
+    const web = pendingLinks.takeWeb();
+    if (web) void openWeb(web);
   }, [ready]);
   if (!ready) return null;
 
@@ -49,6 +54,11 @@ export default function RootLayout() {
           <Stack.Screen name="(member)" options={{ headerShown: false }} />
         </Stack.Protected>
         <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+        {/* Links from emails and shared invites open for anyone, signed in or not. */}
+        <Stack.Screen name="setup-account" options={{ title: "Set up your account" }} />
+        <Stack.Screen name="join/[token]" options={{ title: "Group invite" }} />
+        <Stack.Screen name="join/family/[token]" options={{ title: "Household invite" }} />
+        <Stack.Screen name="serving-link" options={{ title: "Serving" }} />
       </Stack>
     </>
   );

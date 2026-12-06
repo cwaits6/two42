@@ -29,6 +29,21 @@ function assertDemoModeAllowed(env: Record<string, string | undefined>): void {
 const IS_DEV_VARIANT = process.env.EXPO_PUBLIC_APP_VARIANT === "development";
 const BUNDLE_ID = IS_DEV_VARIANT ? "app.two42.mobile.dev" : "app.two42.mobile";
 
+/**
+ * The universal link domain: the host of the web app the build talks to, which
+ * must be its one canonical host, never a church's own. Only an https origin
+ * can carry an association, and the fixture build opens its links by scheme.
+ */
+export function associatedDomains(env: Record<string, string | undefined>): string[] | undefined {
+  if (env[DEMO_MODE_VAR]) return undefined;
+  try {
+    const url = new URL(env.EXPO_PUBLIC_API_URL ?? "");
+    return url.protocol === "https:" && url.hostname ? [`applinks:${url.hostname}`] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // The demo build is CI-only: refuse it in any EAS build, so a store binary can
 // never ship the fixture backend.
 assertDemoModeAllowed(process.env);
@@ -44,6 +59,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: "automatic",
   ios: {
     bundleIdentifier: BUNDLE_ID,
+    associatedDomains: associatedDomains(process.env),
     supportsTablet: true,
     config: { usesNonExemptEncryption: false },
     infoPlist: {

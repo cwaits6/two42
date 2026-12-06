@@ -11,6 +11,7 @@ sources:
   - "lib/integrations/records/reseal.ts"
   - "scripts/reseal-records-keys.mjs"
   - "lib/serving/links.ts"
+  - "app/.well-known/apple-app-site-association/route.ts"
   - "lib/serving/config.ts"
   - "lib/email/domainCap.ts"
   - "components/GoogleMapsScript.tsx"
@@ -79,6 +80,12 @@ Keep two copies of each prayer key outside the host. Text sealed with a lost bod
 |---|---|---|---|
 | `SERVING_LINK_SECRET` | secret | yes | The HMAC key for serving links that act straight from an email (`openssl rand -hex 32`). Use the same value in the edge function secrets. Without it the app cannot create or check those links. |
 | `SERVING_LINK_MODE` | secret | no | `signed` (the default) lets serving email links act without signing in; `login` sends people through sign-in. A group's own setting overrides it. |
+
+### iPhone app links
+
+| Variable | Kind | Required | What it does, and what breaks without it |
+|---|---|---|---|
+| `APPLE_TEAM_ID` | server | no | The ten-character Apple Developer team id that signs the iPhone app. With it, the canonical host serves `/.well-known/apple-app-site-association`, so invite, account setup, event, announcement and serving links open the iPhone app when it is installed. Unset, that file is a 404 and every link opens the web. Set it on production only; it is not a secret. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app). |
 
 ### Maps
 

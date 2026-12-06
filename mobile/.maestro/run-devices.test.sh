@@ -30,6 +30,9 @@ iphone-standard-account-church-admin large settings.yaml $admin"
 events="iphone-standard-events-member large events.yaml $member
 iphone-standard-events-leader large events.yaml $leader
 iphone-standard-events-church-admin large events.yaml $admin"
+links="iphone-standard-links-member large links.yaml $member
+iphone-standard-links-leader large links.yaml $leader
+iphone-standard-links-church-admin large links.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -39,6 +42,7 @@ $groups
 $areas
 $account
 $events
+$links
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -57,6 +61,7 @@ $groups
 $areas
 $account
 $events
+$links
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -123,6 +128,8 @@ $roles
 $events" "mobile/src/screens/calendar/EventForm.tsx" "mobile/src/app/(member)/g/[groupId]/calendar/edit/[eventId].tsx"
 expect "a Give route" "$tabs
 $roles" "mobile/src/app/(member)/g/[groupId]/group/give/index.tsx"
+expect "a link screen" "$tabs
+$links" "mobile/src/screens/links/JoinGroup.tsx" "mobile/src/app/join/family/[token].tsx" "mobile/src/app/+native-intent.tsx"
 expect "a Prayer route runs the tab flow only" "$tabs" "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx"
 
 for path in \
@@ -200,6 +207,7 @@ $groups
 $areas
 $account
 $events
+$links
 iphone-standard-new-area large new-area.yaml $member
 $reduce" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in

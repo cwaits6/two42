@@ -1,0 +1,217 @@
+import { useRouter, type Href } from "expo-router";
+import { useState } from "react";
+
+import { markGroupsChanged } from "@/member/groupsChanged";
+import { backend, session } from "@/services";
+import { INVITE_INVALID_HELP } from "@/shared/invites";
+import { useLoad } from "@/shared/useLoad";
+import { Button } from "@/ui/Button";
+import { Field } from "@/ui/Field";
+import { Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+import { AccountAgeNotice, FormError, GoHome, InvalidLink, LinkHeading, Notice, SignInInstead, useSignedIn } from "./LinkParts";
+
+const ROUTE = "/join/[token]";
+const NAME_REQUIRED = "Enter your name.";
+
+/** A group invite link: the same steps as the web's join page, for whoever opens it. */
+export function JoinGroup({ token }: { token: string }) {
+  const signedIn = useSignedIn();
+  const { state, reload } = useLoad(() => backend.groupInvite(token), [token, signedIn], ROUTE);
+
+  if (state.status === "loading") return <Loading rows={1} label="Loading this invite" />;
+  if (state.status === "failed") return <Failed what="this invite" reference={state.reference} onRetry={reload} />;
+  const invite = state.data;
+  if (invite.kind === "failed") return <Failed what="this invite" reference={invite.reference} onRetry={reload} />;
+  if (invite.kind === "invalid") return <InvalidLink help={INVITE_INVALID_HELP} />;
+  if (invite.kind === "refused") {
+    return (
+      <>
+        <LinkHeading title="Join a group" />
+        <FormError message={invite.message} />
+        <GoHome />
+      </>
+    );
+  }
+
+  if (invite.viewer === "signed_out") {
+    return (
+      <>
+        <LinkHeading
+          title={`Join ${invite.groupName}`}
+          kicker={`${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and we'll email you a link to set up your account.`}
+        />
+        <InviteSignupForm token={token} groupName={invite.groupName} />
+        <SignInInstead />
+      </>
+    );
+  }
+  if (invite.viewer === "different_account") {
+    return (
+      <>
+        <LinkHeading
+          title="This link is for a different account"
+          kicker="Sign out, then open the link again to join with another email address."
+        />
+        <Button kind="secondary" label="Sign out" onPress={() => void session.signOut()} />
+      </>
+    );
+  }
+  if (invite.viewer === "member") {
+    return (
+      <>
+        <LinkHeading title={`You're already in ${invite.groupName}`} />
+        <OpenGroup groupId={invite.groupId} />
+      </>
+    );
+  }
+  return (
+    <>
+      <LinkHeading title={`Join ${invite.groupName}`} kicker={`You're invited to ${invite.groupName} at ${invite.orgName}.`} />
+      <JoinGroupButton token={token} groupId={invite.groupId} groupName={invite.groupName} />
+    </>
+  );
+}
+
+function OpenGroup({ groupId }: { groupId: string }) {
+  const router = useRouter();
+  return <Button label="Open group" onPress={() => router.replace(`/g/${groupId}` as Href)} />;
+}
+
+function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId: string; groupName: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function join() {
+    setBusy(true);
+    setError(null);
+    const result = await backend.joinGroupInvite(token);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    if (result.outcome === "requested") {
+      setRequested(true);
+      return;
+    }
+    markGroupsChanged();
+    router.replace(`/g/${groupId}` as Href);
+  }
+
+  if (requested) {
+    return (
+      <Notice>
+        <Text variant="body">{`Request sent. A leader of ${groupName} will review it.`}</Text>
+        <Button kind="secondary" label="Go to Home" onPress={() => router.replace("/")} />
+      </Notice>
+    );
+  }
+  return (
+    <>
+      <FormError message={error} />
+      <Button label={busy ? "Joining…" : "Join group"} busy={busy} onPress={join} testID="join-group" />
+    </>
+  );
+}
+
+function InviteSignupForm({ token, groupName }: { token: string; groupName: string }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);
+  const [resent, setResent] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send(): Promise<"sent" | "held" | false> {
+    setError(null);
+    setSending(true);
+    const result = await backend.requestGroupInvite(token, name.trim(), email.trim());
+    setSending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return false;
+    }
+    return result.emailSent ? "sent" : "held";
+  }
+
+  async function submit() {
+    if (!name.trim()) {
+      setNameError(NAME_REQUIRED);
+      return;
+    }
+    const result = await send();
+    if (!result) return;
+    setHeld(result === "held");
+    setSentTo(email.trim());
+  }
+
+  async function sendAgain() {
+    setResent(false);
+    const result = await send();
+    if (!result) return;
+    setHeld(result === "held");
+    setResent(result === "sent");
+  }
+
+  if (sentTo && held) {
+    return (
+      <Notice>
+        <Text variant="heading">{"We couldn't send your email"}</Text>
+        <Text variant="body">
+          {`You're added, but we couldn't send a link to ${sentTo} right now. Open this invite link again later and choose Continue to get it. If the link no longer works, ask a leader of the group for a new one.`}
+        </Text>
+      </Notice>
+    );
+  }
+  if (sentTo) {
+    return (
+      <Notice>
+        <Text variant="heading">Check your email</Text>
+        <Text variant="body">{`We sent a link to ${sentTo} to set up your account. Open it to finish joining ${groupName}.`}</Text>
+        <Text variant="callout">{"Didn't get it? Check your spam folder, or send it again."}</Text>
+        <FormError message={error} />
+        <Button kind="secondary" label={sending ? "Sending…" : "Send again"} busy={sending} onPress={sendAgain} />
+        {resent ? <Text variant="callout">Sent again.</Text> : null}
+      </Notice>
+    );
+  }
+  return (
+    <>
+      <Field
+        label="Name"
+        value={name}
+        onChangeText={(value) => {
+          setName(value);
+          setNameError(null);
+        }}
+        placeholder="Your name"
+        autoComplete="name"
+        textContentType="name"
+        error={nameError}
+        testID="invite-name"
+      />
+      <Field
+        label="Email"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="your@email.com"
+        autoComplete="email"
+        textContentType="emailAddress"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        returnKeyType="send"
+        onSubmitEditing={submit}
+        testID="invite-email"
+      />
+      <FormError message={error} />
+      <AccountAgeNotice />
+      <Button label={sending ? "Sending…" : "Continue"} busy={sending} onPress={submit} testID="invite-continue" />
+    </>
+  );
+}

@@ -45,6 +45,11 @@ const TEAMS: (ServingTeam & { group_id: string })[] = [
   },
 ];
 
+/** The group a demo team belongs to, for a serving link to open its page. */
+export function demoTeamGroup(teamId: string): string | null {
+  return TEAMS.find((t) => t.id === teamId)?.group_id ?? null;
+}
+
 const SETTINGS: Record<string, ServingSettings> = {
   [DEMO_SERVING_TEAM]: { enabled: true, schedule: "rolling", window_weeks: 8, date_from: null, date_to: null, extra_weeks: 2 },
 };

@@ -15,6 +15,7 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - "app/(auth)/_components/passwordRules.ts"
       - "app/api/household/householdUpdates.ts"
       - "app/g/*/prayer/requests/route.ts"
       - "components/directory/celebrations.ts"
@@ -31,6 +32,7 @@ on:
       - "lib/branding.ts"
       - "lib/events/replies.ts"
       - "lib/grade.ts"
+      - "lib/groups/invites.ts"
       - "lib/groups/joining.ts"
       - "lib/integrations/records/labels.ts"
       - "lib/log/core.ts"
@@ -60,6 +62,7 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - "app/(auth)/_components/passwordRules.ts"
       - "app/api/household/householdUpdates.ts"
       - "app/g/*/prayer/requests/route.ts"
       - "components/directory/celebrations.ts"
@@ -76,6 +79,7 @@ on:
       - "lib/branding.ts"
       - "lib/events/replies.ts"
       - "lib/grade.ts"
+      - "lib/groups/invites.ts"
       - "lib/groups/joining.ts"
       - "lib/integrations/records/labels.ts"
       - "lib/log/core.ts"

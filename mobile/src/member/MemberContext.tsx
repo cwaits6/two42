@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { signOutHere } from "@/auth/signOutHere";
@@ -6,6 +6,8 @@ import type { GroupMembership, Viewer } from "@/data/types";
 import { backend, session } from "@/services";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
+
+import { groupsChanged } from "./groupsChanged";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Failed, Loading } from "@/ui/States";
@@ -45,6 +47,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     [userId],
     "/",
   );
+  useEffect(() => groupsChanged.subscribe(refresh), [refresh]);
 
   if (loaded.status !== "ready") {
     return (
