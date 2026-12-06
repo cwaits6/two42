@@ -111,9 +111,12 @@ on:
 permissions:
   contents: read
 
+# A push to main is not cancelled: its run saves the caches pull requests
+# restore, and a merge landing mid-build would otherwise throw that build away.
+# The next push waits instead, and only the newest one waiting runs.
 concurrency:
   group: mobile-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && (github.event.label.name == 'ios-screenshots' && 'screenshots' || 'other-label') || 'main' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 defaults:
   run:
@@ -151,6 +154,10 @@ jobs:
       - name: Simulator flow selection
         run: .maestro/run-devices.test.sh
 
+      # The check that stops a simulator run whose JavaScript was not replaced.
+      - name: Simulator bundle swap check
+        run: scripts/ios-swap-bundle.test.sh
+
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
         env:
@@ -159,22 +166,32 @@ jobs:
           EXPO_PUBLIC_API_URL: https://two42.io
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
-  # On a pull request: one build, one standard iPhone, and only the flows the
-  # changed paths call for (the table in mobile/.maestro/run-devices.sh), at
-  # the default text size in light mode. Weekly and on request: every screen
-  # shape, every flow, and the dark-mode and largest-text repeats. The Release build takes about 22 minutes even with the
-  # Xcode cache restored, each new simulator spends about ten minutes on its
-  # first boot (the first one overlaps the build), and each flow may run ten
-  # minutes twice. The limits fit that worst case for one shape (about 80
-  # minutes) and for five (about 280). A busy macOS runner can take twice as
-  # long to build, so one shape gets 120.
+  # Three kinds of run share this job, so the build is written once:
+  # - A pull request with the ios-screenshots label: one standard iPhone and
+  #   only the flows the changed paths call for (the table in
+  #   mobile/.maestro/run-devices.sh), at the default text size in light mode.
+  #   When main has already built the same native code, the job restores that
+  #   .app and replaces only its JavaScript; otherwise it builds the app.
+  # - A push to main: the build alone, no flows, to save the caches where
+  #   every pull request can restore them. It ends early when the .app for
+  #   this native code is already saved.
+  # - Weekly and on request: always a native build, then every screen shape,
+  #   every flow, and the dark-mode and largest-text repeats.
+  # A pull request restores caches saved on its own branch or on main, and
+  # nothing else, so what main saves is what a new pull request starts from.
+  # A Release build with nothing restored has taken 22 to 43 minutes, each
+  # new simulator spends about ten minutes on its first boot (the first one
+  # overlaps the build), and each flow may run ten minutes twice. The limits
+  # fit that worst case for one shape (about 80 minutes) and for five (about
+  # 280). A busy macOS runner can take twice as long to build, so one shape
+  # gets 120.
   simulator:
-    name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || 'Mobile iOS screenshots on every screen shape' }}
+    name: ${{ github.event_name == 'pull_request' && 'Mobile iOS simulator build and screenshots' || github.event_name == 'push' && 'Mobile iOS simulator build for the caches' || 'Mobile iOS screenshots on every screen shape' }}
     if: >-
-      github.event_name != 'push' && (github.event_name != 'pull_request' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots'))
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots')
     runs-on: macos-26
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 120 || 300 }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 120 || 300 }}
     env:
       SHAPES: ${{ github.event_name != 'pull_request' && '--all' || '' }}
       # The fixture backend: a simulator build with no database to sign in to.
@@ -183,6 +200,9 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
       EXPO_PUBLIC_API_URL: https://two42.io
+      # Part of the saved .app's cache key. Raise it when the build step's
+      # arguments change, so an .app built the old way is never reused.
+      SIM_APP_RECIPE: "1"
       # Keep in step with mobile/scripts/ios-local-check.sh.
       MAESTRO_VERSION: cli-2.13.0
       MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
@@ -194,6 +214,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      # The first boot of a new simulator takes about ten minutes; started
+      # here, it overlaps everything up to the flows.
+      - name: Start the first simulator
+        if: github.event_name != 'push'
+        run: |
+          # shellcheck disable=SC2086 # SHAPES is empty or one flag
+          .maestro/run-devices.sh $SHAPES --boot "$RUNNER_TEMP/prebooted"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -215,33 +243,120 @@ jobs:
             rm -f "$RUNNER_TEMP/changed-paths"
           fi
 
+      # Expo's hash of everything that shapes the native app: the packages
+      # with native code, app.config.ts, its plugins and images. Taken before
+      # the iOS project is generated, so that folder is never part of it. The
+      # version in app.config.ts is part of it, so each release changes it.
+      - name: Fingerprint the native code
+        id: fingerprint
+        run: |
+          hash=$(node_modules/.bin/fingerprint fingerprint:generate --platform ios | jq -er .hash)
+          echo "native fingerprint: $hash"
+          echo "hash=$hash" >>"$GITHUB_OUTPUT"
+
+      # A pull request takes the .app out of the cache. The other runs build
+      # their own and only ask whether one is saved, to know whether to save.
+      - name: Restore the simulator app built from this native code
+        id: simapp
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sim-app
+          key: sim-app-${{ env.SIM_APP_RECIPE }}-${{ steps.fingerprint.outputs.hash }}
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+
+      # native is "swap" (restored .app, new JavaScript), "build" (a native
+      # build) or "none" (main already has this .app; nothing to do).
+      - name: Choose the build
+        id: choose
+        env:
+          SAVED: ${{ steps.simapp.outputs.cache-hit }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          native=build
+          if [ "$EVENT" = pull_request ]; then
+            if [ "$SAVED" != true ]; then
+              line="full native build (no simulator app is saved for this native fingerprint)"
+            elif [ -f "$RUNNER_TEMP/sim-app/two42.app/Info.plist" ] && [ -x "$RUNNER_TEMP/sim-app/two42.app/two42" ]; then
+              native=swap
+              line="bundle swap (the saved simulator app matches this native fingerprint)"
+            else
+              line="full native build (the saved simulator app is incomplete)"
+              rm -rf "$RUNNER_TEMP/sim-app"
+            fi
+          elif [ "$EVENT" = push ] && [ "$SAVED" = true ]; then
+            native=none
+            line="none (the simulator app for this native fingerprint is already saved)"
+          elif [ "$EVENT" = push ]; then
+            line="full native build (to save the caches on main)"
+          else
+            line="full native build (the run on every screen shape always builds)"
+          fi
+          echo "build path: $line"
+          echo "Build path: $line" >>"$GITHUB_STEP_SUMMARY"
+          echo "native=$native" >>"$GITHUB_OUTPUT"
+
+      - name: Put this change's JavaScript into the saved simulator app
+        if: steps.choose.outputs.native == 'swap'
+        run: |
+          set -o pipefail
+          scripts/ios-swap-bundle.sh "$RUNNER_TEMP/sim-app/two42.app" | tee "$RUNNER_TEMP/swap.log"
+          tail -n 1 "$RUNNER_TEMP/swap.log" >>"$GITHUB_STEP_SUMMARY"
+
+      # The Podfile Expo generates turns ccache on when USE_CCACHE is 1, and
+      # React Native wires it in only if ccache is installed when the pods are.
+      - name: Install ccache
+        id: ccache-install
+        if: steps.choose.outputs.native == 'build'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v ccache || brew install ccache
+          ccache --version | head -n 1
+          echo "dir=$(ccache --get-config cache_dir)" >>"$GITHUB_OUTPUT"
+
+      # ccache knows a compiled file by its contents, so it still hits after
+      # the iOS project is generated afresh, where Xcode's own cache misses.
+      - name: Restore the ccache folder
+        id: ccache
+        if: steps.choose.outputs.native == 'build'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.ccache-install.outputs.dir }}
+          key: ccache-${{ steps.fingerprint.outputs.hash }}
+          restore-keys: ccache-
+
       - name: Restore the CocoaPods cache
         id: pods
+        if: steps.choose.outputs.native == 'build'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/CocoaPods
           key: pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts') }}
 
       - name: Generate the iOS project
+        if: steps.choose.outputs.native == 'build'
+        env:
+          USE_CCACHE: "1"
         run: npx expo prebuild --platform ios --clean
 
       - name: Restore the Xcode build cache
         id: derived
+        if: steps.choose.outputs.native == 'build'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/derived
           key: derived-${{ hashFiles('mobile/package-lock.json', 'mobile/ios/Podfile.lock', 'mobile/app.config.ts') }}
           restore-keys: derived-
 
-      # The first boot of a new simulator runs while the app builds.
-      - name: Start the first simulator
-        run: |
-          # shellcheck disable=SC2086 # SHAPES is empty or one flag
-          .maestro/run-devices.sh $SHAPES --boot "$RUNNER_TEMP/prebooted"
-
       - name: Build for the simulator
+        if: steps.choose.outputs.native == 'build'
         run: |
           set -o pipefail
+          grep -q ccache-clang ios/Pods/Pods.xcodeproj/project.pbxproj ||
+            echo "::warning::ccache is not wired into the Pods project; this build compiles without it"
+          ccache --zero-stats >/dev/null
+          started=$(date +%s)
           xcodebuild \
             -workspace ios/two42.xcworkspace \
             -scheme two42 \
@@ -250,24 +365,69 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO \
-            build | tail -n 200
+            build | tail -n 400
+          minutes=$(( ($(date +%s) - started + 59) / 60 ))
+          echo "native build: $minutes minutes"
+          ccache --show-stats
+          {
+            echo "Native build: $minutes minutes"
+            echo '```'
+            ccache --show-stats
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
 
-      # Saved before the flows run, so a failed flow still leaves the caches warm.
+      # The flows run this copy, so a saved .app is one that has launched.
+      # The trim keeps the saved ccache folder bounded.
+      - name: Set the built app aside
+        if: steps.choose.outputs.native == 'build'
+        env:
+          CCACHE_MAXSIZE: 2G
+        run: |
+          rm -rf "$RUNNER_TEMP/sim-app"
+          mkdir -p "$RUNNER_TEMP/sim-app"
+          ditto "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" "$RUNNER_TEMP/sim-app/two42.app"
+          du -sh "$RUNNER_TEMP/sim-app/two42.app"
+          ccache --cleanup >/dev/null
+          du -sh "$(ccache --get-config cache_dir)"
+
+      # Saved before the flows run, so a failed flow still leaves the caches
+      # warm. Each key is saved once: on main for every pull request to
+      # restore, and on a pull request only when main has nothing to offer it
+      # (its lock file, app.config.ts or native fingerprint differs).
       - name: Save the CocoaPods cache
-        if: steps.pods.outputs.cache-hit != 'true'
+        if: steps.choose.outputs.native == 'build' && steps.pods.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/CocoaPods
           key: ${{ steps.pods.outputs.cache-primary-key }}
 
       - name: Save the Xcode build cache
-        if: steps.derived.outputs.cache-hit != 'true'
+        if: steps.choose.outputs.native == 'build' && steps.derived.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/derived
           key: ${{ steps.derived.outputs.cache-primary-key }}
 
+      # A pull request saves a ccache folder only when it restored none at
+      # all; one that restored main's leaves no copy of its own behind.
+      - name: Save the ccache folder
+        if: >-
+          steps.choose.outputs.native == 'build' && steps.ccache.outputs.cache-hit != 'true' &&
+          (github.event_name != 'pull_request' || steps.ccache.outputs.cache-matched-key == '')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.ccache-install.outputs.dir }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Save the simulator app
+        if: steps.choose.outputs.native == 'build' && steps.simapp.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sim-app
+          key: ${{ steps.simapp.outputs.cache-primary-key }}
+
       - name: Install Maestro
+        if: github.event_name != 'push'
         run: |
           curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
             "https://github.com/mobile-dev-inc/maestro/releases/download/${MAESTRO_VERSION}/maestro.zip"
@@ -278,15 +438,16 @@ jobs:
       # run-flow.sh stops a flow after ten minutes; run-devices.sh tries a
       # failed flow once more and names it in the log and devices.txt.
       - name: Run the simulator flows
+        if: github.event_name != 'push'
         run: |
           # shellcheck disable=SC2086 # SHAPES is empty or one flag
           .maestro/run-devices.sh $SHAPES --changed "$RUNNER_TEMP/changed-paths" \
             --prebooted "$RUNNER_TEMP/prebooted" \
-            "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" \
+            "$RUNNER_TEMP/sim-app/two42.app" \
             "$RUNNER_TEMP/screens"
 
       - name: Upload screenshots
-        if: always()
+        if: always() && github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-screenshots

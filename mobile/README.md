@@ -75,13 +75,55 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
 ```
 
 `.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
-request, adding the `ios-screenshots` label also builds the app once for the
-iOS Simulator on a macOS runner and runs Maestro flows from `.maestro/` on a
-standard iPhone (iPhone 17, or the closest the runner has). The screenshots
+request, adding the `ios-screenshots` label also gets a Release build of the
+app for the iOS Simulator on a macOS runner (see "Which build a pull request
+gets") and runs Maestro flows from `.maestro/` on a standard iPhone (iPhone
+17, or the closest the runner has). The screenshots
 are the run's `mobile-screenshots` artifact. Each flow is stopped after ten
 minutes and counted as failed. The simulator job runs once each time the
 label is added; later pushes skip it. To run it again, remove the label and
 add it back. It is not a required check.
+
+### Which build a pull request gets
+
+The simulator job computes Expo's native fingerprint first: one hash of the
+packages with native code, `app.config.ts`, its plugins and images. Its log
+and the run's summary page then say which path it took, on a line starting
+`build path:`.
+
+- **Bundle swap.** The change touches only screens and other JavaScript, so
+  the fingerprint is the one `main` last built. The job restores that `.app`,
+  bundles this change's JavaScript the way the Release build does, and puts
+  it in the app (`scripts/ios-swap-bundle.sh`). No CocoaPods, no Xcode build.
+  The job fails if the app is left without a new bundle, and the tabs flow,
+  which always runs, shows that the app still starts.
+- **Full native build.** The change touches a package, `app.config.ts` or a
+  plugin, so no saved `.app` matches. The job generates the iOS project and
+  builds it as before, with ccache restored from `main`: ccache knows a
+  compiled file by its contents, so it still hits after the project is
+  generated afresh. The log prints ccache's hit counts after the build.
+
+A pull request can restore only what was saved on `main` or on its own
+branch, so `main` is where the caches come from:
+
+- **A push to `main`** that touches the app runs the same job with no flows.
+  It builds the app and saves the CocoaPods cache, the Xcode build cache, the
+  ccache folder and the `.app`. When the `.app` for the fingerprint is
+  already saved, which is every push that changes only JavaScript, it ends in
+  a few minutes and saves nothing.
+- **The weekly run** always does a full native build, and saves again
+  whatever has expired. GitHub drops a cache nobody has used for seven days.
+
+Each cache has one entry per key: the `.app` and the ccache folder per
+fingerprint, the other two per `package-lock.json` and `app.config.ts`. A
+pull request saves one only when `main` has nothing under its key, which
+takes a change to the native code. Each release changes the fingerprint,
+because the version in `app.config.ts` is part of it, so the first push after
+a release is a full build.
+
+The saved `.app` is only as good as the fingerprint. When you change how the
+job builds the app (the `xcodebuild` arguments in the workflow), raise
+`SIM_APP_RECIPE` there so no `.app` built the old way is reused.
 
 ### Which flows run when
 
