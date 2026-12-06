@@ -1,0 +1,121 @@
+# Signs in to the demo build as EMAIL and takes a screenshot of Calendar and an
+# event's page. ROLE is "member", "leader" or "admin": a member gets no add
+# button and no event actions. A leader and the church admin lead the group
+# the app opens on, so they add an event, edit its title from the event's
+# menu, and delete it again, with a screenshot of the form, the menu and the
+# delete confirmation. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-calendar
+- extendedWaitUntil:
+    visible:
+      id: "calendar-subscribe"
+    timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible: "Add event"
+      - takeScreenshot: ${SHOT}-1-calendar
+      - scrollUntilVisible:
+          element:
+            text: ".*Weekly Group Meeting.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: ".*Weekly Group Meeting.*"
+      - scrollUntilVisible:
+          element:
+            id: "event-subscribe"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - assertNotVisible: "Event actions"
+      - takeScreenshot: ${SHOT}-2-event
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - takeScreenshot: ${SHOT}-1-calendar
+      - tapOn: "Add event"
+      - extendedWaitUntil:
+          visible: "Posting to .*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-add-event
+      - tapOn:
+          id: "event-title"
+      - inputText: "Practice supper"
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible:
+            id: "calendar-subscribe"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: ".*Practice supper.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-3-calendar-added
+      - tapOn: ".*Practice supper.*"
+      - extendedWaitUntil:
+          visible: "Event actions"
+          timeout: 30000
+      - tapOn: "Event actions"
+      - extendedWaitUntil:
+          visible: "Delete event"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-4-event-menu
+      - tapOn: "Edit event"
+      - extendedWaitUntil:
+          visible:
+            id: "event-title"
+          timeout: 30000
+      - tapOn:
+          id: "event-title"
+      - eraseText: 30
+      - inputText: "Practice potluck"
+      - takeScreenshot: ${SHOT}-5-edit-event
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "Practice potluck"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-event-saved
+      - tapOn: "Event actions"
+      - extendedWaitUntil:
+          visible: "Delete event"
+          timeout: 10000
+      - tapOn: "Delete event"
+      - extendedWaitUntil:
+          visible: "Delete this event?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-7-delete-confirm
+      - tapOn:
+          text: "Delete event"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: "calendar-subscribe"
+          timeout: 30000
+      - assertNotVisible: ".*Practice potluck.*"

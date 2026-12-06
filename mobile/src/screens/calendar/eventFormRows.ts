@@ -1,0 +1,359 @@
+import { DateTime } from "luxon";
+
+import type { EditableEvent, SharingColumns } from "@/data/eventColumns";
+import type { Event } from "@/data/types";
+import { eventSharing, hasOwnSharing, SHARE_ALL, sharingColumns, type CalendarSharing } from "@/shared/calendarSharing";
+import { addHour, isValidEndTime } from "@/shared/datetimeLocal";
+import type { GroupReminders } from "@/shared/eventReminders";
+import { nextWholeHour } from "@/shared/eventTimes";
+import { meetingFieldErrors } from "@/shared/meetingFields";
+import { occurrenceEndTime } from "@/shared/recurrence";
+import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
+
+export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
+export type RecurrenceEndMode = "never" | "count" | "until";
+
+export const RECURRENCE_LABELS: Record<RecurrenceFrequency, string> = {
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
+  yearly: "Yearly",
+};
+
+export const END_MODE_LABELS: Record<RecurrenceEndMode, string> = {
+  never: "Never",
+  count: "After a number of times",
+  until: "On a date",
+};
+
+/** The form as typed. Times are datetime-local values on the church's clock, as on the web. */
+export type EventFormValues = {
+  title: string;
+  description: string;
+  location: string;
+  start: string;
+  end: string;
+  rsvp: boolean;
+  repeats: boolean;
+  frequency: RecurrenceFrequency;
+  endMode: RecurrenceEndMode;
+  count: string;
+  until: string;
+  meetingUrl: string;
+  meetingId: string;
+  passcode: string;
+  showOnHome: boolean;
+  leadMinutes: string;
+  ownSharing: CalendarSharing | null;
+  reminderDays: number;
+};
+
+export type EventFormErrors = {
+  title?: string;
+  end_time?: string;
+  recurrence_count?: string;
+  recurrence_until?: string;
+  meeting_url?: string;
+};
+
+/** What Add event starts with; `date` ("YYYY-MM-DD") starts it at 9:00 that day, as the web's ?date= does. */
+export function newEventValues(zone: string, reminders: GroupReminders, date?: string | null, now?: Date): EventFormValues {
+  const start = date ? `${date.split("T")[0]}T09:00` : nextWholeHour(zone, now);
+  return {
+    title: "",
+    description: "",
+    location: "",
+    start,
+    end: addHour(start),
+    rsvp: true,
+    repeats: false,
+    frequency: "weekly",
+    endMode: "never",
+    count: "4",
+    until: "",
+    meetingUrl: "",
+    meetingId: "",
+    passcode: "",
+    showOnHome: true,
+    leadMinutes: "15",
+    ownSharing: null,
+    reminderDays: reminders.defaultDays,
+  };
+}
+
+/** The start and end as loaded: the date's own when the form was opened for one date of a series. */
+export function loadedTimes(event: Event, occurrence: string | null, zone: string): { start: string; end: string } {
+  if (occurrence) {
+    const occurrenceEnd = occurrenceEndTime(event, occurrence);
+    return {
+      start: isoToLocalInput(occurrence, zone),
+      end: occurrenceEnd ? isoToLocalInput(occurrenceEnd, zone) : "",
+    };
+  }
+  return {
+    start: isoToLocalInput(event.start_time, zone),
+    end: event.end_time ? isoToLocalInput(event.end_time, zone) : "",
+  };
+}
+
+/** What Edit event starts with, from the stored row. */
+export function editEventValues(
+  event: EditableEvent,
+  loaded: { start: string; end: string },
+  groupSharing: CalendarSharing | null,
+): EventFormValues {
+  return {
+    title: event.title,
+    description: event.description ?? "",
+    location: event.location ?? "",
+    start: loaded.start,
+    end: isValidEndTime(loaded.start, loaded.end) ? loaded.end : addHour(loaded.start),
+    rsvp: event.is_rsvp_enabled ?? true,
+    repeats: !!event.recurrence_frequency,
+    frequency: event.recurrence_frequency ?? "weekly",
+    endMode: event.recurrence_end_mode ?? "never",
+    count: String(event.recurrence_count ?? 4),
+    until: "",
+    meetingUrl: event.meeting_url ?? "",
+    meetingId: event.meeting_id ?? "",
+    passcode: event.meeting_passcode ?? "",
+    showOnHome: event.meeting_show_on_dashboard ?? true,
+    leadMinutes: String(event.meeting_lead_minutes ?? 15),
+    ownSharing: hasOwnSharing(event) ? eventSharing(groupSharing ?? SHARE_ALL, event) : null,
+    reminderDays: event.reminder_days_before,
+  };
+}
+
+/** A new start moves an end that still sits at its suggested hour, or one the new start passed. */
+export function withStart(values: EventFormValues, start: string, editing: boolean): EventFormValues {
+  const suggested = addHour(values.start);
+  const follows = !values.end || values.end === suggested || (editing && !isValidEndTime(start, values.end));
+  return { ...values, start, end: follows ? addHour(start) : values.end };
+}
+
+/** Add event's checks, with the web's words. */
+export function newEventErrors(values: EventFormValues): EventFormErrors {
+  const found: EventFormErrors = {};
+  if (!values.title.trim()) found.title = "Enter a title.";
+  if (!isValidEndTime(values.start, values.end)) found.end_time = "Enter an end time after the start time.";
+  const count = Number(values.count);
+  if (values.repeats && values.endMode === "count" && (!Number.isInteger(count) || count < 2 || count > 999)) {
+    found.recurrence_count = "Enter a number from 2 to 999.";
+  }
+  if (values.repeats && values.endMode === "until") {
+    if (!values.until) found.recurrence_until = "Enter the date the event stops repeating.";
+    else if (new Date(values.until).getTime() < new Date(values.start).getTime()) {
+      found.recurrence_until = "Enter a date on or after the first event.";
+    }
+  }
+  return { ...found, ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode) };
+}
+
+/** Edit event's checks; one date of a series, or a date moved on its own, saves no meeting, so its fields aren't checked. */
+export function editEventErrors(values: EventFormValues, oneDate: boolean): EventFormErrors {
+  const found: EventFormErrors = {};
+  if (!values.title.trim()) found.title = "Enter a title.";
+  if (!isValidEndTime(values.start, values.end)) found.end_time = "Enter an end time after the start time.";
+  return oneDate ? found : { ...found, ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode) };
+}
+
+export const hasErrors = (errors: EventFormErrors) => Object.values(errors).some(Boolean);
+
+const orNull = (text: string) => text.trim() || null;
+
+/** The events row Add event inserts, field for field as the web's. */
+export type EventInsert = {
+  title: string;
+  description: string | null;
+  location: string | null;
+  start_time: string;
+  end_time: string | null;
+  group_id: string;
+  calendar_id: string;
+  is_rsvp_enabled: boolean;
+  created_by: string;
+  recurrence_frequency: RecurrenceFrequency | null;
+  recurrence_interval: 1;
+  recurrence_end_mode: RecurrenceEndMode | null;
+  recurrence_count: number | null;
+  recurrence_until: string | null;
+  meeting_url: string | null;
+  meeting_id: string | null;
+  meeting_passcode: string | null;
+  meeting_show_on_dashboard: boolean;
+  meeting_lead_minutes: number;
+  reminder_days_before: number;
+} & SharingColumns;
+
+/**
+ * The row before the group's calendar is known: the backend looks it up, or adds it for a group
+ * that has none, and sets `calendar_id` and `created_by` as the web does.
+ */
+export type NewEvent = Omit<EventInsert, "calendar_id" | "created_by">;
+
+export function newEventRow(values: EventFormValues, groupId: string, zone: string): NewEvent {
+  const repeats = values.repeats;
+  return {
+    title: values.title,
+    description: values.description || null,
+    location: orNull(values.location),
+    start_time: localToUTCISO(values.start, zone),
+    end_time: values.end ? localToUTCISO(values.end, zone) : null,
+    group_id: groupId,
+    is_rsvp_enabled: values.rsvp,
+    recurrence_frequency: repeats ? values.frequency : null,
+    recurrence_interval: 1,
+    recurrence_end_mode: repeats ? values.endMode : null,
+    recurrence_count: repeats && values.endMode === "count" ? Number(values.count) : null,
+    recurrence_until: repeats && values.endMode === "until" ? localToUTCISO(values.until, zone) : null,
+    meeting_url: orNull(values.meetingUrl),
+    meeting_id: orNull(values.meetingId),
+    meeting_passcode: orNull(values.passcode),
+    meeting_show_on_dashboard: values.showOnHome,
+    meeting_lead_minutes: Number(values.leadMinutes),
+    reminder_days_before: values.reminderDays,
+    ...sharingColumns(values.ownSharing),
+  };
+}
+
+export type EventUpdate = Partial<Omit<EventInsert, "group_id" | "calendar_id" | "created_by">>;
+
+/** `local` moved by as far as it sits from `from`, onto `onto`; all three are datetime-local values. */
+function rebase(local: string, from: string, onto: string): string {
+  const at = (value: string) => DateTime.fromISO(value, { zone: "utc" });
+  return at(onto).plus(at(local).diff(at(from))).toFormat("yyyy-MM-dd'T'HH:mm");
+}
+
+/**
+ * Every date of an event, a one-off, or a date already moved on its own. A time the leader left
+ * alone keeps its stored instant: read back, an autumn hour that repeats is its first occurrence.
+ * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
+ * its first date and its length. What calendar apps get is saved only once the leader changed it,
+ * and a moved date follows its series for that, the reminder and the online meeting.
+ */
+export function eventUpdate(
+  event: Pick<Event, "series_id">,
+  values: EventFormValues,
+  loaded: { start: string; end: string },
+  zone: string,
+  sharingTouched: boolean,
+  seriesStart: string | null = null,
+): EventUpdate {
+  const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
+  return {
+    title: values.title,
+    description: values.description || null,
+    location: orNull(values.location),
+    ...(values.start !== loaded.start ? { start_time: stored(values.start) } : {}),
+    ...(values.end !== loaded.end ? { end_time: values.end ? stored(values.end) : null } : {}),
+    is_rsvp_enabled: values.rsvp,
+    ...(event.series_id
+      ? {}
+      : {
+          meeting_url: orNull(values.meetingUrl),
+          meeting_id: orNull(values.meetingId),
+          meeting_passcode: orNull(values.passcode),
+          meeting_show_on_dashboard: values.showOnHome,
+          meeting_lead_minutes: Number(values.leadMinutes),
+          reminder_days_before: values.reminderDays,
+          ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
+        }),
+  };
+}
+
+/** The row that replaces one date of a series; created_by is the signed-in member's, set by the backend. */
+export type DateOnlyRow = {
+  title: string;
+  description: string | null;
+  location: string | null;
+  start_time: string;
+  end_time: string | null;
+  group_id: string;
+  calendar_id: string | null;
+  is_rsvp_enabled: boolean;
+  recurrence_frequency: null;
+  recurrence_interval: 1;
+  recurrence_end_mode: null;
+  recurrence_count: null;
+  recurrence_until: null;
+  series_id: string;
+  series_occurrence_date: string;
+};
+
+/**
+ * This date only: a row of its own for the date, which the series then skips. It keeps the date's
+ * own times and inherits the series' group, calendar and meeting, as the web's does.
+ */
+export function dateOnlyRow(series: Event, occurrence: string, values: EventFormValues, groupId: string): DateOnlyRow {
+  const start = new Date(occurrence).toISOString();
+  return {
+    title: values.title,
+    description: values.description || null,
+    location: orNull(values.location),
+    start_time: start,
+    end_time: occurrenceEndTime(series, occurrence),
+    group_id: groupId,
+    calendar_id: series.calendar_id,
+    is_rsvp_enabled: values.rsvp,
+    recurrence_frequency: null,
+    recurrence_interval: 1,
+    recurrence_end_mode: null,
+    recurrence_count: null,
+    recurrence_until: null,
+    series_id: series.id,
+    series_occurrence_date: start,
+  };
+}
+
+/** The row that removes one date of a series; created_by is set by the backend. */
+export type CancelledDateRow = {
+  title: string;
+  start_time: string;
+  end_time: string | null;
+  group_id: string;
+  calendar_id: string | null;
+  series_id: string;
+  series_occurrence_date: string;
+  is_cancelled: true;
+};
+
+export function cancelledDateRow(series: Event, occurrence: string): CancelledDateRow {
+  const start = new Date(occurrence).toISOString();
+  return {
+    title: series.title,
+    start_time: start,
+    end_time: occurrenceEndTime(series, start),
+    group_id: series.group_id,
+    calendar_id: series.calendar_id,
+    series_id: series.id,
+    series_occurrence_date: start,
+    is_cancelled: true,
+  };
+}
+
+/** A date of a repeating series, as opposed to a one-off or a date already moved on its own. */
+export const isSeries = (event: Pick<Event, "recurrence_frequency" | "series_id">) =>
+  !!event.recurrence_frequency && !event.series_id;
+
+/**
+ * What changes for this date only would leave behind: its times, online meeting, reminder and
+ * calendar subscriptions are saved only for every date.
+ */
+export function everyDateOnlyChanges(
+  event: EditableEvent,
+  values: EventFormValues,
+  initial: EventFormValues,
+  sharingTouched: boolean,
+): boolean {
+  return (
+    values.start !== initial.start ||
+    values.end !== initial.end ||
+    values.meetingUrl !== (event.meeting_url ?? "") ||
+    values.meetingId !== (event.meeting_id ?? "") ||
+    values.passcode !== (event.meeting_passcode ?? "") ||
+    values.showOnHome !== initial.showOnHome ||
+    values.leadMinutes !== initial.leadMinutes ||
+    values.reminderDays !== initial.reminderDays ||
+    sharingTouched
+  );
+}

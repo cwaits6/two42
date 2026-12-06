@@ -17,6 +17,8 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { addToCalendar } from "./addToCalendar";
+import { useEventChanges } from "./calendar/eventChanges";
+import { EventManage } from "./calendar/EventManage";
 import { WhosComing } from "./calendar/WhosComing";
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
@@ -42,9 +44,12 @@ export function EventDetail({
   eventId,
   occurrence,
   onReplied,
+  manage,
 }: {
   eventId: string;
   occurrence: string | null;
+  /** Where Edit event and Delete event go for someone who manages the calendar; none when left out. */
+  manage?: "header" | "inline";
   /** Told of each saved reply, for a list beside this one that shows the same answer. */
   onReplied?: (event: Event, status: RsvpStatus | null) => void;
 }) {
@@ -68,6 +73,8 @@ export function EventDetail({
     // Even one that matches what is shown: a read still in flight may hold the answer before it.
     if (key.eventId === change.eventId && key.date === change.date) refresh();
   });
+  // An add, edit or delete saved on this phone may have changed or removed this date.
+  useEventChanges(() => refresh());
   const router = useRouter();
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
@@ -105,12 +112,18 @@ export function EventDetail({
     onReplied?.(event, next);
   }
 
+  // The date as read, which a save on this phone may have moved from the one asked for.
+  const shownDate = occurrence ? event.start_time : null;
   return (
     <View style={styles.stack}>
+      {manage === "header" ? <EventManage event={event} occurrence={shownDate} placement="header" /> : null}
       <View style={styles.head}>
-        <Text variant="eyebrow" color={colors.marigoldText}>
-          {detail.groupName.toUpperCase()}
-        </Text>
+        <View style={styles.eyebrowRow}>
+          <Text variant="eyebrow" color={colors.marigoldText} style={styles.eyebrow}>
+            {detail.groupName.toUpperCase()}
+          </Text>
+          {manage === "inline" ? <EventManage event={event} occurrence={shownDate} placement="inline" /> : null}
+        </View>
         <Text variant="title">{event.title}</Text>
         <Text variant="body">{formatEventDate(event.start_time, zone)}</Text>
         <Text variant="body" color={colors.subtle}>
@@ -217,6 +230,8 @@ export function EventDetail({
 const styles = StyleSheet.create({
   stack: { gap: space.lg },
   head: { gap: space.xs },
+  eyebrowRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  eyebrow: { flex: 1 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   choice: {
     minHeight: MIN_TARGET,

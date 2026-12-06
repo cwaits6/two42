@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react-native";
 
 import type { Event, GroupMembership } from "@/data/types";
 
+import { publishEventChange } from "./eventChanges";
 import { useEventSelection } from "./useEventSelection";
 
 const mockPush = jest.fn();
@@ -23,7 +24,7 @@ beforeEach(() => {
 
 describe("the event open beside the calendar", () => {
   it("stays open with its own group after the list moves on without it", async () => {
-    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b]), {
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
       initialProps: { events: [klass] },
     });
     await act(async () => result.current.open(klass));
@@ -37,7 +38,7 @@ describe("the event open beside the calendar", () => {
   });
 
   it("shows the list's copy of the open event once the list reads it again", async () => {
-    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b]), {
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
       initialProps: { events: [klass] },
     });
     await act(async () => result.current.open(klass));
@@ -48,9 +49,44 @@ describe("the event open beside the calendar", () => {
 
   it("pushes the event's own screen on a narrow window, in the event's group", async () => {
     mockWidth = 390;
-    const { result } = await renderHook(() => useEventSelection("g1", [klass], [a, b]));
+    const { result } = await renderHook(() => useEventSelection("g1", [klass], [a, b], [klass]));
     await act(async () => result.current.open(klass));
     expect(mockPush).toHaveBeenCalledWith(`/g/g1/calendar/in/g2/c1?occurrence=${encodeURIComponent(klass.start_time)}`);
     expect(result.current.shown).toBeNull();
+  });
+
+  it("closes a date deleted on this phone once the list reads without it", async () => {
+    const later = { ...klass, start_time: "2099-03-13T00:00:00Z" } as Event;
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
+      initialProps: { events: [klass, later] },
+    });
+    await act(async () => result.current.open(klass));
+    await act(async () => publishEventChange("deleted"));
+    expect(result.current.shown).toBe(klass);
+    await rerender({ events: [later] });
+    expect(result.current.shown).toBeNull();
+  });
+
+  it("follows a date moved on this phone to the event's nearest date", async () => {
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
+      initialProps: { events: [klass] },
+    });
+    await act(async () => result.current.open(klass));
+    await act(async () => publishEventChange("saved"));
+    const moved = { ...klass, start_time: "2099-03-07T00:00:00Z" } as Event;
+    const far = { ...klass, start_time: "2099-03-14T00:00:00Z" } as Event;
+    await rerender({ events: [far, moved] });
+    expect(result.current.shown).toBe(moved);
+  });
+
+  it("keeps a date open from another period after a change elsewhere", async () => {
+    const { result, rerender } = await renderHook(({ events }: { events: Event[] }) => useEventSelection("g1", events, [a, b], events), {
+      initialProps: { events: [klass] },
+    });
+    await act(async () => result.current.open(klass));
+    await rerender({ events: [] });
+    await act(async () => publishEventChange("deleted"));
+    await rerender({ events: [] as Event[] });
+    expect(result.current.shown).toBe(klass);
   });
 });

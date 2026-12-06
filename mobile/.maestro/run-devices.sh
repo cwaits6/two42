@@ -52,12 +52,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 #   groups     groups.yaml as a member, a leader and the church admin
 #   areas      serving-supper.yaml as a member, a leader and the church admin
 #   account    settings.yaml as a member, a leader and the church admin
+#   events     events.yaml as a member, a leader and the church admin
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas account reduce-transparency"
+every_group="setup roles directory groups areas account events reduce-transparency"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml"
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml"
 helper_flows="give.yaml lessons.yaml open-tab.yaml"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
@@ -105,9 +106,9 @@ setup|mobile/src/app/(member)/setup/*
 directory roles|mobile/src/app/(member)/g/*/directory/*
 directory roles|mobile/src/app/(member)/profile/household*
 roles|mobile/src/screens/home/*
-roles|mobile/src/screens/calendar/*
+events roles|mobile/src/screens/calendar/*
 roles|mobile/src/app/(member)/g/*/(home)/*
-roles|mobile/src/app/(member)/g/*/calendar/*
+events roles|mobile/src/app/(member)/g/*/calendar/*
 roles|mobile/src/app/(member)/g/*/group/give/*
 roles|mobile/src/app/(member)/g/*/group/lessons/*
 none|mobile/src/app/(member)/g/*/prayer/*
@@ -291,6 +292,16 @@ run_account() {
   return "$status"
 }
 
+# Calendar's add button and an event's actions: the member sees neither, and a
+# leader and the church admin add an event, edit it and delete it.
+run_events() {
+  local status=0
+  run_flow "$1" "$2-events-member$3" large events.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  run_flow "$1" "$2-events-leader$3" large events.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  run_flow "$1" "$2-events-church-admin$3" large events.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -361,6 +372,9 @@ run_shape() {
   fi
   if wants account; then
     run_account "$udid" "$slug" "" || status=1
+  fi
+  if wants events; then
+    run_events "$udid" "$slug" "" || status=1
   fi
   if [ -n "$why" ]; then
     while IFS= read -r name; do

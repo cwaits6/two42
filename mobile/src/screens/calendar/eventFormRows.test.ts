@@ -1,0 +1,278 @@
+import type { EditableEvent } from "@/data/eventColumns";
+import type { Event } from "@/data/types";
+
+import {
+  cancelledDateRow,
+  dateOnlyRow,
+  editEventErrors,
+  editEventValues,
+  eventUpdate,
+  everyDateOnlyChanges,
+  loadedTimes,
+  newEventErrors,
+  newEventRow,
+  newEventValues,
+  withStart,
+  type EventFormValues,
+} from "./eventFormRows";
+
+const ZONE = "America/Chicago";
+const REMINDERS = { enabled: true, defaultDays: 2 };
+
+const series: EditableEvent = {
+  id: "s1",
+  group_id: "g1",
+  title: "Weekly study",
+  description: "Bring a Bible.",
+  location: "The Sampleton home",
+  start_time: "2027-03-04T01:00:00.000Z",
+  end_time: "2027-03-04T02:30:00.000Z",
+  calendar_id: "cal1",
+  is_rsvp_enabled: true,
+  recurrence_frequency: "weekly",
+  recurrence_interval: 1,
+  recurrence_end_mode: "never",
+  recurrence_count: null,
+  recurrence_until: null,
+  series_id: null,
+  series_occurrence_date: null,
+  is_cancelled: false,
+  meeting_url: "https://example.zoom.us/j/1",
+  meeting_id: null,
+  meeting_passcode: null,
+  meeting_show_on_dashboard: true,
+  meeting_lead_minutes: 15,
+  reminder_days_before: 1,
+  calendar_meeting_details: null,
+  calendar_event_notes: null,
+  calendar_event_location: null,
+};
+
+const form = (fields: Partial<EventFormValues> = {}): EventFormValues => ({
+  ...newEventValues(ZONE, REMINDERS, "2027-03-10"),
+  title: "Supper",
+  ...fields,
+});
+
+describe("Add event's starting values", () => {
+  it("starts at the next whole hour on the church's clock, an hour long, with the group's reminder", () => {
+    const values = newEventValues(ZONE, REMINDERS, null, new Date("2027-03-10T15:20:00Z"));
+    expect(values.start).toBe("2027-03-10T10:00");
+    expect(values.end).toBe("2027-03-10T11:00");
+    expect(values.reminderDays).toBe(2);
+    expect(values.rsvp).toBe(true);
+    expect(values.showOnHome).toBe(true);
+    expect(values.ownSharing).toBeNull();
+  });
+
+  it("starts at 9:00 on a date it was opened for", () => {
+    expect(newEventValues(ZONE, REMINDERS, "2027-03-10T00:00").start).toBe("2027-03-10T09:00");
+  });
+
+  it("moves an end still at its suggested hour with the start, and keeps one the leader set", () => {
+    const values = form();
+    expect(withStart(values, "2027-03-10T12:00", false).end).toBe("2027-03-10T13:00");
+    const set = { ...values, end: "2027-03-10T15:00" };
+    expect(withStart(set, "2027-03-10T12:00", false).end).toBe("2027-03-10T15:00");
+    // Edit event also moves an end the new start passed.
+    expect(withStart(set, "2027-03-10T16:00", true).end).toBe("2027-03-10T17:00");
+    expect(withStart(set, "2027-03-10T16:00", false).end).toBe("2027-03-10T15:00");
+  });
+});
+
+describe("Add event's checks", () => {
+  it("passes a filled-in form", () => {
+    expect(newEventErrors(form())).toEqual({});
+  });
+
+  it("uses the web's words", () => {
+    expect(newEventErrors(form({ title: " " })).title).toBe("Enter a title.");
+    expect(newEventErrors(form({ end: "2027-03-10T08:00" })).end_time).toBe("Enter an end time after the start time.");
+    expect(newEventErrors(form({ repeats: true, endMode: "count", count: "1" })).recurrence_count).toBe(
+      "Enter a number from 2 to 999.",
+    );
+    expect(newEventErrors(form({ repeats: true, endMode: "count", count: "1000" })).recurrence_count).toBeDefined();
+    expect(newEventErrors(form({ repeats: true, endMode: "count", count: "2.5" })).recurrence_count).toBeDefined();
+    expect(newEventErrors(form({ repeats: true, endMode: "until", until: "" })).recurrence_until).toBe(
+      "Enter the date the event stops repeating.",
+    );
+    expect(newEventErrors(form({ repeats: true, endMode: "until", until: "2027-03-09T09:00" })).recurrence_until).toBe(
+      "Enter a date on or after the first event.",
+    );
+    expect(newEventErrors(form({ meetingUrl: "http://x" })).meeting_url).toBe("Enter a meeting link that starts with https://");
+    expect(newEventErrors(form({ passcode: "1234" })).meeting_url).toBe(
+      "Enter a meeting link or a meeting ID to go with the passcode.",
+    );
+  });
+
+  it("leaves the repeat fields alone when the event doesn't repeat", () => {
+    expect(newEventErrors(form({ endMode: "count", count: "1" }))).toEqual({});
+  });
+});
+
+describe("the row Add event inserts", () => {
+  it("is the web's one-off row", () => {
+    expect(newEventRow(form({ description: "", location: "  ", meetingId: " 123 " }), "g1", ZONE)).toEqual({
+      title: "Supper",
+      description: null,
+      location: null,
+      start_time: "2027-03-10T15:00:00.000Z",
+      end_time: "2027-03-10T16:00:00.000Z",
+      group_id: "g1",
+      is_rsvp_enabled: true,
+      recurrence_frequency: null,
+      recurrence_interval: 1,
+      recurrence_end_mode: null,
+      recurrence_count: null,
+      recurrence_until: null,
+      meeting_url: null,
+      meeting_id: "123",
+      meeting_passcode: null,
+      meeting_show_on_dashboard: true,
+      meeting_lead_minutes: 15,
+      reminder_days_before: 2,
+      calendar_meeting_details: null,
+      calendar_event_notes: null,
+      calendar_event_location: null,
+    });
+  });
+
+  it("carries the repeat rule for the end chosen, and only that end", () => {
+    const never = newEventRow(form({ repeats: true, frequency: "monthly", count: "6" }), "g1", ZONE);
+    expect(never).toMatchObject({ recurrence_frequency: "monthly", recurrence_end_mode: "never", recurrence_count: null, recurrence_until: null });
+    const count = newEventRow(form({ repeats: true, endMode: "count", count: "6" }), "g1", ZONE);
+    expect(count).toMatchObject({ recurrence_frequency: "weekly", recurrence_end_mode: "count", recurrence_count: 6, recurrence_until: null });
+    const until = newEventRow(form({ repeats: true, endMode: "until", until: "2027-06-01T09:00" }), "g1", ZONE);
+    expect(until).toMatchObject({ recurrence_end_mode: "until", recurrence_count: null, recurrence_until: "2027-06-01T14:00:00.000Z" });
+  });
+
+  it("saves the event's own calendar choice", () => {
+    const row = newEventRow(form({ ownSharing: { joinDetails: false, notes: true, location: true } }), "g1", ZONE);
+    expect(row).toMatchObject({ calendar_meeting_details: false, calendar_event_notes: true, calendar_event_location: true });
+  });
+});
+
+describe("Edit event", () => {
+  const occurrence = "2027-03-18T01:00:00.000Z";
+
+  it("loads a date of a series at that date's own times", () => {
+    expect(loadedTimes(series, occurrence, ZONE)).toEqual({ start: "2027-03-17T20:00", end: "2027-03-17T21:30" });
+    expect(loadedTimes(series, null, ZONE)).toEqual({ start: "2027-03-03T19:00", end: "2027-03-03T20:30" });
+  });
+
+  it("starts from the stored row, and follows the group's calendar choice until the event has its own", () => {
+    const loaded = loadedTimes(series, null, ZONE);
+    const values = editEventValues(series, loaded, { joinDetails: false, notes: true, location: true });
+    expect(values).toMatchObject({ title: "Weekly study", description: "Bring a Bible.", meetingUrl: "https://example.zoom.us/j/1", ownSharing: null, reminderDays: 1 });
+    const own = editEventValues({ ...series, calendar_event_notes: false }, loaded, { joinDetails: false, notes: true, location: true });
+    expect(own.ownSharing).toEqual({ joinDetails: false, notes: false, location: true });
+  });
+
+  it("saves every date with only the times the leader changed", () => {
+    const loaded = loadedTimes(series, null, ZONE);
+    const values = editEventValues(series, loaded, null);
+    expect(eventUpdate(series, { ...values, title: "Study" }, loaded, ZONE, false)).toEqual({
+      title: "Study",
+      description: "Bring a Bible.",
+      location: "The Sampleton home",
+      is_rsvp_enabled: true,
+      meeting_url: "https://example.zoom.us/j/1",
+      meeting_id: null,
+      meeting_passcode: null,
+      meeting_show_on_dashboard: true,
+      meeting_lead_minutes: 15,
+      reminder_days_before: 1,
+    });
+    const moved = eventUpdate(series, { ...values, start: "2027-03-03T18:00" }, loaded, ZONE, false);
+    expect(moved.start_time).toBe("2027-03-04T00:00:00.000Z");
+    expect("end_time" in moved).toBe(false);
+  });
+
+  it("moves a time changed on one date for every date onto the series' first date", () => {
+    // The series' 7:00 p.m. on March 17, after the clocks change.
+    const loaded = loadedTimes(series, "2027-03-18T00:00:00.000Z", ZONE);
+    const values = editEventValues(series, loaded, null);
+    const seriesStart = "2027-03-03T19:00";
+    const later = eventUpdate(series, { ...values, end: "2027-03-17T22:00" }, loaded, ZONE, false, seriesStart);
+    expect(later.end_time).toBe("2027-03-04T04:00:00.000Z");
+    expect("start_time" in later).toBe(false);
+    const nextDay = eventUpdate(series, { ...values, start: "2027-03-18T18:00", end: "2027-03-18T19:30" }, loaded, ZONE, false, seriesStart);
+    expect(nextDay).toMatchObject({ start_time: "2027-03-05T00:00:00.000Z", end_time: "2027-03-05T01:30:00.000Z" });
+    const titleOnly = eventUpdate(series, { ...values, title: "Study" }, loaded, ZONE, false, seriesStart);
+    expect("start_time" in titleOnly || "end_time" in titleOnly).toBe(false);
+  });
+
+  it("saves the calendar choice only once the leader changed it", () => {
+    const loaded = loadedTimes(series, null, ZONE);
+    const values = editEventValues(series, loaded, null);
+    expect(eventUpdate(series, values, loaded, ZONE, true)).toMatchObject({
+      calendar_meeting_details: null,
+      calendar_event_notes: null,
+      calendar_event_location: null,
+    });
+    expect("calendar_event_notes" in eventUpdate(series, values, loaded, ZONE, false)).toBe(false);
+  });
+
+  it("saves neither the calendar choice, the reminder nor the meeting on a date already moved on its own", () => {
+    const moved = { ...series, series_id: "s0", recurrence_frequency: null };
+    const loaded = loadedTimes(moved, null, ZONE);
+    const update = eventUpdate(moved, editEventValues(moved, loaded, null), loaded, ZONE, true);
+    expect("calendar_event_notes" in update).toBe(false);
+    expect("reminder_days_before" in update).toBe(false);
+    expect("meeting_url" in update).toBe(false);
+    expect("meeting_lead_minutes" in update).toBe(false);
+  });
+
+  it("saves this date only as the web's row of its own, at the date's times", () => {
+    const loaded = loadedTimes(series, occurrence, ZONE);
+    const values = { ...editEventValues(series, loaded, null), title: "Study at the park", location: "Park" };
+    expect(dateOnlyRow(series, occurrence, values, "g1")).toEqual({
+      title: "Study at the park",
+      description: "Bring a Bible.",
+      location: "Park",
+      start_time: occurrence,
+      end_time: "2027-03-18T02:30:00.000Z",
+      group_id: "g1",
+      calendar_id: "cal1",
+      is_rsvp_enabled: true,
+      recurrence_frequency: null,
+      recurrence_interval: 1,
+      recurrence_end_mode: null,
+      recurrence_count: null,
+      recurrence_until: null,
+      series_id: "s1",
+      series_occurrence_date: occurrence,
+    });
+  });
+
+  it("checks the meeting only when it is saved", () => {
+    const values = { ...form(), meetingUrl: "http://x" };
+    expect(editEventErrors(values, true)).toEqual({});
+    expect(editEventErrors(values, false).meeting_url).toBeDefined();
+  });
+
+  it("says when This date only would leave changes behind", () => {
+    const loaded = loadedTimes(series, occurrence, ZONE);
+    const initial = editEventValues(series, loaded, null);
+    expect(everyDateOnlyChanges(series, { ...initial, title: "Other" }, initial, false)).toBe(false);
+    expect(everyDateOnlyChanges(series, { ...initial, start: "2027-03-17T18:00" }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, { ...initial, meetingUrl: "" }, initial, false)).toBe(true);
+    expect(everyDateOnlyChanges(series, initial, initial, true)).toBe(true);
+  });
+});
+
+describe("Delete event's This date only", () => {
+  it("is the web's cancelled row for the date", () => {
+    const occurrence = "2027-03-18T01:00:00Z";
+    expect(cancelledDateRow(series as Event, occurrence)).toEqual({
+      title: "Weekly study",
+      start_time: "2027-03-18T01:00:00.000Z",
+      end_time: "2027-03-18T02:30:00.000Z",
+      group_id: "g1",
+      calendar_id: "cal1",
+      series_id: "s1",
+      series_occurrence_date: "2027-03-18T01:00:00.000Z",
+      is_cancelled: true,
+    });
+  });
+});

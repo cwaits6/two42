@@ -11,6 +11,7 @@ import type { GiveRead } from "./giving";
 import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
 import type { AboutPerson, GroupAbout } from "./about";
 import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice, NewGroup } from "./groupFinding";
+import type { EventWritesBackend } from "./eventWrites";
 import type { ServingBackend } from "./servingBackend";
 import type { SupperBackend } from "./supperBackend";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
@@ -190,4 +191,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & ServingBackend & SupperBackend;
+} & ServingBackend & SupperBackend & EventWritesBackend;

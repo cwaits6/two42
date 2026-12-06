@@ -1,0 +1,335 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { ActionSheetIOS, Alert } from "react-native";
+
+import type { EditableEvent } from "@/data/eventColumns";
+import type { Event, GroupMembership, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { backend } from "@/services";
+
+import { EventFormScreen } from "./EventForm";
+import { confirmDelete, editHref, EventManage } from "./EventManage";
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockFocused = true;
+let mockGroups: GroupMembership[] = [];
+
+jest.mock("expo-router", () => {
+  const { Pressable, Text } = jest.requireActual("react-native");
+  const button = ({ children, onPress, disabled }: { children: string; onPress: () => void; disabled?: boolean }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={children} disabled={disabled} onPress={onPress}>
+      <Text>{children}</Text>
+    </Pressable>
+  );
+  const Toolbar = Object.assign(({ children }: { children: unknown }) => children, {
+    Button: button,
+    Menu: ({ children }: { children: unknown }) => children,
+    MenuAction: button,
+  });
+  return {
+    Stack: { Screen: () => null, Toolbar },
+    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useNavigation: () => ({ setOptions: jest.fn(), isFocused: () => mockFocused }),
+    useLocalSearchParams: () => ({ groupId: "g1" }),
+    useIsFocused: () => true,
+  };
+});
+jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
+jest.mock("@expo/ui/community/datetime-picker", () => {
+  const { View } = jest.requireActual("react-native");
+  return { __esModule: true, default: (props: object) => <View {...props} /> };
+});
+jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups }) }));
+jest.mock("@/services", () => ({
+  backend: {
+    eventFormSettings: jest.fn(),
+    eventForEdit: jest.fn(),
+    addEvent: jest.fn(),
+    saveEvent: jest.fn(),
+    saveEventDate: jest.fn(),
+    cancelEventDate: jest.fn(),
+    cancelMovedDate: jest.fn(),
+    deleteEvent: jest.fn(),
+  },
+}));
+
+const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
+const member: GroupMembership = { groupId: "g1", name: "Tuesday group", isLeader: false, permissions: [], color: "#B85C38" };
+const leader = { ...member, isLeader: true };
+const manager = { ...member, permissions: ["calendar"] };
+
+const series = {
+  id: "s1",
+  group_id: "g1",
+  title: "Weekly study",
+  description: null,
+  location: null,
+  start_time: "2027-03-04T01:00:00.000Z",
+  end_time: "2027-03-04T02:30:00.000Z",
+  calendar_id: "cal1",
+  is_rsvp_enabled: true,
+  recurrence_frequency: "weekly",
+  recurrence_interval: 1,
+  recurrence_end_mode: "count",
+  recurrence_count: 1000,
+  recurrence_until: null,
+  series_id: null,
+  series_occurrence_date: null,
+  is_cancelled: false,
+  meeting_url: null,
+  meeting_id: null,
+  meeting_passcode: null,
+  meeting_show_on_dashboard: true,
+  meeting_lead_minutes: 15,
+  reminder_days_before: 1,
+  calendar_meeting_details: null,
+  calendar_event_notes: null,
+  calendar_event_location: null,
+} as EditableEvent;
+const oneOff = { ...series, id: "e1", recurrence_frequency: null, recurrence_end_mode: null, recurrence_count: null } as EditableEvent;
+const occurrence = "2027-03-18T01:00:00.000Z";
+
+function chooseFromSheet(label: string) {
+  return jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((options, callback) => {
+    callback(options.options.indexOf(label));
+  });
+}
+
+function answerAlert(label: string) {
+  return jest.spyOn(Alert, "alert").mockImplementation((_title, _message, buttons) => {
+    buttons?.find((button) => button.text === label)?.onPress?.();
+  });
+}
+
+async function open(group: GroupMembership, props: Parameters<typeof EventFormScreen>[0]) {
+  mockGroups = [group];
+  await render(
+    <GroupContext.Provider value={{ viewer, group }}>
+      <EventFormScreen {...props} />
+    </GroupContext.Provider>,
+  );
+  await act(async () => {});
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.restoreAllMocks();
+  jest.mocked(backend.eventFormSettings).mockResolvedValue({ sharing: { joinDetails: true, notes: true, location: false }, reminders: { enabled: true, defaultDays: 2 } });
+  jest.mocked(backend.eventForEdit).mockResolvedValue(series);
+  jest.mocked(backend.addEvent).mockResolvedValue({ ok: true, id: "e9" });
+  jest.mocked(backend.saveEvent).mockResolvedValue({ ok: true });
+  jest.mocked(backend.saveEventDate).mockResolvedValue({ ok: true });
+  jest.mocked(backend.cancelEventDate).mockResolvedValue({ ok: true });
+  jest.mocked(backend.deleteEvent).mockResolvedValue({ ok: true });
+  jest.mocked(backend.cancelMovedDate).mockResolvedValue({ ok: true });
+});
+
+describe("Add event", () => {
+  it("is refused to a member who can't manage the group's calendar, without reading anything", async () => {
+    await open(member, { groupId: "g1" });
+    expect(screen.getByText("Only a leader or someone with Manage calendar can change this group’s events.")).toBeTruthy();
+    expect(backend.eventFormSettings).not.toHaveBeenCalled();
+  });
+
+  it("adds an event for someone with Manage calendar and closes", async () => {
+    await open(manager, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.getByText("Posting to Tuesday group")).toBeTruthy();
+    expect(screen.getByText("Using the group’s settings: Shares join details and notes. Keeps location on the event page.")).toBeTruthy();
+    expect(screen.getByLabelText("Send a reminder, 2 days before")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).toHaveBeenCalledWith(
+      viewer,
+      manager,
+      expect.objectContaining({ title: "Supper", start_time: "2027-03-10T15:00:00.000Z", end_time: "2027-03-10T16:00:00.000Z", reminder_days_before: 2 }),
+    );
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("shows what's missing and adds nothing", async () => {
+    await open(leader, { groupId: "g1" });
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByText("Enter a title.")).toBeTruthy();
+    expect(backend.addEvent).not.toHaveBeenCalled();
+  });
+
+  it("asks for the repeat rule only once the event repeats", async () => {
+    await open(leader, { groupId: "g1", date: "2027-03-10" });
+    expect(screen.queryByText("How often")).toBeNull();
+    await fireEvent(screen.getByLabelText("Repeats"), "valueChange", true);
+    chooseFromSheet("After a number of times");
+    await fireEvent.press(screen.getByTestId("event-ends"));
+    await fireEvent.changeText(screen.getByTestId("event-count"), "6");
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Study");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.addEvent).toHaveBeenCalledWith(
+      viewer,
+      leader,
+      expect.objectContaining({ recurrence_frequency: "weekly", recurrence_end_mode: "count", recurrence_count: 6 }),
+    );
+  });
+
+  it("stays open with the web's words when the add is refused", async () => {
+    jest.mocked(backend.addEvent).mockResolvedValue({ ok: false, message: "Couldn't add the event. Try again." });
+    await open(leader, { groupId: "g1" });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(screen.getByText("Couldn't add the event. Try again.")).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("asks before Cancel throws away what was typed", async () => {
+    const alert = answerAlert("Keep editing");
+    await open(leader, { groupId: "g1" });
+    await fireEvent.press(screen.getByLabelText("Cancel"));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Supper");
+    await fireEvent.press(screen.getByLabelText("Cancel"));
+    expect(alert).toHaveBeenCalledWith("Leave without saving?", "Your changes to this event will be lost.", expect.any(Array));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Edit event", () => {
+  it("asks This date only or Every date for a date of a series, and saves the date as its own row", async () => {
+    const sheet = chooseFromSheet("This date only");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    expect(screen.queryByText("Repeats")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Study at the park");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet.mock.calls[0][0]).toMatchObject({
+      title: "Repeating event",
+      message: "You’re editing the date Wednesday, March 17, 2027. Save your changes for this date only, or for every date.",
+      options: ["This date only", "Every date", "Cancel"],
+    });
+    expect(backend.saveEventDate).toHaveBeenCalledWith(viewer, expect.objectContaining({ title: "Study at the park", series_id: "s1", start_time: occurrence }));
+    expect(backend.saveEvent).not.toHaveBeenCalled();
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("saves every date of the series on the series row", async () => {
+    chooseFromSheet("Every date");
+    await open(leader, { groupId: "g1", eventId: "s1", occurrence });
+    await fireEvent.changeText(screen.getByTestId("event-title"), "Study");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(backend.saveEvent).toHaveBeenCalledWith(viewer, "g1", "s1", expect.objectContaining({ title: "Study", reminder_days_before: 1 }));
+  });
+
+  it("saves a one-off without asking", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions");
+    await open(leader, { groupId: "g1", eventId: "e1", occurrence });
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(sheet).not.toHaveBeenCalled();
+    expect(backend.saveEvent).toHaveBeenCalledWith(viewer, "g1", "e1", expect.objectContaining({ title: "Weekly study" }));
+  });
+
+  it("says when the event is gone", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(null);
+    await open(leader, { groupId: "g1", eventId: "e1" });
+    expect(screen.getByText("This event isn’t on the calendar any more.")).toBeTruthy();
+  });
+});
+
+describe("the event's actions", () => {
+  const shown = { ...series, start_time: occurrence, end_time: "2027-03-18T02:30:00.000Z" } as Event;
+  const done = jest.fn();
+
+  it("are not shown to a member", async () => {
+    await render(
+      <GroupContext.Provider value={{ viewer, group: member }}>
+        <EventManage event={shown} occurrence={occurrence} placement="header" />
+      </GroupContext.Provider>,
+    );
+    expect(screen.queryByLabelText("Edit event")).toBeNull();
+  });
+
+  it("open Edit event on the series with the date", async () => {
+    await render(
+      <GroupContext.Provider value={{ viewer, group: leader }}>
+        <EventManage event={shown} occurrence={occurrence} placement="header" />
+      </GroupContext.Provider>,
+    );
+    await fireEvent.press(screen.getByLabelText("Edit event"));
+    expect(mockPush).toHaveBeenCalledWith(editHref("g1", shown, occurrence));
+    expect(editHref("g1", shown, occurrence)).toEqual({
+      pathname: "/g/[groupId]/calendar/edit/[eventId]",
+      params: { groupId: "g1", eventId: "s1", in: "g1", occurrence },
+    });
+    expect(editHref("g1", { ...shown, series_id: "s0", recurrence_frequency: null }, occurrence)).toEqual({
+      pathname: "/g/[groupId]/calendar/edit/[eventId]",
+      params: { groupId: "g1", eventId: "s1", in: "g1" },
+    });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("close the event's page after a delete only while it is shown (shown: %s)", async (focused, backs) => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.deleteEvent).mockResolvedValue({ ok: true });
+    answerAlert("Delete event");
+    mockFocused = focused;
+    await render(
+      <GroupContext.Provider value={{ viewer, group: leader }}>
+        <EventManage event={oneOff} occurrence={null} placement="header" />
+      </GroupContext.Provider>,
+    );
+    await fireEvent.press(screen.getByLabelText("Delete event"));
+    await act(async () => {});
+    mockFocused = true;
+    expect(backend.deleteEvent).toHaveBeenCalledWith(viewer, "g1", "e1");
+    expect(mockBack).toHaveBeenCalledTimes(backs);
+  });
+
+  it("delete one date of a series with a cancelled row", async () => {
+    const sheet = chooseFromSheet("This date only");
+    await confirmDelete(viewer, leader, shown, occurrence, done);
+    await act(async () => {});
+    expect(sheet.mock.calls[0][0]).toMatchObject({
+      title: "Delete which dates?",
+      message: "This event repeats. Delete only the Wednesday, March 17, 2027 date, or every date?",
+      options: ["This date only", "All dates", "Cancel"],
+    });
+    expect(backend.cancelEventDate).toHaveBeenCalledWith(viewer, expect.objectContaining({ series_id: "s1", start_time: occurrence, is_cancelled: true }));
+    expect(done).toHaveBeenCalledWith({ ok: true });
+  });
+
+  it("confirm All dates with how many are still to come", async () => {
+    chooseFromSheet("All dates");
+    const alert = answerAlert("Delete all dates");
+    await confirmDelete(viewer, leader, shown, occurrence, done);
+    await act(async () => {});
+    expect(alert.mock.calls[0][0]).toBe("Delete every date?");
+    expect(alert.mock.calls[0][1]).toMatch(/^This deletes every date of this repeating event, including \d+ dates still to come\.$/);
+    expect(backend.deleteEvent).toHaveBeenCalledWith(viewer, "g1", "s1");
+  });
+
+  it("confirm a one-off once", async () => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    const alert = answerAlert("Delete event");
+    await confirmDelete(viewer, leader, oneOff, null, done);
+    await act(async () => {});
+    expect(alert).toHaveBeenCalledWith("Delete this event?", "This can’t be undone.", expect.any(Array));
+    expect(backend.deleteEvent).toHaveBeenCalledWith(viewer, "g1", "e1");
+  });
+
+  it("cancel a date moved on its own rather than delete it, so the series' date stays deleted", async () => {
+    const moved = { ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence } as EditableEvent;
+    jest.mocked(backend.eventForEdit).mockResolvedValue(moved);
+    answerAlert("Delete event");
+    await confirmDelete(viewer, leader, moved, null, done);
+    await act(async () => {});
+    expect(backend.cancelMovedDate).toHaveBeenCalledWith(viewer, "g1", "e4");
+    expect(backend.deleteEvent).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith({ ok: true });
+  });
+
+  it("delete nothing when the alert is cancelled", async () => {
+    answerAlert("Cancel");
+    await confirmDelete(viewer, leader, shown, null, done);
+    await act(async () => {});
+    expect(backend.deleteEvent).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
+  });
+});
