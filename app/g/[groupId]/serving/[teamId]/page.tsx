@@ -357,6 +357,10 @@ export default async function ServingSchedulePage({
             canSignUp={canSignUp}
             canManage={canManageServing}
             canAssign={canAssign}
+            // The Directory's Add member check, so a team lead without Manage members doesn't get it.
+            canAddNew={canAssign && can(group, "members")}
+            groupId={group.id}
+            groupName={group.name}
             teamMembers={
               canAssign
                 ? rosterMembers.map((m) => ({ id: m.id, name: personName(m), hasLogin: m.has_login !== false }))

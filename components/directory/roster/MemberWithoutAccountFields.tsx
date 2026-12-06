@@ -148,3 +148,40 @@ export function MemberWithoutAccountFields({
     </div>
   );
 }
+
+interface InviteToTwo42CheckboxProps {
+  idPrefix: string;
+  /** The email as entered. The checkbox shows only once there is one. */
+  email: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+/** Whether to send the email that sets up their account once they are added. */
+export function InviteToTwo42Checkbox({ idPrefix, email, checked, disabled, onChange }: InviteToTwo42CheckboxProps) {
+  if (!email.trim()) return null;
+  const id = `${idPrefix}-invite`;
+  return (
+    <div className="space-y-1">
+      <label
+        htmlFor={id}
+        className="flex min-h-11 cursor-pointer items-center gap-3 py-1 text-base font-medium text-foreground"
+      >
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-describedby={`${id}-hint`}
+          className="size-5 shrink-0 accent-brand-primary"
+        />
+        Invite them to two42
+      </label>
+      <p id={`${id}-hint`} className="text-base text-muted-foreground">
+        We email them a link to set up their account.
+      </p>
+    </div>
+  );
+}

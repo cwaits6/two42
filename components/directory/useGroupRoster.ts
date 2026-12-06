@@ -12,7 +12,7 @@ import type {
   WithoutAccountDraft,
   WithoutAccountErrors,
 } from "@/components/directory/roster/MemberWithoutAccountFields";
-import type { AddMemberWithoutAccountResponse } from "@/app/api/groups/[groupId]/members/without-account/response";
+import { addMemberWithoutAccount } from "@/components/directory/roster/withoutAccountClient";
 
 export interface RosterMembership {
   id: string;
@@ -50,7 +50,9 @@ export interface GroupRoster {
    * in the group; `errors` are messages for the fields, and can come with
    * `added` when only a contact detail was refused.
    */
-  addWithoutAccount: (draft: WithoutAccountDraft) => Promise<{ added: boolean; errors: WithoutAccountErrors | null }>;
+  addWithoutAccount: (
+    draft: WithoutAccountDraft,
+  ) => Promise<{ added: boolean; id: string | null; errors: WithoutAccountErrors | null }>;
   /** Saves the name, email and phone of a member without an account. */
   editWithoutAccount: (profileId: string, draft: WithoutAccountDraft) => Promise<WithoutAccountErrors | null>;
   setRole: (membershipId: string, role: GroupRole) => Promise<string | null>;
@@ -260,24 +262,11 @@ export function useGroupRoster(groupId: string | null): GroupRoster {
 
   const addWithoutAccount = useCallback(
     async (draft: WithoutAccountDraft) => {
-      if (!groupId) return { added: false, errors: { firstName: "No group is selected." } };
-      let response: Response;
-      let body: AddMemberWithoutAccountResponse;
-      try {
-        response = await fetch(`/api/groups/${groupId}/members/without-account`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(draft),
-        });
-        body = (await response.json()) as AddMemberWithoutAccountResponse;
-      } catch {
-        return { added: false, errors: { firstName: "Could not add this member." } };
-      }
-      const added = response.ok && Boolean(body.id);
+      if (!groupId) return { added: false, id: null, errors: { firstName: "No group is selected." } };
+      const { id, errors } = await addMemberWithoutAccount(groupId, draft);
+      const added = id !== null;
       if (added) await reload();
-      const message = body.error ?? (added ? null : "Could not add this member.");
-      const errors = message ? { [body.field ?? "firstName"]: message } : null;
-      return { added, errors };
+      return { added, id, errors };
     },
     [groupId, reload],
   );

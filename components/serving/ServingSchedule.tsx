@@ -17,7 +17,12 @@ import { failureMessage } from "@/lib/errorCopy";
 import { CheckCircle2, X } from "lucide-react";
 import { bookingMessage, type BookingOutcome } from "@/lib/serving/bookingOutcome";
 import { formatMonth, formatMonthDay, formatServingDate, openDatesAfter } from "@/lib/serving/dates";
+import type {
+  WithoutAccountDraft,
+  WithoutAccountErrors,
+} from "@/components/directory/roster/MemberWithoutAccountFields";
 import { AssignDialog, type AssignableMember } from "./AssignDialog";
+import { addSomeoneNew, assignToDate } from "./addSomeoneNew";
 import { SignupChoices, signupTitle, type SignupChoice } from "./SignupChoices";
 
 export interface ScheduleEntry {
@@ -51,13 +56,18 @@ interface ServingScheduleProps {
   canAssign?: boolean;
   /** The team's members, passed only with canAssign. */
   teamMembers?: AssignableMember[];
+  /**
+   * With canAssign, the viewer may also add someone new to the group: the
+   * Directory's Add member check. Needs groupId and groupName.
+   */
+  canAddNew?: boolean;
+  groupId?: string;
+  groupName?: string;
 }
 
 type Who = "both" | "me" | "spouse";
 
 const TAKEN_COPY = { 409: "Someone just signed up for that date. Thank you anyway." };
-const ASSIGN_TAKEN_COPY = { 409: "Someone is already on that date." };
-const ASSIGN_CHANGE_COPY = { 403: "Couldn't change who's serving. They signed up themselves, or are no longer on the team." };
 
 /**
  * One line per date on one card per month, with Sign up on each open date —
@@ -76,6 +86,9 @@ export function ServingSchedule({
   canManage,
   canAssign = false,
   teamMembers = [],
+  canAddNew = false,
+  groupId,
+  groupName,
 }: ServingScheduleProps) {
   const [asking, setAsking] = useState<{ date: string; extraDates: string[] } | null>(null);
   const [changing, setChanging] = useState<ScheduleEntry | null>(null);
@@ -162,29 +175,44 @@ export function ServingSchedule({
   async function assign(profileId: string) {
     if (!assigning) return;
     const { date, entry } = assigning;
-    const action = entry ? "change who's serving" : "add them to the date";
     setBusy(true);
-    try {
-      const res = await fetch("/api/serving/assignments", {
-        method: entry ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          entry ? { signupId: entry.id, profileId } : { teamId, serviceDate: date, profileId },
-        ),
-      });
-      if (res.ok) {
-        const name = teamMembers.find((m) => m.id === profileId)?.name;
-        toast.success(name ? `${name} is serving on ${short(date)}.` : "Saved.");
-        setAssigning(null);
-      } else {
-        toast.error(failureMessage(action, res.status, entry ? ASSIGN_CHANGE_COPY : ASSIGN_TAKEN_COPY));
-      }
-    } catch {
-      toast.error(failureMessage(action, "network"));
-    } finally {
-      setBusy(false);
+    const error = await assignToDate({ teamId, date, signupId: entry?.id }, profileId);
+    setBusy(false);
+    if (error) {
+      toast.error(error);
+    } else {
+      const name = teamMembers.find((m) => m.id === profileId)?.name;
+      toast.success(name ? `${name} is serving on ${short(date)}.` : "Saved.");
+      setAssigning(null);
     }
     router.refresh();
+  }
+
+  async function addNew(draft: WithoutAccountDraft, invite: boolean): Promise<WithoutAccountErrors | null> {
+    if (!assigning || !groupId) return null;
+    const { date, entry } = assigning;
+    setBusy(true);
+    const result = await addSomeoneNew({
+      groupId,
+      groupName: groupName ?? "the group",
+      teamId,
+      teamName,
+      date,
+      dateLabel: short(date),
+      signupId: entry?.id,
+      draft,
+      invite,
+    });
+    setBusy(false);
+    if (!result.ok && result.step === "add") return result.errors;
+    // Past the add, the steps that succeeded stay done, so the dialog closes
+    // and the refreshed page shows the person wherever they got to.
+    setAssigning(null);
+    if (!result.ok) toast.error(result.message);
+    else if (result.warning) toast.warning(result.message);
+    else toast.success(result.message);
+    router.refresh();
+    return null;
   }
 
   async function cancel() {
@@ -393,6 +421,7 @@ export function ServingSchedule({
           busy={busy}
           onSave={assign}
           onClose={() => setAssigning(null)}
+          addNew={canAddNew && groupId ? { groupName: groupName ?? "the group", onAdd: addNew } : undefined}
         />
       )}
 
