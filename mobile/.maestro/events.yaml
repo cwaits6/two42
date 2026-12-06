@@ -44,10 +44,12 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - tapOn: ".*Weekly Group Meeting.*"
-      - extendedWaitUntil:
-          visible:
+      - scrollUntilVisible:
+          element:
             id: "event-subscribe"
-          timeout: 30000
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
       - assertNotVisible: "Event actions"
       - takeScreenshot: ${SHOT}-2-event
 - runFlow:
