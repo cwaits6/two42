@@ -13,13 +13,14 @@ import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Failed, Loading } from "@/ui/States";
-import { stackOptions } from "@/ui/stackOptions";
+import { useStackOptions } from "@/ui/stackOptions";
 
 const ROUTE = "/setup";
 
 /** First-time setup: one stack, a screen per step, sharing one draft. */
 export default function SetupLayout() {
   const { viewer } = useMember();
+  const options = useStackOptions();
   const { state, reload } = useLoad(
     async (): Promise<SetupStart | null> => {
       if (!viewer) return null;
@@ -62,7 +63,7 @@ export default function SetupLayout() {
 
   return (
     <SetupProvider start={state.data}>
-      <Stack screenOptions={stackOptions}>
+      <Stack screenOptions={options}>
         <Stack.Screen name="index" options={{ title: SETUP_STEPS[0] }} />
         <Stack.Screen name="gender" options={{ title: SETUP_STEPS[1] }} />
         <Stack.Screen name="contact" options={{ title: SETUP_STEPS[2] }} />

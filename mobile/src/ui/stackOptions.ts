@@ -2,14 +2,26 @@ import type { Stack } from "expo-router";
 import type { ComponentProps } from "react";
 
 import { colors, fonts } from "@/theme/tokens";
+import { useScheme } from "@/theme/useScheme";
 
 type Options = NonNullable<ComponentProps<typeof Stack>["screenOptions"]>;
+type StaticOptions = Exclude<Options, (...args: never[]) => unknown>;
 
 /** Native headers in the brand type. No header background: the system draws the header, and content scrolls under it. */
-export const stackOptions: Exclude<Options, (...args: never[]) => unknown> = {
+export const stackOptions: StaticOptions = {
   headerShadowVisible: false,
   headerTitleStyle: { fontFamily: fonts.semibold, color: colors.espresso },
   headerTintColor: colors.clayText,
   headerBackButtonDisplayMode: "minimal",
   contentStyle: { backgroundColor: colors.paper },
 };
+
+/**
+ * The options every stack passes. Without a header style the navigator pins
+ * its bar to Light, and everything in the bar then resolves light colors on a
+ * dark phone, so the bar is given the phone's own setting.
+ */
+export function useStackOptions(): StaticOptions {
+  const { scheme } = useScheme();
+  return { ...stackOptions, headerUserInterfaceStyle: scheme };
+}

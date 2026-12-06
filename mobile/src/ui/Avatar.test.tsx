@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 import { usePhotoLink } from "@/data/photoLinks";
+import { palette } from "@/theme/palette";
+import { colors } from "@/theme/tokens";
 
 import { Avatar, HouseholdPhoto } from "./Avatar";
 
@@ -17,6 +19,14 @@ describe("Avatar", () => {
     await render(<Avatar initials="HM" photo={null} />);
     expect(screen.getByText("HM", HIDDEN)).toBeTruthy();
     expect(screen.queryByTestId("avatar-photo", HIDDEN)).toBeNull();
+  });
+
+  it("draws the initials in the token colors, or in the colors it is given", async () => {
+    link.mockReturnValue(null);
+    const { rerender } = await render(<Avatar initials="HM" />);
+    expect(screen.getByText("HM", HIDDEN)).toHaveStyle({ color: colors.clayDeep as string });
+    await rerender(<Avatar initials="HM" color={palette.dark.clayTint} textColor={palette.dark.clayDeep} />);
+    expect(screen.getByText("HM", HIDDEN)).toHaveStyle({ color: palette.dark.clayDeep });
   });
 
   it("lays the photo over the initials once it has a link", async () => {

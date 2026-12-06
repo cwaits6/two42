@@ -5,16 +5,19 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { groupInitials } from "@/shared/groups";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useHeaderColors } from "@/theme/useHeaderColors";
 import { Text } from "@/ui/Text";
 
 /**
  * The group's name, or All groups, at the left of a tab's header; it opens the
  * group switcher. `maxWidth` is the room the header's other buttons leave, so a
- * long name is cut short instead of running under them.
+ * long name is cut short instead of running under them. It is only ever shown
+ * in a header toolbar view, so its text takes the header's plain colors.
  */
 export function GroupChip({ all = false, maxWidth = 280 }: { all?: boolean; maxWidth?: number }) {
   const { group } = useGroup();
   const router = useRouter();
+  const header = useHeaderColors();
   return (
     <Pressable
       accessibilityRole="button"
@@ -25,12 +28,12 @@ export function GroupChip({ all = false, maxWidth = 280 }: { all?: boolean; maxW
     >
       {all ? null : (
         <View style={[styles.tile, { backgroundColor: group.color }]}>
-          <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
+          <Text variant="eyebrow" color={header.onTile} maxFontSizeMultiplier={1.2}>
             {groupInitials(group.name)}
           </Text>
         </View>
       )}
-      <Text variant="bodyStrong" numberOfLines={1} maxFontSizeMultiplier={1.4} style={styles.name}>
+      <Text variant="bodyStrong" color={header.text} numberOfLines={1} maxFontSizeMultiplier={1.4} style={styles.name}>
         {all ? "All groups" : group.name}
       </Text>
       <SymbolView name="chevron.down" size={12} tintColor={colors.muted} />

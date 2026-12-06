@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { initials } from "@/shared/names";
 import { MIN_TARGET } from "@/theme/tokens";
+import { useHeaderColors } from "@/theme/useHeaderColors";
 import { Avatar } from "@/ui/Avatar";
 
 import { GroupChip } from "./GroupChip";
@@ -13,6 +14,7 @@ import { chipMaxWidth } from "./tabHeaderLayout";
 function ProfileButton() {
   const { viewer } = useGroup();
   const router = useRouter();
+  const header = useHeaderColors();
   return (
     <Pressable
       accessibilityRole="button"
@@ -24,6 +26,8 @@ function ProfileButton() {
       <Avatar
         initials={initials({ first_name: viewer.firstName, preferred_name: viewer.preferredName, last_name: viewer.lastName })}
         size={34}
+        color={header.initialsFill}
+        textColor={header.initials}
         photo={viewer.avatarUrl}
       />
     </Pressable>
