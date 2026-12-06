@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet } from "react-native";
 
@@ -92,6 +92,7 @@ export async function confirmDelete(
 export function EventManage({ event, occurrence, placement }: { event: Event; occurrence: string | null; placement: "header" | "inline" }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
+  const navigation = useNavigation();
   const { groupId: routeGroupId } = useLocalSearchParams<{ groupId: string }>();
   if (!canManageCalendar(group)) return null;
 
@@ -103,7 +104,8 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
         return;
       }
       publishEventChange();
-      if (placement === "header") router.back();
+      // The leader may have left the page while the delete was in flight; back would close the next one.
+      if (placement === "header" && navigation.isFocused()) router.back();
     });
   };
 

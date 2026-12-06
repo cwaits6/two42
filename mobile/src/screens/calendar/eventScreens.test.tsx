@@ -11,6 +11,7 @@ import { confirmDelete, editHref, EventManage } from "./EventManage";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+let mockFocused = true;
 let mockGroups: GroupMembership[] = [];
 
 jest.mock("expo-router", () => {
@@ -28,7 +29,7 @@ jest.mock("expo-router", () => {
   return {
     Stack: { Screen: () => null, Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
-    useNavigation: () => ({ setOptions: jest.fn() }),
+    useNavigation: () => ({ setOptions: jest.fn(), isFocused: () => mockFocused }),
     useLocalSearchParams: () => ({ groupId: "g1" }),
     useIsFocused: () => true,
   };
@@ -257,6 +258,26 @@ describe("the event's actions", () => {
       pathname: "/g/[groupId]/calendar/edit/[eventId]",
       params: { groupId: "g1", eventId: "s1", in: "g1" },
     });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("close the event's page after a delete only while it is shown (shown: %s)", async (focused, backs) => {
+    jest.mocked(backend.eventForEdit).mockResolvedValue(oneOff);
+    jest.mocked(backend.deleteEvent).mockResolvedValue({ ok: true });
+    answerAlert("Delete event");
+    mockFocused = focused;
+    await render(
+      <GroupContext.Provider value={{ viewer, group: leader }}>
+        <EventManage event={oneOff} occurrence={null} placement="header" />
+      </GroupContext.Provider>,
+    );
+    await fireEvent.press(screen.getByLabelText("Delete event"));
+    await act(async () => {});
+    mockFocused = true;
+    expect(backend.deleteEvent).toHaveBeenCalledWith(viewer, "g1", "e1");
+    expect(mockBack).toHaveBeenCalledTimes(backs);
   });
 
   it("delete one date of a series with a cancelled row", async () => {
