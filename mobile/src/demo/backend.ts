@@ -653,7 +653,21 @@ export function createDemoBackend(): Backend {
         groups: groupsOf(self),
         admin: self.id === DEMO_ADMIN_ID,
       };
-    }, household),
+    }, {
+      household(id) {
+        const found = household(id);
+        if (!found) return undefined;
+        const { family_name, address_line1, city, state, postal_code, phone_home } = {
+          ...found,
+          ...householdEdits.get(found.id),
+        };
+        return { id: found.id, family_name, address_line1, city, state, postal_code, phone_home };
+      },
+      peopleIn,
+      groupName: (id) => allGroups().find((g) => g.id === id)?.name,
+      ledByAnother: (groupId, selfId) =>
+        inGroup(groupId).some((p) => p.id !== selfId && groupsOf(p).some((g) => g.id === groupId && g.leader)),
+    }),
     auth: demoAuth(state),
 
     async viewer() {

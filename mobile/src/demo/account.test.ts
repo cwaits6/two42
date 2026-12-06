@@ -91,6 +91,33 @@ describe("demo account settings", () => {
     expect(result.ok && JSON.parse(result.json).profile.first_name).toBe("Hank");
   });
 
+  it("puts the household's saved details, its added people and a joined group in the data file and the delete review", async () => {
+    const { backend, viewer } = await signedIn(MEMBER);
+    const { profile } = (await backend.ownProfile(viewer))!;
+    const householdId = profile.family_id!;
+    await backend.saveHousehold(viewer, householdId, { family_name: "Mockingham-Hale", city: "Riverton" });
+    await backend.addHouseholdPerson(householdId, {
+      first_name: "Pip",
+      last_name: "Mockingham",
+      preferred_name: null,
+      relationship: "child",
+      birth_month: null,
+      birth_day: null,
+      birth_year: null,
+      graduation_year: null,
+      is_class_member: false,
+    });
+    await expect(backend.joinGroup("c0000000-0000-0000-0000-00000000000d")).resolves.toMatchObject({ ok: true });
+    const result = await backend.exportOwnData();
+    if (!result.ok) throw new Error("expected a data file");
+    const data = JSON.parse(result.json);
+    expect(data.household).toMatchObject({ family_name: "Mockingham-Hale", city: "Riverton" });
+    expect(data.household_entries).toContainEqual({ first_name: "Pip", last_name: "Mockingham", relationship: "child" });
+    expect(data.groups).toContainEqual({ group: "Group D", role: "member" });
+    const review = await backend.deletionReview();
+    expect(review.kind === "review" && review.copy.stays[0]).toContain("Mockingham-Hale");
+  });
+
   it("reviews a member's delete with their shared household staying", async () => {
     const { backend } = await signedIn(MEMBER);
     const review = await backend.deletionReview();

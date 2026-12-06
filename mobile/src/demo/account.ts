@@ -9,10 +9,10 @@ import {
   type FeedbackKind,
 } from "@/data/accountWrites";
 import type { Backend } from "@/data/backend";
+import type { HouseholdPerson } from "@/data/types";
 import type { DeletionSummary } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 
-import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE } from "./seedPeople";
 import type { DemoHousehold } from "./types";
 
 type DemoAccount = Pick<
@@ -37,21 +37,25 @@ const ALL_ON: EmailSettings = { email_announcements: true, email_event_reminders
 type KnownHousehold = Pick<DemoHousehold, "id" | "family_name"> & {
   [K in Exclude<keyof DemoHousehold, "id" | "family_name">]: DemoHousehold[K] | null;
 };
-type HouseholdLookup = (id: string | null) => KnownHousehold | undefined;
 
-const seededHousehold: HouseholdLookup = (id) => DEMO_HOUSEHOLDS.find((h) => h.id === id);
+/** The demo church as its reads show it now, with this session's edits, joins and additions. */
+export type DemoWorld = {
+  household(id: string | null): KnownHousehold | undefined;
+  peopleIn(householdId: string): HouseholdPerson[];
+  groupName(id: string): string | undefined;
+  /** Whether someone other than `selfId` leads the group. */
+  ledByAnother(groupId: string, selfId: string): boolean;
+};
 
-const fullName = (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`;
+const fullName = (p: { first_name: string | null; last_name: string | null }) =>
+  [p.first_name, p.last_name].filter(Boolean).join(" ");
 
-/** What the web's review would name for this person, from the fixtures alone. */
-export function demoDeletionSummary(self: DemoSelf, householdOf: HouseholdLookup = seededHousehold): DeletionSummary {
-  const household = householdOf(self.family_id);
-  const others = DEMO_PEOPLE.filter((p) => p.family_id === self.family_id && p.id !== self.id);
-  const shared = others.some((p) => p.email);
-  const led = self.groups.filter((g) => g.leader).map((g) => g.id);
-  const ledAlone = led.filter(
-    (id) => !DEMO_PEOPLE.some((p) => p.id !== self.id && p.groups.some((g) => g.id === id && g.leader)),
-  );
+/** What the web's review would name for this person, from the demo church alone. */
+export function demoDeletionSummary(self: DemoSelf, world: DemoWorld): DeletionSummary {
+  const household = world.household(self.family_id);
+  const others = household ? world.peopleIn(household.id).filter((p) => p.id !== self.id) : [];
+  const shared = others.some((p) => !p.noAccount);
+  const ledAlone = self.groups.filter((g) => g.leader && !world.ledByAnother(g.id, self.id));
   return {
     name: fullName(self),
     // The demo church has one church admin.
@@ -61,7 +65,7 @@ export function demoDeletionSummary(self: DemoSelf, householdOf: HouseholdLookup
       kind: "names",
       fundsPassedOn: [],
       fundsNeedingRecipient: [],
-      groupsLosingLeader: DEMO_GROUPS.filter((g) => ledAlone.includes(g.id)).map((g) => g.name),
+      groupsLosingLeader: ledAlone.flatMap((g) => world.groupName(g.id) ?? []),
     },
     household: household
       ? { name: household.family_name, shared, entries: shared ? [] : others.map(fullName) }
@@ -69,7 +73,7 @@ export function demoDeletionSummary(self: DemoSelf, householdOf: HouseholdLookup
   };
 }
 
-export function createDemoAccount(me: () => DemoSelf, householdOf: HouseholdLookup = seededHousehold): DemoAccount {
+export function createDemoAccount(me: () => DemoSelf, world: DemoWorld): DemoAccount {
   const settings = new Map<string, EmailSettings>();
   const feedback: { personId: string; type: FeedbackKind; message: string; created_at: string }[] = [];
 
@@ -94,17 +98,17 @@ export function createDemoAccount(me: () => DemoSelf, householdOf: HouseholdLook
 
     async exportOwnData() {
       const self = me();
-      const household = householdOf(self.family_id) ?? null;
+      const household = world.household(self.family_id) ?? null;
       const data = {
         profile: { first_name: self.first_name, last_name: self.last_name, email: self.email },
         household,
-        household_entries: DEMO_PEOPLE.filter((p) => p.family_id === self.family_id && !p.email).map((p) => ({
+        household_entries: (household ? world.peopleIn(household.id) : []).filter((p) => p.noAccount).map((p) => ({
           first_name: p.first_name,
           last_name: p.last_name,
           relationship: p.relationship,
         })),
         groups: self.groups.map((g) => ({
-          group: DEMO_GROUPS.find((group) => group.id === g.id)?.name ?? null,
+          group: world.groupName(g.id) ?? null,
           role: g.leader ? "leader" : "member",
         })),
         teams: [],
@@ -125,7 +129,7 @@ export function createDemoAccount(me: () => DemoSelf, householdOf: HouseholdLook
     },
 
     async deletionReview() {
-      return reviewOf(demoDeletionSummary(me(), householdOf));
+      return reviewOf(demoDeletionSummary(me(), world));
     },
 
     async deleteOwnAccount() {
