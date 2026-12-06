@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +32,15 @@ export function InviteToTwo42Dialog({ open, onOpenChange, groupId, member, onSen
   const [email, setEmail] = useState(member.email);
   const [error, setError] = useState<string | undefined>();
   const [sending, setSending] = useState(false);
+  // Set by a refusal of the address itself. The field is disabled while
+  // sending, so focus moves once it is enabled again.
+  const [refocus, setRefocus] = useState(false);
+
+  useEffect(() => {
+    if (!refocus || sending) return;
+    document.getElementById(FIELD_ID)?.focus();
+    setRefocus(false);
+  }, [refocus, sending]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -59,6 +68,7 @@ export function InviteToTwo42Dialog({ open, onOpenChange, groupId, member, onSen
     setSending(false);
     if (!response.ok || !body.sent) {
       setError(body.error ?? "Could not send the invite.");
+      if (body.field === "email") setRefocus(true);
       return;
     }
     onSent(address);

@@ -8,7 +8,7 @@ import { isUuid } from "@/lib/groups/active";
 import { logError, logWarn } from "@/lib/log";
 import { hashToken, mintToken } from "@/lib/members/accountRequests";
 import { resolveRequestOrgId } from "@/lib/org";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import {
   INVITE_DECLINED,
   INVITE_HAS_ACCOUNT,
@@ -26,9 +26,12 @@ const failed = () => json({ error: "Could not send the invite." }, 500);
 
 /**
  * Invites a member without an account to two42. The database function decides
- * who may invite and which addresses are refused, on the caller's own client;
- * this route mints the link's token, mails it, and withdraws the request when
- * the mail never left. The address and the token are never logged.
+ * who may invite and which addresses are refused, on the caller's own client.
+ * The link's token is minted here and its hash is set on the service client
+ * once the email has left, so the caller's session can neither choose nor read
+ * it, and a link sent earlier to the same address works until then. A new
+ * request whose email never left is withdrawn. The address and the token are
+ * never logged.
  */
 export async function POST(
   request: Request,
@@ -52,12 +55,10 @@ export async function POST(
   const orgId = await resolveRequestOrgId(supabase, { label: "Invite member without an account" });
   if (!orgId) return json({ error: "Unauthorized" }, 401);
 
-  const token = mintToken();
   const { data, error } = await supabase.rpc("member_without_account_invite", {
     _group_id: groupId,
     _profile_id: profileId,
     _email: email,
-    _token_hash: hashToken(token),
   });
   if (error) {
     switch (error.code) {
@@ -93,8 +94,10 @@ export async function POST(
   }
   const ids = { user: user.id, group: groupId, profile: profileId, org: orgId, request: row.request_id };
 
-  // A link nobody received must not stay live.
+  // A request opened here for an email that never left is removed. One that was
+  // already open keeps the link sent before.
   async function withdraw() {
+    if (!row!.fresh) return;
     const { error: withdrawError } = await supabase.rpc("member_account_request_withdraw", {
       _request_id: row!.request_id,
     });
@@ -115,6 +118,7 @@ export async function POST(
     return json({ error: INVITE_LIMIT }, 429);
   }
 
+  const token = mintToken();
   try {
     await sendGroupInviteEmail(
       email,
@@ -127,6 +131,21 @@ export async function POST(
     logError("Invite member without an account: the email failed", sendError, { route: "/api/groups/[groupId]/members/[profileId]/invite", ids });
     await withdraw();
     return json({ error: INVITE_NOT_SENT }, 500);
+  }
+
+  const service = await createServiceClient();
+  const { error: armError } = await service.rpc("member_account_invite_arm", {
+    _request_id: row.request_id,
+    _org_id: orgId,
+    _token_hash: hashToken(token),
+  });
+  if (armError) {
+    logError("Invite member without an account: setting the link's token failed", armError, {
+      route: "/api/groups/[groupId]/members/[profileId]/invite",
+      ids,
+    });
+    await withdraw();
+    return failed();
   }
 
   return json({ sent: true }, 200);

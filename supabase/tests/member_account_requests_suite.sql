@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(88);
+select plan(102);
 
 do $$
 declare
@@ -178,10 +178,37 @@ begin
   return r;
 end $$;
 
-create function pg_temp.invite_sql(_group text, _who text, _email text, _token text) returns text language sql stable as $$
-  select format('select * from public.member_without_account_invite(%L, %L, %L, %L)',
-    pg_temp.id(_group), pg_temp.id(_who), _email, pg_temp.hash(_token));
+create function pg_temp.invite_sql(_group text, _who text, _email text) returns text language sql stable as $$
+  select format('select * from public.member_without_account_invite(%L, %L, %L)',
+    pg_temp.id(_group), pg_temp.id(_who), _email);
 $$;
+
+create function pg_temp.open_invite(_who text) returns uuid language sql stable as $$
+  select id from public.member_account_requests
+  where member_id = pg_temp.id(_who) and kind = 'invite' and used_at is null;
+$$;
+
+-- The server setting the emailed token's hash on a member's open invite.
+create function pg_temp.arm(_who text, _token text) returns text language sql as $$
+  select pg_temp.serve(format('select public.member_account_invite_arm(%L, %L, %L)',
+    pg_temp.open_invite(_who), pg_temp.id('org_a'), pg_temp.hash(_token)));
+$$;
+
+-- How many of a request's rows are left once _who has withdrawn it. Undone afterwards.
+create function pg_temp.left_after_withdraw(_who text, _request uuid) returns bigint language plpgsql as $$
+declare n bigint;
+begin
+  perform pg_temp.enter(_who);
+  begin
+    perform public.member_account_request_withdraw(_request);
+    set local role none;
+    select count(*) into n from public.member_account_requests where id = _request;
+    raise exception using errcode = 'P0U01';
+  exception when sqlstate 'P0U01' then null;
+  end;
+  set local role none;
+  return n;
+end $$;
 
 create function pg_temp.link_sql(_group text, _who text, _account text, _token text) returns text language sql stable as $$
   select format('select * from public.member_without_account_link_request(%L, %L, %L, %L)',
@@ -216,49 +243,48 @@ select ok(
 select is(pg_temp.try('lena', 'select 1 from public.member_account_requests'), '42501',
   'a leader cannot read the requests directly');
 select ok(
-  not has_function_privilege('anon', 'public.member_without_account_invite(uuid, uuid, text, text)', 'execute')
+  not has_function_privilege('anon', 'public.member_without_account_invite(uuid, uuid, text)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_request(uuid, uuid, uuid, text)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_confirm(text)', 'execute')
     and not has_function_privilege('anon', 'public.member_without_account_link_decline(text)', 'execute')
     and not has_function_privilege('anon', 'public.member_account_request_withdraw(uuid)', 'execute')
-    and not has_function_privilege('anon', 'public.member_account_invite_complete(uuid, uuid)', 'execute'),
+    and not has_function_privilege('anon', 'public.member_account_invite_complete(uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute'),
   'a signed-out visitor can call none of the functions');
 select ok(
   not has_function_privilege('authenticated', 'public.member_account_invite_complete(uuid, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute')
     and not has_function_privilege('authenticated', 'public.member_account_link_resolve(text)', 'execute')
-    and has_function_privilege('service_role', 'public.member_account_invite_complete(uuid, uuid)', 'execute'),
-  'only the server finishes an invite, and no client resolves a link on its own');
+    and has_function_privilege('service_role', 'public.member_account_invite_complete(uuid, uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.member_account_invite_arm(uuid, uuid, text)', 'execute'),
+  'only the server gives an invite its link or finishes it, and no client resolves a link on its own');
 
 -- ── Who may invite ──────────────────────────────────────────────────────────
-select is(pg_temp.try('pat', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test', 't-pat')), 'MA001',
+select is(pg_temp.try('pat', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test')), 'MA001',
   'a plain member cannot invite');
-select is(pg_temp.try('otto', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test', 't-otto')), 'MA001',
+select is(pg_temp.try('otto', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test')), 'MA001',
   'the leader of another group cannot invite this group''s member');
-select is(pg_temp.try('owner_b', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test', 't-b')), 'MA001',
+select is(pg_temp.try('owner_b', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test')), 'MA001',
   'another church''s admin cannot invite');
-select is(pg_temp.try('otto', pg_temp.invite_sql('g2', 'nora', 'nora@macct.example.test', 't-otto')), 'MA002',
+select is(pg_temp.try('otto', pg_temp.invite_sql('g2', 'nora', 'nora@macct.example.test')), 'MA002',
   'a leader cannot invite a member who is not in their group');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'pat', 'pat2@macct.example.test', 't-lena')), 'MA002',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'pat', 'pat2@macct.example.test')), 'MA002',
   'a person who already has an account cannot be invited');
 
 -- ── Which addresses an invite refuses ───────────────────────────────────────
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'not an address', 't-lena')), 'MA004',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'not an address')), 'MA004',
   'an invite needs an address');
-select is(
-  pg_temp.try('lena', format('select * from public.member_without_account_invite(%L, %L, %L, %L)',
-    pg_temp.id('g1'), pg_temp.id('nora'), 'nora@macct.example.test', 'not-a-hash')),
-  'MA004', 'an invite needs a token hash');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'Pat@macct.example.test', 't-lena')), 'MA003',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'Pat@macct.example.test')), 'MA003',
   'an address that already has an account in this church is refused, whatever its letter case');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'bea@macct.example.test', 't-lena')), 'MA003',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'bea@macct.example.test')), 'MA003',
   'an address that has an account in another church is refused');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'elsewhere@macct.example.test', 't-lena')), 'MA003',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'elsewhere@macct.example.test')), 'MA003',
   'an address approved in another church is refused');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'declined@macct.example.test', 't-lena')), 'MA005',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'declined@macct.example.test')), 'MA005',
   'an address a church admin declined stays refused');
-select is(pg_temp.try('owner_a', pg_temp.invite_sql('g1', 'nora', 'declined@macct.example.test', 't-admin')), 'MA005',
+select is(pg_temp.try('owner_a', pg_temp.invite_sql('g1', 'nora', 'declined@macct.example.test')), 'MA005',
   'and the invite does not undo it for a church admin either');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'waiting@macct.example.test', 't-lena')), 'MA006',
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'waiting@macct.example.test')), 'MA006',
   'an address with a request waiting in this church is refused');
 select is(
   (select email from public.profiles where id = pg_temp.id('nora')), null,
@@ -266,10 +292,31 @@ select is(
 select is(pg_temp.requests(), 0::bigint, 'and no refusal leaves a request behind');
 
 -- ── An invite ───────────────────────────────────────────────────────────────
-select is(pg_temp.try('owner_a', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test', 't-admin')), 'rows:1',
+select is(pg_temp.try('owner_a', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test')), 'rows:1',
   'a church admin can invite');
-select is(pg_temp.try('mona', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test', 't-mona'), true), 'rows:1',
+select is(pg_temp.try('mona', pg_temp.invite_sql('g1', 'nora', 'nora@macct.example.test'), true), 'rows:1',
   'a member with Manage members can invite');
+select set_config('ma.first_invite', pg_temp.open_invite('nora')::text, true);
+select set_config('ma.unarmed_hash',
+  (select token_hash from public.member_account_requests where id = pg_temp.id('first_invite')), true);
+
+-- ── Only the server gives the invite a link that works ──────────────────────
+select is(
+  pg_temp.try('mona', format('select public.member_account_invite_arm(%L, %L, %L)',
+    pg_temp.id('first_invite'), pg_temp.id('org_a'), pg_temp.hash('t-chosen'))),
+  '42501', 'whoever invited cannot set the link''s token themselves');
+select is(
+  pg_temp.serve(format('select public.member_account_invite_arm(%L, %L, %L)',
+    pg_temp.id('first_invite'), pg_temp.id('org_b'), pg_temp.hash('t-mona'))),
+  'MC002', 'the server cannot set it under another church''s id');
+select is(
+  pg_temp.serve(format('select public.member_account_invite_arm(%L, %L, %L)',
+    pg_temp.id('first_invite'), pg_temp.id('org_a'), 'not-a-hash')),
+  'MC002', 'and it must be a token hash');
+select is(
+  (select token_hash from public.member_account_requests where id = pg_temp.id('first_invite')),
+  current_setting('ma.unarmed_hash'), 'no refusal changed the request');
+select is(pg_temp.arm('nora', 't-mona'), 'done', 'the server sets the hash of the token it emailed');
 select is(
   (select row(kind, member_id, group_id, email, account_id, used_at, created_by)::text
      from public.member_account_requests where token_hash = pg_temp.hash('t-mona')),
@@ -287,12 +334,28 @@ select is(
   (select count(*) from public.member_account_requests where token_hash = 't-mona'), 0::bigint,
   'the token itself is not stored');
 
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'nora.nolan@macct.example.test', 't-lena'), true), 'rows:1',
-  'a leader can invite again at a corrected address');
+-- ── Inviting again ──────────────────────────────────────────────────────────
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'Nora@macct.example.test'), true), 'rows:1',
+  'a leader can send the invite again to the same address');
 select is(
   (select array_agg(token_hash) from public.member_account_requests where member_id = pg_temp.id('nora')),
-  array[pg_temp.hash('t-lena')],
-  'which replaces the earlier link');
+  array[pg_temp.hash('t-mona')],
+  'and the link already sent keeps working until the new email has left');
+select is(pg_temp.arm('nora', 't-resent'), 'done', 'the server then sets the new link''s hash');
+select is(
+  (select array_agg(token_hash) from public.member_account_requests where id = pg_temp.id('first_invite')),
+  array[pg_temp.hash('t-resent')],
+  'which ends the earlier link on the same request');
+
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'nora.nolan@macct.example.test'), true), 'rows:1',
+  'a leader can invite again at a corrected address');
+select is(
+  (select count(*) from public.member_account_requests
+    where member_id = pg_temp.id('nora')
+      and (id = pg_temp.id('first_invite') or token_hash = pg_temp.hash('t-resent'))),
+  0::bigint, 'which replaces the earlier request and ends its link at once');
+select is(pg_temp.requests(), 1::bigint, 'leaving one open request');
+select is(pg_temp.arm('nora', 't-lena'), 'done', 'the corrected invite gets its own link');
 
 -- ── Withdrawing ─────────────────────────────────────────────────────────────
 select is(
@@ -305,10 +368,10 @@ select is(
     (select id from public.member_account_requests where token_hash = pg_temp.hash('t-lena'))), true),
   'rows:1', 'another church withdrawing it raises nothing');
 select is(pg_temp.requests(), 1::bigint, 'and leaves it in place too');
-select is(
-  pg_temp.try('lena', format('select public.member_account_request_withdraw(%L)',
-    (select id from public.member_account_requests where token_hash = pg_temp.hash('t-lena')))),
-  'rows:1', 'whoever opened a request can withdraw it');
+select is(pg_temp.left_after_withdraw('mona', pg_temp.open_invite('nora')), 1::bigint,
+  'measured the same way, someone else''s withdrawal removes nothing');
+select is(pg_temp.left_after_withdraw('lena', pg_temp.open_invite('nora')), 0::bigint,
+  'whoever opened a request can withdraw it');
 
 -- ── Finishing an invite ─────────────────────────────────────────────────────
 select set_config('ma.invite',
@@ -349,7 +412,18 @@ select isnt(
 select is(
   pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
   'done', 'finishing it a second time changes nothing and raises nothing');
-select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'again@macct.example.test', 't-again')), 'MA002',
+update public.profiles set email_supper_club = false where id = pg_temp.id('nora');
+select is(
+  pg_temp.serve(format('select public.member_account_invite_complete(%L, %L)', pg_temp.id('invite'), pg_temp.id('org_a'))),
+  'done', 'nor does finishing it again after the person turned Supper club email off');
+select is(
+  (select email_supper_club from public.profiles where id = pg_temp.id('nora')), false,
+  'which stays off');
+select is(
+  pg_temp.serve(format('select public.member_account_invite_arm(%L, %L, %L)',
+    pg_temp.id('invite'), pg_temp.id('org_a'), pg_temp.hash('t-late'))),
+  'MC002', 'and a used invite cannot be given a new link');
+select is(pg_temp.try('lena', pg_temp.invite_sql('g1', 'nora', 'again@macct.example.test')), 'MA002',
   'and the person cannot be invited again, because they have an account');
 
 -- ── Who may ask an account to take a member over ────────────────────────────

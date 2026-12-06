@@ -5,7 +5,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import type { LinkAnswer, LinkMemberResponse } from "@/lib/members/linkAccount";
+import { failureMessage } from "@/lib/errorCopy";
+import {
+  LINK_INVALID_TEXT,
+  LINK_TRIES_TEXT,
+  type LinkAnswer,
+  type LinkMemberResponse,
+} from "@/lib/members/linkAccount";
+
+// The statuses the route answers with a meaning of its own.
+const KNOWN_FAILURES = { 404: LINK_INVALID_TEXT, 429: LINK_TRIES_TEXT };
 
 interface LinkAccountButtonsProps {
   token: string;
@@ -21,6 +30,7 @@ export function LinkAccountButtons({ token, memberName }: LinkAccountButtonsProp
   async function answer(action: LinkAnswer) {
     setBusy(action);
     setError(null);
+    const attempt = action === "confirm" ? "link this member" : "save your answer";
     let response: Response;
     let body: LinkMemberResponse;
     try {
@@ -32,12 +42,12 @@ export function LinkAccountButtons({ token, memberName }: LinkAccountButtonsProp
       body = (await response.json()) as LinkMemberResponse;
     } catch {
       setBusy(null);
-      setError("Could not save your answer. Check your connection and try again.");
+      setError(failureMessage(attempt, "network"));
       return;
     }
     setBusy(null);
     if (!response.ok) {
-      setError(body.error ?? "Could not save your answer.");
+      setError(failureMessage(attempt, response.status, KNOWN_FAILURES));
       return;
     }
     if (body.declined) {

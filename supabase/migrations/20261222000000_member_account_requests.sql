@@ -44,8 +44,8 @@ create table public.member_account_requests (
     foreign key (created_by, org_id) references public.profiles (id, org_id) on delete set null (created_by)
 );
 
--- A resend or a corrected address replaces the open request, so an earlier
--- link stops working.
+-- One open request of a kind per member: a corrected address or a delivered
+-- resend ends the earlier link.
 create unique index member_account_requests_one_open_idx
   on public.member_account_requests (member_id, kind) where used_at is null;
 create index member_account_requests_org_id_idx on public.member_account_requests (org_id);
@@ -73,12 +73,17 @@ comment on table public.member_account_requests is
 -- from the groups row and is pinned to the request org, the caller must be a
 -- church admin, a leader of the group or hold Manage members in it, and the
 -- target must be a member without an account in that group.
+--
+-- The caller never chooses or learns the link's token: a new request is stored
+-- under a hash nothing hashes to, and only member_account_invite_arm(), which
+-- the server calls once the email has left, gives it one that works. Whoever
+-- may invite could otherwise finish the setup themselves at an address they do
+-- not own.
 create function public.member_without_account_invite(
   _group_id   uuid,
   _profile_id uuid,
-  _email      text,
-  _token_hash text
-) returns table (request_id uuid, request_org_id uuid, group_name text, first_name text)
+  _email      text
+) returns table (request_id uuid, request_org_id uuid, group_name text, first_name text, fresh boolean)
   language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -88,6 +93,7 @@ declare
   _mail text := nullif(btrim(_email), '');
   _mail_norm text;
   _request uuid;
+  _fresh boolean := false;
 begin
   if auth.uid() is null then
     raise exception 'member invite rejected: no authenticated principal' using errcode = 'MA001';
@@ -109,8 +115,7 @@ begin
   end if;
 
   if _mail is null or char_length(_mail) > 254
-     or _mail !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
-     or _token_hash is null or _token_hash !~ '^[0-9a-f]{64}$' then
+     or _mail !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
     raise exception 'member invite rejected: an email address is required' using errcode = 'MA004';
   end if;
   _mail_norm := lower(_mail);
@@ -177,24 +182,68 @@ begin
      and p.org_id = _org
      and p.has_login = false;
 
-  delete from public.member_account_requests r
-  where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null;
+  -- A resend to the same address keeps the open request, so the link already
+  -- sent works until the new email has left. A different address ends it.
+  update public.member_account_requests r
+     set group_id = _group_id
+   where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null
+     and lower(r.email) = _mail_norm
+  returning r.id into _request;
 
-  insert into public.member_account_requests
-    (org_id, kind, member_id, group_id, email, token_hash, expires_at, created_by)
-  values
-    (_org, 'invite', _profile_id, _group_id, _mail, _token_hash, pg_catalog.now() + interval '14 days', auth.uid())
-  returning id into _request;
+  if _request is null then
+    delete from public.member_account_requests r
+    where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null;
 
-  return query select _request, _org, _group_name, _first;
+    insert into public.member_account_requests
+      (org_id, kind, member_id, group_id, email, token_hash, expires_at, created_by)
+    values
+      (_org, 'invite', _profile_id, _group_id, _mail,
+       pg_catalog.replace(pg_catalog.gen_random_uuid()::text || pg_catalog.gen_random_uuid()::text, '-', ''),
+       pg_catalog.now() + interval '14 days', auth.uid())
+    returning id into _request;
+    _fresh := true;
+  end if;
+
+  return query select _request, _org, _group_name, _first, _fresh;
 end;
 $$;
 
-revoke execute on function public.member_without_account_invite(uuid, uuid, text, text) from public, anon;
-grant execute on function public.member_without_account_invite(uuid, uuid, text, text) to authenticated;
+revoke execute on function public.member_without_account_invite(uuid, uuid, text) from public, anon;
+grant execute on function public.member_without_account_invite(uuid, uuid, text) to authenticated;
 
-comment on function public.member_without_account_invite(uuid, uuid, text, text) is
-  'Saves the email of a member without an account and opens the request its setup link is checked against, replacing an earlier one. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, a leader of the group or hold Manage members in it, and the target a has_login = false member of it. The link lasts 14 days. Raises MA001 (not allowed), MA002 (not such a member), MA003 (the address has an account, or is approved or invited in another church), MA004 (invalid values), MA005 (denied by a church admin) or MA006 (in use in this church).';
+comment on function public.member_without_account_invite(uuid, uuid, text) is
+  'Saves the email of a member without an account and opens the request its setup link is checked against. The caller passes no token: a new request holds a hash nothing hashes to until member_account_invite_arm() sets the emailed link''s. An open request at the same address is kept (fresh = false), so its link works until a resend is delivered; one at another address is replaced. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, a leader of the group or hold Manage members in it, and the target a has_login = false member of it. Raises MA001 (not allowed), MA002 (not such a member), MA003 (the address has an account, or is approved or invited in another church), MA004 (invalid values), MA005 (denied by a church admin) or MA006 (in use in this church).';
+
+-- ── Making an invite's link work ────────────────────────────────────────────
+-- SECURITY INVOKER and service_role only: the invite route calls it once the
+-- email has left, with the hash of the token it minted and mailed.
+create function public.member_account_invite_arm(_request_id uuid, _org_id uuid, _token_hash text)
+  returns void
+  language plpgsql set search_path = ''
+as $$
+begin
+  if _token_hash is null or _token_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'member invite arming rejected: invalid token hash' using errcode = 'MC002';
+  end if;
+
+  update public.member_account_requests r
+     set token_hash = _token_hash,
+         expires_at = pg_catalog.now() + interval '14 days'
+   where r.id = _request_id
+     and r.org_id = _org_id
+     and r.kind = 'invite'
+     and r.used_at is null;
+  if not found then
+    raise exception 'member invite arming rejected: no such open request' using errcode = 'MC002';
+  end if;
+end;
+$$;
+
+revoke execute on function public.member_account_invite_arm(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.member_account_invite_arm(uuid, uuid, text) to service_role;
+
+comment on function public.member_account_invite_arm(uuid, uuid, text) is
+  'Gives an open invite the hash of the token that was emailed, and 14 days from now. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row, which must carry the org id the caller resolved for the request that opened it. Raises MC002 for an invalid hash or when no open invite matches.';
 
 -- ── Asking an account to take the member over ───────────────────────────────
 -- Leaders and church admins only: Manage members adds and removes people, and
@@ -321,7 +370,8 @@ begin
      or auth.uid() is null
      or _row.kind <> 'link'
      or _row.used_at is not null
-     or _row.expires_at <= pg_catalog.now()
+     -- The time after the lock was taken, not when the transaction began.
+     or _row.expires_at <= pg_catalog.clock_timestamp()
      or _row.account_id is distinct from auth.uid()
      or _row.org_id is distinct from public.app_request_org_id() then
     raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
@@ -386,6 +436,15 @@ declare
   _account uuid;
   _keys text[];
 begin
+  -- The member is locked before the request, the order
+  -- member_without_account_link_request() takes them in, so the two cannot
+  -- wait on each other.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r where r.token_hash = _token_hash)
+  for update;
+
   _row := public.member_account_link_resolve(_token_hash);
   _org := _row.org_id;
   _member := _row.member_id;
@@ -508,6 +567,16 @@ as $$
 declare
   _row public.member_account_requests;
 begin
+  -- The member is locked before the request, the order
+  -- member_without_account_invite() takes them in, so the two cannot wait on
+  -- each other.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r
+    where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite')
+  for update;
+
   select r.* into _row
   from public.member_account_requests r
   where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite'
@@ -518,7 +587,7 @@ begin
   if _row.used_at is not null then
     return;
   end if;
-  if _row.expires_at <= pg_catalog.now() then
+  if _row.expires_at <= pg_catalog.clock_timestamp() then
     raise exception 'member invite completion rejected: the request has expired' using errcode = 'MC001';
   end if;
 

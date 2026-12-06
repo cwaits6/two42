@@ -84,6 +84,8 @@ export async function findMemberInvite(
 }
 
 const NO_SIGN_IN = "876000h";
+// The completion function's one refusal: the request is gone or expired, or the member's address changed.
+const REFUSED = "MC001";
 
 /**
  * Gives the invited member's auth user the address and password, then marks
@@ -118,10 +120,19 @@ export async function setUpInvitedMember(
     return failed();
   }
 
-  const { error: completeError } = await service.rpc("member_account_invite_complete", {
-    _request_id: invite.id,
-    _org_id: invite.orgId,
-  });
+  const complete = () =>
+    service.rpc("member_account_invite_complete", { _request_id: invite.id, _org_id: invite.orgId });
+  let { error: completeError } = await complete();
+  if (completeError && completeError.code !== REFUSED) {
+    // An error other than a refusal can arrive after the write committed.
+    // Repeating the call is safe and answers whether it did, so an account
+    // that finished setup is never banned below.
+    logError("Setup account: finishing the member invite failed, trying once more", completeError, {
+      route: "/api/auth/setup-account",
+      ids,
+    });
+    ({ error: completeError } = await complete());
+  }
   if (completeError) {
     logError("Setup account: finishing the member invite failed", completeError, { route: "/api/auth/setup-account", ids });
     // The profile still says the person cannot sign in, so the sign-in just given is taken back.

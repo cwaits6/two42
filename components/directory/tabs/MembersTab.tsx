@@ -237,12 +237,16 @@ function MembersTabInner() {
     return null;
   }
 
-  function closeEdit() {
-    setEditing(null);
+  function reloadSavedDetails() {
     if (detailsSaved.current) {
       detailsSaved.current = false;
       reload();
     }
+  }
+
+  function closeEdit() {
+    setEditing(null);
+    reloadSavedDetails();
   }
 
   async function confirmRemove() {
@@ -536,8 +540,9 @@ function MembersTabInner() {
           onInvite={
             editing.has_login === false
               ? () => {
+                  // The reload a saved detail is owed waits for the invite to close: it would unmount it.
                   setInviting(editing);
-                  closeEdit();
+                  setEditing(null);
                 }
               : undefined
           }
@@ -545,7 +550,7 @@ function MembersTabInner() {
             editing.has_login === false && isLeader
               ? () => {
                   setLinking(editing);
-                  closeEdit();
+                  setEditing(null);
                 }
               : undefined
           }
@@ -555,12 +560,17 @@ function MembersTabInner() {
       {inviting && scopedGroupId && (
         <InviteToTwo42Dialog
           open
-          onOpenChange={(open) => !open && setInviting(null)}
+          onOpenChange={(open) => {
+            if (open) return;
+            setInviting(null);
+            reloadSavedDetails();
+          }}
           groupId={scopedGroupId}
           member={{ id: inviting.id, name: displayName(inviting), email: inviting.email ?? "" }}
           onSent={(email) => {
             toast.success(`Invite sent to ${email}.`);
             setInviting(null);
+            detailsSaved.current = false;
             reload();
           }}
         />
@@ -568,13 +578,18 @@ function MembersTabInner() {
       {linking && scopedGroupId && (
         <LinkToAccountDialog
           open
-          onOpenChange={(open) => !open && setLinking(null)}
+          onOpenChange={(open) => {
+            if (open) return;
+            setLinking(null);
+            reloadSavedDetails();
+          }}
           groupId={scopedGroupId}
           member={{ id: linking.id, name: displayName(linking) }}
           accounts={accounts.filter((a) => a.id !== linking.id)}
           onSent={(account) => {
             toast.success(`Request sent. ${account.name} confirms by email before anything moves.`);
             setLinking(null);
+            reloadSavedDetails();
           }}
         />
       )}

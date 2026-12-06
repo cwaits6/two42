@@ -11,6 +11,8 @@ const orgId = { value: "org-a" as string | null };
 const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
 const rpcResults: Record<string, Result> = {};
 const serviceFilters: unknown[][] = [];
+const serviceRpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+let armResult: Result = { data: null, error: null };
 let accountRow: Result = { data: { email: "pat@example.test" }, error: null };
 
 const requestClient = {
@@ -21,6 +23,10 @@ const requestClient = {
   },
 };
 const serviceClient = {
+  rpc(name: string, args: Record<string, unknown>) {
+    serviceRpcCalls.push({ name, args });
+    return Promise.resolve(armResult);
+  },
   from(table: string) {
     const builder = {
       select: (columns: string) => (serviceFilters.push(["select", table, columns]), builder),
@@ -63,7 +69,9 @@ const post = (route: typeof invite | typeof link, body: unknown, groupId = GROUP
   });
 
 const INVITED = {
-  data: [{ request_id: "req-1", request_org_id: "org-a", group_name: "Tuesday Table", first_name: "Nora" }],
+  data: [
+    { request_id: "req-1", request_org_id: "org-a", group_name: "Tuesday Table", first_name: "Nora", fresh: true },
+  ],
   error: null,
 };
 const LINKED = {
@@ -86,6 +94,8 @@ const logged = () => JSON.stringify([...logError.mock.calls, ...logWarn.mock.cal
 beforeEach(() => {
   rpcCalls.length = 0;
   serviceFilters.length = 0;
+  serviceRpcCalls.length = 0;
+  armResult = { data: null, error: null };
   for (const key of Object.keys(rpcResults)) delete rpcResults[key];
   rpcResults.member_without_account_invite = INVITED;
   rpcResults.member_without_account_link_request = LINKED;
@@ -116,21 +126,27 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it("mails the setup link whose hash it stored, and never creates a service client", async () => {
+  it("mails the setup link, then stores its hash on the service client under the caller's org", async () => {
     const res = await post(invite, { email: " nora@example.test " });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ sent: true });
 
     const [call] = called("member_without_account_invite");
-    expect(call.args).toMatchObject({ _group_id: GROUP, _profile_id: MEMBER, _email: "nora@example.test" });
+    // The caller's own session is given nothing of the token.
+    expect(call.args).toEqual({ _group_id: GROUP, _profile_id: MEMBER, _email: "nora@example.test" });
     const [to, name, groupName, setupLink] = sendGroupInviteEmail.mock.calls[0] as string[];
     expect([to, name, groupName]).toEqual(["nora@example.test", "Nora", "Tuesday Table"]);
     const token = new URL(setupLink).searchParams.get("token") ?? "";
     expect(setupLink.startsWith("https://two42.example/setup-account?token=")).toBe(true);
-    expect(hashToken(token)).toBe(call.args._token_hash);
-    expect(call.args._token_hash).not.toBe(token);
+    expect(token).toHaveLength(64);
+    expect(serviceRpcCalls).toEqual([
+      {
+        name: "member_account_invite_arm",
+        args: { _request_id: "req-1", _org_id: "org-a", _token_hash: hashToken(token) },
+      },
+    ]);
     expect(reserveEmailQuota).toHaveBeenCalledWith("org-a", 1);
-    expect(createServiceClient).not.toHaveBeenCalled();
+    expect(called("member_account_request_withdraw")).toEqual([]);
   });
 
   it.each([
@@ -148,6 +164,7 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     if (message) expect(body).toEqual({ field: "email", error: message });
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
     expect(reserveEmailQuota).not.toHaveBeenCalled();
+    expect(serviceRpcCalls).toEqual([]);
   });
 
   it("stops when the request row names another org", async () => {
@@ -164,17 +181,37 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     expect((await post(invite, { email: "nora@example.test" })).status).toBe(429);
     expect(called("member_account_request_withdraw")[0].args).toEqual({ _request_id: "req-1" });
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    expect(serviceRpcCalls).toEqual([]);
+  });
+
+  it("leaves a link sent earlier in place when a resend is refused or fails", async () => {
+    rpcResults.member_without_account_invite = { data: [{ ...INVITED.data[0], fresh: false }], error: null };
+    reserveEmailQuota.mockResolvedValue(false);
+    expect((await post(invite, { email: "nora@example.test" })).status).toBe(429);
+    reserveEmailQuota.mockResolvedValue(true);
+    sendGroupInviteEmail.mockRejectedValue(new Error("smtp"));
+    expect((await post(invite, { email: "nora@example.test" })).status).toBe(500);
+    expect(called("member_account_request_withdraw")).toEqual([]);
+    expect(serviceRpcCalls).toEqual([]);
+  });
+
+  it("answers 500 and withdraws a new request when the link's hash cannot be stored", async () => {
+    armResult = { data: null, error: { code: "MC002" } };
+    const res = await post(invite, { email: "nora@example.test" });
+    expect(res.status).toBe(500);
+    expect((await res.json()).sent).toBeUndefined();
+    expect(called("member_account_request_withdraw")).toHaveLength(1);
   });
 
   it("withdraws the request when the email fails, and logs neither the token nor the address", async () => {
     sendGroupInviteEmail.mockRejectedValue(new Error("smtp"));
     expect((await post(invite, { email: "nora@example.test" })).status).toBe(500);
     expect(called("member_account_request_withdraw")).toHaveLength(1);
-    const hash = String(called("member_without_account_invite")[0].args._token_hash);
     const token = new URL(String(sendGroupInviteEmail.mock.calls[0][3])).searchParams.get("token") ?? "";
     expect(token).toHaveLength(64);
+    expect(serviceRpcCalls).toEqual([]);
     expect(logged()).not.toContain(token);
-    expect(logged()).not.toContain(hash);
+    expect(logged()).not.toContain(hashToken(token));
     expect(logged()).not.toContain("nora@example.test");
   });
 });

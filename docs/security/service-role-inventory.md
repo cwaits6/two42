@@ -349,17 +349,22 @@ client reaches it only through the functions below. Only the sha-256 of a
 link's token is stored. Nothing in this flow matches people by name or
 address: each request starts from a leader's choice on one member.
 
-All of these are `SECURITY DEFINER` with `search_path = ''`, and EXECUTE is
-revoked from `public` and `anon`.
+All of these but `member_account_invite_arm()` are `SECURITY DEFINER`; all set
+`search_path = ''`, and EXECUTE is revoked from `public` and `anon`.
 
-**`member_without_account_invite(_group_id, _profile_id, _email, _token_hash)`**
+**`member_without_account_invite(_group_id, _profile_id, _email)`**
 — EXECUTE: `authenticated`. Saves the member's email and opens the invite its
-setup link is checked against, replacing an earlier one. Actor from
+setup link is checked against. It takes no token: whoever may invite could
+otherwise pick one and finish the setup at an address they do not own. A new
+request is stored under a hash nothing hashes to (`fresh = true`), and only
+`member_account_invite_arm()` gives it a working one. An open request at the
+same address is kept (`fresh = false`), so the link already sent works until a
+resend is delivered; one at another address is replaced. Actor from
 `auth.uid()`; the org from the `groups` row, pinned against
 `app_request_org_id()` and fail-closed on NULL; the caller must pass
 `is_admin()`, `is_group_leader()` or `has_group_permission(_group_id,
 'members')`; the target must be a `has_login = false` member of that group in
-that org. The expiry (14 days) is set in the function, not passed in. Refusals:
+that org. The expiry (14 days) is set in the functions, not passed in. Refusals:
 `MA001` unknown group, another org's group or no permission, one answer for all
 three; `MA002` not such a member; `MA003` the address belongs to another auth
 user or a `has_login` profile in any org, or is approved or invited in another
@@ -376,6 +381,12 @@ must confirm; it moves nothing. Same org anchor. The caller must pass
 account must be a non-pending `has_login` profile `where org_id = ` the group's
 org, which is the cross-church refusal (`ML004`). `ML002` not allowed, `ML003`
 not a member without an account in that group. Expires in 7 days.
+
+**`member_account_invite_arm(_request_id, _org_id, _token_hash)`** — EXECUTE:
+`service_role` only, `SECURITY INVOKER`. Called by the invite route once the
+email has left, with the hash of the token it minted. Updates only an unused
+`invite` row `where id = _request_id and org_id = _org_id`, setting the hash
+and 14 days from now; `MC002` for an invalid hash or when no such row matches.
 
 **`member_account_request_withdraw(_request_id)`** — EXECUTE: `authenticated`.
 Deletes an open request only `where org_id = app_request_org_id() and
@@ -394,8 +405,9 @@ someone else's, so it says nothing about other people's links.
 account holder, signed in, in the request's org, gets past the first line: not
 the leader who asked and not a church admin. The request row is the tenant
 anchor and every statement after it is filtered by that row's `org_id`.
-Preview returns three names. Decline deletes the request. Confirm re-checks,
-under row locks, that the member is still `has_login = false` and the account
+Preview returns three names. Decline deletes the request. Confirm locks the
+member's profile before the request, the order the request function takes
+them in, then re-checks, under row locks, that the member is still `has_login = false` and the account
 still a `has_login` profile in that org, then copies the member's
 `group_members` (with labels), `team_members`, `serving_signup_attendees`,
 `supper_party_members`, `supper_replies` and `class_teachers` rows onto the
@@ -414,15 +426,18 @@ must be an `invite` in `_org_id`, an id the route read from that same row; the
 profile is updated only `where org_id = ` the row's org and only while its
 address is still the invited one (`MC001` otherwise). Sets `has_login`, turns
 event and Supper club email on, and stamps `used_at`. Repeating it on a used
-request does nothing.
+request does nothing, which is how the route learns whether a call that
+answered with an error had committed: it repeats the call once before it takes
+the sign-in back.
 
 The confirm route, `app/api/account/link-member/route.ts`, creates no service
 client: it calls confirm and decline on the cookie-bound request client, and
 is limited per token hash and network address by `lib/attemptLimit.ts`, as
 `app/api/join/[token]/route.ts` is. `app/link-account/[token]/page.tsx` reads
 the request through the preview function on that same client. The invite
-route, `app/api/groups/[groupId]/members/[profileId]/invite/route.ts`, creates
-none either.
+route, `app/api/groups/[groupId]/members/[profileId]/invite/route.ts`, opens
+the request on the request client and uses the service client for one call,
+`member_account_invite_arm()` (in the table below).
 
 Pinned by `supabase/tests/member_account_requests_suite.sql`: every refusal
 above by its SQLSTATE and by the rows it left untouched, that asking moves
@@ -1631,7 +1646,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 `supabase/tests/church_records_household_anniversary_suite.sql` and
 `tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
-## App routes and pages (35 sites)
+## App routes and pages (36 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |
 |------|--------------------------|------------------|----------------|
@@ -1654,11 +1669,12 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/api/serving/broadcast/route.ts` | Fans out email to all team members regardless of caller's RLS visibility | RLS-scoped `teams` row (`org_id` and `group_id`); the caller must lead the team or its group (a `group_members` read on the request client) | `team_members` (recipients, on `team_id`), `group_settings` (link mode, on `org_id` + `group_id`) |
 | `app/api/calendar/feed.ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); owner role re-checked; the owner's `group_members` rows are the group boundary | `group_members` (the owner's groups), `events` `.in("group_id", …)` (every repeating series whatever its start, and exception rows, cancelled ones included, by the original slot `series_occurrence_date` — they remove deleted and moved dates), `organizations` `.eq("id", org_id)` (the time zone series dates are expanded in), `group_settings` `.in("group_id", …)` (each group's calendar sharing defaults — join details, notes, location — which an event or series may override on its own row; a failed read is a 500), `serving_signups` `.in("teams.group_id", …)`, `profiles` (owner), token expiry update. A `?group=` outside the owner's groups yields an empty 200; a failed membership read is a 500 |
 | `app/api/supper-club/feed.ics/route.ts` | Bearer-token Supper club calendar link; no session. The one unscoped read is the token lookup, because the token row is what resolves the person and their org | `supper_feed_tokens` row (the SHA-256 of the token; `org_id` stamped at issuance by the cookie client's DEFAULT); owner role re-checked; the owner's own `supper_party_members` rows and their seats are the boundary | `profiles` (owner role), token expiry update, `supper_party_members` `.eq("profile_id", owner)`, `supper_seats` `.in("party_id", the owner's parties)` with `left_at` null, `group_settings` (Supper club on), `supper_rotations` (published or ended), `suppers` `.in("table_id", the owner's tables)`, `supper_party_addresses` and `supper_party_members` `.in("party_id", those suppers' hosts)`, `profiles` (host names), `organizations` (time zone) — every chain `.eq("org_id", token row's org)`. A host's address goes on a supper only under the address policy's own rule: the host is still seated at the table, and one of their suppers there is one the owner's seat was in place for (`seated_at <= starts_at`). A missing, unknown, replaced or expired token, and a failed token read, all get the same `401` with `Cache-Control: private, no-store`; the feed itself is `private, max-age=300`. The token is never logged |
-| `app/api/auth/setup-account/route.ts` | Pre-login account creation; no session yet, and the `auth.admin` API needs the service key | The `access_requests` token row looked up by `signup_token` alone (unscoped — the row is what resolves the org; `org_id` required non-null); a lookup error and no row each take the one invalid answer; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired | `auth.admin` `getUserById` / `createUser` (the row's email and name, `email_confirm`, `app_metadata.org_id` from the row) / `updateUserById` (retry of an unfinished setup only), all under the id derived from the token; `family_invites` select by the row's `invite_token` and update, `family_members` select (an invite whose member has moved to another household is skipped), `profiles` `family_id` update (zero rows fatal) and `family_members` update on the invite's `family_id`, all `.eq("org_id", row.org_id)`; `access_requests` consume on `(id, org_id, signup_token)`, then on `(id, org_id)` when that changed no row, so a token that replaced this one mid-request is retired too; `group_invites` `revoked_at` select by the row's `group_invite_id` `.eq("org_id", row.org_id)`, before the account is created and again when creating it fails, so a revoke answers expired (`handle_new_user()` is what refuses the account); with `share: true`, the person's consent through `records_intake_consent(_org_id => row.org_id, …)` in `lib/integrations/records/intake.ts`, after the link is consumed (a failure is logged and never fails the setup). A token with no `access_requests` row is looked up once more, through `findMemberInvite()` in `app/api/auth/member-invite.ts`: `member_account_requests` by `token_hash` (the sha-256 of the token) and `kind = 'invite'`, unscoped because that row is what resolves the org; then `profiles` `.eq("id", row.member_id).eq("org_id", row.org_id)`, which must still be a `has_login = false` profile at the invited address; then `auth.admin.updateUserById(row.member_id, …)` (the row's email, the password, `email_confirm`, the ban lifted) and `member_account_invite_complete(_request_id, _org_id => row.org_id)`. If that last call fails the ban is put back. No auth user and no profile is created on this path |
+| `app/api/auth/setup-account/route.ts` | Pre-login account creation; no session yet, and the `auth.admin` API needs the service key | The `access_requests` token row looked up by `signup_token` alone (unscoped — the row is what resolves the org; `org_id` required non-null); a lookup error and no row each take the one invalid answer; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired | `auth.admin` `getUserById` / `createUser` (the row's email and name, `email_confirm`, `app_metadata.org_id` from the row) / `updateUserById` (retry of an unfinished setup only), all under the id derived from the token; `family_invites` select by the row's `invite_token` and update, `family_members` select (an invite whose member has moved to another household is skipped), `profiles` `family_id` update (zero rows fatal) and `family_members` update on the invite's `family_id`, all `.eq("org_id", row.org_id)`; `access_requests` consume on `(id, org_id, signup_token)`, then on `(id, org_id)` when that changed no row, so a token that replaced this one mid-request is retired too; `group_invites` `revoked_at` select by the row's `group_invite_id` `.eq("org_id", row.org_id)`, before the account is created and again when creating it fails, so a revoke answers expired (`handle_new_user()` is what refuses the account); with `share: true`, the person's consent through `records_intake_consent(_org_id => row.org_id, …)` in `lib/integrations/records/intake.ts`, after the link is consumed (a failure is logged and never fails the setup). A token with no `access_requests` row is looked up once more, through `findMemberInvite()` in `app/api/auth/member-invite.ts`: `member_account_requests` by `token_hash` (the sha-256 of the token) and `kind = 'invite'`, unscoped because that row is what resolves the org; then `profiles` `.eq("id", row.member_id).eq("org_id", row.org_id)`, which must still be a `has_login = false` profile at the invited address; then `auth.admin.updateUserById(row.member_id, …)` (the row's email, the password, `email_confirm`, the ban lifted) and `member_account_invite_complete(_request_id, _org_id => row.org_id)`, repeated once when it answers with anything but its `MC001` refusal. If it still fails the ban is put back. No auth user and no profile is created on this path |
 | `app/api/auth/verify-token/route.ts` | Pre-login token flow; no session yet | The `access_requests` token row itself (`org_id` selected and required non-null) | Token row is the anchor; the row embeds the invite link it was issued from through the composite `group_invite_id` FK, and a revoked invite answers expired; for a link with no live row, `auth.admin.getUserById` under the id derived from the token answers "already set up"; for a live link, whether the church sends new people to its records and its name, through `lib/integrations/records/intake.ts` with the row's `org_id` (a failed read leaves the box out). A token with no `access_requests` row is looked up once more through `findMemberInvite()` in `app/api/auth/member-invite.ts`, as in the row above: `member_account_requests` by `token_hash`, then the member's `profiles` row `.eq("org_id", row.org_id)`; a used request answers "already set up" and an expired one, or one whose member has another address, answers expired |
 | `app/api/feedback/route.ts` | Rate-limit counts before and after the insert, and admin email fan-out (RLS exposes feedback only to admins) | Caller's own RLS-scoped profile | `feedback` (two counts), `profiles` (admin recipients — was a latent cross-tenant email leak; a correctness-under-change risk, not a live one at single-org scale) |
 | `app/api/group-invites/[inviteId]/revoke/route.ts` | Revoking an invite link also expires the account setup links people got from it; holders of the group's `members` permission cannot update `access_requests` | `resolveRequestOrgId()` on the cookie-bound request client; the invite is revoked on that client first, so its RLS policies prove the caller may manage it before any service write; 404 when the revoke matches no row | `access_requests` update of `token_expires_at` `.eq("org_id", orgId).eq("group_invite_id", inviteId).eq("status", "approved")`, a non-null `signup_token` and an expiry that is null or still ahead; zero rows is success |
 | `app/api/groups/[groupId]/members/without-account/route.ts` | Adding a member who does not use two42 creates an auth user, and only the admin API can create one with a chosen id, no password and a ban | The `groups` row read on the cookie-bound request client inside `resolveRequestOrgId()`'s org; the caller then inserts the `member_without_account_adds` row on that client, so its RLS policy (church admin, the group's leader, or Manage members) proves the caller may add before any service call; 403 when it refuses | No table query: `auth.admin.createUser()` only, with the id of the row just inserted. `handle_new_user()` takes the org, group and name from that row, never from the call |
+| `app/api/groups/[groupId]/members/[profileId]/invite/route.ts` | The hash of an invite's token is set by `member_account_invite_arm()`, which only `service_role` may execute, so the session that opened the invite can neither choose nor read the token | `resolveRequestOrgId()` on the cookie-bound request client, checked against the `request_org_id` that `member_without_account_invite()` returned on that same client | `member_account_invite_arm(_request_id, _org_id => orgId, _token_hash)` after the email has left; no `.from()` chain |
 | `app/api/groups/[groupId]/members/[profileId]/link/route.ts` | The email asking an account holder to confirm a link goes to that account's address, and `profiles.email` is not readable on the request client | `resolveRequestOrgId()` on the cookie-bound request client. `member_without_account_link_request()` runs on that client first and refuses unless the caller is a church admin or a leader of the group and the account is a `has_login` profile in that same org; the row it returns must carry that org id, or the route stops before any service read | `profiles` `email` `.eq("id", accountId).eq("org_id", orgId)`; a failed or empty read withdraws the request |
 | `app/api/household/link-member/route.ts` | Household manager updating another profile's `family_id` (RLS blocks cross-profile writes), then restarting that person's church records copy, which only the service key writes | Caller's own RLS-scoped profile; target's org asserted equal | `profiles` update on `(id, org_id, family_id IS NULL)`; when it linked them, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)`; all with the caller's `org_id`, a records failure logged and never failing the link |
 | `app/api/events/[id]/ics/route.ts` | Bearer-token calendar subscription; no session | `calendar_subscription_tokens` row (`org_id` stamped at issuance); the owner's membership of the event's group re-checked | `events` (404 on cross-org id; a moved date's series row read on `(id, org_id, group_id)` for its meeting details and calendar sharing; a series' exception rows on `(series_id, org_id, group_id)`), `organizations` `.eq("id", org_id)` (time zone), `group_settings` on `(org_id, group_id)` (the group's calendar sharing defaults), `group_members` (404 when the owner is not in the event's group), `profiles` (owner), token expiry update |

@@ -3143,6 +3143,9 @@ isOneToOne: false
 "join_group_apply":
 { Args: { "_actor_id": string,"_group_id": string }; Returns: string
                            },
+"member_account_invite_arm":
+{ Args: { "_org_id": string,"_request_id": string,"_token_hash": string }; Returns: undefined
+                           },
 "member_account_invite_complete":
 { Args: { "_org_id": string,"_request_id": string }; Returns: undefined
                            },
@@ -3171,8 +3174,8 @@ isOneToOne: false
 { Args: { "_request_id": string }; Returns: undefined
                            },
 "member_without_account_invite":
-{ Args: { "_email": string,"_group_id": string,"_profile_id": string,"_token_hash": string }; Returns: {
-              "first_name": string,"group_name": string,"request_id": string,"request_org_id": string
+{ Args: { "_email": string,"_group_id": string,"_profile_id": string }; Returns: {
+              "first_name": string,"fresh": boolean,"group_name": string,"request_id": string,"request_org_id": string
             }[]
                            },
 "member_without_account_link_confirm":

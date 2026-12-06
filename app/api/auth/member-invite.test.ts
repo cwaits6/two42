@@ -145,5 +145,21 @@ describe("setUpInvitedMember", () => {
     const res = await setUp();
     expect(res.status).toBe(500);
     expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the sign-in when the completion committed but its answer was lost", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { message: "fetch failed" } });
+    const res = await setUp();
+    expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(updateUserById).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the sign-in back when the completion fails twice", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
+    expect((await setUp()).status).toBe(500);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
   });
 });
