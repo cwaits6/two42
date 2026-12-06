@@ -48,9 +48,10 @@ import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
-import { createDemoServing } from "./serving";
+import { createDemoServing, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper } from "./supperClub";
+import { createDemoLinks } from "./links";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
 
@@ -644,6 +645,24 @@ export function createDemoBackend(): Backend {
     }),
     ...createDemoSupper(() => me().id),
     ...createDemoEventWrites(events),
+    ...createDemoLinks(
+      {
+        signedIn: () => !!state.session,
+        householdOf: () => profileOf(me().id).family_id,
+        joinHousehold(householdId) {
+          profileEdits.set(me().id, { ...profileEdits.get(me().id), family_id: householdId });
+        },
+        inGroup: (groupId) => groupsOf(me()).some((g) => g.id === groupId),
+        join(groupId, open) {
+          if (open) joins.push({ personId: me().id, groupId, leader: false });
+          else joinRequests.add(`${me().id}:${groupId}`);
+        },
+        groupName: (groupId) => allGroups().find((g) => g.id === groupId)?.name,
+        teamGroup: demoTeamGroup,
+      },
+      { open: OPEN_GROUP.id, approval: DEMO_GROUPS[2].id },
+      { id: DEMO_HOUSEHOLDS[0].id, name: DEMO_HOUSEHOLDS[0].family_name },
+    ),
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);

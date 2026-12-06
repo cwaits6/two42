@@ -1,5 +1,5 @@
 import * as Notifications from "expo-notifications";
-import { Stack, useRouter, type Href } from "expo-router";
+import { Stack, usePathname, useRouter, type Href } from "expo-router";
 import { useEffect } from "react";
 
 import { logWarn } from "@/log";
@@ -8,6 +8,7 @@ import { needsSetup } from "@/member/needsSetup";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
 import { openTap } from "@/push/routing";
 import { pushDevices } from "@/services";
+import { pendingLinks } from "@/shared/pendingLinks";
 import { useStackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
@@ -39,12 +40,31 @@ function useRegistration(ready: boolean) {
   }, [router, ready]);
 }
 
+/** Opens a member screen's link that arrived before sign-in, once first-time setup is out of the way. */
+function usePendingLink(ready: boolean) {
+  const router = useRouter();
+  const pathname = usePathname();
+  useEffect(() => {
+    pendingLinks.setMemberReady(ready);
+    return () => pendingLinks.setMemberReady(false);
+  }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const target = pendingLinks.takeMember();
+    // A link that launched the app signed in has already opened its screen.
+    if (target && target.split("?")[0] !== pathname) router.push(target as Href);
+    // Only the first ready render takes the link; later navigation must not reopen it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, router]);
+}
+
 function MemberStack() {
   const { viewer } = useMember();
   const inSetup = needsSetup(viewer);
   const options = useStackOptions();
   usePushTaps();
   useRegistration(!inSetup);
+  usePendingLink(!inSetup);
   return (
     <Stack screenOptions={options}>
       <Stack.Screen name="index" options={{ headerShown: false }} />

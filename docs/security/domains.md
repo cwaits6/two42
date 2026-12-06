@@ -101,6 +101,14 @@ host, on every page of both hosts: the root metadata sets `metadataBase` to
 `siteConfig.url` (`lib/linkPreview.ts`). The image and the preview text are
 two42's own and fixed, never a church's.
 
+The phone app opens these links through
+`/.well-known/apple-app-site-association`, served on the canonical host
+only. The public host redirects that path like any other, and iOS refuses an
+association behind a redirect, so a link on the public host always opens the
+web. The phone app's `associatedDomains` names the host of its
+`EXPO_PUBLIC_API_URL`, which must be the canonical origin; the file answers
+404 until `APPLE_TEAM_ID` is set.
+
 ## What was removed
 
 - The `org_domains` registry, its `org_domain_status` enum and the

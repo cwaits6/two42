@@ -4,11 +4,11 @@ import { AuthShell } from "@/app/(auth)/_components/AuthShell";
 import { InvalidLink } from "@/app/(auth)/_components/InvalidLink";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/states/ErrorState";
-import { orgDisplayName } from "@/lib/branding";
-import { groupPath, isUuid } from "@/lib/groups/active";
-import { INVITE_INVALID_HELP, inviteStatus } from "@/lib/groups/invites";
+import { groupPath } from "@/lib/groups/active";
+import { INVITE_INVALID_HELP } from "@/lib/groups/invites";
+import { groupInviteViewer, loadGroupInvite } from "@/lib/groups/inviteLookup";
 import { getOptionalUser } from "@/lib/supabase/current-user";
-import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { InviteSignupForm } from "./InviteSignupForm";
 import { JoinGroupButton } from "./JoinGroupButton";
 import { SignOutButton } from "./SignOutButton";
@@ -19,65 +19,13 @@ interface PageProps {
   params: Promise<{ token: string }>;
 }
 
-interface LiveInvite {
-  id: string;
-  orgId: string;
-  groupId: string;
-  groupName: string;
-  orgName: string;
-}
-
-type InviteLookup =
-  | { kind: "error" }
-  | { kind: "invalid" }
-  | { kind: "live"; invite: LiveInvite };
-
 // Memoized so generateMetadata() and the page share one service-role read.
-const loadInvite = cache(async (token: string): Promise<InviteLookup> => {
-  if (!isUuid(token)) return { kind: "invalid" };
-
-  const service = await createServiceClient();
-  // org-anchor: the invite row resolves the org for every read below. This
-  // page is reached before login, so the token is the only thing that can
-  // name the org; the group and organization embeds ride the row's own
-  // composite FKs.
-  const { data: row, error } = await service
-    .from("group_invites")
-    .select(
-      "id, org_id, group_id, expires_at, max_uses, revoked_at, groups(name), organizations!group_invites_org_id_fkey(name, branding)",
-    )
-    .eq("token", token)
-    .maybeSingle();
-  if (error) {
-    logError("Join page: invite lookup failed", error, { route: "/join/[token]" });
-    return { kind: "error" };
+const loadInvite = cache(async (token: string) => {
+  const lookup = await loadGroupInvite(token);
+  if (lookup.kind === "error") {
+    logError("Join page: invite lookup failed", lookup.error, { route: "/join/[token]", step: lookup.step });
   }
-  if (!row) return { kind: "invalid" };
-
-  const { count, error: countError } = await service
-    .from("group_invite_uses")
-    .select("id", { count: "exact", head: true })
-    .eq("invite_id", row.id)
-    .eq("org_id", row.org_id);
-  if (countError) {
-    logError("Join page: invite use count failed", countError, { route: "/join/[token]" });
-    return { kind: "error" };
-  }
-  if (inviteStatus(row, count ?? 0, new Date()) !== "active") return { kind: "invalid" };
-
-  const group = row.groups as unknown as { name: string } | null;
-  const org = row.organizations as unknown as { name: string; branding: unknown } | null;
-  if (!group || !org) return { kind: "invalid" };
-  return {
-    kind: "live",
-    invite: {
-      id: row.id,
-      orgId: row.org_id,
-      groupId: row.group_id,
-      groupName: group.name,
-      orgName: orgDisplayName(org.branding, org.name),
-    },
-  };
+  return lookup;
 });
 
 export async function generateMetadata({ params }: PageProps) {
@@ -139,7 +87,8 @@ export default async function JoinByInvitePage({ params }: PageProps) {
     return <LoadFailed />;
   }
 
-  if (!profile || profile.role === "pending" || profile.org_id !== invite.orgId) {
+  const viewer = groupInviteViewer(invite, profile, membership);
+  if (viewer === "different_account") {
     return (
       <AuthShell
         eyebrow={EYEBROW}
@@ -151,7 +100,7 @@ export default async function JoinByInvitePage({ params }: PageProps) {
     );
   }
 
-  if (membership) {
+  if (viewer === "member") {
     return (
       <AuthShell eyebrow={EYEBROW} title={`You're already in ${invite.groupName}`}>
         <Button

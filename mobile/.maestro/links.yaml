@@ -1,0 +1,101 @@
+# Opens the demo build's invite and account setup links, signed out and then
+# signed in as EMAIL, and takes a screenshot of each screen they open. Signed
+# in, it joins the open group when the link offers it. ROLE is "member",
+# "leader" or "admin". SHOT names the screenshots. The links use the app's
+# own scheme; the fixed tokens are the demo backend's (src/demo/links.ts).
+appId: app.two42.mobile
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-email"
+    timeout: 60000
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/d1000000-0000-4000-8000-000000000003"
+- extendedWaitUntil:
+    visible: "This link isn't valid anymore"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-1-invite-dead
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/d1000000-0000-4000-8000-000000000002"
+- extendedWaitUntil:
+    visible: "Join Group C"
+    timeout: 30000
+- assertVisible:
+    id: "invite-continue"
+- takeScreenshot: ${SHOT}-2-join-signed-out
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/family/d1000000-0000-4000-8000-000000000011"
+- extendedWaitUntil:
+    visible: "Invited as"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3-household-signed-out
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://setup-account?token=demo-setup-link"
+- extendedWaitUntil:
+    visible:
+      id: "setup-create"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-setup-account
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://setup-account?token=demo-setup-expired"
+- extendedWaitUntil:
+    visible: "This link isn't valid anymore"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-5-setup-dead
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/d1000000-0000-4000-8000-000000000001"
+- extendedWaitUntil:
+    visible: "(Join Group D|You're already in Group D)"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6-join-signed-in
+- runFlow:
+    when:
+      visible:
+        id: "join-group"
+    commands:
+      - tapOn:
+          id: "join-group"
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-joined
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/family/d1000000-0000-4000-8000-000000000011"
+- extendedWaitUntil:
+    visible: "(Join this household|You're already in a household)"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-8-household-signed-in

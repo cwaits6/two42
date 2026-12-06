@@ -10,11 +10,12 @@ import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
+import { Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 export default function GroupTabs() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
-  const { viewer, groups } = useMember();
+  const { viewer, groups, refreshing } = useMember();
   const router = useRouter();
   const group = groups.find((g) => g.groupId === groupId);
   const segments: string[] = useSegments();
@@ -38,6 +39,14 @@ export default function GroupTabs() {
     }, [groupId, router, inTabs, onCalendar]),
   );
 
+  // A group joined from a link is in the groups being read again, not yet in the ones on screen.
+  if (!group && refreshing) {
+    return (
+      <Screen>
+        <Loading rows={1} label="Loading your groups" />
+      </Screen>
+    );
+  }
   if (!viewer || !group) {
     return (
       <Screen>

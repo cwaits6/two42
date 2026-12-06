@@ -26,6 +26,28 @@ function loadConfig(env: Partial<Record<(typeof BUILD_VARS)[number], string>>) {
   return { built, redirect };
 }
 
+describe("associatedDomains", () => {
+  const { associatedDomains } = jest.requireActual("./app.config") as typeof import("./app.config");
+
+  it("names the host of the web app the build talks to", () => {
+    expect(associatedDomains({ EXPO_PUBLIC_API_URL: "https://app.two42.io" })).toEqual(["applinks:app.two42.io"]);
+    expect(associatedDomains({ EXPO_PUBLIC_API_URL: "https://app.two42.io:443/some/path/" })).toEqual([
+      "applinks:app.two42.io",
+    ]);
+  });
+
+  it.each([
+    ["no web address", {}],
+    ["an empty one", { EXPO_PUBLIC_API_URL: "" }],
+    ["a local stack", { EXPO_PUBLIC_API_URL: "http://localhost:3100" }],
+    ["a plain http host", { EXPO_PUBLIC_API_URL: "http://app.two42.io" }],
+    ["something that isn't an address", { EXPO_PUBLIC_API_URL: "app.two42.io" }],
+    ["the fixture build", { EXPO_PUBLIC_API_URL: "https://two42.io", EXPO_PUBLIC_DEMO_MODE: "1" }],
+  ])("names none for %s", (_name, env) => {
+    expect(associatedDomains(env)).toBeUndefined();
+  });
+});
+
 describe("the demo build switch", () => {
   it("stops the config from loading in any EAS build, local or cloud", () => {
     expect(() => loadConfig({ EXPO_PUBLIC_DEMO_MODE: "1", EAS_BUILD: "true" })).toThrow(/CI simulator builds only/);

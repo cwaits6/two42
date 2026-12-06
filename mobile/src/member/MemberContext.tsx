@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { signOutHere } from "@/auth/signOutHere";
@@ -6,6 +6,8 @@ import type { GroupMembership, Viewer } from "@/data/types";
 import { backend, session } from "@/services";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
+
+import { groupsChanged } from "./groupsChanged";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Failed, Loading } from "@/ui/States";
@@ -15,6 +17,8 @@ export type Member = {
   viewer: Viewer | null;
   groups: GroupMembership[];
   reload: () => void;
+  /** True while the groups are read again over the ones on screen. */
+  refreshing: boolean;
 };
 
 const MemberContext = createContext<Member | null>(null);
@@ -36,7 +40,7 @@ export function useViewer(): Viewer {
 export function MemberProvider({ children }: { children: ReactNode }) {
   const state = useStore(session);
   const userId = state.status === "signedIn" ? state.userId : null;
-  const { state: loaded, reload, refresh } = useLoad(
+  const { state: loaded, reload, refresh, refreshing } = useLoad(
     async () => {
       const viewer = await backend.viewer();
       const groups = viewer && viewer.role !== "pending" ? await backend.memberships(viewer) : [];
@@ -45,6 +49,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     [userId],
     "/",
   );
+  useEffect(() => groupsChanged.subscribe(refresh), [refresh]);
 
   if (loaded.status !== "ready") {
     return (
@@ -61,7 +66,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     );
   }
   // Rereads keep the screens mounted, so a pull to refresh never resets navigation.
-  return <MemberContext.Provider value={{ ...loaded.data, reload: refresh }}>{children}</MemberContext.Provider>;
+  return <MemberContext.Provider value={{ ...loaded.data, reload: refresh, refreshing }}>{children}</MemberContext.Provider>;
 }
 
 const styles = StyleSheet.create({

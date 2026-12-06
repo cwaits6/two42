@@ -14,8 +14,10 @@ import {
   JOIN_WINDOW_MINUTES,
   type JoinReply,
 } from "@/lib/groups/invites";
+import { groupInviteViewer, loadGroupInvite, type GroupInviteViewer } from "@/lib/groups/inviteLookup";
+import { getOptionalUser } from "@/lib/supabase/current-user";
 import type { Database } from "@/lib/supabase/database.types";
-import { createServiceClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { logError, logWarn } from "@/lib/log";
 
 const SIGNUP_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -24,6 +26,15 @@ const joinAttempts = createAttemptLimiter({
   limit: JOIN_ATTEMPTS,
   windowMs: JOIN_WINDOW_MINUTES * 60 * 1000,
 });
+
+// Its own count, so opening the link never uses up the tries for sending the form.
+const previewAttempts = createAttemptLimiter({
+  limit: JOIN_ATTEMPTS * 4,
+  windowMs: JOIN_WINDOW_MINUTES * 60 * 1000,
+});
+
+/** The join page's words when the invite can't be read. */
+const LOAD_FAILED = "Couldn't load this invite.";
 
 // A Response body can be sent once, so the dead-link reply is built per request.
 function invalid() {
@@ -146,4 +157,48 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
 
   return NextResponse.json<JoinReply>({ success: true, emailSent: true });
+}
+
+/** What GET /api/join/[token] answers the phone app, which shows the same steps as the join page. */
+export type JoinPreview =
+  | { groupId: string; groupName: string; orgName: string; viewer: "signed_out" | GroupInviteViewer }
+  | { error: string };
+
+/**
+ * GET /api/join/[token] — the join page's lookup for the phone app: the
+ * group and church a live invite names, and which step the caller sees. A
+ * dead link answers the one invalid message; a signed-in caller is read from
+ * their bearer token, and their own rows are read as them.
+ */
+export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  if (!isUuid(token)) return invalid();
+  // A uuid matches in any letter case, so the key must not give each case variant its own count.
+  if (!previewAttempts.take(`${token.toLowerCase()}|${clientAddress(request)}`)) {
+    logWarn("Join route: too many previews from one address", undefined, { route: "/api/join/[token]" });
+    return NextResponse.json<JoinPreview>({ error: JOIN_TRIES_TEXT }, { status: 429 });
+  }
+
+  const lookup = await loadGroupInvite(token);
+  if (lookup.kind === "error") {
+    logError("Join route: invite lookup failed", lookup.error, { route: "/api/join/[token]", step: lookup.step });
+    return NextResponse.json<JoinPreview>({ error: LOAD_FAILED }, { status: 500 });
+  }
+  if (lookup.kind === "invalid") return invalid();
+  const { invite } = lookup;
+  const shown = { groupId: invite.groupId, groupName: invite.groupName, orgName: invite.orgName };
+
+  const user = await getOptionalUser();
+  if (!user) return NextResponse.json<JoinPreview>({ ...shown, viewer: "signed_out" });
+
+  const supabase = await createClient();
+  const [{ data: profile, error: profileError }, { data: membership, error: membershipError }] = await Promise.all([
+    supabase.from("profiles").select("org_id, role").eq("id", user.id).maybeSingle(),
+    supabase.from("group_members").select("id").eq("group_id", invite.groupId).eq("profile_id", user.id).maybeSingle(),
+  ]);
+  if (profileError || membershipError) {
+    logError("Join route: viewer lookup failed", profileError ?? membershipError, { route: "/api/join/[token]" });
+    return NextResponse.json<JoinPreview>({ error: LOAD_FAILED }, { status: 500 });
+  }
+  return NextResponse.json<JoinPreview>({ ...shown, viewer: groupInviteViewer(invite, profile, membership) });
 }

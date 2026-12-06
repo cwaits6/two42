@@ -1,0 +1,16 @@
+# Opens LINK in the app and answers iOS's "Open in “two42”?" prompt. The
+# prompt belongs to the system, not the app, so a relaunch with clearState
+# leaves it on screen and every later flow fails behind it.
+appId: app.two42.mobile
+---
+- openLink: ${LINK}
+- extendedWaitUntil:
+    visible: "Open in .two42.\\?"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in .two42.\\?"
+    commands:
+      - tapOn: "Open"
+- assertNotVisible: "Open in .two42.\\?"

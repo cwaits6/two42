@@ -16,6 +16,7 @@ import type { ServingBackend } from "./servingBackend";
 import type { SupperBackend } from "./supperBackend";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
+import type { LinkBackend } from "./links";
 import type { HouseholdPersonRow } from "./householdMembers";
 import type { OwnDirectoryEntry } from "./ownEntry";
 import type { SuggestedChild } from "./profileRecords";
@@ -191,4 +192,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & ServingBackend & SupperBackend & EventWritesBackend;
+} & ServingBackend & SupperBackend & EventWritesBackend & LinkBackend;

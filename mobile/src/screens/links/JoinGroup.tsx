@@ -1,0 +1,245 @@
+import { useRouter, type Href } from "expo-router";
+import { useRef, useState } from "react";
+
+import { markGroupsChanged } from "@/member/groupsChanged";
+import { signOutHere } from "@/auth/signOutHere";
+import { backend } from "@/services";
+import { INVITE_INVALID_HELP } from "@/shared/invites";
+import { useLoad } from "@/shared/useLoad";
+import { Button } from "@/ui/Button";
+import { Field } from "@/ui/Field";
+import { Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+import {
+  AccountAgeNotice,
+  FormError,
+  GoHome,
+  InvalidLink,
+  LinkHeading,
+  Notice,
+  SignInInstead,
+  useMounted,
+  useSignedIn,
+} from "./LinkParts";
+
+const ROUTE = "/join/[token]";
+const NAME_REQUIRED = "Enter your name.";
+
+/** A group invite link: the same steps as the web's join page, for whoever opens it. */
+export function JoinGroup({ token }: { token: string }) {
+  const signedIn = useSignedIn();
+  const { state, reload } = useLoad(() => backend.groupInvite(token), [token, signedIn], ROUTE);
+
+  if (state.status === "loading") return <Loading rows={1} label="Loading this invite" />;
+  if (state.status === "failed") return <Failed what="this invite" reference={state.reference} onRetry={reload} />;
+  const invite = state.data;
+  if (invite.kind === "failed") return <Failed what="this invite" reference={invite.reference} onRetry={reload} />;
+  if (invite.kind === "invalid") return <InvalidLink help={INVITE_INVALID_HELP} />;
+  if (invite.kind === "refused") {
+    return (
+      <>
+        <LinkHeading title="Join a group" />
+        <FormError message={invite.message} />
+        <GoHome />
+      </>
+    );
+  }
+
+  if (invite.viewer === "signed_out") {
+    return (
+      <>
+        <LinkHeading
+          title={`Join ${invite.groupName}`}
+          kicker={`${invite.groupName} is a group at ${invite.orgName}. Enter your name and email, and we'll email you a link to set up your account.`}
+        />
+        <InviteSignupForm token={token} groupName={invite.groupName} />
+        <SignInInstead />
+      </>
+    );
+  }
+  if (invite.viewer === "different_account") {
+    return (
+      <>
+        <LinkHeading
+          title="This link is for a different account"
+          kicker="Sign out, then open the link again to join with another email address."
+        />
+        <Button kind="secondary" label="Sign out" onPress={() => void signOutHere()} />
+      </>
+    );
+  }
+  if (invite.viewer === "member") {
+    return (
+      <>
+        <LinkHeading title={`You're already in ${invite.groupName}`} />
+        <OpenGroup groupId={invite.groupId} />
+      </>
+    );
+  }
+  return (
+    <>
+      <LinkHeading title={`Join ${invite.groupName}`} kicker={`You're invited to ${invite.groupName} at ${invite.orgName}.`} />
+      <JoinGroupButton token={token} groupId={invite.groupId} groupName={invite.groupName} />
+    </>
+  );
+}
+
+function OpenGroup({ groupId }: { groupId: string }) {
+  const router = useRouter();
+  // A leader may have added them since the groups were read; the group's page waits for the reread.
+  const open = () => {
+    markGroupsChanged();
+    router.replace(`/g/${groupId}` as Href);
+  };
+  return <Button label="Open group" onPress={open} />;
+}
+
+function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId: string; groupName: string }) {
+  const router = useRouter();
+  const mounted = useMounted();
+  const [busy, setBusy] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function join() {
+    setBusy(true);
+    setError(null);
+    const result = await backend.joinGroupInvite(token);
+    if (result.ok && result.outcome !== "requested") markGroupsChanged();
+    if (!mounted.current) return;
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    if (result.outcome === "requested") {
+      setRequested(true);
+      return;
+    }
+    router.replace(`/g/${groupId}` as Href);
+  }
+
+  if (requested) {
+    return (
+      <Notice>
+        <Text variant="body">{`Request sent. A leader of ${groupName} will review it.`}</Text>
+        <Button kind="secondary" label="Go to Home" onPress={() => router.replace("/")} />
+      </Notice>
+    );
+  }
+  return (
+    <>
+      <FormError message={error} />
+      <Button label={busy ? "Joining…" : "Join group"} busy={busy} onPress={join} testID="join-group" />
+    </>
+  );
+}
+
+function InviteSignupForm({ token, groupName }: { token: string; groupName: string }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  // What was sent, so a resend goes to the address the confirmation names even if the fields changed meanwhile.
+  const [sent, setSent] = useState<{ name: string; email: string } | null>(null);
+  const sentTo = sent?.email ?? null;
+  const [held, setHeld] = useState(false);
+  const [resent, setResent] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
+
+  async function send(to: { name: string; email: string }): Promise<"sent" | "held" | false> {
+    // The keyboard's send key bypasses the busy button.
+    if (pending.current) return false;
+    pending.current = true;
+    setError(null);
+    setSending(true);
+    const result = await backend.requestGroupInvite(token, to.name, to.email).finally(() => {
+      pending.current = false;
+    });
+    setSending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return false;
+    }
+    return result.emailSent ? "sent" : "held";
+  }
+
+  async function submit() {
+    if (!name.trim()) {
+      setNameError(NAME_REQUIRED);
+      return;
+    }
+    const to = { name: name.trim(), email: email.trim() };
+    const result = await send(to);
+    if (!result) return;
+    setHeld(result === "held");
+    setSent(to);
+  }
+
+  async function sendAgain() {
+    if (!sent) return;
+    setResent(false);
+    const result = await send(sent);
+    if (!result) return;
+    setHeld(result === "held");
+    setResent(result === "sent");
+  }
+
+  if (sentTo && held) {
+    return (
+      <Notice>
+        <Text variant="heading">{"We couldn't send your email"}</Text>
+        <Text variant="body">
+          {`You're added, but we couldn't send a link to ${sentTo} right now. Open this invite link again later and choose Continue to get it. If the link no longer works, ask a leader of the group for a new one.`}
+        </Text>
+      </Notice>
+    );
+  }
+  if (sentTo) {
+    return (
+      <Notice>
+        <Text variant="heading">Check your email</Text>
+        <Text variant="body">{`We sent a link to ${sentTo} to set up your account. Open it to finish joining ${groupName}.`}</Text>
+        <Text variant="callout">{"Didn't get it? Check your spam folder, or send it again."}</Text>
+        <FormError message={error} />
+        <Button kind="secondary" label={sending ? "Sending…" : "Send again"} busy={sending} onPress={sendAgain} />
+        {resent ? <Text variant="callout">Sent again.</Text> : null}
+      </Notice>
+    );
+  }
+  return (
+    <>
+      <Field
+        label="Name"
+        value={name}
+        onChangeText={(value) => {
+          setName(value);
+          setNameError(null);
+        }}
+        placeholder="Your name"
+        autoComplete="name"
+        textContentType="name"
+        error={nameError}
+        testID="invite-name"
+      />
+      <Field
+        label="Email"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="your@email.com"
+        autoComplete="email"
+        textContentType="emailAddress"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        returnKeyType="send"
+        onSubmitEditing={submit}
+        testID="invite-email"
+      />
+      <FormError message={error} />
+      <AccountAgeNotice />
+      <Button label={sending ? "Sending…" : "Continue"} busy={sending} onPress={submit} testID="invite-continue" />
+    </>
+  );
+}
