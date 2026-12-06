@@ -8,10 +8,12 @@ export interface Addressed {
   /** Null when the read failed; callers that check it treat that as not sendable. */
   role: string | null;
   email_announcements: boolean | null;
+  /** False for a member without an account; null when the read failed. */
+  has_login: boolean | null;
 }
 
 /**
- * Adds each person's address, role and serving-email switch. The request
+ * Adds each person's address, role, serving-email switch and whether they can sign in. The request
  * client does not read profiles.email, and a person may hide theirs from the
  * directory, so this is a service-role read. `orgId` comes from a team or
  * signup row the caller read under RLS, or that a definer function returned.
@@ -28,12 +30,17 @@ export async function withAddresses<T extends NamedProfile>(
       const service = await createServiceClient();
       const { data, error } = await service
         .from("profiles")
-        .select("id, email, role, email_announcements")
+        .select("id, email, role, email_announcements, has_login")
         .eq("org_id", orgId)
         .in("id", people.map((p) => p.id));
       if (error) logError("Serving address read failed", error, { ids: { org: orgId } });
       for (const row of data ?? []) {
-        byId.set(row.id, { email: row.email, role: row.role, email_announcements: row.email_announcements });
+        byId.set(row.id, {
+          email: row.email,
+          role: row.role,
+          email_announcements: row.email_announcements,
+          has_login: row.has_login,
+        });
       }
     } catch {
       logError("Serving address read failed: no service client", undefined, { ids: { org: orgId } });
@@ -41,6 +48,6 @@ export async function withAddresses<T extends NamedProfile>(
   }
   return people.map((p) => ({
     ...p,
-    ...(byId.get(p.id) ?? { email: null, role: null, email_announcements: null }),
+    ...(byId.get(p.id) ?? { email: null, role: null, email_announcements: null, has_login: null }),
   }));
 }

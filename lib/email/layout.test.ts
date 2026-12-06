@@ -105,6 +105,14 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
         cancelUrl: GO,
         icsContent: "BEGIN:VCALENDAR",
       })),
+    "serving-assigned-no-cancel": await appEmail(() =>
+      serving.sendServingAssignedEmail({
+        ...person,
+        serviceDate: date,
+        assignedByName: "Walter Nullington",
+        cancelUrl: null,
+        icsContent: "BEGIN:VCALENDAR",
+      })),
     "serving-cancel-notice": await appEmail(() =>
       serving.sendServingCancelNoticeEmail({
         ...person,

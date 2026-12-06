@@ -72,7 +72,8 @@ export async function sendServingAssignedEmail(opts: {
   serviceDate: string;
   /** Who filled the date; null reads as "A leader". */
   assignedByName: string | null;
-  cancelUrl: string;
+  /** Null for someone who could not open it: they are told who to ask instead. */
+  cancelUrl: string | null;
   icsContent: string;
   branding?: EmailBranding;
 }) {
@@ -90,7 +91,11 @@ export async function sendServingAssignedEmail(opts: {
 ${paragraph(`${greeting(opts.name)} ${by} added you to serve with ${strong(opts.teamName)}.`)}
 ${panel(factLines([["When", dateLabel]]))}
 ${paragraph("A calendar file is attached so you can add this date to your calendar.")}
-${cancelTurn(opts.cancelUrl, b.accent)}`,
+${
+  opts.cancelUrl
+    ? cancelTurn(opts.cancelUrl, b.accent)
+    : paragraph(`If you can't serve that day, tell ${opts.assignedByName ? by : "a leader"}.`)
+}`,
     ),
     attachments: [
       {

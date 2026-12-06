@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(65);
 
 do $$
 declare
@@ -128,7 +128,10 @@ create function pg_temp.week(_n int) returns date language sql stable as $$
 $$;
 
 create function pg_temp.ids(_names text[]) returns uuid[] language sql stable as $$
-  select array_agg(case when n is null then null else pg_temp.id(n) end) from unnest(_names) as n;
+  select case when _names is not null then
+    coalesce(array_agg(case when n is null then null else pg_temp.id(n) end), '{}')
+  end
+  from unnest(_names) as n;
 $$;
 
 create function pg_temp.enter(_who text) returns void language plpgsql as $$
@@ -186,17 +189,18 @@ begin
   return n;
 end $$;
 
-create function pg_temp.insert_refused(_actor text, _sql text) returns boolean language plpgsql as $$
-declare refused boolean := false;
+-- 'ok' on success, the SQLSTATE on failure.
+create function pg_temp.direct_insert(_actor text, _sql text) returns text language plpgsql as $$
+declare out text := 'ok';
 begin
   perform pg_temp.enter(_actor);
   begin
     execute _sql;
   exception when others then
-    refused := true;
+    out := sqlstate;
   end;
   set local role none;
-  return refused;
+  return out;
 end $$;
 
 create function pg_temp.who(_id uuid) returns text language sql stable as $$
@@ -247,25 +251,25 @@ select is(pg_temp.assign('owner_b', 'greeters', pg_temp.week(0), array['henry'])
   'another church cannot');
 select is(pg_temp.dates('greeters'), 1::bigint, 'and every refusal left the schedule as it was');
 
-select ok(
-  pg_temp.insert_refused('lena', format(
+select is(
+  pg_temp.direct_insert('lena', format(
     'insert into public.serving_signups (team_id, service_date, created_by) values (%L, %L, %L)',
-    pg_temp.id('greeters'), pg_temp.week(0), pg_temp.id('henry'))),
+    pg_temp.id('greeters'), pg_temp.week(0), pg_temp.id('henry'))), '42501',
   'a leader''s direct insert of a date is refused: the function is the only way');
-select ok(
-  pg_temp.insert_refused('henry', format(
+select is(
+  pg_temp.direct_insert('henry', format(
     'insert into public.serving_signups (team_id, service_date, created_by) values (%L, %L, %L)',
-    pg_temp.id('greeters'), pg_temp.week(0), pg_temp.id('henry'))),
+    pg_temp.id('greeters'), pg_temp.week(0), pg_temp.id('henry'))), '42501',
   'a member''s direct insert of a date is refused');
-select ok(
-  pg_temp.insert_refused('lena', format(
+select is(
+  pg_temp.direct_insert('lena', format(
     'insert into public.serving_signup_attendees (signup_id, profile_id) values (%L, %L)',
-    pg_temp.id('self_signup'), pg_temp.id('henry'))),
+    pg_temp.id('self_signup'), pg_temp.id('henry'))), '42501',
   'a leader''s direct insert of an attendee is refused');
-select ok(
-  pg_temp.insert_refused('henry', format(
+select is(
+  pg_temp.direct_insert('henry', format(
     'insert into public.serving_signup_attendees (signup_id, profile_id) values (%L, %L)',
-    pg_temp.id('self_signup'), pg_temp.id('henry'))),
+    pg_temp.id('self_signup'), pg_temp.id('henry'))), '42501',
   'a member''s direct insert of an attendee is refused');
 
 -- ── Who may ─────────────────────────────────────────────────────────────────
@@ -293,6 +297,8 @@ select is(pg_temp.assign('lena', 'greeters', pg_temp.week(3), array['henry', nul
   'a null among the attendees is refused');
 select is(pg_temp.assign('lena', 'greeters', pg_temp.week(3), array[]::text[]), 'SV002',
   'an empty date is refused');
+select is(pg_temp.assign('lena', 'greeters', pg_temp.week(3), null), 'SV002',
+  'and so is one with no attendee list');
 
 -- ── Which dates ─────────────────────────────────────────────────────────────
 select is(pg_temp.assign('lena', 'greeters', pg_temp.week(0), array['nora']), 'SV001',
@@ -329,6 +335,8 @@ select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(0)), 
   'it cannot be changed to someone off the team');
 select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(0)), array[]::text[]), 'SV002',
   'nor to nobody');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(0)), null), 'SV002',
+  'nor to no attendee list');
 select is(pg_temp.state(pg_temp.signup('greeters', pg_temp.week(0))), 'henry by henry from lena',
   'every refusal left the date as it was');
 

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import {
   MemberWithoutAccountFields,
+  useFocusFirstInvalid,
   validateWithoutAccountDraft,
   type WithoutAccountDraft,
   type WithoutAccountErrors,
@@ -84,6 +85,7 @@ export function EditMemberDialog({
   const [details, setDetails] = useState<WithoutAccountDraft | undefined>(withoutAccount);
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
   const [saving, setSaving] = useState(false);
+  const focusFirstInvalid = useFocusFirstInvalid("edit-without-account");
 
   function toggleLabel(id: string, checked: boolean) {
     setDraftLabels((prev) => {
@@ -98,7 +100,10 @@ export function EditMemberDialog({
     if (details) {
       const found = validateWithoutAccountDraft(details);
       setErrors(found);
-      if (Object.keys(found).length > 0) return;
+      if (Object.keys(found).length > 0) {
+        focusFirstInvalid(found);
+        return;
+      }
     }
     const detailsChanged =
       details !== undefined &&
@@ -114,7 +119,10 @@ export function EditMemberDialog({
       details: detailsChanged ? details : undefined,
     });
     setSaving(false);
-    if (refused) setErrors(refused);
+    if (refused) {
+      setErrors(refused);
+      focusFirstInvalid(refused);
+    }
   }
 
   return (

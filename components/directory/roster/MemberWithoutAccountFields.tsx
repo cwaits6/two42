@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
@@ -31,6 +32,22 @@ export function validateWithoutAccountDraft(draft: WithoutAccountDraft): Without
   if (email && !EMAIL.test(email)) errors.email = "Enter a valid email address.";
   if (draft.phone.trim() && !normalizePhone(draft.phone)) errors.phone = "Enter a valid phone number.";
   return errors;
+}
+
+const FIELD_ORDER: (keyof WithoutAccountDraft)[] = ["firstName", "lastName", "email", "phone"];
+
+/**
+ * Returns a function that moves focus to the first field with a message.
+ * It focuses after the next render, because a field disabled while saving
+ * cannot take focus until it is enabled again.
+ */
+export function useFocusFirstInvalid(idPrefix: string) {
+  const [asked, setAsked] = useState<WithoutAccountErrors | null>(null);
+  useEffect(() => {
+    const first = asked && FIELD_ORDER.find((field) => asked[field]);
+    if (first) document.getElementById(`${idPrefix}-${first}`)?.focus();
+  }, [asked, idPrefix]);
+  return setAsked;
 }
 
 interface MemberWithoutAccountFieldsProps {

@@ -82,16 +82,27 @@ async function cancelTurnUrl(
   supabase: SupabaseClient,
   opts: { orgId: string; groupId: string; teamId: string; serviceDate: string; profileId: string }
 ): Promise<string> {
+  return (await cancelTurnLink(supabase, opts)).url;
+}
+
+/** The same link, and whether opening it needs a sign-in. */
+async function cancelTurnLink(
+  supabase: SupabaseClient,
+  opts: { orgId: string; groupId: string; teamId: string; serviceDate: string; profileId: string }
+): Promise<{ url: string; needsSignIn: boolean }> {
   const baseUrl = siteConfig.url;
   const linkMode = await getServingLinkMode(supabase, opts.orgId, opts.groupId);
   return linkMode === "signed"
-    ? `${baseUrl}/serving/go?token=${createServingToken({
-        a: "cancel",
-        g: opts.teamId,
-        d: opts.serviceDate,
-        p: opts.profileId,
-      })}`
-    : `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`;
+    ? {
+        url: `${baseUrl}/serving/go?token=${createServingToken({
+          a: "cancel",
+          g: opts.teamId,
+          d: opts.serviceDate,
+          p: opts.profileId,
+        })}`,
+        needsSignIn: false,
+      }
+    : { url: `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`, needsSignIn: true };
 }
 
 export async function sendSignupConfirmation(
@@ -142,7 +153,8 @@ export function takesServingEmail(p: {
 
 /**
  * Tells someone a leader or team lead put them on a date, with the same
- * cancel link the confirmation carries. Sent only to a person with an
+ * cancel link the confirmation carries. A member without an account gets the
+ * link only when it is signed: the team page would send them to sign in. Sent only to a person with an
  * address who is not pending and has serving email on; a member without an
  * account has no address until a leader enters one. Never throws: an email
  * failure must not undo a date that is already filled.
@@ -158,14 +170,20 @@ export async function notifyAssigned(
     serviceDate: string;
     /** The leader or team lead who filled the date; null when their name could not be read. */
     assignedByName: string | null;
-    recipient: NamedProfile & { email: string | null; role: string | null; email_announcements: boolean | null };
+    recipient: NamedProfile & {
+      email: string | null;
+      role: string | null;
+      email_announcements: boolean | null;
+      has_login?: boolean | null;
+    };
   }
 ): Promise<boolean> {
   const { recipient } = opts;
   if (!takesServingEmail(recipient)) return false;
   try {
     const branding = await resolveEmailBranding(opts.orgId);
-    const cancelUrl = await cancelTurnUrl(supabase, { ...opts, profileId: recipient.id });
+    const link = await cancelTurnLink(supabase, { ...opts, profileId: recipient.id });
+    const cancelUrl = link.needsSignIn && recipient.has_login === false ? null : link.url;
     await sendServingAssignedEmail({
       to: recipient.email,
       name: greetingName(recipient.preferred_name, recipient.first_name),

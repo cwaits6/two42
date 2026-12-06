@@ -120,10 +120,12 @@ declare
   _invite_id uuid;
   _voucher uuid;
 begin
-  select a.org_id, a.group_id, a.first_name, a.last_name, a.created_by
-    into _org_id, _invite_group_id, _first, _last, _voucher
-  from public.member_without_account_adds a
-  where a.id = new.id;
+  -- Deleting is the claim: a withdrawal that commits first leaves nothing to
+  -- use, and one that comes later waits on this row and finds it gone.
+  delete from public.member_without_account_adds a
+  where a.id = new.id
+  returning a.org_id, a.group_id, a.first_name, a.last_name, a.created_by
+    into _org_id, _invite_group_id, _first, _last, _voucher;
 
   if found then
     if new.email is null or new.email !~ '^no-login-[0-9a-f-]{36}@no-login\.invalid$' then
@@ -142,8 +144,6 @@ begin
 
     insert into public.group_members (org_id, group_id, profile_id, role, added_by)
     values (_org_id, _invite_group_id, new.id, 'member', _voucher);
-
-    delete from public.member_without_account_adds a where a.id = new.id;
 
     return new;
   end if;
@@ -411,7 +411,15 @@ begin
   end if;
 
   -- An address someone in the church already has, or was invited at, belongs
-  -- to that person: taking it here would make them a second time.
+  -- to that person: taking it here would make them a second time. The lock
+  -- makes two edits in one church take turns, so the second sees the first's
+  -- address.
+  if _mail is not null then
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('public.profiles:member_without_account_email'),
+      pg_catalog.hashtext(_org::text));
+  end if;
+
   if _mail is not null and (
     exists (
       select 1 from public.profiles p

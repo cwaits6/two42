@@ -297,6 +297,20 @@ describe("notifyAssigned", () => {
     );
   });
 
+  it("leaves the cancel link out for a member without an account when it would need a sign-in", async () => {
+    getServingLinkMode.mockResolvedValue("login");
+    await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, has_login: false } });
+    expect(sendServingAssignedEmail).toHaveBeenCalledWith(expect.objectContaining({ cancelUrl: null }));
+  });
+
+  it("keeps the signed cancel link for a member without an account", async () => {
+    getServingLinkMode.mockResolvedValue("signed");
+    await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, has_login: false } });
+    expect(sendServingAssignedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ cancelUrl: "https://two42.io/serving/go?token=signed-token" }),
+    );
+  });
+
   it.each([
     ["has no email, as a member without an account does until a leader enters one", { email: null }],
     ["turned serving email off", { email_announcements: false }],

@@ -13,6 +13,7 @@ import {
 import {
   EMPTY_WITHOUT_ACCOUNT_DRAFT,
   MemberWithoutAccountFields,
+  useFocusFirstInvalid,
   validateWithoutAccountDraft,
   type WithoutAccountDraft,
   type WithoutAccountErrors,
@@ -35,17 +36,22 @@ export function AddMemberWithoutAccountDialog({
   const [draft, setDraft] = useState<WithoutAccountDraft>(EMPTY_WITHOUT_ACCOUNT_DRAFT);
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
   const [saving, setSaving] = useState(false);
+  const focusFirstInvalid = useFocusFirstInvalid("add-without-account");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const found = validateWithoutAccountDraft(draft);
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) {
+      focusFirstInvalid(found);
+      return;
+    }
     setSaving(true);
     const refused = await onAdd(draft);
     setSaving(false);
     if (refused) {
       setErrors(refused);
+      focusFirstInvalid(refused);
       return;
     }
     setDraft(EMPTY_WITHOUT_ACCOUNT_DRAFT);
