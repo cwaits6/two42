@@ -357,8 +357,9 @@ export default async function ServingSchedulePage({
             canSignUp={canSignUp}
             canManage={canManageServing}
             canAssign={canAssign}
-            // The Directory's Add member check, so a team lead without Manage members doesn't get it.
-            canAddNew={canAssign && can(group, "members")}
+            // The people the add-without-account insert policy admits: Manage members or a church
+            // admin. A team lead with neither doesn't get it.
+            canAddNew={canAssign && (can(group, "members") || profile.role === "admin")}
             groupId={group.id}
             groupName={group.name}
             teamMembers={

@@ -87,10 +87,11 @@ export async function addSomeoneNew(
   const profileId = added.id;
   // Saved without the email or phone: the person is in, and no invite can go.
   const refusal = added.errors ? Object.values(added.errors)[0] : undefined;
+  const withRefusal = (message: string) => (refusal ? `${message} ${refusal}` : message);
 
   const teamError = await steps.joinTeam({ id: profileId, name }, { id: input.teamId, name: input.teamName }, true);
   if (teamError) {
-    return { ok: false, step: "team", profileId, message: `Added ${name} to ${input.groupName}. ${teamError}` };
+    return { ok: false, step: "team", profileId, message: withRefusal(`Added ${name} to ${input.groupName}. ${teamError}`) };
   }
 
   const dateError = await steps.assign(input, profileId);
@@ -99,7 +100,7 @@ export async function addSomeoneNew(
       ok: false,
       step: "date",
       profileId,
-      message: `Added ${name} to ${input.teamName}, but the date wasn't saved: ${dateError}`,
+      message: withRefusal(`Added ${name} to ${input.teamName}, but the date wasn't saved: ${dateError}`),
     };
   }
 

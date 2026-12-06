@@ -133,6 +133,26 @@ describe("addSomeoneNew", () => {
     });
   });
 
+  it("keeps the refused email in the message when a later step fails", async () => {
+    const team = steps({
+      add: vi.fn(async () => ({ id: RUTH, errors: { email: EMAIL_IN_USE } })),
+      joinTeam: vi.fn(async () => "Couldn't add Ruth Rowe to Welcome desk. Try again."),
+    });
+    expect(await addSomeoneNew(WITH_EMAIL, team.s)).toMatchObject({
+      step: "team",
+      message: `Added Ruth Rowe to Young Families. Couldn't add Ruth Rowe to Welcome desk. Try again. ${EMAIL_IN_USE}`,
+    });
+
+    const date = steps({
+      add: vi.fn(async () => ({ id: RUTH, errors: { email: EMAIL_IN_USE } })),
+      assign: vi.fn(async () => "Someone is already on that date."),
+    });
+    expect(await addSomeoneNew(WITH_EMAIL, date.s)).toMatchObject({
+      step: "date",
+      message: `Added Ruth Rowe to Welcome desk, but the date wasn't saved: Someone is already on that date. ${EMAIL_IN_USE}`,
+    });
+  });
+
   it("keeps the date and names the invite step when the invite is refused", async () => {
     const { s, calls } = steps({
       invite: vi.fn(async () => ({ sent: false as const, error: INVITE_IN_USE, field: "email" as const })),
