@@ -75,30 +75,71 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
 ```
 
 `.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
-request, adding the `ios-screenshots` label also builds the app once
-for the iOS Simulator on a macOS runner and runs `.maestro/tabs.yaml`, then `.maestro/setup.yaml`, on a standard iPhone (iPhone 17, or the closest
-the runner has) at the default and the largest accessibility text size, as a
-member. On that iPhone it also runs `.maestro/roles.yaml` as a leader and as
-the church admin, through Home, the Group tab, the profile menu, the Directory and
-the Household page, `.maestro/directory.yaml` as a member through the Directory's filters and
-entries and the household pages, `.maestro/groups.yaml` (About, Edit About, Find a group and the
-Add or Request a group form) and `.maestro/serving-supper.yaml` (Serving and Supper club) as a
-member, a leader and the church admin, the tab flow once more with Reduce Transparency on, and
-then, with the simulator in dark mode, the tab flow at the default text size and the roles flows
-again (their screenshots end in `-dark`); the weekly run repeats the groups and Serving and
-Supper club flows in dark mode too. Each
-flow is stopped after ten minutes and counted as failed. Weekly, and when run
-by hand from the Actions tab, the same job covers every screen shape: an
-iPhone SE (or the smallest current iPhone), a standard iPhone, a Pro Max, the
-widest iPhone the runner offers, and a 13-inch iPad. The screenshots are the
-run's `mobile-screenshots` artifact. The simulator job takes about an hour,
-so it runs once each time the label is added; later pushes skip it. To run it
-again, remove the label and add it back. It is not a required check.
+request, adding the `ios-screenshots` label also builds the app once for the
+iOS Simulator on a macOS runner and runs Maestro flows from `.maestro/` on a
+standard iPhone (iPhone 17, or the closest the runner has). The screenshots
+are the run's `mobile-screenshots` artifact. Each flow is stopped after ten
+minutes and counted as failed. The simulator job runs once each time the
+label is added; later pushes skip it. To run it again, remove the label and
+add it back. It is not a required check.
+
+### Which flows run when
+
+The flows, in groups:
+
+| Group | Flow | Signed in as |
+| --- | --- | --- |
+| tabs | `tabs.yaml`: every tab, one event and the profile menu | a member |
+| setup | `setup.yaml`: first-time setup | the member with setup still to do |
+| roles | `roles.yaml`: Home, Calendar, the Group tab, Give, Lessons, the profile menu, the Directory and the Household page | a leader, then the church admin |
+| directory | `directory.yaml`: the Directory's filters and entries and the household pages | a member |
+| groups | `groups.yaml`: About, Edit About, Find a group and the Add or Request a group form | a member, a leader, then the church admin |
+| areas | `serving-supper.yaml`: Serving and Supper club | a member, a leader, then the church admin |
+| reduce-transparency | `tabs.yaml` with Reduce Transparency on | a member |
+
+**On a pull request**, the job runs only the groups the changed paths call
+for, at the default text size, in light mode:
+
+- The tabs group always runs.
+- A change to one area's screens adds that area's group: Serving, Supper club
+  and their Home cards add areas; About and Find a group add groups;
+  first-time setup adds setup; the Directory and the Household page add
+  directory and roles; Home, Calendar, Give and Lessons add roles.
+- A change to shared code runs every group: the theme, `src/data/` and
+  `src/demo/`, any `_layout.tsx`, `src/ui/`, anything in `.maestro/`,
+  `package.json`, `package-lock.json`, `app.config.ts` and the workflow file.
+  So does any path the table doesn't name.
+- Tests, Markdown files, `docs/`, `docs-site/` and `scripts/` add nothing.
+
+The table of paths is `path_table` at the top of `.maestro/run-devices.sh`,
+and nowhere else. To see what a change would run, list its paths in a file
+and ask for a dry run, which needs no Simulator:
+
+```sh
+printf '%s\n' mobile/src/screens/serving/ServingView.tsx > /tmp/paths
+.maestro/run-devices.sh --changed /tmp/paths --dry-run
+```
+
+`.maestro/run-devices.test.sh` pins the choices and runs with the other
+checks on every pull request. When you add a flow file, add it to a group in
+`run-devices.sh` and give its screens a line in the table. Until then the new
+file still runs, by itself as a member, whenever every group runs, and the
+test fails.
+
+**Weekly, and when run by hand from the Actions tab**, the job covers every
+screen shape: an iPhone SE (or the smallest current iPhone), a standard
+iPhone, a Pro Max, the widest iPhone the runner offers, and a 13-inch iPad.
+Every shape runs the tabs and setup groups at the default and the largest
+accessibility text size. The standard iPhone also runs every other group,
+and then the tabs, roles, groups and areas groups again in dark mode (their
+screenshots end in `-dark`). Dark mode and the largest text size are checked
+only on these runs, so run the job by hand for a change that could look
+different in either.
 
 ## Check it on the Simulator before pushing
 
-`scripts/ios-local-check.sh` runs the pull request's simulator check on this
-Mac. It needs:
+`scripts/ios-local-check.sh` builds the app and runs the tab and first-time
+setup flows on this Mac, at the default and the largest text size. It needs:
 
 - Xcode, the full app. The script sets `DEVELOPER_DIR` to
   `/Applications/Xcode.app/Contents/Developer` unless it is already set.
