@@ -48,7 +48,7 @@ appId: app.two42.mobile
       - tapOn:
           id: "announcements-drafts"
       - extendedWaitUntil:
-          visible: "(Draft|Scheduled) · .*"
+          visible: ".*, (Draft|Scheduled) · .*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-drafts-and-scheduled
       - tapOn:
@@ -77,9 +77,9 @@ appId: app.two42.mobile
       - tapOn:
           id: "announcements-drafts"
       - extendedWaitUntil:
-          visible: "Snow day"
+          visible: "Snow day, Draft · .*"
           timeout: 30000
-      - tapOn: "Snow day"
+      - tapOn: "Snow day, Draft · .*"
       - extendedWaitUntil:
           visible:
             id: "announcement-title"
