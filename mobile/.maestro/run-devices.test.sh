@@ -24,6 +24,9 @@ iphone-standard-groups-church-admin large groups.yaml $admin"
 areas="iphone-standard-areas-member large serving-supper.yaml $member
 iphone-standard-areas-leader large serving-supper.yaml $leader
 iphone-standard-areas-church-admin large serving-supper.yaml $admin"
+account="iphone-standard-account-member large settings.yaml $member
+iphone-standard-account-leader large settings.yaml $leader
+iphone-standard-account-church-admin large settings.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -31,6 +34,7 @@ $roles
 $directory
 $groups
 $areas
+$account
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -47,6 +51,7 @@ $roles
 $directory
 $groups
 $areas
+$account
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -93,6 +98,8 @@ $roles
 $areas" "mobile/src/screens/homeCards/ServingCard.tsx"
 expect "an About screen" "$tabs
 $groups" "mobile/src/screens/about/AboutView.tsx"
+expect "Settings and the account screens" "$tabs
+$account" "mobile/src/app/(member)/profile/delete-account.tsx" "mobile/src/screens/account/shareDataFile.ts"
 expect "Find a group" "$tabs
 $groups" "mobile/src/app/(member)/find-a-group/index.tsx"
 expect "a first-time setup step" "$tabs
@@ -135,7 +142,7 @@ for path in \
   .github/workflows/mobile.yml \
   mobile/src/screens/GroupChip.tsx \
   mobile/src/shared/names.ts \
-  "mobile/src/app/(member)/profile/settings.tsx" \
+  "mobile/src/app/(member)/profile/my-profile.tsx" \
   lib/types.ts \
   supabase/seed.sql \
   some/unknown/path.txt; do
@@ -182,6 +189,7 @@ $roles
 $directory
 $groups
 $areas
+$account
 iphone-standard-new-area large new-area.yaml $member
 $reduce" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in

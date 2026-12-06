@@ -51,12 +51,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 #   directory  directory.yaml as a member
 #   groups     groups.yaml as a member, a leader and the church admin
 #   areas      serving-supper.yaml as a member, a leader and the church admin
+#   account    settings.yaml as a member, a leader and the church admin
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas reduce-transparency"
+every_group="setup roles directory groups areas account reduce-transparency"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml"
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml"
 helper_flows="give.yaml lessons.yaml open-tab.yaml"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
@@ -94,6 +95,11 @@ groups|mobile/src/app/(member)/g/*/group/about.tsx
 groups|mobile/src/app/(member)/g/*/group/about-edit/*
 groups|mobile/src/app/(member)/profile/add-group.tsx
 groups|mobile/src/app/(member)/profile/find-a-group.tsx
+account|mobile/src/screens/account/*
+account|mobile/src/app/(member)/profile/settings.tsx
+account|mobile/src/app/(member)/profile/feedback.tsx
+account|mobile/src/app/(member)/profile/delete-account.tsx
+account|mobile/src/app/(member)/profile/notifications.tsx
 setup|mobile/src/screens/setup/*
 setup|mobile/src/app/(member)/setup/*
 directory roles|mobile/src/app/(member)/g/*/directory/*
@@ -275,6 +281,16 @@ run_areas() {
   return "$status"
 }
 
+# Settings, Notifications' email switches, Send feedback, the data download and
+# the Delete my account review, as the member, a leader and the church admin.
+run_account() {
+  local status=0
+  run_flow "$1" "$2-account-member$3" large settings.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  run_flow "$1" "$2-account-leader$3" large settings.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  run_flow "$1" "$2-account-church-admin$3" large settings.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -342,6 +358,9 @@ run_shape() {
   fi
   if wants areas; then
     run_areas "$udid" "$slug" "" || status=1
+  fi
+  if wants account; then
+    run_account "$udid" "$slug" "" || status=1
   fi
   if [ -n "$why" ]; then
     while IFS= read -r name; do
