@@ -2,6 +2,8 @@ import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
+import { signOutHere } from "@/auth/signOutHere";
+import { useViewer } from "@/member/MemberContext";
 import { backend, session } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
@@ -34,14 +36,31 @@ function CopyList({ heading, items }: { heading: string; items: string[] }) {
   );
 }
 
+/**
+ * Signs this phone out of the account the delete was for, and only that one: another account
+ * signed in meanwhile stays. Only a confirmed deletion skips telling the server, whose push
+ * registration went with the account; otherwise this is the ordinary sign-out, with its warning.
+ */
+async function signOutOf(userId: string, deleted: boolean) {
+  const now = session.get();
+  if (now.status !== "signedIn" || now.userId !== userId) return;
+  if (deleted) await session.forgetHere();
+  else await signOutHere();
+}
+
 /** Says what happened, then signs this phone out once the member has read it. */
-function leave(title: string, message?: string) {
-  Alert.alert(title, message, [{ text: "OK", onPress: () => void session.forgetHere() }], {
-    onDismiss: () => void session.forgetHere(),
-  });
+function leave(userId: string, deleted: boolean, title: string, message?: string) {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    void signOutOf(userId, deleted);
+  };
+  Alert.alert(title, message, [{ text: "OK", onPress: go }], { onDismiss: go });
 }
 
 export default function DeleteAccount() {
+  const viewer = useViewer();
   const { state, reload } = useLoad(() => backend.deletionReview(), [], ROUTE);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -50,14 +69,18 @@ export default function DeleteAccount() {
   const [left, setLeft] = useState(false);
 
   const review = state.status === "ready" ? state.data : null;
-  const goneMessage = review?.kind === "gone" ? review.message : null;
+  const gone = review?.kind === "gone" ? review : null;
+  const goneMessage = gone?.message ?? null;
+  const goneDeleted = gone?.deleted ?? false;
+  const userId = viewer.userId;
   useEffect(() => {
-    if (goneMessage) leave(goneMessage);
-  }, [goneMessage]);
+    if (goneMessage) leave(userId, goneDeleted, goneMessage);
+  }, [goneMessage, goneDeleted, userId]);
 
   async function remove() {
     if (deleting.current) return;
     deleting.current = true;
+    const startedAs = viewer.userId;
     setFailure(null);
     setBusy(true);
     let result;
@@ -74,9 +97,9 @@ export default function DeleteAccount() {
       return;
     }
     setLeft(true);
-    if (result.kind === "gone") leave(result.message);
-    else if (result.notice) leave("Account deleted", result.notice);
-    else await session.forgetHere();
+    if (result.kind === "gone") leave(startedAs, result.deleted, result.message);
+    else if (result.notice) leave(startedAs, true, "Account deleted", result.notice);
+    else await signOutOf(startedAs, true);
   }
 
   function confirm() {

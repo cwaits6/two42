@@ -9,6 +9,7 @@ import Notifications from "@/app/(member)/profile/notifications";
 import Settings from "@/app/(member)/profile/settings";
 import { EMAIL_SETTING_ROWS, FEEDBACK_EMPTY, FEEDBACK_KINDS, FEEDBACK_SENT, reviewOf } from "@/data/accountWrites";
 import { ReadError } from "@/data/backend";
+import { signOutHere } from "@/auth/signOutHere";
 import { backend, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
@@ -50,9 +51,13 @@ jest.mock("@/services", () => ({
     deletionReview: jest.fn(),
     deleteOwnAccount: jest.fn(),
   },
-  session: { forgetHere: jest.fn(async () => undefined) },
+  session: {
+    forgetHere: jest.fn(async () => undefined),
+    get: jest.fn(() => ({ status: "signedIn", userId: "u1", recovering: false })),
+  },
   pushDevices: null,
 }));
+jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn(async () => undefined) }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "u1", orgId: "o1", role: "member" }) }));
 jest.mock("@/push/notifications", () => ({
   permission: jest.fn(async () => "undetermined"),
@@ -64,6 +69,8 @@ jest.mock("./shareDataFile", () => ({ shareDataFile: jest.fn() }));
 
 const mocked = jest.mocked(backend);
 const forgetHere = jest.mocked(session.forgetHere);
+const sessionNow = jest.mocked(session.get);
+const signOut = jest.mocked(signOutHere);
 const share = jest.mocked(shareDataFile);
 const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 
@@ -86,6 +93,7 @@ async function pressAlert(label: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionNow.mockReturnValue({ status: "signedIn", userId: "u1", recovering: false });
   mockFocus = null;
   settingsNotice.take();
 });
@@ -114,6 +122,26 @@ describe("Settings", () => {
     expect(mocked.exportOwnData).toHaveBeenCalledTimes(1);
     expect(share).toHaveBeenCalledWith('{"profile":{}}');
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no sheet when the member signed out while the download ran", async () => {
+    let finish: (value: { ok: true; json: string }) => void = () => {};
+    mocked.exportOwnData.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<Settings />);
+    await fireEvent.press(await screen.findByText("Download my data"));
+    sessionNow.mockReturnValue({ status: "signedOut" });
+    await act(async () => finish({ ok: true, json: '{"profile":{}}' }));
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it("offers no sheet when another account signed in while the download ran", async () => {
+    let finish: (value: { ok: true; json: string }) => void = () => {};
+    mocked.exportOwnData.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<Settings />);
+    await fireEvent.press(await screen.findByText("Download my data"));
+    sessionNow.mockReturnValue({ status: "signedIn", userId: "u2", recovering: false });
+    await act(async () => finish({ ok: true, json: '{"profile":{}}' }));
+    expect(share).not.toHaveBeenCalled();
   });
 
   it("shows the web's sentence when the download fails, and opens no sheet", async () => {
@@ -234,13 +262,39 @@ describe("Delete my account", () => {
 
   it("signs out when the delete finds the account already gone", async () => {
     mocked.deletionReview.mockResolvedValue(REVIEW);
-    mocked.deleteOwnAccount.mockResolvedValue({ kind: "gone", message: "Your account is already deleted." });
+    mocked.deleteOwnAccount.mockResolvedValue({ kind: "gone", message: "Your account is already deleted.", deleted: true });
     await render(<DeleteAccount />);
     await fireEvent.press(await screen.findByTestId("delete-account-confirm"));
     await pressAlert("Delete my account");
     expect(alert.mock.calls.at(-1)?.[0]).toBe("Your account is already deleted.");
     await pressAlert("OK");
     expect(forgetHere).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("signs out the ordinary way, stopping this phone's notifications, when the delete can't check the session", async () => {
+    mocked.deletionReview.mockResolvedValue(REVIEW);
+    mocked.deleteOwnAccount.mockResolvedValue({ kind: "gone", message: "You're signed out.", deleted: false });
+    await render(<DeleteAccount />);
+    await fireEvent.press(await screen.findByTestId("delete-account-confirm"));
+    await pressAlert("Delete my account");
+    await pressAlert("OK");
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(forgetHere).not.toHaveBeenCalled();
+    expect(mocked.deleteOwnAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves another account signed in when it signed in while the delete ran", async () => {
+    let finish: (value: { kind: "deleted"; notice: null }) => void = () => {};
+    mocked.deletionReview.mockResolvedValue(REVIEW);
+    mocked.deleteOwnAccount.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<DeleteAccount />);
+    await fireEvent.press(await screen.findByTestId("delete-account-confirm"));
+    await pressAlert("Delete my account");
+    sessionNow.mockReturnValue({ status: "signedIn", userId: "u2", recovering: false });
+    await act(async () => finish({ kind: "deleted", notice: null }));
+    expect(forgetHere).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("offers no delete to the only church admin", async () => {
@@ -251,12 +305,13 @@ describe("Delete my account", () => {
   });
 
   it("signs out when the review finds the session ended", async () => {
-    mocked.deletionReview.mockResolvedValue({ kind: "gone", message: "You're signed out." });
+    mocked.deletionReview.mockResolvedValue({ kind: "gone", message: "You're signed out.", deleted: false });
     await render(<DeleteAccount />);
     expect(await screen.findByText("You're signed out.")).toBeTruthy();
     expect(alert).toHaveBeenCalledTimes(1);
     await pressAlert("OK");
-    expect(forgetHere).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(forgetHere).not.toHaveBeenCalled();
     expect(mocked.deleteOwnAccount).not.toHaveBeenCalled();
   });
 
@@ -305,6 +360,18 @@ describe("Email switches in Notifications", () => {
     await fireEvent(await screen.findByLabelText("Email me event reminders"), "valueChange", false);
     expect(alert).toHaveBeenCalledWith("Not saved", message);
     expect(screen.getByLabelText("Email me event reminders").props.value).toBe(true);
+  });
+
+  it("keeps the email settings on screen when a refresh can't read them", async () => {
+    mocked.emailSettings.mockResolvedValueOnce({ ...ALL_ON, email_supper_club: false });
+    await render(<Notifications />);
+    expect((await screen.findByLabelText("Email me about Supper club suppers")).props.value).toBe(false);
+    mocked.emailSettings.mockRejectedValueOnce(new ReadError("ref-2"));
+    await act(async () => screen.root!.props.refreshControl.props.onRefresh());
+    const supper = screen.getByLabelText("Email me about Supper club suppers");
+    expect(supper.props.value).toBe(false);
+    expect(supper.props.disabled).toBe(false);
+    expect(screen.queryByText("Couldn’t load your email settings. Pull down to try again.")).toBeNull();
   });
 
   it("keeps the phone's controls when the email settings can't be read", async () => {

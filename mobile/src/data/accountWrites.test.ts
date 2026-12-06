@@ -240,16 +240,20 @@ describe("deletionReview", () => {
   });
 
   it.each([
-    [404, "Your account is already deleted."],
-    [401, "You're signed out."],
-  ])("reads a %i as nothing left to delete", async (status, message) => {
+    [404, "Your account is already deleted.", true],
+    [401, "You're signed out.", false],
+  ])("reads a %i as nothing left to delete", async (status, message, deleted) => {
     respond(status, JSON.stringify({ error: "x" }));
-    await expect(deletionReview(clientWith("token"))).resolves.toEqual({ kind: "gone", message });
+    await expect(deletionReview(clientWith("token"))).resolves.toEqual({ kind: "gone", message, deleted });
   });
 
   it("reads no session as signed out, asking nothing", async () => {
     const fetchMock = respond(200, JSON.stringify(SUMMARY));
-    await expect(deletionReview(clientWith(null))).resolves.toEqual({ kind: "gone", message: "You're signed out." });
+    await expect(deletionReview(clientWith(null))).resolves.toEqual({
+      kind: "gone",
+      message: "You're signed out.",
+      deleted: false,
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -299,11 +303,11 @@ describe("deleteOwnAccount", () => {
   });
 
   it.each([
-    [404, "Your account is already deleted."],
-    [401, "You're signed out."],
-  ])("reads a %i as nothing left to delete", async (status, message) => {
+    [404, "Your account is already deleted.", true],
+    [401, "You're signed out.", false],
+  ])("reads a %i as nothing left to delete", async (status, message, deleted) => {
     respond(status, JSON.stringify({ error: "x" }));
-    await expect(deleteOwnAccount(clientWith("token"))).resolves.toEqual({ kind: "gone", message });
+    await expect(deleteOwnAccount(clientWith("token"))).resolves.toEqual({ kind: "gone", message, deleted });
   });
 
   it.each([

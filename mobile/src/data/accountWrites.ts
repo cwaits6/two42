@@ -51,16 +51,27 @@ export type DeletionReview =
   /** The account can't be deleted until something else changes. */
   | { kind: "refused"; message: string }
   /** Nothing is left to delete, or the session ended: the phone signs out. */
-  | { kind: "gone"; message: string }
+  | Gone
   | { kind: "failed"; message: string };
 
 export type DeletionResult =
   /** `notice` is set when some photos stayed stored. */
   | { kind: "deleted"; notice: string | null }
-  | { kind: "gone"; message: string }
+  | Gone
   | { kind: "failed"; message: string };
 
+/**
+ * `deleted` is true only when the server found no account (a 404). A 401 says only that the
+ * session couldn't be checked, so the account, and this phone's push registration, may remain.
+ */
+export type Gone = { kind: "gone"; message: string; deleted: boolean };
+
 const DELETE_ACTION = "delete your account";
+
+function goneOf(status: number): Gone | null {
+  const message = alreadyGoneMessage(status, "self");
+  return message ? { kind: "gone", message, deleted: status === 404 } : null;
+}
 
 const statusOf = (answer: WebAnswer): number => (answer === "signedOut" ? 401 : answer.status);
 const bodyOf = (answer: WebAnswer): unknown => (answer === "signedOut" ? null : answer.body);
@@ -185,8 +196,8 @@ export async function deletionReview(client: SupabaseClient): Promise<DeletionRe
     return { kind: "failed", message: NETWORK_ERROR };
   }
   const status = statusOf(answer);
-  const gone = alreadyGoneMessage(status, "self");
-  if (gone) return { kind: "gone", message: gone };
+  const gone = goneOf(status);
+  if (gone) return gone;
   const body = bodyOf(answer);
   if (status === 200 && isDeletionSummary(body)) return reviewOf(body);
   logError("Deletion review refused", { status }, { route: ROUTE, step: "deletion_review" });
@@ -206,8 +217,8 @@ export async function deleteOwnAccount(client: SupabaseClient): Promise<Deletion
     return { kind: "failed", message: NETWORK_ERROR };
   }
   const status = statusOf(answer);
-  const gone = alreadyGoneMessage(status, "self");
-  if (gone) return { kind: "gone", message: gone };
+  const gone = goneOf(status);
+  if (gone) return gone;
   const body = bodyOf(answer);
   if (status === 200 && field(body, "ok") === true) {
     const left = field(body, "photosNotRemoved");

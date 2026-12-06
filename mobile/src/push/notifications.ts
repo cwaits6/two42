@@ -75,28 +75,41 @@ export type Registration = PushOutcome | "off";
 // those already running finish before the device is unregistered, so the server sees them first.
 let stopping = false;
 const running = new Set<Promise<Registration>>();
+// The part of each registration that writes the token on this phone, which forgetting it waits for.
+const saving = new Set<Promise<string | null>>();
 
-async function register(push: PushDevices | null): Promise<Registration> {
-  if (stopping || !push || (await permission()) !== "granted") return "off";
+function track<T>(set: Set<Promise<T>>, promise: Promise<T>): void {
+  set.add(promise);
+  const done = () => set.delete(promise);
+  promise.then(done, done);
+}
+
+async function saveToken(push: PushDevices | null): Promise<string | null> {
+  if (stopping || !push || (await permission()) !== "granted") return null;
   const token = await expoToken();
-  if (!token || stopping) return "off";
+  if (!token || stopping) return null;
   await SecureStore.setItemAsync(TOKEN_KEY, token);
-  return push.register(token, Platform.OS === "android" ? "android" : "ios");
+  return token;
 }
 
 /** Registers this phone when the member has allowed notifications. Safe to call on every launch. */
 export function registerIfAllowed(push: PushDevices | null): Promise<Registration> {
-  const registration = register(push);
-  running.add(registration);
-  const done = () => running.delete(registration);
-  registration.then(done, done);
+  const saved = saveToken(push);
+  track(saving, saved);
+  const registration = saved.then((token): Promise<Registration> | Registration =>
+    token && push ? push.register(token, Platform.OS === "android" ? "android" : "ios") : "off",
+  );
+  track(running, registration);
   return registration;
 }
 
-/** Forgets this phone's saved registration without telling the server, whose copy went with the deleted account. */
+/**
+ * Forgets this phone's saved registration without telling the server, whose copy went with the deleted account.
+ * It waits only for token writes on this phone, never for the server, so a stalled request can't hold up sign-out.
+ */
 export async function forgetThisDevice(): Promise<void> {
   stopping = true;
-  await Promise.allSettled([...running]);
+  await Promise.allSettled([...saving]);
   await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
 

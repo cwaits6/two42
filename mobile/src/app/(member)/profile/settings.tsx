@@ -13,7 +13,7 @@ import {
 import { useViewer } from "@/member/MemberContext";
 import { settingsNotice } from "@/screens/account/settingsNotice";
 import { shareDataFile } from "@/screens/account/shareDataFile";
-import { account, backend } from "@/services";
+import { account, backend, session } from "@/services";
 import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
@@ -53,8 +53,12 @@ export default function Settings() {
     downloadRunning.current = true;
     setDataFailure(null);
     setDownloading(true);
+    const startedAs = viewer.userId;
     try {
       const result = await backend.exportOwnData();
+      const now = session.get();
+      // A member who signed out while it downloaded never has their data offered to whoever holds the phone next.
+      if (now.status !== "signedIn" || now.userId !== startedAs) return;
       if (!result.ok) setDataFailure(result.message);
       else if (!(await shareDataFile(result.json))) setDataFailure(failureMessage("download your data"));
     } finally {

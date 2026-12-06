@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Linking } from "react-native";
 
 import { EMAIL_SETTING_ROWS, type EmailSetting, type EmailSettings } from "@/data/accountWrites";
@@ -37,11 +37,14 @@ type Loaded = {
 
 export default function Notifications() {
   const viewer = useViewer();
+  // The email settings on screen, so a refresh whose email read fails keeps them rather than blanking the card.
+  const shownEmail = useRef<{ userId: string; email: EmailSettings } | null>(null);
   const { state, reload, refresh, refreshing, setData, updateData } = useLoad<Loaded>(
     async () => {
       const emailRead = backend.emailSettings(viewer).catch((error: unknown) => {
         if (!(error instanceof ReadError)) logWarn("Email settings read failed", error, { route: "/settings/notifications" });
-        return null;
+        const shown = shownEmail.current;
+        return shown && shown.userId === viewer.userId ? shown.email : null;
       });
       const allowed = await permission();
       // Registering again on every open is how a phone the server refused earlier gets another try.
@@ -97,6 +100,10 @@ export default function Notifications() {
   }
 
   const data = state.status === "ready" ? state.data : null;
+  const loadedEmail = data?.email ?? null;
+  useEffect(() => {
+    shownEmail.current = loadedEmail ? { userId: viewer.userId, email: loadedEmail } : null;
+  }, [loadedEmail, viewer.userId]);
 
   return (
     <>
