@@ -60,7 +60,7 @@ every_group="setup roles directory groups areas account events links reduce-tran
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
 group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml"
-helper_flows="give.yaml lessons.yaml open-tab.yaml"
+helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
 # "all" runs every group, "none" adds nothing to the tab flow. A pattern is a

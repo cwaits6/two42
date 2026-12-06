@@ -12,30 +12,45 @@ appId: app.two42.mobile
     visible:
       id: "sign-in-email"
     timeout: 60000
-- openLink: "two42://join/d1000000-0000-4000-8000-000000000003"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/d1000000-0000-4000-8000-000000000003"
 - extendedWaitUntil:
     visible: "This link isn't valid anymore"
     timeout: 30000
 - takeScreenshot: ${SHOT}-1-invite-dead
-- openLink: "two42://join/d1000000-0000-4000-8000-000000000002"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/d1000000-0000-4000-8000-000000000002"
 - extendedWaitUntil:
     visible: "Join Group C"
     timeout: 30000
 - assertVisible:
     id: "invite-continue"
 - takeScreenshot: ${SHOT}-2-join-signed-out
-- openLink: "two42://join/family/d1000000-0000-4000-8000-000000000011"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/family/d1000000-0000-4000-8000-000000000011"
 - extendedWaitUntil:
     visible: "Invited as"
     timeout: 30000
 - takeScreenshot: ${SHOT}-3-household-signed-out
-- openLink: "two42://setup-account?token=demo-setup-link"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://setup-account?token=demo-setup-link"
 - extendedWaitUntil:
     visible:
       id: "setup-create"
     timeout: 30000
 - takeScreenshot: ${SHOT}-4-setup-account
-- openLink: "two42://setup-account?token=demo-setup-expired"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://setup-account?token=demo-setup-expired"
 - extendedWaitUntil:
     visible: "This link isn't valid anymore"
     timeout: 30000
@@ -56,7 +71,10 @@ appId: app.two42.mobile
           visible:
             id: "group-chip"
           timeout: 60000
-- openLink: "two42://join/d1000000-0000-4000-8000-000000000001"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/d1000000-0000-4000-8000-000000000001"
 - extendedWaitUntil:
     visible: "(Join Group D|You're already in Group D)"
     timeout: 30000
@@ -73,7 +91,10 @@ appId: app.two42.mobile
             id: "group-chip"
           timeout: 30000
       - takeScreenshot: ${SHOT}-7-joined
-- openLink: "two42://join/family/d1000000-0000-4000-8000-000000000011"
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://join/family/d1000000-0000-4000-8000-000000000011"
 - extendedWaitUntil:
     visible: "(Join this household|You're already in a household)"
     timeout: 30000
