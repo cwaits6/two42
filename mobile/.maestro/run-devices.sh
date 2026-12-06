@@ -1,36 +1,203 @@
 #!/usr/bin/env bash
 # Installs the simulator build on a standard iPhone, or with --all on every
-# screen shape, and runs the tab flow and then the first-time setup flow at
-# the default and the largest accessibility text size. The standard iPhone
-# also runs the roles flow as a leader and as the church admin, the directory
-# flow as a member, the groups flow and the Serving and Supper club flow as a
-# member, a leader and the church admin, the tab flow once more with Reduce
-# Transparency on, and then, with the simulator in dark mode, the tab flow at
-# the default text size and the roles flows again, and with --all the groups and
-# Serving and Supper club flows too. Screenshots land in OUT/screenshots; devices.txt
-# records the simulator each shape ran on.
+# screen shape, and runs the flows in this folder. Screenshots land in
+# OUT/screenshots; devices.txt records the simulator each shape ran on and
+# which flows were chosen.
+# Three kinds of run:
+# - With --changed FILE (a pull request), FILE lists the changed paths from
+#   the repository root, one per line. The tab flow always runs; each path adds
+#   the flow groups the table below gives it. A path the table does not name, a
+#   path it marks "all", or an empty or missing FILE runs every flow group. All
+#   of it at the default text size, in light mode.
+# - With neither --changed nor --all, every flow group at the default text
+#   size, in light mode.
+# - With --all (weekly, or by hand), every shape runs the tab and setup flows
+#   at the default and the largest accessibility text size, and the standard
+#   iPhone also runs every other group, then the tab, roles, groups and areas
+#   groups again in dark mode. --changed is ignored.
+# With --dry-run, it prints one line per flow run it would make (label, text
+# size, flow, then each KEY=VALUE) and touches no simulator.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
 # the first boot of a new simulator takes about ten minutes, which then
 # overlaps the app build.
 # Usage: run-devices.sh [--all] --boot STATE
-#        run-devices.sh [--all] [--prebooted STATE] APP OUT
+#        run-devices.sh [--all] [--changed FILE] [--prebooted STATE] APP OUT
+#        run-devices.sh [--all] [--changed FILE] --dry-run
 set -euo pipefail
 
 all=false
 boot=
 prebooted=
+changed=
+changed_given=false
+dry_run=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) all=true; shift ;;
     --boot) boot=$2; shift 2 ;;
     --prebooted) prebooted=$2; shift 2 ;;
+    --changed) changed=$2; changed_given=true; shift 2 ;;
+    --dry-run) dry_run=true; shift ;;
     *) break ;;
   esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
+# Flow groups, and the flow each one runs:
+#   tabs       tabs.yaml as a member (always runs)
+#   setup      setup.yaml as the member with first-time setup to do
+#   roles      roles.yaml as a leader and as the church admin
+#   directory  directory.yaml as a member
+#   groups     groups.yaml as a member, a leader and the church admin
+#   areas      serving-supper.yaml as a member, a leader and the church admin
+#   reduce-transparency  tabs.yaml with Reduce Transparency on
+every_group="setup roles directory groups areas reduce-transparency"
+# Every flow file a group runs, and the ones other flows run and that never run
+# alone. A .yaml here that is in neither list runs by itself, as a member,
+# whenever every group runs, so a new flow is never skipped.
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml"
+helper_flows="give.yaml lessons.yaml open-tab.yaml"
+
+# Changed path to flow groups: "groups|pattern", the first matching line wins.
+# "all" runs every group, "none" adds nothing to the tab flow. A pattern is a
+# shell glob in which * also crosses folders; a [groupId] folder is written
+# as *. A path no line matches runs every group, so only list a path here
+# when no other flow can show what it changes.
+path_table='
+none|*.test.ts
+none|*.test.tsx
+none|*.md
+none|*.mdx
+none|docs/*
+none|docs-site/*
+none|mobile/scripts/*
+all|*/_layout.tsx
+all|mobile/src/theme/*
+all|mobile/src/data/*
+all|mobile/src/demo/*
+all|mobile/src/ui/*
+all|mobile/.maestro/*
+all|mobile/package-lock.json
+all|mobile/package.json
+all|mobile/app.config.ts
+all|.github/workflows/mobile.yml
+areas|mobile/src/screens/serving/*
+areas|mobile/src/screens/supperClub/*
+areas|mobile/src/app/(member)/g/*/group/serving/*
+areas|mobile/src/app/(member)/g/*/group/supper-club/*
+areas roles|mobile/src/screens/homeCards/*
+groups|mobile/src/screens/about/*
+groups|mobile/src/screens/groups/*
+groups|mobile/src/app/(member)/find-a-group/*
+groups|mobile/src/app/(member)/g/*/group/about.tsx
+groups|mobile/src/app/(member)/g/*/group/about-edit/*
+groups|mobile/src/app/(member)/profile/add-group.tsx
+groups|mobile/src/app/(member)/profile/find-a-group.tsx
+setup|mobile/src/screens/setup/*
+setup|mobile/src/app/(member)/setup/*
+directory roles|mobile/src/app/(member)/g/*/directory/*
+directory roles|mobile/src/app/(member)/profile/household*
+roles|mobile/src/screens/home/*
+roles|mobile/src/screens/calendar/*
+roles|mobile/src/app/(member)/g/*/(home)/*
+roles|mobile/src/app/(member)/g/*/calendar/*
+roles|mobile/src/app/(member)/g/*/group/give/*
+roles|mobile/src/app/(member)/g/*/group/lessons/*
+none|mobile/src/app/(member)/g/*/prayer/*
+'
+
+# The groups the table gives one path.
+groups_for() {
+  local line groups pattern
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    groups=${line%%|*}
+    pattern=${line#*|}
+    # shellcheck disable=SC2254 # the pattern is a glob on purpose
+    case "$1" in
+      $pattern)
+        echo "$groups"
+        return 0
+        ;;
+    esac
+  done <<<"$path_table"
+  echo all
+}
+
+# Sets $chosen to the groups to run besides the tab flow, and $why to the
+# reason when that is every group.
+choose() {
+  chosen=
+  why=
+  local path groups group
+  if $all; then
+    chosen=$every_group
+    why="--all"
+    return 0
+  fi
+  if ! $changed_given; then
+    chosen=$every_group
+    why="no list of changed paths was given"
+    return 0
+  fi
+  if [ ! -s "$changed" ]; then
+    chosen=$every_group
+    why="the list of changed paths is missing or empty"
+    return 0
+  fi
+  while IFS= read -r path || [ -n "$path" ]; do
+    [ -n "$path" ] || continue
+    groups=$(groups_for "$path")
+    if [ "$groups" = all ]; then
+      chosen=$every_group
+      why="$path changed"
+      return 0
+    fi
+    [ "$groups" != none ] || continue
+    for group in $groups; do
+      case " $chosen " in
+        *" $group "*) ;;
+        *) chosen="$chosen $group" ;;
+      esac
+    done
+  done <"$changed"
+  chosen=${chosen# }
+}
+
+wants() {
+  case " $chosen " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The flow files in this folder that neither list above names.
+unnamed_flows() {
+  local file name
+  for file in "$HERE"/*.yaml; do
+    [ -e "$file" ] || continue
+    name=$(basename "$file")
+    case " $group_flows $helper_flows " in
+      *" $name "*) ;;
+      *) echo "$name" ;;
+    esac
+  done
+}
+
+# A line for the log and devices.txt; a dry run keeps its output to the flow list.
+note() {
+  if $dry_run; then
+    echo "$1" >&2
+  else
+    echo "$1" | tee -a "$OUT/devices.txt"
+  fi
+}
+
+runtime=
+if ! $dry_run; then
+  runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
+fi
 
 # The newest device type whose name matches, among those the runtime supports.
 pick() {
@@ -69,6 +236,10 @@ quiet_keyboard() {
 run_flow() {
   local udid=$1 label=$2 size=$3
   shift 3
+  if $dry_run; then
+    echo "$label $size ${1:-tabs.yaml}${2:+ ${*:2}}"
+    return 0
+  fi
   "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@" && return 0
   echo "$label: retrying" | tee -a "$OUT/devices.txt"
   rm -rf "$OUT/maestro-$label-first-try"
@@ -107,6 +278,7 @@ run_areas() {
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
+  $dry_run && return 0
   xcrun simctl spawn "$1" defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -bool "$2"
 }
 
@@ -122,10 +294,22 @@ if [ -n "$boot" ]; then
   exit 0
 fi
 
-APP="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-mkdir -p "$2"
-OUT="$(cd "$2" && pwd)"
-echo "iOS runtime: $runtime" | tee "$OUT/devices.txt"
+if $dry_run; then
+  APP=
+  OUT=
+else
+  APP="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  mkdir -p "$2"
+  OUT="$(cd "$2" && pwd)"
+  echo "iOS runtime: $runtime" | tee "$OUT/devices.txt"
+fi
+
+choose
+if [ -n "$why" ]; then
+  note "flows: every group ($why)"
+else
+  note "flows: tabs${chosen:+ $chosen}"
+fi
 
 ready_slug=
 ready_udid=
@@ -133,11 +317,74 @@ if [ -n "$prebooted" ] && [ -s "$prebooted" ]; then
   read -r ready_slug ready_udid <"$prebooted"
 fi
 
+# Every flow chosen for one simulator.
+run_shape() {
+  local udid=$1 slug=$2 status=0 size sizes=large label name
+  if $all; then
+    sizes="large accessibility-extra-extra-extra-large"
+  fi
+  for size in $sizes; do
+    label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
+    run_flow "$udid" "$label" "$size" || status=1
+    if wants setup; then
+      run_flow "$udid" "$label-setup" "$size" setup.yaml || status=1
+    fi
+  done
+  [ "$slug" = iphone-standard ] || return "$status"
+  if wants roles; then
+    run_roles "$udid" "$slug" "" || status=1
+  fi
+  if wants directory; then
+    run_flow "$udid" "$slug-directory" large directory.yaml || status=1
+  fi
+  if wants groups; then
+    run_groups "$udid" "$slug" "" || status=1
+  fi
+  if wants areas; then
+    run_areas "$udid" "$slug" "" || status=1
+  fi
+  if [ -n "$why" ]; then
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      run_flow "$udid" "$slug-${name%.yaml}" large "$name" ROLE=member EMAIL=henry.mockingham@example.test || status=1
+    done <<<"$(unnamed_flows)"
+  fi
+  if wants reduce-transparency; then
+    if reduce_transparency "$udid" true; then
+      run_flow "$udid" "$slug-reduce-transparency" large || status=1
+      reduce_transparency "$udid" false || true
+    else
+      note "$slug: Reduce Transparency could not be switched on"
+      status=1
+    fi
+  fi
+  # Weekly and by hand only: with the dark repeats a pull request's run
+  # outgrows its time limit. Last, so a failed switch back cannot darken the
+  # light runs.
+  if $all; then
+    if $dry_run || xcrun simctl ui "$udid" appearance dark; then
+      run_flow "$udid" "$slug-dark" large || status=1
+      run_roles "$udid" "$slug" -dark || status=1
+      run_groups "$udid" "$slug" -dark || status=1
+      run_areas "$udid" "$slug" -dark || status=1
+      $dry_run || xcrun simctl ui "$udid" appearance light || true
+    else
+      note "$slug: dark mode could not be switched on"
+      status=1
+    fi
+  fi
+  return "$status"
+}
+
 # Simulators run one at a time: booting the next one alongside left the
 # Maestro driver too little of the runner to start in time.
 failed=0
 for shape in "${shapes[@]}"; do
   IFS='|' read -r slug want fallback <<<"$shape"
+  if $dry_run; then
+    run_shape dry-run "$slug"
+    continue
+  fi
   name=$(pick "$want")
   [ -n "$name" ] || name=$(pick "$fallback")
   if [ -z "$name" ]; then
@@ -162,38 +409,7 @@ for shape in "${shapes[@]}"; do
     echo "$slug: simulator setup failed" | tee -a "$OUT/devices.txt"
     failed=1
   else
-    for size in large accessibility-extra-extra-extra-large; do
-      label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"
-      run_flow "$udid" "$label" "$size" || failed=1
-      run_flow "$udid" "$label-setup" "$size" setup.yaml || failed=1
-    done
-    if [ "$slug" = iphone-standard ]; then
-      run_roles "$udid" "$slug" "" || failed=1
-      run_flow "$udid" "$slug-directory" large directory.yaml || failed=1
-      run_groups "$udid" "$slug" "" || failed=1
-      run_areas "$udid" "$slug" "" || failed=1
-      if reduce_transparency "$udid" true; then
-        run_flow "$udid" "$slug-reduce-transparency" large || failed=1
-        reduce_transparency "$udid" false || true
-      else
-        echo "$slug: Reduce Transparency could not be switched on" | tee -a "$OUT/devices.txt"
-        failed=1
-      fi
-      # Last, so a failed switch back cannot darken the light runs.
-      if xcrun simctl ui "$udid" appearance dark; then
-        run_flow "$udid" "$slug-dark" large || failed=1
-        run_roles "$udid" "$slug" -dark || failed=1
-        # Weekly and by hand only: with them a pull request's run outgrows its time limit.
-        if [ "$all" = true ]; then
-          run_groups "$udid" "$slug" -dark || failed=1
-          run_areas "$udid" "$slug" -dark || failed=1
-        fi
-        xcrun simctl ui "$udid" appearance light || true
-      else
-        echo "$slug: dark mode could not be switched on" | tee -a "$OUT/devices.txt"
-        failed=1
-      fi
-    fi
+    run_shape "$udid" "$slug" || failed=1
   fi
   if [ -n "$udid" ]; then
     xcrun simctl shutdown "$udid" || true

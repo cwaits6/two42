@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the demo app for the iOS Simulator and runs .maestro/tabs.yaml and
 # .maestro/setup.yaml on the booted iPhone simulator at the default and the
-# largest text size, the same check the pull request job runs. Needs Xcode, jq, and openjdk@21 from
+# largest text size. Needs Xcode, jq, and openjdk@21 from
 # Homebrew. Screenshots land in build/ios-check/screenshots.
 set -euo pipefail
 

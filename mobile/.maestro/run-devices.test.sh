@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Checks which flows run-devices.sh chooses for a list of changed paths, from
+# its --dry-run output. Needs no Mac: a dry run touches no simulator.
+# Usage: run-devices.test.sh
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+member="ROLE=member EMAIL=henry.mockingham@example.test"
+leader="ROLE=leader EMAIL=zoe.dummyfield@example.test"
+admin="ROLE=admin EMAIL=admin@local.dev"
+
+tabs="iphone-standard-default large tabs.yaml"
+setup="iphone-standard-default-setup large setup.yaml"
+roles="iphone-standard-leader large roles.yaml $leader
+iphone-standard-church-admin large roles.yaml $admin"
+directory="iphone-standard-directory large directory.yaml"
+groups="iphone-standard-groups-member large groups.yaml $member
+iphone-standard-groups-leader large groups.yaml $leader
+iphone-standard-groups-church-admin large groups.yaml $admin"
+areas="iphone-standard-areas-member large serving-supper.yaml $member
+iphone-standard-areas-leader large serving-supper.yaml $leader
+iphone-standard-areas-church-admin large serving-supper.yaml $admin"
+reduce="iphone-standard-reduce-transparency large tabs.yaml"
+everything="$tabs
+$setup
+$roles
+$directory
+$groups
+$areas
+$reduce"
+
+# One shape's tab and setup flows at both text sizes.
+both_sizes() {
+  local largest=accessibility-extra-extra-extra-large
+  echo "$1-default large tabs.yaml"
+  echo "$1-default-setup large setup.yaml"
+  echo "$1-largest-text $largest tabs.yaml"
+  echo "$1-largest-text-setup $largest setup.yaml"
+}
+weekly="$(both_sizes iphone-se)
+$(both_sizes iphone-standard)
+$roles
+$directory
+$groups
+$areas
+$reduce
+iphone-standard-dark large tabs.yaml
+iphone-standard-leader-dark large roles.yaml $leader
+iphone-standard-church-admin-dark large roles.yaml $admin
+iphone-standard-groups-member-dark large groups.yaml $member
+iphone-standard-groups-leader-dark large groups.yaml $leader
+iphone-standard-groups-church-admin-dark large groups.yaml $admin
+iphone-standard-areas-member-dark large serving-supper.yaml $member
+iphone-standard-areas-leader-dark large serving-supper.yaml $leader
+iphone-standard-areas-church-admin-dark large serving-supper.yaml $admin
+$(both_sizes iphone-pro-max)
+$(both_sizes iphone-widest)
+$(both_sizes ipad)"
+
+check() {
+  local title=$1 want=$2 got=$3
+  if [ "$got" = "$want" ]; then
+    echo "ok: $title"
+  else
+    echo "FAILED: $title"
+    diff <(echo "$want") <(echo "$got") | sed 's/^/  /' || true
+    failures=$((failures + 1))
+  fi
+}
+
+# The flows chosen when the given paths changed.
+chosen_for() {
+  printf '%s\n' "$@" >"$tmp/paths"
+  "$HERE/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null
+}
+
+expect() {
+  local title=$1 want=$2
+  shift 2
+  check "$title" "$want" "$(chosen_for "$@")"
+}
+
+expect "a serving screen runs the tab flow and Serving and Supper club" "$tabs
+$areas" "mobile/src/screens/serving/ServingView.tsx"
+expect "a Supper club route" "$tabs
+$areas" "mobile/src/app/(member)/g/[groupId]/group/supper-club/index.tsx"
+expect "a Home card" "$tabs
+$roles
+$areas" "mobile/src/screens/homeCards/ServingCard.tsx"
+expect "an About screen" "$tabs
+$groups" "mobile/src/screens/about/AboutView.tsx"
+expect "Find a group" "$tabs
+$groups" "mobile/src/app/(member)/find-a-group/index.tsx"
+expect "a first-time setup step" "$tabs
+$setup" "mobile/src/app/(member)/setup/contact.tsx"
+expect "a Directory route" "$tabs
+$roles
+$directory" "mobile/src/app/(member)/g/[groupId]/directory/index.tsx"
+expect "the Household page" "$tabs
+$roles
+$directory" "mobile/src/app/(member)/profile/household-edit.tsx"
+expect "a Calendar screen" "$tabs
+$roles" "mobile/src/screens/calendar/WeekView.tsx"
+expect "a Give route" "$tabs
+$roles" "mobile/src/app/(member)/g/[groupId]/group/give/index.tsx"
+expect "a Prayer route runs the tab flow only" "$tabs" "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx"
+
+for path in \
+  mobile/README.md \
+  mobile/src/screens/serving/dates.test.ts \
+  mobile/src/data/types.test.ts \
+  mobile/src/screens/EventDetail.test.tsx \
+  docs/design/IPHONE-APP.md \
+  docs-site/content/docs/run/iphone-app.mdx \
+  mobile/scripts/phone-dev.sh; do
+  expect "$path runs the tab flow only" "$tabs" "$path"
+done
+
+for path in \
+  mobile/src/theme/palette.ts \
+  mobile/src/data/backend.ts \
+  mobile/src/demo/fixtures.ts \
+  "mobile/src/app/(member)/g/[groupId]/group/serving/_layout.tsx" \
+  mobile/src/app/_layout.tsx \
+  mobile/src/ui/Button.tsx \
+  mobile/.maestro/run-flow.sh \
+  mobile/.maestro/tabs.yaml \
+  mobile/package-lock.json \
+  mobile/package.json \
+  mobile/app.config.ts \
+  .github/workflows/mobile.yml \
+  mobile/src/screens/GroupChip.tsx \
+  mobile/src/shared/names.ts \
+  "mobile/src/app/(member)/profile/settings.tsx" \
+  lib/types.ts \
+  supabase/seed.sql \
+  some/unknown/path.txt; do
+  expect "$path runs every flow" "$everything" "$path"
+done
+
+expect "two areas run both" "$tabs
+$groups
+$areas" "mobile/README.md" "mobile/src/screens/serving/ServingView.tsx" "mobile/src/screens/groups/FindAGroup.tsx"
+expect "an area and a shared path run every flow" "$everything" \
+  "mobile/src/screens/serving/ServingView.tsx" "mobile/src/theme/tokens.ts"
+
+: >"$tmp/empty"
+check "an empty list runs every flow" "$everything" \
+  "$("$HERE/run-devices.sh" --changed "$tmp/empty" --dry-run 2>/dev/null)"
+check "a missing list runs every flow" "$everything" \
+  "$("$HERE/run-devices.sh" --changed "$tmp/missing" --dry-run 2>/dev/null)"
+check "no list runs every flow" "$everything" \
+  "$("$HERE/run-devices.sh" --dry-run 2>/dev/null)"
+
+got=$(chosen_for "mobile/src/theme/palette.ts")
+case "$got" in
+  *-dark* | *largest-text*)
+    echo "FAILED: a pull request run repeats a flow in dark mode or at the largest text size"
+    failures=$((failures + 1))
+    ;;
+  *) echo "ok: a pull request run has no dark-mode or largest-text repeat" ;;
+esac
+
+check "--all runs every flow in every mode it covers" "$weekly" \
+  "$("$HERE/run-devices.sh" --all --dry-run 2>/dev/null)"
+check "--all ignores the list of changed paths" "$weekly" \
+  "$(printf '%s\n' mobile/README.md >"$tmp/paths" && "$HERE/run-devices.sh" --all --changed "$tmp/paths" --dry-run 2>/dev/null)"
+
+# A flow file no group names still runs. The checks above already fail when
+# this folder holds one, since it would add a line to every full list.
+mkdir "$tmp/maestro"
+cp "$HERE"/*.sh "$HERE"/*.yaml "$tmp/maestro/"
+cp "$HERE/tabs.yaml" "$tmp/maestro/new-area.yaml"
+printf '%s\n' mobile/.maestro/new-area.yaml >"$tmp/paths"
+check "a new flow file runs on the pull request that adds it" "$tabs
+$setup
+$roles
+$directory
+$groups
+$areas
+iphone-standard-new-area large new-area.yaml $member
+$reduce" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
+  *"iphone-standard-new-area large new-area.yaml"*) echo "ok: a new flow file runs with --all" ;;
+  *)
+    echo "FAILED: a new flow file runs with --all"
+    failures=$((failures + 1))
+    ;;
+esac
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failed"
+  exit 1
+fi
+echo "all passed"

@@ -98,10 +98,10 @@ on:
       - "supabase/functions/_shared/records-households.ts"
       - "supabase/functions/_shared/relationships.ts"
       - "supabase/seed.sql"
-  # The simulator build takes about an hour, so a pull request runs it only
-  # when the ios-screenshots label is added, once per adding; later pushes
-  # don't run it again. The full set of screen shapes
-  # runs weekly and on request.
+  # The simulator build is slow, so a pull request runs it only when the
+  # ios-screenshots label is added, once per adding; later pushes don't run it
+  # again. The full set of screen shapes, with the dark-mode and largest-text
+  # repeats, runs weekly and on request.
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -145,6 +145,10 @@ jobs:
       - name: Unit tests
         run: npx jest --ci
 
+      # Which simulator flows a list of changed paths selects; needs no Mac.
+      - name: Simulator flow selection
+        run: .maestro/run-devices.test.sh
+
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
         env:
@@ -153,8 +157,10 @@ jobs:
           EXPO_PUBLIC_API_URL: https://two42.io
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
-  # On a pull request: one build, one standard iPhone. Weekly and on request:
-  # every screen shape. The Release build takes about 22 minutes even with the
+  # On a pull request: one build, one standard iPhone, and only the flows the
+  # changed paths call for (the table in mobile/.maestro/run-devices.sh), at
+  # the default text size in light mode. Weekly and on request: every screen
+  # shape, every flow, and the dark-mode and largest-text repeats. The Release build takes about 22 minutes even with the
   # Xcode cache restored, each new simulator spends about ten minutes on its
   # first boot (the first one overlaps the build), and each flow may run ten
   # minutes twice. The limits fit that worst case for one shape (about 80
@@ -181,9 +187,11 @@ jobs:
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "120000"
       MAESTRO_CLI_NO_ANALYTICS: "1"
     steps:
+      # The whole history, so the pull request's changed paths can be listed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -192,6 +200,18 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
 
       - run: npm ci
+
+      # run-devices.sh runs every flow when this file is missing or empty.
+      - name: List the paths the pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --name-only "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths"; then
+            cat "$RUNNER_TEMP/changed-paths"
+          else
+            rm -f "$RUNNER_TEMP/changed-paths"
+          fi
 
       - name: Restore the CocoaPods cache
         id: pods
@@ -255,10 +275,11 @@ jobs:
 
       # run-flow.sh stops a flow after ten minutes; run-devices.sh tries a
       # failed flow once more and names it in the log and devices.txt.
-      - name: Open every tab at the default and the largest text size
+      - name: Run the simulator flows
         run: |
           # shellcheck disable=SC2086 # SHAPES is empty or one flag
-          .maestro/run-devices.sh $SHAPES --prebooted "$RUNNER_TEMP/prebooted" \
+          .maestro/run-devices.sh $SHAPES --changed "$RUNNER_TEMP/changed-paths" \
+            --prebooted "$RUNNER_TEMP/prebooted" \
             "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator/two42.app" \
             "$RUNNER_TEMP/screens"
 
