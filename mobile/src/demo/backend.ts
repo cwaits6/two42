@@ -49,6 +49,7 @@ import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
+import { createDemoPeople } from "./people";
 import { createDemoServing, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper } from "./supperClub";
@@ -699,6 +700,12 @@ export function createDemoBackend(): Backend {
       { open: OPEN_GROUP.id, approval: DEMO_GROUPS[2].id },
       { id: DEMO_HOUSEHOLDS[0].id, name: DEMO_HOUSEHOLDS[0].family_name },
     ),
+    ...createDemoPeople({
+      me: () => me().id,
+      roster: (groupId) =>
+        inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
+      emails: () => ACCOUNTS.map((p) => p.email?.toLowerCase()).filter((email): email is string => !!email),
+    }),
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);

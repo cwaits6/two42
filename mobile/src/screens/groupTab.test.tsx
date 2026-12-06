@@ -81,15 +81,16 @@ describe("the Group tab", () => {
     waiting.mockResolvedValue(2);
     await renderGroup("member", true);
     expect(screen.getByText("LEADER")).toBeTruthy();
-    expect(await screen.findByLabelText("Group settings, On the web · 2 waiting")).toBeTruthy();
+    expect(await screen.findByLabelText("Group settings, 2 waiting")).toBeTruthy();
     expect(waiting).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
     await fireEvent.press(screen.getByTestId("group-settings"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/settings");
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings");
+    expect(openWeb).not.toHaveBeenCalled();
   });
 
   it("keeps Group settings off a church admin who doesn't lead the group", async () => {
     await renderGroup("admin", false);
-    expect(rows()).not.toContain("Group settings, On the web");
+    expect(rows()).not.toContain("Group settings");
   });
 
   it("adds Serving and Supper club before Give once each read says the member gets it", async () => {
@@ -141,9 +142,9 @@ describe("the Group tab", () => {
 
 describe("settingsDetail", () => {
   it.each([
-    [0, "On the web"],
-    [null, "On the web"],
-    [1, "On the web · 1 waiting"],
+    [0, null],
+    [null, null],
+    [1, "1 waiting"],
   ])("for %s waiting says %s", (count, text) => {
     expect(settingsDetail(count)).toBe(text);
   });

@@ -5,14 +5,13 @@ import { useGroup } from "@/member/GroupContext";
 import { useGroupAreas } from "@/screens/groupAreas";
 import { TabHeader } from "@/screens/TabHeader";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 
-/** "On the web", with the requests to join waiting; nothing is added at zero or when they couldn't be counted. */
-export function settingsDetail(waiting: number | null): string {
-  return waiting ? `On the web · ${waiting} waiting` : "On the web";
+/** The requests to join waiting; nothing at zero or when they couldn't be counted. */
+export function settingsDetail(waiting: number | null): string | null {
+  return waiting ? `${waiting} waiting` : null;
 }
 
 /** Whether the viewer opens any part of Group settings, by the web's rule: leaders, or the Members or Teams permission. */
@@ -56,7 +55,7 @@ export default function Group() {
               icon="gearshape"
               label="Group settings"
               detail={settingsDetail(waiting)}
-              onPress={() => openWeb(`${base}/settings`)}
+              onPress={() => router.push(`${base}/group/settings` as Href)}
               testID="group-settings"
             />
           </RowGroup>

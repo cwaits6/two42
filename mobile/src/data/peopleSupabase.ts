@@ -1,0 +1,40 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { PeopleBackend } from "./peopleBackend";
+import { readGroupLabels, readGroupToDo, readInviteLinks, readJoinRequests, readMemberAdmin } from "./peopleReads";
+import {
+  addGroupMember,
+  addInviteLink,
+  addLabel,
+  addMemberWithoutAccount,
+  deleteLabel,
+  removeGroupMember,
+  reviewJoinRequest,
+  revokeInviteLink,
+  saveLabel,
+  saveMemberWithoutAccount,
+  setMemberLabels,
+  setMemberRole,
+} from "./peopleWrites";
+
+export function createSupabasePeople(client: SupabaseClient): PeopleBackend {
+  return {
+    groupToDo: (viewer, group) => readGroupToDo(client, viewer, group),
+    joinRequests: (viewer, groupId) => readJoinRequests(client, viewer, groupId),
+    reviewJoinRequest: (requestId, approve) => reviewJoinRequest(client, requestId, approve),
+    inviteLinks: (viewer, groupId) => readInviteLinks(client, viewer, groupId),
+    addInviteLink: (viewer, groupId, expiry, uses) => addInviteLink(client, viewer, groupId, expiry, uses),
+    revokeInviteLink: (inviteId) => revokeInviteLink(client, inviteId),
+    groupLabels: (viewer, groupId) => readGroupLabels(client, viewer, groupId),
+    addLabel: (_viewer, groupId, name, color) => addLabel(client, groupId, name, color),
+    saveLabel: (viewer, groupId, labelId, name, color) => saveLabel(client, viewer, groupId, labelId, name, color),
+    deleteLabel: (viewer, groupId, labelId) => deleteLabel(client, viewer, groupId, labelId),
+    memberAdmin: (viewer, groupId) => readMemberAdmin(client, viewer, groupId),
+    addGroupMember: (viewer, groupId, profileId) => addGroupMember(client, viewer, groupId, profileId),
+    addMemberWithoutAccount: (groupId, draft) => addMemberWithoutAccount(client, groupId, draft),
+    saveMemberWithoutAccount: (groupId, profileId, draft) => saveMemberWithoutAccount(client, groupId, profileId, draft),
+    setMemberRole: (viewer, groupId, membershipId, role) => setMemberRole(client, viewer, groupId, membershipId, role),
+    setMemberLabels: (viewer, groupId, membershipId, add, remove) => setMemberLabels(client, viewer, groupId, membershipId, add, remove),
+    removeGroupMember: (viewer, groupId, membershipId) => removeGroupMember(client, viewer, groupId, membershipId),
+  };
+}

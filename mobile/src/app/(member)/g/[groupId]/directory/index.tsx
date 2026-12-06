@@ -19,6 +19,8 @@ import {
 import { DirectoryViewSwitcher, ScopeChooser, type DirectoryView } from "@/screens/DirectoryViews";
 import { TabHeader } from "@/screens/TabHeader";
 import { GroupRoster, GroupsView, rosterPeople } from "@/screens/GroupsView";
+import { managedGroup, PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
+import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { saveContact } from "@/screens/saveContact";
@@ -65,10 +67,6 @@ export default function Directory() {
   const chosenFilter = useStore(directoryFilter);
   const router = useRouter();
   const { state, controls, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
-  const selection = useSelection<Open>((key) => {
-    const [kind, id] = key.split(":");
-    return `/g/${group.groupId}/directory/${kind}/${id}` as Href;
-  });
   // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
   // again each minute, on return, and on a pull to refresh; it changes only when the day does.
   const [dateChecks, setDateChecks] = useState(0);
@@ -99,6 +97,13 @@ export default function Directory() {
 
   // Teams and labels belong to one group, so they filter only a scope that shows one.
   const scopedGroupId = choice.scope.kind === "group" ? choice.scope.groupId : null;
+  // A person opened from Members carries the group shown, for the member actions that group allows.
+  const selection = useSelection<Open>((key) => {
+    const [kind, id] = key.split(":");
+    const path = `/g/${group.groupId}/directory/${kind}/${id}`;
+    return (kind === "person" && view === "members" && scopedGroupId ? `${path}?group=${scopedGroupId}` : path) as Href;
+  });
+  const addsMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
   const roster = useGroupRoster(view === "members" ? scopedGroupId : null);
   const [refreshes, setRefreshes] = useState(0);
   const refreshAll = () => {
@@ -107,6 +112,12 @@ export default function Directory() {
     roster.refresh();
     setRefreshes((n) => n + 1);
   };
+  // Adding, editing or removing a member changes the rosters and the labels shown here.
+  const latestRefreshAll = useRef(refreshAll);
+  useEffect(() => {
+    latestRefreshAll.current = refreshAll;
+  });
+  useEffect(() => rosterChanges.subscribe(() => latestRefreshAll.current()), []);
   const chosen = filterFor(chosenFilter, scopedGroupId);
   // The Filter sheet reads teams and labels for itself, so it can offer one this screen's read hasn't seen.
   const refreshRoster = roster.refresh;
@@ -263,7 +274,18 @@ export default function Directory() {
 
   return (
     <>
-      <TabHeader title="Directory" />
+      <TabHeader
+        title="Directory"
+        add={
+          addsMembers
+            ? {
+                label: "Add member",
+                onPress: () =>
+                  router.push({ pathname: `/g/${group.groupId}/directory/add-member`, params: { group: scopedGroupId } } as Href),
+              }
+            : undefined
+        }
+      />
       {searches ? (
         <Stack.SearchBar
           placeholder="Search by name"
@@ -324,6 +346,9 @@ export default function Directory() {
             detail={
               openPerson ? (
                 <DetailPane>
+                  {view === "members" ? (
+                    <PersonMemberActions person={openPerson} groupId={scopedGroupId} orgName={directory.orgName} />
+                  ) : null}
                   <PersonDetail
                     person={openPerson}
                     household={householdOf(directory, openPerson)}

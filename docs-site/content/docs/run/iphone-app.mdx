@@ -34,6 +34,13 @@ sources:
   - "mobile/src/screens/calendar/**"
   - "mobile/src/app/(member)/g/[groupId]/directory/index.tsx"
   - "mobile/src/app/(member)/g/[groupId]/directory/filter.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/directory/add-member.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/directory/add-without-account.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/directory/edit-member/**"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/**"
+  - "mobile/src/screens/groupSettings/**"
+  - "mobile/src/screens/home/ToDo.tsx"
+  - "mobile/src/screens/home/toDoRows.ts"
   - "mobile/src/screens/PersonDetail.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/app/(member)/profile/my-profile.tsx"
@@ -67,6 +74,7 @@ The top of each tab's first screen is the same:
 
 Home shows the chosen group, top to bottom:
 
+- **To do**, for a leader of the group, and for a team leader whose team is running out of dates. It lists the same things as the web's To do: "2 people asked to join", a team's open dates, "Sunday team needs more dates", and announcements to publish. Tap a row to open it. Requests and a team open in the app; announcements to publish open on the web.
 - **Starting now**, while an online event is open to join, if the event has **Show the Join button on Home** on. It has the Join button, or the meeting ID and passcode to enter in your meeting app. After the event ends it says **This event has ended**, and **Watch the recording** opens Lessons on the web. That line shows for three hours, and only when the group has a lesson.
 - **A notice for each changed date** of a repeating event in the next 7 days: "No Sunday morning on Nov 8" for a deleted date, with the next one, or "Sunday morning on Nov 8 moves" with the new time or place.
 - **Your next supper**, when you're at a table, with **Open Supper club**.
@@ -79,7 +87,7 @@ A section that couldn't load says so and offers **Try again**; the rest of Home 
 
 With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". **Find a group**, beside **Your groups**, opens the app's own Find a group. It shows when your church lists groups to join.
 
-The To do list on the web's Home is not in the app yet.
+A leader whose group has no events or announcements coming up gets **Add event** and **Add announcement**, which open those pages on the web.
 
 ### Calendar
 
@@ -116,7 +124,17 @@ The Group tab shows the chosen group's name and its pages:
 
 A leader of the group, or someone the leader has given Manage members or Manage teams, also sees **Group settings** under **Leader**. When requests to join the group are waiting, the row says how many, for example "2 waiting".
 
-A row that says **On the web** opens that page of two42 in a browser inside the app. Group settings does this. **Lessons**, **About** and **Give** open in the app.
+A row that says **On the web** opens that page of two42 in a browser inside the app. **Lessons**, **About** and **Give** open in the app.
+
+### Group settings
+
+**Group settings** lists the same pages as on the web, each for the same people. **Requests**, **Invite links** and **Labels** open in the app. **Details**, **Privacy and joining**, **Teams** and **Permissions** say **On the web**.
+
+- **Requests** lists who asked to join, with the date they asked. **Approve** adds them to the group, and **Decline** turns the request down. As on the web, two42 doesn't send them a message either way.
+- **Invite links** lists the group's links under **Active** and **Past**, with how many times each was used and who added it. **+** adds a link: choose when it expires and how many times it can be used, then **Add**. **Share link** opens the iPhone's share sheet with the link, to send in Messages, Mail or any other app. **Revoke link** stops the link, and any account setup links people got from it and haven't used yet.
+- **Labels** lists the group's labels with how many members have each. **+** adds a label with a name and, if you like, a color. Tap a label for **Edit** and **Delete**. Deleting a label removes it from every member who has it.
+
+See [Review requests to join](/docs/administer/group-settings#review-requests-to-join), [Invite links](/docs/administer/invite-links) and [Add labels](/docs/administer/group-settings#add-labels) for how each works on the web.
 
 ### Announcements
 
@@ -160,6 +178,11 @@ The Directory opens on **Members**. **Households**, **Birthdays**, **Anniversari
 - **All**, **Male** and **Female** narrow Members, each with a count.
 - **Filter** shows when one group is chosen under **Show people from** and that group has teams or labels. It opens a sheet of **Teams** and **Labels**. Choosing more than one shows only people on every one of them. Leaders set teams and labels in Group settings.
 - **Clear filters** removes the team, label and gender choices and keeps what you typed.
+
+Someone who manages the group's members, with one group chosen under **Show people from**, also gets:
+
+- **Add member**, at the top right of the Directory. Search for someone in the church and tap **Add**. **Add member without an account** adds someone who doesn't use two42, with their first and last name and, if you have them, their email and phone.
+- **…** on a member's entry, for **Edit member** and **Remove from group**. **Edit member** changes their role, for a leader and a member with an account, and their labels in this group. For a member without an account it also changes their name, email and phone; **Invite to two42** opens their entry on the web. A leader can't change their own role, and no one removes themselves. See [Members and households](/docs/administer/members-and-households) for the same actions on the web.
 
 A person's entry shows their name, their relationship to the household, the teams they serve on, phone numbers, email, address, birthday and what they do, for whatever they have chosen to share. **Save to my phone contacts** opens the phone's new-contact form filled in with that person. It doesn't need access to your contacts. On your own entry, **Edit my details** opens My profile.
 

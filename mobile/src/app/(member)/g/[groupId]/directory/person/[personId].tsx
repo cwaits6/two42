@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 
 import { useGroup } from "@/member/GroupContext";
+import { PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
 import { PersonDetail } from "@/screens/PersonDetail";
 import { saveContact } from "@/screens/saveContact";
 import { householdOf, useDirectory } from "@/screens/useDirectory";
@@ -8,7 +9,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 export default function PersonScreen() {
-  const { personId } = useLocalSearchParams<{ personId: string }>();
+  const { personId, group: groupId } = useLocalSearchParams<{ personId: string; group?: string }>();
   const { viewer } = useGroup();
   const router = useRouter();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
@@ -21,6 +22,7 @@ export default function PersonScreen() {
         {state.status === "loading" ? <Loading rows={2} label="Loading their details" /> : null}
         {state.status === "failed" ? <Failed what="their details" reference={state.reference} onRetry={reload} /> : null}
         {directory && !person ? <Empty message="This person isn’t in the group’s directory." /> : null}
+        {directory && person ? <PersonMemberActions person={person} groupId={groupId} orgName={directory.orgName} /> : null}
         {directory && person ? (
           <PersonDetail
             person={person}

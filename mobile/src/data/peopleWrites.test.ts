@@ -1,0 +1,242 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logError, logWarn } from "@/log";
+
+import {
+  addGroupMember,
+  addInviteLink,
+  addLabel,
+  addMemberWithoutAccount,
+  deleteLabel,
+  removeGroupMember,
+  reviewJoinRequest,
+  revokeInviteLink,
+  saveLabel,
+  saveMemberWithoutAccount,
+  setMemberLabels,
+  setMemberRole,
+} from "./peopleWrites";
+import { failed, has, ok, recordingClient } from "./recordingClient";
+import type { Viewer } from "./types";
+
+const viewer = { userId: "u1", orgId: "o1" } as Viewer;
+const TOKEN_SECRET = "tok-secret-123";
+
+function webClient(token: string | null) {
+  return {
+    auth: { getSession: async () => ({ data: { session: token ? { access_token: token } : null }, error: null }) },
+  } as unknown as SupabaseClient;
+}
+
+function respond(status: number, body: unknown) {
+  const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("reviewJoinRequest", () => {
+  it("calls the RPC the web calls, with the request and the answer", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(reviewJoinRequest(client, "r1", true)).resolves.toEqual({ ok: true });
+    expect(statements).toEqual([expect.objectContaining({ op: "rpc", table: "review_group_join_request", values: { _request_id: "r1", _approve: true } })]);
+  });
+
+  it.each([
+    ["GJ004", "That request is no longer pending.", true],
+    ["GJ002", "That person's account isn't active, so they can't be added.", false],
+    ["XX000", "Couldn't update the request. Try again.", false],
+  ])("words a %s refusal as the web does", async (code, message, gone) => {
+    const { client } = recordingClient(() => failed(code));
+    await expect(reviewJoinRequest(client, "r1", false)).resolves.toEqual({ ok: false, message, gone });
+  });
+});
+
+describe("invite links", () => {
+  it("adds a link with the presets' expiry and uses, as the viewer", async () => {
+    const now = new Date("2026-12-01T12:00:00Z");
+    const row = { id: "i1", token: "t", created_at: now.toISOString(), expires_at: "x", max_uses: 1, revoked_at: null };
+    const { client, statements } = recordingClient(() => ok(row));
+    await expect(addInviteLink(client, viewer, "g1", "7d", "1", now)).resolves.toEqual({
+      ok: true,
+      invite: { ...row, uses: 0, creator: null },
+    });
+    expect(statements[0]).toMatchObject({
+      table: "group_invites",
+      op: "insert",
+      values: { group_id: "g1", created_by: "u1", expires_at: "2026-12-08T12:00:00.000Z", max_uses: 1 },
+    });
+  });
+
+  it("says so when the link isn't added", async () => {
+    const { client } = recordingClient(() => failed());
+    await expect(addInviteLink(client, viewer, "g1", "never", "unlimited")).resolves.toEqual({
+      ok: false,
+      message: "Couldn't add the link. Try again.",
+    });
+  });
+
+  it("revokes through the web's route with the member's token, and never logs the link", async () => {
+    const fetchMock = respond(200, { revoked_at: "2026-12-01T00:00:00Z" });
+    await expect(revokeInviteLink(webClient(TOKEN_SECRET), "i1")).resolves.toEqual({ ok: true, revokedAt: "2026-12-01T00:00:00Z" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/group-invites\/i1\/revoke$/);
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN_SECRET}`);
+  });
+
+  it.each([404, 500])("says the link wasn't revoked on a %s", async (status) => {
+    respond(status, { error: "nope" });
+    await expect(revokeInviteLink(webClient("t"), "i1")).resolves.toEqual({ ok: false, message: "Couldn't revoke the link. Try again." });
+    const logged = JSON.stringify([jest.mocked(logWarn).mock.calls, jest.mocked(logError).mock.calls]);
+    expect(logged).not.toContain("i1");
+  });
+});
+
+describe("labels", () => {
+  it("adds a label by its trimmed name", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(addLabel(client, "g1", "  Tuesday table ", "#b85c38")).resolves.toEqual({ ok: true });
+    expect(statements[0]).toMatchObject({ table: "group_labels", op: "insert", values: { group_id: "g1", name: "Tuesday table", color: "#b85c38" } });
+  });
+
+  it("refuses an empty name or a color that isn't one before writing", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(addLabel(client, "g1", " ", null)).resolves.toEqual({ ok: false, field: "name", message: "Enter a label name." });
+    await expect(addLabel(client, "g1", "Men", "red")).resolves.toEqual({ ok: false, message: "Choose a color." });
+    expect(statements).toEqual([]);
+  });
+
+  it("puts the web's duplicate sentence under the name", async () => {
+    const { client } = recordingClient(() => failed("23505"));
+    await expect(saveLabel(client, viewer, "g1", "l1", "Men", null)).resolves.toEqual({
+      ok: false,
+      field: "name",
+      message: "A label with that name already exists. Enter a different name.",
+    });
+  });
+
+  it("saves within the church and the group, and counts a save that touched nothing as refused", async () => {
+    const { client, statements } = recordingClient(() => ok([]));
+    await expect(saveLabel(client, viewer, "g1", "l1", "Men", null)).resolves.toEqual({ ok: false, message: "Couldn't save the label. Try again." });
+    expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
+    expect(has(statements[0], "eq", "group_id", "g1")).toBe(true);
+    expect(statements[0].columns).toBe("id");
+  });
+
+  it("deletes a label", async () => {
+    const { client, statements } = recordingClient(() => ok([{ id: "l1" }]));
+    await expect(deleteLabel(client, viewer, "g1", "l1")).resolves.toEqual({ ok: true });
+    expect(statements[0]).toMatchObject({ table: "group_labels", op: "delete" });
+    expect(has(statements[0], "eq", "id", "l1")).toBe(true);
+  });
+});
+
+describe("members", () => {
+  it("adds someone with an account as a member, added by the viewer", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(addGroupMember(client, viewer, "g1", "p1")).resolves.toEqual({ ok: true });
+    expect(statements[0]).toMatchObject({
+      table: "group_members",
+      op: "insert",
+      values: { group_id: "g1", profile_id: "p1", role: "member", added_by: "u1" },
+    });
+  });
+
+  it("says when they're already in the group", async () => {
+    const { client } = recordingClient(() => failed("23505"));
+    await expect(addGroupMember(client, viewer, "g1", "p1")).resolves.toEqual({ ok: false, message: "Already in this group." });
+  });
+
+  it("adds a member without an account through the web's route", async () => {
+    const fetchMock = respond(200, { id: "p9" });
+    const draft = { firstName: "Ann", lastName: "Lee", email: "", phone: "" };
+    await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: true, errors: null });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/groups\/g1\/members\/without-account$/);
+    expect(JSON.parse(init?.body as string)).toEqual(draft);
+  });
+
+  it("keeps a refused contact detail beside an added member", async () => {
+    respond(200, { id: "p9", field: "email", error: "Someone in this church already uses that email." });
+    await expect(
+      addMemberWithoutAccount(webClient("t"), "g1", { firstName: "Ann", lastName: "Lee", email: "a@b.co", phone: "" }),
+    ).resolves.toEqual({ added: true, errors: { email: "Someone in this church already uses that email." } });
+  });
+
+  it("puts a refused field's message under it, and a failure under the first name", async () => {
+    respond(400, { field: "phone", error: "Enter a valid phone number." });
+    await expect(addMemberWithoutAccount(webClient("t"), "g1", { firstName: "A", lastName: "B", email: "", phone: "1" })).resolves.toEqual({
+      added: false,
+      errors: { phone: "Enter a valid phone number." },
+    });
+    respond(500, {});
+    await expect(addMemberWithoutAccount(webClient("t"), "g1", { firstName: "A", lastName: "B", email: "", phone: "" })).resolves.toEqual({
+      added: false,
+      errors: { firstName: "Could not add this member." },
+    });
+  });
+
+  it("saves a member without an account's details through the web's RPC", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(
+      saveMemberWithoutAccount(client, "g1", "p1", { firstName: " Ann ", lastName: "Lee", email: "a@b.co ", phone: "(217) 555-0199" }),
+    ).resolves.toBeNull();
+    expect(statements[0]).toMatchObject({
+      op: "rpc",
+      table: "group_member_without_account_update",
+      values: { _group_id: "g1", _profile_id: "p1", _first_name: "Ann", _last_name: "Lee", _email: "a@b.co", _phone: "+12175550199" },
+    });
+  });
+
+  it.each([
+    ["NA003", { email: "Someone in this church already uses that email." }],
+    ["NA004", { firstName: "Check the name and email, then try again." }],
+    ["MA007", { email: "They're setting up their account right now. Try again in a few minutes." }],
+    ["XX000", { firstName: "Could not save this member." }],
+  ])("words a %s refusal of the details as the web does", async (code, errors) => {
+    const { client } = recordingClient(() => failed(code));
+    await expect(saveMemberWithoutAccount(client, "g1", "p1", { firstName: "A", lastName: "B", email: "", phone: "" })).resolves.toEqual(errors);
+  });
+
+  it("changes a role, and says a group needs a leader", async () => {
+    const changed = recordingClient(() => ok([{ id: "m1" }]));
+    await expect(setMemberRole(changed.client, viewer, "g1", "m1", "leader")).resolves.toEqual({ ok: true });
+    expect(changed.statements[0]).toMatchObject({ table: "group_members", op: "update", values: { role: "leader" } });
+    const last = recordingClient(() => failed("GL001"));
+    await expect(setMemberRole(last.client, viewer, "g1", "m1", "member")).resolves.toEqual({
+      ok: false,
+      message: "A group needs at least one leader.",
+    });
+  });
+
+  it("removes a member, and counts a removal that touched nothing as refused", async () => {
+    const removed = recordingClient(() => ok([{ id: "m1" }]));
+    await expect(removeGroupMember(removed.client, viewer, "g1", "m1")).resolves.toEqual({ ok: true });
+    expect(has(removed.statements[0], "eq", "org_id", "o1")).toBe(true);
+    const none = recordingClient(() => ok([]));
+    await expect(removeGroupMember(none.client, viewer, "g1", "m1")).resolves.toEqual({ ok: false, message: "Could not remove this member." });
+  });
+
+  it("applies and removes labels on one member", async () => {
+    const { client, statements } = recordingClient(() => ok([{ group_member_id: "m1" }]));
+    await expect(setMemberLabels(client, viewer, "g1", "m1", ["l1"], ["l2"])).resolves.toEqual({ ok: true });
+    expect(statements[0]).toMatchObject({
+      table: "group_member_labels",
+      op: "upsert",
+      values: { group_id: "g1", group_member_id: "m1", label_id: "l1", applied_by: "u1" },
+    });
+    expect(statements[1]).toMatchObject({ table: "group_member_labels", op: "delete" });
+    expect(has(statements[1], "eq", "label_id", "l2")).toBe(true);
+  });
+
+  it("says a label change half landed, so the form's page reads again", async () => {
+    const { client } = recordingClient((s) => (s.op === "upsert" ? ok(null) : ok([])));
+    await expect(setMemberLabels(client, viewer, "g1", "m1", ["l1"], ["l2"])).resolves.toEqual({
+      ok: false,
+      message: "Could not remove the label.",
+      changed: true,
+    });
+  });
+});

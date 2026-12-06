@@ -1,0 +1,192 @@
+# Signs in to the demo build as EMAIL and walks a leader's people pages: Home's To do,
+# Requests to join with an approval, Group settings, Invite links with a new link and the
+# share sheet, Labels with a new label, the Directory's Add member with a member without an
+# account, and a person's member actions, which it cancels. ROLE is "member", "leader" or
+# "admin"; the demo's church admin leads the group the app opens on, as the leader does.
+# A member gets none of these, which the flow checks. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - extendedWaitUntil:
+          visible: "This week"
+          timeout: 60000
+      - assertNotVisible: "To do"
+      - takeScreenshot: ${SHOT}-1-home
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-group
+      - extendedWaitUntil:
+          visible: "About"
+          timeout: 30000
+      - assertNotVisible:
+          id: "group-settings"
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-directory
+      - extendedWaitUntil:
+          visible:
+            id: "directory-filter"
+          timeout: 60000
+      - assertNotVisible: "Add member"
+      - tapOn: "Ava Sampleton.*"
+      - extendedWaitUntil:
+          visible: "Ava Sampleton"
+          timeout: 30000
+      - assertNotVisible:
+          id: "member-menu"
+      - takeScreenshot: ${SHOT}-2-person
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "todo-join"
+          timeout: 60000
+      - takeScreenshot: ${SHOT}-1-home-to-do
+      - tapOn:
+          id: "todo-join"
+      - extendedWaitUntil:
+          visible: "Approve .*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-requests
+      - tapOn: "Approve .*"
+      - extendedWaitUntil:
+          visible:
+            id: "people-notice"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-approved
+      - tapOn:
+          id: "BackButton"
+      - scrollUntilVisible:
+          element:
+            id: "group-settings"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "group-settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-invites"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-group-settings
+      - tapOn:
+          id: "settings-invites"
+      - extendedWaitUntil:
+          visible: "Add link"
+          timeout: 30000
+      - tapOn: "Add link"
+      - extendedWaitUntil:
+          visible:
+            id: "invite-expiry-7d"
+          timeout: 30000
+      - tapOn:
+          id: "invite-expiry-7d"
+      - takeScreenshot: ${SHOT}-5-add-invite-link
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          visible: "Link added."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-invite-links
+      - tapOn: "Share the .* invite link"
+      - extendedWaitUntil:
+          visible: ".*join.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-share-sheet
+      - tapOn:
+          text: "Close"
+          optional: true
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-labels"
+          timeout: 30000
+      - tapOn:
+          id: "settings-labels"
+      - extendedWaitUntil:
+          visible: "Add label"
+          timeout: 30000
+      - tapOn: "Add label"
+      - tapOn:
+          id: "label-name"
+      - inputText: "Prayer partners"
+      - takeScreenshot: ${SHOT}-8-add-label
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          visible: "Label added."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-9-labels
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-directory
+      # The leader's group has no teams or labels to filter by, so the list is what is waited on.
+      - extendedWaitUntil:
+          visible: "Caleb Dummyfield.*|Ava Sampleton.*"
+          timeout: 60000
+      - tapOn: "Add member"
+      - extendedWaitUntil:
+          visible:
+            id: "add-without-account"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-10-add-member
+      - tapOn:
+          id: "add-without-account"
+      - tapOn:
+          id: "without-account-first"
+      - inputText: "Ann"
+      - tapOn:
+          id: "without-account-last"
+      - inputText: "Lee"
+      - takeScreenshot: ${SHOT}-11-without-account
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          visible: "Added Ann Lee."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-12-added
+      - tapOn: "Done"
+      - extendedWaitUntil:
+          visible: "Caleb Dummyfield.*|Ava Sampleton.*"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Hannah Loremsworth.*|Henry Mockingham.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn: "Hannah Loremsworth.*|Henry Mockingham.*"
+      - extendedWaitUntil:
+          visible:
+            id: "member-menu"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-13-person
+      - tapOn:
+          id: "member-menu"
+      - extendedWaitUntil:
+          visible: "Edit member"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-14-member-menu
+      - tapOn: "Cancel"

@@ -20,7 +20,7 @@ jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 jest.mock("@/services", () => ({
-  backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn(), nextSupper: jest.fn(), servingHome: jest.fn() },
+  backend: { groupHome: jest.fn(), setReply: jest.fn(), setPraying: jest.fn(), nextSupper: jest.fn(), servingHome: jest.fn(), groupToDo: jest.fn() },
   activeGroup: { allGroups: { get: () => false, subscribe: () => () => {} } },
 }));
 
@@ -28,6 +28,7 @@ const groupHome = jest.mocked(backend.groupHome);
 const setReply = jest.mocked(backend.setReply);
 const nextSupper = jest.mocked(backend.nextSupper);
 const servingHome = jest.mocked(backend.servingHome);
+const groupToDo = jest.mocked(backend.groupToDo);
 
 const ZONE = "America/New_York";
 const HOUR = 3_600_000;
@@ -45,7 +46,8 @@ const viewer: Viewer = {
   churchName: "Sample Organization",
   setupCompleted: true,
 };
-const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+let group: GroupMembership;
+const MEMBER: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
 
 function event(over: Partial<Event> & { id: string; start_time: string }): Event {
   return {
@@ -112,6 +114,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   nextSupper.mockResolvedValue(null);
   servingHome.mockResolvedValue([]);
+  groupToDo.mockResolvedValue([]);
+  group = MEMBER;
   replyChanges.set(null);
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
 });
@@ -316,3 +320,58 @@ describe("one group's Home", () => {
     expect(mockPush).toHaveBeenCalledWith("/g/g1/announcements");
   });
 });
+
+describe("Home's To do", () => {
+  const join = { kind: "join" as const, key: "join", title: "2 people asked to join", detail: "Approve or decline", href: "/g/g1/settings/requests" };
+  const dates = {
+    kind: "serving" as const,
+    key: "serving-t1",
+    title: "Greeters has 2 open dates",
+    detail: "Next is Sun, Dec 13",
+    href: "/g/g1/serving/t1",
+  };
+  const drafts = { kind: "announcement" as const, key: "announcement", title: "1 announcement to publish", detail: "Picnic", href: "/g/g1/announcements" };
+
+  it("lists what is waiting, each row opening where it is done", async () => {
+    group = { ...MEMBER, isLeader: true };
+    groupToDo.mockResolvedValue([join, dates, drafts]);
+    await show(reads({ events: [potluck] }));
+    expect(await screen.findByText("To do")).toBeTruthy();
+    expect(groupToDo).toHaveBeenCalledWith(viewer, group);
+    await fireEvent.press(screen.getByLabelText("2 people asked to join, Approve or decline"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/requests", { withAnchor: true });
+    await fireEvent.press(screen.getByLabelText("Greeters has 2 open dates, Next is Sun, Dec 13"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/t1", { withAnchor: true });
+    await fireEvent.press(screen.getByLabelText("1 announcement to publish, Picnic"));
+    expect(openWeb).toHaveBeenCalledWith("/g/g1/announcements");
+  });
+
+  it("shows nothing with nothing waiting", async () => {
+    await show(reads({ events: [potluck] }));
+    await waitFor(() => expect(groupToDo).toHaveBeenCalled());
+    expect(screen.queryByText("To do")).toBeNull();
+  });
+
+  it("says when the list couldn't be read, and leaves the rest of Home", async () => {
+    groupToDo.mockRejectedValue(Object.assign(new Error("read failed"), { reference: "REF42" }));
+    await show(reads({ events: [potluck] }));
+    expect(await screen.findByText("Couldn’t load your to do list.")).toBeTruthy();
+    expect(screen.getByText("Potluck Dinner")).toBeTruthy();
+  });
+
+  it("offers a leader of an empty group Add event and Add announcement, on the web", async () => {
+    group = { ...MEMBER, isLeader: true };
+    await show(reads());
+    await fireEvent.press(screen.getByText("Add event"));
+    expect(openWeb).toHaveBeenCalledWith("/g/g1/calendar/new");
+    await fireEvent.press(screen.getByText("Add announcement"));
+    expect(openWeb).toHaveBeenCalledWith("/g/g1/announcements/new");
+  });
+
+  it("offers a member of an empty group neither", async () => {
+    await show(reads());
+    expect(screen.queryByText("Add event")).toBeNull();
+    expect(screen.queryByText("Add announcement")).toBeNull();
+  });
+});
+
