@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { backend, session } from "@/services";
 import { MIN_PASSWORD_LENGTH, passwordFieldErrors, type PasswordFieldErrors } from "@/shared/passwordRules";
@@ -102,8 +102,20 @@ function SetupForm({
   const [errors, setErrors] = useState<PasswordFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The keyboard's done key bypasses the busy button.
+  const pending = useRef(false);
 
   async function submit() {
+    if (pending.current) return;
+    pending.current = true;
+    try {
+      await createAccount();
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  async function createAccount() {
     setFormError(null);
     const found = passwordFieldErrors(password, confirm);
     setErrors(found);

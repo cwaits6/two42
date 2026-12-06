@@ -281,7 +281,7 @@ A person still waiting for approval sees **Waiting for approval**. **My profile*
 
 ## Open links in the app
 
-When the app is installed, two42 links open in it instead of Safari:
+When the app is installed, two42 links tapped in an email, a message or another app open in it instead of Safari. A link tapped on a two42 page in Safari stays in Safari.
 
 - **A group invite link** opens **Group invite**. Someone without an account enters their **Name** and **Email** and selects **Continue**, then gets the email to set up their account, the same as on the web. Someone signed in selects **Join group**: they join at once, or, for a group set to **Approval required**, see **Request sent. A leader of** the group **will review it.**
 - **A household invite link** opens **Household invite**, with who they were **Invited as**. Someone without an account selects **Request access**; someone signed in with the invited email selects **Join household**.
@@ -296,7 +296,7 @@ For links to open the app, the operator sets two values. Until both are set, eve
 1. **`APPLE_TEAM_ID`** on the web app's production environment: the ten-character team id of the Apple Developer account that signs the app. The web app then serves `/.well-known/apple-app-site-association` on its own address. See [Environment variables](/docs/run/environment#iphone-app-links).
 2. **`EXPO_PUBLIC_API_URL`** in the app's **production** environment on Expo must be the web app's own address, such as `https://app.two42.io`, never the public site's. iOS checks that address for the file above.
 
-The next build turns on **Associated Domains** for the app on Apple's side by itself. A phone checks the file when the app is installed or updated, so links start opening the app after the next update.
+The next build turns on **Associated Domains** for the app on Apple's side by itself. A phone checks the file when the app is installed or updated, so links start opening the app after the next update. Apple keeps its own copy of the file and refreshes it about once a week, so a phone updated before then can keep opening links on the web; reinstalling the app after that picks up the new file.
 
 ## What a test build connects to
 

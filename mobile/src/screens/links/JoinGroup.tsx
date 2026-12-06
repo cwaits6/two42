@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { markGroupsChanged } from "@/member/groupsChanged";
 import { signOutHere } from "@/auth/signOutHere";
@@ -130,11 +130,17 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
 
   async function send(to: { name: string; email: string }): Promise<"sent" | "held" | false> {
+    // The keyboard's send key bypasses the busy button.
+    if (pending.current) return false;
+    pending.current = true;
     setError(null);
     setSending(true);
-    const result = await backend.requestGroupInvite(token, to.name, to.email);
+    const result = await backend.requestGroupInvite(token, to.name, to.email).finally(() => {
+      pending.current = false;
+    });
     setSending(false);
     if (!result.ok) {
       setError(result.message);

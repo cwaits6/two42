@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import { backend, session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
@@ -260,6 +260,20 @@ describe("ServingLink", () => {
     mocked.teamGroup.mockResolvedValue(null);
     await render(<ServingLink group={null} team={null} token={token} />);
     await waitFor(() => expect(openWeb).toHaveBeenCalled());
+  });
+
+  it("opens the web page when the member signs out during the lookup", async () => {
+    signIn("signedIn");
+    let resolve: (group: string | null) => void = () => {};
+    mocked.teamGroup.mockReturnValue(new Promise((r) => (resolve = r)));
+    await render(<ServingLink group={null} team={null} token={token} />);
+    await waitFor(() => expect(mocked.teamGroup).toHaveBeenCalled());
+    await act(async () => {
+      signIn("signedOut");
+      resolve(GROUP);
+    });
+    await waitFor(() => expect(openWeb).toHaveBeenCalled());
+    expect(mockReplace).not.toHaveBeenCalledWith(`/g/${GROUP}/group/serving/${TEAM}`);
   });
 
   it("opens a sign-in group's team link without a read", async () => {

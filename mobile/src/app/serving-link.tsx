@@ -8,7 +8,10 @@ export default function ServingLinkScreen() {
   const { group, team, token } = useLocalSearchParams<{ group?: string; team?: string; token?: string }>();
   return (
     <Screen>
-      <ServingLink group={group ?? null} team={team ?? null} token={token ?? null} />
+      {/* A second link reuses this screen; a fresh component drops the first link's pending lookup. */}
+      <ServingLink
+        key={`${group ?? ""}|${team ?? ""}|${token ?? ""}`}
+        group={group ?? null} team={team ?? null} token={token ?? null} />
     </Screen>
   );
 }

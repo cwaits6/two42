@@ -42,6 +42,10 @@ export function ServingLink({ group, team, token }: { group: string | null; team
     void (group ? Promise.resolve(group) : backend.teamGroup(teamId)).then((groupId) => {
       // Someone who left while the lookup ran is not pulled back to it.
       if (!mounted.current) return;
+      if (session.get().status !== "signedIn") {
+        toWeb();
+        return;
+      }
       if (groupId) router.replace(`/g/${groupId}/group/serving/${teamId}` as Href);
       else toWeb();
     });
