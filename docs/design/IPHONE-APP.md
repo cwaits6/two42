@@ -111,6 +111,14 @@ It opens as a sheet over the current tab, with **Done** at the top right. Its pa
 
 **Preview my directory entry**, on My profile, pushes **How others see you** inside the sheet: the same entry view the Directory uses, with no edit button and no church-records notices. **Edit household member**, from Household, is a pushed form in the sheet for the household's primary member and spouse; it saves with one button at the end of the form, and changing someone to Child asks first in a system alert when the change deletes something.
 
+**Notifications** holds this phone's notification switches and, in an **Email** card beneath them, the web's three email switches with the web's labels. Each saves on change and is disabled while a save is pending; a failed save puts the switch back and says so in a system alert.
+
+**Settings** is one page of cards in the web's order: **Sign-in and security**, **Feedback** and **Your data**. The web's Display card has no counterpart, since the app follows the phone's text size. My profile's **Settings** row opens the same page; no row opens the web's Settings.
+
+- **Send feedback** opens a modal form with **Cancel** and **Send** in the header: a segmented choice of **An idea** or **Something's broken**, and one required message field. It closes on success and Settings shows "Feedback sent."
+- **Download my data** writes `my-two42-data.json` to a temporary file, hands it to the system share sheet, and removes the file when the sheet closes.
+- **Delete my account** pushes a review page inside the sheet: the web's title, description, **What goes** and **What stays**, read from the web app. The destructive button at the end asks in a system alert before sending one delete. On success the app forgets the session on the phone and returns to sign-in; on failure it shows the web's sentence and stays signed in, and never sends the delete again by itself. An account that can't be deleted yet sees the web's reason and no button.
+
 A page of the sheet opened from a tab, such as **Edit my details** or **Edit household** on a Directory entry, opens the sheet with the menu under it, so the back button leads to the menu and **Done** returns to the entry.
 
 ## Leader and church admin tools

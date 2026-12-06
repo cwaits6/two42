@@ -63,6 +63,8 @@ export type SessionStore = Store<SessionState> & {
   signIn(email: string, password: string): Promise<Result>;
   /** Always signs out of this phone; fails only to say its notifications may still arrive. */
   signOut(): Promise<Result>;
+  /** Forgets the session on this phone and asks the server nothing, for an account that no longer exists. */
+  forgetHere(): Promise<void>;
   sendPasswordReset(email: string): Promise<Result>;
   /** Signs in from a two42://auth/callback link: a password reset or an email change confirmation. */
   openAuthLink(url: string): Promise<LinkResult>;
@@ -107,7 +109,8 @@ export function callbackParams(url: string): Record<string, string> {
 export function createSessionStore(
   auth: AuthPort,
   /** beforeSignOut answers false when this phone's notifications could not be stopped. */
-  options: { redirectTo: string; beforeSignOut?: () => Promise<boolean> },
+  /** forgetDevice drops what this phone saved for notifications, with no call to the server. */
+  options: { redirectTo: string; beforeSignOut?: () => Promise<boolean>; forgetDevice?: () => Promise<void> },
 ): SessionStore {
   const store = createStore<SessionState>({ status: "loading" });
   let recovering = false;
@@ -168,6 +171,22 @@ export function createSessionStore(
       recovering = false;
       store.set({ status: "signedOut" });
       return pushStopped ? { ok: true } : { ok: false, message: messages.pushStillOn };
+    },
+
+    async forgetHere() {
+      try {
+        await options.forgetDevice?.();
+      } catch (error) {
+        logWarn("Sign-out cleanup failed", error, { route: ROUTE });
+      }
+      try {
+        const { error } = await auth.signOut({ scope: "local" });
+        if (error) logError("Sign out failed on this phone", error, { route: ROUTE });
+      } catch (error) {
+        logError("Sign out failed on this phone", error, { route: ROUTE });
+      }
+      recovering = false;
+      store.set({ status: "signedOut" });
     },
 
     async sendPasswordReset(email) {

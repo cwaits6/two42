@@ -154,7 +154,7 @@ describe("the profile menu", () => {
     "My profile",
     "Household",
     "Notifications",
-    "Settings, Email and password",
+    "Settings, Email, password and your data",
     "Find a group",
     "Help",
     "Privacy",
@@ -182,7 +182,7 @@ describe("the profile menu", () => {
     ["My profile", "/profile/my-profile"],
     ["Household", "/profile/household"],
     ["Notifications", "/profile/notifications"],
-    ["Settings, Email and password", "/profile/settings"],
+    ["Settings, Email, password and your data", "/profile/settings"],
     ["Find a group", "/profile/find-a-group"],
   ])("opens %s inside the sheet", async (label, target) => {
     mockViewer = viewer("member");

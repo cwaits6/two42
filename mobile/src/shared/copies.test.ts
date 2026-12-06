@@ -50,6 +50,7 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/aboutChanges.ts": "app/g/[groupId]/about/edit/aboutChanges.ts",
   "shared/bookingOutcome.ts": "lib/serving/bookingOutcome.ts",
   "shared/bringList.ts": "lib/supperClub/bringList.ts",
+  "shared/deletionCopy.ts": "lib/account/deletionCopy.ts",
   "shared/emailOutcome.ts": "lib/supperClub/emailOutcome.ts",
   "shared/errorCopy.ts": "lib/errorCopy.ts",
   "shared/fetchAll.ts": "lib/supabase/fetchAll.ts",

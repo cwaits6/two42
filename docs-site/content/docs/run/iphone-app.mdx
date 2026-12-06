@@ -30,6 +30,10 @@ sources:
   - "mobile/src/screens/PersonDetail.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/app/(member)/profile/my-profile.tsx"
+  - "mobile/src/app/(member)/profile/notifications.tsx"
+  - "mobile/src/app/(member)/profile/settings.tsx"
+  - "mobile/src/app/(member)/profile/feedback.tsx"
+  - "mobile/src/app/(member)/profile/delete-account.tsx"
   - "mobile/src/app/(member)/profile/preview.tsx"
   - "mobile/src/app/(member)/profile/household.tsx"
   - "mobile/src/app/(member)/profile/household-edit.tsx"
@@ -160,11 +164,20 @@ The profile menu opens over the tab you are on. **Done** closes it and returns y
 - **My profile**
 - **Household**
 - **Notifications**
-- **Settings**, for your email and password
+- **Settings**, for your email, password and your data
 - **Church admin**, under **Church**, for church admins only. It opens on the web.
 - **Find a group**
 - **Help**, **Privacy** and **Terms**
 - **Sign out**, with the app's version beneath it
+
+**Notifications** has the switches for this phone's notifications and, under **Email**, the same three switches as [Settings on the web](/docs/use/settings): **Email me serving reminders and open dates**, **Email me event reminders** and **Email me about Supper club suppers**. Each is saved as soon as you change it, and changing one in the app changes it on the web too.
+
+**Settings** opens from the profile menu and from **My profile**. It has:
+
+- **Sign-in and security**, with **Change password** and **Change email**.
+- **Feedback**. **Send feedback** opens a form: choose **An idea** or **Something's broken**, write up to 2,000 characters, and tap **Send**. Settings then says "Feedback sent." It reaches your church admins the same way feedback from the web does.
+- **Your data**. **Download my data** builds the file `my-two42-data.json` and opens the iPhone's share sheet, where you can save it to Files or send it on. The app keeps no copy once the sheet closes.
+- **Delete my account** opens a page titled **Delete your account?** with the same **What goes** and **What stays** lists as the web. **Delete my account** at the end asks once more, "You can't undo this.", and then deletes the account and signs the app out. If the delete fails, the app says why and you stay signed in. A church's only church admin sees "A church needs at least one church admin, so add another before deleting your account." and no delete button. See [Delete your account](/docs/use/delete-account) for what is removed.
 
 **My profile** has **Preview my directory entry**, which opens **How others see you**: your entry as other members see it, or "You're hidden from the directory." **Edit** opens the form. Under a detail your church filled in from its records, the form says **From your church's records**, **Managed by your church** when only the church can change it, or **Changed in two42** with **Use your church's value** to put the church's value back. The first time your church fills in some of your details, My profile lists the ones you can change, with **Got it** to dismiss the list.
 

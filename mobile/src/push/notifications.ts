@@ -93,6 +93,13 @@ export function registerIfAllowed(push: PushDevices | null): Promise<Registratio
   return registration;
 }
 
+/** Forgets this phone's saved registration without telling the server, whose copy went with the deleted account. */
+export async function forgetThisDevice(): Promise<void> {
+  stopping = true;
+  await Promise.allSettled([...running]);
+  await SecureStore.deleteItemAsync(TOKEN_KEY);
+}
+
 /** Lets registrations start again once the member is signed out. */
 export function resumeRegistration(): void {
   stopping = false;

@@ -36,7 +36,7 @@ export default function ProfileMenu() {
           <Row icon="person.crop.circle" label="My profile" onPress={here("my-profile")} />
           <Row icon="house" label="Household" onPress={here("household")} />
           <Row icon="bell" label="Notifications" onPress={here("notifications")} />
-          <Row icon="key" label="Settings" detail="Email and password" onPress={here("settings")} />
+          <Row icon="key" label="Settings" detail="Email, password and your data" onPress={here("settings")} />
         </RowGroup>
         {viewer.role === "admin" ? (
           <RowGroup title="Church">

@@ -1,0 +1,105 @@
+import { EMAIL_SETTING_ROWS, FEEDBACK_EMPTY } from "@/data/accountWrites";
+import type { Backend } from "@/data/backend";
+import { LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
+
+import { createDemoBackend } from "./backend";
+
+const MEMBER = "henry.mockingham@example.test";
+const LEADER = "zoe.dummyfield@example.test";
+const CHURCH_ADMIN = "admin@local.dev";
+
+const realFetch = global.fetch;
+const fetchMock = jest.fn(() => {
+  throw new Error("the demo backend must not make a request");
+});
+
+beforeEach(() => {
+  fetchMock.mockClear();
+  global.fetch = fetchMock as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  expect(fetchMock).not.toHaveBeenCalled();
+  global.fetch = realFetch;
+});
+
+async function signedIn(email: string) {
+  const backend: Backend = createDemoBackend();
+  await backend.auth.signInWithPassword({ email, password: "password123" });
+  const viewer = (await backend.viewer())!;
+  return { backend, viewer };
+}
+
+describe("demo account settings", () => {
+  it("starts with every email on and keeps a change", async () => {
+    const { backend, viewer } = await signedIn(MEMBER);
+    const all = Object.fromEntries(EMAIL_SETTING_ROWS.map((row) => [row.key, true]));
+    await expect(backend.emailSettings(viewer)).resolves.toEqual(all);
+    await expect(backend.saveEmailSetting(viewer, "email_supper_club", false)).resolves.toEqual({ ok: true });
+    await expect(backend.emailSettings(viewer)).resolves.toEqual({ ...all, email_supper_club: false });
+  });
+
+  it("takes feedback under the web's rules", async () => {
+    const { backend } = await signedIn(MEMBER);
+    await expect(backend.sendFeedback("idea", "  ")).resolves.toEqual({ ok: false, error: FEEDBACK_EMPTY });
+    await expect(backend.sendFeedback("idea", "a".repeat(2001))).resolves.toMatchObject({ ok: false });
+    await expect(backend.sendFeedback("problem", "The calendar is blank.")).resolves.toEqual({ ok: true });
+  });
+
+  it("builds a data file with the route's top-level keys", async () => {
+    const { backend } = await signedIn(MEMBER);
+    await backend.sendFeedback("idea", "More suppers");
+    const result = await backend.exportOwnData();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const data = JSON.parse(result.json);
+    expect(Object.keys(data)).toEqual([
+      "profile",
+      "household",
+      "household_entries",
+      "groups",
+      "teams",
+      "rsvps",
+      "supper_club_sign_ups",
+      "supper_club_replies",
+      "serving_turns",
+      "prayer_requests",
+      "prayer_comments",
+      "funds_you_receive",
+      "feedback",
+      "group_requests",
+      "access_requests",
+    ]);
+    expect(data.profile.first_name).toBe("Henry");
+    expect(data.household.family_name).toBe("Mockingham");
+    expect(data.feedback).toEqual([expect.objectContaining({ type: "idea", message: "More suppers" })]);
+  });
+
+  it("reviews a member's delete with their shared household staying", async () => {
+    const { backend } = await signedIn(MEMBER);
+    const review = await backend.deletionReview();
+    expect(review).toMatchObject({ kind: "review", copy: { title: "Delete your account?" } });
+    if (review.kind !== "review") return;
+    expect(review.copy.stays[0]).toBe("The Mockingham household, and everyone else's details in it");
+    expect(review.copy.goes).toHaveLength(4);
+  });
+
+  it("names the group a leader would leave with no leader", async () => {
+    const { backend } = await signedIn(LEADER);
+    const review = await backend.deletionReview();
+    expect(review.kind).toBe("review");
+    if (review.kind !== "review") return;
+    expect(review.copy.stays).toContain("Group B, with no leader until a church admin adds one");
+  });
+
+  it("refuses the only church admin", async () => {
+    const { backend } = await signedIn(CHURCH_ADMIN);
+    await expect(backend.deletionReview()).resolves.toEqual({ kind: "refused", message: LAST_CHURCH_ADMIN_MESSAGE.self });
+  });
+
+  it("deletes nothing and calls no server", async () => {
+    const { backend, viewer } = await signedIn(MEMBER);
+    await expect(backend.deleteOwnAccount()).resolves.toEqual({ kind: "deleted", notice: null });
+    await expect(backend.ownProfile(viewer)).resolves.not.toBeNull();
+  });
+});

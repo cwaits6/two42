@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { useState } from "react";
 import { Alert, Linking } from "react-native";
 
+import { EMAIL_SETTING_ROWS, type EmailSetting, type EmailSettings } from "@/data/accountWrites";
 import type { PushSettings } from "@/data/types";
 import { logWarn } from "@/log";
 import {
@@ -12,9 +13,11 @@ import {
   type Permission,
   type Registration,
 } from "@/push/notifications";
-import { pushDevices } from "@/services";
+import { useViewer } from "@/member/MemberContext";
+import { backend, pushDevices } from "@/services";
+import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -27,19 +30,24 @@ type Loaded = {
   registration: Registration;
   token: string | null;
   settings: PushSettings | null;
+  email: EmailSettings;
 };
 
 export default function Notifications() {
+  const viewer = useViewer();
   const { state, reload, refresh, refreshing, setData } = useLoad<Loaded>(
     async () => {
+      const emailRead = backend.emailSettings(viewer);
+      // Awaited last, so it is marked handled while the phone's own reads run.
+      emailRead.catch(() => undefined);
       const allowed = await permission();
       // Registering again on every open is how a phone the server refused earlier gets another try.
       const registration = allowed === "granted" ? await registerIfAllowed(pushDevices) : "off";
       const token = allowed === "granted" ? await registeredToken() : null;
       const settings = token && pushDevices ? await pushDevices.settings(token) : null;
-      return { permission: allowed, registration, token, settings };
+      return { permission: allowed, registration, token, settings, email: await emailRead };
     },
-    [],
+    [viewer.userId],
     "/settings/notifications",
   );
   const [saving, setSaving] = useState(false);
@@ -60,6 +68,24 @@ export default function Notifications() {
     setSaving(true);
     const result = await pushDevices.saveSettings(data.token, next);
     setSaving(false);
+    if (!result.ok) {
+      setData(data);
+      Alert.alert("Not saved", result.message);
+    }
+  }
+
+  // The switches are disabled while a save is pending, so saves can't overlap and a late answer can't undo a newer choice.
+  async function changeEmail(data: Loaded, key: EmailSetting, value: boolean) {
+    setData({ ...data, email: { ...data.email, [key]: value } });
+    setSaving(true);
+    let result;
+    try {
+      result = await backend.saveEmailSetting(viewer, key, value);
+    } catch {
+      result = { ok: false as const, message: failureMessage("save your email setting") };
+    } finally {
+      setSaving(false);
+    }
     if (!result.ok) {
       setData(data);
       Alert.alert("Not saved", result.message);
@@ -115,6 +141,23 @@ export default function Notifications() {
                 These switches aren’t available yet. Pull down to try again.
               </Text>
             ) : null}
+          </Card>
+        ) : null}
+        {data ? (
+          <Card style={{ gap: space.md }}>
+            <Text variant="heading">Email</Text>
+            <Text variant="body" color={colors.subtle}>
+              Saved as soon as you change it.
+            </Text>
+            {EMAIL_SETTING_ROWS.map((row) => (
+              <SwitchRow
+                key={row.key}
+                label={row.label}
+                value={data.email[row.key]}
+                disabled={saving}
+                onChange={(value) => void changeEmail(data, row.key, value)}
+              />
+            ))}
           </Card>
         ) : null}
       </Screen>

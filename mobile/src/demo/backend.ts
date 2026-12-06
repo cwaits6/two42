@@ -47,6 +47,7 @@ import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { demoGive } from "./seedGiving";
 import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
+import { createDemoAccount } from "./account";
 import { createDemoServing } from "./serving";
 import { createDemoSupper } from "./supperClub";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
@@ -641,6 +642,7 @@ export function createDemoBackend(): Backend {
       },
     }),
     ...createDemoSupper(() => me().id),
+    ...createDemoAccount(() => ({ ...me(), groups: groupsOf(me()), admin: me().id === DEMO_ADMIN_ID })),
     auth: demoAuth(state),
 
     async viewer() {
