@@ -116,7 +116,8 @@ describe("sendSignupConfirmation", () => {
     const call = sendServingConfirmationEmail.mock.calls[0][0];
     expect(call.cancelUrl).toMatch(/^https:\/\/two42\.io\/serving\/go\?token=/);
     expect(createServingToken).toHaveBeenCalledWith(
-      expect.objectContaining({ a: "cancel", g: "team-1", p: "member-1" })
+      expect.objectContaining({ a: "cancel", g: "team-1", p: "member-1" }),
+      expect.any(Number)
     );
   });
 
@@ -271,10 +272,24 @@ describe("notifyAssigned", () => {
     createServingToken.mockClear();
   });
 
+  it("keeps the cancel link working through a date further out than a link usually lasts", async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-01T12:00:00Z") });
+    try {
+      getServingLinkMode.mockResolvedValue("signed");
+      await notifyAssigned(stubClient() as never, { ...opts, recipient: person });
+      // 160 days to the date, and two more so the day itself is covered in any zone.
+      expect(createServingToken).toHaveBeenCalledWith(expect.objectContaining({ d: "2026-11-08" }), 162);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends the signed cancel link on the canonical host, for the person put on the date", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-01T12:00:00Z") });
     getServingLinkMode.mockResolvedValue("signed");
     expect(await notifyAssigned(stubClient() as never, { ...opts, recipient: person })).toBe(true);
-    expect(createServingToken).toHaveBeenCalledWith({ a: "cancel", g: "team-1", d: "2026-11-08", p: "henry" });
+    vi.useRealTimers();
+    expect(createServingToken).toHaveBeenCalledWith({ a: "cancel", g: "team-1", d: "2026-11-08", p: "henry" }, 60);
     expect(resolveEmailBranding).toHaveBeenCalledWith("org-1");
     expect(sendServingAssignedEmail).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -85,6 +85,18 @@ async function cancelTurnUrl(
   return (await cancelTurnLink(supabase, opts)).url;
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * A team's dates can be further out than a link's usual 60 days, and a person
+ * who cannot sign in has no other way to cancel, so the link lasts through the
+ * date.
+ */
+function cancelLinkDays(serviceDate: string): number {
+  const untilDate = Math.ceil((Date.parse(`${serviceDate}T00:00:00Z`) - Date.now()) / DAY_MS);
+  return Math.max(60, untilDate + 2);
+}
+
 /** The same link, and whether opening it needs a sign-in. */
 async function cancelTurnLink(
   supabase: SupabaseClient,
@@ -94,12 +106,10 @@ async function cancelTurnLink(
   const linkMode = await getServingLinkMode(supabase, opts.orgId, opts.groupId);
   return linkMode === "signed"
     ? {
-        url: `${baseUrl}/serving/go?token=${createServingToken({
-          a: "cancel",
-          g: opts.teamId,
-          d: opts.serviceDate,
-          p: opts.profileId,
-        })}`,
+        url: `${baseUrl}/serving/go?token=${createServingToken(
+          { a: "cancel", g: opts.teamId, d: opts.serviceDate, p: opts.profileId },
+          cancelLinkDays(opts.serviceDate)
+        )}`,
         needsSignIn: false,
       }
     : { url: `${baseUrl}/g/${opts.groupId}/serving/${opts.teamId}`, needsSignIn: true };

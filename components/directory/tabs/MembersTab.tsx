@@ -72,7 +72,7 @@ function MembersTabInner() {
     useDirectory();
   const [query, setQuery] = useState("");
   const [gender, setGender] = useState<GenderFilter>("all");
-  const [selected, setSelected] = useState<DirectoryProfile | null>(null);
+  const [selectedProfile, setSelected] = useState<DirectoryProfile | null>(null);
   const personParam = useSearchParams().get("person");
 
   // The roster controls exist only at single-group scope; the scope control
@@ -97,6 +97,8 @@ function MembersTabInner() {
   useEffect(() => {
     if (personParam && profileMap[personParam]) setSelected(profileMap[personParam]);
   }, [personParam, profileMap]);
+  // The reloaded row, so an edit shows in the open panel.
+  const selected = selectedProfile ? (profileMap[selectedProfile.id] ?? selectedProfile) : null;
 
   useEffect(() => {
     setFilter(EMPTY_FILTER);

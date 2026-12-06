@@ -156,11 +156,10 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });
   }
 
-  // Read before the change: who was on the date decides who is told, and the
-  // row's org scopes the address read.
+  // The row's org scopes the address read.
   const { data: signup, error: signupError } = await supabase
     .from("serving_signups")
-    .select("id, org_id, team_id, service_date, serving_signup_attendees(profile_id)")
+    .select("id, org_id, team_id, service_date")
     .eq("id", signupId)
     .maybeSingle();
   if (signupError) {
@@ -179,10 +178,9 @@ export async function PATCH(request: Request) {
     return refusal(rpcError?.code) ?? failed();
   }
 
-  const before = new Set(
-    ((signup.serving_signup_attendees ?? []) as { profile_id: string }[]).map((a) => a.profile_id)
-  );
-  if (!before.has(profileId) && profileId !== user.id) {
+  // The function's count is what was committed under its row lock; a read
+  // taken before it can be stale by the time it runs.
+  if (rpc.added > 0 && profileId !== user.id) {
     await tellAssigned(supabase, {
       orgId: signup.org_id,
       teamId: signup.team_id,

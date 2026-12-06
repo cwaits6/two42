@@ -300,13 +300,15 @@ EXECUTE: `authenticated` only. The profiles UPDATE policy admits the person,
 their household and a church admin; a group's leader is none of those, so the
 function's checks replace it: the actor from `auth.uid()`; the org from the
 `groups` row, pinned against `app_request_org_id()` and fail-closed on NULL;
-the caller must pass `has_group_permission(_group_id, 'members')`; and the
+the caller must pass `is_admin()` or `has_group_permission(_group_id, 'members')`,
+the same people the insert policy lets add one; and the
 target must be a `has_login = false` profile with a `group_members` row in
 that group, in that org. An unknown group, another org's group and a caller
 without the permission all raise `NA001`. A target with an account, or one
 outside the group, raises `NA002`, so the function can never edit a person who
-can sign in. An address already on another profile, or on a pending or
-approved access request, in the org raises `NA003`.
+can sign in. An address already on another profile, on a pending or
+approved access request, or on a household invite not yet accepted, in the org
+raises `NA003`.
 
 `profiles.has_login` is kept by the `profiles_keep_has_login` trigger: no
 `anon` or `authenticated` update changes it, a church admin's included.

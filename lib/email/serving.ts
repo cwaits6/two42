@@ -70,7 +70,7 @@ export async function sendServingAssignedEmail(opts: {
   name: string | null;
   teamName: string;
   serviceDate: string;
-  /** Who filled the date; null reads as "A leader". */
+  /** Who filled the date; null reads as "a leader". */
   assignedByName: string | null;
   /** Null for someone who could not open it: they are told who to ask instead. */
   cancelUrl: string | null;
@@ -79,7 +79,7 @@ export async function sendServingAssignedEmail(opts: {
 }) {
   const b = opts.branding ?? (await resolveRequestEmailBranding());
   const dateLabel = formatServiceDateWithYear(opts.serviceDate);
-  const by = opts.assignedByName ? escapeHtml(opts.assignedByName) : "A leader";
+  const by = opts.assignedByName ? escapeHtml(opts.assignedByName) : "a leader";
   const { error } = await sendEmail({
     from: formatFromHeader(b.orgName, b.fromAddress),
     to: opts.to,
@@ -94,7 +94,7 @@ ${paragraph("A calendar file is attached so you can add this date to your calend
 ${
   opts.cancelUrl
     ? cancelTurn(opts.cancelUrl, b.accent)
-    : paragraph(`If you can't serve that day, tell ${opts.assignedByName ? by : "a leader"}.`)
+    : paragraph(`If you can't serve that day, tell ${by}.`)
 }`,
     ),
     attachments: [

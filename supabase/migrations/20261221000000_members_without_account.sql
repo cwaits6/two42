@@ -352,9 +352,9 @@ group by p.id;
 -- The profiles UPDATE policy lets a person, their household and a church admin
 -- edit a profile; a group's leader is none of those for this person. SECURITY
 -- DEFINER, so the checks here replace that policy: the org comes from the
--- groups row and is pinned to the request org, the caller must hold Manage
--- members in that group, and the target must be a member without an account
--- in that group.
+-- groups row and is pinned to the request org, the caller must be a church
+-- admin or hold Manage members in that group (the people who can add one),
+-- and the target must be a member without an account in that group.
 create function public.group_member_without_account_update(
   _group_id   uuid,
   _profile_id uuid,
@@ -384,7 +384,7 @@ begin
   -- the permission, so the function does not say which groups exist.
   if _org is null
      or _org is distinct from public.app_request_org_id()
-     or not public.has_group_permission(_group_id, 'members') then
+     or not (public.is_admin() or public.has_group_permission(_group_id, 'members')) then
     raise exception 'member edit rejected: caller may not manage members of group %', _group_id
       using errcode = 'NA001';
   end if;
@@ -429,6 +429,10 @@ begin
       select 1 from public.access_requests ar
       where ar.org_id = _org and ar.status in ('pending', 'approved') and lower(ar.email) = lower(_mail)
     )
+    or exists (
+      select 1 from public.family_invites fi
+      where fi.org_id = _org and fi.accepted_at is null and lower(fi.invite_email) = lower(_mail)
+    )
   ) then
     raise exception 'member edit rejected: that email is already in use in this church' using errcode = 'NA003';
   end if;
@@ -448,7 +452,7 @@ revoke execute on function public.group_member_without_account_update(uuid, uuid
 grant execute on function public.group_member_without_account_update(uuid, uuid, text, text, text, text) to authenticated;
 
 comment on function public.group_member_without_account_update(uuid, uuid, text, text, text, text) is
-  'Sets the name, email and mobile phone of a member without an account. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
+  'Sets the name, email and mobile phone of a member without an account. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or hold Manage members in the group and the target must be a has_login = false member of it. Raises NA001 (not allowed), NA002 (not such a member), NA003 (email in use) or NA004 (invalid values).';
 
 -- ── Dates a leader filled ───────────────────────────────────────────────────
 -- Null on a date the person took themselves. created_by stays the first person

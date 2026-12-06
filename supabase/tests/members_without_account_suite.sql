@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(59);
+select plan(61);
 
 do $$
 declare
@@ -31,6 +31,8 @@ declare
   g1 uuid;
   g2 uuid;
   team uuid;
+  fam uuid;
+  spouse uuid;
 begin
   org_a := public.provision_organization('No Account Org A', 'owner-a@noacct.example.test');
   org_b := public.provision_organization('No Account Org B', 'owner-b@noacct.example.test');
@@ -64,6 +66,12 @@ begin
     values (org_a, g1, 'Greeters', true) returning id into team;
   insert into public.team_members (org_id, team_id, profile_id, is_leader) values
     (org_a, team, lena, true), (org_a, team, pat, false);
+
+  insert into public.family_units (org_id, family_name) values (org_a, 'Household') returning id into fam;
+  insert into public.family_members (org_id, family_id, first_name, relationship)
+    values (org_a, fam, 'Sam', 'spouse') returning id into spouse;
+  insert into public.family_invites (org_id, family_id, family_member_id, invite_email)
+    values (org_a, fam, spouse, 'spouse@noacct.example.test');
 
   -- Nora is added to group one by Lena. The org id in the metadata names the
   -- other church on purpose: the org must come from the row and nothing else.
@@ -306,6 +314,10 @@ select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'PAT@noac
   'an address another person in the church has is refused, whatever its capitals');
 select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'invited@noacct.example.test', null)), 'NA003',
   'an address someone was invited at is refused');
+select is(pg_temp.try('lena', pg_temp.edit_sql('g1', 'nora', 'X', 'Y', 'Spouse@noacct.example.test', null)), 'NA003',
+  'so is one with a household invite not yet accepted');
+select is(pg_temp.try('owner_a', pg_temp.edit_sql('g1', 'nora', 'Nora', 'Nolan', null, null)), 'rows:1',
+  'a church admin, who may add them, edits them without a role in the group');
 
 select is(pg_temp.try('mona', pg_temp.edit_sql('g1', 'nora', 'Norah', 'Nolan', null, '555-0100')), 'rows:1',
   'a member with Manage members edits them');
