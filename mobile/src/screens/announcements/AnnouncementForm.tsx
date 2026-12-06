@@ -1,7 +1,7 @@
 import DatePicker from "@expo/ui/community/datetime-picker";
-import { Stack, useRouter, type Href } from "expo-router";
-import { useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Stack, useIsFocused, useRouter, type Href } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 
 import type { AnnouncementInput, ManagedAnnouncement } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -44,6 +44,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();
+  const focused = useIsFocused();
   const zone = viewer.timeZone;
   const initialChoice = announcement ? publishChoiceOf(announcement) : "now";
 
@@ -56,9 +57,20 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"save" | "delete" | null>(null);
+  const busy = pending !== null;
   // The header button stays live for a tap that lands before it shows as disabled.
   const sending = useRef(false);
+  // A write that landed while the form was out of sight closes it when the member comes back.
+  const closeOnReturn = useRef<{ to?: Href } | null>(null);
+  useEffect(() => {
+    const pendingClose = closeOnReturn.current;
+    if (focused && pendingClose && back(pendingClose.to)) closeOnReturn.current = null;
+  }, [focused, back]);
+
+  function close(to?: Href) {
+    if (!back(to)) closeOnReturn.current = { to };
+  }
 
   async function submit() {
     if (sending.current) return;
@@ -85,13 +97,13 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
       published_at: fields.published_at,
     };
     sending.current = true;
-    setBusy(true);
+    setPending("save");
     const result = announcement
       ? await backend.saveAnnouncement(viewer, group.groupId, announcement.id, input)
       : await backend.addAnnouncement(viewer, group.groupId, input);
     if (!result.ok) {
       sending.current = false;
-      setBusy(false);
+      setPending(null);
       setFailure(result.message);
       return;
     }
@@ -99,7 +111,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     announcementSession.wrote({ kind: "success", text: successMessage(choice, fields.published_at, zone) });
     // A published announcement's own page may be beneath the form; it can't show a draft or a scheduled one.
     const leavesPublished = announcement && announcementStatus(announcement) === "Published" && choice !== "now";
-    back(leavesPublished ? (`/g/${group.groupId}/announcements` as Href) : undefined);
+    close(leavesPublished ? (`/g/${group.groupId}/announcements` as Href) : undefined);
   }
 
   function confirmDelete() {
@@ -113,18 +125,18 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
   async function remove(target: ManagedAnnouncement) {
     if (sending.current) return;
     sending.current = true;
-    setBusy(true);
+    setPending("delete");
     setFailure(null);
     const result = await backend.deleteAnnouncement(viewer, group.groupId, target.id);
     if (!result.ok) {
       sending.current = false;
-      setBusy(false);
+      setPending(null);
       setFailure(result.message);
       return;
     }
     announcementSession.wrote({ kind: "success", text: "Announcement deleted." });
     // The announcement's own page may be beneath the form, and it is gone.
-    back(`/g/${group.groupId}/announcements` as Href);
+    close(`/g/${group.groupId}/announcements` as Href);
   }
 
   const action = ACTION[choice];
@@ -153,6 +165,14 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
         <Text variant="callout" color={colors.muted}>
           {`Posting to ${group.name}`}
         </Text>
+        {pending === "save" ? (
+          <View style={styles.pending} accessible accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
+            <ActivityIndicator color={colors.clayText} />
+            <Text variant="callout" color={colors.muted}>
+              Saving…
+            </Text>
+          </View>
+        ) : null}
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="announcement-failure">
             {failure}
@@ -251,6 +271,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
           <Button
             kind="danger"
             label="Delete announcement"
+            busy={pending === "delete"}
             disabled={busy}
             onPress={confirmDelete}
             testID="announcement-delete"
@@ -264,4 +285,5 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
 const styles = StyleSheet.create({
   card: { gap: space.lg },
   section: { gap: space.sm },
+  pending: { flexDirection: "row", alignItems: "center", gap: space.sm },
 });
