@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { backend, session } from "@/services";
 import { servingTokenTeam } from "@/shared/links";
 import { openWeb } from "@/shared/openWeb";
+import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
 import { colors } from "@/theme/tokens";
 import { Text } from "@/ui/Text";
@@ -41,8 +42,17 @@ export function ServingLink({ group, team, token }: { group: string | null; team
         toWeb();
         return;
       }
-      if (groupId) router.replace(`/g/${groupId}/group/serving/${teamId}` as Href);
-      else toWeb();
+      if (!groupId) {
+        toWeb();
+        return;
+      }
+      const page = `/g/${groupId}/group/serving/${teamId}`;
+      // In first-time setup the team page can't open yet; it opens once setup is finished.
+      if (pendingLinks.memberReady()) router.replace(page as Href);
+      else {
+        pendingLinks.holdMember(page);
+        router.replace("/");
+      }
     });
   }, [status, group, team, token, router, mounted]);
 

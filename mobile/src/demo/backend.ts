@@ -649,6 +649,9 @@ export function createDemoBackend(): Backend {
       {
         signedIn: () => !!state.session,
         householdOf: () => profileOf(me().id).family_id,
+        joinHousehold(householdId) {
+          profileEdits.set(me().id, { ...profileEdits.get(me().id), family_id: householdId });
+        },
         inGroup: (groupId) => groupsOf(me()).some((g) => g.id === groupId),
         join(groupId, open) {
           if (open) joins.push({ personId: me().id, groupId, leader: false });

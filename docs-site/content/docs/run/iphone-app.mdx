@@ -289,7 +289,7 @@ When the app is installed, two42 links tapped in an email, a message or another 
 - **An event or announcement link** opens that event or announcement. Opened signed out, it opens once they sign in.
 - **A serving email's button** opens the team's page for someone signed in. Signed out, the web page opens in the app's browser. There the button works without signing in, unless serving links are set to ask for sign-in (see `SERVING_LINK_MODE` in [Environment variables](/docs/run/environment#serving)).
 
-A link that no longer works shows the web's own words, such as **This link isn't valid anymore**. Any other two42 page opens in the app's browser. Each link screen has **Go to Home**, or **Already have an account?** with **Sign in**, to leave it.
+A link that no longer works shows the web's own words, such as **This link isn't valid anymore**. A link to any other two42 page stays in Safari. If one reaches the app anyway, such as an event link the app can't read, it opens in the app's browser. Each link screen has **Go to Home**, or **Already have an account?** with **Sign in**, to leave it.
 
 For links to open the app, the operator sets two values. Until both are set, every link opens the web, as it always has:
 

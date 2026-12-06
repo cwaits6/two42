@@ -5,9 +5,13 @@ const APPROVAL = "c0000000-0000-0000-0000-00000000000c";
 
 function world(overrides: Partial<DemoLinkWorld> = {}) {
   const joined = new Set<string>();
+  let householdId: string | null = null;
   const w: DemoLinkWorld = {
     signedIn: () => true,
-    householdOf: () => null,
+    householdOf: () => householdId,
+    joinHousehold: (id) => {
+      householdId = id;
+    },
     inGroup: (id) => joined.has(id),
     join: (id, open) => {
       if (open) joined.add(id);
@@ -35,6 +39,19 @@ describe("the demo's links", () => {
     await expect(links.householdInvite(DEMO_LINKS.householdInvite)).resolves.toMatchObject({
       viewer: "signed_out",
       inviteEmail: "riley.sampleton@example.test",
+    });
+  });
+
+  it("joins a member with no household, and refuses one in another", async () => {
+    const links = world();
+    await expect(links.householdInvite(DEMO_LINKS.householdInvite)).resolves.toMatchObject({ viewer: "can_join" });
+    await expect(links.joinHousehold(DEMO_LINKS.householdInvite)).resolves.toEqual({ ok: true });
+    await expect(links.joinHousehold(DEMO_LINKS.deadHouseholdInvite)).resolves.toMatchObject({ ok: false });
+
+    const elsewhere = world({ householdOf: () => "f2" });
+    await expect(elsewhere.joinHousehold(DEMO_LINKS.householdInvite)).resolves.toEqual({
+      ok: false,
+      message: "You're already in a household. Ask a church admin to move you.",
     });
   });
 

@@ -66,6 +66,14 @@ describe("POST /api/family-invites/preview", () => {
     expect(loadHouseholdInvite).not.toHaveBeenCalled();
   });
 
+  it("answers the invalid message for a token that isn't a uuid, past the try limit", async () => {
+    for (let i = 0; i < 50; i++) {
+      const response = await post({ token: "not-a-uuid" }, "10.9.9.9");
+      expect(response.status).toBe(404);
+    }
+    expect(loadHouseholdInvite).not.toHaveBeenCalled();
+  });
+
   it("answers the invalid message for a dead link", async () => {
     loadHouseholdInvite.mockResolvedValue({ kind: "invalid" });
     const response = await post({ token: TOKEN });

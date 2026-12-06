@@ -9,7 +9,7 @@ import { Field } from "@/ui/Field";
 import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 
-import { AccountAgeNotice, FormError, InvalidLink, LinkHeading, SignInInstead, useSignedIn } from "./LinkParts";
+import { AccountAgeNotice, FormError, InvalidLink, LinkHeading, SignInInstead, useMounted, useSignedIn } from "./LinkParts";
 
 const ROUTE = "/setup-account";
 const TITLE = "Set up your account";
@@ -96,6 +96,7 @@ function SetupForm({
   onInvalid: () => void;
 }) {
   const router = useRouter();
+  const mounted = useMounted();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [share, setShare] = useState(false);
@@ -123,6 +124,8 @@ function SetupForm({
 
     setBusy(true);
     const result = await backend.setUpAccount(token, password, shareWith ? share : null);
+    // Someone who opened another link meanwhile keeps the account but is not signed in or moved from that link.
+    if (!mounted.current) return;
     if (!result.ok) {
       setBusy(false);
       if (result.kind === "password") setErrors({ password: result.message });
@@ -133,6 +136,7 @@ function SetupForm({
       return;
     }
     const signIn = await session.signIn(email, password);
+    if (!mounted.current) return;
     setBusy(false);
     if (!signIn.ok) {
       onDone("signed_up");

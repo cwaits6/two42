@@ -12,12 +12,16 @@ export const DEMO_LINKS = {
   usedSetup: "demo-setup-used",
 } as const;
 
+const HOUSEHOLD_LINK_DEAD = "This link isn't valid anymore. Ask a church admin for a new one.";
+
 const INVITED = { name: "Riley Sampleton", email: "riley.sampleton@example.test" };
 
 export type DemoLinkWorld = {
   signedIn(): boolean;
   /** The signed-in member's household, or null. */
   householdOf(): string | null;
+  /** Puts the signed-in member in the household. */
+  joinHousehold(householdId: string): void;
   inGroup(groupId: string): boolean;
   /** Joins an open group or files a request to join one that asks for approval. */
   join(groupId: string, open: boolean): void;
@@ -61,12 +65,16 @@ export function createDemoLinks(
       return { kind: "live", ...shown, inviteEmail: null, viewer: own && own !== household.id ? "other_household" : "can_join" };
     },
     async requestHouseholdAccess(token) {
-      return token === DEMO_LINKS.householdInvite
-        ? { ok: true }
-        : { ok: false, message: "This link isn't valid anymore. Ask a church admin for a new one." };
+      return token === DEMO_LINKS.householdInvite ? { ok: true } : { ok: false, message: HOUSEHOLD_LINK_DEAD };
     },
-    async joinHousehold() {
-      return { ok: false, message: "You're already in a household. Ask a church admin to move you." };
+    async joinHousehold(token) {
+      if (token !== DEMO_LINKS.householdInvite) return { ok: false, message: HOUSEHOLD_LINK_DEAD };
+      const own = world.householdOf();
+      if (own && own !== household.id) {
+        return { ok: false, message: "You're already in a household. Ask a church admin to move you." };
+      }
+      world.joinHousehold(household.id);
+      return { ok: true };
     },
     async verifySetupLink(token) {
       if (token === DEMO_LINKS.usedSetup) return { kind: "set_up" };

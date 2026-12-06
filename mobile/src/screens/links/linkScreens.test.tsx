@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 
 import { backend, session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
+import { pendingLinks } from "@/shared/pendingLinks";
 
 import { JoinGroup } from "./JoinGroup";
 import { JoinHousehold } from "./JoinHousehold";
@@ -235,10 +236,43 @@ describe("SetupAccount", () => {
     expect(await screen.findByText("Your account is set up")).toBeTruthy();
     expect(mocked.setUpAccount).toHaveBeenCalledWith("t", "a long password", null);
   });
+
+  it("doesn't sign in or move on for a form left while its account was made", async () => {
+    mocked.verifySetupLink.mockResolvedValue({ ...ready, shareWith: null });
+    const { unmount } = await render(<SetupAccount token="t" />);
+    // The person opens another link while the account is being made.
+    mocked.setUpAccount.mockImplementation(async () => {
+      await unmount();
+      return { ok: true };
+    });
+    await screen.findByText("Create account");
+    await fireEvent.changeText(screen.getByLabelText("Password"), "a long password");
+    await fireEvent.changeText(screen.getByLabelText("Confirm password"), "a long password");
+    await fireEvent.press(screen.getByText("Create account"));
+    expect(mocked.setUpAccount).toHaveBeenCalled();
+    expect(session.signIn).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
 });
 
 describe("ServingLink", () => {
   const token = `${Buffer.from(JSON.stringify({ v: 1, a: "signup", g: TEAM, d: "2026-12-13", p: "p", exp: 1 })).toString("base64url")}.sig`;
+
+  beforeEach(() => {
+    pendingLinks.setMemberReady(true);
+    pendingLinks.takeMember();
+  });
+
+  it("holds the team page for a member in first-time setup", async () => {
+    pendingLinks.setMemberReady(false);
+    signIn("signedIn");
+    mocked.teamGroup.mockResolvedValue(GROUP);
+    await render(<ServingLink group={null} team={null} token={token} />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+    expect(mockReplace).not.toHaveBeenCalledWith(`/g/${GROUP}/group/serving/${TEAM}`);
+    expect(pendingLinks.takeMember()).toBe(`/g/${GROUP}/group/serving/${TEAM}`);
+    expect(openWeb).not.toHaveBeenCalled();
+  });
 
   it("keeps the web page for someone signed out", async () => {
     await render(<ServingLink group={null} team={null} token={token} />);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { householdInviteVerdict } from "@/app/join/family/[token]/joinVerdict";
 import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
+import { isUuid } from "@/lib/groups/active";
 import {
   HOUSEHOLD_INVITE_INVALID_TEXT,
   JOIN_ATTEMPTS,
@@ -43,7 +44,9 @@ export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
   const raw = body && typeof body === "object" ? (body as { token?: unknown }).token : undefined;
   const token = typeof raw === "string" ? raw.trim() : "";
-  if (!token) return invalid();
+  // Checked before the limiter so a malformed token never becomes a key it keeps.
+  if (!isUuid(token)) return invalid();
+  // A uuid matches in any letter case, so the key must not give each case variant its own count.
   if (!previewAttempts.take(`${token.toLowerCase()}|${clientAddress(request)}`)) {
     logWarn("family-invites/preview: too many tries from one address", undefined, { route: "/api/family-invites/preview" });
     return NextResponse.json<HouseholdInvitePreview>({ error: JOIN_TRIES_TEXT }, { status: 429 });

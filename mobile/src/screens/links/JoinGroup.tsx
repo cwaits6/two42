@@ -87,7 +87,12 @@ export function JoinGroup({ token }: { token: string }) {
 
 function OpenGroup({ groupId }: { groupId: string }) {
   const router = useRouter();
-  return <Button label="Open group" onPress={() => router.replace(`/g/${groupId}` as Href)} />;
+  // A leader may have added them since the groups were read; the group's page waits for the reread.
+  const open = () => {
+    markGroupsChanged();
+    router.replace(`/g/${groupId}` as Href);
+  };
+  return <Button label="Open group" onPress={open} />;
 }
 
 function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId: string; groupName: string }) {
