@@ -22,6 +22,7 @@ import type { OwnDirectoryEntry } from "./ownEntry";
 import type { SuggestedChild } from "./profileRecords";
 import type {
   Announcement,
+  AnnouncementInput,
   DirectoryHousehold,
   DirectoryHouseholdFull,
   DirectoryPerson,
@@ -30,6 +31,7 @@ import type {
   FamilyMemberRelationship,
   GroupMembership,
   HouseholdUpdate,
+  ManagedAnnouncement,
   NewPrayerComment,
   MemberSearchResult,
   NewHouseholdPerson,
@@ -77,6 +79,14 @@ export type Backend = {
   memberships(viewer: Viewer): Promise<GroupMembership[]>;
   announcements(viewer: Viewer, groupId: string, limit?: number): Promise<Announcement[]>;
   announcement(viewer: Viewer, groupId: string, id: string): Promise<Announcement | null>;
+  /** Drafts and scheduled announcements, newest first, for whoever manages announcements. */
+  unpublishedAnnouncements(viewer: Viewer, groupId: string): Promise<ManagedAnnouncement[]>;
+  /** One announcement in any state; row-level security returns a draft only to whoever manages them. */
+  managedAnnouncement(viewer: Viewer, groupId: string, id: string): Promise<ManagedAnnouncement | null>;
+  /** Stores an announcement as the web form does; the push job sends it once it is published. */
+  addAnnouncement(viewer: Viewer, groupId: string, input: AnnouncementInput): Promise<WriteResult>;
+  saveAnnouncement(viewer: Viewer, groupId: string, id: string, input: AnnouncementInput): Promise<WriteResult>;
+  deleteAnnouncement(viewer: Viewer, groupId: string, id: string): Promise<WriteResult>;
   /** Upcoming dates in the group, repeating events expanded; `endedGraceMs` keeps a date that long after it ends. */
   upcomingEvents(viewer: Viewer, groupId: string, endedGraceMs?: number): Promise<Event[]>;
   /** One date of an event; `occurrence` picks a date of a repeating one. */

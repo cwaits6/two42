@@ -1,0 +1,108 @@
+# Signs in to the demo build as EMAIL and takes a screenshot of Announcements.
+# For a leader or the church admin, who lead the group the app opens on, it
+# also shows Drafts and scheduled, adds a draft, opens it from that list to
+# edit, picks Schedule, and deletes it through the confirmation. A member sees
+# no Add and no Drafts and scheduled. ROLE is "member", "leader" or "admin";
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible: "Announcements"
+    timeout: 30000
+- tapOn: "Announcements"
+- extendedWaitUntil:
+    visible: "News and updates for .*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-1-announcements
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible:
+          id: "announcements-drafts"
+      - assertNotVisible: "Add announcement"
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - tapOn:
+          id: "announcements-drafts"
+      - extendedWaitUntil:
+          visible: "(Draft|Scheduled) · .*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-drafts-and-scheduled
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "announcements-drafts"
+          timeout: 30000
+      - tapOn: "Add announcement"
+      - extendedWaitUntil:
+          visible: "Posting to .*"
+          timeout: 30000
+      - tapOn:
+          id: "announcement-title"
+      - inputText: "Snow day"
+      - tapOn:
+          id: "announcement-content"
+      - inputText: "No group tonight."
+      - tapOn: "Save as draft"
+      - takeScreenshot: ${SHOT}-3-add-draft
+      - tapOn: "Save draft"
+      - extendedWaitUntil:
+          visible: "Draft saved\\."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-draft-saved
+      - tapOn:
+          id: "announcements-drafts"
+      - extendedWaitUntil:
+          visible: "Snow day"
+          timeout: 30000
+      - tapOn: "Snow day"
+      - extendedWaitUntil:
+          visible:
+            id: "announcement-title"
+          timeout: 30000
+      - tapOn: "Schedule"
+      - extendedWaitUntil:
+          visible: "Times are in .*"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-5-edit-schedule
+      - scrollUntilVisible:
+          element:
+            id: "announcement-delete"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-delete"
+      - extendedWaitUntil:
+          visible: "Delete Snow day\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-6-delete-confirm
+      - tapOn: "Delete"
+      - extendedWaitUntil:
+          visible: "Announcement deleted\\."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-deleted

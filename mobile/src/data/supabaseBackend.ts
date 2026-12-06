@@ -31,6 +31,13 @@ import { readGive } from "./giving";
 import { addGroup, findAGroup, joinGroup, leaderChoices, requestGroup } from "./groupFinding";
 import { waitingJoinRequests } from "./joinRequests";
 import { readLesson, readLessons, readSeries } from "./lessons";
+import {
+  addAnnouncement,
+  deleteAnnouncement,
+  readManagedAnnouncement,
+  readUnpublishedAnnouncements,
+  saveAnnouncement,
+} from "./announcementWrites";
 import { deleteOwnAccount, deletionReview, emailSettings, exportOwnData, saveEmailSetting, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -725,6 +732,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     groupAbout: (viewer, groupId) => groupAbout(client, viewer, groupId),
     aboutCandidates: (viewer, groupId) => aboutCandidates(client, viewer, groupId),
     saveAbout: (viewer, groupId, changes) => saveAbout(client, viewer, groupId, changes),
+    unpublishedAnnouncements: (viewer, groupId) => readUnpublishedAnnouncements(client, viewer, groupId),
+    managedAnnouncement: (viewer, groupId, id) => readManagedAnnouncement(client, viewer, groupId, id),
+    addAnnouncement: (viewer, groupId, input) => addAnnouncement(client, viewer, groupId, input),
+    saveAnnouncement: (viewer, groupId, id, input) => saveAnnouncement(client, viewer, groupId, id, input),
+    deleteAnnouncement: (viewer, groupId, id) => deleteAnnouncement(client, viewer, groupId, id),
     emailSettings: (viewer) => emailSettings(client, viewer),
     saveEmailSetting: (viewer, key, value) => saveEmailSetting(client, viewer, key, value),
     sendFeedback: (kind, message) => sendFeedback(client, kind, message),

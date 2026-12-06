@@ -132,7 +132,7 @@ A page of the sheet opened from a tab, such as **Edit my details** or **Edit hou
 Leader tools sit on the screen they change, so there is no separate leader area:
 
 - **Calendar:** **+** adds an event; with **All groups** chosen it first asks **Add to** in an action sheet listing the groups the person manages. An event's page has a **…** menu in the header with **Edit event** and **Delete event**; beside the calendar on a wide screen, the same two are a **…** button next to the event's group name.
-- **Announcements:** **+** adds an announcement; drafts and scheduled ones are listed for leaders.
+- **Announcements:** **+** adds an announcement, and a published one has **Edit** in its header. Both open the form as a modal with **Cancel** and the action (**Publish**, **Schedule** or **Save draft**), **When to publish** as a segmented control and **Publish on** in the native date picker; **Delete announcement** ends the edit form and is confirmed in an alert. **Drafts and scheduled** is a row at the top of Announcements for whoever manages them, with the count, and opens a pushed list whose rows open the edit form. Content is edited as plain text, one paragraph to a line; content that holds formatting is shown read-only there, kept as stored and edited on the web, as the About summary is.
 - **Directory:** a person's page has the member actions; **+** adds a member.
 - **Prayer:** a request's menu has Remove for anyone who can moderate prayer.
 - **Home:** the To do card lists what is waiting, each row opening the screen where it is done. For a church admin it also lists the church's waiting requests, opening Church admin.

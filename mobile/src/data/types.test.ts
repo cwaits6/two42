@@ -22,6 +22,8 @@ const ALIASES: Record<string, { owner: string; file?: string; appFields: string[
   PrayerComment: { owner: "PrayerCommentView", file: COMMENTS, appFields: [] },
   NewPrayerComment: { owner: "NewPrayerComment", file: COMMENTS, appFields: [] },
   PostedPrayerComment: { owner: "PostedPrayerComment", file: COMMENTS, appFields: [] },
+  ManagedAnnouncement: { owner: "Announcement", appFields: [] },
+  AnnouncementInput: { owner: "Announcement", appFields: [] },
 };
 
 /**

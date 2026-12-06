@@ -23,6 +23,7 @@ import type {
   PrayerComment,
   PrayerWallRow,
   RsvpStatus,
+  ManagedAnnouncement,
 } from "@/data/types";
 import type { LeaderEntry } from "@/shared/aboutChanges";
 import { failureMessage } from "@/shared/errorCopy";
@@ -249,7 +250,13 @@ function daysAhead(days: number): { month: number; day: number; date: string } {
   return { month: date.month, day: date.day, date: date.toISODate()! };
 }
 
-function seedAnnouncements(): Announcement[] {
+const published = (a: ManagedAnnouncement) =>
+  a.is_published && !!a.published_at && new Date(a.published_at) <= new Date();
+
+/** The columns a member's read returns, without the publication flag. */
+const asAnnouncement = ({ is_published: _published, ...rest }: ManagedAnnouncement): Announcement => rest;
+
+function seedAnnouncements(): ManagedAnnouncement[] {
   const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   return [
     {
@@ -257,6 +264,7 @@ function seedAnnouncements(): Announcement[] {
       group_id: GROUP_A,
       title: "Potluck sign-up is open",
       content: "RSVP on the calendar so we know how many tables to set. Main dishes are the biggest need this time.",
+      is_published: true,
       published_at: ago(2),
       created_at: ago(2),
     },
@@ -266,8 +274,32 @@ function seedAnnouncements(): Announcement[] {
       title: "Parking lot repaving next week",
       content:
         "The north lot is closed Monday through Wednesday. Use the street entrance and allow a few extra minutes.",
+      is_published: true,
       published_at: ago(6),
       created_at: ago(6),
+    },
+    {
+      id: "a1000000-0000-0000-0000-000000000003",
+      group_id: GROUP_A,
+      title: "Christmas party plans",
+      content: JSON.stringify([
+        { type: "paragraph", content: [{ type: "text", text: "Bring a dessert to share.", styles: {} }] },
+      ]),
+      is_published: false,
+      published_at: null,
+      created_at: ago(1),
+    },
+    {
+      id: "a1000000-0000-0000-0000-000000000004",
+      group_id: GROUP_B,
+      title: "New study starts in January",
+      content: JSON.stringify([
+        { type: "heading", props: { level: 2 }, content: [{ type: "text", text: "Books", styles: {} }] },
+        { type: "paragraph", content: [{ type: "text", text: "Pick up a copy at the welcome desk.", styles: { bold: true } }] },
+      ]),
+      is_published: true,
+      published_at: ago(-10),
+      created_at: ago(1),
     },
   ];
 }
@@ -548,6 +580,8 @@ export function createDemoBackend(): Backend {
     ...p.groups,
     ...joins.filter((j) => j.personId === p.id).map((j) => ({ id: j.groupId, leader: j.leader })),
   ];
+  // Demo memberships carry no permissions, so a leader is whoever manages announcements here.
+  const managesIn = (groupId: string) => groupsOf(me()).some((g) => g.id === groupId && g.leader);
   const aboutPerson = (id: string): AboutPerson => ({ id, ...named(id), title: null, avatar_url: photoOf(id) });
 
   const me = () => person(state.session!.user.id);
@@ -721,12 +755,55 @@ export function createDemoBackend(): Backend {
     },
 
     async announcements(_viewer, groupId, limit) {
-      const list = announcements.filter((a) => a.group_id === groupId);
+      const list = announcements
+        .filter((a) => a.group_id === groupId && published(a))
+        .sort((a, b) => b.published_at!.localeCompare(a.published_at!))
+        .map(asAnnouncement);
       return limit ? list.slice(0, limit) : list;
     },
 
     async announcement(_viewer, groupId, id) {
-      return announcements.find((a) => a.group_id === groupId && a.id === id) ?? null;
+      const found = announcements.find((a) => a.group_id === groupId && a.id === id && published(a));
+      return found ? asAnnouncement(found) : null;
+    },
+
+    async unpublishedAnnouncements(_viewer, groupId) {
+      if (!managesIn(groupId)) return [];
+      return announcements
+        .filter((a) => a.group_id === groupId && !published(a))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .map((a) => ({ ...a }));
+    },
+
+    async managedAnnouncement(_viewer, groupId, id) {
+      const found = announcements.find((a) => a.group_id === groupId && a.id === id);
+      if (!found || (!published(found) && !managesIn(groupId))) return null;
+      return { ...found };
+    },
+
+    async addAnnouncement(_viewer, groupId, input) {
+      if (!managesIn(groupId)) return { ok: false, message: failureMessage("add the announcement") };
+      announcements.unshift({
+        id: `a1000000-0000-0000-0000-${String(announcements.length + 1).padStart(12, "0")}`,
+        group_id: groupId,
+        ...input,
+        created_at: new Date().toISOString(),
+      });
+      return { ok: true };
+    },
+
+    async saveAnnouncement(_viewer, groupId, id, input) {
+      const at = announcements.findIndex((a) => a.group_id === groupId && a.id === id);
+      if (at < 0 || !managesIn(groupId)) return { ok: false, message: failureMessage("save the announcement") };
+      announcements[at] = { ...announcements[at], ...input };
+      return { ok: true };
+    },
+
+    async deleteAnnouncement(_viewer, groupId, id) {
+      const at = announcements.findIndex((a) => a.group_id === groupId && a.id === id);
+      if (at < 0 || !managesIn(groupId)) return { ok: false, message: failureMessage("delete the announcement") };
+      announcements.splice(at, 1);
+      return { ok: true };
     },
 
     async upcomingEvents(_viewer, groupId, endedGraceMs) {
@@ -1175,7 +1252,9 @@ export function createDemoBackend(): Backend {
     },
 
     async announcementCounts(_viewer, groupIds) {
-      return Object.fromEntries(groupIds.map((id) => [id, announcements.filter((a) => a.group_id === id).length]));
+      return Object.fromEntries(
+        groupIds.map((id) => [id, announcements.filter((a) => a.group_id === id && published(a)).length]),
+      );
     },
 
     async openPrayerCounts(_viewer, groupIds) {
