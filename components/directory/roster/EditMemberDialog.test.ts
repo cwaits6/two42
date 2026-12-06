@@ -23,12 +23,16 @@ afterEach(async () => {
 
 const NORA: WithoutAccountDraft = { firstName: "Nora", lastName: "Nolan", email: "", phone: "" };
 
-async function render(onSave: (changes: EditMemberChanges) => Promise<null>, withoutAccount?: WithoutAccountDraft) {
+async function render(
+  onSave: (changes: EditMemberChanges) => Promise<null>,
+  withoutAccount?: WithoutAccountDraft,
+  onOpenChange: (open: boolean) => void = () => {},
+) {
   await act(async () => {
     root.render(
       createElement(EditMemberDialog, {
         open: true,
-        onOpenChange: () => {},
+        onOpenChange,
         personName: "Nora Nolan",
         role: "member",
         labels: [],
@@ -89,6 +93,43 @@ describe("EditMemberDialog", () => {
     await type("Email", "nora@example.test");
     await save();
     expect(onSave.mock.calls[1][0].details).toEqual({ ...NORA, email: "nora@example.test" });
+  });
+
+  it("compares a retry with the details the last save wrote", async () => {
+    // A save that wrote the details and then failed on a label resolves with
+    // no refusal and leaves the dialog open.
+    const onSave = vi.fn().mockResolvedValue(null);
+    await render(onSave, NORA);
+    await type("Email", "nora@example.test");
+    await save();
+    await type("Email", "");
+    await save();
+    expect(onSave.mock.calls[1][0].details).toEqual(NORA);
+  });
+
+  it("keeps the details baseline when the details were refused", async () => {
+    const onSave = vi.fn().mockResolvedValueOnce({ email: "Taken." }).mockResolvedValue(null);
+    await render(onSave, NORA);
+    await type("Email", "taken@example.test");
+    await save();
+    await type("Email", "");
+    await save();
+    expect(onSave.mock.calls[1][0].details).toBeUndefined();
+  });
+
+  it("cannot be closed while a save is running", async () => {
+    let finish: (value: null) => void = () => {};
+    const onSave = vi.fn(() => new Promise<null>((resolve) => (finish = resolve)));
+    const onOpenChange = vi.fn();
+    await render(onSave, NORA, onOpenChange);
+    await type("Email", "nora@example.test");
+    await save();
+    const close = [...document.querySelectorAll("button")].find((b) => b.textContent === "Close")!;
+    await act(async () => close.click());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await act(async () => finish(null));
+    await act(async () => close.click());
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("does not save a blank last name or an email that is not an address", async () => {

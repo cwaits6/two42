@@ -19,7 +19,7 @@ import { groupPageTitle } from "@/lib/pageTitle";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { formatEventDate } from "@/lib/time/zone";
-import { loadGroupPeople, loadRotation, loadRotationData, peopleOf, shuffleParties } from "../../load";
+import { loadGroupPeople, loadPeople, loadRotation, loadRotationData, peopleOf, shuffleParties } from "../../load";
 
 export const generateMetadata = groupPageTitle("Rotation");
 
@@ -47,8 +47,11 @@ export default async function RotationPage({ params }: { params: Promise<{ group
   const zone = await getOrgTimeZone();
   const [data, people] = await Promise.all([loadRotationData(supabase, rotation.id), loadGroupPeople(supabase, group.id)]);
   const { status, format } = rotation;
+  // A party can hold a member without an account, whom loadGroupPeople leaves
+  // out, so the stored members are named on their own.
+  const partyPeople = data ? await loadPeople(supabase, data.members.map((m) => m.profile_id)) : null;
 
-  if (!data || !people) {
+  if (!data || !people || !partyPeople) {
     return (
       <PageContainer>
         <PageHeader title={rotation.title} {...back} />
@@ -57,7 +60,7 @@ export default async function RotationPage({ params }: { params: Promise<{ group
     );
   }
 
-  const nameOf = new Map(people.map((p) => [p.id, p.name]));
+  const nameOf = new Map(partyPeople.map((p) => [p.id, p.name]));
   const signedUp = new Set(data.members.map((m) => m.profile_id));
   const rows: SignUpRow[] = data.parties.map((p) => {
     const address = data.addresses.find((a) => a.party_id === p.id);

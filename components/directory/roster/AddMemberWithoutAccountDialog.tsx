@@ -48,8 +48,12 @@ export function AddMemberWithoutAccountDialog({
       return;
     }
     setSaving(true);
-    const refused = await onAdd(draft);
-    setSaving(false);
+    let refused: WithoutAccountErrors | null;
+    try {
+      refused = await onAdd(draft);
+    } finally {
+      setSaving(false);
+    }
     if (refused) {
       setErrors(refused);
       focusFirstInvalid(refused);
@@ -59,7 +63,8 @@ export function AddMemberWithoutAccountDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // Closing mid-save would let this add's completion close a dialog opened after it.
+    <Dialog open={open} onOpenChange={(next) => (next || !saving) && onOpenChange(next)}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <form onSubmit={submit} noValidate>
           <DialogHeader>

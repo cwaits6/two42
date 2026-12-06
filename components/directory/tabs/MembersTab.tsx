@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Search, Users, X } from "lucide-react";
 import { toast } from "sonner";
@@ -93,6 +93,9 @@ function MembersTabInner() {
   const [removing, setRemoving] = useState<DirectoryProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addingWithoutAccount, setAddingWithoutAccount] = useState(false);
+  // A directory reload unmounts this tab and the open editor with it, so a
+  // saved name, email or phone is reloaded only once the editor closes.
+  const detailsSaved = useRef(false);
 
   useEffect(() => {
     if (personParam && profileMap[personParam]) setSelected(profileMap[personParam]);
@@ -193,7 +196,7 @@ function MembersTabInner() {
     if (changes.details) {
       const refused = await roster.editWithoutAccount(editing.id, changes.details);
       if (refused) return refused;
-      reload();
+      detailsSaved.current = true;
     }
     const errors: string[] = [];
     if (changes.role !== membership.role) {
@@ -216,8 +219,16 @@ function MembersTabInner() {
       return null;
     }
     toast.success("Member updated.");
-    setEditing(null);
+    closeEdit();
     return null;
+  }
+
+  function closeEdit() {
+    setEditing(null);
+    if (detailsSaved.current) {
+      detailsSaved.current = false;
+      reload();
+    }
   }
 
   async function confirmRemove() {
@@ -489,7 +500,7 @@ function MembersTabInner() {
         <EditMemberDialog
           key={editing.id}
           open
-          onOpenChange={(open) => !open && setEditing(null)}
+          onOpenChange={(open) => !open && closeEdit()}
           personName={displayName(editing)}
           role={editingMembership.role}
           labels={roster.labels}

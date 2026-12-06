@@ -84,6 +84,9 @@ export function EditMemberDialog({
   const [draftRole, setDraftRole] = useState<GroupRole>(role);
   const [draftLabels, setDraftLabels] = useState<ReadonlySet<string>>(appliedLabelIds);
   const [details, setDetails] = useState<WithoutAccountDraft | undefined>(withoutAccount);
+  // What the profile holds now: a save that wrote the details but then failed
+  // on a label leaves this open, and a retry must compare against what it wrote.
+  const [savedDetails, setSavedDetails] = useState<WithoutAccountDraft | undefined>(withoutAccount);
   const [errors, setErrors] = useState<WithoutAccountErrors>({});
   const [saving, setSaving] = useState(false);
   const focusFirstInvalid = useFocusFirstInvalid("edit-without-account");
@@ -108,26 +111,32 @@ export function EditMemberDialog({
     }
     const detailsChanged =
       details !== undefined &&
-      withoutAccount !== undefined &&
+      savedDetails !== undefined &&
       (Object.keys(details) as (keyof WithoutAccountDraft)[]).some(
-        (field) => details[field].trim() !== withoutAccount[field].trim(),
+        (field) => details[field].trim() !== savedDetails[field].trim(),
       );
     setSaving(true);
-    const refused = await onSave({
-      role: draftRole,
-      addLabelIds: [...draftLabels].filter((id) => !appliedLabelIds.has(id)),
-      removeLabelIds: [...appliedLabelIds].filter((id) => !draftLabels.has(id)),
-      details: detailsChanged ? details : undefined,
-    });
-    setSaving(false);
+    let refused: WithoutAccountErrors | null | void;
+    try {
+      refused = await onSave({
+        role: draftRole,
+        addLabelIds: [...draftLabels].filter((id) => !appliedLabelIds.has(id)),
+        removeLabelIds: [...appliedLabelIds].filter((id) => !draftLabels.has(id)),
+        details: detailsChanged ? details : undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
     if (refused) {
       setErrors(refused);
       focusFirstInvalid(refused);
+      return;
     }
+    if (detailsChanged) setSavedDetails(details);
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => (next || !saving) && onOpenChange(next)}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit member</DialogTitle>
