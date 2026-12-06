@@ -156,10 +156,29 @@ describe("setUpInvitedMember", () => {
     expect(updateUserById).toHaveBeenCalledTimes(1);
   });
 
-  it("takes the sign-in back when the completion fails twice", async () => {
+  it("takes the sign-in back when the completion fails twice and the member is still without one", async () => {
     rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
     expect((await setUp()).status).toBe(500);
     expect(rpc).toHaveBeenCalledTimes(2);
+    expect(filters).toEqual([
+      ["profiles", "id", "nora"],
+      ["profiles", "org_id", "org-a"],
+    ]);
     expect(updateUserById).toHaveBeenLastCalledWith("nora", { ban_duration: "876000h" });
+  });
+
+  it("keeps the sign-in when both answers were lost but the member is an account", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
+    memberRow = { data: { has_login: true }, error: null };
+    const res = await setUp();
+    expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });
+    expect(updateUserById).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the sign-in alone when nothing can say whether the setup finished", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "fetch failed" } });
+    memberRow = { data: null, error: { message: "fetch failed" } };
+    expect((await setUp()).status).toBe(500);
+    expect(updateUserById).toHaveBeenCalledTimes(1);
   });
 });

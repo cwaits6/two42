@@ -12,7 +12,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { MemberAccountResponse } from "@/app/api/groups/[groupId]/members/[profileId]/response";
+import { INVITE_LIMIT, type MemberAccountResponse } from "@/app/api/groups/[groupId]/members/[profileId]/response";
+import { failureMessage } from "@/lib/errorCopy";
 
 export interface LinkAccountCandidate {
   id: string;
@@ -31,6 +32,8 @@ interface LinkToAccountDialogProps {
 }
 
 const MAX_RESULTS = 8;
+// The statuses the route answers with a meaning of its own.
+const KNOWN_FAILURES = { 400: "Choose an account in this church.", 429: INVITE_LIMIT };
 
 /** The accounts whose name contains every word typed, or none until something is typed. */
 export function matchingAccounts(accounts: LinkAccountCandidate[], query: string): LinkAccountCandidate[] {
@@ -74,12 +77,12 @@ export function LinkToAccountDialog({
       body = (await response.json()) as MemberAccountResponse;
     } catch {
       setSending(false);
-      setError("Could not send the request. Check your connection and try again.");
+      setError(failureMessage("send the request", "network"));
       return;
     }
     setSending(false);
     if (!response.ok || !body.sent) {
-      setError(body.error ?? "Could not send the request.");
+      setError(failureMessage("send the request", response.status, KNOWN_FAILURES));
       return;
     }
     onSent(chosen);

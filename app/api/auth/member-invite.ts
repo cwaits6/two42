@@ -133,6 +133,24 @@ export async function setUpInvitedMember(
     });
     ({ error: completeError } = await complete());
   }
+  if (completeError && completeError.code !== REFUSED) {
+    // Still no answer. A finished setup cannot be repaired from its used link,
+    // so the sign-in is taken back only once the profile says it did not finish.
+    const { data: member, error: memberError } = await service
+      .from("profiles")
+      .select("has_login")
+      .eq("id", invite.memberId)
+      .eq("org_id", invite.orgId)
+      .maybeSingle();
+    if (memberError || !member) {
+      logError("Setup account: reading whether the member invite finished failed", memberError, {
+        route: "/api/auth/setup-account",
+        ids,
+      });
+      return failed();
+    }
+    if (member.has_login) completeError = null;
+  }
   if (completeError) {
     logError("Setup account: finishing the member invite failed", completeError, { route: "/api/auth/setup-account", ids });
     // The profile still says the person cannot sign in, so the sign-in just given is taken back.
