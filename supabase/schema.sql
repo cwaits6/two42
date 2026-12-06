@@ -2332,6 +2332,403 @@ COMMENT ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+begin
+  if _token_hash is null or _token_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'member invite arming rejected: invalid token hash' using errcode = 'MC002';
+  end if;
+
+  update public.member_account_requests r
+     set token_hash = _token_hash,
+         expires_at = pg_catalog.now() + interval '14 days',
+         armed_at = pg_catalog.clock_timestamp(),
+         claim_id = null,
+         claimed_at = null
+   where r.id = _request_id
+     and r.org_id = _org_id
+     and r.kind = 'invite'
+     and r.used_at is null
+     and (r.claimed_at is null or r.claimed_at <= pg_catalog.clock_timestamp() - interval '5 minutes');
+  if not found then
+    raise exception 'member invite arming rejected: no such open request' using errcode = 'MC002';
+  end if;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") IS 'Gives an open invite the hash of the token that was emailed, and 14 days from now. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row, which must carry the org id the caller resolved for the request that opened it. Raises MC002 for an invalid hash, when no open invite matches, or while a setup holds it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_invite_claim"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") RETURNS TABLE("claim" "uuid", "invite_email" "text", "invite_group_id" "uuid")
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+  _claim uuid := pg_catalog.gen_random_uuid();
+begin
+  -- The member is locked before the request, the order
+  -- member_without_account_invite() takes them in.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r
+    where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite')
+  for update;
+
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id
+    and r.org_id = _org_id
+    and r.kind = 'invite'
+    and r.token_hash = _token_hash
+  for update;
+  if not found or _row.expires_at <= pg_catalog.clock_timestamp() then
+    raise exception 'member invite claim rejected: no such live invite' using errcode = 'MC001';
+  end if;
+  if _row.used_at is not null then
+    raise exception 'member invite claim rejected: the invite is used' using errcode = 'MC004';
+  end if;
+  if _row.claimed_at > pg_catalog.clock_timestamp() - interval '5 minutes' then
+    raise exception 'member invite claim rejected: a setup holds the invite' using errcode = 'MC003';
+  end if;
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = _row.member_id
+      and p.org_id = _row.org_id
+      and p.has_login = false
+      and lower(p.email) = lower(_row.email)) then
+    raise exception 'member invite claim rejected: the member is gone or has another address' using errcode = 'MC001';
+  end if;
+
+  update public.member_account_requests r
+     set claim_id = _claim,
+         claimed_at = pg_catalog.clock_timestamp()
+   where r.id = _row.id and r.org_id = _row.org_id;
+
+  return query select _claim, _row.email, _row.group_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_invite_claim"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_invite_claim"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") IS 'Holds an open invite for one setup request, bound to the token hash that request validated, and returns the claim, the address to give the auth user and the group. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row, which must carry the org id the caller read from that same row. Raises MC001 (unknown, replaced, expired, or the member is gone or has another address), MC003 (another setup holds it) or MC004 (already used).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_invite_complete"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+begin
+  -- The member is locked before the request, the order
+  -- member_without_account_invite() takes them in, so the two cannot wait on
+  -- each other.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r
+    where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite')
+  for update;
+
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite'
+  for update;
+  if not found or _row.claim_id is distinct from _claim then
+    raise exception 'member invite completion rejected: no such held request' using errcode = 'MC001';
+  end if;
+  if _row.used_at is not null then
+    return;
+  end if;
+  if _row.expires_at <= pg_catalog.clock_timestamp() then
+    raise exception 'member invite completion rejected: the request has expired' using errcode = 'MC001';
+  end if;
+
+  -- Event and Supper club email were off only because the person could not
+  -- sign in to turn them on.
+  update public.profiles p
+     set has_login = true,
+         email_event_reminders = true,
+         email_supper_club = true
+   where p.id = _row.member_id
+     and p.org_id = _row.org_id
+     and p.has_login = false
+     and lower(p.email) = lower(_row.email);
+  if not found then
+    raise exception 'member invite completion rejected: the member is gone or has another address'
+      using errcode = 'MC001';
+  end if;
+
+  update public.member_account_requests r
+     set used_at = pg_catalog.now()
+   where r.id = _row.id and r.org_id = _row.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_invite_complete"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_invite_complete"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") IS 'Marks a member without an account as an account once the setup route has given its auth user a sign-in, and uses up the invite, only under the claim member_account_invite_claim() gave that route. service_role only. Tenant anchor: the member_account_requests row, which must carry the org id the caller read from that same row; the profile is updated only in that org and only while its address is still the invited one. Raises MC001 otherwise. Repeating it under the same claim on a used request does nothing.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_invite_fence"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+  _fence uuid := pg_catalog.gen_random_uuid();
+begin
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite'
+  for update;
+  if not found or _row.claim_id is distinct from _claim then
+    raise exception 'member invite fence rejected: no such held request' using errcode = 'MC001';
+  end if;
+  if _row.used_at is not null then
+    return null;
+  end if;
+
+  update public.member_account_requests r
+     set claim_id = _fence,
+         claimed_at = pg_catalog.clock_timestamp()
+   where r.id = _row.id and r.org_id = _row.org_id;
+  return _fence;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_invite_fence"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_invite_fence"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") IS 'For a setup about to take back the sign-in it gave: returns NULL when the invite was used under that claim, which means the setup finished, and otherwise swaps the claim for a new one it returns, so no completion under the old claim can land afterwards. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row and the caller''s org id for it. Raises MC001 when the claim no longer holds the request.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_invite_release"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  update public.member_account_requests r
+     set claim_id = null,
+         claimed_at = null
+   where r.id = _request_id
+     and r.org_id = _org_id
+     and r.kind = 'invite'
+     and r.claim_id = _claim
+     and r.used_at is null;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_invite_release"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_invite_release"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") IS 'Ends a setup''s hold on an unused invite, so its link can be used again. service_role only, SECURITY INVOKER. Tenant anchor: the member_account_requests row and the caller''s org id for it. A request held under another claim, used, or in another org is left alone.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+begin
+  -- The member is locked before the request, the order
+  -- member_without_account_link_confirm() takes them in.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r
+    where r.id = _request_id and r.org_id = public.app_request_org_id())
+  for update;
+
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id
+    and r.org_id = public.app_request_org_id()
+    and r.kind = 'link'
+    and r.created_by = auth.uid()
+    and r.used_at is null
+    and r.armed_at is null
+  for update;
+  if not found
+     or not (public.is_admin()
+             or (public.is_group_leader(_row.group_id)
+                 and public.member_without_account_caller_holds_all_groups(_row.org_id, _row.member_id))) then
+    raise exception 'member link arming rejected: no such unsent request' using errcode = 'ML006';
+  end if;
+
+  delete from public.member_account_requests r
+  where r.org_id = _row.org_id
+    and r.member_id = _row.member_id
+    and r.kind = 'link'
+    and r.used_at is null
+    and r.armed_at is not null;
+
+  update public.member_account_requests r
+     set armed_at = pg_catalog.clock_timestamp()
+   where r.id = _row.id and r.org_id = _row.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") IS 'Makes a link request the caller opened answerable once its email has left, and ends the member''s earlier one. Actor from auth.uid(), who must have opened it and still be allowed to; tenant anchor: app_request_org_id(), fail-closed on NULL. Raises ML006 otherwise.';
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."member_account_requests" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "kind" "text" NOT NULL,
+    "member_id" "uuid" NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "account_id" "uuid",
+    "email" "text",
+    "token_hash" "text" NOT NULL,
+    "expires_at" timestamp with time zone NOT NULL,
+    "used_at" timestamp with time zone,
+    "armed_at" timestamp with time zone,
+    "claim_id" "uuid",
+    "claimed_at" timestamp with time zone,
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "member_account_requests_kind_check" CHECK (("kind" = ANY (ARRAY['invite'::"text", 'link'::"text"]))),
+    CONSTRAINT "member_account_requests_target_check" CHECK (((("kind" = 'invite'::"text") AND ("email" IS NOT NULL) AND ("account_id" IS NULL)) OR (("kind" = 'link'::"text") AND ("account_id" IS NOT NULL) AND ("email" IS NULL) AND ("account_id" <> "member_id")))),
+    CONSTRAINT "member_account_requests_token_hash_check" CHECK (("token_hash" ~ '^[0-9a-f]{64}$'::"text"))
+);
+
+
+ALTER TABLE "public"."member_account_requests" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."member_account_requests" IS 'An invite to two42 sent to a member without an account, or a request that an existing account take that member over. Holds the sha-256 of the emailed token, never the token. Written and read only by the member_without_account_* and member_account_* functions and the org-filtered service client.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_link_resolve"("_token_hash" "text") RETURNS "public"."member_account_requests"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+begin
+  select r.* into _row
+  from public.member_account_requests r
+  where r.token_hash = _token_hash
+  for update;
+
+  if not found
+     or auth.uid() is null
+     or _row.kind <> 'link'
+     or _row.armed_at is null
+     or _row.used_at is not null
+     -- The time after the lock was taken, not when the transaction began.
+     or _row.expires_at <= pg_catalog.clock_timestamp()
+     or _row.account_id is distinct from auth.uid()
+     or _row.org_id is distinct from public.app_request_org_id() then
+    raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
+  end if;
+  return _row;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_link_resolve"("_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_link_resolve"("_token_hash" "text") IS 'Locks and returns the open link request a token hash names, for the confirm and decline functions only. Raises ML001 unless the row is an armed, live link whose account is auth.uid() in app_request_org_id().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") RETURNS "void"
+    LANGUAGE "sql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  delete from public.member_account_requests r
+  where r.id = _request_id
+    and r.org_id = public.app_request_org_id()
+    and r.created_by = auth.uid()
+    and r.used_at is null
+    and r.armed_at is null;
+$$;
+
+
+ALTER FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") IS 'Deletes an unarmed member_account_requests row the caller opened, so a request whose email never left does not stay open. Actor from auth.uid(); tenant anchor: app_request_org_id(), fail-closed on NULL. A row that is not the caller''s, is armed, is used, or is in another org is left alone.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_caller_holds_all_groups"("_org_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select public.is_admin()
+      or not exists (
+        select 1 from public.group_members gm
+        where gm.org_id = _org_id
+          and gm.profile_id = _profile_id
+          and not (public.is_group_leader(gm.group_id)
+                   or public.has_group_permission(gm.group_id, 'members')));
+$$;
+
+
+ALTER FUNCTION "public"."member_without_account_caller_holds_all_groups"("_org_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_caller_holds_all_groups"("_org_id" "uuid", "_profile_id" "uuid") IS 'True when the caller is a church admin, or leads or holds Manage members in every group the member is in within _org_id. Internal to the member_without_account_* functions, which pin _org_id first; no client role may call it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_convertible"("_group_id" "uuid") RETURNS SETOF "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select gm.profile_id
+  from public.groups g
+  join public.group_members gm on gm.group_id = g.id and gm.org_id = g.org_id
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where g.id = _group_id
+    and g.org_id = (select public.app_request_org_id())
+    and p.has_login = false
+    and (public.is_admin()
+         or public.is_group_leader(_group_id)
+         or public.has_group_permission(_group_id, 'members'))
+    and public.member_without_account_caller_holds_all_groups(g.org_id, gm.profile_id);
+$$;
+
+
+ALTER FUNCTION "public"."member_without_account_convertible"("_group_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_convertible"("_group_id" "uuid") IS 'The ids of the has_login = false members of a group whom the caller may invite to two42 or link to an account: the caller manages the group and every other group the member is in, or is a church admin. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL (no rows).';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."member_without_account_email_lock"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -2346,6 +2743,408 @@ $$;
 
 
 ALTER FUNCTION "public"."member_without_account_email_lock"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_invite"("_group_id" "uuid", "_profile_id" "uuid", "_email" "text") RETURNS TABLE("request_id" "uuid", "request_org_id" "uuid", "group_name" "text", "first_name" "text", "fresh" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  _org uuid;
+  _group_name text;
+  _first text;
+  _mail text := nullif(btrim(_email), '');
+  _mail_norm text;
+  _request uuid;
+  _fresh boolean := false;
+begin
+  if auth.uid() is null then
+    raise exception 'member invite rejected: no authenticated principal' using errcode = 'MA001';
+  end if;
+
+  select g.org_id, g.name into _org, _group_name
+  from public.groups g
+  where g.id = _group_id;
+
+  -- One answer for an unknown group, another org's group and a caller without
+  -- the permission, so the function does not say which groups exist.
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin()
+             or public.is_group_leader(_group_id)
+             or public.has_group_permission(_group_id, 'members')) then
+    raise exception 'member invite rejected: caller may not manage members of group %', _group_id
+      using errcode = 'MA001';
+  end if;
+
+  if _mail is null or char_length(_mail) > 254
+     or _mail !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+    raise exception 'member invite rejected: an email address is required' using errcode = 'MA004';
+  end if;
+  _mail_norm := lower(_mail);
+
+  -- The lock profiles_member_without_account_email takes, held from here so the
+  -- address checks below and the write see every committed claim on it.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.profiles:member_without_account_email'),
+    pg_catalog.hashtext(_org::text));
+
+  select p.first_name into _first
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.group_id = _group_id
+    and gm.org_id = _org
+    and gm.profile_id = _profile_id
+    and p.has_login = false
+  for update of p;
+  if not found then
+    raise exception 'member invite rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'MA002';
+  end if;
+
+  -- The same answer as a caller without the permission: it says nothing about
+  -- the member's other groups.
+  if not public.member_without_account_caller_holds_all_groups(_org, _profile_id) then
+    raise exception 'member invite rejected: caller may not manage members of group %', _group_id
+      using errcode = 'MA001';
+  end if;
+
+  -- The member's profile is locked above, the lock member_account_invite_claim()
+  -- takes first, so a setup cannot start between this check and the write.
+  if exists (
+    select 1 from public.member_account_requests r
+    where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null
+      and r.claimed_at > pg_catalog.clock_timestamp() - interval '5 minutes') then
+    raise exception 'member invite rejected: the member is setting up their account' using errcode = 'MA007';
+  end if;
+
+  -- An address with a sign-in in this church is that person's account: Link to
+  -- account is the way to join the two.
+  if exists (
+    select 1 from public.profiles p
+    where p.org_id = _org and lower(p.email) = _mail_norm and p.id <> _profile_id and p.has_login) then
+    raise exception 'member invite rejected: that address already has an account' using errcode = 'MA003';
+  end if;
+
+  -- Elsewhere it cannot be invited or linked from here. One approved or
+  -- invited in another church is refused for the reason group_invite_redeem()
+  -- refuses it.
+  if exists (select 1 from auth.users u where lower(u.email) = _mail_norm and u.id <> _profile_id)
+     or exists (
+       select 1 from public.profiles p
+       where lower(p.email) = _mail_norm and p.id <> _profile_id and p.has_login)
+     or exists (
+       select 1 from public.access_requests ar
+       where lower(ar.email) = _mail_norm and ar.status = 'approved' and ar.org_id <> _org)
+     or exists (
+       select 1 from public.family_invites fi
+       where lower(fi.invite_email) = _mail_norm and fi.accepted_at is null and fi.org_id <> _org) then
+    raise exception 'member invite rejected: that address cannot be invited from this church' using errcode = 'MA008';
+  end if;
+
+  if exists (
+    select 1 from public.access_requests ar
+    where ar.org_id = _org and lower(ar.email) = _mail_norm and ar.status = 'denied') then
+    raise exception 'member invite rejected: address was denied by a church admin' using errcode = 'MA005';
+  end if;
+
+  -- The trigger on profiles.email checks these only when the address changes;
+  -- a request or household invite written since the address was saved would
+  -- otherwise be missed.
+  if exists (
+       select 1 from public.profiles p
+       where p.org_id = _org and p.id <> _profile_id and lower(p.email) = _mail_norm)
+     or exists (
+       select 1 from public.access_requests ar
+       where ar.org_id = _org and ar.status in ('pending', 'approved') and lower(ar.email) = _mail_norm)
+     or exists (
+       select 1 from public.family_invites fi
+       where fi.org_id = _org and fi.accepted_at is null and lower(fi.invite_email) = _mail_norm) then
+    raise exception 'member invite rejected: that email is already in use in this church' using errcode = 'MA006';
+  end if;
+
+  update public.profiles p
+     set email = _mail
+   where p.id = _profile_id
+     and p.org_id = _org
+     and p.has_login = false;
+
+  -- A resend to the same address keeps the open request, so the link already
+  -- sent works until the new email has left. A different address ends it.
+  update public.member_account_requests r
+     set group_id = _group_id
+   where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null
+     and lower(r.email) = _mail_norm
+  returning r.id into _request;
+
+  if _request is null then
+    delete from public.member_account_requests r
+    where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null;
+
+    insert into public.member_account_requests
+      (org_id, kind, member_id, group_id, email, token_hash, expires_at, created_by)
+    values
+      (_org, 'invite', _profile_id, _group_id, _mail,
+       pg_catalog.replace(pg_catalog.gen_random_uuid()::text || pg_catalog.gen_random_uuid()::text, '-', ''),
+       pg_catalog.now() + interval '14 days', auth.uid())
+    returning id into _request;
+    _fresh := true;
+  end if;
+
+  return query select _request, _org, _group_name, _first, _fresh;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."member_without_account_invite"("_group_id" "uuid", "_profile_id" "uuid", "_email" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_invite"("_group_id" "uuid", "_profile_id" "uuid", "_email" "text") IS 'Saves the email of a member without an account and opens the request its setup link is checked against. The caller passes no token: a new request holds a hash nothing hashes to until member_account_invite_arm() sets the emailed link''s. An open request at the same address is kept (fresh = false), so its link works until a resend is delivered; one at another address is replaced. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, or lead or hold Manage members in this group and every other group the member is in, and the target a has_login = false member of it. Raises MA001 (not allowed), MA002 (not such a member), MA003 (the address has an account in this church), MA004 (invalid values), MA005 (denied by a church admin), MA006 (in use in this church), MA007 (the member is setting up their account right now) or MA008 (the address has an account, or is approved or invited, in another church).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") RETURNS TABLE("request_group_id" "uuid", "photo_keys" "text"[])
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+  _org uuid;
+  _member uuid;
+  _account uuid;
+  _keys text[];
+begin
+  -- The member is locked before the request, the order
+  -- member_without_account_link_request() takes them in, so the two cannot
+  -- wait on each other.
+  perform 1
+  from public.profiles p
+  where (p.id, p.org_id) = (
+    select r.member_id, r.org_id from public.member_account_requests r where r.token_hash = _token_hash)
+  for update;
+
+  _row := public.member_account_link_resolve(_token_hash);
+  _org := _row.org_id;
+  _member := _row.member_id;
+  _account := _row.account_id;
+
+  -- Both people are checked again here: either may have changed since the request was made.
+  perform 1 from public.profiles p
+  where p.id = _member and p.org_id = _org and p.has_login = false
+  for update;
+  if not found then
+    raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
+  end if;
+  perform 1 from public.profiles p
+  where p.id = _account and p.org_id = _org and p.has_login and p.role <> 'pending'
+  for update;
+  if not found then
+    raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
+  end if;
+  perform 1 from auth.users u where u.id = _member for update;
+
+  insert into public.group_members (org_id, group_id, profile_id, role, joined_at, added_by)
+  select _org, gm.group_id, _account, gm.role, gm.joined_at, gm.added_by
+  from public.group_members gm
+  where gm.org_id = _org and gm.profile_id = _member
+  on conflict on constraint group_members_group_profile_key do nothing;
+
+  insert into public.group_member_labels (org_id, group_id, group_member_id, label_id, applied_at, applied_by)
+  select _org, l.group_id, theirs.id, l.label_id, l.applied_at, l.applied_by
+  from public.group_members mine
+  join public.group_member_labels l
+    on l.group_member_id = mine.id and l.group_id = mine.group_id and l.org_id = mine.org_id
+  join public.group_members theirs
+    on theirs.group_id = mine.group_id and theirs.org_id = mine.org_id and theirs.profile_id = _account
+  where mine.org_id = _org and mine.profile_id = _member
+  on conflict on constraint group_member_labels_pkey do nothing;
+
+  insert into public.team_members (org_id, team_id, profile_id, is_leader, assigned_by, assigned_at)
+  select _org, tm.team_id, _account, tm.is_leader, tm.assigned_by, tm.assigned_at
+  from public.team_members tm
+  where tm.org_id = _org and tm.profile_id = _member
+  on conflict on constraint team_members_pkey do nothing;
+
+  insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
+  select _org, a.signup_id, _account
+  from public.serving_signup_attendees a
+  where a.org_id = _org and a.profile_id = _member
+  on conflict on constraint serving_signup_attendees_pkey do nothing;
+
+  update public.serving_signups s
+     set created_by = _account
+   where s.org_id = _org and s.created_by = _member;
+
+  insert into public.supper_party_members (org_id, party_id, profile_id, rotation_id, group_id, created_at)
+  select _org, m.party_id, _account, m.rotation_id, m.group_id, m.created_at
+  from public.supper_party_members m
+  where m.org_id = _org
+    and m.profile_id = _member
+    and not exists (
+      select 1 from public.supper_party_members own
+      where own.org_id = _org and own.rotation_id = m.rotation_id and own.profile_id = _account
+    );
+
+  insert into public.supper_replies (org_id, supper_id, profile_id, status)
+  select _org, r.supper_id, _account, r.status
+  from public.supper_replies r
+  where r.org_id = _org and r.profile_id = _member
+  on conflict on constraint supper_replies_pkey do nothing;
+
+  insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
+  select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
+  from public.class_teachers t
+  where t.org_id = _org and t.profile_id = _member
+  on conflict on constraint class_teachers_group_id_profile_id_key do nothing;
+
+  select coalesce(array_agg(o.name), '{}') into _keys
+  from storage.objects o
+  where o.bucket_id = 'avatars'
+    and o.name like _org || '/profiles/' || _member || '/%';
+
+  -- The profile, what is left on it, and this request go by cascade.
+  delete from auth.users u where u.id = _member;
+
+  return query select _row.group_id, _keys;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") IS 'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_link_decline"("_token_hash" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+begin
+  _row := public.member_account_link_resolve(_token_hash);
+  delete from public.member_account_requests r
+  where r.id = _row.id and r.org_id = _row.org_id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_without_account_link_decline"("_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_link_decline"("_token_hash" "text") IS 'The account holder refuses a link request: the request is deleted and nothing moves. Same anchor and the same ML001 answer as member_without_account_link_confirm().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") RETURNS TABLE("member_name" "text", "group_name" "text", "requester_name" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row public.member_account_requests;
+begin
+  _row := public.member_account_link_resolve(_token_hash);
+  return query
+    select
+      (select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)
+         from public.profiles p where p.id = _row.member_id and p.org_id = _row.org_id),
+      (select g.name from public.groups g where g.id = _row.group_id and g.org_id = _row.org_id),
+      (select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)
+         from public.profiles p where p.id = _row.created_by and p.org_id = _row.org_id);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") IS 'The member, the group and who asked, for the account holder deciding on a link request. Same anchor and the same ML001 answer as member_without_account_link_confirm(); returns nothing to anyone else.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") RETURNS TABLE("request_id" "uuid", "request_org_id" "uuid", "group_name" "text", "member_name" "text", "requester_name" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  _org uuid;
+  _group_name text;
+  _member_name text;
+  _requester_name text;
+  _request uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'member link rejected: no authenticated principal' using errcode = 'ML002';
+  end if;
+
+  select g.org_id, g.name into _org, _group_name
+  from public.groups g
+  where g.id = _group_id;
+
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin() or public.is_group_leader(_group_id)) then
+    raise exception 'member link rejected: caller does not lead group %', _group_id
+      using errcode = 'ML002';
+  end if;
+
+  if _token_hash is null or _token_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'member link rejected: invalid values' using errcode = 'ML005';
+  end if;
+
+  select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name) into _member_name
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.group_id = _group_id
+    and gm.org_id = _org
+    and gm.profile_id = _profile_id
+    and p.has_login = false
+  for update of p;
+  if not found then
+    raise exception 'member link rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'ML003';
+  end if;
+
+  if not public.member_without_account_caller_holds_all_groups(_org, _profile_id) then
+    raise exception 'member link rejected: caller does not lead group %', _group_id
+      using errcode = 'ML002';
+  end if;
+
+  -- The org filter is the cross-church refusal: an account id from another
+  -- church finds no row here.
+  if not exists (
+    select 1 from public.profiles a
+    where a.id = _account_id
+      and a.org_id = _org
+      and a.has_login
+      and a.role <> 'pending'
+  ) then
+    raise exception 'member link rejected: % is not an account in this church', _account_id
+      using errcode = 'ML004';
+  end if;
+
+  select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name) into _requester_name
+  from public.profiles p
+  where p.id = auth.uid() and p.org_id = _org;
+
+  insert into public.member_account_requests
+    (org_id, kind, member_id, group_id, account_id, token_hash, expires_at, created_by)
+  values
+    (_org, 'link', _profile_id, _group_id, _account_id, _token_hash, pg_catalog.now() + interval '7 days', auth.uid())
+  returning id into _request;
+
+  return query select _request, _org, _group_name, _member_name, _requester_name;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") IS 'Opens the request an account holder confirms before a member without an account is joined to their account, unanswerable until member_account_link_arm() sets it live. Moves nothing. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, or a leader of the group who also leads or holds Manage members in every other group the member is in; the target a has_login = false member of it, and the account a non-pending has_login profile in the same org. The link lasts 7 days. Raises ML002 (not allowed), ML003 (not such a member), ML004 (not an account in this church) or ML005 (invalid values).';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."my_group_permissions"("_org_id" "uuid") RETURNS TABLE("group_id" "uuid", "permission" "public"."group_permission")
@@ -2386,10 +3185,6 @@ ALTER FUNCTION "public"."org_directory_visible"() OWNER TO "postgres";
 
 COMMENT ON FUNCTION "public"."org_directory_visible"() IS 'True when the caller''s own org has directory_visibility = org. Zero-argument so policies hoist it as an InitPlan.';
 
-
-SET default_tablespace = '';
-
-SET default_table_access_method = "heap";
 
 
 CREATE TABLE IF NOT EXISTS "public"."org_email_domains" (
@@ -2791,6 +3586,28 @@ ALTER FUNCTION "public"."profiles_keep_one_church_admin"() OWNER TO "postgres";
 
 COMMENT ON FUNCTION "public"."profiles_keep_one_church_admin"() IS 'Trigger function on profiles: refuses a role change or delete that would leave the row''s org with no church admin. Serializes on a per-org advisory lock so concurrent demotions cannot both commit. SECURITY INVOKER; raises CA001.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."profiles_member_invite_claim_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if exists (
+    select 1 from public.member_account_requests r
+    where r.org_id = new.org_id
+      and r.member_id = new.id
+      and r.kind = 'invite'
+      and r.used_at is null
+      and r.claimed_at > pg_catalog.clock_timestamp() - interval '5 minutes') then
+    raise exception 'member edit rejected: the member is setting up their account' using errcode = 'MA007';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_member_invite_claim_guard"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."profiles_member_without_account_email"() RETURNS "trigger"
@@ -7100,6 +7917,7 @@ CREATE OR REPLACE FUNCTION "public"."usage_page_patterns"() RETURNS "text"[]
     '/household',
     '/join/[token]',
     '/join/family/[token]',
+    '/link-account/[token]',
     '/login',
     '/platform',
     '/platform/organizations',
@@ -9385,6 +10203,16 @@ ALTER TABLE ONLY "public"."lectures"
 
 
 
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_token_hash_key" UNIQUE ("token_hash");
+
+
+
 ALTER TABLE ONLY "public"."member_without_account_adds"
     ADD CONSTRAINT "member_without_account_adds_pkey" PRIMARY KEY ("id");
 
@@ -10034,6 +10862,34 @@ CREATE INDEX "lectures_series_id_idx" ON "public"."lectures" USING "btree" ("ser
 
 
 
+CREATE INDEX "member_account_requests_account_id_idx" ON "public"."member_account_requests" USING "btree" ("account_id");
+
+
+
+CREATE INDEX "member_account_requests_created_by_idx" ON "public"."member_account_requests" USING "btree" ("created_by");
+
+
+
+CREATE INDEX "member_account_requests_group_id_idx" ON "public"."member_account_requests" USING "btree" ("group_id");
+
+
+
+CREATE INDEX "member_account_requests_member_id_idx" ON "public"."member_account_requests" USING "btree" ("member_id");
+
+
+
+CREATE UNIQUE INDEX "member_account_requests_one_live_link_idx" ON "public"."member_account_requests" USING "btree" ("member_id") WHERE (("kind" = 'link'::"text") AND ("used_at" IS NULL) AND ("armed_at" IS NOT NULL));
+
+
+
+CREATE UNIQUE INDEX "member_account_requests_one_open_invite_idx" ON "public"."member_account_requests" USING "btree" ("member_id") WHERE (("kind" = 'invite'::"text") AND ("used_at" IS NULL));
+
+
+
+CREATE INDEX "member_account_requests_org_id_idx" ON "public"."member_account_requests" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "member_without_account_adds_created_by_idx" ON "public"."member_without_account_adds" USING "btree" ("created_by");
 
 
@@ -10558,6 +11414,10 @@ CREATE OR REPLACE TRIGGER "profiles_keep_id" BEFORE UPDATE OF "id" ON "public"."
 
 
 CREATE OR REPLACE TRIGGER "profiles_keep_one_church_admin" BEFORE DELETE OR UPDATE OF "role" ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."profiles_keep_one_church_admin"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_member_invite_claim_guard" BEFORE UPDATE OF "email" ON "public"."profiles" FOR EACH ROW WHEN (((NOT "new"."has_login") AND ("lower"("new"."email") IS DISTINCT FROM "lower"("old"."email")))) EXECUTE FUNCTION "public"."profiles_member_invite_claim_guard"();
 
 
 
@@ -11176,6 +12036,31 @@ ALTER TABLE ONLY "public"."lectures"
 
 ALTER TABLE ONLY "public"."lectures"
     ADD CONSTRAINT "lectures_series_id_fkey" FOREIGN KEY ("series_id", "org_id", "group_id") REFERENCES "public"."lecture_series"("id", "org_id", "group_id") ON DELETE SET NULL ("series_id");
+
+
+
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_account_id_fkey" FOREIGN KEY ("account_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_created_by_fkey" FOREIGN KEY ("created_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("created_by");
+
+
+
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_group_id_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_member_id_fkey" FOREIGN KEY ("member_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."member_account_requests"
+    ADD CONSTRAINT "member_account_requests_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -12691,6 +13576,9 @@ ALTER TABLE "public"."lecture_series" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."lectures" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."member_account_requests" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."member_without_account_adds" ENABLE ROW LEVEL SECURITY;
 
 
@@ -12803,6 +13691,10 @@ CREATE POLICY "org isolation" ON "public"."lecture_series" AS RESTRICTIVE TO "au
 
 
 CREATE POLICY "org isolation" ON "public"."lectures" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."member_account_requests" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -13498,8 +14390,95 @@ REVOKE ALL ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_i
 
 
 
+REVOKE ALL ON FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_invite_claim"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_invite_claim"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_invite_complete"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_invite_complete"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_invite_fence"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_invite_fence"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_invite_release"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_invite_release"("_request_id" "uuid", "_org_id" "uuid", "_claim" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_account_link_arm"("_request_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."member_account_requests" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_link_resolve"("_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_link_resolve"("_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_account_request_withdraw"("_request_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_caller_holds_all_groups"("_org_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_caller_holds_all_groups"("_org_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_convertible"("_group_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_convertible"("_group_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_convertible"("_group_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."member_without_account_email_lock"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."member_without_account_email_lock"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_invite"("_group_id" "uuid", "_profile_id" "uuid", "_email" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_invite"("_group_id" "uuid", "_profile_id" "uuid", "_email" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_invite"("_group_id" "uuid", "_profile_id" "uuid", "_email" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_link_confirm"("_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_link_decline"("_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_link_decline"("_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_link_decline"("_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_link_preview"("_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") TO "service_role";
 
 
 
@@ -13587,6 +14566,11 @@ GRANT ALL ON FUNCTION "public"."profiles_keep_id"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."profiles_keep_one_church_admin"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."profiles_keep_one_church_admin"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."profiles_member_invite_claim_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."profiles_member_invite_claim_guard"() TO "service_role";
 
 
 
