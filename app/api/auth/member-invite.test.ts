@@ -125,6 +125,14 @@ describe("setUpInvitedMember", () => {
     });
   });
 
+  it("sends the person to the group the invite names when it is held, not the one read before", async () => {
+    answers.member_account_invite_claim = {
+      data: [{ claim: "claim-1", invite_email: "Nora@example.test", invite_group_id: "group-resent" }],
+    };
+    const res = await setUp();
+    expect(await res.json()).toEqual({ redirect: "/g/group-resent/dashboard" });
+  });
+
   it("holds the invite under the token's hash, gives the member's own auth user the sign-in, then finishes under that hold", async () => {
     const res = await setUp();
     expect(await res.json()).toEqual({ redirect: `/g/${GROUP}/dashboard` });

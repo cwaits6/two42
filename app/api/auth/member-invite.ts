@@ -147,7 +147,7 @@ export async function setUpInvitedMember(
         logError("Setup account: saving the records consent failed", err, { route: "/api/auth/setup-account", ids }),
       );
     }
-    return NextResponse.json<SetupAccountResponse>({ redirect: groupPath(invite.groupId, "/dashboard") });
+    return NextResponse.json<SetupAccountResponse>({ redirect: groupPath(claimed.invite_group_id, "/dashboard") });
   };
 
   /**
