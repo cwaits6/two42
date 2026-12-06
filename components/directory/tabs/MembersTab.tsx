@@ -44,6 +44,8 @@ import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { formatPhone } from "@/lib/sanitize";
 import { BulkLabelBar } from "@/components/directory/roster/BulkLabelBar";
 import { EditMemberDialog, type EditMemberChanges } from "@/components/directory/roster/EditMemberDialog";
+import { InviteToTwo42Dialog } from "@/components/directory/roster/InviteToTwo42Dialog";
+import { LinkToAccountDialog } from "@/components/directory/roster/LinkToAccountDialog";
 import { LabelPills } from "@/components/directory/roster/LabelPills";
 import { RemoveMemberDialog } from "@/components/directory/roster/RemoveMemberDialog";
 import { RosterFilterMenu } from "@/components/directory/roster/RosterFilterMenu";
@@ -93,6 +95,8 @@ function MembersTabInner() {
   const [removing, setRemoving] = useState<DirectoryProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addingWithoutAccount, setAddingWithoutAccount] = useState(false);
+  const [inviting, setInviting] = useState<DirectoryProfile | null>(null);
+  const [linking, setLinking] = useState<DirectoryProfile | null>(null);
   // A directory reload unmounts this tab and the open editor with it, so a
   // saved name, email or phone is reloaded only once the editor closes.
   const detailsSaved = useRef(false);
@@ -136,6 +140,16 @@ function MembersTabInner() {
         .filter((p) => !roster.membershipByProfile.has(p.id))
         .sort((a, b) => sortKey(a).localeCompare(sortKey(b))),
     [profileMap, roster.membershipByProfile],
+  );
+
+  // Link to account offers the people with a sign-in the viewer can read.
+  const accounts = useMemo(
+    () =>
+      Object.values(profileMap)
+        .filter((p) => p.has_login !== false)
+        .sort((x, y) => sortKey(x).localeCompare(sortKey(y)))
+        .map((p) => ({ id: p.id, name: displayName(p) })),
+    [profileMap],
   );
 
   function labelsFor(profileId: string) {
@@ -519,7 +533,49 @@ function MembersTabInner() {
                 }
               : undefined
           }
+          onInvite={
+            editing.has_login === false
+              ? () => {
+                  setInviting(editing);
+                  closeEdit();
+                }
+              : undefined
+          }
+          onLink={
+            editing.has_login === false && isLeader
+              ? () => {
+                  setLinking(editing);
+                  closeEdit();
+                }
+              : undefined
+          }
           onSave={saveEdit}
+        />
+      )}
+      {inviting && scopedGroupId && (
+        <InviteToTwo42Dialog
+          open
+          onOpenChange={(open) => !open && setInviting(null)}
+          groupId={scopedGroupId}
+          member={{ id: inviting.id, name: displayName(inviting), email: inviting.email ?? "" }}
+          onSent={(email) => {
+            toast.success(`Invite sent to ${email}.`);
+            setInviting(null);
+            reload();
+          }}
+        />
+      )}
+      {linking && scopedGroupId && (
+        <LinkToAccountDialog
+          open
+          onOpenChange={(open) => !open && setLinking(null)}
+          groupId={scopedGroupId}
+          member={{ id: linking.id, name: displayName(linking) }}
+          accounts={accounts.filter((a) => a.id !== linking.id)}
+          onSent={(account) => {
+            toast.success(`Request sent. ${account.name} confirms by email before anything moves.`);
+            setLinking(null);
+          }}
         />
       )}
       {removing && (

@@ -1,0 +1,643 @@
+-- A member without an account becomes a two42 account in one of two ways, and
+-- both start from an explicit choice on that one member. Nothing here matches
+-- people by name or by address.
+--
+--   invite  A leader enters the person's email. Setting up through the emailed
+--           link gives the member's own auth user a sign-in, so the profile id
+--           and everything attached to it stay as they are.
+--   link    The person already has an account. A leader names it, the account
+--           holder confirms, and only then the member's group, teams and
+--           serving dates move to the account and the member is deleted.
+
+-- ── The requests ────────────────────────────────────────────────────────────
+-- Not access_requests: a row there admits a new auth user in handle_new_user()
+-- and is counted as an invited person, which would make the second person this
+-- exists to prevent. Only the hash of a link's token is stored.
+create table public.member_account_requests (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null default public.app_current_org_id()
+    references public.organizations (id) on delete cascade,
+  kind text not null
+    constraint member_account_requests_kind_check check (kind in ('invite', 'link')),
+  member_id uuid not null,
+  group_id uuid not null,
+  account_id uuid,
+  email text,
+  token_hash text not null
+    constraint member_account_requests_token_hash_check check (token_hash ~ '^[0-9a-f]{64}$'),
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  constraint member_account_requests_token_hash_key unique (token_hash),
+  constraint member_account_requests_target_check check (
+    (kind = 'invite' and email is not null and account_id is null)
+    or (kind = 'link' and account_id is not null and email is null and account_id <> member_id)
+  ),
+  constraint member_account_requests_member_id_fkey
+    foreign key (member_id, org_id) references public.profiles (id, org_id) on delete cascade,
+  constraint member_account_requests_group_id_fkey
+    foreign key (group_id, org_id) references public.groups (id, org_id) on delete cascade,
+  constraint member_account_requests_account_id_fkey
+    foreign key (account_id, org_id) references public.profiles (id, org_id) on delete cascade,
+  constraint member_account_requests_created_by_fkey
+    foreign key (created_by, org_id) references public.profiles (id, org_id) on delete set null (created_by)
+);
+
+-- A resend or a corrected address replaces the open request, so an earlier
+-- link stops working.
+create unique index member_account_requests_one_open_idx
+  on public.member_account_requests (member_id, kind) where used_at is null;
+create index member_account_requests_org_id_idx on public.member_account_requests (org_id);
+create index member_account_requests_member_id_idx on public.member_account_requests (member_id);
+create index member_account_requests_group_id_idx on public.member_account_requests (group_id);
+create index member_account_requests_account_id_idx on public.member_account_requests (account_id);
+create index member_account_requests_created_by_idx on public.member_account_requests (created_by);
+
+alter table public.member_account_requests enable row level security;
+
+create policy "org isolation" on public.member_account_requests
+  as restrictive for all to anon, authenticated
+  using      (org_id = (select public.app_request_org_id()))
+  with check (org_id = (select public.app_request_org_id()));
+
+-- No permissive policy and no grant: a client reaches these rows only through
+-- the functions below.
+revoke all on public.member_account_requests from anon, authenticated;
+
+comment on table public.member_account_requests is
+  'An invite to two42 sent to a member without an account, or a request that an existing account take that member over. Holds the sha-256 of the emailed token, never the token. Written and read only by the member_without_account_* and member_account_* functions and the org-filtered service client.';
+
+-- ── Inviting the member ─────────────────────────────────────────────────────
+-- SECURITY DEFINER, so the checks here are the whole permission: the org comes
+-- from the groups row and is pinned to the request org, the caller must be a
+-- church admin, a leader of the group or hold Manage members in it, and the
+-- target must be a member without an account in that group.
+create function public.member_without_account_invite(
+  _group_id   uuid,
+  _profile_id uuid,
+  _email      text,
+  _token_hash text
+) returns table (request_id uuid, request_org_id uuid, group_name text, first_name text)
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _org uuid;
+  _group_name text;
+  _first text;
+  _mail text := nullif(btrim(_email), '');
+  _mail_norm text;
+  _request uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'member invite rejected: no authenticated principal' using errcode = 'MA001';
+  end if;
+
+  select g.org_id, g.name into _org, _group_name
+  from public.groups g
+  where g.id = _group_id;
+
+  -- One answer for an unknown group, another org's group and a caller without
+  -- the permission, so the function does not say which groups exist.
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin()
+             or public.is_group_leader(_group_id)
+             or public.has_group_permission(_group_id, 'members')) then
+    raise exception 'member invite rejected: caller may not manage members of group %', _group_id
+      using errcode = 'MA001';
+  end if;
+
+  if _mail is null or char_length(_mail) > 254
+     or _mail !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+     or _token_hash is null or _token_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'member invite rejected: an email address is required' using errcode = 'MA004';
+  end if;
+  _mail_norm := lower(_mail);
+
+  -- The lock profiles_member_without_account_email takes, held from here so the
+  -- address checks below and the write see every committed claim on it.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('public.profiles:member_without_account_email'),
+    pg_catalog.hashtext(_org::text));
+
+  select p.first_name into _first
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.group_id = _group_id
+    and gm.org_id = _org
+    and gm.profile_id = _profile_id
+    and p.has_login = false
+  for update of p;
+  if not found then
+    raise exception 'member invite rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'MA002';
+  end if;
+
+  -- An address with a sign-in anywhere is that person's account: Link to
+  -- account is the way to join the two. One approved or invited in another
+  -- church is refused for the reason group_invite_redeem() refuses it.
+  if exists (select 1 from auth.users u where lower(u.email) = _mail_norm and u.id <> _profile_id)
+     or exists (
+       select 1 from public.profiles p
+       where lower(p.email) = _mail_norm and p.id <> _profile_id and p.has_login)
+     or exists (
+       select 1 from public.access_requests ar
+       where lower(ar.email) = _mail_norm and ar.status = 'approved' and ar.org_id <> _org)
+     or exists (
+       select 1 from public.family_invites fi
+       where lower(fi.invite_email) = _mail_norm and fi.accepted_at is null and fi.org_id <> _org) then
+    raise exception 'member invite rejected: that address already has an account' using errcode = 'MA003';
+  end if;
+
+  if exists (
+    select 1 from public.access_requests ar
+    where ar.org_id = _org and lower(ar.email) = _mail_norm and ar.status = 'denied') then
+    raise exception 'member invite rejected: address was denied by a church admin' using errcode = 'MA005';
+  end if;
+
+  -- The trigger on profiles.email checks these only when the address changes;
+  -- a request or household invite written since the address was saved would
+  -- otherwise be missed.
+  if exists (
+       select 1 from public.profiles p
+       where p.org_id = _org and p.id <> _profile_id and lower(p.email) = _mail_norm)
+     or exists (
+       select 1 from public.access_requests ar
+       where ar.org_id = _org and ar.status in ('pending', 'approved') and lower(ar.email) = _mail_norm)
+     or exists (
+       select 1 from public.family_invites fi
+       where fi.org_id = _org and fi.accepted_at is null and lower(fi.invite_email) = _mail_norm) then
+    raise exception 'member invite rejected: that email is already in use in this church' using errcode = 'MA006';
+  end if;
+
+  update public.profiles p
+     set email = _mail
+   where p.id = _profile_id
+     and p.org_id = _org
+     and p.has_login = false;
+
+  delete from public.member_account_requests r
+  where r.org_id = _org and r.member_id = _profile_id and r.kind = 'invite' and r.used_at is null;
+
+  insert into public.member_account_requests
+    (org_id, kind, member_id, group_id, email, token_hash, expires_at, created_by)
+  values
+    (_org, 'invite', _profile_id, _group_id, _mail, _token_hash, pg_catalog.now() + interval '14 days', auth.uid())
+  returning id into _request;
+
+  return query select _request, _org, _group_name, _first;
+end;
+$$;
+
+revoke execute on function public.member_without_account_invite(uuid, uuid, text, text) from public, anon;
+grant execute on function public.member_without_account_invite(uuid, uuid, text, text) to authenticated;
+
+comment on function public.member_without_account_invite(uuid, uuid, text, text) is
+  'Saves the email of a member without an account and opens the request its setup link is checked against, replacing an earlier one. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, a leader of the group or hold Manage members in it, and the target a has_login = false member of it. The link lasts 14 days. Raises MA001 (not allowed), MA002 (not such a member), MA003 (the address has an account, or is approved or invited in another church), MA004 (invalid values), MA005 (denied by a church admin) or MA006 (in use in this church).';
+
+-- ── Asking an account to take the member over ───────────────────────────────
+-- Leaders and church admins only: Manage members adds and removes people, and
+-- joining two people is more than that. The account must be in the same org.
+-- Nothing moves here; member_without_account_link_confirm() does that.
+create function public.member_without_account_link_request(
+  _group_id   uuid,
+  _profile_id uuid,
+  _account_id uuid,
+  _token_hash text
+) returns table (request_id uuid, request_org_id uuid, group_name text, member_name text, requester_name text)
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _org uuid;
+  _group_name text;
+  _member_name text;
+  _requester_name text;
+  _request uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'member link rejected: no authenticated principal' using errcode = 'ML002';
+  end if;
+
+  select g.org_id, g.name into _org, _group_name
+  from public.groups g
+  where g.id = _group_id;
+
+  if _org is null
+     or _org is distinct from public.app_request_org_id()
+     or not (public.is_admin() or public.is_group_leader(_group_id)) then
+    raise exception 'member link rejected: caller does not lead group %', _group_id
+      using errcode = 'ML002';
+  end if;
+
+  if _token_hash is null or _token_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'member link rejected: invalid values' using errcode = 'ML005';
+  end if;
+
+  select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name) into _member_name
+  from public.group_members gm
+  join public.profiles p on p.id = gm.profile_id and p.org_id = gm.org_id
+  where gm.group_id = _group_id
+    and gm.org_id = _org
+    and gm.profile_id = _profile_id
+    and p.has_login = false
+  for update of p;
+  if not found then
+    raise exception 'member link rejected: % is not a member without an account in group %', _profile_id, _group_id
+      using errcode = 'ML003';
+  end if;
+
+  -- The org filter is the cross-church refusal: an account id from another
+  -- church finds no row here.
+  if not exists (
+    select 1 from public.profiles a
+    where a.id = _account_id
+      and a.org_id = _org
+      and a.has_login
+      and a.role <> 'pending'
+  ) then
+    raise exception 'member link rejected: % is not an account in this church', _account_id
+      using errcode = 'ML004';
+  end if;
+
+  select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name) into _requester_name
+  from public.profiles p
+  where p.id = auth.uid() and p.org_id = _org;
+
+  delete from public.member_account_requests r
+  where r.org_id = _org and r.member_id = _profile_id and r.kind = 'link' and r.used_at is null;
+
+  insert into public.member_account_requests
+    (org_id, kind, member_id, group_id, account_id, token_hash, expires_at, created_by)
+  values
+    (_org, 'link', _profile_id, _group_id, _account_id, _token_hash, pg_catalog.now() + interval '7 days', auth.uid())
+  returning id into _request;
+
+  return query select _request, _org, _group_name, _member_name, _requester_name;
+end;
+$$;
+
+revoke execute on function public.member_without_account_link_request(uuid, uuid, uuid, text) from public, anon;
+grant execute on function public.member_without_account_link_request(uuid, uuid, uuid, text) to authenticated;
+
+comment on function public.member_without_account_link_request(uuid, uuid, uuid, text) is
+  'Opens the request an account holder confirms before a member without an account is joined to their account, replacing an earlier one. Moves nothing. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin or a leader of the group, the target a has_login = false member of it, and the account a non-pending has_login profile in the same org. The link lasts 7 days. Raises ML002 (not allowed), ML003 (not such a member), ML004 (not an account in this church) or ML005 (invalid values).';
+
+-- ── Withdrawing a request whose email never left ────────────────────────────
+create function public.member_account_request_withdraw(_request_id uuid)
+  returns void
+  language sql security definer set search_path = ''
+as $$
+  delete from public.member_account_requests r
+  where r.id = _request_id
+    and r.org_id = public.app_request_org_id()
+    and r.created_by = auth.uid()
+    and r.used_at is null;
+$$;
+
+revoke execute on function public.member_account_request_withdraw(uuid) from public, anon;
+grant execute on function public.member_account_request_withdraw(uuid) to authenticated;
+
+comment on function public.member_account_request_withdraw(uuid) is
+  'Deletes an open member_account_requests row the caller opened, so a link nobody received does not stay live. Actor from auth.uid(); tenant anchor: app_request_org_id(), fail-closed on NULL. A row that is not the caller''s, is used, or is in another org is left alone.';
+
+-- ── The account holder's answer ─────────────────────────────────────────────
+-- The request row is the tenant anchor: it is found by the token's hash, and
+-- every statement after it is filtered by that row's org_id. One answer for a
+-- link that is unknown, used, expired or someone else's.
+create function public.member_account_link_resolve(_token_hash text)
+  returns public.member_account_requests
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+begin
+  select r.* into _row
+  from public.member_account_requests r
+  where r.token_hash = _token_hash
+  for update;
+
+  if not found
+     or auth.uid() is null
+     or _row.kind <> 'link'
+     or _row.used_at is not null
+     or _row.expires_at <= pg_catalog.now()
+     or _row.account_id is distinct from auth.uid()
+     or _row.org_id is distinct from public.app_request_org_id() then
+    raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
+  end if;
+  return _row;
+end;
+$$;
+
+revoke execute on function public.member_account_link_resolve(text) from public, anon, authenticated;
+
+comment on function public.member_account_link_resolve(text) is
+  'Locks and returns the open link request a token hash names, for the confirm and decline functions only. Raises ML001 unless the row is a live link whose account is auth.uid() in app_request_org_id().';
+
+-- What the account holder is shown before answering. The names are the only
+-- thing it returns, and only to the account the request names.
+create function public.member_without_account_link_preview(_token_hash text)
+  returns table (member_name text, group_name text, requester_name text)
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+begin
+  _row := public.member_account_link_resolve(_token_hash);
+  return query
+    select
+      (select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)
+         from public.profiles p where p.id = _row.member_id and p.org_id = _row.org_id),
+      (select g.name from public.groups g where g.id = _row.group_id and g.org_id = _row.org_id),
+      (select pg_catalog.concat_ws(' ', coalesce(p.preferred_name, p.first_name), p.last_name)
+         from public.profiles p where p.id = _row.created_by and p.org_id = _row.org_id);
+end;
+$$;
+
+revoke execute on function public.member_without_account_link_preview(text) from public, anon;
+grant execute on function public.member_without_account_link_preview(text) to authenticated;
+
+comment on function public.member_without_account_link_preview(text) is
+  'The member, the group and who asked, for the account holder deciding on a link request. Same anchor and the same ML001 answer as member_without_account_link_confirm(); returns nothing to anyone else.';
+
+-- What moves and what does not, for a member without an account:
+--   group_members             every group; where the account is already in the
+--                             group its own row is kept. Labels come along.
+--   team_members              every team; where both are on a team the
+--                             account's row, and its is_leader, is kept.
+--   serving_signup_attendees  every date; a date both are on keeps one.
+--   serving_signups           created_by is repointed, because it cascades.
+--   supper_party_members,     moved unless the account already has a party in
+--   supper_replies            the rotation, or a reply for the supper.
+--   class_teachers            moved unless the account already teaches there.
+--   group_member_permissions  not moved: a permission is given to a person who
+--                             can sign in, by a leader, on purpose.
+--   reminder send logs, church records links, the household, the photo
+--                             go with the member; the account keeps its own.
+create function public.member_without_account_link_confirm(_token_hash text)
+  returns table (request_group_id uuid, photo_keys text[])
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+  _org uuid;
+  _member uuid;
+  _account uuid;
+  _keys text[];
+begin
+  _row := public.member_account_link_resolve(_token_hash);
+  _org := _row.org_id;
+  _member := _row.member_id;
+  _account := _row.account_id;
+
+  -- Both people are checked again here: either may have changed since the request was made.
+  perform 1 from public.profiles p
+  where p.id = _member and p.org_id = _org and p.has_login = false
+  for update;
+  if not found then
+    raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
+  end if;
+  perform 1 from public.profiles p
+  where p.id = _account and p.org_id = _org and p.has_login and p.role <> 'pending'
+  for update;
+  if not found then
+    raise exception 'member link rejected: link is not valid' using errcode = 'ML001';
+  end if;
+  perform 1 from auth.users u where u.id = _member for update;
+
+  insert into public.group_members (org_id, group_id, profile_id, role, joined_at, added_by)
+  select _org, gm.group_id, _account, gm.role, gm.joined_at, gm.added_by
+  from public.group_members gm
+  where gm.org_id = _org and gm.profile_id = _member
+  on conflict on constraint group_members_group_profile_key do nothing;
+
+  insert into public.group_member_labels (org_id, group_id, group_member_id, label_id, applied_at, applied_by)
+  select _org, l.group_id, theirs.id, l.label_id, l.applied_at, l.applied_by
+  from public.group_members mine
+  join public.group_member_labels l
+    on l.group_member_id = mine.id and l.group_id = mine.group_id and l.org_id = mine.org_id
+  join public.group_members theirs
+    on theirs.group_id = mine.group_id and theirs.org_id = mine.org_id and theirs.profile_id = _account
+  where mine.org_id = _org and mine.profile_id = _member
+  on conflict on constraint group_member_labels_pkey do nothing;
+
+  insert into public.team_members (org_id, team_id, profile_id, is_leader, assigned_by, assigned_at)
+  select _org, tm.team_id, _account, tm.is_leader, tm.assigned_by, tm.assigned_at
+  from public.team_members tm
+  where tm.org_id = _org and tm.profile_id = _member
+  on conflict on constraint team_members_pkey do nothing;
+
+  insert into public.serving_signup_attendees (org_id, signup_id, profile_id)
+  select _org, a.signup_id, _account
+  from public.serving_signup_attendees a
+  where a.org_id = _org and a.profile_id = _member
+  on conflict on constraint serving_signup_attendees_pkey do nothing;
+
+  update public.serving_signups s
+     set created_by = _account
+   where s.org_id = _org and s.created_by = _member;
+
+  insert into public.supper_party_members (org_id, party_id, profile_id, rotation_id, group_id, created_at)
+  select _org, m.party_id, _account, m.rotation_id, m.group_id, m.created_at
+  from public.supper_party_members m
+  where m.org_id = _org
+    and m.profile_id = _member
+    and not exists (
+      select 1 from public.supper_party_members own
+      where own.org_id = _org and own.rotation_id = m.rotation_id and own.profile_id = _account
+    );
+
+  insert into public.supper_replies (org_id, supper_id, profile_id, status)
+  select _org, r.supper_id, _account, r.status
+  from public.supper_replies r
+  where r.org_id = _org and r.profile_id = _member
+  on conflict on constraint supper_replies_pkey do nothing;
+
+  insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order, created_at)
+  select _org, t.group_id, _account, t.title, t.bio, t.sort_order, t.created_at
+  from public.class_teachers t
+  where t.org_id = _org and t.profile_id = _member
+  on conflict on constraint class_teachers_group_id_profile_id_key do nothing;
+
+  select coalesce(array_agg(o.name), '{}') into _keys
+  from storage.objects o
+  where o.bucket_id = 'avatars'
+    and o.name like _org || '/profiles/' || _member || '/%';
+
+  -- The profile, what is left on it, and this request go by cascade.
+  delete from auth.users u where u.id = _member;
+
+  return query select _row.group_id, _keys;
+end;
+$$;
+
+revoke execute on function public.member_without_account_link_confirm(text) from public, anon;
+grant execute on function public.member_without_account_link_confirm(text) to authenticated;
+
+comment on function public.member_without_account_link_confirm(text) is
+  'The account holder confirms a link request: the member''s groups, teams, serving dates, supper club rows and class teaching move to the account, keeping one row where both hold the same one, and the member without an account is deleted. Returns the group the request came from and the member''s photo keys for the caller to remove. Actor from auth.uid(); tenant anchor: the member_account_requests row the token hash selects, whose org must equal app_request_org_id() and whose account must be auth.uid(). Raises ML001 for a link that is unknown, used, expired, for another account, or whose member or account has changed.';
+
+create function public.member_without_account_link_decline(_token_hash text)
+  returns void
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+begin
+  _row := public.member_account_link_resolve(_token_hash);
+  delete from public.member_account_requests r
+  where r.id = _row.id and r.org_id = _row.org_id;
+end;
+$$;
+
+revoke execute on function public.member_without_account_link_decline(text) from public, anon;
+grant execute on function public.member_without_account_link_decline(text) to authenticated;
+
+comment on function public.member_without_account_link_decline(text) is
+  'The account holder refuses a link request: the request is deleted and nothing moves. Same anchor and the same ML001 answer as member_without_account_link_confirm().';
+
+-- ── Finishing an invite ─────────────────────────────────────────────────────
+-- Called by the setup route after it has given the member's auth user the
+-- address and a password. Safe to repeat: a retry after a failure finds the
+-- request used and the member already an account.
+create function public.member_account_invite_complete(_request_id uuid, _org_id uuid)
+  returns void
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _row public.member_account_requests;
+begin
+  select r.* into _row
+  from public.member_account_requests r
+  where r.id = _request_id and r.org_id = _org_id and r.kind = 'invite'
+  for update;
+  if not found then
+    raise exception 'member invite completion rejected: no such request' using errcode = 'MC001';
+  end if;
+  if _row.used_at is not null then
+    return;
+  end if;
+  if _row.expires_at <= pg_catalog.now() then
+    raise exception 'member invite completion rejected: the request has expired' using errcode = 'MC001';
+  end if;
+
+  -- Event and Supper club email were off only because the person could not
+  -- sign in to turn them on.
+  update public.profiles p
+     set has_login = true,
+         email_event_reminders = true,
+         email_supper_club = true
+   where p.id = _row.member_id
+     and p.org_id = _row.org_id
+     and lower(p.email) = lower(_row.email);
+  if not found then
+    raise exception 'member invite completion rejected: the member is gone or has another address'
+      using errcode = 'MC001';
+  end if;
+
+  update public.member_account_requests r
+     set used_at = pg_catalog.now()
+   where r.id = _row.id and r.org_id = _row.org_id;
+end;
+$$;
+
+revoke execute on function public.member_account_invite_complete(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.member_account_invite_complete(uuid, uuid) to service_role;
+
+comment on function public.member_account_invite_complete(uuid, uuid) is
+  'Marks a member without an account as an account once the setup route has given its auth user a sign-in, and uses up the invite. service_role only. Tenant anchor: the member_account_requests row, which must carry the org id the caller read from that same row; the profile is updated only in that org and only while its address is still the invited one. Raises MC001 otherwise. Repeating it on a used request does nothing.';
+
+-- ── Usage patterns ──────────────────────────────────────────────────────────
+-- The previous list plus the page where an account holder answers a link request.
+create or replace function public.usage_page_patterns() returns text[]
+  language sql
+  immutable
+  set search_path = ''
+as $$
+  select array[
+    '/',
+    '/admin',
+    '/admin/families',
+    '/admin/groups',
+    '/admin/groups/[id]',
+    '/admin/invite',
+    '/admin/members',
+    '/admin/members/[id]',
+    '/admin/members/invite',
+    '/admin/requests',
+    '/admin/settings',
+    '/admin/settings/church-records',
+    '/admin/settings/email',
+    '/admin/usage',
+    '/calendar',
+    '/dashboard',
+    '/directory',
+    '/directory/anniversaries',
+    '/directory/birthdays',
+    '/directory/families',
+    '/directory/groups',
+    '/find-a-group',
+    '/forgot-password',
+    '/g/[groupId]/about',
+    '/g/[groupId]/about/edit',
+    '/g/[groupId]/announcements',
+    '/g/[groupId]/announcements/[id]/edit',
+    '/g/[groupId]/announcements/new',
+    '/g/[groupId]/calendar',
+    '/g/[groupId]/calendar/[id]',
+    '/g/[groupId]/calendar/[id]/edit',
+    '/g/[groupId]/calendar/new',
+    '/g/[groupId]/dashboard',
+    '/g/[groupId]/directory',
+    '/g/[groupId]/directory/anniversaries',
+    '/g/[groupId]/directory/birthdays',
+    '/g/[groupId]/directory/families',
+    '/g/[groupId]/directory/groups',
+    '/g/[groupId]/give',
+    '/g/[groupId]/give/[fundId]/edit',
+    '/g/[groupId]/give/new',
+    '/g/[groupId]/lectures',
+    '/g/[groupId]/lectures/[id]',
+    '/g/[groupId]/lectures/[id]/edit',
+    '/g/[groupId]/lectures/new',
+    '/g/[groupId]/lectures/series',
+    '/g/[groupId]/lectures/series/[id]',
+    '/g/[groupId]/lectures/series/[id]/edit',
+    '/g/[groupId]/lectures/series/new',
+    '/g/[groupId]/prayer',
+    '/g/[groupId]/serving',
+    '/g/[groupId]/serving/[teamId]',
+    '/g/[groupId]/settings',
+    '/g/[groupId]/settings/permissions',
+    '/g/[groupId]/settings/details',
+    '/g/[groupId]/settings/invites',
+    '/g/[groupId]/settings/labels',
+    '/g/[groupId]/settings/privacy',
+    '/g/[groupId]/settings/requests',
+    '/g/[groupId]/settings/serving',
+    '/g/[groupId]/settings/teams',
+    '/g/[groupId]/supper-club',
+    '/g/[groupId]/supper-club/rotations/[rotationId]',
+    '/g/[groupId]/supper-club/rotations/[rotationId]/edit',
+    '/g/[groupId]/supper-club/rotations/[rotationId]/tables',
+    '/g/[groupId]/supper-club/rotations/new',
+    '/household',
+    '/join/[token]',
+    '/join/family/[token]',
+    '/link-account/[token]',
+    '/login',
+    '/platform',
+    '/platform/organizations',
+    '/platform/organizations/[id]',
+    '/platform/usage',
+    '/privacy',
+    '/profile',
+    '/profile/setup',
+    '/serving/go',
+    '/settings',
+    '/setup-account',
+    '/terms',
+    '/update-password'
+  ]::text[];
+$$;

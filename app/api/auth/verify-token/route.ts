@@ -2,13 +2,16 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { logError } from "@/lib/log";
 import {
+  EXPIRED_LINK,
   INVALID_LINK,
   SETUP_LINK_STATUS,
   SETUP_ROW_INVITE,
   classifySetupRow,
   deadLinkResponse,
   readSetupToken,
+  setUpResponse,
 } from "../setup-link";
+import { findMemberInvite } from "../member-invite";
 import type { VerifyTokenResponse } from "../setup-response";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";
 import { churchName, intakeOnFor } from "@/lib/integrations/records/intake";
@@ -45,6 +48,19 @@ export async function POST(request: Request) {
   }
 
   const link = classifySetupRow(data);
+  if (link.state === "unknown") {
+    const memberInvite = await findMemberInvite(supabase, token);
+    if (memberInvite.state === "live") {
+      return NextResponse.json<VerifyTokenResponse>({
+        name: memberInvite.invite.name,
+        email: memberInvite.invite.email,
+        shareWith: await shareWith(memberInvite.invite.orgId),
+      });
+    }
+    if (memberInvite.state === "used") return setUpResponse();
+    if (memberInvite.state === "expired") return NextResponse.json(EXPIRED_LINK, { status: 410 });
+    if (memberInvite.state === "error") return NextResponse.json(INVALID_LINK, { status: 404 });
+  }
   if (link.state !== "live") {
     return deadLinkResponse(supabase.auth.admin, token, link.state === "expired", logAccountLookup);
   }

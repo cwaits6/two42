@@ -19,6 +19,7 @@ import {
   setUpResponse,
   setupUserId,
 } from "../setup-link";
+import { findMemberInvite, setUpInvitedMember } from "../member-invite";
 import type { SetupAccountResponse } from "../setup-response";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";
 import { recordConsent } from "@/lib/integrations/records/intake";
@@ -41,6 +42,9 @@ const logAccountLookup = (error: unknown) =>
  * consumed last so that any earlier failure leaves it live: a retry finds the
  * account under the link's derived id, sets the password just typed, and
  * finishes the remaining steps.
+ *
+ * A link sent to a member without an account creates nothing: it gives that
+ * member's own auth user the sign-in (../member-invite.ts).
  *
  * `share: true` records the person's consent to be sent to their church's
  * records, once the account is set up; nothing is sent until profile setup,
@@ -75,6 +79,13 @@ export async function POST(request: Request) {
     return invalid();
   }
   const link = classifySetupRow(row);
+  if (link.state === "unknown") {
+    const memberInvite = await findMemberInvite(service, token);
+    if (memberInvite.state === "live") return setUpInvitedMember(service, memberInvite.invite, password, share);
+    if (memberInvite.state === "used") return setUpResponse();
+    if (memberInvite.state === "expired") return NextResponse.json<SetupAccountResponse>(EXPIRED_LINK, { status: 410 });
+    if (memberInvite.state === "error") return invalid();
+  }
   if (link.state !== "live") {
     return deadLinkResponse(service.auth.admin, token, link.state === "expired", logAccountLookup);
   }

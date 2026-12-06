@@ -167,6 +167,39 @@ ${primaryAction(safeSetupLink, "Set up account", b.accent)}`,
   }
 }
 
+/**
+ * Asks an account holder to confirm that a member without an account is them.
+ * Nothing has moved when this is sent; the link is where they answer.
+ */
+export async function sendMemberLinkConfirmEmail(
+  email: string,
+  request: { requesterName: string; memberName: string; groupName: string; confirmLink: string },
+  branding: EmailBranding
+) {
+  const b = branding;
+  const safeConfirmLink = sanitizeLink(request.confirmLink);
+
+  const { error } = await sendEmail({
+    from: formatFromHeader(b.orgName, b.fromAddress),
+    to: email,
+    ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+    subject: `Is ${headerText(request.memberName)} in ${headerText(request.groupName)} you?`,
+    html: emailLayout(
+      b.orgName,
+      `${heading("Confirm this is you")}
+${paragraph(`${strong(request.requesterName)} added ${strong(request.memberName)} to ${strong(request.groupName)} at ${strong(b.orgName)} before you had a two42 account, and asked to link that member to your account.`)}
+${paragraph("If you confirm, that member&#39;s groups, teams and serving dates move to your account. Nothing changes until you do.")}
+${primaryAction(safeConfirmLink, "Review request", b.accent)}
+${smallPrint("If this isn&#39;t you, open the link and choose Don&#39;t link, or ignore this email.")}`,
+    ),
+  });
+
+  if (error) {
+    logError("Failed to send member link confirmation email", error);
+    throw error;
+  }
+}
+
 export async function sendFeedbackEmail(
   to: string[],
   senderName: string,

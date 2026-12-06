@@ -13,6 +13,7 @@ import { pageTitle } from "@/lib/pageTitle";
 import { toUserRole } from "@/lib/roles";
 import { roleLockReason } from "../memberRoles";
 import { MemberRole } from "./MemberRole";
+import { MemberAccountActions } from "./MemberAccountActions";
 import { logError } from "@/lib/log";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { readProfileRecords } from "@/lib/integrations/records/profileRecords";
@@ -80,6 +81,38 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
     });
   }
   const adminCount = admins.count ?? 1;
+  // Read only for a member without an account, whose card offers the two ways to give them one.
+  let memberGroups: { id: string; name: string }[] = [];
+  let accounts: { id: string; name: string }[] = [];
+  if (!hasLogin) {
+    const [groupRows, accountRows] = await Promise.all([
+      supabase
+        .from("group_members")
+        .select("group:groups!inner(id, name)")
+        .eq("profile_id", profile.id)
+        .returns<{ group: { id: string; name: string } }[]>(),
+      supabase
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name")
+        .eq("has_login", true)
+        .in("role", ["member", "admin"])
+        .order("last_name")
+        .order("first_name"),
+    ]);
+    if (groupRows.error || accountRows.error) {
+      logError("Failed to load the member's groups and the church's accounts", groupRows.error ?? accountRows.error, {
+        route: "/admin/members/[id]",
+      });
+      return (
+        <PageContainer size="reading">
+          <PageHeader title="Edit member" backHref="/admin/members" backLabel="Back to Members" />
+          <ErrorState thing="this member" />
+        </PageContainer>
+      );
+    }
+    memberGroups = (groupRows.data ?? []).map((row) => row.group).sort((a, b) => a.name.localeCompare(b.name));
+    accounts = (accountRows.data ?? []).map((row) => ({ id: row.id, name: displayName(row) }));
+  }
   const records = await readProfileRecords([profile.id]);
   if (!records.ok) {
     return (
@@ -110,6 +143,11 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
           <p className="mt-2 text-base text-muted-foreground">
             A leader added this member. They cannot sign in, so they have no church role or household here.
           </p>
+          <MemberAccountActions
+            member={{ id: profile.id, name: displayName(profile), email: profile.email ?? "" }}
+            groups={memberGroups}
+            accounts={accounts}
+          />
         </div>
       )}
 

@@ -98,6 +98,9 @@ begin
     values (_org, _owner, 'ExponentPushToken[' || _tag || '-leak]', 'ios');
   insert into public.member_without_account_adds (org_id, group_id, first_name, last_name, created_by)
     values (_org, _group, _tag, 'Leak', _owner);
+  insert into public.member_account_requests (org_id, kind, member_id, group_id, email, token_hash, expires_at)
+    values (_org, 'invite', _owner, _group, _tag || '-member@leak.example.test',
+            encode(extensions.digest(_tag || '-member-leak', 'sha256'), 'hex'), now() + interval '1 day');
   -- The announcement push record is service-role-only, like the reminders'.
   insert into public.announcement_push_sends (org_id, announcement_id)
     values (_org, _announcement);
@@ -451,7 +454,7 @@ begin
                          'records_intake_settings', 'records_intake_requests',
                          'records_pending_person_clears', 'records_pending_household_clears',
                          'supper_reminder_passes', 'supper_reminder_sends',
-                         'announcement_push_sends') then
+                         'announcement_push_sends', 'member_account_requests') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -461,7 +464,8 @@ begin
       -- records_household_suggestions / records_intake_settings /
       -- records_intake_requests / records_pending_person_clears /
       -- records_pending_household_clears / supper_reminder_passes /
-      -- supper_reminder_sends / announcement_push_sends): a privilege denial is the intended,
+      -- supper_reminder_sends / announcement_push_sends / member_account_requests): a privilege
+      -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.

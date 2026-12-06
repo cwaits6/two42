@@ -72,6 +72,7 @@ export const PAGE_PATTERNS: readonly string[] = [
   "/household",
   "/join/[token]",
   "/join/family/[token]",
+  "/link-account/[token]",
   "/login",
   "/platform",
   "/platform/organizations",

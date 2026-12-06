@@ -73,6 +73,9 @@ Shape cannot stop everything, so the call site carries the rest:
   a `route` on a context object built elsewhere, or one passed to `writeLog`.
 - An invite token is a UUID, the same shape as a row id. Never put a token in
   `ids`.
+- The token in a setup link sent to a member without an account, and in a
+  link confirmation email, is stored only as its sha-256. Neither the token
+  nor the hash goes in `ids`; the request row's id does.
 - `stepOf()` turns any text into a label. Pass it only a fixed label or a
   bucket name, never a value a person entered.
 
