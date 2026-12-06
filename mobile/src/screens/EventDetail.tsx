@@ -74,7 +74,7 @@ export function EventDetail({
     if (key.eventId === change.eventId && key.date === change.date) refresh();
   });
   // An add, edit or delete saved on this phone may have changed or removed this date.
-  useEventChanges(refresh);
+  useEventChanges(() => refresh());
   const router = useRouter();
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
@@ -112,15 +112,17 @@ export function EventDetail({
     onReplied?.(event, next);
   }
 
+  // The date as read, which a save on this phone may have moved from the one asked for.
+  const shownDate = occurrence ? event.start_time : null;
   return (
     <View style={styles.stack}>
-      {manage === "header" ? <EventManage event={event} occurrence={occurrence} placement="header" /> : null}
+      {manage === "header" ? <EventManage event={event} occurrence={shownDate} placement="header" /> : null}
       <View style={styles.head}>
         <View style={styles.eyebrowRow}>
           <Text variant="eyebrow" color={colors.marigoldText} style={styles.eyebrow}>
             {detail.groupName.toUpperCase()}
           </Text>
-          {manage === "inline" ? <EventManage event={event} occurrence={occurrence} placement="inline" /> : null}
+          {manage === "inline" ? <EventManage event={event} occurrence={shownDate} placement="inline" /> : null}
         </View>
         <Text variant="title">{event.title}</Text>
         <Text variant="body">{formatEventDate(event.start_time, zone)}</Text>

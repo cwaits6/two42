@@ -91,6 +91,13 @@ export function createDemoEventWrites(events: Event[]): EventWritesBackend {
       return { ok: true };
     },
 
+    async cancelMovedDate(_viewer, groupId, eventId) {
+      const at = find(groupId, eventId);
+      if (at < 0 || !events[at].series_id) return { ok: false, message: "Couldn't delete this date. Try again." };
+      events[at] = { ...events[at], is_cancelled: true };
+      return { ok: true };
+    },
+
     async deleteEvent(_viewer, groupId, eventId) {
       if (find(groupId, eventId) < 0) return { ok: false, message: "Couldn't delete the event. Try again." };
       for (let i = events.length - 1; i >= 0; i--) {

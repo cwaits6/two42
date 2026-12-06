@@ -1,3 +1,5 @@
+import { DateTime } from "luxon";
+
 import type { EditableEvent, SharingColumns } from "@/data/eventColumns";
 import type { Event } from "@/data/types";
 import { eventSharing, hasOwnSharing, SHARE_ALL, sharingColumns, type CalendarSharing } from "@/shared/calendarSharing";
@@ -147,7 +149,7 @@ export function newEventErrors(values: EventFormValues): EventFormErrors {
   return { ...found, ...meetingFieldErrors(values.meetingUrl.trim(), values.meetingId, values.passcode) };
 }
 
-/** Edit event's checks; one date of a series saves no meeting, so its fields aren't checked. */
+/** Edit event's checks; one date of a series, or a date moved on its own, saves no meeting, so its fields aren't checked. */
 export function editEventErrors(values: EventFormValues, oneDate: boolean): EventFormErrors {
   const found: EventFormErrors = {};
   if (!values.title.trim()) found.title = "Enter a title.";
@@ -216,11 +218,18 @@ export function newEventRow(values: EventFormValues, groupId: string, zone: stri
 
 export type EventUpdate = Partial<Omit<EventInsert, "group_id" | "calendar_id" | "created_by">>;
 
+/** `local` moved by as far as it sits from `from`, onto `onto`; all three are datetime-local values. */
+function rebase(local: string, from: string, onto: string): string {
+  const at = (value: string) => DateTime.fromISO(value, { zone: "utc" });
+  return at(onto).plus(at(local).diff(at(from))).toFormat("yyyy-MM-dd'T'HH:mm");
+}
+
 /**
  * Every date of an event, a one-off, or a date already moved on its own. A time the leader left
  * alone keeps its stored instant: read back, an autumn hour that repeats is its first occurrence.
- * What calendar apps get is saved only once the leader changed it, and a moved date follows its
- * series for that and for the reminder.
+ * Opened for one date, a changed time is moved onto the series' own first date, so the series keeps
+ * its first date and its length. What calendar apps get is saved only once the leader changed it,
+ * and a moved date follows its series for that, the reminder and the online meeting.
  */
 export function eventUpdate(
   event: Pick<Event, "series_id">,
@@ -228,21 +237,27 @@ export function eventUpdate(
   loaded: { start: string; end: string },
   zone: string,
   sharingTouched: boolean,
+  seriesStart: string | null = null,
 ): EventUpdate {
+  const stored = (local: string) => localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, zone);
   return {
     title: values.title,
     description: values.description || null,
     location: orNull(values.location),
-    ...(values.start !== loaded.start ? { start_time: localToUTCISO(values.start, zone) } : {}),
-    ...(values.end !== loaded.end ? { end_time: values.end ? localToUTCISO(values.end, zone) : null } : {}),
+    ...(values.start !== loaded.start ? { start_time: stored(values.start) } : {}),
+    ...(values.end !== loaded.end ? { end_time: values.end ? stored(values.end) : null } : {}),
     is_rsvp_enabled: values.rsvp,
-    meeting_url: orNull(values.meetingUrl),
-    meeting_id: orNull(values.meetingId),
-    meeting_passcode: orNull(values.passcode),
-    meeting_show_on_dashboard: values.showOnHome,
-    meeting_lead_minutes: Number(values.leadMinutes),
-    ...(event.series_id || !sharingTouched ? {} : sharingColumns(values.ownSharing)),
-    ...(event.series_id ? {} : { reminder_days_before: values.reminderDays }),
+    ...(event.series_id
+      ? {}
+      : {
+          meeting_url: orNull(values.meetingUrl),
+          meeting_id: orNull(values.meetingId),
+          meeting_passcode: orNull(values.passcode),
+          meeting_show_on_dashboard: values.showOnHome,
+          meeting_lead_minutes: Number(values.leadMinutes),
+          reminder_days_before: values.reminderDays,
+          ...(sharingTouched ? sharingColumns(values.ownSharing) : {}),
+        }),
   };
 }
 

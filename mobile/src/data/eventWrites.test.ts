@@ -121,6 +121,21 @@ describe("deleting", () => {
     ]);
   });
 
+  it("cancels a date moved on its own, so its series' date stays deleted", async () => {
+    const { client, queries } = recordingClient({ events: ok([{ id: "e4" }]) });
+    expect(await createSupabaseEventWrites(client).cancelMovedDate(viewer, "g1", "e4")).toEqual({ ok: true });
+    expect(queries.events[0]).toEqual([
+      ["update", { is_cancelled: true }],
+      ["eq", "org_id", "o1"],
+      ["eq", "id", "e4"],
+      ["eq", "group_id", "g1"],
+      ["not", "series_id", "is", null],
+      ["select", "id"],
+    ]);
+    const none = recordingClient({ events: ok([]) });
+    expect((await createSupabaseEventWrites(none.client).cancelMovedDate(viewer, "g1", "e4")).ok).toBe(false);
+  });
+
   it("counts a delete that matched no row as a failure", async () => {
     const { client } = recordingClient({ events: ok([]) });
     expect(await createSupabaseEventWrites(client).deleteEvent(viewer, "g1", "e1")).toEqual({

@@ -207,7 +207,7 @@ function EventFormBody({
       setFailure(result.message);
       return;
     }
-    publishEventChange();
+    publishEventChange("saved");
     back();
   }
 
@@ -222,12 +222,15 @@ function EventFormBody({
 
   async function saveEvery() {
     if (!event || !loadedAt) return;
-    const found = editEventErrors(values, false);
+    const found = editEventErrors(values, moved);
     setErrors(found);
     if (hasErrors(found)) return;
     setSaving(true);
     setFailure(null);
-    await finish(await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched)));
+    const seriesStart = occurrence ? isoToLocalInput(event.start_time, zone) : null;
+    await finish(
+      await backend.saveEvent(viewer, group.groupId, event.id, eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart)),
+    );
   }
 
   async function saveDate() {
@@ -450,51 +453,54 @@ function EventFormBody({
           </Card>
         )}
 
-        <Card>
-          <Text variant="heading">Online meeting</Text>
-          <Text variant="callout" color={colors.muted}>
-            {meetingIntro(repeating, values.showOnHome)}
-          </Text>
-          <Field
-            label="Meeting link"
-            value={values.meetingUrl}
-            onChangeText={(text) => set("meetingUrl", text)}
-            placeholder="https://…"
-            keyboardType="url"
-            autoCapitalize="none"
-            autoCorrect={false}
-            error={errors.meeting_url}
-            hint="Paste the invite link if you have one, so members can join with one tap. Otherwise, enter the meeting ID and passcode."
-            editable={!saving}
-            testID="event-meeting-url"
-          />
-          <Field label="Meeting ID" value={values.meetingId} onChangeText={(text) => set("meetingId", text)} editable={!saving} />
-          <Field label="Passcode" value={values.passcode} onChangeText={(text) => set("passcode", text)} editable={!saving} />
-          {hasMeetingText ? (
-            <>
-              <SwitchRow
-                label="Show the Join button on Home"
-                value={values.showOnHome}
-                onChange={(on) => set("showOnHome", on)}
-                disabled={saving}
-              />
-              <RowGroup>
-                <Row
-                  label="Join opens before start"
-                  detail={LEAD_LABELS[values.leadMinutes] ?? `${values.leadMinutes} minutes`}
+        {/* A date moved on its own shows its series' meeting, so only the series' is edited. */}
+        {!moved ? (
+          <Card>
+            <Text variant="heading">Online meeting</Text>
+            <Text variant="callout" color={colors.muted}>
+              {meetingIntro(repeating, values.showOnHome)}
+            </Text>
+            <Field
+              label="Meeting link"
+              value={values.meetingUrl}
+              onChangeText={(text) => set("meetingUrl", text)}
+              placeholder="https://…"
+              keyboardType="url"
+              autoCapitalize="none"
+              autoCorrect={false}
+              error={errors.meeting_url}
+              hint="Paste the invite link if you have one, so members can join with one tap. Otherwise, enter the meeting ID and passcode."
+              editable={!saving}
+              testID="event-meeting-url"
+            />
+            <Field label="Meeting ID" value={values.meetingId} onChangeText={(text) => set("meetingId", text)} editable={!saving} />
+            <Field label="Passcode" value={values.passcode} onChangeText={(text) => set("passcode", text)} editable={!saving} />
+            {hasMeetingText ? (
+              <>
+                <SwitchRow
+                  label="Show the Join button on Home"
+                  value={values.showOnHome}
+                  onChange={(on) => set("showOnHome", on)}
                   disabled={saving}
-                  onPress={() =>
-                    choose(
-                      "Join opens before start",
-                      Object.fromEntries(LEAD_OPTIONS.map((v) => [v, LEAD_LABELS[v]])) as Record<string, string>,
-                      (v) => set("leadMinutes", v),
-                    )
-                  }
                 />
-              </RowGroup>
-            </>
-          ) : null}
-        </Card>
+                <RowGroup>
+                  <Row
+                    label="Join opens before start"
+                    detail={LEAD_LABELS[values.leadMinutes] ?? `${values.leadMinutes} minutes`}
+                    disabled={saving}
+                    onPress={() =>
+                      choose(
+                        "Join opens before start",
+                        Object.fromEntries(LEAD_OPTIONS.map((v) => [v, LEAD_LABELS[v]])) as Record<string, string>,
+                        (v) => set("leadMinutes", v),
+                      )
+                    }
+                  />
+                </RowGroup>
+              </>
+            ) : null}
+          </Card>
+        ) : null}
 
         {!moved ? (
           <Card>

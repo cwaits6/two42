@@ -51,12 +51,12 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName }: Pr
     "/g/[groupId]/calendar",
   );
   // An event added, saved or deleted on this phone changes the dates listed.
-  useEventChanges(refresh);
+  useEventChanges(() => refresh());
   const [shown, setShown] = useState(PAGE);
   const [saving, setSaving] = useState<ReadonlyMap<string, RsvpStatus | null>>(new Map());
   const data = state.status === "ready" ? state.data : null;
   const events = data ? visibleEvents(data.events, visibleGroupIds) : [];
-  const selection = useEventSelection(routeGroup.groupId, events, groups);
+  const selection = useEventSelection(routeGroup.groupId, events, groups, data);
   const zone = viewer.timeZone;
   const now = new Date();
   const groupName = new Map(groups.map((g) => [g.groupId, g.name]));

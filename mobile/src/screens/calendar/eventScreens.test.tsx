@@ -48,6 +48,7 @@ jest.mock("@/services", () => ({
     saveEvent: jest.fn(),
     saveEventDate: jest.fn(),
     cancelEventDate: jest.fn(),
+    cancelMovedDate: jest.fn(),
     deleteEvent: jest.fn(),
   },
 }));
@@ -120,6 +121,7 @@ beforeEach(() => {
   jest.mocked(backend.saveEventDate).mockResolvedValue({ ok: true });
   jest.mocked(backend.cancelEventDate).mockResolvedValue({ ok: true });
   jest.mocked(backend.deleteEvent).mockResolvedValue({ ok: true });
+  jest.mocked(backend.cancelMovedDate).mockResolvedValue({ ok: true });
 });
 
 describe("Add event", () => {
@@ -310,6 +312,17 @@ describe("the event's actions", () => {
     await act(async () => {});
     expect(alert).toHaveBeenCalledWith("Delete this event?", "This can’t be undone.", expect.any(Array));
     expect(backend.deleteEvent).toHaveBeenCalledWith(viewer, "g1", "e1");
+  });
+
+  it("cancel a date moved on its own rather than delete it, so the series' date stays deleted", async () => {
+    const moved = { ...oneOff, id: "e4", series_id: "s1", series_occurrence_date: occurrence } as EditableEvent;
+    jest.mocked(backend.eventForEdit).mockResolvedValue(moved);
+    answerAlert("Delete event");
+    await confirmDelete(viewer, leader, moved, null, done);
+    await act(async () => {});
+    expect(backend.cancelMovedDate).toHaveBeenCalledWith(viewer, "g1", "e4");
+    expect(backend.deleteEvent).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith({ ok: true });
   });
 
   it("delete nothing when the alert is cancelled", async () => {

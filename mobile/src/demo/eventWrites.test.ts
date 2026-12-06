@@ -52,6 +52,15 @@ describe("the demo's event writes", () => {
     });
   });
 
+  it("cancels a moved date in place, and only a moved date", async () => {
+    const events: Event[] = [series];
+    const writes = createDemoEventWrites(events);
+    await writes.saveEventDate(viewer, { title: "Moved", group_id: "g1", start_time: "2027-03-11T00:00:00.000Z", series_id: "s1" } as DateOnlyRow);
+    expect(await writes.cancelMovedDate(viewer, "g1", events[1].id)).toEqual({ ok: true });
+    expect(events[1]).toMatchObject({ title: "Moved", series_id: "s1", is_cancelled: true });
+    expect((await writes.cancelMovedDate(viewer, "g1", "s1")).ok).toBe(false);
+  });
+
   it("deletes a series with every date that hangs off it", async () => {
     const events: Event[] = [series];
     const writes = createDemoEventWrites(events);

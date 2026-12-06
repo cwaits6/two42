@@ -56,7 +56,7 @@ export function PeriodView({
     "/g/[groupId]/calendar",
   );
   // An event added, saved or deleted on this phone changes the dates shown.
-  useEventChanges(refresh);
+  useEventChanges(() => refresh());
   const byDay = useMemo(
     () =>
       state.status === "ready"
@@ -69,7 +69,7 @@ export function PeriodView({
   const counts = useMemo(() => new Map([...byDay].map(([key, dates]) => [key, dates.length])), [byDay]);
   const marks = useMemo(() => dayMarks(byDay, groups), [byDay, groups]);
   const shownEvents = state.status === "ready" ? visibleEvents(state.data, visibleGroupIds) : [];
-  const selection = useEventSelection(routeGroup.groupId, shownEvents, groups);
+  const selection = useEventSelection(routeGroup.groupId, shownEvents, groups, state.status === "ready" ? state.data : null);
   const groupName = new Map(groups.map((g) => [g.groupId, g.name]));
 
   const dayKey = picked && period.days.some((day) => day.toISODate() === picked) ? picked : period.key;

@@ -36,6 +36,8 @@ export type EventWritesBackend = {
   saveEventDate(viewer: Viewer, row: DateOnlyRow): Promise<WriteResult>;
   /** Deletes one date of a series. */
   cancelEventDate(viewer: Viewer, row: CancelledDateRow): Promise<WriteResult>;
+  /** Deletes a date already moved on its own, keeping it out of its series as a cancelled row. */
+  cancelMovedDate(viewer: Viewer, groupId: string, eventId: string): Promise<WriteResult>;
   /** Deletes a one-off, or a series and every date that hangs off it. */
   deleteEvent(viewer: Viewer, groupId: string, eventId: string): Promise<WriteResult>;
 };
@@ -177,6 +179,18 @@ export async function cancelEventDate(client: SupabaseClient, viewer: Viewer, ro
   return landed(written) ? { ok: true } : refused(written, "events", "delete this date", { event: row.series_id });
 }
 
+export async function cancelMovedDate(client: SupabaseClient, viewer: Viewer, groupId: string, eventId: string): Promise<WriteResult> {
+  const written = await client
+    .from("events")
+    .update({ is_cancelled: true })
+    .eq("org_id", viewer.orgId)
+    .eq("id", eventId)
+    .eq("group_id", groupId)
+    .not("series_id", "is", null)
+    .select("id");
+  return landed(written) ? { ok: true } : refused(written, "events", "delete this date", { event: eventId });
+}
+
 export async function deleteEvent(client: SupabaseClient, viewer: Viewer, groupId: string, eventId: string): Promise<WriteResult> {
   const written = await client
     .from("events")
@@ -196,6 +210,7 @@ export function createSupabaseEventWrites(client: SupabaseClient): EventWritesBa
     saveEvent: (viewer, groupId, eventId, update) => saveEvent(client, viewer, groupId, eventId, update),
     saveEventDate: (viewer, row) => saveEventDate(client, viewer, row),
     cancelEventDate: (viewer, row) => cancelEventDate(client, viewer, row),
+    cancelMovedDate: (viewer, groupId, eventId) => cancelMovedDate(client, viewer, groupId, eventId),
     deleteEvent: (viewer, groupId, eventId) => deleteEvent(client, viewer, groupId, eventId),
   };
 }

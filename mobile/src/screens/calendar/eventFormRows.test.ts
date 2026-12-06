@@ -188,6 +188,20 @@ describe("Edit event", () => {
     expect("end_time" in moved).toBe(false);
   });
 
+  it("moves a time changed on one date for every date onto the series' first date", () => {
+    // The series' 7:00 p.m. on March 17, after the clocks change.
+    const loaded = loadedTimes(series, "2027-03-18T00:00:00.000Z", ZONE);
+    const values = editEventValues(series, loaded, null);
+    const seriesStart = "2027-03-03T19:00";
+    const later = eventUpdate(series, { ...values, end: "2027-03-17T22:00" }, loaded, ZONE, false, seriesStart);
+    expect(later.end_time).toBe("2027-03-04T04:00:00.000Z");
+    expect("start_time" in later).toBe(false);
+    const nextDay = eventUpdate(series, { ...values, start: "2027-03-18T18:00", end: "2027-03-18T19:30" }, loaded, ZONE, false, seriesStart);
+    expect(nextDay).toMatchObject({ start_time: "2027-03-05T00:00:00.000Z", end_time: "2027-03-05T01:30:00.000Z" });
+    const titleOnly = eventUpdate(series, { ...values, title: "Study" }, loaded, ZONE, false, seriesStart);
+    expect("start_time" in titleOnly || "end_time" in titleOnly).toBe(false);
+  });
+
   it("saves the calendar choice only once the leader changed it", () => {
     const loaded = loadedTimes(series, null, ZONE);
     const values = editEventValues(series, loaded, null);
@@ -199,12 +213,14 @@ describe("Edit event", () => {
     expect("calendar_event_notes" in eventUpdate(series, values, loaded, ZONE, false)).toBe(false);
   });
 
-  it("saves neither the calendar choice nor the reminder on a date already moved on its own", () => {
+  it("saves neither the calendar choice, the reminder nor the meeting on a date already moved on its own", () => {
     const moved = { ...series, series_id: "s0", recurrence_frequency: null };
     const loaded = loadedTimes(moved, null, ZONE);
     const update = eventUpdate(moved, editEventValues(moved, loaded, null), loaded, ZONE, true);
     expect("calendar_event_notes" in update).toBe(false);
     expect("reminder_days_before" in update).toBe(false);
+    expect("meeting_url" in update).toBe(false);
+    expect("meeting_lead_minutes" in update).toBe(false);
   });
 
   it("saves this date only as the web's row of its own, at the date's times", () => {

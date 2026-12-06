@@ -59,6 +59,13 @@ export async function confirmDelete(
     ask("Delete every date?", everyDateText(countUpcomingOccurrences(series, viewer.timeZone)), "Delete all dates", () =>
       void backend.deleteEvent(viewer, group.groupId, series.id).then(done),
     );
+  if (series.series_id && !series.recurrence_frequency) {
+    // Deleting the row would bring the series' own date back, so it is cancelled instead.
+    ask("Delete this event?", "This can’t be undone.", "Delete event", () =>
+      void backend.cancelMovedDate(viewer, group.groupId, series.id).then(done),
+    );
+    return;
+  }
   if (!isSeries(series)) {
     ask("Delete this event?", "This can’t be undone.", "Delete event", () =>
       void backend.deleteEvent(viewer, group.groupId, series.id).then(done),
@@ -103,7 +110,7 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
         Alert.alert("Not deleted", result.message);
         return;
       }
-      publishEventChange();
+      publishEventChange("deleted");
       // The leader may have left the page while the delete was in flight; back would close the next one.
       if (placement === "header" && navigation.isFocused()) router.back();
     });
