@@ -8,6 +8,8 @@ import { useStore } from "@/shared/store";
 import { colors } from "@/theme/tokens";
 import { Text } from "@/ui/Text";
 
+import { useMounted } from "./LinkParts";
+
 /**
  * A serving email's link. A signed-in member who may read the team gets its
  * page; anyone else keeps the web page, where a signed link acts without
@@ -17,14 +19,7 @@ export function ServingLink({ group, team, token }: { group: string | null; team
   const router = useRouter();
   const status = useStore(session).status;
   const handled = useRef(false);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMounted();
 
   useEffect(() => {
     if (status === "loading" || handled.current) return;
@@ -49,7 +44,7 @@ export function ServingLink({ group, team, token }: { group: string | null; team
       if (groupId) router.replace(`/g/${groupId}/group/serving/${teamId}` as Href);
       else toWeb();
     });
-  }, [status, group, team, token, router]);
+  }, [status, group, team, token, router, mounted]);
 
   return (
     <Text variant="body" color={colors.muted}>

@@ -21,6 +21,7 @@ import {
   LinkHeading,
   Notice,
   SignInInstead,
+  useMounted,
   useSignedIn,
 } from "./LinkParts";
 
@@ -82,7 +83,11 @@ export function JoinHousehold({ token }: { token: string }) {
       <>
         <LinkHeading
           title="You're already in a household"
-          kicker={`Ask a church admin to move you to the ${invite.familyName} household.`}
+          kicker={
+            invite.familyName
+              ? `Ask a church admin to move you to the ${invite.familyName} household.`
+              : "Ask a church admin to move you to this household."
+          }
         />
         <Button kind="secondary" label="Go to Home" onPress={() => router.replace("/")} />
       </>
@@ -90,7 +95,14 @@ export function JoinHousehold({ token }: { token: string }) {
   }
   return (
     <>
-      <LinkHeading title="Join this household" kicker={`You're invited to join the ${invite.familyName} household.`} />
+      <LinkHeading
+        title="Join this household"
+        kicker={
+          invite.familyName
+            ? `You're invited to join the ${invite.familyName} household.`
+            : "You're invited to join this household."
+        }
+      />
       {invitedAs}
       <JoinHouseholdButton token={token} />
     </>
@@ -99,6 +111,7 @@ export function JoinHousehold({ token }: { token: string }) {
 
 function JoinHouseholdButton({ token }: { token: string }) {
   const router = useRouter();
+  const mounted = useMounted();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,12 +119,13 @@ function JoinHouseholdButton({ token }: { token: string }) {
     setBusy(true);
     setError(null);
     const result = await backend.joinHousehold(token);
+    if (result.ok) markGroupsChanged();
+    if (!mounted.current) return;
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
       return;
     }
-    markGroupsChanged();
     router.replace("/profile/household");
   }
 

@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { session } from "@/services";
@@ -12,6 +12,18 @@ import { Text } from "@/ui/Text";
 
 export function useSignedIn(): boolean {
   return useStore(session).status === "signedIn";
+}
+
+/** False once the screen is gone, so a request that finishes after the member left does not navigate. */
+export function useMounted(): { readonly current: boolean } {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
 }
 
 /** A link page's title and the sentence under it, as the web page heads it. */

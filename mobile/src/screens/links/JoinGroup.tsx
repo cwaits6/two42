@@ -11,7 +11,17 @@ import { Field } from "@/ui/Field";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-import { AccountAgeNotice, FormError, GoHome, InvalidLink, LinkHeading, Notice, SignInInstead, useSignedIn } from "./LinkParts";
+import {
+  AccountAgeNotice,
+  FormError,
+  GoHome,
+  InvalidLink,
+  LinkHeading,
+  Notice,
+  SignInInstead,
+  useMounted,
+  useSignedIn,
+} from "./LinkParts";
 
 const ROUTE = "/join/[token]";
 const NAME_REQUIRED = "Enter your name.";
@@ -82,6 +92,7 @@ function OpenGroup({ groupId }: { groupId: string }) {
 
 function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId: string; groupName: string }) {
   const router = useRouter();
+  const mounted = useMounted();
   const [busy, setBusy] = useState(false);
   const [requested, setRequested] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +101,8 @@ function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId
     setBusy(true);
     setError(null);
     const result = await backend.joinGroupInvite(token);
+    if (result.ok && result.outcome !== "requested") markGroupsChanged();
+    if (!mounted.current) return;
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
@@ -99,7 +112,6 @@ function JoinGroupButton({ token, groupId, groupName }: { token: string; groupId
       setRequested(true);
       return;
     }
-    markGroupsChanged();
     router.replace(`/g/${groupId}` as Href);
   }
 
