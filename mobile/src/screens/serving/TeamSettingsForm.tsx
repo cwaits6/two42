@@ -1,7 +1,7 @@
 import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { ActionSheetIOS, Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { ServingTeamSettings } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -58,6 +58,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const weeksInput = useRef<TextInputInstance>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const today = keyDate(todayIn(viewer.timeZone), new Date());
 
@@ -78,6 +79,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
     if (saving.current) return;
     const found = settingsErrors(draft);
     setErrors(found);
+    if (found.weeks) weeksInput.current?.focus();
     if (found.weeks || found.dates) return;
     saving.current = true;
     setBusy(true);
@@ -163,6 +165,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
           />
           {draft.schedule === "rolling" ? (
             <Field
+              ref={weeksInput}
               label="Next (weeks) *"
               value={draft.windowWeeks}
               onChangeText={(value) => set("windowWeeks", value)}

@@ -274,6 +274,22 @@ describe("a team's tools for whoever runs it", () => {
     ).toBeTruthy();
   });
 
+  it("checks the prayer team again when the page is pulled", async () => {
+    prayerTeam.mockRejectedValueOnce(new Error("down"));
+    const team = (reread: number) => (
+      <GroupContext.Provider value={{ viewer, group: group(["teams"]) }}>
+        <TeamSchedule teamId="t1" reread={reread} />
+      </GroupContext.Provider>
+    );
+    const view = await render(team(0));
+    expect(
+      await screen.findByText("Couldn't check which team is the prayer team. Reload the page to change who is on this team."),
+    ).toBeTruthy();
+    await view.rerender(team(1));
+    expect(await screen.findByText("Team members")).toBeTruthy();
+    expect(prayerTeam).toHaveBeenCalledTimes(2);
+  });
+
   it("removes someone from the team only once the alert is confirmed, in the web's words", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(0));

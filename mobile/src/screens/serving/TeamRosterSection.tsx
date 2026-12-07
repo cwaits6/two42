@@ -69,7 +69,7 @@ export function TeamRosterSection({
   async function run(profileId: string, write: Promise<ServingWriteResult>) {
     setBusy(profileId);
     setNotice(null);
-    const result = await write.catch(() => ({ ok: false, message: "Something went wrong. Try again." }));
+    const result = await write.catch(() => ({ ok: false, message: "Couldn't update the team roster. Try again." }));
     setBusy(null);
     if (result.message) setNotice(result);
     if (result.ok) {

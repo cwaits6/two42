@@ -240,18 +240,19 @@ export async function readServingStats(
   }));
   if (teams.length === 0) return { teams, rows: [] };
 
-  let query = client
-    .from("serving_signups")
-    .select("id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))")
-    .eq("org_id", viewer.orgId)
-    .in(
-      "team_id",
-      teams.map((t) => t.team_id),
-    )
-    .order("service_date", { ascending: false });
-  if (start) query = query.gte("service_date", start);
-  if (end) query = query.lte("service_date", end);
-  const signups = await query;
+  const signups = await fetchAll((from, to) => {
+    let query = client
+      .from("serving_signups")
+      .select("id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))")
+      .eq("org_id", viewer.orgId)
+      .in(
+        "team_id",
+        teams.map((t) => t.team_id),
+      );
+    if (start) query = query.gte("service_date", start);
+    if (end) query = query.lte("service_date", end);
+    return query.order("service_date", { ascending: false }).order("id").range(from, to);
+  });
   if (signups.error) fail("Serving history read failed", signups.error, TEAMS_ROUTE, "stats_signups");
   return { teams, rows: servingTally((signups.data ?? []) as unknown as StatsSignup[]) };
 }

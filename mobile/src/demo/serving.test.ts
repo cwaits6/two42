@@ -141,6 +141,13 @@ describe("running the demo church's teams", () => {
     expect((await serving.servingStats(viewer(HENRY), leader, null, null)).teams).toEqual([]);
   });
 
+  it("keeps each group's email link setting its own", async () => {
+    const serving = createDemoServing(() => HENRY);
+    await serving.servingSaveLinkMode(viewer(HENRY), DEMO_GROUPS[0].id, "login");
+    expect((await serving.servingTeamsAdmin(viewer(HENRY), group(true))).linkMode).toBe("login");
+    expect((await serving.servingTeamsAdmin(viewer(HENRY), group(true, DEMO_GROUPS[1].id))).linkMode).toBe("signed");
+  });
+
   it("counts who has served on the teams that take sign-ups", async () => {
     const stats = await createDemoServing(() => HENRY).servingStats(viewer(HENRY), group(true), null, null);
     expect(stats.teams).toEqual([{ team_id: DEMO_SERVING_TEAM, name: "Serving Team" }]);

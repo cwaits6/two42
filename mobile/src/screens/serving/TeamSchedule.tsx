@@ -110,6 +110,13 @@ export function TeamSchedule({
     [group.groupId, teamId, manage],
     ROUTE,
   );
+  const prayerPulled = useRef(reread);
+  const refreshPrayer = prayer.refresh;
+  useEffect(() => {
+    if (prayerPulled.current === reread) return;
+    prayerPulled.current = reread;
+    refreshPrayer();
+  });
 
   // Team settings, Email the team and Add person leave their answer here as they close.
   const latestRefresh = useRef(refresh);

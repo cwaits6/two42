@@ -229,6 +229,15 @@ function ServingEmails({ mode, onSaved }: { mode: ServingLinkMode | null; onSave
   const [saved, setSaved] = useState(mode);
   const [chosen, setChosen] = useState(mode);
   const [busy, setBusy] = useState(false);
+  // A refresh that reads the setting after a failed first read makes it editable without a remount.
+  const [lastMode, setLastMode] = useState(mode);
+  if (mode !== lastMode) {
+    setLastMode(mode);
+    if (mode !== null) {
+      setSaved(mode);
+      if (chosen === saved) setChosen(mode);
+    }
+  }
 
   async function save() {
     if (!chosen) return;

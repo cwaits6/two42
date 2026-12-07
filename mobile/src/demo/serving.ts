@@ -138,7 +138,7 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
   const settingsOf: Record<string, ServingTeamSettings> = Object.fromEntries(
     Object.entries(SETTINGS).map(([teamId, row]) => [teamId, { ...row, reminder_days: [...row.reminder_days] }]),
   );
-  let linkMode: ServingLinkMode = "signed";
+  const linkModes: Record<string, ServingLinkMode> = {};
   let nextTeam = 2;
   const rosterPerson = (profileId: string): TeamRosterPerson => ({
     ...named(profileId),
@@ -369,7 +369,7 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
       const ledTeamIds = Object.entries(rosters)
         .filter(([, rows]) => rows.some((r) => r.profile_id === me() && r.is_leader))
         .map(([teamId]) => teamId);
-      return { teams, counts, settings, prayerTeamId: null, ledTeamIds, linkMode };
+      return { teams, counts, settings, prayerTeamId: null, ledTeamIds, linkMode: linkModes[group.groupId] ?? "signed" };
     },
 
     async servingSaveTeam(groupId, teamId, form, nextOrder) {
@@ -412,8 +412,8 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
       return { ok: true, message: "" };
     },
 
-    async servingSaveLinkMode(_viewer, _groupId, mode) {
-      linkMode = mode;
+    async servingSaveLinkMode(_viewer, groupId, mode) {
+      linkModes[groupId] = mode;
       return { ok: true, message: "Email setting saved." };
     },
 

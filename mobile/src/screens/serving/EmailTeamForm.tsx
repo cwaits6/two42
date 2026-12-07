@@ -119,7 +119,10 @@ export function EmailTeamForm() {
             <Field
               label="Add a personal note"
               value={message}
-              onChangeText={setMessage}
+              onChangeText={(note) => {
+                setMessage(note);
+                setFailure(null);
+              }}
               multiline
               maxLength={1000}
               editable={!busy}

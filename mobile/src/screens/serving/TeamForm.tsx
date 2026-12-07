@@ -104,7 +104,10 @@ function TeamFields({
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const icon = iconChoice(form.icon);
 
-  const set = <K extends keyof TeamFormInput>(key: K, value: TeamFormInput[K]) => setForm((held) => ({ ...held, [key]: value }));
+  const set = <K extends keyof TeamFormInput>(key: K, value: TeamFormInput[K]) => {
+    setForm((held) => ({ ...held, [key]: value }));
+    setFailure(null);
+  };
 
   function cancel() {
     if (!dirty || busy) {
@@ -168,7 +171,7 @@ function TeamFields({
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button variant="done" disabled={busy} onPress={save}>
-          {team ? "Save" : "Add"}
+          {busy ? (team ? "Saving…" : "Adding…") : team ? "Save" : "Add"}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
@@ -210,7 +213,7 @@ function TeamFields({
                 supportsOpacity={false}
                 onSelectionChange={(value) => {
                   const color = pickedColor(value);
-                  if (color && !saving.current) setForm((held) => ({ ...held, color }));
+                  if (color && !saving.current) set("color", color);
                 }}
               />
             </Host>
