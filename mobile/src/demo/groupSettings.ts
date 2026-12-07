@@ -20,6 +20,9 @@ export type DemoGroupSettingsHooks = {
   named: (profileId: string) => Names;
   hasLogin: (profileId: string) => boolean;
   teams: (groupId: string) => { id: string; name: string; memberIds: string[] }[];
+  /** What a save changed, for the demo backend's other reads of the group. */
+  changed: (groupId: string, change: { name?: string; description?: string | null; color?: string; isPrivate?: boolean; policy?: JoinPolicy }) => void;
+  granted: (groupId: string, profileId: string, permissions: GroupPermission[]) => void;
   /** Grants the demo starts with, by group. */
   grants: Record<string, { profileId: string; permission: GroupPermission }[]>;
 };
@@ -69,6 +72,7 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
       const group = state(groupId);
       if (save.group) Object.assign(group, save.group);
       if (save.color) group.fields.color = save.color;
+      hooks.changed(groupId, { ...save.group, ...(save.color ? { color: save.color } : {}) });
       const s = save.settings ?? {};
       const { calendar, reminders } = group.fields;
       if (s.calendar_meeting_details !== undefined) calendar.calendar_meeting_details = s.calendar_meeting_details;
@@ -99,11 +103,13 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
     async setGroupPrivate(_viewer, groupId, isPrivate) {
       if (!leads(groupId)) return refused("Couldn't save the setting. Try again.");
       state(groupId).isPrivate = isPrivate;
+      hooks.changed(groupId, { isPrivate });
       return { ok: true };
     },
     async setJoinPolicy(_viewer, groupId, policy) {
       if (!leads(groupId)) return refused("Couldn't save how people join. Try again.");
       state(groupId).policy = policy;
+      hooks.changed(groupId, { policy });
       return { ok: true };
     },
     async groupPermissions(_viewer, groupId) {
@@ -128,6 +134,7 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
         if (!after.has(permission) && before.includes(permission)) held.delete(permission);
       }
       grants.set(`${groupId}:${personId}`, held);
+      hooks.granted(groupId, personId, [...held]);
       return { ok: true };
     },
   };

@@ -30,4 +30,20 @@ export function rosterChanged() {
   rosterChanges.set(rosterChanges.get() + 1);
 }
 
-export const permissionsSaved = handoff();
+/** Counts each permissions save, for a list already in view when a save lands. */
+export const permissionsChanges = createStore(0);
+
+let savedPermissions: { groupId: string; message: string } | null = null;
+
+/** The same handoff, kept to the group it was saved in. */
+export const permissionsSaved = {
+  leave(groupId: string, message: string) {
+    savedPermissions = { groupId, message };
+    permissionsChanges.set(permissionsChanges.get() + 1);
+  },
+  take(groupId: string): string | null {
+    const saved = savedPermissions;
+    savedPermissions = null;
+    return saved?.groupId === groupId ? saved.message : null;
+  },
+};

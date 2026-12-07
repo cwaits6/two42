@@ -8,7 +8,6 @@ const phoneSetting = jest.spyOn(ReactNative, "useColorScheme");
 
 const expected = (scheme: "light" | "dark") => ({
   text: palette[scheme].espresso,
-  onTile: palette[scheme].white,
   initials: palette[scheme].clayDeep,
   initialsFill: palette[scheme].clayTint,
 });

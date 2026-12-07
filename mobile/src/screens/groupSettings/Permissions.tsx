@@ -13,7 +13,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { Notice, type NoticeMessage } from "./Notice";
-import { permissionsSaved } from "./peopleChanges";
+import { permissionsChanges, permissionsSaved } from "./peopleChanges";
 import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
 import { splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
@@ -35,6 +35,8 @@ export function Permissions() {
   // opened again does not close the new editor.
   const [opening, setOpening] = useState(0);
   const latestOpening = useRef(opening);
+  // A new grant that partly saved leaves no one else to choose, but its editor stays to retry.
+  const [failedOpening, setFailedOpening] = useState<number | null>(null);
   useEffect(() => {
     latestOpening.current = opening;
   });
@@ -48,11 +50,19 @@ export function Permissions() {
   });
   useFocusEffect(
     useCallback(() => {
-      const saved = permissionsSaved.take();
-      if (saved) setNotice({ ok: true, message: saved });
+      const show = () => {
+        const saved = permissionsSaved.take(group.groupId);
+        if (saved) setNotice({ ok: true, message: saved });
+        return saved !== null;
+      };
+      show();
       if (seen.current) latestRefresh.current();
       seen.current = true;
-    }, []),
+      // A save can also finish after the leader has already come back here.
+      return permissionsChanges.subscribe(() => {
+        if (show()) latestRefresh.current();
+      });
+    }, [group.groupId]),
   );
 
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
@@ -63,7 +73,7 @@ export function Permissions() {
     selection.open(id);
   };
   const editing = selection.selected && selection.selected !== NEW ? (people?.holders.find((p) => p.id === selection.selected) ?? null) : null;
-  const showEditor = !!people && (selection.selected === NEW ? people.candidates.length > 0 : editing !== null);
+  const showEditor = !!people && (selection.selected === NEW ? people.candidates.length > 0 || failedOpening === opening : editing !== null);
   const openId = selection.selected;
 
   return (
@@ -112,13 +122,17 @@ export function Permissions() {
                     key={`${openId}:${opening}`}
                     editing={editing}
                     candidates={people.candidates}
+                    holders={people.holders}
                     onSaved={() => {
                       setNotice({ ok: true, message: "Permissions saved." });
                       // Another editor may have been opened while this save ran.
                       if (latestOpening.current === opening) selection.clearIf(openId);
                       refresh();
                     }}
-                    onFailed={refresh}
+                    onFailed={() => {
+                      setFailedOpening(opening);
+                      refresh();
+                    }}
                     onCancel={selection.clear}
                   />
                 </DetailPane>

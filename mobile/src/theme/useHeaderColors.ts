@@ -6,7 +6,7 @@ import { useScheme } from "./useScheme";
  * drawn there in a dynamic color is not redrawn when the phone changes between
  * Light and Dark while the app is open; a plain value arrives by a render.
  */
-export function useHeaderColors(): { text: string; onTile: string; initials: string; initialsFill: string } {
+export function useHeaderColors(): { text: string; initials: string; initialsFill: string } {
   const { values } = useScheme();
-  return { text: values.espresso, onTile: values.white, initials: values.clayDeep, initialsFill: values.clayTint };
+  return { text: values.espresso, initials: values.clayDeep, initialsFill: values.clayTint };
 }

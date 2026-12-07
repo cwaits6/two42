@@ -40,3 +40,12 @@ export function validateGroupColor(raw: unknown): GroupColorValidation {
   }
   return { ok: true, color: raw };
 }
+
+/**
+ * The text color to lay over a validated group color: white where it reads
+ * at 4.5:1, Espresso otherwise. Callers pass only colors that came through
+ * validateGroupColor() or the HEX-gated membership loader.
+ */
+export function groupTextColor(color: string): string {
+  return contrastRatio(color, WHITE) >= MIN_RATIO ? WHITE : ESPRESSO;
+}

@@ -18,6 +18,8 @@ import { hiddenLine } from "./detailsDraft";
 import { Notice, type NoticeMessage } from "./Notice";
 import { SETTINGS_SECTIONS } from "./sections";
 
+const rosterKey = (team: PrayerTeamOption) => JSON.stringify([team.memberNames, team.hiddenCount]);
+
 /** Saves on its own: the prayer team is not part of Details' Save. */
 export function PrayerTeamSection() {
   const { viewer, group } = useGroup();
@@ -70,7 +72,8 @@ export function PrayerTeamSection() {
   }
 
   // The people confirmed are read now: another leader may have changed the team since the page opened.
-  async function turnOn(chosenTeam: PrayerTeamOption) {
+  // They are read again on confirming, and a changed team is confirmed again.
+  async function turnOn(chosenTeam: PrayerTeamOption, confirmed?: string) {
     setSaving(true);
     setNotice(null);
     const fresh = await backend.prayerTeamSetting(viewer, group.groupId).catch(() => null);
@@ -87,14 +90,14 @@ export function PrayerTeamSection() {
       setNotice({ ok: false, message: "That team was deleted. Choose another team." });
       return;
     }
-    if (team.memberNames.length + team.hiddenCount === 0) {
+    if (team.memberNames.length + team.hiddenCount === 0 || rosterKey(team) === confirmed) {
       void save(team.id);
       return;
     }
     const people = [...team.memberNames, hiddenLine(team.hiddenCount)].filter(Boolean).join("\n");
     Alert.alert(`Turn on ${team.name}?`, `These people will see requests shared with the prayer team.\n\n${people}`, [
       { text: "Cancel", style: "cancel" },
-      { text: "Turn on prayer team", onPress: () => void save(team.id) },
+      { text: "Turn on prayer team", onPress: () => void turnOn(team, rosterKey(team)) },
     ]);
   }
 

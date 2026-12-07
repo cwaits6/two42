@@ -60,12 +60,14 @@ function CheckRow({ permission, checked, disabled, onToggle }: { permission: Gro
 export function PermissionsEditor({
   editing,
   candidates,
+  holders,
   onSaved,
   onFailed,
   onCancel,
 }: {
   editing: PermissionPerson | null;
   candidates: PermissionPerson[];
+  holders: PermissionPerson[];
   onSaved: () => void;
   /** A write may have landed before the one that failed, so the list is read again. */
   onFailed: () => void;
@@ -74,7 +76,9 @@ export function PermissionsEditor({
 }) {
   const { viewer, group } = useGroup();
   const [personId, setPersonId] = useState<string | null>(null);
-  const person = editing ?? candidates.find((p) => p.id === personId) ?? null;
+  // A partly saved new grant moves its member to the holders; they stay chosen for the retry.
+  const moved = editing ? undefined : holders.find((p) => p.id === personId);
+  const person = editing ?? candidates.find((p) => p.id === personId) ?? moved ?? null;
   const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(editing?.permissions ?? []));
   // What the leader started from, so a save applies only their own changes to the latest grants
   // and keeps one another leader made after the editor opened.
@@ -89,6 +93,11 @@ export function PermissionsEditor({
   // a read that replaces them; saving against them could write nothing and report success.
   const [failedOn, setFailedOn] = useState<PermissionPerson | null>(null);
   const stale = failedOn !== null && failedOn === person;
+  // The person on screen when a save fails, which a refresh during the save may have replaced.
+  const latestPerson = useRef(person);
+  useEffect(() => {
+    latestPerson.current = person;
+  });
 
   function toggle(permission: GroupPermission) {
     setTicks((held) => {
@@ -121,7 +130,7 @@ export function PermissionsEditor({
       return;
     }
     setNotice({ ok: false, message: result.message });
-    setFailedOn(person);
+    setFailedOn(latestPerson.current);
     onFailed();
   }
 
@@ -138,7 +147,7 @@ export function PermissionsEditor({
       {editing ? null : (
         <ChoiceRows
           title="Member"
-          options={candidates.map((p) => ({ value: p.id, label: p.name }))}
+          options={[...(moved ? [moved] : []), ...candidates].map((p) => ({ value: p.id, label: p.name }))}
           value={personId ?? ""}
           onChange={setPersonId}
           disabled={saving}
@@ -201,6 +210,7 @@ export function PermissionEditorScreen() {
     [group.groupId, allowed],
     PERMISSIONS_ROUTE,
   );
+  const [failedNew, setFailedNew] = useState(false);
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
   const people = state.status === "ready" ? splitPeople(state.data) : null;
   const editing = id ? (people?.holders.find((p) => p.id === id) ?? null) : null;
@@ -212,17 +222,21 @@ export function PermissionEditorScreen() {
         {state.status === "loading" ? <Loading rows={3} label="Loading permissions" /> : null}
         {state.status === "failed" ? <Failed what="permissions" reference={state.reference} onRetry={reload} /> : null}
         {people && id && !editing ? <Empty message="This member no longer has permissions to change." /> : null}
-        {people && !id && people.candidates.length === 0 ? <Empty message="Everyone who can sign in already has permissions." /> : null}
-        {people && (editing || (!id && people.candidates.length > 0)) ? (
+        {people && !id && people.candidates.length === 0 && !failedNew ? <Empty message="Everyone who can sign in already has permissions." /> : null}
+        {people && (editing || (!id && (people.candidates.length > 0 || failedNew))) ? (
           <PermissionsEditor
             key={editing?.id ?? "new"}
             editing={editing}
             candidates={people.candidates}
+            holders={people.holders}
             onSaved={() => {
-              permissionsSaved.leave("Permissions saved.");
+              permissionsSaved.leave(group.groupId, "Permissions saved.");
               if (mounted.current) router.back();
             }}
-            onFailed={refresh}
+            onFailed={() => {
+              if (!id) setFailedNew(true);
+              refresh();
+            }}
           />
         ) : null}
       </Screen>

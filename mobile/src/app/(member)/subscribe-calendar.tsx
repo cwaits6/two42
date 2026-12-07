@@ -8,6 +8,7 @@ import { logWarn } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
 import { createLinkTokens, eventWebcal, feedWebcal } from "@/screens/calendar/subscribeLinks";
 import { backend } from "@/services";
+import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -113,7 +114,7 @@ export default function SubscribeCalendar() {
             label={group.name}
             leading={
               <View style={[styles.tile, { backgroundColor: group.color }]}>
-                <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
+                <Text variant="eyebrow" color={groupTextColor(group.color)} maxFontSizeMultiplier={1.2}>
                   {groupInitials(group.name)}
                 </Text>
               </View>
