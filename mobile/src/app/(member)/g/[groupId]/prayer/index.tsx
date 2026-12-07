@@ -68,8 +68,12 @@ export default function Prayer() {
     (row) =>
       (filter === "mine" ? row.mine : filter === "answered" ? row.is_answered : true) && matchesPrayerSearch(row, query),
   );
-  // A request the search or a filter hides leaves the pane too.
-  const open = shown.find((row) => row.id === selection.selected) ?? null;
+  // A request the search or a filter hides leaves the pane too, but not while its answered status is saving:
+  // a failed save brings it back, and the comment draft must survive that.
+  const open =
+    shown.find((row) => row.id === selection.selected) ??
+    rows.find((row) => row.id === selection.selected && actions.savingAnswered(row.id)) ??
+    null;
   const stacked = useStacked();
 
   return (
@@ -101,7 +105,7 @@ export default function Prayer() {
         {state.status === "loading" ? <Loading label="Loading prayer requests" /> : null}
         {state.status === "failed" ? <Failed what="prayer requests" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" && shown.length === 0 ? <Empty message={query.trim() ? "No requests to show." : EMPTY[filter]} /> : null}
-        {shown.length > 0 ? (
+        {shown.length > 0 || open ? (
           <ListDetail
             wide={selection.wide}
             placeholder="Choose a request to see it here."

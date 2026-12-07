@@ -1133,7 +1133,7 @@ export function createDemoBackend(): Backend {
       const comments: Record<string, PrayerComment[]> = {};
       for (const { writerId, ...comment } of prayerComments) {
         const request = prayer.find((r) => r.id === comment.request_id);
-        if (!request || request.group_id !== groupId) continue;
+        if (!request || request.group_id !== groupId || !prayerVisible(request, viewer.userId)) continue;
         const mine = writerId === viewer.userId;
         if (comment.only_asker && !mine && request.authorId !== viewer.userId) continue;
         (comments[comment.request_id] ??= []).push({
