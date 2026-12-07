@@ -47,6 +47,12 @@ describe("Group settings' sections", () => {
     ]);
     expect(settingsSections(manager).some((s) => own.includes(s))).toBe(false);
   });
+
+  it("opens Teams in the app for a leader and for Manage teams", () => {
+    for (const group of [leader, teams]) {
+      expect(settingsSections(group).find((s) => s.label === "Teams")?.app).toBe("teams");
+    }
+  });
 });
 
 describe("memberActions", () => {

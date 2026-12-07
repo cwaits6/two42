@@ -1,6 +1,6 @@
-import { useRouter, type Href } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/data/servingBackend";
@@ -21,7 +21,10 @@ import { Text } from "@/ui/Text";
 import { Notice } from "./Notice";
 import { cancelPrompt, NOT_ON_TEAM, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
 import { sheetOutcome, sheetRequest } from "./sheet";
+import { teamPageTools } from "./teamManage";
+import { teamPageNotice } from "./teamNotices";
 import { TeamDot } from "./TeamList";
+import { TeamRosterSection } from "./TeamRosterSection";
 
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
@@ -98,6 +101,30 @@ export function TeamSchedule({
   const [notice, setNotice] = useState<ServingWriteResult | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Team settings and the roster are for a team lead or anyone with Manage teams; the prayer
+  // team's id decides who changes its roster, and a failed read leaves that to a leader.
+  const manages = managesTeams(group);
+  const manage = state.status === "ready" && !!state.data && (manages || state.data.membership?.is_leader === true);
+  const prayer = useLoad(
+    () => (manage ? backend.servingPrayerTeam(viewer, group).catch(() => undefined) : Promise.resolve(undefined)),
+    [group.groupId, teamId, manage],
+    ROUTE,
+  );
+
+  // Team settings, Email the team and Add person leave their answer here as they close.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const left = teamPageNotice.take();
+      if (!left) return;
+      setNotice(left);
+      if (left.ok) latestRefresh.current();
+    }, []),
+  );
+
   function landed(result: ServingWriteResult) {
     setNotice(result);
     refresh();
@@ -135,8 +162,22 @@ export function TeamSchedule({
   if (!state.data) return <Empty message="This team isn’t open to you." />;
 
   const read: ServingTeamRead = state.data;
-  const page = teamPage(read, viewer.userId, managesTeams(group));
+  const page = teamPage(read, viewer.userId, manages);
   const sheet = `/g/${group.groupId}/group/serving/sign-up` as Href;
+  const prayerTeamId = prayer.state.status === "ready" ? prayer.state.data : undefined;
+  const tools = teamPageTools({
+    isLeader: group.isLeader,
+    managesTeams: manages,
+    isTeamLead: read.membership?.is_leader === true,
+    prayerTeamId,
+    teamId,
+    signUpsOn: page.signUpsOn,
+  });
+  const taken = new Set(read.signups.map((s) => s.service_date));
+  const openDates = read.dates.filter((d) => !taken.has(d));
+  const teamSettings = () =>
+    router.push({ pathname: `/g/${group.groupId}/group/serving/team-settings`, params: { teamId } } as Href);
+  const emailTeam = () => router.push({ pathname: `/g/${group.groupId}/group/serving/email`, params: { teamId } } as Href);
   const common = { teamId, today: read.today, userId: viewer.userId };
 
   function signUp(row: ScheduleRow) {
@@ -251,8 +292,30 @@ export function TeamSchedule({
           {page.subtitle}
         </Text>
       ) : null}
+      {page.signUpsOn && page.canManage ? (
+        <View style={styles.tools}>
+          <AdaptiveRow style={styles.toolButtons}>
+            <Button
+              kind="secondary"
+              label="Email the team"
+              disabled={openDates.length === 0}
+              accessibilityHint={openDates.length === 0 ? "Every date is covered." : undefined}
+              onPress={emailTeam}
+              testID="serving-email-team"
+            />
+            <Button kind="secondary" label="Team settings" onPress={teamSettings} testID="serving-team-settings" />
+          </AdaptiveRow>
+          {openDates.length === 0 ? (
+            <Text variant="callout" color={colors.muted}>
+              Every date is covered.
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       <Notice result={notice} />
-      {!page.signUpsOn ? <Empty message={SIGN_UPS_OFF} /> : null}
+      {!page.signUpsOn ? (
+        <Empty message={SIGN_UPS_OFF} action={page.canManage ? { label: "Team settings", onPress: teamSettings } : undefined} />
+      ) : null}
       {page.signUpsOn && !page.canSignUp ? (
         <Text variant="callout" color={colors.muted}>
           {NOT_ON_TEAM}
@@ -278,16 +341,31 @@ export function TeamSchedule({
             </View>
           ))
         : null}
-      {page.canManage ? (
+      {tools.canAssign && prayer.state.status === "ready" ? (
         <RowGroup>
           <Row
-            icon="person.2"
-            label="Manage team"
+            icon="calendar.badge.plus"
+            label="Put someone on a date"
             detail="On the web"
             onPress={() => openWeb(`/g/${group.groupId}/serving/${teamId}`)}
-            accessibilityHint="Opens the team's roster, emails and settings on the web"
+            accessibilityHint="Opens the team's dates on the web"
           />
         </RowGroup>
+      ) : null}
+      {page.canManage && prayer.state.status === "ready" && tools.noRosterLine ? (
+        <Text variant="callout" color={colors.muted}>
+          {tools.noRosterLine}
+        </Text>
+      ) : null}
+      {page.canManage && prayer.state.status === "ready" && tools.canManageRoster ? (
+        <TeamRosterSection
+          teamId={teamId}
+          teamName={page.name}
+          access="non-leads"
+          isPrayerTeam={prayerTeamId === undefined ? undefined : prayerTeamId === teamId}
+          askSpouse
+          reread={reread}
+        />
       ) : null}
       {page.signUpsOn ? <History history={page.history} /> : null}
     </>
@@ -314,5 +392,7 @@ const styles = StyleSheet.create({
   other: { flexShrink: 1, textAlign: "right" },
   remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
   history: { gap: space.md },
+  tools: { gap: space.sm },
+  toolButtons: { gap: space.md },
   historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
 });

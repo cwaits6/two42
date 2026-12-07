@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { act } from "react";
-import { Alert } from "react-native";
+import { ActionSheetIOS, Alert } from "react-native";
 
 import type { ServingTeamRead } from "@/data/servingBackend";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -11,17 +11,31 @@ import { sheetOutcome, sheetRequest } from "./sheet";
 import { TeamSchedule } from "./TeamSchedule";
 
 const mockPush = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (effect: () => void) => jest.requireActual("react").useEffect(effect, [effect]),
+}));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 // The roster's photos read the signed-in session, which this screen has no part in.
 jest.mock("./TeamList", () => ({ TeamDot: () => null }));
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("@/services", () => ({
-  backend: { servingTeam: jest.fn(), servingSignUp: jest.fn(), servingCancel: jest.fn() },
+  backend: {
+    servingTeam: jest.fn(),
+    servingSignUp: jest.fn(),
+    servingCancel: jest.fn(),
+    servingPrayerTeam: jest.fn(),
+    servingTeamRoster: jest.fn(),
+    servingSetMember: jest.fn(),
+  },
 }));
 
 const readTeam = jest.mocked(backend.servingTeam);
 const signUp = jest.mocked(backend.servingSignUp);
 const cancel = jest.mocked(backend.servingCancel);
+const prayerTeam = jest.mocked(backend.servingPrayerTeam);
+const roster = jest.mocked(backend.servingTeamRoster);
+const setMember = jest.mocked(backend.servingSetMember);
 
 const TODAY = "2026-11-04";
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
@@ -33,6 +47,14 @@ const group = (permissions: string[] = []): GroupMembership => ({
   color: "#B85C38",
 });
 const person = (id: string, first: string, last: string) => ({ id, first_name: first, last_name: last, preferred_name: null, suffix: null });
+
+const rosterPerson = (id: string, first: string, last: string) => ({
+  ...person(id, first, last),
+  avatar_url: null,
+  family_id: null,
+  relationship: "primary",
+  has_login: true,
+});
 
 const read = (over: Partial<ServingTeamRead> = {}): ServingTeamRead => ({
   today: TODAY,
@@ -63,6 +85,16 @@ beforeEach(() => {
   readTeam.mockResolvedValue(read());
   signUp.mockResolvedValue({ ok: true, message: "You're signed up for Nov 22." });
   cancel.mockResolvedValue({ ok: true, message: "Serving cancelled." });
+  prayerTeam.mockResolvedValue(null);
+  roster.mockResolvedValue({
+    members: [
+      { ...rosterPerson("u9", "Ava", "Sampleton"), is_leader: true },
+      { ...rosterPerson("u3", "Noah", "Sampleton"), is_leader: false },
+    ],
+    candidates: [],
+    hiddenCount: 0,
+  });
+  setMember.mockResolvedValue({ ok: true, message: "Removed Noah Sampleton from Serving Team." });
 });
 
 describe("a team's schedule", () => {
@@ -173,5 +205,89 @@ describe("a team's schedule", () => {
     await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
     expect(onRefreshing).toHaveBeenCalledWith(true);
     await waitFor(() => expect(onRefreshing).toHaveBeenLastCalledWith(false));
+  });
+});
+
+describe("a team's tools for whoever runs it", () => {
+  it("gives a member no Team settings, no Email the team and no roster", async () => {
+    await renderTeam();
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    expect(screen.queryByText("Team settings")).toBeNull();
+    expect(screen.queryByText("Email the team")).toBeNull();
+    expect(screen.queryByText("Team members")).toBeNull();
+    expect(prayerTeam).not.toHaveBeenCalled();
+    expect(roster).not.toHaveBeenCalled();
+  });
+
+  it("gives a team lead Email the team, Team settings and the roster, with Remove only for people who aren't leads", async () => {
+    readTeam.mockResolvedValue(read({ membership: { is_leader: true } }));
+    await renderTeam();
+    expect(await screen.findByText("Team members")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Email the team"));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/serving/email", params: { teamId: "t1" } });
+    await fireEvent.press(screen.getByText("Team settings"));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/serving/team-settings", params: { teamId: "t1" } });
+    expect(await screen.findByText("Noah Sampleton")).toBeTruthy();
+    expect(screen.getByLabelText("Actions for Noah Sampleton")).toBeTruthy();
+    expect(screen.queryByLabelText("Actions for Ava Sampleton")).toBeNull();
+    expect(screen.getByText("Put someone on a date")).toBeTruthy();
+  });
+
+  it("says every date is covered and keeps Email the team from opening", async () => {
+    readTeam.mockResolvedValue(
+      read({
+        membership: { is_leader: true },
+        signups: ["2026-11-08", "2026-11-15", "2026-11-22"].map((d) => ({
+          id: d,
+          service_date: d,
+          created_by: "u9",
+          attendees: [person("u9", "Ava", "Sampleton")],
+        })),
+      }),
+    );
+    await renderTeam();
+    expect(await screen.findByText("Every date is covered.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Email the team"));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("offers Team settings with the web's notice when signing up is off", async () => {
+    readTeam.mockResolvedValue(read({ settings: null, dates: [], signups: [] }));
+    await renderTeam(["teams"]);
+    expect(await screen.findByText("Signing up is off for this team. Turn it on in Team settings.")).toBeTruthy();
+    expect(screen.getByText("Team settings")).toBeTruthy();
+    expect(screen.queryByText("Email the team")).toBeNull();
+  });
+
+  it("leaves the prayer team's roster to a leader or its lead", async () => {
+    prayerTeam.mockResolvedValue("t1");
+    await renderTeam(["teams"]);
+    expect(await screen.findByText("Only a leader or the team's lead changes who is on the prayer team.")).toBeTruthy();
+    expect(screen.queryByText("Team members")).toBeNull();
+  });
+
+  it("treats every team as the prayer team when that can't be read", async () => {
+    prayerTeam.mockRejectedValue(new Error("down"));
+    await renderTeam(["teams"]);
+    expect(
+      await screen.findByText("Couldn't check which team is the prayer team. Reload the page to change who is on this team."),
+    ).toBeTruthy();
+  });
+
+  it("removes someone from the team only once the alert is confirmed, in the web's words", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(0));
+    readTeam.mockResolvedValue(read({ membership: { is_leader: true } }));
+    await renderTeam();
+    await fireEvent.press(await screen.findByLabelText("Actions for Noah Sampleton"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Remove from team", "Cancel"]);
+    const [title, message, buttons] = alert.mock.calls[0];
+    expect([title, message]).toEqual(["Remove Noah Sampleton from Serving Team?", "They stay in Group A."]);
+    expect(setMember).not.toHaveBeenCalled();
+    await act(async () => buttons?.[1].onPress?.());
+    expect(setMember).toHaveBeenCalledWith({ id: "u3", name: "Noah Sampleton" }, { id: "t1", name: "Serving Team" }, false);
+    expect(await screen.findByText("Removed Noah Sampleton from Serving Team.")).toBeTruthy();
+    alert.mockRestore();
+    sheet.mockRestore();
   });
 });

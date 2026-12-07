@@ -4,18 +4,26 @@
 import type {
   ServingBackend,
   ServingIndexRead,
+  ServingLinkMode,
   ServingPerson,
   ServingSettings,
   ServingSignup,
   ServingTeam,
   ServingTeamRead,
+  ServingTeamRow,
+  ServingTeamSettings,
+  TeamRosterMember,
+  TeamRosterPerson,
 } from "@/data/servingBackend";
+import { emailSentCopy } from "@/data/servingTeamWrites";
 import { managesTeams } from "@/data/servingBackend";
 import { bookingMessage, type BookedDate, type BookingOutcome } from "@/shared/bookingOutcome";
 import { failureMessage } from "@/shared/errorCopy";
 import { servingCards, teamCoverage } from "@/shared/servingCards";
 import { formatMonthDay, pastServiceDates, teamServiceDates, todayIn, upcomingServiceDates } from "@/shared/servingDates";
-import { spouseFirstName } from "@/shared/servingDisplay";
+import { personName, spouseFirstName } from "@/shared/servingDisplay";
+
+import { servingTally } from "@/data/servingTeamReads";
 
 import { demoStoredPhoto } from "./photos";
 import { DEMO_GROUPS, DEMO_PEOPLE } from "./seedPeople";
@@ -26,14 +34,16 @@ const GROUP_A = DEMO_GROUPS[0].id;
 export const DEMO_SERVING_TEAM = "b0000000-0000-0000-0000-000000000001";
 const WELCOME_TEAM = "b0000000-0000-0000-0000-000000000002";
 
-const TEAMS: (ServingTeam & { group_id: string })[] = [
+const TEAMS: (ServingTeamRow & { group_id: string })[] = [
   {
     id: DEMO_SERVING_TEAM,
     group_id: GROUP_A,
     name: "Serving Team",
     description: "Signs up to serve on Sundays",
     color: "#7C9885",
+    icon: "hand-helping",
     is_serving_role: true,
+    display_order: 0,
   },
   {
     id: WELCOME_TEAM,
@@ -41,7 +51,9 @@ const TEAMS: (ServingTeam & { group_id: string })[] = [
     name: "Welcome Team",
     description: "Greets people at the door",
     color: null,
+    icon: "users",
     is_serving_role: true,
+    display_order: 1,
   },
 ];
 
@@ -50,8 +62,17 @@ export function demoTeamGroup(teamId: string): string | null {
   return TEAMS.find((t) => t.id === teamId)?.group_id ?? null;
 }
 
-const SETTINGS: Record<string, ServingSettings> = {
-  [DEMO_SERVING_TEAM]: { enabled: true, schedule: "rolling", window_weeks: 8, date_from: null, date_to: null, extra_weeks: 2 },
+const SETTINGS: Record<string, ServingTeamSettings> = {
+  [DEMO_SERVING_TEAM]: {
+    enabled: true,
+    schedule: "rolling",
+    window_weeks: 8,
+    date_from: null,
+    date_to: null,
+    extra_weeks: 2,
+    reminder_days: [4, 5],
+    send_hour: null,
+  },
 };
 
 const id = (first: string, last: string) => DEMO_PEOPLE.find((p) => p.first_name === first && p.last_name === last)!.id;
@@ -92,6 +113,10 @@ export type DemoServingPeople = {
   household: (profileId: string) => { family_id: string | null; relationship: string };
 };
 
+/** Each seeded group's members, and whether each can sign in. */
+const groupMembers = (groupId: string) => DEMO_PEOPLE.filter((p) => p.groups.some((g) => g.id === groupId));
+const hasLogin = (profileId: string) => DEMO_PEOPLE.find((p) => p.id === profileId)?.email != null;
+
 const SEEDED: DemoServingPeople = {
   name: (profileId) => {
     const p = DEMO_PEOPLE.find((person) => person.id === profileId);
@@ -105,6 +130,23 @@ const SEEDED: DemoServingPeople = {
 
 export function createDemoServing(me: () => string, people: DemoServingPeople = SEEDED): ServingBackend {
   const named = (profileId: string): ServingPerson => ({ id: profileId, ...people.name(profileId) });
+  // Each backend holds its own copy, so a session's changes to teams start from the seed.
+  let teamRows = TEAMS.map((t) => ({ ...t }));
+  const rosters: Record<string, { profile_id: string; is_leader: boolean }[]> = Object.fromEntries(
+    Object.entries(ROSTERS).map(([teamId, rows]) => [teamId, rows.map((r) => ({ ...r }))]),
+  );
+  const settingsOf: Record<string, ServingTeamSettings> = Object.fromEntries(
+    Object.entries(SETTINGS).map(([teamId, row]) => [teamId, { ...row, reminder_days: [...row.reminder_days] }]),
+  );
+  let linkMode: ServingLinkMode = "signed";
+  let nextTeam = 2;
+  const rosterPerson = (profileId: string): TeamRosterPerson => ({
+    ...named(profileId),
+    avatar_url: demoStoredPhoto(profileId),
+    ...people.household(profileId),
+    has_login: hasLogin(profileId),
+  });
+  const byName = (a: ServingPerson, b: ServingPerson) => personName(a).localeCompare(personName(b));
   const today = () => todayIn(ZONE);
   const upcoming = upcomingServiceDates(8, today());
   const past = pastServiceDates("2000-01-01", today()).slice(0, 3);
@@ -123,14 +165,28 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
     stored(upcoming[2], CHLOE, [CHLOE]),
   ];
 
-  const inGroup = (groupId: string) => TEAMS.filter((t) => t.group_id === groupId);
+  const inGroup = (groupId: string) =>
+    teamRows.filter((t) => t.group_id === groupId).sort((a, b) => a.display_order - b.display_order);
+  const servingSettings = (teamId: string): ServingSettings | undefined => {
+    const row = settingsOf[teamId];
+    if (!row) return undefined;
+    const { reminder_days: _days, send_hour: _hour, ...settings } = row;
+    return settings;
+  };
   const signup = (s: Stored): ServingSignup => ({
     id: s.id,
     service_date: s.service_date,
     created_by: s.created_by,
     attendees: s.attendeeIds.map(named),
   });
-  const membership = (teamId: string) => ROSTERS[teamId]?.find((m) => m.profile_id === me()) ?? null;
+  const membership = (teamId: string) => rosters[teamId]?.find((m) => m.profile_id === me()) ?? null;
+  const teamOf = (team: ServingTeamRow & { group_id: string }): ServingTeam => ({
+    id: team.id,
+    name: team.name,
+    description: team.description,
+    color: team.color,
+    is_serving_role: team.is_serving_role,
+  });
 
   return {
     async servingOffered(_viewer, group) {
@@ -138,11 +194,12 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
     },
 
     async servingTeams(_viewer, group): Promise<ServingIndexRead> {
-      const teams = inGroup(group.groupId);
+      const teams = inGroup(group.groupId).map(teamOf);
       const read: ServingIndexRead = { today: today(), teams, settings: {}, rosters: {}, memberships: {}, covered: {} };
       for (const team of teams) {
-        if (SETTINGS[team.id]) read.settings[team.id] = SETTINGS[team.id];
-        read.rosters[team.id] = (ROSTERS[team.id] ?? []).map((m) => ({
+        const settings = servingSettings(team.id);
+        if (settings) read.settings[team.id] = settings;
+        read.rosters[team.id] = (rosters[team.id] ?? []).map((m) => ({
           ...named(m.profile_id),
           avatar_url: demoStoredPhoto(m.profile_id),
           is_leader: m.is_leader,
@@ -155,9 +212,10 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
     },
 
     async servingTeam(_viewer, group, teamId): Promise<ServingTeamRead | null> {
-      const team = inGroup(group.groupId).find((t) => t.id === teamId);
-      if (!team) return null;
-      const settings = SETTINGS[teamId] ?? null;
+      const row = inGroup(group.groupId).find((t) => t.id === teamId);
+      if (!row) return null;
+      const team = teamOf(row);
+      const settings = servingSettings(teamId) ?? null;
       const own = membership(teamId);
       if (!settings?.enabled && !(managesTeams(group) || own?.is_leader)) return null;
       const dates = settings ? teamServiceDates(settings, today()) : [];
@@ -165,7 +223,7 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
       const couple = (relationship: string) => relationship === "primary" || relationship === "spouse";
       const spouse =
         self.family_id && couple(self.relationship)
-          ? (ROSTERS[teamId] ?? [])
+          ? (rosters[teamId] ?? [])
               .map((m) => ({ id: m.profile_id, ...people.household(m.profile_id) }))
               .find((p) => p.id !== me() && p.family_id === self.family_id && couple(p.relationship))
           : undefined;
@@ -220,13 +278,13 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
 
     async servingHome(viewer, group) {
       if (group.isLeader) return [];
-      const teams = inGroup(group.groupId).filter((t) => SETTINGS[t.id]?.enabled);
+      const teams = inGroup(group.groupId).filter((t) => settingsOf[t.id]?.enabled);
       const coverage = teamCoverage(
-        teams.map((t) => ({ ...SETTINGS[t.id], team_id: t.id, teams: { name: t.name } })),
+        teams.map((t) => ({ ...servingSettings(t.id)!, team_id: t.id, teams: { name: t.name } })),
         signups.map((s) => ({
           team_id: s.team_id,
           service_date: s.service_date,
-          teams: { name: TEAMS.find((t) => t.id === s.team_id)!.name },
+          teams: { name: teamRows.find((t) => t.id === s.team_id)?.name ?? "" },
           serving_signup_attendees: s.attendeeIds.map((profile_id) => ({ profile_id })),
         })),
         viewer.userId,
@@ -234,6 +292,148 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
       );
       const myTeamIds = teams.filter((t) => membership(t.id)).map((t) => t.id);
       return servingCards(coverage, myTeamIds, group.groupId, today());
+    },
+
+    async servingPrayerTeam() {
+      return null;
+    },
+
+    async servingTeamRoster(_viewer, group, teamId) {
+      const rows = rosters[teamId] ?? [];
+      const onTeam = new Set(rows.map((r) => r.profile_id));
+      const members: TeamRosterMember[] = rows
+        .map((r) => ({ ...rosterPerson(r.profile_id), is_leader: r.is_leader }))
+        .sort((a, b) => (a.is_leader !== b.is_leader ? (a.is_leader ? -1 : 1) : byName(a, b)));
+      const candidates = groupMembers(group.groupId)
+        .filter((p) => !onTeam.has(p.id))
+        .map((p) => rosterPerson(p.id))
+        .sort(byName);
+      return { members, candidates, hiddenCount: 0 };
+    },
+
+    async servingSetMember(person, team, member) {
+      const rows = rosters[team.id] ?? [];
+      if (member) {
+        if (rows.some((r) => r.profile_id === person.id)) {
+          return { ok: false, message: `${person.name} is already on ${team.name}.` };
+        }
+        rosters[team.id] = [...rows, { profile_id: person.id, is_leader: false }];
+        return { ok: true, message: `Added ${person.name} to ${team.name}.` };
+      }
+      if (!rows.some((r) => r.profile_id === person.id)) {
+        return { ok: false, message: failureMessage(`remove ${person.name} from ${team.name}`) };
+      }
+      rosters[team.id] = rows.filter((r) => r.profile_id !== person.id);
+      return { ok: true, message: `Removed ${person.name} from ${team.name}.` };
+    },
+
+    async servingSetLead(teamId, profileId, lead) {
+      const row = rosters[teamId]?.find((r) => r.profile_id === profileId);
+      if (!row) return { ok: false, message: failureMessage("change the team lead") };
+      row.is_leader = lead;
+      return { ok: true, message: "" };
+    },
+
+    async servingTeamSettings(_viewer, teamId) {
+      const row = settingsOf[teamId];
+      return row ? { ...row, reminder_days: [...row.reminder_days] } : null;
+    },
+
+    async servingSaveSettings(_viewer, teamId, input) {
+      settingsOf[teamId] = {
+        ...input,
+        date_from: input.schedule === "set" ? input.date_from : null,
+        date_to: input.schedule === "set" ? input.date_to : null,
+      };
+      return { ok: true, message: "Team settings saved." };
+    },
+
+    async servingEmailReach(teamId) {
+      return (rosters[teamId] ?? []).filter((r) => hasLogin(r.profile_id)).length;
+    },
+
+    async servingEmailTeam(teamId) {
+      if (!settingsOf[teamId]?.enabled) return { ok: false, message: failureMessage("email the team", 404) };
+      // The demo sends nothing; it answers as the web app would.
+      return { ok: true, message: emailSentCopy((rosters[teamId] ?? []).filter((r) => hasLogin(r.profile_id)).length) };
+    },
+
+    async servingTeamsAdmin(_viewer, group) {
+      const teams = inGroup(group.groupId).map(({ group_id: _group, ...team }) => team);
+      const counts: Record<string, number> = {};
+      const settings: Record<string, ServingTeamSettings> = {};
+      for (const team of teams) {
+        if (rosters[team.id]?.length) counts[team.id] = rosters[team.id].length;
+        if (settingsOf[team.id]) settings[team.id] = { ...settingsOf[team.id] };
+      }
+      const ledTeamIds = Object.entries(rosters)
+        .filter(([, rows]) => rows.some((r) => r.profile_id === me() && r.is_leader))
+        .map(([teamId]) => teamId);
+      return { teams, counts, settings, prayerTeamId: null, ledTeamIds, linkMode };
+    },
+
+    async servingSaveTeam(groupId, teamId, form, nextOrder) {
+      if (!form.name.trim()) return { ok: false, message: "Team name is required." };
+      const fields = {
+        name: form.name.trim(),
+        description: form.description.trim() || null,
+        color: form.color || null,
+        icon: form.icon || null,
+        is_serving_role: form.is_serving_role,
+      };
+      if (teamId) {
+        const row = teamRows.find((t) => t.id === teamId && t.group_id === groupId);
+        if (!row) return { ok: false, message: failureMessage("save the team") };
+        Object.assign(row, fields);
+        return { ok: true, message: "Team updated." };
+      }
+      const id = `b0000000-0000-0000-0000-${String(++nextTeam).padStart(12, "0")}`;
+      teamRows = [...teamRows, { id, group_id: groupId, display_order: nextOrder, ...fields }];
+      return { ok: true, message: "Team added." };
+    },
+
+    async servingDeleteTeam(groupId, teamId) {
+      if (!teamRows.some((t) => t.id === teamId && t.group_id === groupId)) {
+        return { ok: false, message: failureMessage("delete the team") };
+      }
+      teamRows = teamRows.filter((t) => t.id !== teamId);
+      delete rosters[teamId];
+      delete settingsOf[teamId];
+      signups = signups.filter((s) => s.team_id !== teamId);
+      return { ok: true, message: "Team deleted." };
+    },
+
+    async servingMoveTeam(groupId, team, other) {
+      const a = teamRows.find((t) => t.id === team.id && t.group_id === groupId);
+      const b = teamRows.find((t) => t.id === other.id && t.group_id === groupId);
+      if (!a || !b) return { ok: false, message: failureMessage("reorder teams") };
+      a.display_order = other.display_order;
+      b.display_order = team.display_order;
+      return { ok: true, message: "" };
+    },
+
+    async servingSaveLinkMode(_viewer, _groupId, mode) {
+      linkMode = mode;
+      return { ok: true, message: "Email setting saved." };
+    },
+
+    async servingStats(_viewer, group, start, end) {
+      const teams = inGroup(group.groupId)
+        .filter((t) => settingsOf[t.id]?.enabled)
+        .map((t) => ({ team_id: t.id, name: t.name }));
+      const ids = new Set(teams.map((t) => t.team_id));
+      const counted = signups.filter(
+        (s) => ids.has(s.team_id) && (!start || s.service_date >= start) && (!end || s.service_date <= end),
+      );
+      return {
+        teams,
+        rows: servingTally(
+          counted.map((s) => ({
+            team_id: s.team_id,
+            serving_signup_attendees: s.attendeeIds.map((profile_id) => ({ profile_id, profiles: people.name(profile_id) })),
+          })),
+        ),
+      };
     },
   };
 }

@@ -1,0 +1,355 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { ReadError } from "./backend";
+import { readEmailReach, readPrayerTeam, readServingStats, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
+import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
+import type { GroupMembership, Viewer } from "./types";
+
+type Result = { data: unknown; error: unknown; status?: number };
+type Call = { table: string; select: string; filters: [method: string, ...args: unknown[]][] };
+
+const ok = (data: unknown): Result => ({ data, error: null, status: 200 });
+const failed: Result = { data: null, error: { message: "boom" }, status: 500 };
+
+/** A client that answers each table's queries in the order given, recording what each one asked. */
+function stubClient(results: Record<string, Result[]>, rpc?: Result) {
+  const calls: Call[] = [];
+  const left: Record<string, Result[]> = Object.fromEntries(Object.entries(results).map(([t, r]) => [t, [...r]]));
+  const query = (call: Call): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_, key) => {
+          if (key === "then") {
+            return (resolve: (r: Result) => void) => resolve(left[call.table]?.shift() ?? ok(null));
+          }
+          return (...args: unknown[]) => {
+            if (key === "select") call.select = String(args[0]);
+            else call.filters.push([String(key), ...args]);
+            return query(call);
+          };
+        },
+      },
+    );
+  const client = {
+    from: (table: string) => {
+      const call: Call = { table, select: "", filters: [] };
+      calls.push(call);
+      return query(call);
+    },
+    rpc: jest.fn(async () => rpc ?? ok(null)),
+    auth: { getSession: async () => ({ data: { session: { access_token: "token" } }, error: null }) },
+  } as unknown as SupabaseClient;
+  return { client, calls };
+}
+
+const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: true, permissions: [], color: "#B85C38" };
+const profile = (id: string, first: string, over: Record<string, unknown> = {}) => ({
+  id,
+  role: "member",
+  first_name: first,
+  last_name: "Sampleton",
+  preferred_name: null,
+  suffix: null,
+  avatar_url: null,
+  family_id: null,
+  relationship: "primary",
+  has_login: true,
+  ...over,
+});
+
+const scopedToOrg = (calls: Call[]) => calls.every((c) => c.filters.some(([m, col, v]) => m === "eq" && col === "org_id" && v === "o1"));
+
+describe("readTeamRoster", () => {
+  it("lists team leads first, leaves pending people out, counts hidden ones, and offers the rest of the group", async () => {
+    const { client, calls } = stubClient({
+      team_members: [
+        ok([
+          { is_leader: false, profiles: profile("p2", "Noah") },
+          { is_leader: true, profiles: profile("p1", "Ava") },
+          { is_leader: false, profiles: profile("p3", "Pat", { role: "pending" }) },
+          { is_leader: false, profiles: null },
+        ]),
+      ],
+      group_members: [
+        ok([
+          { profiles: profile("p1", "Ava") },
+          { profiles: profile("p4", "Zed", { has_login: false }) },
+          { profiles: profile("p5", "Bea") },
+          { profiles: profile("p6", "Pending", { role: "pending" }) },
+          { profiles: null },
+        ]),
+      ],
+    });
+    const read = await readTeamRoster(client, viewer, group, "t1");
+    expect(read.members.map((m) => [m.id, m.is_leader])).toEqual([
+      ["p1", true],
+      ["p2", false],
+    ]);
+    expect(read.candidates.map((c) => [c.id, c.has_login])).toEqual([
+      ["p5", true],
+      ["p4", false],
+    ]);
+    expect(read.hiddenCount).toBe(1);
+    expect(scopedToOrg(calls)).toBe(true);
+    for (const call of calls) {
+      expect(call.select).not.toMatch(/email|\*/);
+    }
+  });
+
+  it("fails the read rather than showing an empty roster", async () => {
+    const { client } = stubClient({ team_members: [failed], group_members: [ok([])] });
+    await expect(readTeamRoster(client, viewer, group, "t1")).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("readPrayerTeam", () => {
+  it("is null for a group without one, the team's id when it is set, and throws when it can't be read", async () => {
+    expect(await readPrayerTeam(stubClient({ group_settings: [ok(null)] }).client, viewer, group)).toBeNull();
+    expect(
+      await readPrayerTeam(stubClient({ group_settings: [ok({ prayer_team_id: "t9" })], teams: [ok({ id: "t9" })] }).client, viewer, group),
+    ).toBe("t9");
+    await expect(readPrayerTeam(stubClient({ group_settings: [failed] }).client, viewer, group)).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("readTeamsAdmin", () => {
+  const team = (id: string, order: number) => ({ id, name: id, description: null, color: null, icon: null, is_serving_role: true, display_order: order });
+
+  it("counts each team's members, keys settings by team and reads the serving email setting", async () => {
+    const { client, calls } = stubClient({
+      teams: [ok([team("t1", 0), team("t2", 1)])],
+      group_settings: [ok({ prayer_team_id: null }), ok({ serving_link_mode: "login" })],
+      team_members: [ok([{ team_id: "t2" }]), ok([{ team_id: "t1" }, { team_id: "t1" }, { team_id: "t2" }])],
+      serving_team_settings: [ok([{ team_id: "t1", enabled: true, reminder_days: null, schedule: "rolling", window_weeks: 8, date_from: null, date_to: null, extra_weeks: null, send_hour: null }])],
+    });
+    const read = await readTeamsAdmin(client, viewer, group);
+    expect(read.counts).toEqual({ t1: 2, t2: 1 });
+    expect(read.ledTeamIds).toEqual(["t2"]);
+    expect(read.prayerTeamId).toBeNull();
+    expect(read.linkMode).toBe("login");
+    expect(read.settings.t1).toMatchObject({ reminder_days: [4, 5], extra_weeks: 0, send_hour: null });
+    expect(scopedToOrg(calls)).toBe(true);
+  });
+
+  it("keeps the prayer team unknown and the email setting unread when their reads fail", async () => {
+    const { client } = stubClient({ teams: [ok([])], group_settings: [failed, failed], team_members: [ok([])] });
+    const read = await readTeamsAdmin(client, viewer, group);
+    expect(read.prayerTeamId).toBeUndefined();
+    expect(read.linkMode).toBeNull();
+  });
+
+  it("takes a group with no stored setting as signed links", async () => {
+    const { client } = stubClient({ teams: [ok([])], group_settings: [ok(null), ok(null)], team_members: [ok([])] });
+    expect((await readTeamsAdmin(client, viewer, group)).linkMode).toBe("signed");
+  });
+});
+
+describe("readEmailReach", () => {
+  it("asks the server how many the email reaches, and says nothing when it can't", async () => {
+    const reached = stubClient({}, ok(3));
+    expect(await readEmailReach(reached.client, "t1")).toBe(3);
+    expect(reached.client.rpc).toHaveBeenCalledWith("serving_team_email_count", { _team_id: "t1" });
+    expect(await readEmailReach(stubClient({}, failed).client, "t1")).toBeNull();
+  });
+});
+
+describe("Who has served", () => {
+  const attendee = (id: string, first: string) => ({ profile_id: id, profiles: { first_name: first, last_name: "Sampleton", preferred_name: null, suffix: null } });
+
+  it("counts each attendee's turns by team, most first, then by name", () => {
+    expect(
+      servingTally([
+        { team_id: "t1", serving_signup_attendees: [attendee("p1", "Ava"), attendee("p2", "Noah")] },
+        { team_id: "t2", serving_signup_attendees: [attendee("p2", "Noah")] },
+        { team_id: "t1", serving_signup_attendees: [{ profile_id: "p3", profiles: null }] },
+      ]),
+    ).toEqual([
+      { profileId: "p2", name: "Noah Sampleton", counts: { t1: 1, t2: 1 }, total: 2 },
+      { profileId: "p1", name: "Ava Sampleton", counts: { t1: 1 }, total: 1 },
+    ]);
+  });
+
+  it("reads only the teams that let people sign up, within the range", async () => {
+    const { client, calls } = stubClient({
+      serving_team_settings: [ok([{ team_id: "t1", teams: { name: "Serving Team" } }])],
+      serving_signups: [ok([])],
+    });
+    const read = await readServingStats(client, viewer, group, "2026-01-01", "2026-12-31");
+    expect(read).toEqual({ teams: [{ team_id: "t1", name: "Serving Team" }], rows: [] });
+    const signups = calls.find((c) => c.table === "serving_signups")!;
+    expect(signups.filters).toEqual(
+      expect.arrayContaining([
+        ["gte", "service_date", "2026-01-01"],
+        ["lte", "service_date", "2026-12-31"],
+      ]),
+    );
+    expect(scopedToOrg(calls)).toBe(true);
+  });
+});
+
+describe("roster writes", () => {
+  const ava = { id: "p1", name: "Ava Sampleton" };
+  const team = { id: "t1", name: "Serving Team" };
+
+  it("adds and removes in the web's words", async () => {
+    expect(await setTeamMember(stubClient({ team_members: [ok([{ profile_id: "p1" }])] }).client, ava, team, true)).toEqual({
+      ok: true,
+      message: "Added Ava Sampleton to Serving Team.",
+    });
+    expect(await setTeamMember(stubClient({ team_members: [ok([{ profile_id: "p1" }])] }).client, ava, team, false)).toEqual({
+      ok: true,
+      message: "Removed Ava Sampleton from Serving Team.",
+    });
+  });
+
+  it("takes a write that touched no row as refused", async () => {
+    expect(await setTeamMember(stubClient({ team_members: [ok([])] }).client, ava, team, false)).toEqual({
+      ok: false,
+      message: "Couldn't remove Ava Sampleton from Serving Team. Try again.",
+    });
+    expect(await setTeamLead(stubClient({ team_members: [ok([])] }).client, "t1", "p1", true)).toEqual({
+      ok: false,
+      message: "Couldn't change the team lead. Try again.",
+    });
+  });
+
+  it("says someone is already on the team", async () => {
+    const { client } = stubClient({ team_members: [{ data: null, error: { code: "23505" }, status: 409 }] });
+    expect(await setTeamMember(client, ava, team, true)).toEqual({ ok: false, message: "Ava Sampleton is already on Serving Team." });
+  });
+
+  it("changes the lead on the one row", async () => {
+    const { client, calls } = stubClient({ team_members: [ok([{ profile_id: "p1" }])] });
+    expect(await setTeamLead(client, "t1", "p1", true)).toEqual({ ok: true, message: "" });
+    expect(calls[0].filters).toEqual([
+      ["update", { is_leader: true }],
+      ["eq", "profile_id", "p1"],
+      ["eq", "team_id", "t1"],
+    ]);
+  });
+});
+
+describe("team settings", () => {
+  const input = {
+    enabled: true,
+    reminder_days: [4, 5],
+    schedule: "rolling" as const,
+    window_weeks: 6,
+    date_from: "2026-01-04",
+    date_to: "2026-02-01",
+    extra_weeks: 1,
+    send_hour: null,
+  };
+
+  it("saves the row the web dialog saves, dropping the dates for a rolling team", async () => {
+    const { client, calls } = stubClient({ serving_team_settings: [ok([{ team_id: "t1" }])] });
+    expect(await saveTeamSettings(client, viewer, "t1", input)).toEqual({ ok: true, message: "Team settings saved." });
+    expect(calls[0].filters[0]).toEqual([
+      "upsert",
+      { team_id: "t1", enabled: true, reminder_days: [4, 5], schedule: "rolling", window_weeks: 6, date_from: null, date_to: null, extra_weeks: 1, send_hour: null, updated_by: "u1" },
+    ]);
+  });
+
+  it("refuses a save that touched no row", async () => {
+    expect(await saveTeamSettings(stubClient({ serving_team_settings: [ok([])] }).client, viewer, "t1", input)).toEqual({
+      ok: false,
+      message: "Couldn't save the team settings. Try again.",
+    });
+  });
+});
+
+describe("emailTeam", () => {
+  function respond(status: number, body: unknown) {
+    const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  it("asks the web app to send it, as the member, and says how many it reached", async () => {
+    const fetchMock = respond(200, { sent: 3, openDates: [] });
+    expect(await emailTeam(stubClient({}).client, "t1", "  Thanks!  ")).toEqual({ ok: true, message: "Email sent to 3 team members." });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/serving\/broadcast$/);
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token");
+    expect(JSON.parse(init?.body as string)).toEqual({ groupId: "t1", message: "Thanks!" });
+  });
+
+  it("sends no note when none was written, and names one member in the singular", async () => {
+    const fetchMock = respond(200, { sent: 1 });
+    expect(await emailTeam(stubClient({}).client, "t1", "  ")).toEqual({ ok: true, message: "Email sent to 1 team member." });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ groupId: "t1" });
+  });
+
+  it.each([
+    [403, "Couldn't email the team. You don't have permission to do that."],
+    [429, "Couldn't email the team. Wait a minute, then try again."],
+    [404, "Couldn't email the team. Try again."],
+  ])("gives the web's words for %s", async (status, message) => {
+    respond(status, { error: "x" });
+    expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({ ok: false, message });
+  });
+
+  it("takes a page that is not the route's answer as a failure", async () => {
+    respond(200, { html: true });
+    expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({ ok: false, message: "Couldn't email the team. Try again." });
+  });
+});
+
+describe("team writes", () => {
+  const form = { name: "  Greeters ", description: " ", color: "#112233", icon: "users", is_serving_role: false };
+
+  it("adds a team at the next place, with the web's payload", async () => {
+    const { client, calls } = stubClient({ teams: [ok([{ id: "t9" }])] });
+    expect(await saveTeam(client, "g1", null, form, 3)).toEqual({ ok: true, message: "Team added." });
+    expect(calls[0].filters[0]).toEqual([
+      "insert",
+      { name: "Greeters", description: null, color: "#112233", icon: "users", is_serving_role: false, group_id: "g1", display_order: 3 },
+    ]);
+  });
+
+  it("needs a name", async () => {
+    const { client, calls } = stubClient({});
+    expect(await saveTeam(client, "g1", null, { ...form, name: " " }, 0)).toEqual({ ok: false, message: "Team name is required." });
+    expect(calls).toEqual([]);
+  });
+
+  it("saves and deletes only within the group, and refuses when nothing was touched", async () => {
+    const saved = stubClient({ teams: [ok([{ id: "t1" }])] });
+    expect(await saveTeam(saved.client, "g1", "t1", form, 0)).toEqual({ ok: true, message: "Team updated." });
+    expect(saved.calls[0].filters.slice(1)).toEqual([
+      ["eq", "id", "t1"],
+      ["eq", "group_id", "g1"],
+    ]);
+    const removed = stubClient({ teams: [ok([{ id: "t1" }])] });
+    expect(await deleteTeam(removed.client, "g1", "t1")).toEqual({ ok: true, message: "Team deleted." });
+    expect(removed.calls[0].filters).toEqual([["delete"], ["eq", "id", "t1"], ["eq", "group_id", "g1"]]);
+    expect(await deleteTeam(stubClient({ teams: [ok([])] }).client, "g1", "t1")).toEqual({
+      ok: false,
+      message: "Couldn't delete the team. Try again.",
+    });
+  });
+
+  it("swaps two teams' places", async () => {
+    const a = { id: "a", name: "A", description: null, color: null, icon: null, is_serving_role: false, display_order: 0 };
+    const b = { ...a, id: "b", name: "B", display_order: 1 };
+    const { client, calls } = stubClient({ teams: [ok([{ id: "a" }]), ok([{ id: "b" }])] });
+    expect(await moveTeam(client, "g1", a, b)).toEqual({ ok: true, message: "" });
+    expect(calls.map((c) => c.filters[0])).toEqual([
+      ["update", { display_order: 1 }],
+      ["update", { display_order: 0 }],
+    ]);
+    expect(await moveTeam(stubClient({ teams: [ok([{ id: "a" }]), ok([])] }).client, "g1", a, b)).toEqual({
+      ok: false,
+      message: "Couldn't reorder teams. Try again.",
+    });
+  });
+
+  it("saves the serving email setting", async () => {
+    const { client, calls } = stubClient({ group_settings: [ok([{ group_id: "g1" }])] });
+    expect(await saveLinkMode(client, viewer, "g1", "login")).toEqual({ ok: true, message: "Email setting saved." });
+    expect(calls[0].filters[0]).toEqual(["upsert", expect.objectContaining({ group_id: "g1", serving_link_mode: "login", updated_by: "u1" })]);
+  });
+});

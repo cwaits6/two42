@@ -4,7 +4,6 @@ import { ActionSheetIOS, Alert, Share } from "react-native";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 
 import { AddInviteLink } from "./AddInviteLink";
 import { AddMember } from "./AddMember";
@@ -137,8 +136,8 @@ describe("Group settings", () => {
     await withGroup(<GroupSettings />);
     await fireEvent.press(await screen.findByLabelText("Requests, 2 waiting"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/requests");
-    await fireEvent.press(screen.getByLabelText("Teams, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/settings/teams");
+    await fireEvent.press(screen.getByLabelText("Teams"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/teams");
   });
 });
 

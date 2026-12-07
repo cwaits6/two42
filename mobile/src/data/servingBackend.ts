@@ -74,6 +74,67 @@ export type ServingSignUpInput = {
 /** Both carry the words to show: what was booked, or why nothing was. */
 export type ServingWriteResult = { ok: boolean; message: string };
 
+/** Someone a team's roster lists or offers to add. */
+export type TeamRosterPerson = ServingPerson & {
+  avatar_url: string | null;
+  family_id: string | null;
+  relationship: string | null;
+  /** False for a member a leader added who cannot sign in. */
+  has_login: boolean;
+};
+
+export type TeamRosterMember = TeamRosterPerson & { is_leader: boolean };
+
+export type TeamRosterRead = {
+  /** Team leads first, then by name. */
+  members: TeamRosterMember[];
+  /** The group's members who are not on the team, by name. */
+  candidates: TeamRosterPerson[];
+  /** People on the team whose profiles the viewer can't read. */
+  hiddenCount: number;
+};
+
+/** A team's whole serving_team_settings row, as Team settings edits it. */
+export type ServingTeamSettings = ServingSettings & { reminder_days: number[]; send_hour: number | null };
+
+export type ServingSettingsInput = Omit<ServingTeamSettings, "send_hour"> & {
+  /** Stored only once someone picks an hour, so an untouched team stays "not chosen". */
+  send_hour: number | null;
+};
+
+/** A team as the Teams page lists and edits it. */
+export type ServingTeamRow = ServingTeam & { icon: string | null; display_order: number };
+
+export type ServingLinkMode = "signed" | "login";
+
+export type ServingTeamsAdminRead = {
+  teams: ServingTeamRow[];
+  /** People on each team, by team id. */
+  counts: Record<string, number>;
+  settings: Record<string, ServingTeamSettings>;
+  /** The group's prayer team: null when it has none, undefined when it couldn't be read. */
+  prayerTeamId: string | null | undefined;
+  /** The teams the viewer leads. */
+  ledTeamIds: string[];
+  /** The group's serving email setting; null when it couldn't be read. */
+  linkMode: ServingLinkMode | null;
+};
+
+export type TeamFormInput = {
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  is_serving_role: boolean;
+};
+
+export type ServingStatsRead = {
+  /** The group's teams that let people sign up. */
+  teams: { team_id: string; name: string }[];
+  /** Most turns first, then by name. */
+  rows: { profileId: string; name: string; counts: Record<string, number>; total: number }[];
+};
+
 export type ServingBackend = {
   /** Whether the Group tab lists Serving: the viewer is on a team in the group, or manages its teams. */
   servingOffered(viewer: Viewer, group: GroupMembership): Promise<boolean>;
@@ -85,6 +146,26 @@ export type ServingBackend = {
   servingCancel(signupId: string): Promise<ServingWriteResult>;
   /** Home's cards for the teams the viewer is on that have an open date; none for a leader. */
   servingHome(viewer: Viewer, group: GroupMembership): Promise<ServingCard[]>;
+  /** The group's prayer team id, or null when it has none; throws when it can't be read. */
+  servingPrayerTeam(viewer: Viewer, group: GroupMembership): Promise<string | null>;
+  servingTeamRoster(viewer: Viewer, group: GroupMembership, teamId: string): Promise<TeamRosterRead>;
+  servingSetMember(person: { id: string; name: string }, team: { id: string; name: string }, member: boolean): Promise<ServingWriteResult>;
+  servingSetLead(teamId: string, profileId: string, lead: boolean): Promise<ServingWriteResult>;
+  /** Null for a team whose settings were never saved. */
+  servingTeamSettings(viewer: Viewer, teamId: string): Promise<ServingTeamSettings | null>;
+  servingSaveSettings(viewer: Viewer, teamId: string, input: ServingSettingsInput): Promise<ServingWriteResult>;
+  /** How many people an email to the team reaches; null when that couldn't be read. */
+  servingEmailReach(teamId: string): Promise<number | null>;
+  /** Emails the team its open dates through the web app, which sends it. */
+  servingEmailTeam(teamId: string, message: string): Promise<ServingWriteResult>;
+  servingTeamsAdmin(viewer: Viewer, group: GroupMembership): Promise<ServingTeamsAdminRead>;
+  /** Adds a team when `teamId` is null, at `nextOrder`; else saves it. */
+  servingSaveTeam(groupId: string, teamId: string | null, form: TeamFormInput, nextOrder: number): Promise<ServingWriteResult>;
+  servingDeleteTeam(groupId: string, teamId: string): Promise<ServingWriteResult>;
+  /** Swaps two teams' places in the list. */
+  servingMoveTeam(groupId: string, team: ServingTeamRow, other: ServingTeamRow): Promise<ServingWriteResult>;
+  servingSaveLinkMode(viewer: Viewer, groupId: string, mode: ServingLinkMode): Promise<ServingWriteResult>;
+  servingStats(viewer: Viewer, group: GroupMembership, start: string | null, end: string | null): Promise<ServingStatsRead>;
 };
 
 /** Whoever holds the group's Teams permission; a leader holds every permission. */

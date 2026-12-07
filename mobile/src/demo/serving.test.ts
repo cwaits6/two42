@@ -80,3 +80,70 @@ describe("the demo church's serving", () => {
     await expect(createDemoServing(() => HENRY).servingHome(viewer(HENRY), group(true))).resolves.toEqual([]);
   });
 });
+
+describe("running the demo church's teams", () => {
+  const leader = group(true);
+
+  it("adds someone to a team and takes them off, in the web's words", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const before = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
+    const grace = before.candidates.find((c) => c.id === GRACE)!;
+    expect(grace.has_login).toBe(true);
+    const team = { id: DEMO_SERVING_TEAM, name: "Serving Team" };
+    await expect(serving.servingSetMember({ id: GRACE, name: "Grace Testwell" }, team, true)).resolves.toEqual({
+      ok: true,
+      message: "Added Grace Testwell to Serving Team.",
+    });
+    const after = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
+    expect(after.members.map((m) => m.id)).toContain(GRACE);
+    expect(after.candidates.map((c) => c.id)).not.toContain(GRACE);
+    await expect(serving.servingSetMember({ id: GRACE, name: "Grace Testwell" }, team, false)).resolves.toEqual({
+      ok: true,
+      message: "Removed Grace Testwell from Serving Team.",
+    });
+  });
+
+  it("lists team leads first and changes who leads", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const roster = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
+    expect(roster.members[0].is_leader).toBe(true);
+    await serving.servingSetLead(DEMO_SERVING_TEAM, CHLOE, true);
+    const led = await serving.servingTeamRoster(viewer(HENRY), leader, DEMO_SERVING_TEAM);
+    expect(led.members.filter((m) => m.is_leader).map((m) => m.id)).toContain(CHLOE);
+  });
+
+  it("saves Team settings, emails the team without sending, and keeps each backend's changes its own", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const settings = (await serving.servingTeamSettings(viewer(HENRY), DEMO_SERVING_TEAM))!;
+    await serving.servingSaveSettings(viewer(HENRY), DEMO_SERVING_TEAM, { ...settings, extra_weeks: 0, send_hour: 18 });
+    expect(await serving.servingTeamSettings(viewer(HENRY), DEMO_SERVING_TEAM)).toMatchObject({ extra_weeks: 0, send_hour: 18 });
+    expect(await createDemoServing(() => HENRY).servingTeamSettings(viewer(HENRY), DEMO_SERVING_TEAM)).toMatchObject({ extra_weeks: 2 });
+    const reach = await serving.servingEmailReach(DEMO_SERVING_TEAM);
+    await expect(serving.servingEmailTeam(DEMO_SERVING_TEAM, "")).resolves.toEqual({
+      ok: true,
+      message: `Email sent to ${reach} team members.`,
+    });
+  });
+
+  it("adds, edits, moves and deletes a team, its roster and dates going with it", async () => {
+    const serving = createDemoServing(() => HENRY);
+    const form = { name: "Greeters", description: "", color: "#B85C38", icon: "coffee", is_serving_role: false };
+    await expect(serving.servingSaveTeam(leader.groupId, null, form, 2)).resolves.toEqual({ ok: true, message: "Team added." });
+    let read = await serving.servingTeamsAdmin(viewer(HENRY), leader);
+    expect(read.teams.map((t) => t.name)).toEqual(["Serving Team", "Welcome Team", "Greeters"]);
+    expect(read.counts[DEMO_SERVING_TEAM]).toBe(4);
+    await serving.servingMoveTeam(leader.groupId, read.teams[2], read.teams[1]);
+    read = await serving.servingTeamsAdmin(viewer(HENRY), leader);
+    expect(read.teams.map((t) => t.name)).toEqual(["Serving Team", "Greeters", "Welcome Team"]);
+    await expect(serving.servingDeleteTeam(leader.groupId, DEMO_SERVING_TEAM)).resolves.toEqual({ ok: true, message: "Team deleted." });
+    read = await serving.servingTeamsAdmin(viewer(HENRY), leader);
+    expect(read.teams.map((t) => t.name)).toEqual(["Greeters", "Welcome Team"]);
+    expect((await serving.servingStats(viewer(HENRY), leader, null, null)).teams).toEqual([]);
+  });
+
+  it("counts who has served on the teams that take sign-ups", async () => {
+    const stats = await createDemoServing(() => HENRY).servingStats(viewer(HENRY), group(true), null, null);
+    expect(stats.teams).toEqual([{ team_id: DEMO_SERVING_TEAM, name: "Serving Team" }]);
+    expect(stats.rows.length).toBeGreaterThan(0);
+  });
+});
