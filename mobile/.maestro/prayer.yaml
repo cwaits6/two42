@@ -37,7 +37,11 @@ appId: app.two42.mobile
     visible: "Share with"
     timeout: 30000
 - inputText: "Pray for the picnic on Saturday."
-- hideKeyboard
+# hideKeyboard posts the form here; a tap on a heading closes the keyboard.
+- tapOn: "Share with"
+- extendedWaitUntil:
+    notVisible: "return"
+    timeout: 10000
 - tapOn: "Prayer Team"
 - assertVisible: "Prayer team requests always show your name\\."
 - takeScreenshot: ${SHOT}-1-new-request-prayer-team
@@ -76,7 +80,20 @@ appId: app.two42.mobile
     visibilityPercentage: 100
 - tapOn: "Add a comment"
 - inputText: "Praying with you."
-- hideKeyboard
+- scrollUntilVisible:
+    element: "Comments"
+    direction: UP
+    timeout: 30000
+- tapOn: "Comments"
+- extendedWaitUntil:
+    notVisible: "return"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "prayer-comment-post"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - tapOn:
     id: "prayer-comment-post"
 - extendedWaitUntil:
