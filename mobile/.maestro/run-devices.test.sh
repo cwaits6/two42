@@ -36,6 +36,9 @@ iphone-standard-links-church-admin large links.yaml $admin"
 announcements="iphone-standard-announcements-member large announcements.yaml $member
 iphone-standard-announcements-leader large announcements.yaml $leader
 iphone-standard-announcements-church-admin large announcements.yaml $admin"
+people="iphone-standard-people-member large people.yaml $member
+iphone-standard-people-leader large people.yaml $leader
+iphone-standard-people-church-admin large people.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -47,6 +50,7 @@ $account
 $events
 $links
 $announcements
+$people
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -67,6 +71,7 @@ $account
 $events
 $links
 $announcements
+$people
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -144,6 +149,15 @@ expect "a Give route" "$tabs
 $roles" "mobile/src/app/(member)/g/[groupId]/group/give/index.tsx"
 expect "a link screen" "$tabs
 $links" "mobile/src/screens/links/JoinGroup.tsx" "mobile/src/app/join/family/[token].tsx" "mobile/src/app/+native-intent.tsx"
+expect "a Group settings page" "$tabs
+$people" "mobile/src/app/(member)/g/[groupId]/group/settings/invites.tsx" "mobile/src/screens/groupSettings/LabelsList.tsx"
+expect "Add member in the Directory" "$tabs
+$roles
+$directory
+$people" "mobile/src/app/(member)/g/[groupId]/directory/add-member.tsx"
+expect "Home's To do" "$tabs
+$roles
+$people" "mobile/src/screens/home/ToDo.tsx"
 expect "a Prayer route runs the tab flow only" "$tabs" "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx"
 
 for path in \
@@ -231,6 +245,7 @@ $account
 $events
 $links
 $announcements
+$people
 iphone-standard-new-area large new-area.yaml $member
 $reduce")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in

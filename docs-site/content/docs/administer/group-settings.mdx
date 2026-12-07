@@ -12,6 +12,15 @@ sources:
   - "app/g/[groupId]/settings/permissions/**"
   - "components/directory/roster/BulkLabelBar.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/requests.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/labels.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/label.tsx"
+  - "mobile/src/screens/groupSettings/GroupSettings.tsx"
+  - "mobile/src/screens/groupSettings/sections.ts"
+  - "mobile/src/screens/groupSettings/RequestsList.tsx"
+  - "mobile/src/screens/groupSettings/LabelsList.tsx"
+  - "mobile/src/screens/groupSettings/LabelForm.tsx"
 ---
 
 ## Open Group settings
@@ -104,4 +113,10 @@ To put labels on people, open the group's Directory and choose **Label members**
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. Its **Group** tab shows **Group settings** under **Leader** to the same people, with the number of requests to join waiting, such as "2 waiting". It opens Group settings on the web. See [iPhone app](/docs/run/iphone-app#the-group-tab).
+The two42 iPhone app is in testing with a closed group through TestFlight. Its **Group** tab shows **Group settings** under **Leader** to the same people, with the number of requests to join waiting, such as "2 waiting". Group settings opens in the app, with the same sections for the same people.
+
+- **Requests** lists who asked to join, with their email and the date they asked. **Approve** adds them to the group, and **Decline** turns the request down.
+- **Invite links** adds, shares and revokes links in the app. See [Invite links](/docs/administer/invite-links#in-the-iphone-app).
+- **Labels** lists the group's labels with how many members have each. **+** opens **Add label**, with a **Label name** and, if you like, a **Color**. Tap a label for **Edit** and **Delete**; deleting it removes it from every member who has it. A label is put on someone in the Directory, with **Edit member** on their entry. See [Manage the roster](/docs/administer/groups#in-the-iphone-app).
+
+**Details**, **Privacy and joining**, **Teams** and **Permissions** say **On the web** and open those pages on the web. **Label members**, which labels several people at once, is on the web only. See [iPhone app](/docs/run/iphone-app#group-settings).

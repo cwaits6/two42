@@ -13,6 +13,7 @@ import { buildGroupHome, withReply, type HomeOpen, type WeekReply } from "@/scre
 import { NewTiles } from "@/screens/home/NewTiles";
 import { NoticeCard } from "@/screens/home/NoticeCard";
 import { StartingNow } from "@/screens/home/StartingNow";
+import { ToDo } from "@/screens/home/ToDo";
 import { replyId, WeekRows } from "@/screens/home/WeekRows";
 import { NextSupperCard } from "@/screens/homeCards/NextSupperCard";
 import { ServingCards } from "@/screens/homeCards/ServingCards";
@@ -139,6 +140,9 @@ function GroupHome() {
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);
   const openAnnouncements = () => router.push(`${base}/announcements` as Href);
   const openPrayer = () => router.navigate(`${base}/prayer` as Href);
+  // Adding an event or an announcement stays on the web until the app has its own forms.
+  const addEvent = () => void openWeb(`${base}/calendar/new`);
+  const addAnnouncement = () => void openWeb(`${base}/announcements/new`);
   const refreshAll = () => {
     tick();
     refresh();
@@ -156,11 +160,15 @@ function GroupHome() {
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
         {home?.nothingAtAll ? (
           <>
+            <ToDo refreshing={refreshing} onOpen={open} />
             <NextSupperCard refreshing={refreshing} />
             <ServingCards refreshing={refreshing} />
-            <Empty message="No upcoming events." />
+            <Empty message="No upcoming events." action={group.isLeader ? { label: "Add event", onPress: addEvent } : undefined} />
             <SectionHead title="Announcements" action="All announcements" onAction={openAnnouncements} />
-            <Empty message="No announcements yet." />
+            <Empty
+              message="No announcements yet."
+              action={group.isLeader ? { label: "Add announcement", onPress: addAnnouncement } : undefined}
+            />
             <SectionHead title="Prayer" action="All requests" onAction={openPrayer} />
             <Empty message="No prayer requests yet." />
           </>
@@ -170,6 +178,7 @@ function GroupHome() {
             {home.notices.map((notice) => (
               <NoticeCard key={notice.key} notice={notice} onOpen={open} />
             ))}
+            <ToDo refreshing={refreshing} onOpen={open} />
 
             <NextSupperCard refreshing={refreshing} />
             <ServingCards refreshing={refreshing} />
@@ -188,7 +197,12 @@ function GroupHome() {
             {home.celebrations === null ? (
               <Failed what="birthdays and anniversaries" reference={home.references.celebrations ?? ""} onRetry={refreshAll} />
             ) : null}
-            {weekEmpty ? <Empty message="Nothing on the calendar this week." /> : null}
+            {weekEmpty ? (
+              <Empty
+                message="Nothing on the calendar this week."
+                action={group.isLeader ? { label: "Add event", onPress: addEvent } : undefined}
+              />
+            ) : null}
 
             {/* The heading stays with nothing new, for its link to the group's older announcements. */}
             <SectionHead title="New in the group" action="All announcements" onAction={openAnnouncements} />
@@ -196,6 +210,8 @@ function GroupHome() {
               <Failed what="what’s new in the group" reference={home.references.fresh ?? ""} onRetry={refreshAll} />
             ) : home.newTiles.length > 0 ? (
               <NewTiles tiles={home.newTiles} zone={viewer.timeZone} now={now} onOpen={open} />
+            ) : group.isLeader ? (
+              <Button kind="secondary" label="Add announcement" onPress={addAnnouncement} />
             ) : null}
 
             {home.prayerFailed || home.prayer ? (

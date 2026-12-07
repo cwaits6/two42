@@ -1,5 +1,94 @@
 // Copied from lib/groups/invites.ts in the web app; keep the two in step.
-// Holds only the copy the invite and join screens show.
+// Pure rules behind group invite links: when a link is live, how the create
+// dialog's presets become column values, the URL a leader copies, and the
+// copy both join paths show. No React, no next/* imports, so every rule
+// here is testable without I/O. The database enforces the same liveness
+// rules inside group_invite_redeem() and group_invite_join(); these only
+// decide what the UI offers and says.
+
+export type GroupInviteStatus = "active" | "revoked" | "expired" | "used_up";
+
+export interface GroupInviteLiveness {
+  revoked_at: string | null;
+  expires_at: string | null;
+  max_uses: number | null;
+}
+
+/** Precedence: revoked beats expired beats used up. */
+export function inviteStatus(
+  row: GroupInviteLiveness,
+  uses: number,
+  now: Date,
+): GroupInviteStatus {
+  if (row.revoked_at !== null) return "revoked";
+  if (row.expires_at !== null && new Date(row.expires_at).getTime() <= now.getTime()) {
+    return "expired";
+  }
+  if (row.max_uses !== null && uses >= row.max_uses) return "used_up";
+  return "active";
+}
+
+export const INVITE_STATUS_LABELS: Record<GroupInviteStatus, string> = {
+  active: "Active",
+  revoked: "Revoked",
+  expired: "Expired",
+  used_up: "Used up",
+};
+
+export function inviteUrl(siteUrl: string, token: string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/join/${token}`;
+}
+
+export const EXPIRY_PRESETS = [
+  { value: "never", label: "Never", days: null },
+  { value: "7d", label: "7 days", days: 7 },
+  { value: "30d", label: "30 days", days: 30 },
+] as const;
+export type ExpiryPreset = (typeof EXPIRY_PRESETS)[number]["value"];
+export const DEFAULT_EXPIRY_PRESET: ExpiryPreset = "never";
+
+export function parseExpiryPreset(raw: unknown): ExpiryPreset {
+  return EXPIRY_PRESETS.find((p) => p.value === raw)?.value ?? DEFAULT_EXPIRY_PRESET;
+}
+
+/** ISO timestamp for expires_at, or null for a link that never expires. */
+export function expiresAtFromPreset(preset: ExpiryPreset, now: Date): string | null {
+  const days = EXPIRY_PRESETS.find((p) => p.value === preset)?.days ?? null;
+  if (days === null) return null;
+  return new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export const USE_PRESETS = [
+  { value: "unlimited", label: "No limit", maxUses: null },
+  { value: "1", label: "1 person", maxUses: 1 },
+  { value: "10", label: "10 people", maxUses: 10 },
+] as const;
+export type UsePreset = (typeof USE_PRESETS)[number]["value"];
+export const DEFAULT_USE_PRESET: UsePreset = "unlimited";
+
+export function parseUsePreset(raw: unknown): UsePreset {
+  return USE_PRESETS.find((p) => p.value === raw)?.value ?? DEFAULT_USE_PRESET;
+}
+
+export function maxUsesFromPreset(preset: UsePreset): number | null {
+  return USE_PRESETS.find((p) => p.value === preset)?.maxUses ?? null;
+}
+
+export function usesLabel(uses: number, maxUses: number | null): string {
+  if (maxUses !== null) return `Used ${uses} of ${maxUses}`;
+  return `Used ${uses} time${uses === 1 ? "" : "s"}`;
+}
+
+export function expiryLabel(expiresAt: string | null, timeZone: string): string {
+  if (expiresAt === null) return "Never expires";
+  const date = new Date(expiresAt).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone,
+  });
+  return `Expires ${date}`;
+}
 
 /**
  * One title for every dead link on both invite pages, whatever the cause, so
@@ -16,8 +105,18 @@ export const HOUSEHOLD_INVITE_INVALID_TEXT = `${INVITE_INVALID_TITLE}. ${CHURCH_
 
 export const INVITE_OTHER_ACCOUNT_TEXT = "This invite link is for a different account.";
 
+/** POST /api/join/[token] allows this many tries per link and network address in each window. */
+export const JOIN_ATTEMPTS = 5;
 export const JOIN_WINDOW_MINUTES = 10;
 export const JOIN_TRIES_TEXT = `This link has been tried too many times from your network. Wait ${JOIN_WINDOW_MINUTES} minutes, then try again.`;
+
+/**
+ * What POST /api/join/[token] answers, shared with the signup form.
+ * `emailSent: false` means the person was added but the setup email was
+ * not sent because the daily-limit reservation was refused: the limit was
+ * used up or the check failed.
+ */
+export type JoinReply = { success: true; emailSent: boolean } | { error: string };
 
 const JOIN_ERROR_MESSAGES: Record<string, string> = {
   GI001: INVITE_INVALID_TEXT,

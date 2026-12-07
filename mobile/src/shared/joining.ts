@@ -91,3 +91,23 @@ const ERROR_MESSAGES: Record<string, string> = {
 export function joinErrorMessage(code: string | undefined): string {
   return (code && ERROR_MESSAGES[code]) || failureMessage("update your membership");
 }
+
+export const OPEN_POLICY_EMPTY_TEXT =
+  "Requests are approved automatically while anyone can join.";
+
+export const NO_PENDING_TEXT = "No pending requests.";
+
+/** The leader's empty-list sentence; a non-empty list renders whatever the policy. */
+export function pendingRequestsEmptyText(policy: JoinPolicy): string {
+  return policy === "open" ? OPEN_POLICY_EMPTY_TEXT : NO_PENDING_TEXT;
+}
+
+const REVIEW_ERROR_MESSAGES: Record<string, string> = {
+  GJ002: "That person's account isn't active, so they can't be added.",
+  GJ004: ERROR_MESSAGES.GJ004,
+};
+
+/** Leader-facing copy for a review_group_join_request() error code. */
+export function reviewErrorMessage(code: string | undefined): string {
+  return (code && REVIEW_ERROR_MESSAGES[code]) || failureMessage("update the request");
+}

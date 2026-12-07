@@ -1,0 +1,134 @@
+import { readGroupLabels, readGroupToDo, readInviteLinks, readJoinRequests, readMemberAdmin } from "./peopleReads";
+import { failed, has, ok, recordingClient, type Statement } from "./recordingClient";
+import type { GroupMembership, Viewer } from "./types";
+
+const viewer = { userId: "u1", orgId: "o1", timeZone: "America/New_York" } as Viewer;
+const group = (isLeader: boolean): GroupMembership => ({ groupId: "g1", name: "Group A", isLeader, permissions: [], color: "#B85C38" });
+
+function today() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: viewer.timeZone }).format(new Date());
+}
+function daysFrom(date: string, days: number) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+const team = (id: string, name: string, dateTo: string | null) => ({
+  team_id: id,
+  schedule: "set",
+  window_weeks: 8,
+  date_from: null,
+  date_to: dateTo,
+  teams: { name },
+});
+
+describe("readGroupToDo", () => {
+  it("lists a leader's requests, teams running out of dates and drafts, as the web does", async () => {
+    const soon = daysFrom(today(), 3);
+    const { client, statements } = recordingClient((s: Statement) => {
+      if (s.table === "serving_team_settings") return ok([team("t1", "Greeters", soon)]);
+      if (s.table === "serving_signups") return ok([]);
+      if (s.table === "group_join_requests") return { data: null, error: null, count: 2 } as never;
+      if (s.table === "announcements") return ok([{ id: "a1", title: "Picnic" }]);
+      return ok([]);
+    });
+    const rows = await readGroupToDo(client, viewer, group(true));
+    expect(rows.map((r) => r.title)).toEqual([
+      "2 people asked to join",
+      "Greeters needs more dates",
+      expect.stringMatching(/^Greeters has \d+ open dates?$/),
+      "1 announcement to publish",
+    ]);
+    for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+    const drafts = statements.find((s) => s.table === "announcements")!;
+    expect(has(drafts, "eq", "is_published", false)).toBe(true);
+  });
+
+  it("fails a leader's list when any of its reads fails", async () => {
+    const { client } = recordingClient((s) => (s.table === "announcements" ? failed() : ok([])));
+    await expect(readGroupToDo(client, viewer, group(true))).rejects.toMatchObject({ reference: "TESTREF1" });
+  });
+
+  it("gives a team lead only their set-date teams running out of dates", async () => {
+    const soon = daysFrom(today(), 5);
+    const { client, statements } = recordingClient((s) => {
+      if (s.table === "team_members") return ok([{ team_id: "t1", is_leader: true }, { team_id: "t2", is_leader: false }]);
+      return ok([team("t1", "Greeters", soon), team("t2", "Ushers", soon), team("t3", "Cooks", daysFrom(today(), 30))]);
+    });
+    const rows = await readGroupToDo(client, viewer, group(false));
+    expect(rows.map((r) => r.title)).toEqual(["Greeters needs more dates"]);
+    expect(statements.some((s) => s.table === "group_join_requests" || s.table === "announcements")).toBe(false);
+  });
+
+  it("gives someone who leads no team an empty list, even when the teams can't be read", async () => {
+    const { client } = recordingClient((s) => (s.table === "team_members" ? ok([]) : failed()));
+    await expect(readGroupToDo(client, viewer, group(false))).resolves.toEqual([]);
+  });
+});
+
+describe("readJoinRequests", () => {
+  it("reads the RPC the web reads and words the empty list by the join policy", async () => {
+    const { client, statements } = recordingClient((s) => (s.op === "rpc" ? ok([]) : ok({ join_policy: "open" })));
+    await expect(readJoinRequests(client, viewer, "g1")).resolves.toEqual({
+      requests: [],
+      emptyText: "Requests are approved automatically while anyone can join.",
+    });
+    expect(statements[0]).toMatchObject({ op: "rpc", table: "pending_group_join_requests", values: { _group_id: "g1" } });
+  });
+
+  it("still shows the requests when the policy can't be read", async () => {
+    const row = { id: "r1", created_at: "2026-12-01T00:00:00Z", first_name: "A", last_name: "B", preferred_name: null, suffix: null, email: null };
+    const { client } = recordingClient((s) => (s.op === "rpc" ? ok([row]) : failed()));
+    await expect(readJoinRequests(client, viewer, "g1")).resolves.toEqual({ requests: [row], emptyText: "No pending requests." });
+  });
+
+  it("fails when the requests can't be read", async () => {
+    const { client } = recordingClient(() => failed());
+    await expect(readJoinRequests(client, viewer, "g1")).rejects.toMatchObject({ reference: "TESTREF1" });
+  });
+});
+
+describe("readInviteLinks", () => {
+  it("counts each link's uses and names who made it", async () => {
+    const invite = { id: "i1", token: "t1", created_by: "p1", created_at: "x", expires_at: null, max_uses: null, revoked_at: null };
+    const { client, statements } = recordingClient((s) => {
+      if (s.table === "group_invites") return ok([invite, { ...invite, id: "i2", created_by: "p2" }]);
+      if (s.table === "group_invite_uses") return ok([{ invite_id: "i1" }, { invite_id: "i1" }]);
+      return ok([{ id: "p1", first_name: "Zoe", last_name: "D", preferred_name: null, suffix: null }]);
+    });
+    const links = await readInviteLinks(client, viewer, "g1");
+    expect(links.map((l) => [l.id, l.uses, l.creator?.first_name ?? null])).toEqual([
+      ["i1", 2, "Zoe"],
+      ["i2", 0, null],
+    ]);
+    expect(statements.map((s) => s.table)).not.toContain("profiles");
+  });
+});
+
+describe("readGroupLabels", () => {
+  it("counts each label's members", async () => {
+    const { client } = recordingClient((s) =>
+      s.table === "group_labels" ? ok([{ id: "l1", name: "Men", color: null }]) : ok([{ label_id: "l1" }, { label_id: "l1" }]),
+    );
+    await expect(readGroupLabels(client, viewer, "g1")).resolves.toEqual([{ id: "l1", name: "Men", color: null, members: 2 }]);
+  });
+});
+
+describe("readMemberAdmin", () => {
+  it("reads roles, labels per person and who has no account", async () => {
+    const { client } = recordingClient((s) => {
+      if (s.table === "group_members") return ok([{ id: "m1", profile_id: "p1", role: "leader" }, { id: "m2", profile_id: "p2", role: "member" }]);
+      if (s.table === "group_labels") return ok([{ id: "l1", name: "Men", color: null }]);
+      if (s.table === "group_member_labels") return ok([{ group_member_id: "m2", label_id: "l1" }]);
+      return ok([{ id: "p2" }]);
+    });
+    await expect(readMemberAdmin(client, viewer, "g1")).resolves.toEqual({
+      memberships: [
+        { id: "m1", profileId: "p1", role: "leader" },
+        { id: "m2", profileId: "p2", role: "member" },
+      ],
+      labels: [{ id: "l1", name: "Men", color: null }],
+      applied: { p2: ["l1"] },
+      noAccount: ["p2"],
+    });
+  });
+});

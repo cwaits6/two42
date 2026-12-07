@@ -15,6 +15,15 @@ sources:
   - "components/directory/roster/**"
   - "components/directory/tabs/MembersTab.tsx"
   - "components/directory/useGroupRoster.ts"
+  - "mobile/src/app/(member)/g/[groupId]/directory/add-member.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/directory/add-without-account.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/directory/edit-member/**"
+  - "mobile/src/screens/groupSettings/AddMember.tsx"
+  - "mobile/src/screens/groupSettings/AddWithoutAccount.tsx"
+  - "mobile/src/screens/groupSettings/WithoutAccountFields.tsx"
+  - "mobile/src/screens/groupSettings/EditMember.tsx"
+  - "mobile/src/screens/groupSettings/MemberMenu.tsx"
+  - "mobile/src/screens/groupSettings/memberActions.ts"
 ---
 
 ## What a group is
@@ -148,3 +157,14 @@ People also join through [invite links](/docs/administer/invite-links) and reque
 ## Delete a group
 
 There is no way to delete a group in the app.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. Leaders, and members with **Manage members**, keep the roster in its **Directory** tab, on **Members**, with their group chosen under **Show people from**. A church admin has these only in a group they lead or where a leader gave them **Manage members**.
+
+- **+** at the top opens **Add member**: the people you can see who aren't in the group yet, with **Search people to add**. Tap **Add** beside a person. **Done** closes it.
+- **Add member without an account**, at the top of that list, asks for a **First name** and **Last name**, which are required, and an **Email** and **Phone** if you have them. Tap **Add**. It has no **Invite them to two42**; send the invite afterwards on the web.
+- A member's entry has a **…** button with **Edit member** and **Remove from group**. **Remove from group** asks first, and they keep their profile and stay in their other groups. Only a leader sees it on another leader's entry, and no one sees it on their own.
+- **Edit member** sets their labels in the group. A leader also sets the **Role** of a member with an account, **Leader** or **Member**, which is how a member is made a leader in the app. For a member without an account it changes their **First name**, **Last name**, **Email** and **Phone**. **Save** stores the changes, and **Cancel** asks before it throws them away.
+
+A leader can't change their own role, and a change that would leave the group with no leader says "A group needs at least one leader." **Label members**, and **Invite to two42** and **Link to account** for a member without an account, are on the web only; in the app, **Edit member** shows them with **On the web**. See [iPhone app](/docs/run/iphone-app#the-directory-tab).

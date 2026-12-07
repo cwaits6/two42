@@ -16,6 +16,9 @@ export default function TabStack() {
           sheetGrabberVisible: true,
         }}
       />
+      <Stack.Screen name="add-member" options={{ presentation: "modal" }} />
+      <Stack.Screen name="add-without-account" options={{ presentation: "modal" }} />
+      <Stack.Screen name="edit-member/[personId]" options={{ presentation: "modal" }} />
     </Stack>
   );
 }

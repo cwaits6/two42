@@ -11,6 +11,11 @@ sources:
   - "lib/linkPreview.ts"
   - "app/opengraph-image.*"
   - "app/twitter-image.*"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/invites.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/invite-add.tsx"
+  - "mobile/src/screens/groupSettings/InviteLinks.tsx"
+  - "mobile/src/screens/groupSettings/AddInviteLink.tsx"
+  - "mobile/src/screens/groupSettings/inviteRows.ts"
 ---
 
 ## What an invite link does
@@ -64,3 +69,13 @@ Links that were revoked, have expired or are used up move to **Past links**, lab
 Leaders of the group, and members a leader gives **Manage members**, manage its links on **Invite links**. A church admin manages them only for a group they lead.
 
 Household invites are different: they add someone to a household, not a group. See [Join a group or household](/docs/use/joining).
+
+## In the iPhone app
+
+In the app, **Group settings** › **Invite links** opens in the app for leaders and members with **Manage members**. It lists the group's links under **Active links** and **Past links**, each with when it expires, how many times it was used and who created it.
+
+1. Tap **+** to open **Add invite link**.
+2. Choose when it **Expires** and how many **Uses**, with the same choices as on the web.
+3. Tap **Add**.
+
+**Share link** opens the iPhone's share sheet with the link, to send in Messages, Mail or any other app. **Revoke link** asks first, then stops the link and any account setup links people got from it and haven't used yet. **Show QR code** is on the web only. See [iPhone app](/docs/run/iphone-app#group-settings).

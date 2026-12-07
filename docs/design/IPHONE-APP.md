@@ -80,11 +80,15 @@ Rows, in this order, matching the web's page order:
 5. **Give**
 6. **About**
 
-Then, under a **Leader** heading, for the group's leaders only:
+Then, under a **Leader** heading, for the group's leaders and anyone given Manage members or Manage teams:
 
 7. **Group settings**, with the number of requests to join waiting
 
 A row whose page is still on the web shows **On the web** and opens it in the in-app browser.
+
+**Group settings** is a pushed list of the web's sections, in the web's order and behind the web's permission for each. **Requests**, **Invite links** and **Labels** are pushed pages in the app; **Details**, **Privacy and joining**, **Teams** and **Permissions** say **On the web**. Requests has **Approve** and **Decline** on each row, side by side or stacked by `AdaptiveRow`, with a notice after each. Invite links and Labels have **+** in the header, which opens **Add invite link** or **Add label** as a modal with **Cancel** and **Add**; **Share link** opens the system share sheet with the link, and **Revoke link** and **Delete label** confirm in a system alert. A label row opens an action sheet with **Edit** and **Delete**.
+
+In the Directory, someone who manages members, with one group shown, has **+** (**Add member**), a modal with the header's search bar, a row per person with **Add**, **Add member without an account** above them, and **Done**. A member's entry has a **…** button for **Edit member** and **Remove from group**. **Edit member** is a modal with **Cancel** and **Save**: the name, email and phone of a member without an account, **Role** for a leader to change, and **Labels** as rows that check. Inviting a member without an account to two42, linking them to an account, and labelling several members at once stay on the web.
 
 **Give** is a pushed list of the group's funds. A fund opens in place, one at a time, and each payment method has one button that opens the payment app or copies the account; the app takes no payments. Adding, editing and reviewing funds, and the funds hidden from members, stay on the web, behind a **Manage funds** row for whoever may add a fund. Give needs App Review's confirmation under App Store Review Guidelines 3.2.1(vii) and 3.2.2(iv) before a store build ships with it.
 

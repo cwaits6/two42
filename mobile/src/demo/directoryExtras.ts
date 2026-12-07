@@ -33,7 +33,7 @@ const HENRY = "a0000000-0000-0000-0000-000000000111";
 const CHLOE = "a0000000-0000-0000-0000-000000000112";
 
 type DemoTeam = { id: string; groupId: string; name: string; color: string | null; icon: string | null; members: string[] };
-type DemoLabel = { id: string; groupId: string; name: string; color: string | null; members: string[] };
+export type DemoLabel = { id: string; groupId: string; name: string; color: string | null; members: string[] };
 
 export const DEMO_TEAMS: DemoTeam[] = [
   {

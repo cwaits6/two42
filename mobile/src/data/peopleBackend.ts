@@ -1,0 +1,97 @@
+import type { ExpiryPreset, UsePreset } from "@/shared/invites";
+import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
+import type { TodoRow } from "@/shared/servingCards";
+
+import type { WriteResult } from "./backend";
+import type { GroupMembership, Viewer } from "./types";
+
+/** One row of pending_group_join_requests(); `email` is null when the requester hides it. */
+export type JoinRequest = {
+  id: string;
+  created_at: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  email: string | null;
+};
+
+export type JoinRequestsRead = {
+  requests: JoinRequest[];
+  /** The empty list's sentence, worded by the group's join policy. */
+  emptyText: string;
+};
+
+/** `gone` marks a request already decided elsewhere, which leaves the list. */
+export type ReviewResult = { ok: true } | { ok: false; message: string; gone: boolean };
+
+export type InviteLink = {
+  id: string;
+  token: string;
+  created_at: string;
+  expires_at: string | null;
+  max_uses: number | null;
+  revoked_at: string | null;
+  uses: number;
+  /** Null when the creator can't be read, which the page words as "a leader". */
+  creator: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null;
+};
+
+export type InviteAdded = { ok: true; invite: InviteLink } | { ok: false; message: string };
+export type InviteRevoked = { ok: true; revokedAt: string } | { ok: false; message: string };
+
+export type GroupLabel = { id: string; name: string; color: string | null };
+export type GroupLabelCount = GroupLabel & { members: number };
+
+/** A refused label save; `field` puts the message under the name. */
+export type LabelSaved = { ok: true } | { ok: false; message: string; field?: "name" };
+
+export type MemberRole = "leader" | "member";
+/** A refused label change names the labels that did change, so the next Save sends only the rest. */
+export type LabelsSet = { ok: true } | { ok: false; message: string; added: string[]; removed: string[] };
+export type Membership = { id: string; profileId: string; role: MemberRole };
+
+/** What the Directory's member actions read about one group. */
+export type MemberAdmin = {
+  memberships: Membership[];
+  labels: GroupLabel[];
+  /** Label ids per profile id. */
+  applied: Record<string, string[]>;
+  /** People the viewer can read who have no two42 account. */
+  noAccount: string[];
+};
+
+/**
+ * `added` says whether the person is in the group; `errors` can come with it when only a contact detail was refused.
+ * `unknown` marks an add that got no answer, which may have landed.
+ */
+export type WithoutAccountAdded = { added: boolean; unknown?: true; errors: WithoutAccountErrors | null };
+
+export type PeopleBackend = {
+  /** Home's To do, under the web's rules for leaders and team leads. */
+  groupToDo(viewer: Viewer, group: GroupMembership): Promise<TodoRow[]>;
+  joinRequests(viewer: Viewer, groupId: string): Promise<JoinRequestsRead>;
+  reviewJoinRequest(requestId: string, approve: boolean): Promise<ReviewResult>;
+  /** The group's invite links, newest first, with how often each was used. */
+  inviteLinks(viewer: Viewer, groupId: string): Promise<InviteLink[]>;
+  addInviteLink(viewer: Viewer, groupId: string, expiry: ExpiryPreset, uses: UsePreset): Promise<InviteAdded>;
+  revokeInviteLink(inviteId: string): Promise<InviteRevoked>;
+  groupLabels(viewer: Viewer, groupId: string): Promise<GroupLabelCount[]>;
+  addLabel(viewer: Viewer, groupId: string, name: string, color: string | null): Promise<LabelSaved>;
+  saveLabel(viewer: Viewer, groupId: string, labelId: string, name: string, color: string | null): Promise<LabelSaved>;
+  deleteLabel(viewer: Viewer, groupId: string, labelId: string): Promise<WriteResult>;
+  memberAdmin(viewer: Viewer, groupId: string): Promise<MemberAdmin>;
+  addGroupMember(viewer: Viewer, groupId: string, profileId: string): Promise<WriteResult>;
+  addMemberWithoutAccount(groupId: string, draft: WithoutAccountDraft): Promise<WithoutAccountAdded>;
+  /** Saves the name, email and phone of a member without an account; null once saved. */
+  saveMemberWithoutAccount(groupId: string, profileId: string, draft: WithoutAccountDraft): Promise<WithoutAccountErrors | null>;
+  setMemberRole(viewer: Viewer, groupId: string, membershipId: string, role: MemberRole): Promise<WriteResult>;
+  /** Applies and removes labels on one member; the first refusal is the message. */
+  setMemberLabels(viewer: Viewer, groupId: string, membershipId: string, add: string[], remove: string[]): Promise<LabelsSet>;
+  removeGroupMember(viewer: Viewer, groupId: string, membershipId: string): Promise<WriteResult>;
+};
+
+/** Whoever holds the group's Members permission; a leader holds every permission. */
+export function managesMembers(group: Pick<GroupMembership, "isLeader" | "permissions">): boolean {
+  return group.isLeader || group.permissions.includes("members");
+}
