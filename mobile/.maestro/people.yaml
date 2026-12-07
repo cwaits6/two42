@@ -164,8 +164,9 @@ appId: app.two42.mobile
           env:
             TAB: tab-directory
       # The list is what is waited on: the filter shows only once the group has a team or label.
+      # Paula Examplar, approved above, sorts ahead of Ava Sampleton in the church admin's group.
       - extendedWaitUntil:
-          visible: "Caleb Dummyfield.*|Ava Sampleton.*"
+          visible: "Caleb Dummyfield.*|Ava Sampleton.*|Paula Examplar.*"
           timeout: 60000
       - tapOn: "Add member"
       - extendedWaitUntil:
@@ -189,7 +190,7 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-12-added
       - tapOn: "Done"
       - extendedWaitUntil:
-          visible: "Caleb Dummyfield.*|Ava Sampleton.*"
+          visible: "Caleb Dummyfield.*|Ava Sampleton.*|Paula Examplar.*"
           timeout: 30000
       - scrollUntilVisible:
           element:
@@ -197,6 +198,7 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
+          centerElement: true
       - tapOn: "Hannah Loremsworth.*|Henry Mockingham.*"
       - extendedWaitUntil:
           visible:
