@@ -1,4 +1,4 @@
-// Copied from lib/prayer.ts in the web app; keep the two in step.
+// Copied from lib/prayer/wallRow.ts in the web app; keep the two in step.
 import { DateTime } from "luxon";
 import { formatInZone, zoned } from "./zone";
 import { displayName } from "./names";

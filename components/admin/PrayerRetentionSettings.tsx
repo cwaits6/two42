@@ -12,7 +12,7 @@ import {
   parsePrayerRetention,
   prayerRetentionConfirmation,
   type PrayerRetention,
-} from "@/lib/prayerRetention";
+} from "@/lib/prayer/retention";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/supabase/database.types";
 

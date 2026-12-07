@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { calendarEntries, generateSingleEventICS, subscriptionWindow } from "@/lib/ics-utils";
+import { calendarEntries, generateSingleEventICS, subscriptionWindow } from "@/lib/calendar/ics";
 import {
   hashSubscriptionToken,
   subscriptionTokenExpiryDate,

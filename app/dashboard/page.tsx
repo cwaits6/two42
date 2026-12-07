@@ -12,7 +12,7 @@ import { HomeLauncher } from "@/components/groups/HomeLauncher";
 import { NoGroupCard } from "@/components/groups/NoGroupCard";
 import { landingFor, NO_ROW } from "@/lib/landing";
 import { pageTitle } from "@/lib/pageTitle";
-import { requirePlatformAdmin } from "@/lib/platform-access";
+import { requirePlatformAdmin } from "@/lib/platform/access";
 import { SignOutButton } from "@/app/join/[token]/SignOutButton";
 import { logError } from "@/lib/log";
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
-import { EMAIL } from "@/lib/emailAddress";
+import { EMAIL } from "@/lib/email/address";
 import { formatPhoneAsYouType, normalizePhone } from "@/lib/sanitize";
 
 export interface WithoutAccountDraft {

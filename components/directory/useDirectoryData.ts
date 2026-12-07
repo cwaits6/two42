@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { mintSignedUrls } from "@/lib/uploadImage";
+import { mintSignedUrls } from "@/lib/storage/upload";
 import type { GroupRosters } from "@/components/directory/scope";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import { logError } from "@/lib/log";

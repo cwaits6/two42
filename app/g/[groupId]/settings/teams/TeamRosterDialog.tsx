@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAll } from "@/lib/supabase/fetchAll";
-import { mintSignedUrls } from "@/lib/uploadImage";
+import { mintSignedUrls } from "@/lib/storage/upload";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -16,7 +16,7 @@ import {
 import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { ArrowLeft, Plus, Search, Star, X } from "lucide-react";
-import { setGroupMembership } from "@/lib/memberGroups";
+import { setGroupMembership } from "@/lib/groups/memberGroups";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
 import { displayName, initials } from "@/lib/names";
 import type { MemberGroup, Profile } from "@/lib/types";

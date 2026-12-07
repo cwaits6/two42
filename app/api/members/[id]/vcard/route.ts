@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrl } from "@/lib/storageRead";
+import { mintSignedUrl } from "@/lib/storage/read";
 import { displayName } from "@/lib/names";
 import type { DirectoryProfile } from "@/lib/types";
 // eslint-disable-next-line @typescript-eslint/no-require-imports

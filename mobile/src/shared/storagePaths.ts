@@ -1,11 +1,11 @@
-// Copied from lib/storagePaths.ts in the web app; keep the two in step.
+// Copied from lib/storage/paths.ts in the web app; keep the two in step.
 // Storage object-key convention. Every object key is
 // org-partitioned: `<org_id>/<kind>/<entity_id>/<file>` — the first path
 // segment is what the restrictive "org isolation" policy on storage.objects
 // checks against app_request_org_id() (see
 // 20260803000000_storage_org_partitioned_policies.sql). This module is the
 // one place the convention is encoded: call sites build relative keys with
-// relObjectPath(), and lib/uploadImage.ts prefixes the org via
+// relObjectPath(), and lib/storage/upload.ts prefixes the org via
 // orgObjectPath(). Deliberately dependency-free so it runs in vitest's node
 // environment.
 
@@ -19,7 +19,7 @@ export type StorageBucket = "avatars" | "event-images";
 
 /**
  * Signed-URL lifetime. One hour matches the upload path's
- * `cacheControl: "3600"` (lib/uploadImage.ts), so a signed URL never outlives
+ * `cacheControl: "3600"` (lib/storage/upload.ts), so a signed URL never outlives
  * the cache freshness it promises and vice versa. Avatars render on nearly
  * every page, so re-mint cost matters: 1h means a typical session mints once
  * per page load cycle, while a leaked or forwarded URL goes dead the same

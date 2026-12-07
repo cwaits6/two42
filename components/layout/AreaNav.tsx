@@ -4,10 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, type ComponentType } from "react";
 import { ArrowLeft } from "lucide-react";
-import { adminNavGroups } from "@/lib/admin-nav";
+import { adminNavGroups } from "@/lib/admin/nav";
 import { groupPath, type ActiveGroup } from "@/lib/groups/active";
 import { GROUP_REQUESTS_SECTION, groupSettingsNavItems } from "@/lib/groups/settingsNav";
-import { platformNavItems } from "@/lib/platform-nav";
+import { platformNavItems } from "@/lib/platform/nav";
 import { useGroupWaitingRequests, useWaitingRequests } from "./SidebarContext";
 import { WaitingCount } from "./WaitingCount";
 

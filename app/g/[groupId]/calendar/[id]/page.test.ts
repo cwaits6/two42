@@ -75,7 +75,7 @@ vi.mock("@/lib/supabase/current-user", () => ({
   getOptionalUser: async () => ({ id: "u1", email: undefined }),
 }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
-vi.mock("@/lib/storageRead", () => ({
+vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: (string | null)[]) => urls,
 }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));

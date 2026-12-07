@@ -13,7 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { signOutHere } from "@/lib/signOut";
+import { signOutHere } from "@/lib/auth/signOut";
 import { APP_VERSION } from "@/lib/version";
 import type { Account } from "./account";
 

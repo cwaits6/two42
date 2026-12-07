@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const getPlatformAdmin = vi.fn();
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   getPlatformAdmin: () => getPlatformAdmin(),
 }));
 

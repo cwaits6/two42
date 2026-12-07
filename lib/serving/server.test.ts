@@ -41,7 +41,7 @@ vi.mock("@/lib/email/serving", () => ({
   sendServingCancelNoticeEmail: (...args: unknown[]) => sendServingCancelNoticeEmail(...args),
 }));
 
-vi.mock("@/lib/ics-utils", () => ({
+vi.mock("@/lib/calendar/ics", () => ({
   generateServingICS: () => "BEGIN:VCALENDAR...",
 }));
 

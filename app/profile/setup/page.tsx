@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrl } from "@/lib/storageRead";
+import { mintSignedUrl } from "@/lib/storage/read";
 import { redirect } from "next/navigation";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";

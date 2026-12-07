@@ -5,7 +5,7 @@ import { logError } from "@/lib/log";
 import { readPrayerBoard, type PrayerThreads } from "@/lib/prayer/board";
 import { storedForm } from "@/lib/prayer/crypto";
 import { parseNewRequest, type PostedPrayerRequest } from "@/lib/prayer/requests";
-import { mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrls } from "@/lib/storage/read";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import type { PrayerWallRow } from "@/lib/types";
 import { jsonBody, prayerWriter } from "./context";

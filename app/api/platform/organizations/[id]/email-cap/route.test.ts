@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_DAILY_EMAIL_CAP } from "@/lib/email/quota";
 
 const requirePlatformAdmin = vi.fn();
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   requirePlatformAdmin: () => requirePlatformAdmin(),
 }));
 

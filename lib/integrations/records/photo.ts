@@ -2,8 +2,8 @@
 // no page ever links to the church's server. Server-only: imports next/headers
 // through @/lib/supabase/server.
 import { createServiceClient } from "@/lib/supabase/server";
-import { orgObjectPath, relObjectPath } from "@/lib/storagePaths";
-import { removeAvatarObjects } from "@/lib/storageDelete";
+import { orgObjectPath, relObjectPath } from "@/lib/storage/paths";
+import { removeAvatarObjects } from "@/lib/storage/delete";
 
 /** The person's own folder under the church's prefix, the same key the nightly refresh builds. */
 export function recordsPhotoPath(orgId: string, profileId: string): string {

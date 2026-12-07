@@ -12,7 +12,7 @@ vi.mock("next/link", () => ({
     createElement("a", { href }, children),
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
-vi.mock("@/lib/uploadImage", () => ({ mintSignedUrls: async () => [] }));
+vi.mock("@/lib/storage/upload", () => ({ mintSignedUrls: async () => [] }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/editor", () => ({
   BlockEditor: ({ onChange }: { onChange: (blocks: unknown[]) => void }) =>

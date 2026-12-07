@@ -5,7 +5,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${target}`);
   },
 }));
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   getPlatformAdmin: async () => ({ id: "user-1" }),
 }));
 vi.mock("./OrganizationDetail", () => ({ OrganizationDetail: () => null }));

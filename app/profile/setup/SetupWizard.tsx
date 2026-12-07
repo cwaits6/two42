@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { mintSignedUrl, uploadImage } from "@/lib/uploadImage";
-import { relObjectPath } from "@/lib/storagePaths";
+import { mintSignedUrl, uploadImage } from "@/lib/storage/upload";
+import { relObjectPath } from "@/lib/storage/paths";
 import {
   titleCaseName,
   normalizePhone,

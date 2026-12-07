@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { siteConfig } from "@/lib/config";
 import { HEX } from "@/lib/contrast";
-import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/emailAddress";
+import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/email/address";
 import { logError, logWarn } from "@/lib/log";
 
 // The contrast math and the write-path accent guard live in
@@ -23,7 +23,7 @@ export {
   validateAccent,
   type AccentValidation,
 } from "@/lib/contrast";
-export { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/emailAddress";
+export { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/email/address";
 
 export type OrgBranding = {
   display_name: string;

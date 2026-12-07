@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { setGroupMembership } from "@/lib/memberGroups";
+import { setGroupMembership } from "@/lib/groups/memberGroups";
 import { personInitials, personName, spouseFirstName } from "@/lib/serving/display";
 
 export interface TeamRosterPerson {

@@ -59,7 +59,7 @@ them against the files listed.
   loading it adds a sentence.
 - [ ] **Stored data.** A new table or column that holds something a person
   entered: `lib/supabase/database.types.ts`, the profile fields in
-  `lib/profileColumns.ts`, and the storage kinds in `lib/storagePaths.ts`.
+  `lib/profileColumns.ts`, and the storage kinds in `lib/storage/paths.ts`.
 - [ ] **Who sees it.** `docs/security/roles-and-permissions.md` (the role
   table and "Settings that change what a role can do"), the directory rules,
   `hide_email` / `is_unlisted`, and the contact card in

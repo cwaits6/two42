@@ -17,11 +17,9 @@ on:
       - '.github/workflows/zap-pr.yml'
       - '.github/scripts/zap_pr_comment.py'
       - '!.claude/**'
-      - '!.agents/**'
       - '!.archon/**'
       - '!.coderabbit.yaml'
       - '!renovate.json5'
-      - '!.releaserc.json'
       - '!.gitignore'
       - '!.env.example'
   workflow_dispatch:

@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 
-const { removeAvatarObjects } = await import("./storageDelete");
+const { removeAvatarObjects } = await import("./delete");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const ORG = "a0000000-0000-4000-8000-000000000001";

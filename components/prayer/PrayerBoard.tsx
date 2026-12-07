@@ -5,7 +5,7 @@ import { HandHeart, Search, SearchX, X } from "lucide-react";
 import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { groupPath } from "@/lib/groups/active";
-import { prayerAuthorLabel } from "@/lib/prayer";
+import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import type { NewPrayerComment, PostedPrayerComment, PrayerCommentView } from "@/lib/prayer/comments";
 import type {
   NewPrayerRequest,

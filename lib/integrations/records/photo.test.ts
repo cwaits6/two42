@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/server", () => ({ createServiceClient: vi.fn() }));
-vi.mock("@/lib/storageDelete", () => ({ removeAvatarObjects: vi.fn() }));
+vi.mock("@/lib/storage/delete", () => ({ removeAvatarObjects: vi.fn() }));
 
-import { removeAvatarObjects } from "@/lib/storageDelete";
+import { removeAvatarObjects } from "@/lib/storage/delete";
 import { recordsChildPhotoKey, recordsPhotoKey } from "@/supabase/functions/_shared/records-photo";
 import { recordsChildPhotoPath, recordsPhotoPath, removeRecordsChildPhoto, removeRecordsPhoto } from "./photo";
 

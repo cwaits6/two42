@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventDetailHref } from "@/components/events/visibleEvents";
 import { siteConfig } from "@/lib/config";
 import { eventSharing, SHARE_ALL, type CalendarSharing, type SharingColumns } from "@/lib/calendar/sharing";
-import type { CalendarKeepOut } from "@/lib/ics-utils";
+import type { CalendarKeepOut } from "@/lib/calendar/ics";
 import type { Event } from "@/lib/types";
 import { logError } from "@/lib/log";
 

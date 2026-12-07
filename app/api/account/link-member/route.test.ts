@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/org", () => ({ resolveRequestOrgId: () => Promise.resolve("org-a") }));
 const removeAvatarObjects = vi.fn();
-vi.mock("@/lib/storageDelete", () => ({ removeAvatarObjects: (...a: unknown[]) => removeAvatarObjects(...a) }));
+vi.mock("@/lib/storage/delete", () => ({ removeAvatarObjects: (...a: unknown[]) => removeAvatarObjects(...a) }));
 const logError = vi.fn();
 const logWarn = vi.fn();
 vi.mock("@/lib/log", () => ({

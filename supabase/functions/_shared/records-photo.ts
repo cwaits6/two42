@@ -3,7 +3,7 @@
 // storage policies and delete_person() cover it. Named apart from a member's
 // own upload ("avatar"), so their upload is a different address and replaces
 // the church's photo. lib/integrations/records/photo.ts builds the same key
-// from lib/storagePaths.ts; its test holds the two together.
+// from lib/storage/paths.ts; its test holds the two together.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

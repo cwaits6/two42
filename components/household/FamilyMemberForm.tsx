@@ -33,8 +33,8 @@ import { calendarDate } from "@/components/directory/utils";
 import { GRADES, gradeFor, gradeLabel, graduationYearFor } from "@/lib/grade";
 import { titleCaseName } from "@/lib/sanitize";
 import { nameFieldError, type MemberNameErrors } from "@/lib/nameField";
-import { mintSignedUrl, uploadImage } from "@/lib/uploadImage";
-import { relObjectPath } from "@/lib/storagePaths";
+import { mintSignedUrl, uploadImage } from "@/lib/storage/upload";
+import { relObjectPath } from "@/lib/storage/paths";
 import type { FamilyMember, FamilyMemberRelationship, FamilyUnit } from "@/lib/types";
 import { logError } from "@/lib/log";
 

@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { displayName, initials } from "@/lib/names";
-import { mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrls } from "@/lib/storage/read";
 import { readList } from "@/lib/supabase/readList";
 import type { MemberOption } from "@/components/giving/FundForm";
 import { logError } from "@/lib/log";
@@ -135,7 +135,7 @@ export async function loadFundFormData(
 }
 
 // Private buckets: exchange stored avatar URLs for signed URLs before they reach
-// the pickers. Signing goes through lib/storageRead's own cookie-bound client,
+// the pickers. Signing goes through lib/storage/read's own cookie-bound client,
 // never the caller's `supabase` parameter: a passed-in client is untyped as to
 // privilege (Tier C).
 async function toMemberOptions(rows: Omit<PickerProfile, "role" | "is_unlisted" | "has_login">[]): Promise<MemberOption[]> {

@@ -4,9 +4,9 @@ import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/uploadImage";
+import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/storage/upload";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { relObjectPath } from "@/lib/storagePaths";
+import { relObjectPath } from "@/lib/storage/paths";
 import {
   titleCaseName,
   titleCaseStreet,

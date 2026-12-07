@@ -10,7 +10,7 @@ import { readStewardsCanManage } from "@/lib/giving/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { PrayerRetentionSettings } from "@/components/admin/PrayerRetentionSettings";
 import { TimezoneSettings } from "@/components/admin/TimezoneSettings";
-import { getPrayerRetention } from "@/lib/orgPrayerRetention";
+import { getPrayerRetention } from "@/lib/prayer/orgRetention";
 import { isValidTimeZone } from "@/lib/time/zone";
 import { CUSTOM_SENDING_DOMAINS_ENABLED } from "@/lib/email/sendingDomains";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";

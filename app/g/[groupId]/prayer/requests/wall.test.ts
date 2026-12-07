@@ -119,7 +119,7 @@ vi.mock("@/lib/groups/server", () => ({
   getGroupMemberships: async () =>
     (viewer ? people[viewer].groups : []).map((id) => ({ id, name: "Grace", color: null, role: "member", permissions: [] })),
 }));
-vi.mock("@/lib/storageRead", () => ({
+vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: (string | null)[]) => urls.map((u) => (u ? `${u}?token=signed` : null)),
 }));
 vi.mock("@/lib/prayer/keys", async () => {

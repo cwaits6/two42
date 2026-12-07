@@ -55,7 +55,7 @@ vi.mock("@/lib/groups/prayerTeam", () => ({
     return prayerTeam;
   },
 }));
-vi.mock("@/lib/storageRead", () => ({
+vi.mock("@/lib/storage/read", () => ({
   mintSignedUrl: async () => null,
   mintSignedUrls: async (urls: unknown[]) => urls.map(() => null),
 }));

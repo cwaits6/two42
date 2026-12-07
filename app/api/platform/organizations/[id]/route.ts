@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePlatformAdmin } from "@/lib/platform-access";
+import { requirePlatformAdmin } from "@/lib/platform/access";
 import { createServiceClient } from "@/lib/supabase/server";
 import { CONTROL, EMAIL, EMAIL_MAX_LENGTH, validateAccent } from "@/lib/branding";
 import type { Database } from "@/lib/supabase/database.types";

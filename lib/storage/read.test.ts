@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: () => createClient(),
 }));
 
-const { mintSignedUrl, mintSignedUrls } = await import("@/lib/storageRead");
+const { mintSignedUrl, mintSignedUrls } = await import("@/lib/storage/read");
 
 const BASE = "http://127.0.0.1:54321/storage/v1/object/public";
 const ORG = "11111111-1111-1111-1111-111111111111";

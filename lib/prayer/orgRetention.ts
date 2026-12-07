@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { isPrayerRetentionMonths, type PrayerRetention } from "@/lib/prayerRetention";
+import { isPrayerRetentionMonths, type PrayerRetention } from "@/lib/prayer/retention";
 import { logError, logWarn } from "@/lib/log";
 
 /**

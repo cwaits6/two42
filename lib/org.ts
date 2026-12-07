@@ -1,6 +1,6 @@
 // Type-only import — erased at compile time. resolveRequestOrgId() takes the
 // client as a PARAMETER, never constructs one: this module is reachable from
-// the client bundle (lib/uploadImage.ts, a browser module). Importing
+// the client bundle (lib/storage/upload.ts, a browser module). Importing
 // @/lib/supabase/server here — statically or via await import() — would pull
 // next/headers into the client graph and break `npm run build`.
 import type { SupabaseClient } from "@supabase/supabase-js";
