@@ -9,6 +9,11 @@ sources:
   - "app/dashboard/page.tsx"
   - "lib/members/invite.ts"
   - "lib/signOut.ts"
+  - "mobile/src/app/sign-in.tsx"
+  - "mobile/src/app/forgot-password.tsx"
+  - "mobile/src/app/update-password.tsx"
+  - "mobile/src/app/(member)/setup/**"
+  - "mobile/src/app/(member)/pending.tsx"
 ---
 
 ## Sign in
@@ -33,7 +38,7 @@ The sign-in page repeats this under **No account yet? Use an invite link**.
 
 ## Set up your account
 
-The setup email links to **Set up your account**. On an iPhone with the two42 app installed, the link opens the same page in the app.
+The setup email links to **Set up your account**. The two42 iPhone app is in testing with a closed group through TestFlight. On an iPhone with it installed, the link opens the same page in the app.
 
 1. Check the **Email** shown. It's the address the invite was sent to and can't be changed here.
 2. Enter a **Password** of at least 8 characters, then enter it again in **Confirm password**.
@@ -80,3 +85,7 @@ If your church hasn't approved your account, or a church admin has moved you bac
 ## Sign out
 
 Open the account menu at the bottom of the menu, where your photo and name are, and select **Sign out**.
+
+## In the iPhone app
+
+The app's sign-in screen has the same **Email**, **Password**, **Sign in** and **Forgot your password?**, which asks for your **Email** and sends the same link with **Send link**. The first time you sign in, the app takes you through the same five setup steps, each on its own screen, and **Finish setup** opens Home. The app doesn't show **Share my details with** your church's name **'s office**; to have your details sent, finish setup on the web. A person waiting for approval sees **Waiting for approval**. See [First sign-in](/docs/run/iphone-app#first-sign-in).

@@ -14,6 +14,13 @@ sources:
   - "lib/names.ts"
   - "lib/integrations/records/labels.ts"
   - "lib/integrations/records/profileRecords.ts"
+  - "mobile/src/app/(member)/profile/my-profile.tsx"
+  - "mobile/src/app/(member)/profile/profile-edit.tsx"
+  - "mobile/src/app/(member)/profile/preview.tsx"
+  - "mobile/src/app/(member)/profile/household*.tsx"
+  - "mobile/src/app/(member)/profile/household-member/**"
+  - "mobile/src/screens/ProfileEditForm.tsx"
+  - "mobile/src/screens/SuggestedChildrenCard.tsx"
 ---
 
 ## Open your profile
@@ -116,3 +123,12 @@ For a child, the form has a **Grade**: **No grade**, **Kindergarten**, or **1st 
 Everyone else in the household sees these details and edits only their own profile.
 
 How households join and appear in the directory is in [Joining a group and a household](/docs/use/joining) and [Directory](/docs/use/directory).
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. Your photo at the top right opens the profile menu, with **My profile** and **Household**.
+
+- **My profile** shows **How others see you** and **Preview my directory entry**. **Edit** opens the same fields, the photo, **Hide my email from the directory** and **Hide me from the directory**, and **Save profile** saves them. The labels for details from your church's records are the same.
+- **Household** shows the household's details and everyone in it. Its **Primary** and **Spouse** can **Edit** the household, use **Add a member** and **Add someone without an account**, **Edit** or **Remove** someone without an account, and **Add to household** or **Dismiss** a suggested child.
+
+See [iPhone app](/docs/run/iphone-app#the-profile-menu).

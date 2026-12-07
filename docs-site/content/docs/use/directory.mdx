@@ -9,6 +9,11 @@ sources:
   - "app/api/members/[id]/vcard/**"
   - "lib/grade.ts"
   - "lib/names.ts"
+  - "mobile/src/app/(member)/g/[groupId]/directory/**"
+  - "mobile/src/screens/DirectoryViews.tsx"
+  - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/screens/CelebrationList.tsx"
+  - "mobile/src/screens/saveContact.ts"
 ---
 
 ## Open the directory
@@ -99,3 +104,14 @@ Hiding yourself doesn't take you out of your groups. You still see the directory
 
 - People hidden from the directory, as above.
 - People waiting for approval, or moved back to pending by a church admin.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Directory** is a tab there, with the same **Members**, **Households**, **Birthdays**, **Anniversaries** and **Groups**, **Show people from** and **Search by name**.
+
+- **Filter** opens the **Teams** and **Labels** choices, and **Clear filters** removes them along with **Male** or **Female**.
+- A person's entry has **Call**, **Text** and **Email** buttons. **Save to my phone contacts** opens the iPhone's new-contact form filled in with them; it doesn't need access to your contacts.
+- **Don't show** and **Show again** work the same as on the web.
+- On **Groups**, selecting a group marked **Join** or **Request to join** does the same as that button.
+
+The switches that hide you or your email are under **My profile** › **Edit** in the app. See [iPhone app](/docs/run/iphone-app#the-directory-tab).

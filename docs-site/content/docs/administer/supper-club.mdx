@@ -9,6 +9,7 @@ sources:
   - "supabase/functions/send-supper-reminders/**"
   - "supabase/functions/_shared/supper-*.ts"
   - "app/g/[groupId]/settings/details/SupperClubCard.tsx"
+  - "mobile/src/screens/supperClub/SupperClubScreen.tsx"
 ---
 
 A Supper club is a group's suppers in members' homes, run as **rotations**. Members sign up as a **party** of one or two, a leader shuffles the parties into **tables**, and each table has a **host** whose home it meets at for each **supper**. A church that wants a Supper club for everyone makes a group for it and uses the same page.
@@ -105,3 +106,7 @@ On an ended rotation, **Start next rotation** opens **Add rotation** with the sa
 A church admin who isn't in the group sees none of it.
 
 Suppers never appear on the group calendar, in Home's **This week**, or in the group's calendar subscription. A member at a table sees their next supper in its own card on Home. Each person has their own **Calendar link** on the Supper club page for their own suppers, with times, each supper's own end time, and addresses. **Reset link** ends the old one, for example if it was shared.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. Members sign up, reply and host there, as in [Supper club](/docs/use/supper-club#in-the-iphone-app). **Manage rotation** opens the rotation on the web: adding a rotation, the shuffle, publishing tables and the changes on this page are done on the web only.

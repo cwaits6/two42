@@ -11,6 +11,9 @@ sources:
   - "supabase/functions/send-serving-reminders/**"
   - "supabase/functions/_shared/serving-*.ts"
   - "supabase/functions/_shared/email-html.ts"
+  - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
+  - "mobile/src/screens/serving/**"
+  - "mobile/src/app/serving-link.tsx"
 ---
 
 ## How serving works
@@ -95,3 +98,14 @@ Team leads, leaders and members with **Manage teams** see more on a team's page:
 - The team roster: add and remove members. On the prayer team, only a leader or the team's lead changes it.
 
 When signing up is off, the page says **Signing up is off for this team. Turn it on in Team settings.** Details are in [Teams](/docs/administer/teams).
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Serving** is on its **Group** tab, with the same **Sign up to serve** and **Teams** lists.
+
+- **Sign up** takes an open date, asking **Who's serving?** and **Also serve** first when they apply.
+- On your own date, **Cancel** asks before it cancels. With a spouse on the team the button is **Change**, with **Cancel this date**.
+- **Past dates** shows who served.
+- Team leads, leaders and members with **Manage teams** can remove anyone from a date. **Manage team** opens the team on the web, where everything else under [Run a team](#run-a-team) is done.
+
+A serving email's button opens the team in the app for someone signed in. See [iPhone app](/docs/run/iphone-app#serving).

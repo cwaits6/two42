@@ -11,6 +11,7 @@ sources:
   - "app/g/[groupId]/settings/labels/**"
   - "app/g/[groupId]/settings/permissions/**"
   - "components/directory/roster/BulkLabelBar.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
 ---
 
 ## Open Group settings
@@ -100,3 +101,7 @@ To put labels on people, open the group's Directory and choose **Label members**
 4. Choose **Save permissions**. It stays off until a new member has at least one tick.
 
 **People with permissions** lists everyone who has at least one, with the roles their ticks match, or the permissions themselves. Choose **Edit** beside a person to change theirs; clear every tick to take them all away. The permissions and role shortcuts are listed in [Roles](/docs/administer/roles#permissions).
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. Its **Group** tab shows **Group settings** under **Leader** to the same people, with the number of requests to join waiting, such as "2 waiting". It opens Group settings on the web. See [iPhone app](/docs/run/iphone-app#the-group-tab).

@@ -24,6 +24,9 @@ sources:
   - "app/api/profile/resolve-family/**"
   - "mobile/src/screens/links/JoinGroup.tsx"
   - "mobile/src/screens/links/JoinHousehold.tsx"
+  - "mobile/src/app/(member)/find-a-group/**"
+  - "mobile/src/app/(member)/profile/find-a-group.tsx"
+  - "mobile/src/screens/groups/**"
 ---
 
 ## Ways into a group
@@ -39,7 +42,7 @@ Until you're in a group, Home says **You are not in a group yet** and offers wha
 
 Invite links look like an address ending in `/join/` and a long code. What happens depends on whether you have an account.
 
-On an iPhone with the two42 app installed, the link opens **Group invite** in the app, with the same steps and words as the page described here. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app).
+The two42 iPhone app is in testing with a closed group through TestFlight. On an iPhone with it installed, the link opens **Group invite** in the app, with the same steps and words as the page described here. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app).
 
 ### If you don't have an account yet
 
@@ -82,6 +85,8 @@ Each group shows one of these:
 Private groups don't appear here. Church admins see them marked **Private · invite only**; members join a private group only by invite link or when a leader adds them.
 
 The same list, with the same buttons, is on the **Groups** tab of the [Directory](/docs/use/directory).
+
+In the iPhone app, **Find a group** opens from the profile menu, from **Switch group**, from **All groups** Home and from the screen a member with no group sees, with the same buttons. **Add a group** and **Request a group** show above the list when your church's setting offers them. See [iPhone app](/docs/run/iphone-app#find-a-group).
 
 ## Add or ask for a new group
 
