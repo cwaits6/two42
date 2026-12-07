@@ -45,6 +45,9 @@ iphone-standard-group-settings-church-admin large group-settings.yaml $admin"
 prayer="iphone-standard-prayer-member large prayer.yaml $member
 iphone-standard-prayer-leader large prayer.yaml $leader
 iphone-standard-prayer-church-admin large prayer.yaml $admin"
+teams="iphone-standard-teams-member large teams.yaml $member
+iphone-standard-teams-leader large teams.yaml $leader
+iphone-standard-teams-church-admin large teams.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -59,6 +62,7 @@ $announcements
 $people
 $group_settings
 $prayer
+$teams
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -82,6 +86,7 @@ $announcements
 $people
 $group_settings
 $prayer
+$teams
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -125,8 +130,14 @@ expect() {
   check "$title" "$(leader_only "$want")" "$(chosen_for "$@")"
 }
 
-expect "a serving screen runs the tab flow and Serving and Supper club" "$tabs
-$areas" "mobile/src/screens/serving/ServingView.tsx"
+expect "a serving screen runs the tab flow, Serving and Supper club, and Teams" "$tabs
+$areas
+$teams" "mobile/src/screens/serving/ServingView.tsx"
+expect "a serving route runs Serving and Supper club, and Teams" "$tabs
+$areas
+$teams" "mobile/src/app/(member)/g/[groupId]/group/serving/team-settings.tsx"
+expect "the Teams page under Group settings" "$tabs
+$teams" "mobile/src/app/(member)/g/[groupId]/group/settings/teams.tsx"
 expect "a Supper club route" "$tabs
 $areas" "mobile/src/app/(member)/g/[groupId]/group/supper-club/index.tsx"
 expect "a Home card" "$tabs
@@ -213,7 +224,8 @@ done
 
 expect "two areas run both" "$tabs
 $groups
-$areas" "mobile/README.md" "mobile/src/screens/serving/ServingView.tsx" "mobile/src/screens/groups/FindAGroup.tsx"
+$areas
+$teams" "mobile/README.md" "mobile/src/screens/serving/ServingView.tsx" "mobile/src/screens/groups/FindAGroup.tsx"
 expect "an area and a shared path run every flow" "$everything" \
   "mobile/src/screens/serving/ServingView.tsx" "mobile/src/theme/tokens.ts"
 
@@ -266,6 +278,7 @@ $announcements
 $people
 $group_settings
 $prayer
+$teams
 iphone-standard-new-area large new-area.yaml $member
 $reduce")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in

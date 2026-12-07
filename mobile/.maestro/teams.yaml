@@ -1,0 +1,230 @@
+# Signs in to the demo build as EMAIL and runs a serving team from the app. A leader
+# and the church admin open Group settings › Teams, add a team that lets people sign
+# up, put someone on it and make them its team lead, turn on signing up in Team
+# settings, then open the team's page from Serving and email the team; the demo
+# answers for the web app and sends nothing. Each ends on Who has served. A member
+# gets no Group settings and no team tools on the Serving Team's page, which the flow
+# checks. ROLE is "member", "leader" or "admin"; SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "group-serving"
+          timeout: 30000
+      - assertNotVisible:
+          id: "group-settings"
+      - tapOn:
+          id: "group-serving"
+      - extendedWaitUntil:
+          visible:
+            id: "serving-team-b0000000-0000-0000-0000-000000000001"
+          timeout: 30000
+      - tapOn:
+          id: "serving-team-b0000000-0000-0000-0000-000000000001"
+      - extendedWaitUntil:
+          visible: "Sign up for .*"
+          timeout: 30000
+      - assertNotVisible:
+          id: "serving-team-settings"
+      - assertNotVisible:
+          id: "serving-email-team"
+      - assertNotVisible: "Team members"
+      - takeScreenshot: ${SHOT}-1-team-as-member
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "group-settings"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "group-settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-teams"
+          timeout: 30000
+      - tapOn:
+          id: "settings-teams"
+      - extendedWaitUntil:
+          visible: "Greeters, setup and other serving teams in .*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-1-teams
+      - tapOn: "Add team"
+      - extendedWaitUntil:
+          visible:
+            id: "team-name"
+          timeout: 30000
+      - tapOn:
+          id: "team-name"
+      - inputText: "Greeters"
+      - tapOn:
+          id: "team-icon-coffee"
+      - scrollUntilVisible:
+          element:
+            id: "team-serving-role"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "team-serving-role"
+      - takeScreenshot: ${SHOT}-2-add-team
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          visible: "Team added."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-team-added
+      # The demo numbers the teams it adds, so the new team's id is known.
+      - tapOn:
+          id: "teams-team-b0000000-0000-0000-0000-000000000003"
+      - extendedWaitUntil:
+          visible: "No one is on this team yet. Use Add person to build the roster."
+          timeout: 30000
+      - tapOn:
+          id: "roster-add"
+      - extendedWaitUntil:
+          visible:
+            id: "roster-add-.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-4-add-person
+      - tapOn:
+          id: "roster-add-.*"
+          index: 0
+      - runFlow:
+          when:
+            visible: "Add both"
+          commands:
+            - tapOn: "Add both"
+      - extendedWaitUntil:
+          visible: "Added .* to Greeters."
+          timeout: 30000
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "roster-menu-.*"
+          timeout: 30000
+      - tapOn:
+          id: "roster-menu-.*"
+          index: 0
+      - tapOn: "Make team lead"
+      - extendedWaitUntil:
+          visible: "Team lead.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-5-roster
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+          timeout: 30000
+      - tapOn:
+          id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+      - tapOn: "Team settings"
+      - extendedWaitUntil:
+          visible:
+            id: "team-settings-enabled"
+          timeout: 30000
+      - tapOn:
+          id: "team-settings-enabled"
+      - takeScreenshot: ${SHOT}-6-team-settings
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "Team settings saved."
+          timeout: 30000
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "group-serving"
+          timeout: 30000
+      - tapOn:
+          id: "group-serving"
+      - extendedWaitUntil:
+          visible:
+            id: "serving-team-b0000000-0000-0000-0000-000000000003"
+          timeout: 30000
+      - tapOn:
+          id: "serving-team-b0000000-0000-0000-0000-000000000003"
+      - extendedWaitUntil:
+          visible:
+            id: "serving-email-team"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-team-page
+      - scrollUntilVisible:
+          element: "Team members"
+          direction: DOWN
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-8-team-page-roster
+      - scrollUntilVisible:
+          element:
+            id: "serving-email-team"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "serving-email-team"
+      - extendedWaitUntil:
+          visible:
+            id: "email-team-note"
+          timeout: 30000
+      - tapOn:
+          id: "email-team-note"
+      - inputText: "Thank you for serving."
+      - takeScreenshot: ${SHOT}-9-email-the-team
+      - tapOn: "Send.*"
+      - extendedWaitUntil:
+          visible: "Email sent to .*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-10-email-sent
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "BackButton"
+      - scrollUntilVisible:
+          element:
+            id: "group-settings"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "group-settings"
+      - tapOn:
+          id: "settings-teams"
+      - scrollUntilVisible:
+          element:
+            id: "teams-stats"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "teams-stats"
+      - extendedWaitUntil:
+          visible: "How often each member has served on each team people can sign up for."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-11-who-has-served

@@ -251,6 +251,7 @@ function TeamFields({
             value={form.is_serving_role}
             onChange={(on) => set("is_serving_role", on)}
             disabled={busy}
+            testID="team-serving-role"
           />
         </Card>
         <Text variant="caption" color={colors.muted}>

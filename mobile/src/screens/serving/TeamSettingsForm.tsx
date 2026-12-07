@@ -128,7 +128,13 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
           </Text>
         ) : null}
         <Card>
-          <SwitchRow label="People can sign up" value={draft.enabled} onChange={(on) => set("enabled", on)} disabled={busy} />
+          <SwitchRow
+            label="People can sign up"
+            value={draft.enabled}
+            onChange={(on) => set("enabled", on)}
+            disabled={busy}
+            testID="team-settings-enabled"
+          />
         </Card>
 
         <Card style={styles.group}>
