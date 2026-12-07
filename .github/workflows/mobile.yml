@@ -106,10 +106,10 @@ on:
       - "supabase/seed.sql"
   # The simulator build is slow, so a pull request runs it only when the
   # ios-screenshots label is added, once per adding; later pushes don't run it
-  # again. The full set of screen shapes, with the dark-mode and largest-text
-  # repeats, runs weekly and on request.
+  # again. The full set of screen shapes, every role, and the dark-mode and
+  # largest-text repeats run nightly on main and on request.
   schedule:
-    - cron: "17 6 * * 1"
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -173,14 +173,16 @@ jobs:
   # Three kinds of run share this job, so the build is written once:
   # - A pull request with the ios-screenshots label: one standard iPhone and
   #   only the flows the changed paths call for (the table in
-  #   mobile/.maestro/run-devices.sh), at the default text size in light mode.
+  #   mobile/.maestro/run-devices.sh), the multi-role groups as a leader only,
+  #   at the default text size in light mode.
   #   When main has already built the same native code, the job restores that
   #   .app and replaces only its JavaScript; otherwise it builds the app.
   # - A push to main: the build alone, no flows, to save the caches where
   #   every pull request can restore them. It ends early when the .app for
   #   this native code is already saved.
-  # - Weekly and on request: always a native build, then every screen shape,
-  #   every flow, and the dark-mode and largest-text repeats.
+  # - Nightly and on request: always a native build, then every screen shape,
+  #   every flow as every role, and the dark-mode and largest-text repeats. A
+  #   nightly failure opens or updates one issue instead of blocking anything.
   # A pull request restores caches saved on its own branch or on main, and
   # nothing else, so what main saves is what a new pull request starts from.
   # A Release build with nothing restored has taken 22 to 43 minutes, each
@@ -458,3 +460,33 @@ jobs:
           path: ${{ runner.temp }}/screens
           if-no-files-found: warn
           retention-days: 30
+
+  # A nightly failure is reported, not blocking: one open issue collects them.
+  nightly-failure:
+    name: Report a failed nightly simulator run
+    needs: simulator
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No checkout here, so the workflow's mobile working directory doesn't exist.
+    defaults:
+      run:
+        working-directory: .
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The nightly iPhone simulator run failed"
+          body="The run at $RUN_URL failed. Its log names each failed flow, and its mobile-screenshots artifact has the screens."
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
