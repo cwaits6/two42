@@ -46,4 +46,5 @@ Docs: https://docs.expo.dev/eas/index.md
 - Never select `*` from `profiles` or read `profiles.email`: use `PROFILE_COLUMNS` (`src/data/profileColumns.ts`), `get_own_email()` and `profiles_directory`.
 - Every screen reads and writes through `Backend` (`src/data/backend.ts`), so the fixture backend in `src/demo/` stays a drop-in for the CI simulator runs.
 - Lay out from the window width (`useWide()`), never the device model; every touch target is at least 44 points and every text scales with the phone's text size.
+- A change to the app's iOS entitlements (`ios.entitlements`, `associatedDomains`, or a config plugin that adds one) needs the Apple and EAS steps in the README's "Adding an iPhone capability" done before `ios-entitlements.json` is updated; never update the file just to make `iosEntitlements.test.ts` pass.
 - Don't add the `ios-screenshots` label to a pull request unless the person you're working for asks for screenshots. Adding it starts an hour-long simulator build on a macOS runner.

@@ -392,10 +392,14 @@ writing another person's household needs the web app's service access.
 ## TestFlight
 
 Publishing a release runs `.github/workflows/mobile-testflight.yml`, which
-queues an iOS build on Expo's machines with the `production` profile and
+starts an iOS build on Expo's machines with the `production` profile and
 `--auto-submit`. Expo builds and signs it, bumps the build number, and uploads it
-to TestFlight; Apple's processing takes another 10 to 20 minutes. To build any
-branch, run the workflow by hand (Actions › Mobile TestFlight › Run workflow).
+to TestFlight; Apple's processing takes another 10 to 20 minutes. The workflow
+waits for the build and the upload, and ends red if either errors or is
+canceled, so a green run means the build is on TestFlight. It allows three hours
+for a queued build; cancelling the run does not cancel the build on Expo. To
+build any branch, run the workflow by hand (Actions › Mobile TestFlight › Run
+workflow).
 
 The app's version is the release's version: the release PR writes it into
 `app.config.ts` (`extra-files` in `release-please-config.json`), and
@@ -430,6 +434,29 @@ To build by hand from a Mac:
 ```bash
 npx eas-cli@latest build --platform ios --profile production --auto-submit
 ```
+
+### Adding an iPhone capability
+
+The App Store provisioning profile EAS signs with lists the app's capabilities
+(push, Associated Domains, Sign in with Apple…). A capability the app asks for
+but the profile lacks fails the TestFlight build at signing, after every pull
+request check has passed. `ios-entitlements.json` holds the iOS entitlements the
+production app resolves to after config plugins run, and
+`iosEntitlements.test.ts` fails when `app.config.ts` or a plugin changes them.
+When it does, in this order:
+
+1. Turn the capability on for `app.two42.mobile` at
+   [developer.apple.com](https://developer.apple.com) (Certificates,
+   Identifiers & Profiles › Identifiers) and save it.
+2. Delete and regenerate the App Store provisioning profile with
+   `npx eas-cli credentials -p ios`. This does not turn the capability on by
+   itself, so step 1 comes first, or the new profile still lacks it.
+3. Then update `ios-entitlements.json` to the resolved entitlements the test
+   prints.
+
+A change to a value only, such as the domain, needs only step 3. The test
+resolves the config with `EXPO_PUBLIC_API_URL=https://app.two42.io`, the
+production value, because the Associated Domains entitlement is built from it.
 
 **EAS Update** (not set up): `npx eas-cli@latest update:configure` adds
 `expo-updates`, so JavaScript-only changes can reach installed builds without a

@@ -167,7 +167,8 @@ for path in \
   mobile/src/screens/EventDetail.test.tsx \
   docs/design/IPHONE-APP.md \
   docs-site/content/docs/run/iphone-app.mdx \
-  mobile/scripts/phone-dev.sh; do
+  mobile/scripts/phone-dev.sh \
+  mobile/ios-entitlements.json; do
   expect "$path runs the tab flow only" "$tabs" "$path"
 done
 
