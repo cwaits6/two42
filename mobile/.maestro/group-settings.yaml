@@ -114,6 +114,12 @@ appId: app.two42.mobile
       - tapOn:
           id: "permission-person-.*"
           index: 0
+      - scrollUntilVisible:
+          element:
+            id: "role-Welcomer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
       - tapOn:
           id: "role-Welcomer"
       # Every member without permissions is listed above the roles, so the line sits below the fold.

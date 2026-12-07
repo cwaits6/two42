@@ -56,6 +56,7 @@ export function Permissions() {
   };
   const editing = selection.selected && selection.selected !== NEW ? (people?.holders.find((p) => p.id === selection.selected) ?? null) : null;
   const showEditor = !!people && (selection.selected === NEW ? people.candidates.length > 0 : editing !== null);
+  const openId = selection.selected;
 
   return (
     <>
@@ -97,15 +98,16 @@ export function Permissions() {
               )
             }
             detail={
-              showEditor ? (
+              showEditor && openId ? (
                 <DetailPane>
                   <PermissionsEditor
-                    key={selection.selected}
+                    key={openId}
                     editing={editing}
                     candidates={people.candidates}
                     onSaved={() => {
                       setNotice({ ok: true, message: "Permissions saved." });
-                      selection.clear();
+                      // Another member may have been opened while this save ran.
+                      selection.clearIf(openId);
                       refresh();
                     }}
                     onFailed={refresh}

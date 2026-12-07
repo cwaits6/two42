@@ -22,7 +22,7 @@ import { SETTINGS_SECTIONS } from "./sections";
 export function PrayerTeamSection() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, updateData } = useLoad(() => backend.prayerTeamSetting(viewer, group.groupId), [group.groupId], "/g/[groupId]/settings/details");
+  const { state, reload, refresh, updateData } = useLoad(() => backend.prayerTeamSetting(viewer, group.groupId), [group.groupId], "/g/[groupId]/settings/details");
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
@@ -32,10 +32,15 @@ export function PrayerTeamSection() {
   const current = teams.find((t) => t.id === setting?.currentId) ?? null;
   const chosen = teams.find((t) => t.id === chosenId) ?? teams[0] ?? null;
 
-  function openTeams() {
+  async function openTeams() {
     const section = SETTINGS_SECTIONS.find((s) => s.label === "Teams")!;
-    if (section.app) router.push(`/g/${group.groupId}/group/settings/${section.app}` as Href);
-    else void openWeb(`/g/${group.groupId}${section.href}`);
+    if (section.app) {
+      router.push(`/g/${group.groupId}/group/settings/${section.app}` as Href);
+      return;
+    }
+    // A team added on the web page has to be read again to be offered here.
+    await openWeb(`/g/${group.groupId}${section.href}`);
+    refresh();
   }
 
   async function save(teamId: string | null) {
@@ -94,7 +99,7 @@ export function PrayerTeamSection() {
       {setting && !current && teams.length === 0 ? (
         <Card style={styles.card}>
           <Text variant="body">Add a team in Teams first.</Text>
-          <Button kind="secondary" label="Teams" onPress={openTeams} />
+          <Button kind="secondary" label="Teams" onPress={() => void openTeams()} />
         </Card>
       ) : null}
       {setting && !current && chosen ? (
