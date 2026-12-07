@@ -454,7 +454,9 @@ When it does, in this order:
 3. Then update `ios-entitlements.json` to the resolved entitlements the test
    prints.
 
-A change to a value only, such as the domain, needs only step 3. The test
+Only a changed Associated Domains entry needs just step 3. A new identifier
+in any other entitlement, such as an App Group or iCloud container, is
+registered with Apple against the app and needs all three steps. The test
 resolves the config with `EXPO_PUBLIC_API_URL=https://app.two42.io`, the
 production value, because the Associated Domains entitlement is built from it.
 

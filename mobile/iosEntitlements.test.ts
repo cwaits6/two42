@@ -9,7 +9,7 @@ const STEPS = [
   "  1. Turn the capability on for app.two42.mobile at https://developer.apple.com (Certificates, Identifiers & Profiles > Identifiers) and save it.",
   "  2. Delete and regenerate the App Store provisioning profile with `npx eas-cli credentials -p ios`. This does not turn the capability on by itself; step 1 must come first.",
   "  3. Then update mobile/ios-entitlements.json to match the resolved entitlements below.",
-  "A change to a value only, such as the domain, needs only step 3.",
+  "Only a changed Associated Domains entry needs just step 3. A new identifier in any other entitlement, such as an App Group or iCloud container, is registered with Apple and needs all three steps.",
 ].join("\n");
 
 function sortKeys(value: unknown): unknown {
