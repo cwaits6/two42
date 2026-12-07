@@ -116,9 +116,13 @@ appId: app.two42.mobile
           index: 0
       - tapOn:
           id: "role-Welcomer"
-      - extendedWaitUntil:
-          visible: "Ticked: Welcomer"
+      # Every member without permissions is listed above the roles, so the line sits below the fold.
+      - scrollUntilVisible:
+          element:
+            text: "Ticked: Welcomer"
+          direction: DOWN
           timeout: 30000
+          visibilityPercentage: 100
       - takeScreenshot: ${SHOT}-7-give-permissions
       - scrollUntilVisible:
           element:
