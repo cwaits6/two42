@@ -17,12 +17,15 @@ export function PrayerThread({
   comments,
   zone,
   onComment,
+  onDeleteComment,
 }: {
   request: PrayerWallRow;
   /** Null when the comments couldn't be read: none are shown and none can be added. */
   comments: PrayerComment[] | null;
   zone: string;
   onComment: (comment: NewPrayerComment) => Promise<WriteResult>;
+  /** Offered only on a comment the route says the viewer may delete. */
+  onDeleteComment: (comment: PrayerComment) => void;
 }) {
   if (comments === null) {
     return (
@@ -51,6 +54,16 @@ export function PrayerThread({
           <Text variant="body" selectable>
             {comment.body}
           </Text>
+          {comment.can_delete ? (
+            <Button
+              kind="plain"
+              label="Delete"
+              accessibilityLabel="Delete comment"
+              onPress={() => onDeleteComment(comment)}
+              style={styles.delete}
+              testID="prayer-comment-delete"
+            />
+          ) : null}
         </View>
       ))}
       {/* Keyed to the request, so a draft never carries over to another one. */}
@@ -153,4 +166,5 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
   },
   form: { gap: space.sm, paddingTop: space.sm },
+  delete: { alignSelf: "flex-end" },
 });

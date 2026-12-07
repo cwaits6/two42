@@ -42,6 +42,9 @@ iphone-standard-people-church-admin large people.yaml $admin"
 group_settings="iphone-standard-group-settings-member large group-settings.yaml $member
 iphone-standard-group-settings-leader large group-settings.yaml $leader
 iphone-standard-group-settings-church-admin large group-settings.yaml $admin"
+prayer="iphone-standard-prayer-member large prayer.yaml $member
+iphone-standard-prayer-leader large prayer.yaml $leader
+iphone-standard-prayer-church-admin large prayer.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -55,6 +58,7 @@ $links
 $announcements
 $people
 $group_settings
+$prayer
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -77,6 +81,7 @@ $links
 $announcements
 $people
 $group_settings
+$prayer
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -168,7 +173,9 @@ $people" "mobile/src/app/(member)/g/[groupId]/directory/add-member.tsx"
 expect "Home's To do" "$tabs
 $roles
 $people" "mobile/src/screens/home/ToDo.tsx"
-expect "a Prayer route runs the tab flow only" "$tabs" "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx"
+expect "a Prayer route or screen runs the prayer flow" "$tabs
+$prayer" "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx" "mobile/src/screens/PrayerThread.tsx" \
+  "mobile/src/screens/prayerRules.ts" "mobile/src/screens/usePrayerActions.ts"
 
 for path in \
   mobile/README.md \
@@ -258,6 +265,7 @@ $links
 $announcements
 $people
 $group_settings
+$prayer
 iphone-standard-new-area large new-area.yaml $member
 $reduce")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in

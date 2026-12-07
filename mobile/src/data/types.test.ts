@@ -48,6 +48,7 @@ const APP_ONLY: Record<string, string> = {
   HouseholdUpdate: "derived from OwnHousehold",
   PushSettings: "the push_devices switches, which the web app does not read",
   PrayerAudience: "compared through PrayerWallRow.audience",
+  PrayerTeam: "read field by field from teams for New request's audience choice, as the web's prayer page reads it",
   DirectoryRead: "assembled from the directory views, the member's group rosters and the organizations row",
   MemberSearchResult: "the web app's member search response, its signed photo link dropped",
 };

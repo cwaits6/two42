@@ -14,7 +14,14 @@ import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { createSupabaseGroupSettings } from "./groupSettingsSupabase";
 import { createSupabasePeople } from "./peopleSupabase";
-import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
+import {
+  deletePrayerComment,
+  deletePrayerRequest,
+  postPrayerComment,
+  readPrayerBoard,
+  readPrayerTeam,
+  setPrayerAnswered,
+} from "./prayerBoard";
 import { readDirectory, readDirectoryGroups, readGroupRoster } from "./directoryReads";
 import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts } from "./homeReads";
 import {
@@ -523,7 +530,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       return { ok: false, message: SAVE_FAILED };
     },
 
-    async addPrayerRequest(groupId, body, anonymous): Promise<WriteResult> {
+    async addPrayerRequest(groupId, body, anonymous, shareWith = "group"): Promise<WriteResult> {
       // Requests are stored encrypted with a key only the web app holds, so they are posted through it.
       const route = "/g/[groupId]/prayer/requests";
       try {
@@ -534,7 +541,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         const response = await fetch(webUrl(`/g/${groupId}/prayer/requests`), {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ body, is_anonymous: anonymous, share_with: "group" }),
+          body: JSON.stringify({ body, is_anonymous: anonymous && shareWith !== "prayer_team", share_with: shareWith }),
         });
         // A request the web app does not accept as signed in is redirected to its sign-in page, which fetch
         // follows to a 200; only the posted request's id proves the post.
@@ -655,6 +662,11 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     prayerBoard: (_viewer, groupId) => readPrayerBoard(client, groupId),
 
     addPrayerComment: (groupId, requestId, comment) => postPrayerComment(client, groupId, requestId, comment),
+
+    prayerTeam: (viewer, groupId) => readPrayerTeam(client, viewer, groupId),
+    setPrayerAnswered: (groupId, requestId, answered) => setPrayerAnswered(client, groupId, requestId, answered),
+    deletePrayerRequest: (groupId, requestId) => deletePrayerRequest(client, groupId, requestId),
+    deletePrayerComment: (groupId, requestId, commentId) => deletePrayerComment(client, groupId, requestId, commentId),
 
     async directory(viewer, groupIds) {
       const read = await readDirectory(client, viewer, groupIds, DIRECTORY_COLUMNS, HOUSEHOLD_COLUMNS);

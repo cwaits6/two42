@@ -1,0 +1,152 @@
+# Signs in to the demo build as EMAIL and works through Prayer: Share a request
+# with its Share with choice, which turns Share anonymously off for the prayer
+# team, then search, and on the new request's page Mark answered, a comment's
+# Delete and Delete request, each through its confirmation. A member then opens
+# another member's request and finds no actions; a leader and the church admin,
+# who lead the group the app opens on, find only Delete request and use it.
+# ROLE is "member", "leader" or "admin"; SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-prayer
+- extendedWaitUntil:
+    visible:
+      id: "prayer-add"
+    timeout: 60000
+- tapOn:
+    id: "prayer-add"
+- extendedWaitUntil:
+    visible: "Share with"
+    timeout: 30000
+- inputText: "Pray for the picnic on Saturday."
+- hideKeyboard
+- tapOn: "Prayer Team"
+- assertVisible: "Prayer team requests always show your name\\."
+- takeScreenshot: ${SHOT}-1-new-request-prayer-team
+- tapOn: "Whole group"
+- tapOn:
+    id: "prayer-post"
+- extendedWaitUntil:
+    visible: ".*Pray for the picnic on Saturday\\..*"
+    timeout: 30000
+- tapOn: "Search requests.*"
+- inputText: "picnic"
+- extendedWaitUntil:
+    notVisible: ".*(Grateful that the new job|Pray for a clear scan).*"
+    timeout: 10000
+- assertVisible: ".*Pray for the picnic on Saturday\\..*"
+- takeScreenshot: ${SHOT}-2-search
+- tapOn: ".*Pray for the picnic on Saturday\\..*"
+- extendedWaitUntil:
+    visible: "Request actions"
+    timeout: 30000
+- tapOn: "Request actions"
+- extendedWaitUntil:
+    visible: "Delete request"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-3-request-menu
+- tapOn: "Mark answered"
+- extendedWaitUntil:
+    visible: "ANSWERED"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-4-answered
+- scrollUntilVisible:
+    element:
+      id: "prayer-comment-post"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Add a comment"
+- inputText: "Praying with you."
+- hideKeyboard
+- tapOn:
+    id: "prayer-comment-post"
+- extendedWaitUntil:
+    visible:
+      id: "prayer-comment-delete"
+    timeout: 30000
+- tapOn:
+    id: "prayer-comment-delete"
+- extendedWaitUntil:
+    visible: "Delete this comment\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-5-delete-comment-confirm
+- tapOn: "Delete comment"
+- extendedWaitUntil:
+    notVisible:
+      id: "prayer-comment-delete"
+    timeout: 30000
+- tapOn: "Request actions"
+- extendedWaitUntil:
+    visible: "Delete request"
+    timeout: 10000
+- tapOn: "Delete request"
+- extendedWaitUntil:
+    visible: "Delete this request\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-6-delete-request-confirm
+- tapOn:
+    text: "Delete request"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "prayer-add"
+    timeout: 30000
+- assertNotVisible: ".*Pray for the picnic on Saturday\\..*"
+- assertVisible: "No requests to show\\."
+- tapOn: "Cancel"
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - tapOn: ".*Grateful that the new job came through.*"
+      - extendedWaitUntil:
+          visible: "Comments"
+          timeout: 30000
+      - assertNotVisible: "Request actions"
+      - takeScreenshot: ${SHOT}-7-other-request
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - tapOn: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
+      - extendedWaitUntil:
+          visible: "Request actions"
+          timeout: 30000
+      - tapOn: "Request actions"
+      - extendedWaitUntil:
+          visible: "Delete request"
+          timeout: 10000
+      - assertNotVisible: "Mark answered"
+      - takeScreenshot: ${SHOT}-7-moderator-menu
+      - tapOn: "Delete request"
+      - extendedWaitUntil:
+          visible: "Delete this request\\?"
+          timeout: 10000
+      - tapOn:
+          text: "Delete request"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: "prayer-add"
+          timeout: 30000
+      - assertNotVisible: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
+      - takeScreenshot: ${SHOT}-8-moderator-deleted

@@ -60,12 +60,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 #   announcements  announcements.yaml as a member, a leader and the church admin
 #   people     people.yaml as a member, a leader and the church admin
 #   group-settings  group-settings.yaml as a member, a leader and the church admin
+#   prayer     prayer.yaml as a member, a leader and the church admin
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas account events links announcements people group-settings reduce-transparency"
+every_group="setup roles directory groups areas account events links announcements people group-settings prayer reduce-transparency"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml"
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml prayer.yaml"
 helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
@@ -143,7 +144,12 @@ roles|mobile/src/app/(member)/g/*/(home)/*
 events roles|mobile/src/app/(member)/g/*/calendar/*
 roles|mobile/src/app/(member)/g/*/group/give/*
 roles|mobile/src/app/(member)/g/*/group/lessons/*
-none|mobile/src/app/(member)/g/*/prayer/*
+prayer|mobile/src/app/(member)/g/*/prayer/*
+prayer|mobile/src/screens/Prayer*
+prayer|mobile/src/screens/prayer*
+prayer|mobile/src/screens/usePrayer*
+prayer|mobile/src/screens/usePraying.ts
+prayer|mobile/src/screens/commentPoster.ts
 '
 
 # The groups the table gives one path.
@@ -382,6 +388,16 @@ run_group_settings() {
   return "$status"
 }
 
+# Share a request, search, Mark answered, and deleting a comment and a request,
+# as the member, a leader and the church admin.
+run_prayer() {
+  local status=0
+  ! runs_as member || run_flow "$1" "$2-prayer-member$3" large prayer.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  run_flow "$1" "$2-prayer-leader$3" large prayer.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  ! runs_as admin || run_flow "$1" "$2-prayer-church-admin$3" large prayer.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -467,6 +483,9 @@ run_shape() {
   fi
   if wants group-settings; then
     run_group_settings "$udid" "$slug" "" || status=1
+  fi
+  if wants prayer; then
+    run_prayer "$udid" "$slug" "" || status=1
   fi
   if [ -n "$why" ]; then
     while IFS= read -r name; do

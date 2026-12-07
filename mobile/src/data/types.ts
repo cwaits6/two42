@@ -89,6 +89,12 @@ export interface PrayerComment {
   suffix: string | null;
 }
 
+/** A group's prayer team, offered as an audience when posting a request. */
+export interface PrayerTeam {
+  id: string;
+  name: string;
+}
+
 /** `comments` by request id; null when they couldn't be read, so none are shown and none can be added. */
 export interface PrayerBoard {
   requests: PrayerWallRow[];
