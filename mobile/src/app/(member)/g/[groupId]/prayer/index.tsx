@@ -133,7 +133,7 @@ export default function Prayer() {
                         request={open}
                         placement="inline"
                         onToggleAnswered={() => void actions.toggleAnswered(open)}
-                        onDelete={() => actions.deleteRequest(open, selection.clear)}
+                        onDelete={() => actions.deleteRequest(open, () => selection.clearIf(open.id))}
                       />
                     }
                   />

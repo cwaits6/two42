@@ -60,3 +60,17 @@ describe("a wide list narrowing", () => {
     expect(push).toHaveBeenCalledWith("/item/a");
   });
 });
+
+describe("closing an item after a write", () => {
+  it("closes it while it is still open, and leaves a newer choice open", async () => {
+    setWidth(700);
+    focused.mockReturnValue(true);
+    const hook = await renderHook(() => useSelection<string>((id) => `/item/${id}` as Href));
+    await act(() => hook.result.current.open("a"));
+    await act(() => hook.result.current.open("b"));
+    await act(() => hook.result.current.clearIf("a"));
+    expect(hook.result.current.selected).toBe("b");
+    await act(() => hook.result.current.clearIf("b"));
+    expect(hook.result.current.selected).toBeNull();
+  });
+});

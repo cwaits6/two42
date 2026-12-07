@@ -41,10 +41,9 @@ export function usePrayerActions(groupId: string, updateData: Update) {
     patch(request.id, answered);
     const result = await backend.setPrayerAnswered(groupId, request.id, answered);
     setBusy(request.id, false);
-    if (!result.ok) {
-      patch(request.id, !answered);
-      Alert.alert("Not saved", result.message);
-    }
+    // Applied again on success: a refresh the first patch restarted may have read the old status.
+    patch(request.id, result.ok ? answered : !answered);
+    if (!result.ok) Alert.alert("Not saved", result.message);
   }
 
   /** `onDeleted` runs once the request is gone, to leave its page. */
