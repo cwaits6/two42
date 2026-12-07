@@ -111,7 +111,10 @@ appId: app.two42.mobile
     visible: "Delete this comment\\?"
     timeout: 10000
 - takeScreenshot: ${SHOT}-5-delete-comment-confirm
-- tapOn: "Delete comment"
+# The comment's own Delete is also read "Delete comment", so take the alert's.
+- tapOn:
+    text: "Delete comment"
+    below: ".*gone for good.*"
 - extendedWaitUntil:
     notVisible:
       id: "prayer-comment-delete"
@@ -134,7 +137,8 @@ appId: app.two42.mobile
     timeout: 30000
 - assertNotVisible: ".*Pray for the picnic on Saturday\\..*"
 - assertVisible: "No requests to show\\."
-- tapOn: "Cancel"
+# The search bar's X is read "Close" or "Cancel", by iOS version.
+- tapOn: "Close|Cancel"
 - runFlow:
     when:
       true: ${ROLE == 'member'}

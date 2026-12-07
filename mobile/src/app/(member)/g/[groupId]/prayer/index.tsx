@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -54,13 +54,17 @@ export default function Prayer() {
   const actions = usePrayerActions(group.groupId, updateData);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
 
-  // Coming back from Add request shows the new one.
+  // Coming back from Add request or a request's page shows what changed there.
+  // The effect is set up once, so it reads the latest refresh: the first one only ever reads once.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
   const seen = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (seen.current) refresh();
+      if (seen.current) latestRefresh.current();
       seen.current = true;
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
 
