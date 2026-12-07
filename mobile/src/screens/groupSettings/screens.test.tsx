@@ -611,7 +611,7 @@ describe("Permissions editor", () => {
 
   it("waits for the latest permissions before saving again after a refusal", async () => {
     mockParams = { id: "p1" };
-    let reread: (people: (typeof ann)[]) => void = () => {};
+    let reread: (people: Awaited<ReturnType<typeof backend.groupPermissions>>) => void = () => {};
     b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockReturnValue(new Promise((resolve) => (reread = resolve)));
     b.savePermissions.mockResolvedValue({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
     await withGroup(<PermissionEditorScreen />);
