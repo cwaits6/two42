@@ -1,6 +1,6 @@
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { GROUP_PERMISSIONS, type GroupPermission } from "@/data/groupPermissions";
@@ -82,6 +82,9 @@ export function PermissionsEditor({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const busy = useRef(false);
+  // Every permission a save has tried to change. A failed save may have landed some of its writes,
+  // so a retry applies the ticks to these too, not only to what differs from the opened grants.
+  const attempted = useRef<Set<GroupPermission>>(new Set());
 
   function toggle(permission: GroupPermission) {
     setTicks((held) => {
@@ -99,8 +102,10 @@ export function PermissionsEditor({
     setNotice(null);
     const after = new Set(person.permissions);
     for (const permission of GROUP_PERMISSIONS) {
-      if (ticks.has(permission) && !opened.has(permission)) after.add(permission);
-      if (!ticks.has(permission) && opened.has(permission)) after.delete(permission);
+      if (ticks.has(permission) === opened.has(permission) && !attempted.current.has(permission)) continue;
+      attempted.current.add(permission);
+      if (ticks.has(permission)) after.add(permission);
+      else after.delete(permission);
     }
     const result = await backend
       .savePermissions(viewer, group.groupId, person.id, person.permissions, after)
@@ -175,6 +180,15 @@ export function PermissionEditorScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { viewer, group } = useGroup();
   const router = useRouter();
+  // A save can finish after the leader has gone back and opened another page; going back then
+  // would close that page instead.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const allowed = opensSection(group, "leader");
   const { state, reload, refresh } = useLoad(
     () => (allowed ? backend.groupPermissions(viewer, group.groupId) : Promise.resolve([])),
@@ -200,7 +214,7 @@ export function PermissionEditorScreen() {
             candidates={people.candidates}
             onSaved={() => {
               permissionsSaved.leave("Permissions saved.");
-              router.back();
+              if (mounted.current) router.back();
             }}
             onFailed={refresh}
           />

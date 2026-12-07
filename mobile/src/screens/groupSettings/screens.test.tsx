@@ -580,4 +580,32 @@ describe("Permissions editor", () => {
     await fireEvent.press(screen.getByTestId("permissions-save"));
     expect(b.savePermissions).toHaveBeenLastCalledWith(viewer, "g1", "p1", ["teams", "giving"], new Set(["giving", "prayer"]));
   });
+
+  it("removes a grant a refused save left behind once its tick is cleared", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockResolvedValue([{ ...ann, permissions: ["teams", "prayer"] }, bo]);
+    b.savePermissions.mockResolvedValueOnce({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    b.savePermissions.mockResolvedValue({ ok: true });
+    await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-teams"));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    await waitFor(() => expect(b.groupPermissions).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenLastCalledWith(viewer, "g1", "p1", ["teams", "prayer"], new Set());
+  });
+
+  it("does not go back when the save finishes after the editor has closed", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    let finish: (r: { ok: true }) => void = () => {};
+    b.savePermissions.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    await view.unmount();
+    await act(async () => finish({ ok: true }));
+    expect(mockBack).not.toHaveBeenCalled();
+  });
 });
