@@ -43,14 +43,14 @@ export function teamPageTools(viewer: {
   };
 }
 
-/** The Teams page's roster rights for one team; the page opens only for people with Manage teams. */
+/** The Teams page's roster rights for one team. */
 export function teamsPageAccess(
-  viewer: { isLeader: boolean; ledTeamIds: string[]; prayerTeamId: string | null | undefined },
+  viewer: { isLeader: boolean; managesTeams: boolean; ledTeamIds: string[]; prayerTeamId: string | null | undefined },
   teamId: string,
 ): RosterAccess {
   return teamRosterAccess({
     isLeader: viewer.isLeader,
-    managesTeams: true,
+    managesTeams: viewer.managesTeams,
     isTeamLead: viewer.ledTeamIds.includes(teamId),
     isPrayerTeam: viewer.prayerTeamId === undefined ? undefined : teamId === viewer.prayerTeamId,
   });

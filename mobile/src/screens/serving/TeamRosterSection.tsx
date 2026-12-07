@@ -157,7 +157,7 @@ export function TeamRosterSection({
         </Text>
       ) : null}
       {read && read.members.length === 0 && read.hiddenCount === 0 ? (
-        <Empty message="No one is on this team yet. Use Add person to build the roster." />
+        <Empty message={canChange ? "No one is on this team yet. Use Add person to build the roster." : "No one is on this team yet."} />
       ) : null}
       {read && read.members.length > 0 ? (
         <RowGroup>

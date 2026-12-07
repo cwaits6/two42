@@ -354,6 +354,8 @@ describe("team writes", () => {
       ["update", { display_order: 1 }],
       ["update", { display_order: 0 }],
     ]);
+    expect(calls[0].filters).toContainEqual(["eq", "display_order", 0]);
+    expect(calls[1].filters).toContainEqual(["eq", "display_order", 1]);
     expect(await moveTeam(stubClient({ teams: [ok([{ id: "a" }]), ok([])] }).client, "g1", a, b)).toEqual({
       ok: false,
       message: "Couldn't reorder teams. Try again.",

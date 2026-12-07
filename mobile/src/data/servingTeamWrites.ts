@@ -169,9 +169,22 @@ export async function moveTeam(
   team: ServingTeamRow,
   other: ServingTeamRow,
 ): Promise<ServingWriteResult> {
+  // Each row is written only while it holds the place this move read, so a move from a stale list fails instead of duplicating a place.
   const [first, second] = await Promise.all([
-    client.from("teams").update({ display_order: other.display_order }).eq("id", team.id).eq("group_id", groupId).select("id"),
-    client.from("teams").update({ display_order: team.display_order }).eq("id", other.id).eq("group_id", groupId).select("id"),
+    client
+      .from("teams")
+      .update({ display_order: other.display_order })
+      .eq("id", team.id)
+      .eq("group_id", groupId)
+      .eq("display_order", team.display_order)
+      .select("id"),
+    client
+      .from("teams")
+      .update({ display_order: team.display_order })
+      .eq("id", other.id)
+      .eq("group_id", groupId)
+      .eq("display_order", other.display_order)
+      .select("id"),
   ]);
   if (first.error || second.error || !first.data?.length || !second.data?.length) {
     return refused(failureMessage("reorder teams"));

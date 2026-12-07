@@ -406,7 +406,9 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
     async servingMoveTeam(groupId, team, other) {
       const a = teamRows.find((t) => t.id === team.id && t.group_id === groupId);
       const b = teamRows.find((t) => t.id === other.id && t.group_id === groupId);
-      if (!a || !b) return { ok: false, message: failureMessage("reorder teams") };
+      if (!a || !b || a.display_order !== team.display_order || b.display_order !== other.display_order) {
+        return { ok: false, message: failureMessage("reorder teams") };
+      }
       a.display_order = other.display_order;
       b.display_order = team.display_order;
       return { ok: true, message: "" };

@@ -28,11 +28,14 @@ export function RosterAdd() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<ServingWriteResult | null>(null);
+  // Hides people already added while the refreshed roster loads, so Add can't be pressed for them twice.
+  const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
 
   async function add(...people: TeamRosterPerson[]) {
     setBusy(people[0].id);
     setNotice(null);
     const added: string[] = [];
+    const addedIds: string[] = [];
     let failed: ServingWriteResult | null = null;
     for (const person of people) {
       const name = personName(person);
@@ -44,7 +47,9 @@ export function RosterAdd() {
         break;
       }
       added.push(name);
+      addedIds.push(person.id);
     }
+    if (addedIds.length > 0) setAccepted((prev) => new Set([...prev, ...addedIds]));
     setBusy(null);
     setNotice(failed ?? { ok: true, message: `Added ${added.join(" and ")} to ${teamName}.` });
     if (added.length > 0) {
@@ -74,7 +79,8 @@ export function RosterAdd() {
   }
 
   const read = state.status === "ready" ? state.data : null;
-  const shown = read ? read.candidates.filter((p) => matchesQuery(p, personName(p), query)) : [];
+  const candidates = read ? read.candidates.filter((p) => !accepted.has(p.id)) : [];
+  const shown = candidates.filter((p) => matchesQuery(p, personName(p), query));
 
   return (
     <>
@@ -115,7 +121,7 @@ export function RosterAdd() {
                       accessibilityLabel={`Add ${name} to ${teamName}`}
                       busy={busy === person.id}
                       disabled={busy !== null}
-                      onPress={() => offer(person, read.candidates)}
+                      onPress={() => offer(person, candidates)}
                       testID={`roster-add-${person.id}`}
                     />
                   }

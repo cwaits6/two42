@@ -40,12 +40,14 @@ describe("a team page's tools", () => {
 
 describe("the Teams page's rights", () => {
   it("gives Manage teams the full roster except the prayer team's, which is a leader's or its lead's", () => {
-    const viewer = { isLeader: false, ledTeamIds: ["t2"], prayerTeamId: "t2" };
+    const viewer = { isLeader: false, managesTeams: true, ledTeamIds: ["t2"], prayerTeamId: "t2" };
     expect(teamsPageAccess(viewer, "t1")).toBe("full");
     expect(teamsPageAccess(viewer, "t2")).toBe("non-leads");
     expect(teamsPageAccess({ ...viewer, ledTeamIds: [] }, "t2")).toBeNull();
     expect(teamsPageAccess({ ...viewer, prayerTeamId: undefined }, "t1")).toBeNull();
     expect(teamsPageAccess({ ...viewer, isLeader: true }, "t2")).toBe("full");
+    expect(teamsPageAccess({ ...viewer, managesTeams: false }, "t1")).toBeNull();
+    expect(teamsPageAccess({ ...viewer, managesTeams: false }, "t2")).toBe("non-leads");
   });
 
   it("lets only a leader delete the prayer team, or any team while it can't be read", () => {

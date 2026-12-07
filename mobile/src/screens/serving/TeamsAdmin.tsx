@@ -60,7 +60,7 @@ export function TeamsAdmin() {
       if (left) setNotice(left);
       if (seen.current) latestRefresh.current();
       seen.current = true;
-    }, []),
+    }, [setNotice]),
   );
   useServingChanges(refresh);
 
@@ -80,10 +80,8 @@ export function TeamsAdmin() {
       .catch(() => ({ ok: false, message: "Couldn't reorder teams. Try again." }));
     setBusy(false);
     if (result.message) setNotice(result);
-    if (result.ok) {
-      publishServingChange();
-      refresh();
-    }
+    if (result.ok) publishServingChange();
+    refresh();
   }
 
   function openMenu(read: ServingTeamsAdminRead, index: number) {
@@ -195,7 +193,7 @@ export function TeamsAdmin() {
                     key={selected.id}
                     teamId={selected.id}
                     teamName={selected.name}
-                    access={teamsPageAccess({ isLeader: group.isLeader, ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId }, selected.id)}
+                    access={teamsPageAccess({ isLeader: group.isLeader, managesTeams: allowed, ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId }, selected.id)}
                     leadToggles
                     isPrayerTeam={read.prayerTeamId === undefined ? undefined : read.prayerTeamId === selected.id}
                     reread={pulls}

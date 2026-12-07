@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 
+import { managesTeams } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -37,7 +38,10 @@ export function TeamMembers() {
           <TeamRosterSection
             teamId={team.id}
             teamName={team.name}
-            access={teamsPageAccess({ isLeader: group.isLeader, ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId }, team.id)}
+            access={teamsPageAccess(
+              { isLeader: group.isLeader, managesTeams: managesTeams(group), ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId },
+              team.id,
+            )}
             leadToggles
             isPrayerTeam={read.prayerTeamId === undefined ? undefined : read.prayerTeamId === team.id}
             reread={pulls}
