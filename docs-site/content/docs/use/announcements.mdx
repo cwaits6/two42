@@ -10,6 +10,8 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/(home)/announcements/**"
   - "mobile/src/screens/AnnouncementCard.tsx"
   - "mobile/src/screens/AnnouncementDetail.tsx"
+  - "mobile/src/screens/announcements/**"
+  - "mobile/src/shared/announcements.ts"
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/push/**"
 ---
@@ -51,3 +53,20 @@ Select **Edit** on a published announcement, or select a draft or scheduled one.
 3. Confirm with **Delete announcement**.
 
 Members no longer see it, and it can't be brought back.
+
+## Write announcements in the iPhone app
+
+Leaders of the group, and members with **Manage announcements**, can also add, edit and delete announcements in the app. A church admin can do it only in a group they lead, as on the web. See [iPhone app](/docs/run/iphone-app#announcements).
+
+- **Add**: on **Announcements**, tap **+** at the top right to open **Add announcement**. Enter a **Title** and, if you like, the **Content**, then under **When to publish** choose **Publish now**, **Schedule** or **Save as draft**. **Schedule** shows **Publish on**, a date and time in your church's time zone. Tap the button at the top right, **Publish**, **Schedule** or **Save draft**, or **Cancel** to close the form without saving.
+- **Drafts and scheduled**: at the top of **Announcements**, with how many there are. Each is marked **Draft** or **Scheduled** with its date; tap one to edit it, or to publish it by choosing **Publish now**.
+- **Edit**: tap **Edit** at the top right of a published announcement.
+- **Delete**: tap **Delete announcement** at the end of the edit form. The app asks first, naming the announcement, and **Delete** removes it.
+
+In the app, content is plain text, and each line is a paragraph. Some things stay on the web:
+
+- Formatting the content, such as a heading, a list, a link or bold text. An announcement with formatting shows **This announcement has formatting. Edit its content on the web.** Its title and **When to publish** can still be changed in the app, and its content is kept as it is.
+- **To do** on the app's Home: announcements to publish open on the web.
+- **Add announcement** on the app's Home, when the group has nothing coming up, opens the web.
+
+An announcement added in the app is the same as one added on the web: drafts and scheduled ones show in both, and a published one reaches members' phones the same way.
