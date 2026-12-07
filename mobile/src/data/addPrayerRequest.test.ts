@@ -34,4 +34,14 @@ describe("addPrayerRequest", () => {
     respond(409, JSON.stringify({ error: "Prayer team is off" }));
     await expect(post()).resolves.toMatchObject({ ok: false });
   });
+
+  it("sends the audience, and never sends a prayer team request anonymously", async () => {
+    respond(200, JSON.stringify({ id: "r1", created_at: "2026-12-01T00:00:00Z" }));
+    await createSupabaseBackend(client).addPrayerRequest("g1", "Please pray", true, "prayer_team");
+    expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)).toEqual({
+      body: "Please pray",
+      is_anonymous: false,
+      share_with: "prayer_team",
+    });
+  });
 });

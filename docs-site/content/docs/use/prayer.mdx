@@ -13,6 +13,10 @@ sources:
   - "mobile/src/screens/PrayerThread.tsx"
   - "app/g/[groupId]/settings/details/PrayerTeamCard.tsx"
   - "mobile/src/screens/groupSettings/PrayerTeamSection.tsx"
+  - "mobile/src/screens/PrayerActions.tsx"
+  - "mobile/src/screens/prayerRules.ts"
+  - "mobile/src/screens/usePrayerActions.ts"
+  - "mobile/src/data/prayerBoard.ts"
 ---
 
 ## Open the prayer page
@@ -31,7 +35,7 @@ Use **Search requests…** to find a request by its text or by the name on it. U
 
 ## Share with the prayer team
 
-A leader can make one of the group's teams its prayer team, in Group settings on the web or in the iPhone app. On the web, **Share with** then shows above **Share anonymously**. A request shared with the prayer team:
+A leader can make one of the group's teams its prayer team, in Group settings on the web or in the iPhone app. **Share with** then shows when you post a request, on the web and in the iPhone app. A request shared with the prayer team:
 
 - Is read only by you and the people on the prayer team. That goes for its comments and how many are praying too. The group's leaders don't see it unless they're on the team, and church admins don't see it.
 - Always shows your name. **Share anonymously** is off and reads "Prayer team requests always show your name."
@@ -94,8 +98,11 @@ When you delete your account, your prayer requests and comments go with it, incl
 
 The two42 iPhone app is in testing with a closed group through TestFlight. **Prayer** is one of its tabs, with **All**, **My requests** and **Answered**.
 
-- Tap **What can we pray with you about?** to open **Share a request**. Write your **Request**, turn on **Share anonymously** if you like, and select **Post request**. A request posted in the app goes to the whole group.
+- **Search requests…** in the header finds a request by its text or by the name on it, the same as on the web, and works alongside **All**, **My requests** and **Answered**.
+- Tap **What can we pray with you about?** to open **Share a request**. Write your **Request**. If your group has a prayer team, choose **Whole group** or the team under **Share with**; with the team chosen, **Share anonymously** is off and reads "Prayer team requests always show your name." Otherwise turn on **Share anonymously** if you like. Then tap **Post request**.
 - **I'm praying** and **You're praying** work the same as on the web.
-- On a request, **Add a comment**, with **Only** the person who asked **can see this** and **Hide my name**, then **Post comment**.
+- On your own request, tap **…** at the top and choose **Mark answered**. Choose **Answered** in the same menu to undo it.
+- To delete a request, tap **…** and choose **Delete request**, then **Delete request** again to confirm. You see it on your own requests; leaders and members with **Moderate prayer** see it on every whole-group request. Someone with nothing to do on a request sees no **…**.
+- On a request, **Add a comment**, with **Only** the person who asked **can see this** and **Hide my name**, then **Post comment**. A comment you can delete has **Delete** under it; tap **Delete comment** to confirm.
 
-Sharing with the prayer team, **Search requests…**, **Mark answered** and deleting requests and comments are on the web only. See [iPhone app](/docs/run/iphone-app).
+See [iPhone app](/docs/run/iphone-app).

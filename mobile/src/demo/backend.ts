@@ -22,6 +22,7 @@ import type {
   OwnHousehold,
   OwnProfile,
   PrayerComment,
+  PrayerTeam,
   PrayerWallRow,
   RsvpStatus,
   ManagedAnnouncement,
@@ -63,6 +64,12 @@ import type { DemoGroup, DemoPerson } from "./types";
 const ZONE = "America/New_York";
 const ORG = DEMO_ORG;
 const [GROUP_A, GROUP_B, GROUP_C] = DEMO_GROUPS.map((group) => group.id);
+
+/** Group C has the prayer team switched off, so posting there offers only the whole group. */
+const DEMO_PRAYER_TEAMS: Record<string, PrayerTeam> = {
+  [GROUP_A]: { id: "b0000000-0000-0000-0000-000000000003", name: "Prayer Team" },
+  [GROUP_B]: { id: "b0000000-0000-0000-0000-000000000004", name: "Prayer Team" },
+};
 
 function weekday(offset: number, time: string): string {
   const [hour, minute] = time.split(":").map(Number);
@@ -432,6 +439,14 @@ function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
       26,
     ),
     row(
+      "b1000000-0000-0000-0000-000000000005",
+      GROUP_B,
+      "a0000000-0000-0000-0000-000000000117",
+      "Starting a new shift pattern at work next month. Pray for rest and patience at home.",
+      false,
+      30,
+    ),
+    row(
       "b1000000-0000-0000-0000-000000000003",
       GROUP_C,
       "a0000000-0000-0000-0000-000000000124",
@@ -546,6 +561,8 @@ export function createDemoBackend(): Backend {
   // Deleting must never hand a later add an id that is still in use.
   let announcementSerial = announcements.length;
   const prayer = seedPrayer();
+  // Deleting must never hand a later add an id that is still in use.
+  let prayerSerial = 100;
   const replies = new Map<string, Map<string, RsvpStatus>>();
   const repliesOf = (userId: string) => replies.get(userId) ?? new Map<string, RsvpStatus>();
   const praying = new Map<string, Set<string>>();
@@ -597,6 +614,10 @@ export function createDemoBackend(): Backend {
       .map((g) => ({ id: g.id, leader: leads.get(`${p.id}:${g.id}`) ?? g.leader }));
   // Demo memberships carry no permissions, so a leader is whoever manages announcements here.
   const managesIn = (groupId: string) => groupsOf(me()).some((g) => g.id === groupId && g.leader);
+  // The demo prayer teams have no members, so a prayer team request reaches its author alone and no one moderates it.
+  const prayerVisible = (row: { audience: string; authorId: string }, userId: string) =>
+    row.audience === "group" || row.authorId === userId;
+  const moderatesPrayer = (row: { audience: string; group_id: string }) => row.audience === "group" && managesIn(row.group_id);
   const aboutPerson = (id: string): AboutPerson => ({ id, ...named(id), title: null, avatar_url: photoOf(id) });
 
   const me = () => person(state.session!.user.id);
@@ -955,7 +976,7 @@ export function createDemoBackend(): Backend {
 
     async prayerWall(viewer, groupId) {
       return prayer
-        .filter((row) => row.group_id === groupId)
+        .filter((row) => row.group_id === groupId && prayerVisible(row, viewer.userId))
         .map(({ authorId, ...row }) => {
           const people = praying.get(row.id) ?? new Set();
           return {
@@ -963,7 +984,9 @@ export function createDemoBackend(): Backend {
             // Named and pictured on each read, as the server joins the author's profile, so a later profile edit shows.
             ...(row.is_anonymous ? NAMELESS : named(authorId)),
             avatar_url: row.is_anonymous ? null : photoOf(authorId),
-            mine: authorId === viewer.userId && !row.is_anonymous,
+            // The server also knows the author of an anonymous request, so the asker still sees it as theirs.
+            mine: authorId === viewer.userId,
+            can_moderate: moderatesPrayer(row),
             praying_count: people.size,
             i_am_praying: people.has(viewer.userId),
           };
@@ -978,18 +1001,60 @@ export function createDemoBackend(): Backend {
       return { ok: true };
     },
 
-    async addPrayerRequest(groupId, body, anonymous) {
+    async addPrayerRequest(groupId, body, anonymous, shareWith = "group") {
       const self = me();
+      if (shareWith === "prayer_team" && !DEMO_PRAYER_TEAMS[groupId]) {
+        return { ok: false, message: "Couldn't post your request. Try again, or post it on the web." };
+      }
+      const byName = !anonymous || shareWith === "prayer_team";
+      prayerSerial += 1;
       prayer.unshift({
         ...seedPrayer()[0],
-        id: `b1000000-0000-0000-0000-${String(prayer.length + 1).padStart(12, "0")}`,
+        id: `b1000000-0000-0000-0000-${String(prayerSerial).padStart(12, "0")}`,
         group_id: groupId,
         authorId: self.id,
         body,
-        is_anonymous: anonymous,
-        avatar_url: anonymous ? null : photoOf(self.id),
+        is_anonymous: !byName,
+        is_answered: false,
+        avatar_url: byName ? photoOf(self.id) : null,
+        audience: shareWith,
         created_at: new Date().toISOString(),
       });
+      return { ok: true };
+    },
+
+    async prayerTeam(_viewer, groupId) {
+      return DEMO_PRAYER_TEAMS[groupId] ?? null;
+    },
+
+    async setPrayerAnswered(_groupId, requestId, answered) {
+      const row = prayer.find((r) => r.id === requestId);
+      if (!row || row.authorId !== me().id) return { ok: false, message: failureMessage("save that", 404) };
+      row.is_answered = answered;
+      return { ok: true };
+    },
+
+    async deletePrayerRequest(_groupId, requestId) {
+      const at = prayer.findIndex((r) => r.id === requestId);
+      const row = prayer[at];
+      if (!row || (row.authorId !== me().id && !moderatesPrayer(row))) {
+        return { ok: false, message: failureMessage("delete the request", 404) };
+      }
+      prayer.splice(at, 1);
+      for (let i = prayerComments.length - 1; i >= 0; i -= 1) {
+        if (prayerComments[i].request_id === requestId) prayerComments.splice(i, 1);
+      }
+      return { ok: true };
+    },
+
+    async deletePrayerComment(_groupId, requestId, commentId) {
+      const request = prayer.find((r) => r.id === requestId);
+      const at = prayerComments.findIndex((c) => c.id === commentId && c.request_id === requestId);
+      const self = me().id;
+      const allowed =
+        !!request && at >= 0 && (prayerComments[at].writerId === self || request.authorId === self || moderatesPrayer(request));
+      if (!allowed) return { ok: false, message: failureMessage("delete the comment", 404) };
+      prayerComments.splice(at, 1);
       return { ok: true };
     },
 
@@ -1068,14 +1133,14 @@ export function createDemoBackend(): Backend {
       const comments: Record<string, PrayerComment[]> = {};
       for (const { writerId, ...comment } of prayerComments) {
         const request = prayer.find((r) => r.id === comment.request_id);
-        if (!request || request.group_id !== groupId) continue;
+        if (!request || request.group_id !== groupId || !prayerVisible(request, viewer.userId)) continue;
         const mine = writerId === viewer.userId;
         if (comment.only_asker && !mine && request.authorId !== viewer.userId) continue;
         (comments[comment.request_id] ??= []).push({
           ...comment,
           ...(comment.hide_name ? NAMELESS : named(writerId)),
           mine,
-          can_delete: mine || request.authorId === viewer.userId,
+          can_delete: mine || request.authorId === viewer.userId || moderatesPrayer(request),
         });
       }
       return { requests, comments };
@@ -1083,7 +1148,8 @@ export function createDemoBackend(): Backend {
 
     async addPrayerComment(_groupId, requestId, comment) {
       const self = me();
-      const id = `c1000000-0000-0000-0000-${String(prayerComments.length + 1).padStart(12, "0")}`;
+      prayerSerial += 1;
+      const id = `c1000000-0000-0000-0000-${String(prayerSerial).padStart(12, "0")}`;
       const created_at = new Date().toISOString();
       prayerComments.push({
         ...comment,
@@ -1316,8 +1382,10 @@ export function createDemoBackend(): Backend {
       );
     },
 
-    async openPrayerCounts(_viewer, groupIds) {
-      return Object.fromEntries(groupIds.map((id) => [id, prayer.filter((r) => r.group_id === id && !r.is_answered).length]));
+    async openPrayerCounts(viewer, groupIds) {
+      return Object.fromEntries(
+        groupIds.map((id) => [id, prayer.filter((r) => r.group_id === id && !r.is_answered && prayerVisible(r, viewer.userId)).length]),
+      );
     },
 
     discoveryOn: async () => true,

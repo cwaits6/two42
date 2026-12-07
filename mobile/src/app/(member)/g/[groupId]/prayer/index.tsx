@@ -1,12 +1,15 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
+import { PrayerActions } from "@/screens/PrayerActions";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { PrayerDetail } from "@/screens/PrayerDetail";
 import { TabHeader } from "@/screens/TabHeader";
 import { commentPoster } from "@/screens/commentPoster";
+import { matchesPrayerSearch } from "@/screens/prayerRules";
+import { usePrayerActions } from "@/screens/usePrayerActions";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -38,6 +41,7 @@ export default function Prayer() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
@@ -47,27 +51,44 @@ export default function Prayer() {
   const comments = state.status === "ready" ? state.data.comments : null;
   const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
   const addComment = commentPoster(viewer, group.groupId, updateData);
+  const actions = usePrayerActions(group.groupId, updateData);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
 
-  // Coming back from Add request shows the new one.
+  // Coming back from Add request or a request's page shows what changed there.
+  // The effect is set up once, so it reads the latest refresh: the first one only ever reads once.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
   const seen = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (seen.current) refresh();
+      if (seen.current) latestRefresh.current();
       seen.current = true;
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
 
-  const shown = rows.filter((row) =>
-    filter === "mine" ? row.mine : filter === "answered" ? row.is_answered : true,
+  const shown = rows.filter(
+    (row) =>
+      (filter === "mine" ? row.mine : filter === "answered" ? row.is_answered : true) && matchesPrayerSearch(row, query),
   );
-  const open = rows.find((row) => row.id === selection.selected) ?? null;
+  // A request the search or a filter hides leaves the pane too, but not while its answered status is saving:
+  // a failed save brings it back, and the comment draft must survive that.
+  const open =
+    shown.find((row) => row.id === selection.selected) ??
+    rows.find((row) => row.id === selection.selected && actions.savingAnswered(row.id)) ??
+    null;
   const stacked = useStacked();
 
   return (
     <>
       <TabHeader title="Prayer" />
+      <Stack.SearchBar
+        placeholder="Search requests…"
+        hideWhenScrolling={false}
+        onChangeText={(event) => setQuery(event.nativeEvent.text)}
+        onCancelButtonPress={() => setQuery("")}
+      />
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
           Post a request with your name or anonymously.
@@ -87,8 +108,8 @@ export default function Prayer() {
         <Segmented options={FILTERS} value={filter} onChange={setFilter} />
         {state.status === "loading" ? <Loading label="Loading prayer requests" /> : null}
         {state.status === "failed" ? <Failed what="prayer requests" reference={state.reference} onRetry={reload} /> : null}
-        {state.status === "ready" && shown.length === 0 ? <Empty message={EMPTY[filter]} /> : null}
-        {shown.length > 0 ? (
+        {state.status === "ready" && shown.length === 0 ? <Empty message={query.trim() ? "No requests to show." : EMPTY[filter]} /> : null}
+        {shown.length > 0 || open ? (
           <ListDetail
             wide={selection.wide}
             placeholder="Choose a request to see it here."
@@ -114,6 +135,15 @@ export default function Prayer() {
                     onTogglePraying={() => praying.toggle(open)}
                     comments={comments && (comments[open.id] ?? [])}
                     onComment={(comment) => addComment(open.id, comment)}
+                    onDeleteComment={actions.deleteComment}
+                    actions={
+                      <PrayerActions
+                        request={open}
+                        placement="inline"
+                        onToggleAnswered={() => void actions.toggleAnswered(open)}
+                        onDelete={() => actions.deleteRequest(open, () => selection.clearIf(open.id))}
+                      />
+                    }
                   />
                 </DetailPane>
               ) : null

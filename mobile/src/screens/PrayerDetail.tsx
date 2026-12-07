@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -20,6 +21,8 @@ export function PrayerDetail({
   onTogglePraying,
   comments,
   onComment,
+  onDeleteComment,
+  actions,
 }: {
   request: PrayerWallRow;
   zone: string;
@@ -28,6 +31,9 @@ export function PrayerDetail({
   /** Null when the comments couldn't be read. */
   comments: PrayerComment[] | null;
   onComment: (comment: NewPrayerComment) => Promise<WriteResult>;
+  onDeleteComment: (comment: PrayerComment) => void;
+  /** The request's actions button, when it is shown beside the list rather than on its own page. */
+  actions?: ReactNode;
 }) {
   const named = !request.is_anonymous && (request.first_name || request.last_name);
   return (
@@ -41,7 +47,13 @@ export function PrayerDetail({
               {timeAgo(request.created_at, zone)}
             </Text>
           </View>
+          {actions}
         </AdaptiveRow>
+        {request.audience === "prayer_team" ? (
+          <Text variant="eyebrow" color={colors.muted}>
+            PRAYER TEAM
+          </Text>
+        ) : null}
         {request.is_answered ? (
           <Text variant="eyebrow" color={colors.success}>
             ANSWERED
@@ -62,7 +74,13 @@ export function PrayerDetail({
       </Card>
       <Card>
         <Text variant="heading">Comments</Text>
-        <PrayerThread request={request} comments={comments} zone={zone} onComment={onComment} />
+        <PrayerThread
+          request={request}
+          comments={comments}
+          zone={zone}
+          onComment={onComment}
+          onDeleteComment={onDeleteComment}
+        />
       </Card>
     </View>
   );

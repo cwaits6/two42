@@ -1,7 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { postPrayerComment, readPrayerBoard, toPrayerBoard } from "./prayerBoard";
+import {
+  deletePrayerComment,
+  deletePrayerRequest,
+  postPrayerComment,
+  readPrayerBoard,
+  readPrayerTeam,
+  setPrayerAnswered,
+  toPrayerBoard,
+} from "./prayerBoard";
+import type { Viewer } from "./types";
 
 jest.mock("@/log", () => ({ logError: jest.fn(() => "ref"), logWarn: jest.fn(), logInfo: jest.fn() }));
 
@@ -104,5 +113,112 @@ describe("postPrayerComment", () => {
     respond(200, "{}");
     await expect(post(null)).resolves.toEqual({ ok: false, message: "Sign in again to post your comment." });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("prayer request and comment writes", () => {
+  it("marks a request answered through the request's route, sending only the answered flag", async () => {
+    respond(200, JSON.stringify({ ok: true }));
+    await expect(setPrayerAnswered(client(), "g1", "r1", true)).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/g\/g1\/prayer\/requests\/r1$/),
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ is_answered: true }),
+        headers: expect.objectContaining({ Authorization: "Bearer token" }),
+      }),
+    );
+  });
+
+  it("deletes a request, and a comment, through their routes", async () => {
+    respond(200, JSON.stringify({ ok: true }));
+    await expect(deletePrayerRequest(client(), "g1", "r1")).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/g\/g1\/prayer\/requests\/r1$/),
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    respond(200, JSON.stringify({ ok: true }));
+    await expect(deletePrayerComment(client(), "g1", "r1", "c1")).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/g\/g1\/prayer\/requests\/r1\/comments\/c1$/),
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it.each([
+    ["a followed redirect to the sign-in page", 200, "<!doctype html>", "text/html", "Couldn't delete the request. Try again."],
+    ["a request the viewer may not delete", 404, JSON.stringify({ error: "Not found" }), "application/json", "Couldn't delete the request. Try again."],
+    ["a signed-out answer", 401, JSON.stringify({ error: "Unauthorized" }), "application/json", "Couldn't delete the request. Sign in again, then try again."],
+  ])("refuses %s with the web's message", async (_, status, body, type, message) => {
+    respond(status, body, type);
+    await expect(deletePrayerRequest(client(), "g1", "r1")).resolves.toEqual({ ok: false, message });
+  });
+
+  it("says when the network failed", async () => {
+    global.fetch = jest.fn(async () => {
+      throw new TypeError("Network request failed");
+    });
+    await expect(setPrayerAnswered(client(), "g1", "r1", false)).resolves.toEqual({
+      ok: false,
+      message: "Couldn't save that. Check your connection and try again.",
+    });
+  });
+
+  it("asks to sign in again without a session, and sends nothing", async () => {
+    respond(200, JSON.stringify({ ok: true }));
+    await expect(deletePrayerComment(client(null), "g1", "r1", "c1")).resolves.toEqual({
+      ok: false,
+      message: "Couldn't delete the comment. Sign in again, then try again.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("readPrayerTeam", () => {
+  const viewer = { orgId: "o1" } as Viewer;
+  type Answer = { data: unknown; error: unknown };
+
+  function tables(settings: Answer, team: Answer = { data: null, error: null }) {
+    const filters: Record<string, [string, unknown][]> = {};
+    const from = jest.fn((table: string) => {
+      filters[table] = [];
+      const query = {
+        select: () => query,
+        eq: (column: string, value: unknown) => {
+          filters[table].push([column, value]);
+          return query;
+        },
+        maybeSingle: async () => (table === "group_settings" ? settings : team),
+      };
+      return query;
+    });
+    return { client: { from } as unknown as SupabaseClient, filters };
+  }
+
+  it("reads the team the group's settings name, both reads scoped to the viewer's church", async () => {
+    const { client: db, filters } = tables(
+      { data: { prayer_team_id: "t1" }, error: null },
+      { data: { id: "t1", name: "Prayer Team" }, error: null },
+    );
+    await expect(readPrayerTeam(db, viewer, "g1")).resolves.toEqual({ id: "t1", name: "Prayer Team" });
+    expect(filters.group_settings).toEqual([
+      ["org_id", "o1"],
+      ["group_id", "g1"],
+    ]);
+    expect(filters.teams).toEqual([
+      ["org_id", "o1"],
+      ["id", "t1"],
+    ]);
+  });
+
+  it("reads no team as off", async () => {
+    await expect(readPrayerTeam(tables({ data: { prayer_team_id: null }, error: null }).client, viewer, "g1")).resolves.toBeNull();
+    await expect(readPrayerTeam(tables({ data: null, error: null }).client, viewer, "g1")).resolves.toBeNull();
+  });
+
+  it("fails rather than reading an error as off", async () => {
+    await expect(readPrayerTeam(tables({ data: null, error: { code: "500" } }).client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
+    const teamFailed = tables({ data: { prayer_team_id: "t1" }, error: null }, { data: null, error: { code: "500" } });
+    await expect(readPrayerTeam(teamFailed.client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
   });
 });

@@ -40,7 +40,9 @@ import type {
   OwnHousehold,
   OwnProfile,
   PostedPrayerComment,
+  PrayerAudience,
   PrayerBoard,
+  PrayerTeam,
   PrayerWallRow,
   ProfileUpdate,
   ReplySummary,
@@ -96,7 +98,16 @@ export type Backend = {
   setReply(viewer: Viewer, event: Event, status: RsvpStatus | null): Promise<WriteResult>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
-  addPrayerRequest(groupId: string, body: string, anonymous: boolean): Promise<WriteResult>;
+  /** `shareWith` is sent only when the group has a prayer team; a prayer team request is never anonymous. */
+  addPrayerRequest(groupId: string, body: string, anonymous: boolean, shareWith?: PrayerAudience): Promise<WriteResult>;
+  /** The group's prayer team, or null when it is off; throws ReadError when it couldn't be read. */
+  prayerTeam(viewer: Viewer, groupId: string): Promise<PrayerTeam | null>;
+  /** The request's author only. */
+  setPrayerAnswered(groupId: string, requestId: string, answered: boolean): Promise<WriteResult>;
+  /** The request's author, or whoever moderates it. */
+  deletePrayerRequest(groupId: string, requestId: string): Promise<WriteResult>;
+  /** The comment's writer, the request's author, or whoever moderates the request. */
+  deletePrayerComment(groupId: string, requestId: string, commentId: string): Promise<WriteResult>;
   people(viewer: Viewer, groupId: string): Promise<DirectoryPerson[]>;
   households(viewer: Viewer, groupId: string): Promise<DirectoryHousehold[]>;
   ownProfile(viewer: Viewer): Promise<{ profile: OwnProfile; email: string | null } | null>;

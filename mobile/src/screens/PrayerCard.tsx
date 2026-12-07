@@ -46,6 +46,11 @@ export function PrayerCard({
           ANSWERED
         </Text>
       ) : null}
+      {request.audience === "prayer_team" ? (
+        <Text variant="eyebrow" color={colors.muted}>
+          PRAYER TEAM
+        </Text>
+      ) : null}
       <Text variant="body" numberOfLines={6}>
         {request.body}
       </Text>

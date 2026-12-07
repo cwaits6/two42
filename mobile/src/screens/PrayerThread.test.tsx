@@ -28,8 +28,17 @@ const show = (
   row: PrayerWallRow,
   comments: PrayerComment[] | null = [],
   onComment: () => Promise<WriteResult> = async () => ({ ok: true }),
+  onDeleteComment: (comment: PrayerComment) => void = () => {},
 ) =>
-  render(<PrayerThread request={row} comments={comments} zone="America/New_York" onComment={onComment} />);
+  render(
+    <PrayerThread
+      request={row}
+      comments={comments}
+      zone="America/New_York"
+      onComment={onComment}
+      onDeleteComment={onDeleteComment}
+    />,
+  );
 
 describe("PrayerThread", () => {
   it("names a comment's writer, and shows a hidden-name comment as Anonymous", async () => {
@@ -70,5 +79,15 @@ describe("PrayerThread", () => {
     await fireEvent.press(screen.getByText("Post comment"));
     expect(screen.getByText("Couldn't post your comment. Try again.")).toBeTruthy();
     expect(screen.getByDisplayValue("Praying")).toBeTruthy();
+  });
+
+  it("offers Delete only on the comments the route says the viewer may delete", async () => {
+    const onDelete = jest.fn();
+    const deletable = comment({ id: "c2", body: "Mine to delete", can_delete: true });
+    await show(request(), [comment(), deletable], undefined, onDelete);
+    const buttons = screen.getAllByLabelText("Delete comment");
+    expect(buttons).toHaveLength(1);
+    await fireEvent.press(buttons[0]);
+    expect(onDelete).toHaveBeenCalledWith(deletable);
   });
 });

@@ -1,24 +1,39 @@
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Switch, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import type { PrayerAudience } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
+import { prayerPost } from "@/screens/prayerRules";
 import { backend } from "@/services";
-import { colors, space } from "@/theme/tokens";
+import { useLoad } from "@/shared/useLoad";
+import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
+import { Segmented } from "@/ui/Segmented";
+import { Failed, Loading } from "@/ui/States";
+import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 const MAX_LENGTH = 2000;
 
 export default function AddPrayerRequest() {
-  const { group } = useGroup();
+  const { viewer, group } = useGroup();
   const router = useRouter();
   const [body, setBody] = useState("");
   const [anonymous, setAnonymous] = useState(false);
+  const [shareWith, setShareWith] = useState<PrayerAudience>("group");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Posting waits for the prayer team, so a request meant for the team never goes to the whole group.
+  const { state, reload } = useLoad(
+    () => backend.prayerTeam(viewer, group.groupId),
+    [group.groupId],
+    "/g/[groupId]/prayer/new",
+  );
+  const team = state.status === "ready" ? state.data : null;
+  const toTeam = team !== null && shareWith === "prayer_team";
 
   async function post() {
     const text = body.trim();
@@ -26,9 +41,11 @@ export default function AddPrayerRequest() {
       setError("Write your request first.");
       return;
     }
+    if (state.status !== "ready") return;
     setBusy(true);
     setError(null);
-    const result = await backend.addPrayerRequest(group.groupId, text, anonymous);
+    const draft = prayerPost(anonymous, shareWith, team);
+    const result = await backend.addPrayerRequest(group.groupId, text, draft.anonymous, draft.shareWith);
     setBusy(false);
     if (result.ok) router.back();
     else setError(result.message);
@@ -46,29 +63,39 @@ export default function AddPrayerRequest() {
           maxLength={MAX_LENGTH}
           autoFocus
           error={error}
-          hint={`Shared with ${group.name}.`}
+          hint={`Shared with ${toTeam ? team.name : group.name}.`}
         />
-        <View style={styles.switchRow}>
-          <View style={styles.switchText}>
-            <Text variant="bodyStrong">Share anonymously</Text>
-            <Text variant="caption" color={colors.muted}>
-              Your name is hidden — only the request is shown.
-            </Text>
+        {state.status === "loading" ? <Loading rows={1} label="Loading who you can share with" /> : null}
+        {state.status === "failed" ? (
+          <Failed what="who you can share with" reference={state.reference} onRetry={reload} />
+        ) : null}
+        {team ? (
+          <View style={styles.choice}>
+            <Text variant="bodyStrong">Share with</Text>
+            <Segmented
+              options={[
+                { value: "group", label: "Whole group" },
+                { value: "prayer_team", label: team.name },
+              ]}
+              value={shareWith}
+              onChange={setShareWith}
+              disabled={busy}
+            />
           </View>
-          <Switch
-            value={anonymous}
-            onValueChange={setAnonymous}
-            trackColor={{ true: colors.clay }}
-            accessibilityLabel="Share anonymously"
-          />
-        </View>
-        <Button label="Post request" busy={busy} onPress={post} />
+        ) : null}
+        <SwitchRow
+          label="Share anonymously"
+          detail={toTeam ? "Prayer team requests always show your name." : "Your name is hidden — only the request is shown."}
+          value={anonymous && !toTeam}
+          onChange={setAnonymous}
+          disabled={toTeam || busy}
+        />
+        <Button label="Post request" busy={busy} disabled={state.status !== "ready"} onPress={post} testID="prayer-post" />
       </Screen>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  switchRow: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 44 },
-  switchText: { flex: 1, gap: 2 },
+  choice: { gap: space.sm },
 });
