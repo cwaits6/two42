@@ -8,8 +8,10 @@
 #   the repository root, one per line. The tab flow always runs; each path adds
 #   the flow groups the table below gives it. A path the table does not name, a
 #   path it marks "all", or an empty or missing FILE runs every flow group. All
-#   of it at the default text size, in light mode, and each group as a leader
-#   only: the member and church admin runs wait for the nightly --all run.
+#   of it at the default text size, in light mode. A group that runs as
+#   several roles runs only as a leader; its member and church admin runs wait
+#   for the nightly --all run. The tabs, setup and directory flows still run as
+#   a member.
 # - With neither --changed nor --all, every flow group at the default text
 #   size, in light mode.
 # - With --all (nightly, or by hand), every shape runs the tab and setup flows
@@ -264,8 +266,8 @@ run_flow() {
   "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@"
 }
 
-# A pull request runs each group as a leader, who sees the most; the member and
-# church admin runs of every group come in the nightly --all run.
+# A pull request runs each multi-role group as a leader, who sees the most; its
+# member and church admin runs come in the nightly --all run.
 one_role=false
 if $changed_given && ! $all; then
   one_role=true

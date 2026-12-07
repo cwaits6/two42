@@ -141,8 +141,10 @@ The flows, in groups:
 | reduce-transparency | `tabs.yaml` with Reduce Transparency on | a member |
 
 **On a pull request**, the job runs only the groups the changed paths call
-for, each as a leader only, at the default text size, in light mode. The
-member and church admin runs of each group wait for the nightly run:
+for, at the default text size, in light mode. A group that runs as several
+roles runs only as a leader, and its member and church admin runs wait for the
+nightly run; the tabs, setup, directory and Reduce Transparency flows run as a
+member, as always:
 
 - The tabs group always runs.
 - A change to one area's screens adds that area's group: Serving, Supper club
@@ -178,7 +180,8 @@ Every shape runs the tabs and setup groups at the default and the largest
 accessibility text size. The standard iPhone also runs every other group,
 and then the tabs, roles, groups and areas groups again in dark mode (their
 screenshots end in `-dark`). Every group runs as each of its roles. Dark mode, the largest text size and
-the member and church admin runs are checked only on these runs, so run the
+the member and church admin runs of the multi-role groups are checked only on
+these runs, so run the
 job by hand for a change that could differ in any of them. A failed nightly
 run doesn't block anything: it opens, or adds a comment to, one issue named
 "The nightly iPhone simulator run failed".

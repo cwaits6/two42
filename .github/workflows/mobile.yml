@@ -173,8 +173,8 @@ jobs:
   # Three kinds of run share this job, so the build is written once:
   # - A pull request with the ios-screenshots label: one standard iPhone and
   #   only the flows the changed paths call for (the table in
-  #   mobile/.maestro/run-devices.sh), each as a leader only, at the default
-  #   text size in light mode.
+  #   mobile/.maestro/run-devices.sh), the multi-role groups as a leader only,
+  #   at the default text size in light mode.
   #   When main has already built the same native code, the job restores that
   #   .app and replaces only its JavaScript; otherwise it builds the app.
   # - A push to main: the build alone, no flows, to save the caches where
@@ -468,6 +468,10 @@ jobs:
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # No checkout here, so the workflow's mobile working directory doesn't exist.
+    defaults:
+      run:
+        working-directory: .
     permissions:
       issues: write
     steps:
