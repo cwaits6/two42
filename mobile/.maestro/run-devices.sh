@@ -353,9 +353,9 @@ run_announcements() {
 # Directory's member actions, as the member, a leader and the church admin.
 run_people() {
   local status=0
-  run_flow "$1" "$2-people-member$3" large people.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-people-member$3" large people.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-people-leader$3" large people.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-people-church-admin$3" large people.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-people-church-admin$3" large people.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
