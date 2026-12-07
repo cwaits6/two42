@@ -59,12 +59,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 #   links      links.yaml as a member, a leader and the church admin
 #   announcements  announcements.yaml as a member, a leader and the church admin
 #   people     people.yaml as a member, a leader and the church admin
+#   group-settings  group-settings.yaml as a member, a leader and the church admin
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas account events links announcements people reduce-transparency"
+every_group="setup roles directory groups areas account events links announcements people group-settings reduce-transparency"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml"
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml"
 helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
@@ -115,6 +116,17 @@ links|mobile/src/app/serving-link.tsx
 links|mobile/src/app/+native-intent.tsx
 announcements|mobile/src/screens/announcements/*
 announcements|mobile/src/app/(member)/g/*/(home)/announcements/*
+people group-settings|mobile/src/screens/groupSettings/sections.ts
+people group-settings|mobile/src/screens/groupSettings/GroupSettings.tsx
+group-settings|mobile/src/screens/groupSettings/Details.tsx
+group-settings|mobile/src/screens/groupSettings/PrayerTeamSection.tsx
+group-settings|mobile/src/screens/groupSettings/Privacy.tsx
+group-settings|mobile/src/screens/groupSettings/Permissions*.tsx
+group-settings|mobile/src/screens/groupSettings/permissionsList.ts
+group-settings|mobile/src/screens/groupSettings/detailsDraft.ts
+group-settings|mobile/src/app/(member)/g/*/group/settings/details.tsx
+group-settings|mobile/src/app/(member)/g/*/group/settings/privacy.tsx
+group-settings|mobile/src/app/(member)/g/*/group/settings/permission*.tsx
 people|mobile/src/screens/groupSettings/*
 people|mobile/src/app/(member)/g/*/group/settings/*
 directory roles people|mobile/src/app/(member)/g/*/directory/add-*
@@ -360,6 +372,16 @@ run_people() {
   return "$status"
 }
 
+# Details, Privacy and joining and Permissions under Group settings, as the member, a leader
+# and the church admin.
+run_group_settings() {
+  local status=0
+  ! runs_as member || run_flow "$1" "$2-group-settings-member$3" large group-settings.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  run_flow "$1" "$2-group-settings-leader$3" large group-settings.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  ! runs_as admin || run_flow "$1" "$2-group-settings-church-admin$3" large group-settings.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -442,6 +464,9 @@ run_shape() {
   fi
   if wants people; then
     run_people "$udid" "$slug" "" || status=1
+  fi
+  if wants group-settings; then
+    run_group_settings "$udid" "$slug" "" || status=1
   fi
   if [ -n "$why" ]; then
     while IFS= read -r name; do
