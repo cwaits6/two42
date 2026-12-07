@@ -122,6 +122,7 @@ function CommentForm({
     <View style={styles.form}>
       <Field
         label="Add a comment"
+        testID="prayer-comment-input"
         value={body}
         onChangeText={setBody}
         multiline

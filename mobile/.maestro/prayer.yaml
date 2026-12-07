@@ -78,7 +78,12 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- tapOn: "Add a comment"
+# The heading shares the box's name, and a tap on it focuses nothing.
+- tapOn:
+    id: "prayer-comment-input"
+- extendedWaitUntil:
+    visible: "return"
+    timeout: 10000
 - inputText: "Praying with you."
 - scrollUntilVisible:
     element: "Comments"
