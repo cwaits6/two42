@@ -4,6 +4,7 @@ import { ActionSheetIOS, Alert, Share } from "react-native";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { openWeb } from "@/shared/openWeb";
 
 import { AddInviteLink } from "./AddInviteLink";
 import { AddMember } from "./AddMember";
