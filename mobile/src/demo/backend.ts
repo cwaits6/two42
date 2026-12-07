@@ -49,7 +49,8 @@ import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
 import { createDemoPeople, demoGroupLabels } from "./people";
-import { createDemoServing, demoTeamGroup } from "./serving";
+import { createDemoGroupSettings } from "./groupSettings";
+import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper } from "./supperClub";
 import { createDemoLinks } from "./links";
@@ -731,6 +732,19 @@ export function createDemoBackend(): Backend {
           newMembers.push({ id: profileId, first_name, last_name, email, relationship: "primary", family_id: null, birth_month: null, birth_day: null, groups: [] });
         }
         profileEdits.set(profileId, { ...profileEdits.get(profileId), phone_mobile: phone });
+      },
+    }),
+    ...createDemoGroupSettings({
+      me: () => me().id,
+      group: (groupId) => allGroups().find((g) => g.id === groupId),
+      roster: (groupId) =>
+        inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
+      named,
+      hasLogin: (id) => everyone().some((p) => p.id === id && !!p.email),
+      teams: demoGroupTeams,
+      grants: {
+        [GROUP_B]: [{ profileId: "a0000000-0000-0000-0000-000000000111", permission: "announcements" }],
+        [GROUP_A]: [{ profileId: "a0000000-0000-0000-0000-000000000101", permission: "teams" }],
       },
     }),
     ...createDemoAccount(() => {

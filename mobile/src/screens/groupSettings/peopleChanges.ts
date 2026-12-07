@@ -29,3 +29,5 @@ export const rosterChanges = createStore(0);
 export function rosterChanged() {
   rosterChanges.set(rosterChanges.get() + 1);
 }
+
+export const permissionsSaved = handoff();

@@ -111,3 +111,44 @@ const REVIEW_ERROR_MESSAGES: Record<string, string> = {
 export function reviewErrorMessage(code: string | undefined): string {
   return (code && REVIEW_ERROR_MESSAGES[code]) || failureMessage("update the request");
 }
+
+export const JOIN_POLICY_OPTIONS: { value: JoinPolicy; label: string; description: string }[] = [
+  {
+    value: "approval",
+    label: "Approval required",
+    description: "A member asks to join. A leader approves it.",
+  },
+  {
+    value: "open",
+    label: "Open",
+    description: "Any member who finds the group joins at once.",
+  },
+];
+
+export const INVITE_LINK_WORDS = "invite link";
+
+export function privacyHelper(orgDiscoveryOn: boolean): HelperSentence {
+  return orgDiscoveryOn
+    ? {
+        before: "Hidden from Find a group and the Directory. People join by ",
+        link: INVITE_LINK_WORDS,
+        after:
+          " or when a leader adds them. Your church's setting is the limit: a private group can only hide more, never less.",
+      }
+    : {
+        before:
+          "Already hidden: your church has turned off finding groups. Private keeps this group hidden if that changes.",
+        link: null,
+        after: "",
+      };
+}
+
+export function helperSentenceText(sentence: HelperSentence): string {
+  return `${sentence.before}${sentence.link ?? ""}${sentence.after}`;
+}
+
+export const PRIVATE_POLICY_HELPER: HelperSentence = {
+  before: "Not used while the group is private. People join by ",
+  link: INVITE_LINK_WORDS,
+  after: " or when a leader adds them.",
+};

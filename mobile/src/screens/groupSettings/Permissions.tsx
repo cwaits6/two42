@@ -1,0 +1,122 @@
+import { Redirect, Stack, useFocusEffect, type Href } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useGroup } from "@/member/GroupContext";
+import { backend } from "@/services";
+import { permissionSummary } from "@/shared/roleShortcuts";
+import { useLoad } from "@/shared/useLoad";
+import { colors } from "@/theme/tokens";
+import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
+import { Row, RowGroup } from "@/ui/Row";
+import { Screen } from "@/ui/Screen";
+import { Empty, Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+import { Notice, type NoticeMessage } from "./Notice";
+import { permissionsSaved } from "./peopleChanges";
+import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
+import { splitPeople } from "./permissionsList";
+import { opensSection } from "./sections";
+
+const NEW = "new";
+
+/** Permissions: who holds which, each opening the editor, and Give permissions for anyone without. */
+export function Permissions() {
+  const { viewer, group } = useGroup();
+  const allowed = opensSection(group, "leader");
+  const { state, reload, refresh, refreshing } = useLoad(
+    () => (allowed ? backend.groupPermissions(viewer, group.groupId) : Promise.resolve([])),
+    [group.groupId, allowed],
+    PERMISSIONS_ROUTE,
+  );
+  const [notice, setNotice] = useState<NoticeMessage | null>(null);
+  const editor = `/g/${group.groupId}/group/settings/permission`;
+  const selection = useSelection<string>((id) => (id === NEW ? editor : { pathname: editor, params: { id } }) as Href);
+
+  // Back from the editor, its message shows and the list reads again.
+  const seen = useRef(false);
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const saved = permissionsSaved.take();
+      if (saved) setNotice({ ok: true, message: saved });
+      if (seen.current) latestRefresh.current();
+      seen.current = true;
+    }, []),
+  );
+
+  if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
+  const people = state.status === "ready" ? splitPeople(state.data) : null;
+  const open = (id: string) => {
+    setNotice(null);
+    selection.open(id);
+  };
+  const editing = selection.selected && selection.selected !== NEW ? (people?.holders.find((p) => p.id === selection.selected) ?? null) : null;
+  const showEditor = !!people && (selection.selected === NEW ? people.candidates.length > 0 : editing !== null);
+
+  return (
+    <>
+      <Stack.Screen options={{ title: "Permissions" }} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
+      </Stack.Toolbar>
+      <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
+        <Text variant="callout" color={colors.muted}>
+          {`Give members parts of a leader's job in ${group.name}. Leaders have every permission.`}
+        </Text>
+        <Notice notice={notice} />
+        {state.status === "loading" ? <Loading rows={2} label="Loading permissions" /> : null}
+        {state.status === "failed" ? <Failed what="permissions" reference={state.reference} onRetry={reload} /> : null}
+        {people ? (
+          <ListDetail
+            wide={selection.wide}
+            placeholder="Choose a person to change their permissions."
+            list={
+              people.holders.length === 0 ? (
+                <Empty
+                  message="No one has permissions yet."
+                  action={people.candidates.length > 0 ? { label: "Give permissions", onPress: () => open(NEW) } : undefined}
+                />
+              ) : (
+                <RowGroup title="People with permissions">
+                  {people.holders.map((person) => (
+                    <Row
+                      key={person.id}
+                      label={person.name}
+                      detail={permissionSummary(person.permissions)}
+                      selected={selection.selected === person.id}
+                      onPress={() => open(person.id)}
+                      accessibilityHint="Opens their permissions"
+                      testID={`permissions-${person.id}`}
+                    />
+                  ))}
+                </RowGroup>
+              )
+            }
+            detail={
+              showEditor ? (
+                <DetailPane>
+                  <PermissionsEditor
+                    key={selection.selected}
+                    editing={editing}
+                    candidates={people.candidates}
+                    onSaved={() => {
+                      setNotice({ ok: true, message: "Permissions saved." });
+                      selection.clear();
+                      refresh();
+                    }}
+                    onFailed={refresh}
+                    onCancel={selection.clear}
+                  />
+                </DetailPane>
+              ) : null
+            }
+          />
+        ) : null}
+      </Screen>
+    </>
+  );
+}

@@ -11,6 +11,8 @@ const DATA_COLORS = [
   "demo/serving.ts",
   "screens/groupSettings/labelColor.ts",
   "shared/groups.ts",
+  // The text colors a group color is checked against before it is saved.
+  "shared/groupSettings.ts",
 ];
 
 const LITERAL = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|\b(?:rgb|hsl)a?\(/;

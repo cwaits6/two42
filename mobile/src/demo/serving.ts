@@ -75,6 +75,15 @@ const ROSTERS: Record<string, { profile_id: string; is_leader: boolean }[]> = {
   ],
 };
 
+/** A group's seeded teams and who is on each, for the prayer team setting. */
+export function demoGroupTeams(groupId: string): { id: string; name: string; memberIds: string[] }[] {
+  return TEAMS.filter((t) => t.group_id === groupId).map((t) => ({
+    id: t.id,
+    name: t.name,
+    memberIds: (ROSTERS[t.id] ?? []).map((m) => m.profile_id),
+  }));
+}
+
 type Stored = { id: string; team_id: string; service_date: string; created_by: string; attendeeIds: string[] };
 
 /** How the rest of the demo backend shows a person now: their name and household with any edits made in the session. */
