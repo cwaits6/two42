@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.38.0](https://github.com/cwaits6/two42/compare/v0.37.1...v0.38.0) (2026-12-07)
+
+
+### Features
+
+* **groups:** let leaders add members who don't use two42 and put team members on serving dates ([#1105](https://github.com/cwaits6/two42/issues/1105)) ([1c82a2e](https://github.com/cwaits6/two42/commit/1c82a2e45474e0d93033c2bb99f07ae7a7ab3a61))
+* **groups:** turn a member without an account into a two42 account ([#1109](https://github.com/cwaits6/two42/issues/1109)) ([473477d](https://github.com/cwaits6/two42/commit/473477d57d4f1ace085a66491f1f4d7ca2ad7e8e))
+* **mobile:** add, edit and delete events from the iPhone app ([#1111](https://github.com/cwaits6/two42/issues/1111)) ([8498561](https://github.com/cwaits6/two42/commit/84985610ec46751a0cb22a9fe4b4cc9487609ab6))
+* **mobile:** find, join and request groups, and show and edit About in the iPhone app ([#1067](https://github.com/cwaits6/two42/issues/1067)) ([9b9bc22](https://github.com/cwaits6/two42/commit/9b9bc22cc806bd4a9e2f816d54b5a38e3df9acfe))
+* **mobile:** manage join requests, invite links, members and labels from the iPhone app ([#1113](https://github.com/cwaits6/two42/issues/1113)) ([57cd1c4](https://github.com/cwaits6/two42/commit/57cd1c47829baff9733fed51024d8c5c1f8080ed))
+* **mobile:** open two42 links in the iPhone app ([#1112](https://github.com/cwaits6/two42/issues/1112)) ([d052d55](https://github.com/cwaits6/two42/commit/d052d559446a81db1c594ba138e59865cd2f0e26))
+* **mobile:** send feedback, get your data and delete your account in the iPhone app ([#1099](https://github.com/cwaits6/two42/issues/1099)) ([0da8e2a](https://github.com/cwaits6/two42/commit/0da8e2a680006dcb87822c44f66e47b7bbf785af))
+* **mobile:** serving sign-up and Supper club, for members and hosts, in the iPhone app ([#1073](https://github.com/cwaits6/two42/issues/1073)) ([a903730](https://github.com/cwaits6/two42/commit/a903730b14ec26357598865ef5f603553556001b))
+* **mobile:** watch lessons in the iPhone app ([#1072](https://github.com/cwaits6/two42/issues/1072)) ([2964dd1](https://github.com/cwaits6/two42/commit/2964dd1351893c53dd65374c662ac0b782ab379e))
+* **mobile:** write and manage announcements from the iPhone app ([#1110](https://github.com/cwaits6/two42/issues/1110)) ([eacb0f8](https://github.com/cwaits6/two42/commit/eacb0f843b4ec234a5df3e612c2965655e98327b))
+* **serving:** add someone new to a team and put them on a serving date in one step ([#1115](https://github.com/cwaits6/two42/issues/1115)) ([8066834](https://github.com/cwaits6/two42/commit/8066834d816c9283dad50cde145d0c9edf775d60))
+
+
+### Bug Fixes
+
+* **mobile:** show the group name clearly at the top of the iPhone app in dark mode ([#1097](https://github.com/cwaits6/two42/issues/1097)) ([fe4a78d](https://github.com/cwaits6/two42/commit/fe4a78d334000e7d673b478cea8db2a0ea417c5b))
+
 ## [0.37.1](https://github.com/cwaits6/two42/compare/v0.37.0...v0.37.1) (2026-12-05)
 
 
