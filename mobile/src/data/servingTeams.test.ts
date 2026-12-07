@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { readEmailReach, readPrayerTeam, readServingStats, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
+import { readEmailReach, readPrayerTeamId, readServingStats, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import type { GroupMembership, Viewer } from "./types";
 
@@ -104,13 +104,13 @@ describe("readTeamRoster", () => {
   });
 });
 
-describe("readPrayerTeam", () => {
+describe("readPrayerTeamId", () => {
   it("is null for a group without one, the team's id when it is set, and throws when it can't be read", async () => {
-    expect(await readPrayerTeam(stubClient({ group_settings: [ok(null)] }).client, viewer, group)).toBeNull();
+    expect(await readPrayerTeamId(stubClient({ group_settings: [ok(null)] }).client, viewer, group)).toBeNull();
     expect(
-      await readPrayerTeam(stubClient({ group_settings: [ok({ prayer_team_id: "t9" })], teams: [ok({ id: "t9" })] }).client, viewer, group),
+      await readPrayerTeamId(stubClient({ group_settings: [ok({ prayer_team_id: "t9" })], teams: [ok({ id: "t9" })] }).client, viewer, group),
     ).toBe("t9");
-    await expect(readPrayerTeam(stubClient({ group_settings: [failed] }).client, viewer, group)).rejects.toBeInstanceOf(ReadError);
+    await expect(readPrayerTeamId(stubClient({ group_settings: [failed] }).client, viewer, group)).rejects.toBeInstanceOf(ReadError);
   });
 });
 

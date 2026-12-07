@@ -59,7 +59,7 @@ import {
 } from "./profileRecords";
 import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
 import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
-import { readEmailReach, readPrayerTeam, readServingStats, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
+import { readEmailReach, readPrayerTeamId, readServingStats, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseEventWrites } from "./eventWrites";
@@ -766,7 +766,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingChange: (signupId, attendeeIds) => servingChange(client, signupId, attendeeIds),
     servingCancel: (signupId) => servingCancel(client, signupId),
     servingHome: (viewer, group) => readServingHome(client, viewer, group),
-    servingPrayerTeam: (viewer, group) => readPrayerTeam(client, viewer, group),
+    servingPrayerTeam: (viewer, group) => readPrayerTeamId(client, viewer, group),
     servingTeamRoster: (viewer, group, teamId) => readTeamRoster(client, viewer, group, teamId),
     servingSetMember: (person, team, member) => setTeamMember(client, person, team, member),
     servingSetLead: (teamId, profileId, lead) => setTeamLead(client, teamId, profileId, lead),

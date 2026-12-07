@@ -47,7 +47,7 @@ function person(p: RosterProfile): TeamRosterPerson {
   };
 }
 
-export async function readPrayerTeam(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string | null> {
+export async function readPrayerTeamId(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string | null> {
   const settings = await client
     .from("group_settings")
     .select("prayer_team_id")
@@ -164,7 +164,7 @@ export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, gro
       .eq("group_id", group.groupId)
       .order("display_order"),
     // Undefined keeps every roster leader-only, as on the web.
-    readPrayerTeam(client, viewer, group).catch(() => undefined),
+    readPrayerTeamId(client, viewer, group).catch(() => undefined),
     client.from("team_members").select("team_id").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId).eq("is_leader", true),
     client.from("group_settings").select("serving_link_mode").eq("org_id", viewer.orgId).eq("group_id", group.groupId).maybeSingle(),
   ]);
