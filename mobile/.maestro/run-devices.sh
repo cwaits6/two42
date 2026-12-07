@@ -80,6 +80,7 @@ none|*.mdx
 none|docs/*
 none|docs-site/*
 none|mobile/scripts/*
+none|mobile/ios-entitlements.json
 all|*/_layout.tsx
 all|mobile/src/theme/*
 all|mobile/src/data/*

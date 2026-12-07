@@ -3,9 +3,11 @@ name: Mobile TestFlight
 # Builds the phone app on Expo's machines and sends it to TestFlight, pointed
 # at production. It runs on a published release, not on every push to main,
 # because production only moves on a release: a build from main could call a
-# migration or web route production does not have yet. The job only queues the
-# build; Expo builds, signs and uploads it, and the build page linked in the log
-# shows its progress.
+# migration or web route production does not have yet. The job waits while Expo
+# builds, signs and uploads the app, and ends red if the build or the TestFlight
+# submission errors or is canceled, so a green run means the build reached
+# TestFlight (Apple's own processing afterwards is not waited for). Cancelling
+# this job, or it timing out, does not cancel the build on Expo.
 on:
   release:
     types: [published]
@@ -28,7 +30,9 @@ jobs:
     # EXPO_TOKEN exists only on the main repository; a fork has nothing to send.
     if: github.repository == 'cwaits6/two42'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Covers a free-tier queue wait on Expo, the build itself and the
+    # submission; eas-cli's wait has no timeout of its own.
+    timeout-minutes: 180
     env:
       EAS_CLI_VERSION: 27.11.0
     steps:
@@ -44,14 +48,53 @@ jobs:
 
       - run: npm ci
 
-      - name: Queue the build and its TestFlight upload
+      # --json moves the CLI's log to stderr and prints the finished builds,
+      # with their submissions, to stdout for the next step.
+      - name: Build and send to TestFlight
+        id: build
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: >
-          npx --yes "eas-cli@${EAS_CLI_VERSION}" build
-          --platform ios
-          --profile production
-          --auto-submit
-          --non-interactive
-          --no-wait
-          --message "${GITHUB_REF_NAME}@${GITHUB_SHA::8}"
+        run: |
+          set -euo pipefail
+          npx --yes "eas-cli@${EAS_CLI_VERSION}" build \
+            --platform ios \
+            --profile production \
+            --auto-submit \
+            --non-interactive \
+            --json \
+            --message "${GITHUB_REF_NAME}@${GITHUB_SHA::8}" \
+            > "$RUNNER_TEMP/eas-build.json"
+
+      # eas-cli exits 0 when the build is canceled rather than errored, so the
+      # build's status is checked here as well. The JSON it printed can hold the
+      # statuses from before the wait, so each build is fetched again; the
+      # TestFlight submission is covered by the build step's exit code, which
+      # is non-zero unless every submission finished.
+      - name: Check the build finished
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/eas-build.json"
+          if [ ! -s "$result" ]; then
+            echo "::error::eas-cli printed no build result. Check the build on expo.dev."
+            exit 1
+          fi
+          mapfile -t ids < <(jq -r '.[].id' "$result")
+          if [ "${#ids[@]}" -eq 0 ]; then
+            echo "::error::eas-cli printed no build result. Check the build on expo.dev."
+            exit 1
+          fi
+          failed=0
+          for id in "${ids[@]}"; do
+            status=$(npx --yes "eas-cli@${EAS_CLI_VERSION}" build:view "$id" --json | jq -r '.status')
+            echo "Build $id: $status"
+            if [ "$status" != "FINISHED" ]; then
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::The build did not finish. Open the build on expo.dev for the error."
+            exit 1
+          fi

@@ -1,0 +1,6 @@
+{
+  "aps-environment": "development",
+  "com.apple.developer.associated-domains": [
+    "applinks:app.two42.io"
+  ]
+}
