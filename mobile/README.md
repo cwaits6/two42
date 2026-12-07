@@ -74,15 +74,18 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
   npx jest -c jest.local.config.js
 ```
 
-`.github/workflows/mobile.yml` runs the same checks on Linux. On a pull
-request, adding the `ios-screenshots` label also gets a Release build of the
-app for the iOS Simulator on a macOS runner (see "Which build a pull request
-gets") and runs Maestro flows from `.maestro/` on a standard iPhone (iPhone
-17, or the closest the runner has). The screenshots
+`.github/workflows/mobile.yml` runs the same checks on Linux. On every push
+to a pull request that changes something under `mobile/` (or the workflow
+itself), it also runs a short simulator smoke test on a macOS runner: a
+Release build of the app for the iOS Simulator (see "Which build a pull
+request gets") and the Maestro flows from `.maestro/` the change calls for, on
+a standard iPhone (iPhone 17, or the closest the runner has). The screenshots
 are the run's `mobile-screenshots` artifact. Each flow is stopped after ten
-minutes and counted as failed. The simulator job runs once each time the
-label is added; later pushes skip it. To run it again, remove the label and
-add it back. It is not a required check.
+minutes and counted as failed. A newer push cancels the run still going for
+the push before it. Adding the `ios-screenshots` label starts a run too, even
+when the pull request changes only a web module the app copies; there is no
+need to add it otherwise, nor to add it again after a push. It is not a
+required check.
 
 ### Which build a pull request gets
 
@@ -111,8 +114,10 @@ branch, so `main` is where the caches come from:
   ccache folder and the `.app`. When the `.app` for the fingerprint is
   already saved, which is every push that changes only JavaScript, it ends in
   a few minutes and saves nothing.
-- **The nightly run** always does a full native build, and saves again
-  whatever has expired. GitHub drops a cache nobody has used for seven days.
+- **The nightly run** restores the `.app` the last push to `main` saved and
+  swaps in the JavaScript, as a pull request does; it builds, and saves, only
+  when none is saved. GitHub drops a cache nobody has used for seven days, and
+  each nightly restore counts as a use.
 
 Each cache has one entry per key: the `.app` and the ccache folder per
 fingerprint, the other two per `package-lock.json` and `app.config.ts`. A
@@ -138,13 +143,14 @@ The flows, in groups:
 | groups | `groups.yaml`: About, Edit About, Find a group and the Add or Request a group form | a member, a leader, then the church admin |
 | areas | `serving-supper.yaml`: Serving and Supper club | a member, a leader, then the church admin |
 | account | `settings.yaml`: Settings, the email switches, Send feedback, Download my data and the Delete my account review | a member, a leader, then the church admin |
-| reduce-transparency | `tabs.yaml` with Reduce Transparency on | a member |
+| reduce-transparency | `tabs.yaml` with Reduce Transparency on (nightly, or when named) | a member |
 
 **On a pull request**, the job runs only the groups the changed paths call
-for, at the default text size, in light mode. A group that runs as several
-roles runs only as a leader, and its member and church admin runs wait for the
-nightly run; the tabs, setup, directory and Reduce Transparency flows run as a
-member, as always:
+for, each once, at the default text size, in light mode. A group that runs as
+several roles runs only as a leader, and its member and church admin runs wait
+for the nightly run; the tabs, setup and directory flows run as a member, as
+always. Reduce Transparency, dark mode and the largest text size wait for the
+nightly run too:
 
 - The tabs group always runs.
 - A change to one area's screens adds that area's group: Serving, Supper club
@@ -152,7 +158,7 @@ member, as always:
   Settings, Notifications, Send feedback and Delete my account add account;
   first-time setup adds setup; the Directory and the Household page add
   directory and roles; Home, Calendar, Give and Lessons add roles.
-- A change to shared code runs every group: the theme, `src/data/` and
+- A change to shared code runs every group but reduce-transparency: the theme, `src/data/` and
   `src/demo/`, any `_layout.tsx`, `src/ui/`, anything in `.maestro/`,
   `package.json`, `package-lock.json`, `app.config.ts` and the workflow file.
   So does any path the table doesn't name.
@@ -174,7 +180,7 @@ file still runs, by itself as a member, whenever every group runs, and the
 test fails.
 
 **Nightly on `main`, and when run by hand from the Actions tab**, the job covers every
-screen shape: an iPhone SE (or the smallest current iPhone), a standard
+screen shape, in three parts that run at once on three macOS runners: an iPhone SE (or the smallest current iPhone), a standard
 iPhone, a Pro Max, the widest iPhone the runner offers, and a 13-inch iPad.
 Every shape runs the tabs and setup groups at the default and the largest
 accessibility text size. The standard iPhone also runs every other group,
@@ -182,33 +188,65 @@ and then the tabs, roles, groups and areas groups again in dark mode (their
 screenshots end in `-dark`). Every group runs as each of its roles. Dark mode, the largest text size and
 the member and church admin runs of the multi-role groups are checked only on
 these runs, so run the
-job by hand for a change that could differ in any of them. A failed nightly
-run doesn't block anything: it opens, or adds a comment to, one issue named
-"The nightly iPhone simulator run failed".
+job by hand for a change that could differ in any of them.
+
+`run-devices.sh --shard K/N` picks part K of N, so the three parts together
+are exactly the full run: the iPhone SE, Pro Max, widest iPhone and iPad go
+whole to parts 1 and 2 in turn, and the standard iPhone's runs are cut in
+order so each part takes about as long, counting a simulator's first boot as
+three flow runs. Part 3 takes the rest of them, dark mode and Reduce
+Transparency included, so a new flow always lands in a part. Each part
+uploads its own `mobile-screenshots-K` artifact. To see a part's runs:
+
+```sh
+.maestro/run-devices.sh --shard 2/3 --dry-run
+```
+
+A failed nightly run doesn't block anything: once every part has finished,
+one job opens, or adds a comment to, one issue named "The nightly iPhone
+simulator run failed", listing the parts that failed.
 
 ## Check it on the Simulator before pushing
 
-`scripts/ios-local-check.sh` builds the app and runs the tab and first-time
-setup flows on this Mac, at the default and the largest text size. It needs:
+`npm run ios:check` runs the pull request's smoke test on this Mac: the tab
+flow and the flow groups you name, once each, as a leader, at the default
+text size in light mode, on a fresh standard iPhone simulator it creates and
+deletes again.
+
+```bash
+cd mobile
+npm run ios:check -- account          # the tab flow and the account group
+npm run ios:check -- areas people     # several groups
+npm run ios:check -- all              # every group, as a pull request runs them
+npm run ios:check                     # the groups this branch's changes call for
+```
+
+The group names are the ones in the table above; an unknown name stops it
+before anything is built. With no name, it lists the paths this branch changes
+against `origin/main`, committed or not, and lets `run-devices.sh` choose from
+them as it does on a pull request, so fetch `origin/main` first.
+
+It builds the demo app once per native fingerprint, as CI does, and keeps the
+`.app` in `~/.cache/two42-ios-check/`, shared by every worktree. When the
+saved app matches, it copies it and swaps in this checkout's JavaScript
+(`scripts/ios-swap-bundle.sh`); otherwise it generates the iOS project and
+makes a Release simulator build, which takes a while the first time. A change
+to a package with native code, `app.config.ts` or the `scripts` in
+`package.json` changes the fingerprint. At the end it prints the build path,
+the minutes each step took, the flows it ran, and the result; put those in
+the pull request's description. Screenshots and Maestro's output land in
+`build/ios-check/run`. One check runs at a time on a Mac.
+
+It needs:
 
 - Xcode, the full app. The script sets `DEVELOPER_DIR` to
   `/Applications/Xcode.app/Contents/Developer` unless it is already set.
 - Java 21: `brew install openjdk@21`. The script points `JAVA_HOME` at it
   unless it is already set.
 - `jq`: `brew install jq`.
-- A booted iPhone simulator: `open -a Simulator`.
-
-```bash
-cd mobile
-scripts/ios-local-check.sh
-```
 
 It downloads Maestro 2.13.0 once into `~/.cache/two42-maestro` and checks its
-SHA-256, generates the iOS project, makes a Release simulator build of the demo
-app, installs it on the booted iPhone, and runs `.maestro/tabs.yaml` and `.maestro/setup.yaml` at the
-default and the largest text size. Screenshots land in
-`build/ios-check/screenshots`. The simulator is set back to the default text
-size at the end.
+SHA-256.
 
 ## Run it on the Simulator
 
@@ -248,7 +286,7 @@ This builds with `EXPO_PUBLIC_APP_VARIANT=development` and installs "two42 Dev"
 on the iPhone plugged into the Mac. It has its own bundle ID, so it sits next
 to the TestFlight app instead of replacing it. Xcode signs it with your Apple
 developer team the first time. When the `ios` folder is missing or was
-generated for the other variant (by `scripts/ios-local-check.sh`, say), the
+generated for the other variant (by `npm run ios:check`, say), the
 script regenerates it first, which adds a minute or two. Extra arguments go to
 `expo run:ios`, for example `npm run ios:device -- --configuration Release`.
 

@@ -3,30 +3,40 @@
 # screen shape, and runs the flows in this folder. Screenshots land in
 # OUT/screenshots; devices.txt records the simulator each shape ran on and
 # which flows were chosen.
-# Three kinds of run:
+# Four kinds of run:
 # - With --changed FILE (a pull request), FILE lists the changed paths from
 #   the repository root, one per line. The tab flow always runs; each path adds
 #   the flow groups the table below gives it. A path the table does not name, a
-#   path it marks "all", or an empty or missing FILE runs every flow group. All
-#   of it at the default text size, in light mode. A group that runs as
-#   several roles runs only as a leader; its member and church admin runs wait
-#   for the nightly --all run. The tabs, setup and directory flows still run as
-#   a member.
-# - With neither --changed nor --all, every flow group at the default text
-#   size, in light mode.
+#   path it marks "all", or an empty or missing FILE runs every flow group but
+#   reduce-transparency. All of it once, at the default text size, in light
+#   mode. A group that runs as several roles runs only as a leader; its member
+#   and church admin runs wait for the nightly --all run. The tabs, setup and
+#   directory flows still run as a member.
+# - With --groups "NAME ...", the tab flow and the named groups, by the same
+#   rules as a pull request; "all" names every group but reduce-transparency,
+#   which runs only when named, and "tabs" adds nothing. An unknown name is
+#   an error.
+# - With neither --changed, --groups nor --all, every flow group at the
+#   default text size, in light mode.
 # - With --all (nightly, or by hand), every shape runs the tab and setup flows
 #   at the default and the largest accessibility text size, and the standard
 #   iPhone also runs every other group, then the tab, roles, groups and areas
 #   groups again in dark mode. --changed is ignored.
+# With --shard K/N (implies --all), only part K of N of the --all run: the
+#   other shapes go whole to parts 1 to N-1 in turn, and the standard iPhone's
+#   runs are cut in order so each part takes about as long, counting a first
+#   boot as three runs; the last part takes the rest, dark mode included.
+#   Together the N parts make exactly the --all run.
 # With --dry-run, it prints one line per flow run it would make (label, text
 # size, flow, then each KEY=VALUE) and touches no simulator.
 # With --boot, it only creates and starts booting the first shape's simulator
 # and records it in STATE, so a run given --prebooted STATE skips that boot;
 # the first boot of a new simulator takes about ten minutes, which then
 # overlaps the app build.
-# Usage: run-devices.sh [--all] --boot STATE
-#        run-devices.sh [--all] [--changed FILE] [--prebooted STATE] APP OUT
-#        run-devices.sh [--all] [--changed FILE] --dry-run
+# SIM_PREFIX (default ci) starts the name of each simulator it creates.
+# Usage: run-devices.sh [--all | --shard K/N] --boot STATE
+#        run-devices.sh [--all | --shard K/N | --changed FILE | --groups NAMES] [--prebooted STATE] APP OUT
+#        run-devices.sh [--all | --shard K/N | --changed FILE | --groups NAMES] --dry-run
 set -euo pipefail
 
 all=false
@@ -35,9 +45,14 @@ prebooted=
 changed=
 changed_given=false
 dry_run=false
+groups_given=false
+named=
+shard=
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) all=true; shift ;;
+    --shard) shard=$2; all=true; shift 2 ;;
+    --groups) named=$2; groups_given=true; shift 2 ;;
     --boot) boot=$2; shift 2 ;;
     --prebooted) prebooted=$2; shift 2 ;;
     --changed) changed=$2; changed_given=true; shift 2 ;;
@@ -46,6 +61,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SELF="$HERE/$(basename "$0")"
+sim_prefix=${SIM_PREFIX:-ci}
 
 # Flow groups, and the flow each one runs:
 #   tabs       tabs.yaml as a member (always runs)
@@ -64,11 +81,36 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 #   teams      teams.yaml as a member, a leader and the church admin
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
 every_group="setup roles directory groups areas account events links announcements people group-settings prayer teams reduce-transparency"
+# What a pull request or --groups all runs when every group is called for.
+pr_every_group="${every_group% reduce-transparency}"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
 group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml prayer.yaml teams.yaml"
 helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
+
+fail_usage() {
+  echo "run-devices.sh: $1" >&2
+  exit 2
+}
+
+if $groups_given; then
+  $changed_given && fail_usage "--groups and --changed can't be given together"
+  [ -n "${named// /}" ] || fail_usage "--groups needs at least one group"
+  for group in $named; do
+    case " all tabs $every_group " in
+      *" $group "*) ;;
+      *) fail_usage "no flow group is named $group; the groups are: all tabs $every_group" ;;
+    esac
+  done
+fi
+if [ -n "$shard" ]; then
+  case "$shard" in
+    [1-9]/[1-9]) ;;
+    *) fail_usage "--shard takes K/N, part K of N, such as 2/3" ;;
+  esac
+  [ "${shard%/*}" -le "${shard#*/}" ] || fail_usage "--shard $shard: there is no part ${shard%/*} of ${shard#*/}"
+fi
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
 # "all" runs every group, "none" adds nothing to the tab flow. A pattern is a
@@ -183,13 +225,32 @@ choose() {
     why="--all"
     return 0
   fi
+  if $groups_given; then
+    for group in $named; do
+      if [ "$group" = all ]; then
+        chosen=$pr_every_group
+        why="every group was named"
+        break
+      fi
+      [ "$group" != tabs ] || continue
+      case " $chosen " in
+        *" $group "*) ;;
+        *) chosen="$chosen $group" ;;
+      esac
+    done
+    if [ -z "$why" ] && wants_every "$pr_every_group"; then
+      why="every group was named"
+    fi
+    chosen=${chosen# }
+    return 0
+  fi
   if ! $changed_given; then
     chosen=$every_group
     why="no list of changed paths was given"
     return 0
   fi
   if [ ! -s "$changed" ]; then
-    chosen=$every_group
+    chosen=$pr_every_group
     why="the list of changed paths is missing or empty"
     return 0
   fi
@@ -197,7 +258,7 @@ choose() {
     [ -n "$path" ] || continue
     groups=$(groups_for "$path")
     if [ "$groups" = all ]; then
-      chosen=$every_group
+      chosen=$pr_every_group
       why="$path changed"
       return 0
     fi
@@ -219,6 +280,14 @@ wants() {
   esac
 }
 
+# Whether $chosen holds every group in $1.
+wants_every() {
+  local group
+  for group in $1; do
+    wants "$group" || return 1
+  done
+}
+
 # The flow files in this folder that neither list above names.
 unnamed_flows() {
   local file name
@@ -230,6 +299,73 @@ unnamed_flows() {
       *) echo "$name" ;;
     esac
   done
+}
+
+# The labels of the runs this part of a --shard run makes, one per line, in
+# --all order. The weights are minutes, roughly: a flow run takes three to
+# five and a first boot about ten.
+shard_labels() {
+  "$SELF" --all --dry-run 2>/dev/null | awk -v k="${shard%/*}" -v n="${shard#*/}" \
+    -v slugs="iphone-se iphone-standard iphone-pro-max iphone-widest ipad" '
+    BEGIN { boot = 3; std = "iphone-standard"; ns = split(slugs, slug, " ") }
+    {
+      label[NR] = $1
+      shape = ""
+      for (i = 1; i <= ns; i++) if (index($1, slug[i] "-") == 1) shape = slug[i]
+      if (shape == "") { print "run-devices.sh: no shape for " $1 > "/dev/stderr"; exit 1 }
+      shape_of[NR] = shape
+      if (shape == std) { nstd++; std_line[nstd] = NR; next }
+      if (!(shape in runs)) { nother++; other[nother] = shape }
+      runs[shape]++
+    }
+    END {
+      for (s = 1; s <= n; s++) w[s] = 0
+      for (j = 1; j <= nother; j++) {
+        s = (n == 1) ? 1 : ((j - 1) % (n - 1)) + 1
+        part[other[j]] = s
+        w[s] += runs[other[j]] + boot
+      }
+      total = NR + boot * (nother + (nstd > 0 ? n : 0))
+      target = int((total + n - 1) / n)
+      pos = 0
+      for (s = 1; s < n; s++) {
+        x = target - w[s] - boot
+        if (x > nstd - pos - 1) x = nstd - pos - 1
+        if (x < 0) x = 0
+        for (i = 1; i <= x; i++) std_part[std_line[pos + i]] = s
+        pos += x
+      }
+      for (i = pos + 1; i <= nstd; i++) std_part[std_line[i]] = n
+      for (i = 1; i <= NR; i++) {
+        s = (shape_of[i] == std) ? std_part[i] : part[shape_of[i]]
+        if (s == k) print label[i]
+      }
+    }'
+}
+
+mine=
+if [ -n "$shard" ]; then
+  mine=$(shard_labels)
+fi
+
+# Whether this part makes the run with this label; every run is mine unless
+# --shard was given.
+owns() {
+  [ -n "$shard" ] || return 0
+  case $'\n'"$mine"$'\n' in
+    *$'\n'"$1"$'\n'*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Whether this part makes any run on the shape, or any of its dark-mode runs.
+owns_shape() {
+  [ -n "$shard" ] || return 0
+  grep -q "^$1-" <<<"$mine"
+}
+owns_dark() {
+  [ -n "$shard" ] || return 0
+  grep -q "^$1-.*-dark\$\|^$1-dark\$" <<<"$mine"
 }
 
 # A line for the log and devices.txt; a dry run keeps its output to the flow list.
@@ -283,6 +419,7 @@ quiet_keyboard() {
 run_flow() {
   local udid=$1 label=$2 size=$3
   shift 3
+  owns "$label" || return 0
   if $dry_run; then
     echo "$label $size ${1:-tabs.yaml}${2:+ ${*:2}}"
     return 0
@@ -297,7 +434,7 @@ run_flow() {
 # A pull request runs each multi-role group as a leader, who sees the most; its
 # member and church admin runs come in the nightly --all run.
 one_role=false
-if $changed_given && ! $all; then
+if { $changed_given || $groups_given; } && ! $all; then
   one_role=true
 fi
 runs_as() { ! $one_role || [ "$1" = leader ]; }
@@ -418,11 +555,14 @@ reduce_transparency() {
 }
 
 if [ -n "$boot" ]; then
-  IFS='|' read -r slug want fallback <<<"${shapes[0]}"
+  for shape in "${shapes[@]}"; do
+    IFS='|' read -r slug want fallback <<<"$shape"
+    owns_shape "$slug" && break
+  done
   name=$(pick "$want")
   [ -n "$name" ] || name=$(pick "$fallback")
   [ -n "$name" ] || exit 0
-  udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime")
+  udid=$(xcrun simctl create "$sim_prefix-$slug" "$name" "$runtime")
   xcrun simctl boot "$udid"
   echo "$slug $udid" >"$boot"
   echo "$slug: booting $name"
@@ -440,6 +580,9 @@ else
 fi
 
 choose
+if [ -n "$shard" ]; then
+  note "part $shard of the --all run: $(grep -c . <<<"$mine") flow runs"
+fi
 if [ -n "$why" ]; then
   note "flows: every group ($why)"
 else
@@ -508,7 +651,7 @@ run_shape() {
       run_flow "$udid" "$slug-${name%.yaml}" large "$name" ROLE=member EMAIL=henry.mockingham@example.test || status=1
     done <<<"$(unnamed_flows)"
   fi
-  if wants reduce-transparency; then
+  if wants reduce-transparency && owns "$slug-reduce-transparency"; then
     if reduce_transparency "$udid" true; then
       run_flow "$udid" "$slug-reduce-transparency" large || status=1
       reduce_transparency "$udid" false || true
@@ -520,7 +663,7 @@ run_shape() {
   # Nightly and by hand only: with the dark repeats a pull request's run
   # outgrows its time limit. Last, so a failed switch back cannot darken the
   # light runs.
-  if $all; then
+  if $all && owns_dark "$slug"; then
     if $dry_run || xcrun simctl ui "$udid" appearance dark; then
       run_flow "$udid" "$slug-dark" large || status=1
       run_roles "$udid" "$slug" -dark || status=1
@@ -540,6 +683,7 @@ run_shape() {
 failed=0
 for shape in "${shapes[@]}"; do
   IFS='|' read -r slug want fallback <<<"$shape"
+  owns_shape "$slug" || continue
   if $dry_run; then
     run_shape dry-run "$slug"
     continue
@@ -555,7 +699,7 @@ for shape in "${shapes[@]}"; do
   udid=
   if [ "$slug" = "$ready_slug" ]; then
     udid=$ready_udid
-  elif udid=$(xcrun simctl create "ci-$slug" "$name" "$runtime"); then
+  elif udid=$(xcrun simctl create "$sim_prefix-$slug" "$name" "$runtime"); then
     xcrun simctl boot "$udid" || true
   fi
   # A shape whose simulator will not boot or take the app fails on its own;
