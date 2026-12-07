@@ -100,6 +100,12 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-team-added
       # The demo numbers the teams it adds, so the new team's id is known.
+      - scrollUntilVisible:
+          element:
+            id: "teams-team-b0000000-0000-0000-0000-000000000003"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
       - tapOn:
           id: "teams-team-b0000000-0000-0000-0000-000000000003"
       - extendedWaitUntil:
@@ -139,10 +145,12 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-5-roster
       - tapOn:
           id: "BackButton"
-      - extendedWaitUntil:
-          visible:
+      - scrollUntilVisible:
+          element:
             id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+          direction: DOWN
           timeout: 30000
+          visibilityPercentage: 100
       - tapOn:
           id: "teams-menu-b0000000-0000-0000-0000-000000000003"
       - tapOn: "Team settings"
@@ -167,10 +175,12 @@ appId: app.two42.mobile
           timeout: 30000
       - tapOn:
           id: "group-serving"
-      - extendedWaitUntil:
-          visible:
+      - scrollUntilVisible:
+          element:
             id: "serving-team-b0000000-0000-0000-0000-000000000003"
+          direction: DOWN
           timeout: 30000
+          visibilityPercentage: 100
       - tapOn:
           id: "serving-team-b0000000-0000-0000-0000-000000000003"
       - extendedWaitUntil:
