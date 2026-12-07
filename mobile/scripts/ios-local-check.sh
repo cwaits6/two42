@@ -38,19 +38,16 @@ cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
 
 # Every worktree shares the saved apps and the simulator names, so one check
 # runs at a time.
-lock="$cache_root/two42-ios-check/lock"
+# The kernel drops the lock when the check ends, so none is ever left behind.
+lock="$cache_root/two42-ios-check/lockfile"
 mkdir -p "$(dirname "$lock")"
-if ! mkdir "$lock" 2>/dev/null; then
-  holder=$(cat "$lock/pid" 2>/dev/null || true)
-  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
-    echo "Another ios:check is running (process $holder); wait for it to finish." >&2
-    exit 1
-  fi
-  rm -rf "$lock"
-  mkdir "$lock"
+if [ -z "${IOS_CHECK_LOCKED:-}" ]; then
+  status=0
+  IOS_CHECK_LOCKED=1 /usr/bin/lockf -s -k -t 0 "$lock" bash scripts/ios-local-check.sh "$@" || status=$?
+  # 75 is lockf's "already locked".
+  [ "$status" != 75 ] || echo "Another ios:check is running; wait for it to finish." >&2
+  exit "$status"
 fi
-echo $$ >"$lock/pid"
-trap 'rm -rf "$lock"' EXIT
 
 # Keep in step with MAESTRO_VERSION and MAESTRO_SHA256 in .github/workflows/mobile.yml.
 maestro_version=cli-2.13.0

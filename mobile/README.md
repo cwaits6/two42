@@ -83,9 +83,9 @@ a standard iPhone (iPhone 17, or the closest the runner has). The screenshots
 are the run's `mobile-screenshots` artifact. Each flow is stopped after ten
 minutes and counted as failed. A newer push cancels the run still going for
 the push before it. Adding the `ios-screenshots` label starts a run too, even
-when the pull request changes only a web module the app copies; there is no
-need to add it otherwise, nor to add it again after a push. It is not a
-required check.
+when the pull request changes only a web module the app copies. A push to such
+a pull request starts none until the label is added again; one that changes the
+app needs no label. It is not a required check.
 
 ### Which build a pull request gets
 

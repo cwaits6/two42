@@ -313,6 +313,12 @@ $people")" "$(named "people groups setup")"
 check "--groups tabs runs the tab flow only" "$tabs" "$(named tabs)"
 check "--groups all runs what a pull request runs for every group" \
   "$(leader_only "$pr_everything")" "$(named all)"
+check "--groups all keeps Reduce Transparency named after it" \
+  "$(leader_only "$pr_everything")
+$reduce" "$(named "all reduce-transparency")"
+check "--groups all keeps Reduce Transparency named before it" \
+  "$(leader_only "$pr_everything")
+$reduce" "$(named "reduce-transparency all")"
 check "--groups runs Reduce Transparency only when named" "$tabs
 $reduce" "$(named reduce-transparency)"
 got=$(named "areas account events")

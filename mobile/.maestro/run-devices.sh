@@ -226,12 +226,16 @@ choose() {
     return 0
   fi
   if $groups_given; then
+    local expanded=
     for group in $named; do
       if [ "$group" = all ]; then
-        chosen=$pr_every_group
+        expanded="$expanded $pr_every_group"
         why="every group was named"
-        break
+      else
+        expanded="$expanded $group"
       fi
+    done
+    for group in $expanded; do
       [ "$group" != tabs ] || continue
       case " $chosen " in
         *" $group "*) ;;
