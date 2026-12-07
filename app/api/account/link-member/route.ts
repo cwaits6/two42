@@ -11,7 +11,7 @@ import {
   type LinkMemberResponse,
 } from "@/lib/members/linkAccount";
 import { resolveRequestOrgId } from "@/lib/org";
-import { removeAvatarObjects } from "@/lib/storageDelete";
+import { removeAvatarObjects } from "@/lib/storage/delete";
 import { createClient } from "@/lib/supabase/server";
 
 

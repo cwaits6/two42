@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrl, mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrl, mintSignedUrls } from "@/lib/storage/read";
 import { redirect } from "next/navigation";
 import { displayName, initials } from "@/lib/names";
 import { PrayerBoard } from "@/components/prayer/PrayerBoard";

@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PrayerThread } from "@/components/prayer/PrayerThread";
 import { initials } from "@/lib/names";
-import { prayerAuthorLabel, timeAgo } from "@/lib/prayer";
+import { prayerAuthorLabel, timeAgo } from "@/lib/prayer/wallRow";
 import { cn } from "@/lib/utils";
 import type { NewPrayerComment, PrayerCommentView } from "@/lib/prayer/comments";
 import type { PrayerWallRow } from "@/lib/types";

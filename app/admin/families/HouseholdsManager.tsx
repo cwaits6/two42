@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/uploadImage";
-import { relObjectPath } from "@/lib/storagePaths";
+import { deleteImage, mintSignedUrl, uploadImage } from "@/lib/storage/upload";
+import { relObjectPath } from "@/lib/storage/paths";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";

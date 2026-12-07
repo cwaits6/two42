@@ -10,7 +10,7 @@ import type { ScheduleEntry } from "./ServingSchedule";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const setGroupMembership = vi.fn();
-vi.mock("@/lib/memberGroups", () => ({ setGroupMembership }));
+vi.mock("@/lib/groups/memberGroups", () => ({ setGroupMembership }));
 
 const { ServingSchedule } = await import("./ServingSchedule");
 

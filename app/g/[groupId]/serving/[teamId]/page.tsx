@@ -29,7 +29,7 @@ import {
   type TeamRosterMember,
   type TeamRosterPerson,
 } from "@/components/serving/TeamRoster";
-import { mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrls } from "@/lib/storage/read";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { readList } from "@/lib/supabase/readList";
 import { getOrgTimeZone } from "@/lib/time/orgZone";

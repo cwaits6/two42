@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
-vi.mock("@/lib/uploadImage", () => ({
+vi.mock("@/lib/storage/upload", () => ({
   mintSignedUrls: async (urls: Array<string | null | undefined>) =>
     urls.map((u) => (u ? `signed:${u}` : null)),
 }));

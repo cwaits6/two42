@@ -13,12 +13,10 @@ on:
       - '!docs/**'
       - '!LICENSE'
       - '!.claude/**'
-      - '!.agents/**'
       - '!.archon/**'
       - '!.zap/**'
       - '!.coderabbit.yaml'
       - '!renovate.json5'
-      - '!.releaserc.json'
       - '!.gitignore'
       - '!.env.example'
   pull_request:

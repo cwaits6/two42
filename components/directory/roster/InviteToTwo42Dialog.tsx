@@ -14,7 +14,7 @@ import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
 import { INVALID_EMAIL, sendMemberInvite } from "@/components/directory/roster/memberInvite";
-import { EMAIL } from "@/lib/emailAddress";
+import { EMAIL } from "@/lib/email/address";
 
 interface InviteToTwo42DialogProps {
   open: boolean;

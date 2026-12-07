@@ -16,7 +16,7 @@ import {
 import { lessonThumbnail } from "@/lib/lessons";
 import { ENDED_GRACE_MS, getJoinState, hasMeeting, meetingEndMs } from "@/lib/meetings";
 import { displayName } from "@/lib/names";
-import { prayerAuthorLabel } from "@/lib/prayer";
+import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import { expandUpcomingEvents } from "@/lib/recurrence";
 import { replyFor, replyKey } from "@/lib/events/replies";
 import { dayKey, formatEventTime, formatInZone, zoned } from "@/lib/time/zone";

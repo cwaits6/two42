@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/branding";
-import { requirePlatformAdmin } from "@/lib/platform-access";
+import { requirePlatformAdmin } from "@/lib/platform/access";
 import { createServiceClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/log";
 import { normalizeEmail } from "@/lib/sanitize";

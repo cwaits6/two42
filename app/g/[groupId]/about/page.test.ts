@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) =>
     createElement("a", { href }, children),
 }));
-vi.mock("@/lib/storageRead", () => ({ mintSignedUrls: async () => [] }));
+vi.mock("@/lib/storage/read", () => ({ mintSignedUrls: async () => [] }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "user-1" }) }));
 const requireActiveGroup = vi.fn();
 vi.mock("@/lib/groups/server", () => ({

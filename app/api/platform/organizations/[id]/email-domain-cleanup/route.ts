@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePlatformAdmin } from "@/lib/platform-access";
+import { requirePlatformAdmin } from "@/lib/platform/access";
 import { createServiceClient } from "@/lib/supabase/server";
 import { removeResendDomain } from "@/lib/email/resendDomains";
 import { logError } from "@/lib/log";

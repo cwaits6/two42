@@ -2,7 +2,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SignOutOutcome } from "@/lib/signOut";
+import type { SignOutOutcome } from "@/lib/auth/signOut";
 import { buildAccount } from "./account";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,7 +15,7 @@ const toastError = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
 const signOutHere = vi.fn<() => Promise<SignOutOutcome>>();
-vi.mock("@/lib/signOut", () => ({ signOutHere }));
+vi.mock("@/lib/auth/signOut", () => ({ signOutHere }));
 
 const { AccountBlock } = await import("./AccountBlock");
 const { SignOutButton } = await import("@/app/join/[token]/SignOutButton");

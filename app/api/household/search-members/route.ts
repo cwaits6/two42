@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrls } from "@/lib/storage/read";
 import { NextResponse } from "next/server";
 import { isMemberRole, STORED_MEMBER_ROLES } from "@/lib/roles";
 import { logError } from "@/lib/log";

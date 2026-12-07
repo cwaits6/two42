@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loggedLines } from "@/lib/log/testing";
 
 const requirePlatformAdmin = vi.fn();
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   requirePlatformAdmin: () => requirePlatformAdmin(),
 }));
 

@@ -1,4 +1,4 @@
-// Copied from lib/emailAddress.ts in the web app; keep the two in step.
+// Copied from lib/email/address.ts in the web app; keep the two in step.
 /**
  * The shape of an email address this app accepts. Client-safe on purpose:
  * lib/branding.ts (which re-exports this module's API) imports

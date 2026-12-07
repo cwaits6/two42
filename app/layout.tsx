@@ -23,7 +23,7 @@ import { getWaitingRequestCount } from "@/lib/admin/requestCounts";
 import { getGroupWaitingRequestCounts } from "@/lib/groups/joinRequestCounts";
 import { GROUP_REQUESTS_SECTION, opensGroupSettingsSection } from "@/lib/groups/settingsNav";
 import { PROFILE_COLUMNS, type ProfileColumns } from "@/lib/profileColumns";
-import { mintSignedUrl } from "@/lib/storageRead";
+import { mintSignedUrl } from "@/lib/storage/read";
 import type { ActiveGroup } from "@/lib/groups/active";
 import type { GroupCreationPolicy } from "@/lib/groups/creation";
 import "./globals.css";

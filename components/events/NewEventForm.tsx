@@ -32,7 +32,7 @@ import { sharingColumns, type CalendarSharing } from "@/lib/calendar/sharing";
 import { nextWholeHour } from "@/components/events/eventTimes";
 import { ensureGroupCalendar } from "@/lib/groups/calendar";
 import { groupPath } from "@/lib/groups/active";
-import { addHour, isValidEndTime } from "@/lib/datetime-local";
+import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import { localToUTCISO } from "@/lib/time/zone";
 

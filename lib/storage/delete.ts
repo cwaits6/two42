@@ -1,14 +1,14 @@
 // Server-context deletes, for a caller with no browser session. Browser
-// components use deleteImage() in lib/uploadImage.ts.
+// components use deleteImage() in lib/storage/upload.ts.
 //
 // This module imports @/lib/supabase/server and therefore next/headers, so it
 // must never be imported from a "use client" module. It owns its client and
-// never accepts a SupabaseClient parameter, for the reason lib/storageRead.ts
+// never accepts a SupabaseClient parameter, for the reason lib/storage/read.ts
 // gives. The service client ignores the org partition on storage.objects, so the
 // check against orgId here is what stands in for the isolation policy.
 
 import { createServiceClient } from "@/lib/supabase/server";
-import { keyIsInAnotherOrg, STORAGE_KINDS } from "@/lib/storagePaths";
+import { keyIsInAnotherOrg, STORAGE_KINDS } from "@/lib/storage/paths";
 import { logError, type LogContext, stepOf } from "@/lib/log";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

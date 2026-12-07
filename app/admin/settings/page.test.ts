@@ -57,7 +57,7 @@ vi.mock("@/components/admin/DirectoryVisibilitySettings", () => ({
   DirectoryVisibilitySettings: () => null,
 }));
 vi.mock("@/components/giving/GivingSettings", () => ({ GivingSettings }));
-vi.mock("@/lib/orgPrayerRetention", () => ({
+vi.mock("@/lib/prayer/orgRetention", () => ({
   getPrayerRetention: async () => prayerRetention.current,
 }));
 vi.mock("@/components/admin/PrayerRetentionSettings", () => ({

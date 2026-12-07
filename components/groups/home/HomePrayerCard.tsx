@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { savePrayerResponse } from "@/components/prayer/savePrayerResponse";
 import { failureMessage } from "@/lib/errorCopy";
 import { initials } from "@/lib/names";
-import { prayerAuthorLabel } from "@/lib/prayer";
+import { prayerAuthorLabel } from "@/lib/prayer/wallRow";
 import type { PrayerWallRow } from "@/lib/types";
 
 /** Home's one prayer request. "I'm praying" stays secondary even once chosen: Clay is kept for the serving ask and the join panel. */

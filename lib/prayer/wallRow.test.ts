@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { timeAgo, toWallRow } from "./prayer";
+import { timeAgo, toWallRow } from "./wallRow";
 
 const NY = "America/New_York";
 

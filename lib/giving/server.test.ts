@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loggedLines } from "@/lib/log/testing";
 
-vi.mock("@/lib/storageRead", () => ({
+vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: Array<string | null | undefined>) =>
     urls.map((u) => (u ? `signed:${u}` : null)),
 }));

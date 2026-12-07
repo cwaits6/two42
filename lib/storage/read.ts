@@ -6,7 +6,7 @@
 //
 // This module imports @/lib/supabase/server and therefore next/headers —
 // NEVER import it from a "use client" module (it would break the client
-// bundle); browser components use the mirrors in lib/uploadImage.ts.
+// bundle); browser components use the mirrors in lib/storage/upload.ts.
 // Both mirrors own their client construction and deliberately never accept a
 // SupabaseClient parameter: storage signing has no org_id predicate for a
 // callee to re-validate, so a passed-in service client would mint
@@ -18,7 +18,7 @@ import {
   SIGNED_URL_TTL_SECONDS,
   groupPathsByBucket,
   parseStoragePublicUrl,
-} from "@/lib/storagePaths";
+} from "@/lib/storage/paths";
 import { logWarn, stepOf } from "@/lib/log";
 
 /**

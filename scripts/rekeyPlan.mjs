@@ -10,7 +10,7 @@ export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The `<kind>` segment of the org-partitioned layout — mirrors StorageKind in
-// lib/storagePaths.ts and the `(storage.foldername(name))[2]` predicates in
+// lib/storage/paths.ts and the `(storage.foldername(name))[2]` predicates in
 // 20260803000000_storage_org_partitioned_policies.sql. Renaming a literal in
 // any one of those three places silently breaks the other two.
 export const ORG_KINDS = new Set([

@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrls } from "@/lib/storage/read";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight, HandHelping } from "lucide-react";

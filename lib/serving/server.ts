@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { greetingName } from "@/supabase/functions/_shared/email-html";
-import { generateServingICS } from "@/lib/ics-utils";
+import { generateServingICS } from "@/lib/calendar/ics";
 import { getServingLinkMode } from "@/lib/serving/config";
 import { signupDisplayName } from "@/lib/serving/display";
 import { createServingToken } from "@/lib/serving/links";

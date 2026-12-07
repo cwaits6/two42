@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const getPlatformAdmin = vi.fn();
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   getPlatformAdmin: () => getPlatformAdmin(),
 }));
 

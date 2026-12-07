@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
-import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/emailAddress";
+import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/email/address";
 import { NETWORK_ERROR, operatorMessage } from "@/lib/errorCopy";
 import type { Database } from "@/lib/supabase/database.types";
 import { logError } from "@/lib/log";

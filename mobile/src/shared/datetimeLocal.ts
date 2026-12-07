@@ -1,4 +1,4 @@
-// Copied from lib/datetime-local.ts in the web app; keep the two in step.
+// Copied from lib/time/datetimeLocal.ts in the web app; keep the two in step.
 function formatDateTimeLocal(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");

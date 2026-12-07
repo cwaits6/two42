@@ -31,7 +31,7 @@ vi.mock("@/lib/supabase/client", () => ({
     },
   }),
 }));
-vi.mock("@/lib/uploadImage", () => ({ mintSignedUrl: async () => "", uploadImage: async () => "" }));
+vi.mock("@/lib/storage/upload", () => ({ mintSignedUrl: async () => "", uploadImage: async () => "" }));
 
 // Each option a plain button: the Base UI popup isn't what these tests are about.
 vi.mock("@/components/ui/select", async () => {

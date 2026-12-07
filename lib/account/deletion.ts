@@ -10,7 +10,7 @@ import { after } from "next/server";
 import { displayName } from "@/lib/names";
 import { personName, personNameOrEmail } from "@/lib/serving/display";
 import { notifyLeadersOfCancel } from "@/lib/serving/server";
-import { removeAvatarObjects } from "@/lib/storageDelete";
+import { removeAvatarObjects } from "@/lib/storage/delete";
 import { createServiceClient } from "@/lib/supabase/server";
 import type { DeletionSummary, DeletionViewer } from "./deletionCopy";
 import { parseDeletionOutcomes } from "./deletionOutcomes";

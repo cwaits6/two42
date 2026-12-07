@@ -5,7 +5,7 @@ import {
   subscriptionWindow,
   type FeedEvent,
   type ServingICSInput,
-} from "@/lib/ics-utils";
+} from "@/lib/calendar/ics";
 import {
   hashSubscriptionToken,
   subscriptionTokenExpiryDate,

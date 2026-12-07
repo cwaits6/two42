@@ -13,7 +13,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { getPrayerRetention } = await import("./orgPrayerRetention");
+const { getPrayerRetention } = await import("./orgRetention");
 
 afterEach(() => vi.restoreAllMocks());
 

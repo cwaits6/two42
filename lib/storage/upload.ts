@@ -8,7 +8,7 @@ import {
   groupPathsByBucket,
   orgObjectPath,
   parseStoragePublicUrl,
-} from "@/lib/storagePaths";
+} from "@/lib/storage/paths";
 import { logError, logWarn, stepOf } from "@/lib/log";
 
 export type ImageUploadType = "avatar" | "event" | "family";
@@ -70,7 +70,7 @@ async function resolveOrgPrefixedPath(
  * @param type - "avatar", "event" or "family" — determines bucket and sizing
  * @param path - Storage path **relative to the org prefix**, without
  *   extension (e.g. `profiles/${userId}/avatar` — build it with
- *   `relObjectPath()` from `@/lib/storagePaths`)
+ *   `relObjectPath()` from `@/lib/storage/paths`)
  * @returns The public URL of the uploaded image
  */
 export async function uploadImage(
@@ -161,7 +161,7 @@ export async function deleteImage(
 // an <img src> directly — it must be exchanged for a signed URL whose minting
 // the org-scoped SELECT policies gate. These are the BROWSER-context helpers
 // ("use client" components); server components and API routes use the
-// mirrors in lib/storageRead.ts. Both own their client construction and
+// mirrors in lib/storage/read.ts. Both own their client construction and
 // deliberately never accept a SupabaseClient parameter: storage signing has
 // no org_id predicate for a callee to re-validate, so a passed-in service
 // client would mint cross-tenant URLs with nothing to stop it (the Tier C

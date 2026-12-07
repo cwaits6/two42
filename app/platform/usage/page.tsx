@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getPlatformAdmin } from "@/lib/platform-access";
+import { getPlatformAdmin } from "@/lib/platform/access";
 import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { PageContainer } from "@/components/layout/PageContainer";

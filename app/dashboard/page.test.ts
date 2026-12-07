@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const requirePlatformAdmin = vi.fn();
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   requirePlatformAdmin: () => requirePlatformAdmin(),
 }));
 

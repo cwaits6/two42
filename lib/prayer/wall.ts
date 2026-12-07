@@ -1,4 +1,4 @@
-import { toWallRow } from "@/lib/prayer";
+import { toWallRow } from "@/lib/prayer/wallRow";
 import type { Tables } from "@/lib/supabase/database.types";
 import type { PrayerWallRow } from "@/lib/types";
 import { decryptBody, isAuthor, type PrayerKeys } from "./crypto";

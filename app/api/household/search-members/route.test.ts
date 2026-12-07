@@ -8,7 +8,7 @@ const db: { answers: Record<string, QueryAnswer[]> } = { answers: {} };
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => fakeQueryClient(db.answers),
 }));
-vi.mock("@/lib/storageRead", () => ({
+vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: unknown[]) => urls.map(() => null),
 }));
 

@@ -3,7 +3,7 @@ import { siteConfig } from "@/lib/config";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendGroupInviteEmail } from "@/lib/email/resend";
-import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/emailAddress";
+import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/email/address";
 import { isUuid } from "@/lib/groups/active";
 import { logError, logWarn } from "@/lib/log";
 import { hashToken, mintToken } from "@/lib/members/accountRequests";

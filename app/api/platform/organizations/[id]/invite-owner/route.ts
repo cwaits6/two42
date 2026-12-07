@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePlatformAdmin } from "@/lib/platform-access";
+import { requirePlatformAdmin } from "@/lib/platform/access";
 import { sendFirstAdminInvite } from "../../firstAdminInvite";
 
 interface RouteParams {

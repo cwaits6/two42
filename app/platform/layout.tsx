@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getPlatformAdmin } from "@/lib/platform-access";
+import { getPlatformAdmin } from "@/lib/platform/access";
 
 export default async function PlatformLayout({
   children,

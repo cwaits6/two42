@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { EMAIL } from "@/lib/emailAddress";
+import { EMAIL } from "@/lib/email/address";
 import { isUuid } from "@/lib/groups/active";
 import { logError, logWarn } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";

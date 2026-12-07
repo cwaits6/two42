@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { mintSignedUrls } from "@/lib/storageRead";
+import { mintSignedUrls } from "@/lib/storage/read";
 import { AddToCalendarButton } from "@/components/events/AddToCalendarButton";
 import { EventMap } from "@/components/events/EventMap";
 import { RsvpControl } from "@/components/events/RsvpControl";

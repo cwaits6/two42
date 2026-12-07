@@ -9,7 +9,7 @@ import { FeedbackCard } from "./FeedbackCard";
 import { YourDataCard } from "./YourDataCard";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { NO_ROW } from "@/lib/landing";
-import { getPlatformAdmin } from "@/lib/platform-access";
+import { getPlatformAdmin } from "@/lib/platform/access";
 import { isMemberRole } from "@/lib/roles";
 import { pageTitle } from "@/lib/pageTitle";
 import { PageContainer } from "@/components/layout/PageContainer";

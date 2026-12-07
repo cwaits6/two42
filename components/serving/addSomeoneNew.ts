@@ -5,7 +5,7 @@ import type {
 import { sendMemberInvite } from "@/components/directory/roster/memberInvite";
 import { addMemberWithoutAccount } from "@/components/directory/roster/withoutAccountClient";
 import { failureMessage } from "@/lib/errorCopy";
-import { setGroupMembership } from "@/lib/memberGroups";
+import { setGroupMembership } from "@/lib/groups/memberGroups";
 import { ASSIGN_CHANGE_COPY, ASSIGN_TAKEN_COPY } from "@/lib/serving/assignCopy";
 
 export interface AddSomeoneNewInput {

@@ -73,7 +73,7 @@ Rules that make these safe:
 - The app-layer complement is **`resolveRequestOrgId()`** (`lib/org.ts`):
   the single fail-closed helper that resolves a request's org through
   `app_request_org_id()` for a caller that holds a session but no org id of
-  its own (`lib/uploadImage.ts`, `lib/email/identity.ts`). It fails closed
+  its own (`lib/storage/upload.ts`, `lib/email/identity.ts`). It fails closed
   on both failure modes — an RPC error, and an RPC success returning NULL —
   logging each, so its callers refuse the upload or send from the platform
   address instead of falling back to an org.
@@ -118,7 +118,7 @@ series, calendars) are org-resolved anon reads now.
 predicate. The Phase 4 cross-org path exists now (`/platform`, CWA-11
 stream 1), and it is **service-role in the app layer, not a widened
 policy**: every surface gates on `getPlatformAdmin()` /
-`requirePlatformAdmin()` (`lib/platform-access.ts`, resolved through the
+`requirePlatformAdmin()` (`lib/platform/access.ts`, resolved through the
 cookie-bound request client, fail-closed on RPC error) and then reads
 `organizations` — the tenant root — via `createServiceClient()`, filtering
 the one org-owned table it touches (`access_requests`) on the target
@@ -909,11 +909,11 @@ The 17 permissive policies are factored `ORG AND (arms)` like every
 org-owned table, and the per-entity arms compare as text
 (`entity.id::text = segment`, never `segment::uuid` — a non-UUID segment
 must deny the row, not raise `22P02`). On the app side, every key is built
-by `lib/storagePaths.ts` and every upload/delete goes through
-`lib/uploadImage.ts`, which resolves the org once per call via
+by `lib/storage/paths.ts` and every upload/delete goes through
+`lib/storage/upload.ts`, which resolves the org once per call via
 `resolveRequestOrgId()` and prefixes it — call sites pass relative paths and
 structurally cannot omit the org. The one server-side delete, with no session to
-resolve an org from, is `removeAvatarObjects()` in `lib/storageDelete.ts`, which
+resolve an org from, is `removeAvatarObjects()` in `lib/storage/delete.ts`, which
 takes the org from a validated anchor and refuses a key under another org.
 `supabase/tests/storage_tenancy_suite.sql`
 proves the isolation (cross-org read/insert/update/delete all denied, with
@@ -944,18 +944,18 @@ change and no data migration.** The old text assumed going private meant
 `family_units.photo_url`, and `family_members.avatar_url` keep storing
 exactly the `getPublicUrl()`-shaped string they always have (and that
 `scripts/rekey-storage-objects.mjs` writes back), and a pure parser
-(`parseStoragePublicUrl()` in `lib/storagePaths.ts`) recovers
+(`parseStoragePublicUrl()` in `lib/storage/paths.ts`) recovers
 `{bucket, path}` at read time. That keeps the write path and the rekey
 script untouched and avoids a backfill over member-PII rows for the same end
 state. The signing helpers come in exactly two flavors, each owning its own
-client construction: `mintSignedUrl(s)` in `lib/uploadImage.ts` (browser
-context) and `lib/storageRead.ts` (server context, cookie-bound
+client construction: `mintSignedUrl(s)` in `lib/storage/upload.ts` (browser
+context) and `lib/storage/read.ts` (server context, cookie-bound
 `createClient()`). Neither accepts a `SupabaseClient` parameter, by design —
 storage signing has no `org_id` predicate a callee could re-validate, so a
 passed-in service client would mint cross-tenant URLs unchecked (the Tier C
 shape).
 
-The TTL is `SIGNED_URL_TTL_SECONDS = 3600` (`lib/storagePaths.ts`): it
+The TTL is `SIGNED_URL_TTL_SECONDS = 3600` (`lib/storage/paths.ts`): it
 matches the upload path's `cacheControl: "3600"` so signed-URL validity and
 intended cache lifetime agree, keeps re-mint cost tolerable for avatars that
 render on nearly every page (one mint per page load cycle), and turns a

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { calendarEntries, eventToICSAttributes, generateCombinedICS, servingToICSAttributes } from "@/lib/ics-utils";
+import { calendarEntries, eventToICSAttributes, generateCombinedICS, servingToICSAttributes } from "@/lib/calendar/ics";
 import { loggedLines } from "@/lib/log/testing";
 import type { Event } from "@/lib/types";
 

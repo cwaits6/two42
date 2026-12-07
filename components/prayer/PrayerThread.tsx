@@ -5,7 +5,7 @@ import { MessageCircle, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PrayerCommentForm } from "@/components/prayer/PrayerCommentForm";
-import { prayerAuthorLabel, timeAgo } from "@/lib/prayer";
+import { prayerAuthorLabel, timeAgo } from "@/lib/prayer/wallRow";
 import type { NewPrayerComment, PrayerCommentView } from "@/lib/prayer/comments";
 import type { PrayerWallRow } from "@/lib/types";
 

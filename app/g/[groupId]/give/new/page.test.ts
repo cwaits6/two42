@@ -37,7 +37,7 @@ vi.mock("@/lib/groups/server", () => ({
     permissions: state.groupRole === "leader" ? ["members", "calendar", "announcements", "lessons", "teams", "supper_club", "prayer", "giving"] : [],
   }),
 }));
-vi.mock("@/lib/storageRead", () => ({
+vi.mock("@/lib/storage/read", () => ({
   mintSignedUrls: async (urls: unknown[]) => urls.map(() => null),
 }));
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));

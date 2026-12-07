@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeFirstAdminService } from "../../firstAdminInviteTestHelpers";
 
 const requirePlatformAdmin = vi.fn();
-vi.mock("@/lib/platform-access", () => ({
+vi.mock("@/lib/platform/access", () => ({
   requirePlatformAdmin: () => requirePlatformAdmin(),
 }));
 

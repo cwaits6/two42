@@ -7,7 +7,7 @@ import {
   isPrayerRetentionMonths,
   parsePrayerRetention,
   prayerRetentionConfirmation,
-} from "./prayerRetention";
+} from "./retention";
 
 describe("prayerRetentionConfirmation", () => {
   it.each([

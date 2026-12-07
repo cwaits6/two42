@@ -1,8 +1,8 @@
 // Unit tests for the browser-context signing helpers:
 // mintSignedUrl/mintSignedUrls. This is a hand-duplicated mirror of
-// lib/storageRead.ts's server-context versions (same fail-soft handling,
+// lib/storage/read.ts's server-context versions (same fail-soft handling,
 // same per-item/per-batch error handling, same reassembly-by-path) — these
-// tests port lib/storageRead.test.ts's mocking pattern verbatim, swapping
+// tests port lib/storage/read.test.ts's mocking pattern verbatim, swapping
 // the mocked module for @/lib/supabase/client, so the two copies can't
 // silently drift without a test noticing.
 
@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/client", () => ({
 
 vi.mock("browser-image-compression", () => ({ default: async (file: File) => file }));
 
-const { deleteImage, mintSignedUrl, mintSignedUrls, uploadImage } = await import("@/lib/uploadImage");
+const { deleteImage, mintSignedUrl, mintSignedUrls, uploadImage } = await import("@/lib/storage/upload");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const BASE = "http://127.0.0.1:54321/storage/v1/object/public";

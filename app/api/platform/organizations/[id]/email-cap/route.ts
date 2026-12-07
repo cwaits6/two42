@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePlatformAdmin } from "@/lib/platform-access";
+import { requirePlatformAdmin } from "@/lib/platform/access";
 import { createServiceClient } from "@/lib/supabase/server";
 import { MAX_DAILY_EMAIL_CAP } from "@/lib/email/quota";
 import { logError } from "@/lib/log";

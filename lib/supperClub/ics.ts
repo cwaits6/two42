@@ -1,5 +1,5 @@
 import { createEvents, type EventAttributes } from "ics";
-import { EMPTY_CALENDAR } from "@/lib/ics-utils";
+import { EMPTY_CALENDAR } from "@/lib/calendar/ics";
 import { formatEventDate, formatEventTime } from "@/lib/time/zone";
 import { supperEndsAt } from "./labels";
 

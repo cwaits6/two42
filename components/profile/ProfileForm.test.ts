@@ -53,7 +53,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
-vi.mock("@/lib/uploadImage", () => ({ mintSignedUrl: vi.fn(), uploadImage: vi.fn(), deleteImage: vi.fn() }));
+vi.mock("@/lib/storage/upload", () => ({ mintSignedUrl: vi.fn(), uploadImage: vi.fn(), deleteImage: vi.fn() }));
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 vi.mock("sonner", () => ({ toast }));
 // Canvas and image decoding do not run in jsdom; the stand-in hands back a
@@ -73,7 +73,7 @@ vi.mock("@/components/profile/AvatarCropStep", async () => {
 });
 
 const { ProfileForm } = await import("./ProfileForm");
-const { deleteImage, uploadImage } = await import("@/lib/uploadImage");
+const { deleteImage, uploadImage } = await import("@/lib/storage/upload");
 
 const profile: Profile = {
   id: "p1",

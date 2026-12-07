@@ -6,7 +6,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser }, rpc }),
 }));
 
-const { getPlatformAdmin, requirePlatformAdmin } = await import("@/lib/platform-access");
+const { getPlatformAdmin, requirePlatformAdmin } = await import("@/lib/platform/access");
 
 const USER = { id: "user-1" };
 

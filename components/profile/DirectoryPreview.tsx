@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { mintSignedUrl, mintSignedUrls } from "@/lib/uploadImage";
+import { mintSignedUrl, mintSignedUrls } from "@/lib/storage/upload";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
