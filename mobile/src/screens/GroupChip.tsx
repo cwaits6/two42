@@ -3,6 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
+import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { useHeaderColors } from "@/theme/useHeaderColors";
@@ -28,7 +29,7 @@ export function GroupChip({ all = false, maxWidth = 280 }: { all?: boolean; maxW
     >
       {all ? null : (
         <View style={[styles.tile, { backgroundColor: group.color }]}>
-          <Text variant="eyebrow" color={header.onTile} maxFontSizeMultiplier={1.2}>
+          <Text variant="eyebrow" color={groupTextColor(group.color)} maxFontSizeMultiplier={1.2}>
             {groupInitials(group.name)}
           </Text>
         </View>

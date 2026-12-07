@@ -8,6 +8,7 @@ import { useMember } from "@/member/MemberContext";
 import { countsLine, nextLine, readAllGroupsHome, type GroupCounts } from "@/member/allGroupsHome";
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
+import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
@@ -25,7 +26,7 @@ import { TabHeader } from "./TabHeader";
 function GroupTile({ group }: { group: GroupMembership }) {
   return (
     <View style={[styles.groupTile, { backgroundColor: group.color }]}>
-      <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
+      <Text variant="eyebrow" color={groupTextColor(group.color)} maxFontSizeMultiplier={1.2}>
         {groupInitials(group.name)}
       </Text>
     </View>

@@ -2,7 +2,15 @@ import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { createStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
+
+/** Counts each saved change to a group's Supper club setting, for the Group tab to read again. */
+const areaChanges = createStore(0);
+
+export function groupAreasChanged() {
+  areaChanges.set(areaChanges.get() + 1);
+}
 
 /**
  * Which of the Group tab's rows the viewer gets beyond the ones everyone
@@ -30,5 +38,6 @@ export function useGroupAreas(refreshing = false): { serving: boolean; supperClu
   useEffect(() => {
     if (refreshing) again.current();
   }, [refreshing]);
+  useEffect(() => areaChanges.subscribe(() => again.current()), []);
   return state.status === "ready" ? state.data : { serving: false, supperClub: false };
 }

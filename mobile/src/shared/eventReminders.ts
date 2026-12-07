@@ -24,3 +24,9 @@ export interface GroupReminders {
 
 /** A group that has saved no settings, or whose settings couldn't be loaded, sends 1 day before. */
 export const GROUP_REMINDERS_DEFAULT: GroupReminders = { enabled: true, defaultDays: 1 };
+
+// Select values are strings; the column is a number.
+export const REMINDER_ITEMS = REMINDER_DAYS.map((days) => ({ value: String(days), label: LABELS[days] }));
+
+/** A group's default for new events: any choice but none, which is the group's own switch. */
+export const GROUP_REMINDER_ITEMS = REMINDER_ITEMS.filter((item) => item.value !== "0");

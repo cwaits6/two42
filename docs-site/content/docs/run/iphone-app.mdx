@@ -13,6 +13,15 @@ sources:
   - "app/.well-known/apple-app-site-association/route.ts"
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/details.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/privacy.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/permissions.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/permission.tsx"
+  - "mobile/src/screens/groupSettings/Details.tsx"
+  - "mobile/src/screens/groupSettings/PrayerTeamSection.tsx"
+  - "mobile/src/screens/groupSettings/Privacy.tsx"
+  - "mobile/src/screens/groupSettings/Permissions.tsx"
+  - "mobile/src/screens/groupSettings/PermissionsEditor.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/give/**"
   - "mobile/src/app/(member)/g/[groupId]/group/lessons/**"
   - "mobile/src/screens/LessonDetail.tsx"
@@ -128,13 +137,16 @@ A row that says **On the web** opens that page of two42 in a browser inside the 
 
 ### Group settings
 
-**Group settings** lists the same pages as on the web, each for the same people. **Requests**, **Invite links** and **Labels** open in the app. **Details**, **Privacy and joining**, **Teams** and **Permissions** say **On the web**.
+**Group settings** lists the same pages as on the web, each for the same people. **Details**, **Requests**, **Privacy and joining**, **Invite links**, **Labels** and **Permissions** open in the app. **Teams** says **On the web**.
 
+- **Details** has **Name and description**, **Group color**, **Calendar subscriptions**, **Event reminders** and **Supper club**, saved together with **Save** at the top. **Group name** is required. Going back with unsaved changes asks "Leave without saving?" first. **Prayer team**, at the end, saves on its own: choose a **Team**, then **Turn on prayer team**, which lists the team's members to confirm; **Turn off prayer team** asks first too. A group with no teams says "Add a team in Teams first."
 - **Requests** lists who asked to join, with the date they asked. **Approve** adds them to the group, and **Decline** turns the request down. As on the web, two42 doesn't send them a message either way.
 - **Invite links** lists the group's links under **Active links** and **Past links**, with when each expires, how many times it was used and who created it. **+** adds a link: choose when it expires and how many times it can be used, then **Add**. **Share link** opens the iPhone's share sheet with the link, to send in Messages, Mail or any other app. **Revoke link** stops the link, and any account setup links people got from it and haven't used yet. **Show QR code** is on the web only.
 - **Labels** lists the group's labels with how many members have each. **+** adds a label with a name and, if you like, a color. Tap a label for **Edit** and **Delete**. Deleting a label removes it from every member who has it.
+- **Privacy and joining** has the **Private group** switch and **How people join**, **Approval required** or **Open**. Each saves as soon as it changes, and goes back if the save fails. **How people join** can't be changed while the group is private. **Invite links** under each sentence opens the group's invite links.
+- **Permissions** lists **People with permissions**, each with the roles their ticks match or the permissions themselves. **+** opens **Give permissions**, to choose a **Member** who has none yet; tap a person to change theirs. Under **Start from a role**, a role ticks its permissions, and each permission is a box to tick or clear. **Save permissions** stores them. Only members who aren't leaders and can sign in are listed, as on the web. On an iPad or a wide window, a person's permissions open beside the list.
 
-See [Review requests to join](/docs/administer/group-settings#review-requests-to-join), [Invite links](/docs/administer/invite-links) and [Add labels](/docs/administer/group-settings#add-labels) for how each works on the web.
+See [Group settings](/docs/administer/group-settings) and [Invite links](/docs/administer/invite-links) for how each works on the web.
 
 ### Announcements
 
@@ -257,7 +269,7 @@ A leader of the group also has **Edit** at the top, which opens **Edit About**:
 - **Leadership** lists who is on the page. **Add member** lists the group's members who aren't on it yet, with a search; choosing one opens their **Title** and **Bio**. The **…** button beside a person has **Edit**, **Move up**, **Move down** and **Remove from page**. Removing someone from the page leaves them in the group.
 - **Save** stores everything at once and returns to About. The web shows the change straight away. **Cancel** asks before it throws changes away.
 
-Meeting time and place is changed in Group settings, on the web.
+Meeting time and place is the group's **Description**, changed in **Group settings** › **Details**.
 
 ### Find a group
 

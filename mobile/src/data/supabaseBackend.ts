@@ -12,6 +12,7 @@ import { ReadError, type Backend, type EventDetail, type WriteResult } from "./b
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
+import { createSupabaseGroupSettings } from "./groupSettingsSupabase";
 import { createSupabasePeople } from "./peopleSupabase";
 import { postPrayerComment, readPrayerBoard } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups, readGroupRoster } from "./directoryReads";
@@ -755,5 +756,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseEventWrites(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
+    ...createSupabaseGroupSettings(client),
   };
 }

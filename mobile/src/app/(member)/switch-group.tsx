@@ -6,6 +6,7 @@ import { offersAllGroups } from "@/groups/activeGroup";
 import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
 import { activeGroup } from "@/services";
+import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { useStore } from "@/shared/store";
 import { colors, radius, space } from "@/theme/tokens";
@@ -65,7 +66,7 @@ export default function SwitchGroup() {
             onPress={() => choose(group.groupId)}
             leading={
               <View style={[styles.tile, { backgroundColor: group.color }]}>
-                <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
+                <Text variant="eyebrow" color={groupTextColor(group.color)} maxFontSizeMultiplier={1.2}>
                   {groupInitials(group.name)}
                 </Text>
               </View>

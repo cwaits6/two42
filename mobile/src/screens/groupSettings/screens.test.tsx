@@ -9,11 +9,14 @@ import { openWeb } from "@/shared/openWeb";
 import { AddInviteLink } from "./AddInviteLink";
 import { AddMember } from "./AddMember";
 import { AddWithoutAccount } from "./AddWithoutAccount";
+import { Details } from "./Details";
 import { EditMember } from "./EditMember";
 import { GroupSettings } from "./GroupSettings";
 import { InviteLinks } from "./InviteLinks";
 import { LabelsList } from "./LabelsList";
 import { PersonMemberActions } from "./MemberMenu";
+import { Permissions } from "./Permissions";
+import { Privacy } from "./Privacy";
 import { memberAdded } from "./peopleChanges";
 import { RequestsList } from "./RequestsList";
 
@@ -43,6 +46,19 @@ jest.mock("expo-router", () => {
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
     useFocusEffect: () => {},
+    useIsFocused: () => true,
+    usePreventRemove: () => () => {},
+  };
+});
+let mockWidth: number | null = null;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => {
+  const actual = jest.requireActual("react-native/Libraries/Utilities/useWindowDimensions").default;
+  return {
+    __esModule: true,
+    default: () => {
+      const dims = actual();
+      return mockWidth === null ? dims : { ...dims, width: mockWidth };
+    },
   };
 });
 jest.mock("@expo/ui/swift-ui", () => ({ Host: ({ children }: { children: unknown }) => children, ColorPicker: () => null }));
@@ -68,6 +84,15 @@ jest.mock("@/services", () => ({
     setMemberRole: jest.fn(),
     setMemberLabels: jest.fn(),
     removeGroupMember: jest.fn(),
+    groupDetails: jest.fn(),
+    saveGroupDetails: jest.fn(),
+    prayerTeamSetting: jest.fn(),
+    setPrayerTeam: jest.fn(),
+    groupPrivacy: jest.fn(),
+    setGroupPrivate: jest.fn(),
+    setJoinPolicy: jest.fn(),
+    groupPermissions: jest.fn(),
+    savePermissions: jest.fn(),
   },
 }));
 
@@ -95,6 +120,7 @@ const person = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
+  mockWidth = null;
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
 });
 
@@ -324,5 +350,290 @@ describe("Add member", () => {
     await withGroup(<AddMember />, plain);
     expect(screen.getByText("You can't add members to this group.")).toBeTruthy();
     expect(b.memberAdmin).not.toHaveBeenCalled();
+  });
+});
+
+describe("Group settings' own pages", () => {
+  it("pushes Details, Privacy and joining and Permissions for a leader", async () => {
+    b.waitingJoinRequests.mockResolvedValue(0);
+    await withGroup(<GroupSettings />);
+    await fireEvent.press(await screen.findByLabelText("Details"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/details");
+    await fireEvent.press(screen.getByLabelText("Privacy and joining"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/privacy");
+    await fireEvent.press(screen.getByLabelText("Permissions"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/permissions");
+    expect(openWeb).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Details", <Details key="d" />],
+    ["Privacy and joining", <Privacy key="p" />],
+    ["Permissions", <Permissions key="m" />],
+  ])("reads nothing on %s for someone who doesn't lead the group", async (_, page) => {
+    await withGroup(page, { ...plain, permissions: ["members", "teams"] });
+    expect(b.groupDetails).not.toHaveBeenCalled();
+    expect(b.groupPrivacy).not.toHaveBeenCalled();
+    expect(b.groupPermissions).not.toHaveBeenCalled();
+  });
+});
+
+describe("Details", () => {
+  const fields = {
+    color: "#B85C38",
+    calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
+    reminders: { enabled: true, defaultDays: 1 },
+    supperClub: false,
+  };
+  const details = { name: "Group A", description: "Thursdays", fields };
+
+  beforeEach(() => b.prayerTeamSetting.mockResolvedValue({ teams: [], currentId: null }));
+
+  it("saves only what changed and says so", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.saveGroupDetails.mockResolvedValue({ ok: true });
+    await withGroup(<Details />);
+    const save = await screen.findByRole("button", { name: "Save" });
+    expect(save.props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(screen.getByTestId("details-description"), "Thursdays at 7");
+    await fireEvent(screen.getByLabelText("Supper club"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(b.saveGroupDetails).toHaveBeenCalledWith(viewer, "g1", {
+      group: { name: "Group A", description: "Thursdays at 7" },
+      settings: { supper_club_enabled: true },
+    });
+    expect(await screen.findByText("Group saved.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("asks for a name before saving", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    await withGroup(<Details />);
+    await fireEvent.changeText(await screen.findByTestId("details-name"), " ");
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Enter a group name.")).toBeTruthy();
+    expect(b.saveGroupDetails).not.toHaveBeenCalled();
+  });
+
+  it("shows a refusal and keeps the change unsaved", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.saveGroupDetails.mockResolvedValue({ ok: false, message: "Couldn't save the group. Try again.", landed: [] });
+    await withGroup(<Details />);
+    await fireEvent(await screen.findByLabelText("Supper club"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Couldn't save the group. Try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save" }).props.accessibilityState.disabled).toBe(false);
+  });
+
+  it("shows the failed state, never guessed values, when the details can't be read", async () => {
+    const { ReadError } = jest.requireActual("@/data/backend");
+    b.groupDetails.mockRejectedValue(new ReadError("ref-1"));
+    await withGroup(<Details />);
+    expect(await screen.findByText(/ref-1/)).toBeTruthy();
+    expect(screen.queryByTestId("details-name")).toBeNull();
+  });
+
+  it("points a group with no teams to Teams for its prayer team", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    await withGroup(<Details />);
+    expect(await screen.findByText("Add a team in Teams first.")).toBeTruthy();
+  });
+
+  it("confirms who will see prayer team requests before turning it on", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.prayerTeamSetting.mockResolvedValue({
+      teams: [{ id: "t1", name: "Care Team", memberNames: ["Ann Lee"], hiddenCount: 2 }],
+      currentId: null,
+    });
+    b.setPrayerTeam.mockResolvedValue({ ok: true });
+    await withGroup(<Details />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Turn on prayer team" }));
+    const [title, message] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+    expect(title).toBe("Turn on Care Team?");
+    expect(message).toContain("Ann Lee\n2 more people not listed in the directory");
+    await confirm("Turn on prayer team");
+    expect(b.setPrayerTeam).toHaveBeenCalledWith(viewer, "g1", "t1");
+    expect(await screen.findByText("Prayer team turned on.")).toBeTruthy();
+    expect(screen.getByText("Care Team")).toBeTruthy();
+  });
+
+  it("confirms the prayer team's people as they are now, not as the page first read them", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.prayerTeamSetting
+      .mockResolvedValueOnce({ teams: [{ id: "t1", name: "Care Team", memberNames: [], hiddenCount: 0 }], currentId: null })
+      .mockResolvedValue({ teams: [{ id: "t1", name: "Care Team", memberNames: ["Bo Fake"], hiddenCount: 0 }], currentId: null });
+    await withGroup(<Details />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Turn on prayer team" }));
+    const [title, message] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+    expect(title).toBe("Turn on Care Team?");
+    expect(message).toContain("Bo Fake");
+    expect(b.setPrayerTeam).not.toHaveBeenCalled();
+  });
+});
+
+describe("Privacy and joining", () => {
+  it("saves the switch at once and puts it back when the save is refused", async () => {
+    b.groupPrivacy.mockResolvedValue({ isPrivate: false, policy: "approval", discoveryOn: true });
+    b.setGroupPrivate.mockResolvedValue({ ok: false, message: "Couldn't save the setting. Try again." });
+    await withGroup(<Privacy />);
+    await fireEvent(await screen.findByLabelText("Private group"), "valueChange", true);
+    expect(b.setGroupPrivate).toHaveBeenCalledWith(viewer, "g1", true);
+    expect(await screen.findByText("Couldn't save the setting. Try again.")).toBeTruthy();
+    expect(screen.getByLabelText("Private group").props.value).toBe(false);
+  });
+
+  it("saves how people join, and holds it while the group is private", async () => {
+    b.groupPrivacy.mockResolvedValue({ isPrivate: false, policy: "approval", discoveryOn: true });
+    b.setJoinPolicy.mockResolvedValue({ ok: true });
+    b.setGroupPrivate.mockResolvedValue({ ok: true });
+    await withGroup(<Privacy />);
+    await fireEvent.press(await screen.findByTestId("join-policy-open"));
+    expect(b.setJoinPolicy).toHaveBeenCalledWith(viewer, "g1", "open");
+    expect(await screen.findByText("How people join saved.")).toBeTruthy();
+    expect(screen.getByText("Any member who finds the group joins at once.")).toBeTruthy();
+    await fireEvent(screen.getByLabelText("Private group"), "valueChange", true);
+    expect(await screen.findByText("Group is now private.")).toBeTruthy();
+    expect(screen.getByText(/Not used while the group is private/)).toBeTruthy();
+    expect(screen.getByTestId("join-policy-approval").props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("shows the failed state rather than controls it can't read", async () => {
+    const { ReadError } = jest.requireActual("@/data/backend");
+    b.groupPrivacy.mockRejectedValue(new ReadError("ref-2"));
+    await withGroup(<Privacy />);
+    expect(await screen.findByText(/ref-2/)).toBeTruthy();
+    expect(screen.queryByLabelText("Private group")).toBeNull();
+  });
+});
+
+describe("Permissions", () => {
+  const ann = { id: "p1", name: "Ann Lee", permissions: ["calendar", "announcements"] as ("calendar" | "announcements")[] };
+  const bo = { id: "p2", name: "Bo Fake", permissions: [] };
+
+  it("lists who holds permissions by role and pushes the editor on a narrow window", async () => {
+    mockWidth = 390;
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    await withGroup(<Permissions />);
+    await fireEvent.press(await screen.findByLabelText("Ann Lee, Event planner"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/g1/group/settings/permission", params: { id: "p1" } });
+    await fireEvent.press(screen.getByLabelText("Give permissions"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/permission");
+    expect(screen.queryByText("Bo Fake")).toBeNull();
+  });
+
+  it("opens the editor beside the list on a wide window, and saves there", async () => {
+    mockWidth = 1024;
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    b.savePermissions.mockResolvedValue({ ok: true });
+    await withGroup(<Permissions />);
+    await fireEvent.press(await screen.findByLabelText("Ann Lee, Event planner"));
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByText("Permissions for Ann Lee")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("permission-giving"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenCalledWith(viewer, "g1", "p1", ["calendar", "announcements"], new Set(["calendar", "announcements", "giving"]));
+    expect(await screen.findByText("Permissions saved.")).toBeTruthy();
+    expect(screen.queryByText("Permissions for Ann Lee")).toBeNull();
+  });
+
+  it("says when no one has permissions, and offers no grant when there is no one to give one to", async () => {
+    b.groupPermissions.mockResolvedValue([]);
+    await withGroup(<Permissions />);
+    expect(await screen.findByText("No one has permissions yet.")).toBeTruthy();
+    expect(screen.queryByLabelText("Give permissions")).toBeNull();
+  });
+});
+
+describe("Permissions editor", () => {
+  const { PermissionEditorScreen } = jest.requireActual("./PermissionsEditor");
+  const ann = { id: "p1", name: "Ann Lee", permissions: ["teams" as const] };
+  const bo = { id: "p2", name: "Bo Fake", permissions: [] };
+
+  it("gives a member their first permissions from a role", async () => {
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    b.savePermissions.mockResolvedValue({ ok: true });
+    await withGroup(<PermissionEditorScreen />);
+    const save = await screen.findByTestId("permissions-save");
+    expect(save.props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByTestId("permission-person-p1")).toBeNull();
+    await fireEvent.press(screen.getByTestId("permission-person-p2"));
+    await fireEvent.press(screen.getByTestId("role-Event planner"));
+    expect(screen.getByText("Ticked: Event planner")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenCalledWith(viewer, "g1", "p2", [], new Set(["calendar", "announcements"]));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+  });
+
+  it("edits a holder's ticks and reads the list again after a refusal", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    b.savePermissions.mockResolvedValue({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    await withGroup(<PermissionEditorScreen />);
+    expect(await screen.findByText("Permissions for Ann Lee")).toBeTruthy();
+    expect(screen.getByTestId("permission-teams").props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(screen.getByTestId("permission-teams"));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenCalledWith(viewer, "g1", "p1", ["teams"], new Set(["prayer"]));
+    expect(await screen.findByText("Couldn't save the permissions. Reload the page and try again.")).toBeTruthy();
+    expect(b.groupPermissions).toHaveBeenCalledTimes(2);
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("keeps a grant another leader gave while the editor was open", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockResolvedValue([{ ...ann, permissions: ["teams", "giving"] }, bo]);
+    b.savePermissions.mockResolvedValueOnce({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    b.savePermissions.mockResolvedValue({ ok: true });
+    await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-teams"));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    await waitFor(() => expect(b.groupPermissions).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenLastCalledWith(viewer, "g1", "p1", ["teams", "giving"], new Set(["giving", "prayer"]));
+  });
+
+  it("removes a grant a refused save left behind once its tick is cleared", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockResolvedValue([{ ...ann, permissions: ["teams", "prayer"] }, bo]);
+    b.savePermissions.mockResolvedValueOnce({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    b.savePermissions.mockResolvedValue({ ok: true });
+    await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-teams"));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    await waitFor(() => expect(b.groupPermissions).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenLastCalledWith(viewer, "g1", "p1", ["teams", "prayer"], new Set());
+  });
+
+  it("waits for the latest permissions before saving again after a refusal", async () => {
+    mockParams = { id: "p1" };
+    let reread: (people: Awaited<ReturnType<typeof backend.groupPermissions>>) => void = () => {};
+    b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockReturnValue(new Promise((resolve) => (reread = resolve)));
+    b.savePermissions.mockResolvedValue({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(await screen.findByTestId("permissions-reload")).toBeTruthy();
+    expect(screen.getByTestId("permissions-save").props.accessibilityState.disabled).toBe(true);
+    await act(async () => reread([{ ...ann, permissions: ["teams", "prayer"] }, bo]));
+    expect(screen.queryByTestId("permissions-reload")).toBeNull();
+    expect(screen.getByTestId("permissions-save").props.accessibilityState.disabled).toBe(false);
+  });
+
+  it("does not go back when the save finishes after the editor has closed", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    let finish: (r: { ok: true }) => void = () => {};
+    b.savePermissions.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    await view.unmount();
+    await act(async () => finish({ ok: true }));
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });

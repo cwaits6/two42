@@ -1,0 +1,144 @@
+# Signs in to the demo build as EMAIL and walks a leader's own Group settings pages: Details
+# with a changed description saved, Privacy and joining with how people join changed, and
+# Permissions with a member given a role's permissions. ROLE is "member", "leader" or "admin";
+# the demo's church admin leads the group the app opens on, as the leader does. A member gets
+# no Group settings, which the flow checks. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible: "About"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible:
+          id: "group-settings"
+      - takeScreenshot: ${SHOT}-1-group
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "group-settings"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "group-settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-details"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-1-group-settings
+      - tapOn:
+          id: "settings-details"
+      - extendedWaitUntil:
+          visible:
+            id: "details-description"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-details
+      - tapOn:
+          id: "details-description"
+      - eraseText: 200
+      - inputText: "Thursdays at 7, the Fellowship Hall"
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "Group saved."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-details-saved
+      - scrollUntilVisible:
+          element:
+            text: "Prayer team"
+          direction: DOWN
+          timeout: 60000
+      - takeScreenshot: ${SHOT}-4-details-lower
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-privacy"
+          timeout: 30000
+      - tapOn:
+          id: "settings-privacy"
+      - extendedWaitUntil:
+          visible:
+            id: "join-policy-open"
+          timeout: 30000
+      - tapOn:
+          id: "join-policy-open"
+      - extendedWaitUntil:
+          visible: "How people join saved."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-5-privacy
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-permissions"
+          timeout: 30000
+      - tapOn:
+          id: "settings-permissions"
+      # The seeded grants give each group one member with permissions.
+      - extendedWaitUntil:
+          visible:
+            id: "permissions-a0000000-.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-6-permissions
+      - tapOn: "Give permissions"
+      - extendedWaitUntil:
+          visible:
+            id: "permission-person-.*"
+          timeout: 30000
+      - tapOn:
+          id: "permission-person-.*"
+          index: 0
+      - scrollUntilVisible:
+          element:
+            id: "role-Welcomer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "role-Welcomer"
+      # Every member without permissions is listed above the roles, so the line sits below the fold.
+      - scrollUntilVisible:
+          element:
+            text: "Ticked: Welcomer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-7-give-permissions
+      - scrollUntilVisible:
+          element:
+            id: "permissions-save"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "permissions-save"
+      - extendedWaitUntil:
+          visible: "Permissions saved."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-8-permissions-saved

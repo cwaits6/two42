@@ -33,6 +33,8 @@ export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
   const clear = useCallback(() => setSelected(null), []);
+  /** Clears only if `id` is still open, for work that finishes after another item was opened. */
+  const clearIf = useCallback((id: T) => setSelected((held) => (held === id ? null : held)), []);
 
   return {
     wide,
@@ -43,6 +45,7 @@ export function useSelection<T extends string>(hrefFor: (id: T) => Href) {
       else router.push(hrefFor(id));
     },
     clear,
+    clearIf,
   };
 }
 

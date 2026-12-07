@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import type { AuthEvent, AuthPort } from "@/auth/session";
 import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend } from "@/data/backend";
+import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
 import type { GroupHomeReads } from "@/data/homeReads";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
@@ -49,7 +50,8 @@ import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
 import { createDemoPeople, demoGroupLabels } from "./people";
-import { createDemoServing, demoTeamGroup } from "./serving";
+import { createDemoGroupSettings } from "./groupSettings";
+import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper } from "./supperClub";
 import { createDemoLinks } from "./links";
@@ -574,6 +576,10 @@ export function createDemoBackend(): Backend {
     { personId: OPEN_GROUP_LEADER, groupId: OPEN_GROUP.id, leader: true },
   ];
   const joinRequests = new Set<string>();
+  // What Group settings saved, for the other reads of a group and its grants.
+  const savedGroups = new Map<string, { name?: string; description?: string | null; color?: string; isPrivate?: boolean; policy?: "open" | "approval" }>();
+  const savedGrants = new Map<string, GroupPermission[]>();
+  const policyOf = (groupId: string) => savedGroups.get(groupId)?.policy ?? (groupId === OPEN_GROUP.id ? "open" : "approval");
   const groupRequests: { id: string; name: string; by: string }[] = [];
   const aboutPages = seedAbout();
   const allGroups = () => [...DEMO_GROUPS, ...addedGroups];
@@ -733,6 +739,21 @@ export function createDemoBackend(): Backend {
         profileEdits.set(profileId, { ...profileEdits.get(profileId), phone_mobile: phone });
       },
     }),
+    ...createDemoGroupSettings({
+      me: () => me().id,
+      group: (groupId) => allGroups().find((g) => g.id === groupId),
+      roster: (groupId) =>
+        inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
+      named,
+      hasLogin: (id) => everyone().some((p) => p.id === id && !!p.email),
+      teams: demoGroupTeams,
+      changed: (groupId, change) => savedGroups.set(groupId, { ...savedGroups.get(groupId), ...change }),
+      granted: (groupId, profileId, permissions) => savedGrants.set(`${groupId}:${profileId}`, permissions),
+      grants: {
+        [GROUP_B]: [{ profileId: "a0000000-0000-0000-0000-000000000111", permission: "announcements" }],
+        [GROUP_A]: [{ profileId: "a0000000-0000-0000-0000-000000000101", permission: "teams" }],
+      },
+    }),
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);
@@ -783,10 +804,10 @@ export function createDemoBackend(): Backend {
     async memberships() {
       return groupsOf(me()).map((g) => ({
         groupId: g.id,
-        name: allGroups().find((group) => group.id === g.id)!.name,
+        name: savedGroups.get(g.id)?.name ?? allGroups().find((group) => group.id === g.id)!.name,
         isLeader: g.leader,
-        permissions: [],
-        color: "#B85C38",
+        permissions: savedGrants.get(`${g.id}:${me().id}`) ?? [],
+        color: savedGroups.get(g.id)?.color ?? "#B85C38",
       }));
     },
 
@@ -1155,11 +1176,11 @@ export function createDemoBackend(): Backend {
       return allGroups().map(
         (g): DiscoverableGroup => ({
           id: g.id,
-          name: g.name,
-          description: g.description,
+          name: savedGroups.get(g.id)?.name ?? g.name,
+          description: savedGroups.get(g.id)?.description !== undefined ? savedGroups.get(g.id)!.description! : g.description,
           member_count: inGroup(g.id).length,
-          is_private: false,
-          join_policy: g.id === OPEN_GROUP.id ? "open" : "approval",
+          is_private: savedGroups.get(g.id)?.isPrivate ?? false,
+          join_policy: policyOf(g.id),
           viewer_role: own.get(g.id) ?? null,
           request_status: joinRequests.has(`${self.id}:${g.id}`) ? "pending" : null,
           color: null,
@@ -1510,7 +1531,7 @@ export function createDemoBackend(): Backend {
       const self = me();
       if (!allGroups().some((g) => g.id === groupId)) return { ok: false, message: joinErrorMessage("GJ001") };
       if (groupsOf(self).some((g) => g.id === groupId)) return { ok: false, message: joinErrorMessage("GJ003") };
-      if (groupId === OPEN_GROUP.id) {
+      if (policyOf(groupId) === "open") {
         joins.push({ personId: self.id, groupId, leader: false });
         return { ok: true, outcome: "joined" };
       }
@@ -1550,7 +1571,10 @@ export function createDemoBackend(): Backend {
       const page = aboutPages.get(groupId);
       return {
         summary: page?.summary ?? null,
-        meeting: allGroups().find((g) => g.id === groupId)?.description || null,
+        meeting:
+          (savedGroups.get(groupId)?.description !== undefined
+            ? savedGroups.get(groupId)!.description
+            : allGroups().find((g) => g.id === groupId)?.description) || null,
         leaders: (page?.leaders ?? []).map((leader) => ({ ...leader, person: aboutPerson(leader.profile_id) })),
       };
     },

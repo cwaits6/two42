@@ -2,10 +2,12 @@ import type { InviteLink } from "@/data/peopleBackend";
 import type { DirectoryPerson } from "@/data/types";
 
 import { addCandidates, noCandidatesMessage } from "./addCandidates";
+import { detailsErrors, detailsSave, hasChanges as detailsChanged, hiddenLine, savedAfter, type DetailsDraft } from "./detailsDraft";
 import { editChanges, hasChanges } from "./editChanges";
 import { inviteMeta, linkFor, splitInvites } from "./inviteRows";
 import { pickedColor } from "./labelColor";
 import { changesRole, memberActions } from "./memberActions";
+import { canSave, splitPeople, tickedLine } from "./permissionsList";
 import { settingsSections } from "./sections";
 
 jest.mock("@/config", () => ({ API_URL: "https://two42.io" }));
@@ -25,8 +27,25 @@ describe("Group settings' sections", () => {
     expect(settingsSections(group).map((s) => s.label)).toEqual(labels);
   });
 
-  it("opens Requests, Invite links and Labels in the app and the rest on the web", () => {
-    expect(settingsSections(leader).filter((s) => s.app).map((s) => s.label)).toEqual(["Requests", "Invite links", "Labels"]);
+  it("opens Details, Requests, Privacy and joining, Invite links, Labels and Permissions in the app", () => {
+    expect(settingsSections(leader).filter((s) => s.app && s.label !== "Teams").map((s) => s.label)).toEqual([
+      "Details",
+      "Requests",
+      "Privacy and joining",
+      "Invite links",
+      "Labels",
+      "Permissions",
+    ]);
+  });
+
+  it("opens Details, Privacy and joining and Permissions as the app's own pages, for leaders only", () => {
+    const own = settingsSections(leader).filter((s) => ["details", "privacy", "permissions"].includes(s.app ?? ""));
+    expect(own.map((s) => [s.label, s.app, s.needs])).toEqual([
+      ["Details", "details", "leader"],
+      ["Privacy and joining", "privacy", "leader"],
+      ["Permissions", "permissions", "leader"],
+    ]);
+    expect(settingsSections(manager).some((s) => own.includes(s))).toBe(false);
   });
 });
 
@@ -169,5 +188,75 @@ describe("label colors", () => {
     ["red", null],
   ])("takes %s from the picker as %s", (value, color) => {
     expect(pickedColor(value)).toBe(color);
+  });
+});
+
+describe("Details' draft", () => {
+  const fields = {
+    color: "#B85C38",
+    calendar: { calendar_meeting_details: true, calendar_event_notes: true, calendar_event_location: true },
+    reminders: { enabled: true, defaultDays: 1 },
+    supperClub: false,
+  };
+  const saved: DetailsDraft = { name: "Group A", description: "Thursdays", fields };
+
+  it("sends nothing when nothing changed, and treats changed space alone as no change", () => {
+    expect(detailsSave(saved, saved)).toEqual({});
+    expect(detailsChanged(detailsSave(saved, { ...saved, name: " Group A ", description: "Thursdays " }))).toBe(false);
+  });
+
+  it("sends only the parts that changed, the text trimmed and a blank description as none", () => {
+    expect(detailsSave(saved, { ...saved, description: "  ", fields: { ...fields, supperClub: true } })).toEqual({
+      group: { name: "Group A", description: null },
+      settings: { supper_club_enabled: true },
+    });
+    expect(detailsSave(saved, { ...saved, fields: { ...fields, color: "#336699", reminders: { enabled: true, defaultDays: 7 } } })).toEqual({
+      color: "#336699",
+      settings: { event_reminder_default_days: 7 },
+    });
+  });
+
+  it("asks for a name and a color text can be read on, in the web's words", () => {
+    expect(detailsErrors({ ...saved, name: " " }).name).toBe("Enter a group name.");
+    expect(detailsErrors({ ...saved, fields: { ...fields, color: "#888888" } }).color).toBe(
+      "Choose a darker or lighter color, so text on it stays easy to read.",
+    );
+    expect(detailsErrors(saved)).toEqual({ name: undefined, color: undefined });
+  });
+
+  it("moves only the baseline of each part that landed", () => {
+    const sent = detailsSave(saved, { name: "New", description: "", fields: { ...fields, color: "#336699", supperClub: true } });
+    expect(savedAfter(saved, sent, ["group"])).toEqual({ name: "New", description: "", fields });
+    expect(savedAfter(saved, sent, ["group", "color"]).fields.color).toBe("#336699");
+    expect(savedAfter(saved, sent, ["group", "color", "settings"]).fields).toEqual({ ...fields, color: "#336699", supperClub: true });
+    expect(savedAfter(saved, sent, [])).toEqual(saved);
+  });
+
+  it("counts the team members a leader can't see as the web words them", () => {
+    expect(hiddenLine(0)).toBeNull();
+    expect(hiddenLine(1)).toBe("1 more person not listed in the directory");
+    expect(hiddenLine(3)).toBe("3 more people not listed in the directory");
+  });
+});
+
+describe("Permissions' list", () => {
+  const ann = { id: "a", name: "Ann", permissions: ["teams" as const] };
+  const bo = { id: "b", name: "Bo", permissions: [] };
+
+  it("lists holders and offers everyone else as a new grant", () => {
+    expect(splitPeople([ann, bo])).toEqual({ holders: [ann], candidates: [bo] });
+  });
+
+  it("saves a new grant only once something is ticked, and any edit", () => {
+    expect(canSave(false, false, 2)).toBe(false);
+    expect(canSave(false, true, 0)).toBe(false);
+    expect(canSave(false, true, 1)).toBe(true);
+    expect(canSave(true, true, 0)).toBe(true);
+  });
+
+  it("says what is ticked by role where the ticks match one", () => {
+    expect(tickedLine(new Set())).toBe("Nothing ticked yet.");
+    expect(tickedLine(new Set(["calendar", "announcements"] as const))).toBe("Ticked: Event planner");
+    expect(tickedLine(new Set(["calendar", "giving"] as const))).toBe("Ticked: Calendar, Giving");
   });
 });

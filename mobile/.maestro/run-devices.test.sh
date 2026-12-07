@@ -39,6 +39,9 @@ iphone-standard-announcements-church-admin large announcements.yaml $admin"
 people="iphone-standard-people-member large people.yaml $member
 iphone-standard-people-leader large people.yaml $leader
 iphone-standard-people-church-admin large people.yaml $admin"
+group_settings="iphone-standard-group-settings-member large group-settings.yaml $member
+iphone-standard-group-settings-leader large group-settings.yaml $leader
+iphone-standard-group-settings-church-admin large group-settings.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -51,6 +54,7 @@ $events
 $links
 $announcements
 $people
+$group_settings
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -72,6 +76,7 @@ $events
 $links
 $announcements
 $people
+$group_settings
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -151,6 +156,11 @@ expect "a link screen" "$tabs
 $links" "mobile/src/screens/links/JoinGroup.tsx" "mobile/src/app/join/family/[token].tsx" "mobile/src/app/+native-intent.tsx"
 expect "a Group settings page" "$tabs
 $people" "mobile/src/app/(member)/g/[groupId]/group/settings/invites.tsx" "mobile/src/screens/groupSettings/LabelsList.tsx"
+expect "a Group settings page of the leader's own" "$tabs
+$group_settings" "mobile/src/screens/groupSettings/Details.tsx" "mobile/src/app/(member)/g/[groupId]/group/settings/permission.tsx"
+expect "Group settings' list of sections" "$tabs
+$people
+$group_settings" "mobile/src/screens/groupSettings/sections.ts"
 expect "Add member in the Directory" "$tabs
 $roles
 $directory
@@ -247,6 +257,7 @@ $events
 $links
 $announcements
 $people
+$group_settings
 iphone-standard-new-area large new-area.yaml $member
 $reduce")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
