@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionSheetIOS } from "react-native";
 
 import type { ServingWriteResult, TeamRosterPerson } from "@/data/servingBackend";
@@ -28,8 +28,17 @@ export function RosterAdd() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<ServingWriteResult | null>(null);
-  // Hides people already added while the refreshed roster loads, so Add can't be pressed for them twice.
-  const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
+  const read = state.status === "ready" ? state.data : null;
+  // Hides people already added until a roster read newer than the one on screen lands, so Add
+  // can't be pressed for them twice and someone removed elsewhere later can be added again.
+  const [accepted, setAccepted] = useState<{ ids: ReadonlySet<string>; read: typeof read }>({
+    ids: new Set(),
+    read: null,
+  });
+  const shownRead = useRef(read);
+  useEffect(() => {
+    shownRead.current = read;
+  });
 
   async function add(...people: TeamRosterPerson[]) {
     setBusy(people[0].id);
@@ -49,7 +58,13 @@ export function RosterAdd() {
       added.push(name);
       addedIds.push(person.id);
     }
-    if (addedIds.length > 0) setAccepted((prev) => new Set([...prev, ...addedIds]));
+    if (addedIds.length > 0) {
+      const onScreen = shownRead.current;
+      setAccepted((prev) => ({
+        ids: new Set([...(prev.read === onScreen ? prev.ids : []), ...addedIds]),
+        read: onScreen,
+      }));
+    }
     setBusy(null);
     setNotice(failed ?? { ok: true, message: `Added ${added.join(" and ")} to ${teamName}.` });
     if (added.length > 0) {
@@ -78,8 +93,9 @@ export function RosterAdd() {
     );
   }
 
-  const read = state.status === "ready" ? state.data : null;
-  const candidates = read ? read.candidates.filter((p) => !accepted.has(p.id)) : [];
+  const candidates = read
+    ? read.candidates.filter((p) => accepted.read !== read || !accepted.ids.has(p.id))
+    : [];
   const shown = candidates.filter((p) => matchesQuery(p, personName(p), query));
 
   return (
