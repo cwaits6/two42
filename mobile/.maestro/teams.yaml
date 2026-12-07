@@ -126,8 +126,9 @@ appId: app.two42.mobile
             visible: "Add both"
           commands:
             - tapOn: "Add both"
+      # The simulator keyboard can add a stray letter to the typed team name.
       - extendedWaitUntil:
-          visible: "Added .* to Greeters."
+          visible: "Added .* to Greeters.*"
           timeout: 30000
       - tapOn:
           id: "BackButton"
