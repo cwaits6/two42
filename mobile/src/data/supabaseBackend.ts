@@ -59,6 +59,8 @@ import {
 } from "./profileRecords";
 import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
 import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
+import { readEmailReach, readPrayerTeamId, readServingStats, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
+import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseLinks } from "./links";
@@ -764,6 +766,20 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingChange: (signupId, attendeeIds) => servingChange(client, signupId, attendeeIds),
     servingCancel: (signupId) => servingCancel(client, signupId),
     servingHome: (viewer, group) => readServingHome(client, viewer, group),
+    servingPrayerTeam: (viewer, group) => readPrayerTeamId(client, viewer, group),
+    servingTeamRoster: (viewer, group, teamId) => readTeamRoster(client, viewer, group, teamId),
+    servingSetMember: (person, team, member) => setTeamMember(client, person, team, member),
+    servingSetLead: (teamId, profileId, lead) => setTeamLead(client, teamId, profileId, lead),
+    servingTeamSettings: (viewer, teamId) => readTeamSettings(client, viewer, teamId),
+    servingSaveSettings: (viewer, teamId, input) => saveTeamSettings(client, viewer, teamId, input),
+    servingEmailReach: (teamId) => readEmailReach(client, teamId),
+    servingEmailTeam: (teamId, message) => emailTeam(client, teamId, message),
+    servingTeamsAdmin: (viewer, group) => readTeamsAdmin(client, viewer, group),
+    servingSaveTeam: (groupId, teamId, form, nextOrder) => saveTeam(client, groupId, teamId, form, nextOrder),
+    servingDeleteTeam: (groupId, teamId) => deleteTeam(client, groupId, teamId),
+    servingMoveTeam: (groupId, team, other) => moveTeam(client, groupId, team, other),
+    servingSaveLinkMode: (viewer, groupId, mode) => saveLinkMode(client, viewer, groupId, mode),
+    servingStats: (viewer, group, start, end) => readServingStats(client, viewer, group, start, end),
     ...createSupabaseSupper(client),
     ...createSupabaseEventWrites(client),
     ...createSupabaseLinks(client),

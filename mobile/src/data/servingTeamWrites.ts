@@ -1,0 +1,207 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logError } from "@/log";
+import { failureMessage } from "@/shared/errorCopy";
+
+import { callWeb, type WebAnswer } from "./householdWrites";
+import type { ServingLinkMode, ServingSettingsInput, ServingTeamRow, ServingWriteResult, TeamFormInput } from "./servingBackend";
+import type { Viewer } from "./types";
+
+const TEAM_ROUTE = "/g/[groupId]/group/serving/[teamId]";
+const TEAMS_ROUTE = "/g/[groupId]/group/settings/teams";
+
+// A fetch that never got an answer comes back from PostgREST with status 0.
+const failure = (status: number): number | "network" => (status === 0 ? "network" : status);
+
+/** The web's words once the email is out. */
+export const emailSentCopy = (sent: number) => `Email sent to ${sent} team member${sent !== 1 ? "s" : ""}.`;
+
+// The web confirms a lead change or a move only by showing it, so those answer with no words.
+const done = (message: string): ServingWriteResult => ({ ok: true, message });
+const refused = (message: string): ServingWriteResult => ({ ok: false, message });
+
+// Every write selects the rows it touched: a write row-level security filters to nothing reports success.
+
+/** Puts a person on a team or takes them off it, in the web's words. */
+export async function setTeamMember(
+  client: SupabaseClient,
+  person: { id: string; name: string },
+  team: { id: string; name: string },
+  member: boolean,
+): Promise<ServingWriteResult> {
+  if (member) {
+    const { data, error, status } = await client
+      .from("team_members")
+      .insert({ profile_id: person.id, team_id: team.id })
+      .select("profile_id");
+    if (error || !data?.length) {
+      return refused(
+        failureMessage(`add ${person.name} to ${team.name}`, error ? failure(status) : undefined, {
+          409: `${person.name} is already on ${team.name}.`,
+        }),
+      );
+    }
+    return done(`Added ${person.name} to ${team.name}.`);
+  }
+  const { data, error, status } = await client
+    .from("team_members")
+    .delete()
+    .eq("profile_id", person.id)
+    .eq("team_id", team.id)
+    .select("profile_id");
+  if (error || !data?.length) {
+    return refused(failureMessage(`remove ${person.name} from ${team.name}`, error ? failure(status) : undefined));
+  }
+  return done(`Removed ${person.name} from ${team.name}.`);
+}
+
+export async function setTeamLead(client: SupabaseClient, teamId: string, profileId: string, lead: boolean): Promise<ServingWriteResult> {
+  const { data, error } = await client
+    .from("team_members")
+    .update({ is_leader: lead })
+    .eq("profile_id", profileId)
+    .eq("team_id", teamId)
+    .select("profile_id");
+  if (error || !data?.length) return refused(failureMessage("change the team lead"));
+  return done("");
+}
+
+export async function saveTeamSettings(
+  client: SupabaseClient,
+  viewer: Viewer,
+  teamId: string,
+  input: ServingSettingsInput,
+): Promise<ServingWriteResult> {
+  const { data, error } = await client
+    .from("serving_team_settings")
+    .upsert({
+      team_id: teamId,
+      enabled: input.enabled,
+      reminder_days: input.reminder_days,
+      schedule: input.schedule,
+      window_weeks: input.window_weeks,
+      date_from: input.schedule === "set" ? input.date_from : null,
+      date_to: input.schedule === "set" ? input.date_to : null,
+      extra_weeks: input.extra_weeks,
+      send_hour: input.send_hour,
+      updated_by: viewer.userId,
+    })
+    .select("team_id");
+  if (error || !data?.length) return refused(failureMessage("save the team settings"));
+  return done("Team settings saved.");
+}
+
+/**
+ * Emails the team through the web app's route, which lists the open dates with
+ * a sign-up button each and sends it. The app never sends the email itself.
+ */
+export async function emailTeam(client: SupabaseClient, teamId: string, message: string): Promise<ServingWriteResult> {
+  let answer: WebAnswer;
+  try {
+    // The route's `groupId` is the team's id.
+    answer = await callWeb(client, "/api/serving/broadcast", {
+      method: "POST",
+      body: JSON.stringify({ groupId: teamId, message: message.trim() || undefined }),
+    });
+  } catch (error) {
+    logError("Email the team failed", error, { route: TEAM_ROUTE, step: "broadcast" });
+    return refused(failureMessage("email the team", "network"));
+  }
+  if (answer === "signedOut") return refused(failureMessage("email the team", 401));
+  const sent = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown }).sent : undefined;
+  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent));
+  if (answer.status === 200) {
+    logError("Email the team answered with another page", { status: 200 }, { route: TEAM_ROUTE, step: "broadcast" });
+    return refused(failureMessage("email the team"));
+  }
+  return refused(failureMessage("email the team", answer.status));
+}
+
+function teamPayload(form: TeamFormInput) {
+  return {
+    name: form.name.trim(),
+    description: form.description.trim() || null,
+    color: form.color || null,
+    icon: form.icon || null,
+    is_serving_role: form.is_serving_role,
+  };
+}
+
+export async function saveTeam(
+  client: SupabaseClient,
+  groupId: string,
+  teamId: string | null,
+  form: TeamFormInput,
+  nextOrder: number,
+): Promise<ServingWriteResult> {
+  if (!form.name.trim()) return refused("Team name is required.");
+  if (teamId) {
+    const { data, error } = await client
+      .from("teams")
+      .update(teamPayload(form))
+      .eq("id", teamId)
+      .eq("group_id", groupId)
+      .select("id");
+    if (error || !data?.length) return refused(failureMessage("save the team"));
+    return done("Team updated.");
+  }
+  const { data, error } = await client
+    .from("teams")
+    .insert({ ...teamPayload(form), group_id: groupId, display_order: nextOrder })
+    .select("id");
+  if (error || !data?.length) {
+    if (error) logError("Add team failed", error, { route: TEAMS_ROUTE, step: "insert" });
+    return refused(failureMessage("add the team"));
+  }
+  return done("Team added.");
+}
+
+/** Deletes the team; its roster, settings and sign-ups go with it, as on the web. */
+export async function deleteTeam(client: SupabaseClient, groupId: string, teamId: string): Promise<ServingWriteResult> {
+  const { data, error } = await client.from("teams").delete().eq("id", teamId).eq("group_id", groupId).select("id");
+  if (error || !data?.length) return refused(failureMessage("delete the team"));
+  return done("Team deleted.");
+}
+
+export async function moveTeam(
+  client: SupabaseClient,
+  groupId: string,
+  team: ServingTeamRow,
+  other: ServingTeamRow,
+): Promise<ServingWriteResult> {
+  // Each row is written only while it holds the place this move read. The two writes share no transaction, as on the web, so one can land alone.
+  const [first, second] = await Promise.all([
+    client
+      .from("teams")
+      .update({ display_order: other.display_order })
+      .eq("id", team.id)
+      .eq("group_id", groupId)
+      .eq("display_order", team.display_order)
+      .select("id"),
+    client
+      .from("teams")
+      .update({ display_order: team.display_order })
+      .eq("id", other.id)
+      .eq("group_id", groupId)
+      .eq("display_order", other.display_order)
+      .select("id"),
+  ]);
+  if (first.error || second.error || !first.data?.length || !second.data?.length) {
+    return refused(failureMessage("reorder teams"));
+  }
+  return done("");
+}
+
+export async function saveLinkMode(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupId: string,
+  mode: ServingLinkMode,
+): Promise<ServingWriteResult> {
+  const { data, error } = await client
+    .from("group_settings")
+    .upsert({ group_id: groupId, serving_link_mode: mode, updated_by: viewer.userId, updated_at: new Date().toISOString() })
+    .select("group_id");
+  if (error || !data?.length) return refused(failureMessage("save the email setting"));
+  return done("Email setting saved.");
+}

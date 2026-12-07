@@ -98,6 +98,15 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/supperFormat.ts": "lib/supperClub/shuffle.ts",
   "shared/supperLabels.ts": "lib/supperClub/labels.ts",
   "shared/supperParty.ts": "supabase/functions/_shared/supper-labels.ts",
+  "shared/deleteTeamCopy.ts": "app/g/[groupId]/settings/teams/DeleteTeamDialog.tsx",
+  "shared/emailTeam.ts": "components/serving/EmailTeamButton.tsx",
+  "shared/iconNames.ts": "app/g/[groupId]/settings/teams/IconPicker.tsx",
+  "shared/servingReminders.ts": "lib/serving/reminders.ts",
+  "shared/servingSettingsForm.ts": "components/serving/ServingSettingsDialog.tsx",
+  "shared/servingStatsRanges.ts": "app/g/[groupId]/settings/teams/ServingStats.tsx",
+  "shared/teamPermissions.ts": "lib/groups/permissions.ts",
+  "shared/teamRoster.ts": "components/serving/TeamRoster.tsx",
+  "shared/teamsCopy.ts": "app/g/[groupId]/settings/teams/TeamsManager.tsx",
   "shared/withoutAccountResponse.ts": "app/api/groups/[groupId]/members/without-account/response.ts",
 };
 

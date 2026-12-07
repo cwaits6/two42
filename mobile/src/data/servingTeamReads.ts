@@ -1,0 +1,284 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logError, logWarn } from "@/log";
+import { fetchAll } from "@/shared/fetchAll";
+import { personName } from "@/shared/servingDisplay";
+
+import { ReadError } from "./backend";
+import type {
+  ServingStatsRead,
+  ServingTeamRow,
+  ServingTeamsAdminRead,
+  ServingTeamSettings,
+  TeamRosterMember,
+  TeamRosterPerson,
+  TeamRosterRead,
+} from "./servingBackend";
+import type { GroupMembership, Viewer } from "./types";
+
+const TEAM_ROUTE = "/g/[groupId]/group/serving/[teamId]";
+const TEAMS_ROUTE = "/g/[groupId]/group/settings/teams";
+
+/** The roster's people, the web roster's columns; never the address. */
+const ROSTER_PROFILE =
+  "profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship, has_login)";
+const SETTINGS_COLUMNS = "enabled, reminder_days, schedule, window_weeks, date_from, date_to, extra_weeks, send_hour";
+const TEAM_ROW_COLUMNS = "id, name, description, color, icon, is_serving_role, display_order";
+
+function fail(what: string, error: unknown, route: string, step: string): never {
+  throw new ReadError(logError(what, error, { route, step }));
+}
+
+type RosterProfile = Omit<TeamRosterPerson, "has_login"> & { role: string | null; has_login: boolean | null };
+
+const byName = (a: TeamRosterPerson, b: TeamRosterPerson) => personName(a).localeCompare(personName(b));
+
+function person(p: RosterProfile): TeamRosterPerson {
+  return {
+    id: p.id,
+    first_name: p.first_name,
+    last_name: p.last_name,
+    preferred_name: p.preferred_name,
+    suffix: p.suffix,
+    avatar_url: p.avatar_url,
+    family_id: p.family_id,
+    relationship: p.relationship,
+    has_login: p.has_login !== false,
+  };
+}
+
+export async function readPrayerTeamId(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string | null> {
+  const settings = await client
+    .from("group_settings")
+    .select("prayer_team_id")
+    .eq("org_id", viewer.orgId)
+    .eq("group_id", group.groupId)
+    .maybeSingle();
+  if (settings.error) fail("Prayer team read failed", settings.error, TEAM_ROUTE, "group_settings");
+  const id = (settings.data as { prayer_team_id: string | null } | null)?.prayer_team_id ?? null;
+  if (!id) return null;
+  // The setting can outlive its team; only a team the viewer can read is the prayer team.
+  const team = await client.from("teams").select("id").eq("org_id", viewer.orgId).eq("id", id).maybeSingle();
+  if (team.error) fail("Prayer team read failed", team.error, TEAM_ROUTE, "teams");
+  return (team.data as { id: string } | null)?.id ?? null;
+}
+
+/**
+ * Who is on the team and who in the group could be added, as the team page's
+ * roster lists them. Pending profiles never signed in and are left out; a
+ * null embed is a profile the viewer may not read, counted as hidden.
+ */
+export async function readTeamRoster(
+  client: SupabaseClient,
+  viewer: Viewer,
+  group: GroupMembership,
+  teamId: string,
+): Promise<TeamRosterRead> {
+  const [members, groupRows] = await Promise.all([
+    fetchAll((from, to) =>
+      client
+        .from("team_members")
+        .select(`is_leader, ${ROSTER_PROFILE}`)
+        .eq("org_id", viewer.orgId)
+        .eq("team_id", teamId)
+        .order("profile_id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      client
+        .from("group_members")
+        .select(ROSTER_PROFILE)
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", group.groupId)
+        .order("profile_id")
+        .range(from, to),
+    ),
+  ]);
+  if (members.error) fail("Team roster read failed", members.error, TEAM_ROUTE, "team_members");
+  if (groupRows.error) fail("Team roster group read failed", groupRows.error, TEAM_ROUTE, "group_members");
+
+  const onTeam = new Set<string>();
+  const rosterMembers: TeamRosterMember[] = [];
+  let hiddenCount = 0;
+  for (const row of (members.data ?? []) as unknown as { is_leader: boolean; profiles: RosterProfile | null }[]) {
+    if (!row.profiles) {
+      hiddenCount += 1;
+      continue;
+    }
+    onTeam.add(row.profiles.id);
+    if (row.profiles.role === "pending") continue;
+    rosterMembers.push({ ...person(row.profiles), is_leader: row.is_leader === true });
+  }
+  const candidates: TeamRosterPerson[] = [];
+  for (const row of (groupRows.data ?? []) as unknown as { profiles: RosterProfile | null }[]) {
+    const p = row.profiles;
+    if (!p || p.role === "pending" || onTeam.has(p.id)) continue;
+    candidates.push(person(p));
+  }
+  rosterMembers.sort((a, b) => (a.is_leader !== b.is_leader ? (a.is_leader ? -1 : 1) : byName(a, b)));
+  candidates.sort(byName);
+  return { members: rosterMembers, candidates, hiddenCount };
+}
+
+export async function readTeamSettings(client: SupabaseClient, viewer: Viewer, teamId: string): Promise<ServingTeamSettings | null> {
+  const { data, error } = await client
+    .from("serving_team_settings")
+    .select(SETTINGS_COLUMNS)
+    .eq("org_id", viewer.orgId)
+    .eq("team_id", teamId)
+    .maybeSingle();
+  if (error) fail("Team settings read failed", error, TEAM_ROUTE, "serving_team_settings");
+  return data ? settingsOf(data as unknown as ServingTeamSettings) : null;
+}
+
+function settingsOf(row: ServingTeamSettings): ServingTeamSettings {
+  return {
+    enabled: row.enabled ?? false,
+    reminder_days: row.reminder_days ?? [4, 5],
+    schedule: row.schedule === "set" ? "set" : "rolling",
+    window_weeks: row.window_weeks,
+    date_from: row.date_from,
+    date_to: row.date_to,
+    extra_weeks: row.extra_weeks ?? 0,
+    send_hour: row.send_hour ?? null,
+  };
+}
+
+/** How many people an email to the team reaches. Only the server knows who has an address. */
+export async function readEmailReach(client: SupabaseClient, teamId: string): Promise<number | null> {
+  const { data, error } = await client.rpc("serving_team_email_count", { _team_id: teamId });
+  if (error) {
+    logWarn("Team email count read failed", error, { route: TEAM_ROUTE, step: "serving_team_email_count" });
+    return null;
+  }
+  return typeof data === "number" ? data : null;
+}
+
+/** Everything the Teams page shows, read as the web's Teams page reads it. */
+export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ServingTeamsAdminRead> {
+  const [teamRead, prayer, led, linkMode] = await Promise.all([
+    client
+      .from("teams")
+      .select(TEAM_ROW_COLUMNS)
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", group.groupId)
+      .order("display_order"),
+    // Undefined keeps every roster leader-only, as on the web.
+    readPrayerTeamId(client, viewer, group).catch(() => undefined),
+    client.from("team_members").select("team_id").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId).eq("is_leader", true),
+    client.from("group_settings").select("serving_link_mode").eq("org_id", viewer.orgId).eq("group_id", group.groupId).maybeSingle(),
+  ]);
+  if (teamRead.error) fail("Teams read failed", teamRead.error, TEAMS_ROUTE, "teams");
+  // Without it the viewer is treated as leading no team, as the web does.
+  if (led.error) logWarn("Led teams read failed", led.error, { route: TEAMS_ROUTE, step: "led_teams" });
+  if (linkMode.error) logWarn("Serving email setting read failed", linkMode.error, { route: TEAMS_ROUTE, step: "group_settings" });
+
+  const teams = (teamRead.data ?? []) as ServingTeamRow[];
+  const stored = (linkMode.data as { serving_link_mode: string | null } | null)?.serving_link_mode;
+  const read: ServingTeamsAdminRead = {
+    teams,
+    counts: {},
+    settings: {},
+    prayerTeamId: prayer,
+    ledTeamIds: ((led.data ?? []) as { team_id: string }[]).map((r) => r.team_id),
+    // An unset group takes the default the web app is deployed with, which is signed links.
+    linkMode: linkMode.error ? null : stored === "login" ? "login" : "signed",
+  };
+  if (teams.length === 0) return read;
+  const teamIds = teams.map((t) => t.id);
+
+  const [counts, settings] = await Promise.all([
+    fetchAll((from, to) =>
+      client
+        .from("team_members")
+        .select("team_id")
+        .eq("org_id", viewer.orgId)
+        .in("team_id", teamIds)
+        .order("team_id")
+        .order("profile_id")
+        .range(from, to),
+    ),
+    client.from("serving_team_settings").select(`team_id, ${SETTINGS_COLUMNS}`).eq("org_id", viewer.orgId).in("team_id", teamIds),
+  ]);
+  // Showing every team as empty would also drop the member count from Delete team's question.
+  if (counts.error) fail("Team member counts read failed", counts.error, TEAMS_ROUTE, "team_members");
+  if (settings.error) fail("Serving settings read failed", settings.error, TEAMS_ROUTE, "serving_team_settings");
+  for (const row of (counts.data ?? []) as { team_id: string }[]) {
+    read.counts[row.team_id] = (read.counts[row.team_id] ?? 0) + 1;
+  }
+  for (const row of (settings.data ?? []) as unknown as (ServingTeamSettings & { team_id: string })[]) {
+    read.settings[row.team_id] = settingsOf(row);
+  }
+  return read;
+}
+
+type StatsSignup = {
+  team_id: string;
+  serving_signup_attendees:
+    | { profile_id: string; profiles: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null }[]
+    | null;
+};
+
+/** How often each member served on each team that lets people sign up, between two dates. */
+export async function readServingStats(
+  client: SupabaseClient,
+  viewer: Viewer,
+  group: GroupMembership,
+  start: string | null,
+  end: string | null,
+): Promise<ServingStatsRead> {
+  const teamRead = await client
+    .from("serving_team_settings")
+    .select("team_id, teams!inner(name, group_id)")
+    .eq("org_id", viewer.orgId)
+    .eq("enabled", true)
+    .eq("teams.group_id", group.groupId);
+  if (teamRead.error) fail("Serving teams read failed", teamRead.error, TEAMS_ROUTE, "stats_teams");
+  const teams = ((teamRead.data ?? []) as unknown as { team_id: string; teams: { name: string } | null }[]).map((t) => ({
+    team_id: t.team_id,
+    name: t.teams?.name ?? "Unknown team",
+  }));
+  if (teams.length === 0) return { teams, rows: [] };
+
+  const signups = await fetchAll((from, to) => {
+    let query = client
+      .from("serving_signups")
+      .select("id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))")
+      .eq("org_id", viewer.orgId)
+      .in(
+        "team_id",
+        teams.map((t) => t.team_id),
+      );
+    if (start) query = query.gte("service_date", start);
+    if (end) query = query.lte("service_date", end);
+    return query.order("service_date", { ascending: false }).order("id").range(from, to);
+  });
+  if (signups.error) fail("Serving history read failed", signups.error, TEAMS_ROUTE, "stats_signups");
+  return { teams, rows: servingTally((signups.data ?? []) as unknown as StatsSignup[]) };
+}
+
+/** Each attendee's turns by team, most first, then by name. */
+export function servingTally(signups: StatsSignup[]): ServingStatsRead["rows"] {
+  const counts = new Map<string, Map<string, number>>();
+  const names = new Map<string, string>();
+  for (const signup of signups) {
+    for (const a of signup.serving_signup_attendees ?? []) {
+      if (!a.profiles) continue;
+      if (!names.has(a.profile_id)) names.set(a.profile_id, personName(a.profiles));
+      const byTeam = counts.get(a.profile_id) ?? new Map<string, number>();
+      byTeam.set(signup.team_id, (byTeam.get(signup.team_id) ?? 0) + 1);
+      counts.set(a.profile_id, byTeam);
+    }
+  }
+  return [...counts.entries()]
+    .map(([profileId, byTeam]) => {
+      const row = { profileId, name: names.get(profileId) ?? "", counts: {} as Record<string, number>, total: 0 };
+      for (const [teamId, n] of byTeam) {
+        row.counts[teamId] = n;
+        row.total += n;
+      }
+      return row;
+    })
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+

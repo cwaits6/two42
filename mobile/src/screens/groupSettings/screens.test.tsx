@@ -137,8 +137,8 @@ describe("Group settings", () => {
     await withGroup(<GroupSettings />);
     await fireEvent.press(await screen.findByLabelText("Requests, 2 waiting"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/requests");
-    await fireEvent.press(screen.getByLabelText("Teams, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/settings/teams");
+    await fireEvent.press(screen.getByLabelText("Teams"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/teams");
   });
 });
 

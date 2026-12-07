@@ -1,0 +1,398 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { ActionSheetIOS, Alert } from "react-native";
+
+import type { ServingTeamRead, ServingTeamRow, ServingTeamsAdminRead } from "@/data/servingBackend";
+import type { GroupMembership, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { backend } from "@/services";
+
+import { EmailTeamForm } from "./EmailTeamForm";
+import { RosterAdd } from "./RosterAdd";
+import { ServingStatsScreen } from "./ServingStatsScreen";
+import { TeamForm } from "./TeamForm";
+import { teamPageNotice, teamsPageNotice } from "./teamNotices";
+import { TeamsAdmin } from "./TeamsAdmin";
+import { TeamSettingsForm } from "./TeamSettingsForm";
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockParams: Record<string, string> = {};
+
+jest.mock("expo-router", () => {
+  const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, {
+    Button: ({
+      children,
+      onPress,
+      accessibilityLabel,
+      disabled,
+    }: {
+      children?: string;
+      onPress?: () => void;
+      accessibilityLabel?: string;
+      disabled?: boolean;
+    }) => {
+      const { Text } = jest.requireActual("react-native");
+      return (
+        <Text accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children} accessibilityState={{ disabled: !!disabled }} onPress={disabled ? undefined : onPress}>
+          {children ?? accessibilityLabel}
+        </Text>
+      );
+    },
+  });
+  return {
+    Stack: { Screen: () => null, Toolbar },
+    Redirect: () => null,
+    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: () => {},
+    useIsFocused: () => true,
+  };
+});
+jest.mock("@expo/ui/swift-ui", () => ({ Host: ({ children }: { children: unknown }) => children, ColorPicker: () => null }));
+jest.mock("@expo/ui/community/datetime-picker", () => () => null);
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
+jest.mock("@/services", () => ({
+  backend: {
+    servingTeamsAdmin: jest.fn(),
+    servingTeamRoster: jest.fn(),
+    servingSetMember: jest.fn(),
+    servingSaveTeam: jest.fn(),
+    servingDeleteTeam: jest.fn(),
+    servingMoveTeam: jest.fn(),
+    servingSaveLinkMode: jest.fn(),
+    servingTeamSettings: jest.fn(),
+    servingSaveSettings: jest.fn(),
+    servingTeam: jest.fn(),
+    servingEmailReach: jest.fn(),
+    servingEmailTeam: jest.fn(),
+    servingStats: jest.fn(),
+  },
+}));
+
+const b = jest.mocked(backend);
+const viewer = { userId: "me", orgId: "o1", timeZone: "America/New_York" } as Viewer;
+const leader: GroupMembership = { groupId: "g1", name: "Group A", isLeader: true, permissions: [], color: "#B85C38" };
+const teamsManager: GroupMembership = { ...leader, isLeader: false, permissions: ["teams"] };
+
+function withGroup(node: React.ReactNode, group: GroupMembership = leader) {
+  return render(<GroupContext.Provider value={{ viewer, group }}>{node}</GroupContext.Provider>);
+}
+
+const team = (id: string, name: string, order: number, over: Partial<ServingTeamRow> = {}): ServingTeamRow => ({
+  id,
+  name,
+  description: null,
+  color: null,
+  icon: "users",
+  is_serving_role: true,
+  display_order: order,
+  ...over,
+});
+
+const admin = (over: Partial<ServingTeamsAdminRead> = {}): ServingTeamsAdminRead => ({
+  teams: [team("t1", "Serving Team", 0, { description: "Signs up to serve on Sundays" }), team("t2", "Prayer", 1, { is_serving_role: false })],
+  counts: { t1: 3 },
+  settings: {},
+  prayerTeamId: "t2",
+  ledTeamIds: [],
+  linkMode: "signed",
+  ...over,
+});
+
+const confirm = (button: string) => {
+  const [, , buttons] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+  return act(async () => {
+    await buttons!.find((x) => x.text === button)!.onPress!();
+  });
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams = {};
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  teamPageNotice.take();
+  teamsPageNotice.take();
+});
+
+describe("Teams", () => {
+  it("lists each team with its badges and members, in the web's words", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamsAdmin />);
+    expect(await screen.findByText("Greeters, setup and other serving teams in Group A.")).toBeTruthy();
+    expect(screen.getByText("Serving role")).toBeTruthy();
+    expect(screen.getByText("Prayer team")).toBeTruthy();
+    expect(screen.getByText("3 members")).toBeTruthy();
+    expect(screen.getByText("0 members")).toBeTruthy();
+    expect(screen.getByText("Serving emails")).toBeTruthy();
+  });
+
+  it("says there are no teams yet and offers Add team", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin({ teams: [], counts: {} }));
+    await withGroup(<TeamsAdmin />);
+    expect(await screen.findByText("No teams yet.")).toBeTruthy();
+    await fireEvent.press(screen.getAllByText("Add team").at(-1)!);
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/team-edit");
+  });
+
+  it("opens a team's members beside the list, and its menu with Team settings only for a serving role and no Move up for the first", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [], hiddenCount: 0 });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
+    await withGroup(<TeamsAdmin />);
+    await fireEvent.press(await screen.findByTestId("teams-team-t1"));
+    expect(await screen.findByText("No one is on this team yet. Use Add person to build the roster.")).toBeTruthy();
+    expect(b.servingTeamRoster).toHaveBeenCalledWith(viewer, leader, "t1");
+    await fireEvent.press(screen.getByLabelText("Actions for Serving Team"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Members", "Team settings", "Edit", "Move down", "Cancel"]);
+    await fireEvent.press(screen.getByLabelText("Actions for Prayer"));
+    expect(sheet.mock.calls[1][0].options).toEqual(["Members", "Edit", "Move up", "Cancel"]);
+    sheet.mockRestore();
+  });
+
+  it("moves a team down by swapping it with the next", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingMoveTeam.mockResolvedValue({ ok: true, message: "" });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(3));
+    await withGroup(<TeamsAdmin />);
+    await fireEvent.press(await screen.findByLabelText("Actions for Serving Team"));
+    await waitFor(() => expect(b.servingMoveTeam).toHaveBeenCalled());
+    const [, moved, other] = b.servingMoveTeam.mock.calls[0];
+    expect([moved.id, other.id]).toEqual(["t1", "t2"]);
+    sheet.mockRestore();
+  });
+
+  it("gives Manage teams no Serving emails, which only leaders change", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamsAdmin />, teamsManager);
+    expect(await screen.findByText("Serving Team")).toBeTruthy();
+    expect(screen.queryByText("Serving emails")).toBeNull();
+    expect(screen.getByText("Who has served")).toBeTruthy();
+  });
+
+  it("saves the serving email setting once it changes", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingSaveLinkMode.mockResolvedValue({ ok: true, message: "Email setting saved." });
+    await withGroup(<TeamsAdmin />);
+    const save = await screen.findByTestId("teams-link-mode-save");
+    expect(save.props.accessibilityState.disabled).toBe(true);
+    await fireEvent(screen.getByLabelText("Let people respond from the email without signing in"), "valueChange", false);
+    await fireEvent.press(screen.getByTestId("teams-link-mode-save"));
+    expect(b.servingSaveLinkMode).toHaveBeenCalledWith(viewer, "g1", "login");
+    expect(await screen.findByText("Email setting saved.")).toBeTruthy();
+  });
+});
+
+describe("Add team and Edit team", () => {
+  it("needs a name before it adds", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamForm />);
+    await fireEvent.press(await screen.findByLabelText("Add"));
+    expect(await screen.findByText("Team name is required.")).toBeTruthy();
+    expect(b.servingSaveTeam).not.toHaveBeenCalled();
+  });
+
+  it("adds a team after the others and leaves the answer for Teams", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingSaveTeam.mockResolvedValue({ ok: true, message: "Team added." });
+    await withGroup(<TeamForm />);
+    await fireEvent.changeText(await screen.findByTestId("team-name"), "Greeters");
+    await fireEvent.press(screen.getByTestId("team-icon-coffee"));
+    await fireEvent(screen.getByLabelText("Serving role"), "valueChange", true);
+    await fireEvent.press(screen.getByLabelText("Add"));
+    expect(b.servingSaveTeam).toHaveBeenCalledWith(
+      "g1",
+      null,
+      { name: "Greeters", description: "", color: "#B85C38", icon: "coffee", is_serving_role: true },
+      2,
+    );
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(teamsPageNotice.take()).toEqual({ ok: true, message: "Team added." });
+  });
+
+  it.each([
+    [{ t1: 3 }, "3 members will be taken off this team."],
+    [{ t1: 1 }, "1 member will be taken off this team."],
+    [{}, "No one is on this team yet."],
+  ])("confirms Delete team in the web's words (%j)", async (counts, message) => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamsAdmin.mockResolvedValue(admin({ counts }));
+    b.servingDeleteTeam.mockResolvedValue({ ok: true, message: "Team deleted." });
+    await withGroup(<TeamForm />);
+    await fireEvent.press(await screen.findByTestId("team-delete"));
+    const [title, body] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+    expect([title, body]).toEqual(["Delete Serving Team?", message]);
+    await confirm("Delete team");
+    expect(b.servingDeleteTeam).toHaveBeenCalledWith("g1", "t1");
+  });
+
+  it("gives Manage teams no Delete team on the prayer team", async () => {
+    mockParams = { teamId: "t2" };
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamForm />, teamsManager);
+    expect(await screen.findByTestId("team-name")).toBeTruthy();
+    expect(screen.queryByTestId("team-delete")).toBeNull();
+  });
+});
+
+describe("a member without Manage teams", () => {
+  const member: GroupMembership = { ...leader, isLeader: false, permissions: [] };
+
+  it.each([
+    ["Edit team", <TeamForm key="form" />],
+    ["Who has served", <ServingStatsScreen key="stats" />],
+  ])("is sent away from %s", async (_name, element) => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingStats.mockResolvedValue({ teams: [], rows: [] });
+    await withGroup(element, member);
+    expect(screen.queryByTestId("team-name")).toBeNull();
+    expect(screen.queryByText(/How often each member has served/)).toBeNull();
+  });
+});
+
+describe("Team settings", () => {
+  it("saves the web's row and leaves the answer for the team's page", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    b.servingSaveSettings.mockResolvedValue({ ok: true, message: "Team settings saved." });
+    await withGroup(<TeamSettingsForm />);
+    await fireEvent(await screen.findByLabelText("People can sign up"), "valueChange", true);
+    await fireEvent.press(screen.getByTestId("team-settings-day-0"));
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(b.servingSaveSettings).toHaveBeenCalledWith(viewer, "t1", {
+      enabled: true,
+      reminder_days: [0, 4, 5],
+      schedule: "rolling",
+      window_weeks: 8,
+      date_from: null,
+      date_to: null,
+      extra_weeks: 0,
+      send_hour: null,
+    });
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(teamPageNotice.take()).toEqual({ ok: true, message: "Team settings saved." });
+  });
+
+  it("refuses weeks outside the web's range", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeamSettings.mockResolvedValue(null);
+    await withGroup(<TeamSettingsForm />);
+    await fireEvent.changeText(await screen.findByTestId("team-settings-weeks"), "30");
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(await screen.findByText("Enter a whole number from 1 to 26.")).toBeTruthy();
+    expect(b.servingSaveSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("Email the team", () => {
+  const read = (signups: ServingTeamRead["signups"] = []): ServingTeamRead => ({
+    today: "2026-11-04",
+    team: { id: "t1", name: "Serving Team", description: null, color: null, is_serving_role: true },
+    settings: { enabled: true, schedule: "rolling", window_weeks: 2, date_from: null, date_to: null, extra_weeks: 0 },
+    membership: { is_leader: true },
+    dates: ["2026-11-08", "2026-11-15"],
+    signups,
+    past: [],
+    spouse: null,
+  });
+
+  it("lists the open dates, names the reach and sends through the web app", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeam.mockResolvedValue(read([{ id: "s1", service_date: "2026-11-08", created_by: "x", attendees: [] }]));
+    b.servingEmailReach.mockResolvedValue(4);
+    b.servingEmailTeam.mockResolvedValue({ ok: true, message: "Email sent to 4 team members." });
+    await withGroup(<EmailTeamForm />);
+    expect(
+      await screen.findByText("Everyone on the team (4 members) will get an email listing the open dates below, each with a button to sign up."),
+    ).toBeTruthy();
+    expect(screen.getByText("• Sun, Nov 15")).toBeTruthy();
+    expect(screen.queryByText("• Sun, Nov 8")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("email-team-note"), "Thanks!");
+    await fireEvent.press(screen.getByLabelText("Send to 4 members"));
+    expect(b.servingEmailTeam).toHaveBeenCalledWith("t1", "Thanks!");
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(teamPageNotice.take()).toEqual({ ok: true, message: "Email sent to 4 team members." });
+  });
+
+  it("can't send when no one on the team can get email", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeam.mockResolvedValue(read());
+    b.servingEmailReach.mockResolvedValue(0);
+    await withGroup(<EmailTeamForm />);
+    expect(await screen.findByText("No one on this team can get email yet. Add people under Team members on the team’s page first.")).toBeTruthy();
+    expect(screen.getByLabelText("Send to 0 members").props.accessibilityState).toEqual({ disabled: true });
+  });
+
+  it("names no number when the reach can't be read, and keeps the form open on a refusal", async () => {
+    mockParams = { teamId: "t1" };
+    b.servingTeam.mockResolvedValue(read());
+    b.servingEmailReach.mockResolvedValue(null);
+    b.servingEmailTeam.mockResolvedValue({ ok: false, message: "Couldn't email the team. Wait a minute, then try again." });
+    await withGroup(<EmailTeamForm />);
+    await fireEvent.press(await screen.findByLabelText("Send"));
+    expect(await screen.findByText("Couldn't email the team. Wait a minute, then try again.")).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+});
+
+describe("Add person", () => {
+  const person = (id: string, first: string, over = {}) => ({
+    id,
+    first_name: first,
+    last_name: "Sampleton",
+    preferred_name: null,
+    suffix: null,
+    avatar_url: null,
+    family_id: "f1",
+    relationship: "primary",
+    has_login: true,
+    ...over,
+  });
+
+  it("asks about the spouse on the team page, and adds both", async () => {
+    mockParams = { teamId: "t1", name: "Serving Team", ask: "1" };
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [person("p1", "Ava"), person("p2", "Noah", { relationship: "spouse" })], hiddenCount: 0 });
+    b.servingSetMember.mockResolvedValue({ ok: true, message: "" });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(0));
+    await withGroup(<RosterAdd />);
+    await fireEvent.press(await screen.findByLabelText("Add Ava Sampleton to Serving Team"));
+    expect(sheet.mock.calls[0][0]).toMatchObject({ title: "Also add Noah Sampleton?", options: ["Add both", "Just Ava", "Cancel"] });
+    await waitFor(() => expect(b.servingSetMember).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Added Ava Sampleton and Noah Sampleton to Serving Team.")).toBeTruthy();
+    sheet.mockRestore();
+  });
+
+  it("says when everyone is already on the team", async () => {
+    mockParams = { teamId: "t1", name: "Serving Team", ask: "0" };
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [], hiddenCount: 0 });
+    await withGroup(<RosterAdd />);
+    expect(await screen.findByText("Everyone in Group A is already on Serving Team.")).toBeTruthy();
+  });
+});
+
+describe("Who has served", () => {
+  it("sums the turns and lists each member's by team", async () => {
+    b.servingStats.mockResolvedValue({
+      teams: [
+        { team_id: "t1", name: "Serving Team" },
+        { team_id: "t2", name: "Welcome Team" },
+      ],
+      rows: [
+        { profileId: "p1", name: "Ava Sampleton", counts: { t1: 2, t2: 1 }, total: 3 },
+        { profileId: "p2", name: "Noah Sampleton", counts: { t1: 1 }, total: 1 },
+      ],
+    });
+    await withGroup(<ServingStatsScreen />);
+    expect(await screen.findByText("4 turns served by 2 members")).toBeTruthy();
+    expect(screen.getByText("Serving Team 2, Welcome Team 1")).toBeTruthy();
+    expect(b.servingStats).toHaveBeenCalledWith(viewer, leader, expect.stringMatching(/-01-01$/), expect.stringMatching(/-12-31$/));
+  });
+
+  it.each([
+    [[], "No teams let people sign up yet."],
+    [[{ team_id: "t1", name: "Serving Team" }], "No one has served in this period."],
+  ])("says so when there is nothing to show", async (teams, message) => {
+    b.servingStats.mockResolvedValue({ teams, rows: [] });
+    await withGroup(<ServingStatsScreen />);
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+});

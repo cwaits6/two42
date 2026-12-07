@@ -1,4 +1,4 @@
-import { Stack, useFocusEffect, type Href } from "expo-router";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { managesTeams } from "@/data/servingBackend";
@@ -7,7 +7,6 @@ import { servingList } from "@/screens/serving/servingList";
 import { TeamList } from "@/screens/serving/TeamList";
 import { TeamSchedule } from "@/screens/serving/TeamSchedule";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors } from "@/theme/tokens";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -17,6 +16,7 @@ import { Text } from "@/ui/Text";
 
 export default function Serving() {
   const { viewer, group } = useGroup();
+  const router = useRouter();
   const manages = managesTeams(group);
   const { state, reload, refresh, refreshing } = useLoad(
     () => backend.servingTeams(viewer, group),
@@ -61,7 +61,9 @@ export default function Serving() {
           <>
             <Empty
               message="No teams are serving yet."
-              action={manages ? { label: "Go to Teams", onPress: () => void openWeb(`/g/${group.groupId}/settings/teams`) } : undefined}
+              action={
+                manages ? { label: "Go to Teams", onPress: () => router.push(`/g/${group.groupId}/group/settings/teams` as Href) } : undefined
+              }
             />
             {manages ? (
               <Text variant="callout" color={colors.muted}>

@@ -21,7 +21,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { href: "/settings/requests", label: "Requests", icon: "tray", needs: "members", app: "requests" },
   { href: "/settings/privacy", label: "Privacy and joining", icon: "lock", needs: "leader", app: "privacy" },
   { href: "/settings/invites", label: "Invite links", icon: "link", needs: "members", app: "invites" },
-  { href: "/settings/teams", label: "Teams", icon: "person.3", needs: "teams", app: null },
+  { href: "/settings/teams", label: "Teams", icon: "person.3", needs: "teams", app: "teams" },
   { href: "/settings/labels", label: "Labels", icon: "tag", needs: "members", app: "labels" },
   { href: "/settings/permissions", label: "Permissions", icon: "key", needs: "leader", app: "permissions" },
 ];

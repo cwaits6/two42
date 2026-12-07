@@ -10,12 +10,14 @@ export function SwitchRow({
   value,
   onChange,
   disabled,
+  testID,
 }: {
   label: string;
   detail?: string;
   value: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
+  testID?: string;
 }) {
   return (
     <View style={styles.row}>
@@ -34,6 +36,7 @@ export function SwitchRow({
         trackColor={{ true: colors.clay }}
         accessibilityLabel={label}
         accessibilityHint={detail}
+        testID={testID}
       />
     </View>
   );

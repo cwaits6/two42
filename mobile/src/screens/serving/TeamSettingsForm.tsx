@@ -1,0 +1,276 @@
+import DatePicker from "@expo/ui/community/datetime-picker";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useRef, useState } from "react";
+import { AccessibilityInfo, ActionSheetIOS, Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
+
+import type { ServingTeamSettings } from "@/data/servingBackend";
+import { useGroup } from "@/member/GroupContext";
+import { publishServingChange } from "@/member/servingChanges";
+import { backend } from "@/services";
+import { blockError, sundaysLabel, todayIn } from "@/shared/servingDates";
+import { formatSendHour, SEND_HOUR_OPTIONS } from "@/shared/servingReminders";
+import { DAY_OPTIONS, EXTRA_WEEKS_OPTIONS, SCHEDULE_OPTIONS } from "@/shared/servingSettingsForm";
+import { useLoad } from "@/shared/useLoad";
+import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { Card } from "@/ui/Card";
+import { Field } from "@/ui/Field";
+import { Row, RowGroup } from "@/ui/Row";
+import { Screen } from "@/ui/Screen";
+import { Segmented } from "@/ui/Segmented";
+import { Failed, Loading } from "@/ui/States";
+import { SwitchRow } from "@/ui/SwitchRow";
+import { Text } from "@/ui/Text";
+
+import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay, withSchedule, type SettingsDraft } from "./teamSettingsDraft";
+import { teamPageNotice, teamsPageNotice } from "./teamNotices";
+
+const ROUTE = "/g/[groupId]/group/serving/team-settings";
+
+/** Team settings, a modal opened from a team's page or the Teams page. */
+export function TeamSettingsForm() {
+  const { teamId } = useLocalSearchParams<{ teamId: string }>();
+  const { viewer } = useGroup();
+  const router = useRouter();
+  const { state, reload } = useLoad(() => backend.servingTeamSettings(viewer, teamId), [teamId], ROUTE);
+  if (state.status === "ready") return <SettingsFields teamId={teamId} settings={state.data} />;
+  return (
+    <>
+      <Stack.Screen options={{ title: "Team settings" }} />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
+      </Stack.Toolbar>
+      <Screen>
+        {state.status === "loading" ? <Loading rows={2} label="Loading team settings" /> : null}
+        {state.status === "failed" ? <Failed what="team settings" reference={state.reference} onRetry={reload} /> : null}
+      </Screen>
+    </>
+  );
+}
+
+function SettingsFields({ teamId, settings }: { teamId: string; settings: ServingTeamSettings | null }) {
+  const { viewer } = useGroup();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const router = useRouter();
+  const [initial] = useState(() => settingsDraft(settings));
+  const [draft, setDraft] = useState<SettingsDraft>(initial);
+  const [errors, setErrors] = useState<{ weeks?: string; dates?: string }>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const weeksInput = useRef<TextInputInstance>(null);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const today = keyDate(todayIn(viewer.timeZone), new Date());
+
+  const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => setDraft((held) => ({ ...held, [key]: value }));
+
+  function cancel() {
+    if (!dirty || busy) {
+      router.back();
+      return;
+    }
+    Alert.alert("Leave without saving?", "Your changes to the team settings will be lost.", [
+      { text: "Keep editing", style: "cancel" },
+      { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
+    ]);
+  }
+
+  async function save() {
+    if (saving.current) return;
+    const found = settingsErrors(draft);
+    setErrors(found);
+    if (found.weeks) weeksInput.current?.focus();
+    // The date pickers can't take focus, so VoiceOver hears the error instead.
+    else if (found.dates) AccessibilityInfo.announceForAccessibility(found.dates);
+    if (found.weeks || found.dates) return;
+    saving.current = true;
+    setBusy(true);
+    setFailure(null);
+    const result = await backend
+      .servingSaveSettings(viewer, teamId, settingsInput(draft, settings))
+      .catch(() => ({ ok: false, message: "Couldn't save the team settings. Try again." }));
+    saving.current = false;
+    setBusy(false);
+    if (!result.ok) {
+      setFailure(result.message);
+      return;
+    }
+    (from === "teams" ? teamsPageNotice : teamPageNotice).leave(result);
+    publishServingChange();
+    router.back();
+  }
+
+  function chooseHour() {
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: "Reminder email time", options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"], cancelButtonIndex: SEND_HOUR_OPTIONS.length },
+      (chosen) => {
+        const option = SEND_HOUR_OPTIONS[chosen];
+        if (option) setDraft((held) => ({ ...held, sendHour: Number(option.value), sendHourChosen: true }));
+      },
+    );
+  }
+
+  const blockCount = draft.schedule === "set" && !blockError(draft.dateFrom, draft.dateTo) ? sundaysLabel(draft.dateFrom, draft.dateTo) : null;
+
+  return (
+    <>
+      <Stack.Screen options={{ title: "Team settings", gestureEnabled: !busy && !dirty }} />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button disabled={busy} onPress={cancel}>
+          Cancel
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button variant="done" disabled={busy} onPress={() => void save()}>
+          Save
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+      <Screen>
+        {failure ? (
+          <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-settings-failure">
+            {failure}
+          </Text>
+        ) : null}
+        <Card>
+          <SwitchRow
+            label="People can sign up"
+            value={draft.enabled}
+            onChange={(on) => set("enabled", on)}
+            disabled={busy}
+            testID="team-settings-enabled"
+          />
+        </Card>
+
+        <Card style={styles.group}>
+          <AdaptiveRow style={styles.labelRow}>
+            <Text variant="bodyStrong" style={adaptiveText}>
+              Serving dates
+            </Text>
+            {blockCount ? (
+              <Text variant="callout" color={colors.muted}>
+                {blockCount}
+              </Text>
+            ) : null}
+          </AdaptiveRow>
+          <Segmented
+            options={SCHEDULE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            value={draft.schedule}
+            onChange={(schedule) => setDraft((held) => withSchedule(held, schedule, today))}
+            disabled={busy}
+          />
+          {draft.schedule === "rolling" ? (
+            <Field
+              ref={weeksInput}
+              label="Next (weeks) *"
+              value={draft.windowWeeks}
+              onChangeText={(value) => set("windowWeeks", value)}
+              keyboardType="number-pad"
+              maxLength={2}
+              editable={!busy}
+              error={errors.weeks}
+              testID="team-settings-weeks"
+            />
+          ) : (
+            <>
+              <AdaptiveRow style={styles.labelRow}>
+                <Text variant="bodyStrong" style={adaptiveText}>
+                  From *
+                </Text>
+                <DatePicker
+                  testID="team-settings-from"
+                  value={keyDate(draft.dateFrom, today)}
+                  mode="date"
+                  display="compact"
+                  disabled={busy}
+                  onValueChange={(_e, picked) => set("dateFrom", dateKey(picked))}
+                />
+              </AdaptiveRow>
+              <AdaptiveRow style={styles.labelRow}>
+                <Text variant="bodyStrong" style={adaptiveText}>
+                  To *
+                </Text>
+                <DatePicker
+                  testID="team-settings-to"
+                  value={keyDate(draft.dateTo, keyDate(draft.dateFrom, today))}
+                  mode="date"
+                  display="compact"
+                  disabled={busy}
+                  onValueChange={(_e, picked) => set("dateTo", dateKey(picked))}
+                />
+              </AdaptiveRow>
+              {errors.dates ? (
+                <Text variant="caption" color={colors.danger} accessibilityRole="alert">
+                  {errors.dates}
+                </Text>
+              ) : null}
+            </>
+          )}
+        </Card>
+
+        <Card style={styles.group}>
+          <Text variant="bodyStrong">Ask for more weeks?</Text>
+          <Segmented
+            options={EXTRA_WEEKS_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))}
+            value={String(draft.extraWeeks)}
+            onChange={(value) => set("extraWeeks", Number(value))}
+            disabled={busy}
+          />
+        </Card>
+
+        <Card style={styles.group}>
+          <Text variant="bodyStrong">Reminder email days</Text>
+          <View style={styles.days}>
+            {DAY_OPTIONS.map((day) => {
+              const on = draft.reminderDays.includes(day.value);
+              return (
+                <Pressable
+                  key={day.value}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on, disabled: busy }}
+                  disabled={busy}
+                  onPress={() => set("reminderDays", toggleDay(draft.reminderDays, day.value))}
+                  style={[styles.day, on && styles.dayOn]}
+                  testID={`team-settings-day-${day.value}`}
+                >
+                  <Text variant="label" color={on ? colors.onEspresso : colors.subtle}>
+                    {day.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+
+        <RowGroup>
+          <Row
+            label="Reminder email time"
+            detail={formatSendHour(draft.sendHour)}
+            disabled={busy}
+            onPress={chooseHour}
+            accessibilityHint="Opens the hours to choose from"
+            testID="team-settings-hour"
+          />
+        </RowGroup>
+        <Text variant="caption" color={colors.muted}>
+          * Required
+        </Text>
+      </Screen>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  group: { gap: space.md },
+  labelRow: { gap: space.md, minHeight: MIN_TARGET },
+  days: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  day: {
+    minHeight: MIN_TARGET,
+    minWidth: MIN_TARGET,
+    paddingHorizontal: space.md,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.pill,
+    backgroundColor: colors.sunken,
+  },
+  dayOn: { backgroundColor: colors.espresso },
+});
