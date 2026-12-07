@@ -84,6 +84,11 @@ appId: app.two42.mobile
       - tapOn:
           id: "team-name"
       - inputText: "Greeters"
+      # The icons and Serving role sit under the keyboard, where a tap types a letter instead.
+      - pressKey: Enter
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
       - tapOn:
           id: "team-icon-coffee"
       - scrollUntilVisible:
@@ -126,9 +131,8 @@ appId: app.two42.mobile
             visible: "Add both"
           commands:
             - tapOn: "Add both"
-      # The simulator keyboard can add a stray letter to the typed team name.
       - extendedWaitUntil:
-          visible: "Added .* to Greeters.*"
+          visible: "Added .* to Greeters\\."
           timeout: 30000
       - tapOn:
           id: "BackButton"
