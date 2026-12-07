@@ -98,7 +98,7 @@ export function EmailTeamForm() {
           <>
             {copy.nobody ? (
               <View style={styles.nobody}>
-                <Text variant="body">No one on this team can get email yet. Add people under Team members on this page first.</Text>
+                <Text variant="body">No one on this team can get email yet. Add people under Team members on the team’s page first.</Text>
               </View>
             ) : (
               <Text variant="callout" color={colors.muted}>

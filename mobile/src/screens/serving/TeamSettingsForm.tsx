@@ -1,7 +1,7 @@
 import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { ServingTeamSettings } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -80,6 +80,8 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
     const found = settingsErrors(draft);
     setErrors(found);
     if (found.weeks) weeksInput.current?.focus();
+    // The date pickers can't take focus, so VoiceOver hears the error instead.
+    else if (found.dates) AccessibilityInfo.announceForAccessibility(found.dates);
     if (found.weeks || found.dates) return;
     saving.current = true;
     setBusy(true);

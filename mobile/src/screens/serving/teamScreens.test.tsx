@@ -303,7 +303,7 @@ describe("Email the team", () => {
     b.servingTeam.mockResolvedValue(read());
     b.servingEmailReach.mockResolvedValue(0);
     await withGroup(<EmailTeamForm />);
-    expect(await screen.findByText("No one on this team can get email yet. Add people under Team members on this page first.")).toBeTruthy();
+    expect(await screen.findByText("No one on this team can get email yet. Add people under Team members on the team’s page first.")).toBeTruthy();
     expect(screen.getByLabelText("Send to 0 members").props.accessibilityState).toEqual({ disabled: true });
   });
 
