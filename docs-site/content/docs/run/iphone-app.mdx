@@ -48,6 +48,8 @@ sources:
   - "mobile/src/screens/groups/**"
   - "mobile/src/screens/about/**"
   - "mobile/src/screens/GroupsView.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/(home)/announcements/**"
+  - "mobile/src/screens/announcements/**"
 ---
 
 The iPhone app is in testing with a closed group through TestFlight, Apple's app for installing test builds. Its builds use production, the same site and data as two42.
@@ -115,6 +117,21 @@ The Group tab shows the chosen group's name and its pages:
 A leader of the group, or someone the leader has given Manage members or Manage teams, also sees **Group settings** under **Leader**. When requests to join the group are waiting, the row says how many, for example "2 waiting".
 
 A row that says **On the web** opens that page of two42 in a browser inside the app. Group settings does this. **Lessons**, **About** and **Give** open in the app.
+
+### Announcements
+
+**Announcements** lists the group's published announcements, newest first. Tap one to read it. **All announcements** on Home opens the same list.
+
+A leader of the group, or a member with **Manage announcements**, also has:
+
+- **+** at the top right, which opens **Add announcement**. Enter a **Title** and, if you like, the **Content**, then choose **When to publish**: **Publish now**, **Schedule** or **Save as draft**. **Schedule** shows **Publish on**, a date and time in your church's time zone. The button at the top right says **Publish**, **Schedule** or **Save draft**, and **Cancel** closes the form without saving.
+- **Drafts and scheduled**, at the top of the list, with how many there are. Each is marked **Draft** or **Scheduled**; tap one to edit it.
+- **Edit** at the top right of a published announcement.
+- **Delete announcement** at the end of the edit form. The app asks first, naming the announcement.
+
+Content is written as plain text in the app, each line a paragraph. An announcement whose content has formatting from the web, such as a heading, a list, a link or bold text, shows **This announcement has formatting. Edit its content on the web.** Its title and **When to publish** can still be changed in the app, and its content is kept as it is.
+
+Announcements added in the app are the same as those added on the web: drafts and scheduled ones show in both, and a published one reaches members' phones the same way. See [Announcements](/docs/use/announcements).
 
 ### Lessons
 

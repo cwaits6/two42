@@ -26,6 +26,9 @@ export function Screen({
       ref={scrollRef}
       style={styles.page}
       contentInsetAdjustmentBehavior="automatic"
+      // Without the keyboard's inset, a field or control below it can't be scrolled into view.
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
       refreshControl={

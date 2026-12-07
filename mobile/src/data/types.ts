@@ -143,6 +143,19 @@ export interface Announcement {
   created_at: string;
 }
 
+/** An announcement as whoever manages announcements reads it: drafts and scheduled ones too. */
+export interface ManagedAnnouncement extends Announcement {
+  is_published: boolean;
+}
+
+/** What the announcement form stores; the web form writes the same columns. */
+export interface AnnouncementInput {
+  title: string;
+  content: string;
+  is_published: boolean;
+  published_at: string | null;
+}
+
 export interface ReplySummary {
   going: number;
   maybe: number;

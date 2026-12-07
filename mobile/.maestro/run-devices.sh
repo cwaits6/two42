@@ -54,12 +54,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 #   account    settings.yaml as a member, a leader and the church admin
 #   events     events.yaml as a member, a leader and the church admin
 #   links      links.yaml as a member, a leader and the church admin
+#   announcements  announcements.yaml as a member, a leader and the church admin
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas account events links reduce-transparency"
+every_group="setup roles directory groups areas account events links announcements reduce-transparency"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml"
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml"
 helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
@@ -107,6 +108,8 @@ links|mobile/src/app/join/*
 links|mobile/src/app/setup-account.tsx
 links|mobile/src/app/serving-link.tsx
 links|mobile/src/app/+native-intent.tsx
+announcements|mobile/src/screens/announcements/*
+announcements|mobile/src/app/(member)/g/*/(home)/announcements/*
 setup|mobile/src/screens/setup/*
 setup|mobile/src/app/(member)/setup/*
 directory roles|mobile/src/app/(member)/g/*/directory/*
@@ -318,6 +321,16 @@ run_links() {
   return "$status"
 }
 
+# Announcements, and for a leader and the church admin Drafts and scheduled and
+# the add, edit and delete forms, as the member, a leader and the church admin.
+run_announcements() {
+  local status=0
+  run_flow "$1" "$2-announcements-member$3" large announcements.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  run_flow "$1" "$2-announcements-leader$3" large announcements.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  run_flow "$1" "$2-announcements-church-admin$3" large announcements.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -394,6 +407,9 @@ run_shape() {
   fi
   if wants links; then
     run_links "$udid" "$slug" "" || status=1
+  fi
+  if wants announcements; then
+    run_announcements "$udid" "$slug" "" || status=1
   fi
   if [ -n "$why" ]; then
     while IFS= read -r name; do

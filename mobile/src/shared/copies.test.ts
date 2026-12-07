@@ -51,6 +51,7 @@ const MEMBER_COPIES: Record<string, string> = {
 // when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
 const UNWATCHED_COPIES: Record<string, string> = {
   "shared/aboutChanges.ts": "app/g/[groupId]/about/edit/aboutChanges.ts",
+  "shared/announcements.ts": "lib/announcements.ts",
   "shared/bookingOutcome.ts": "lib/serving/bookingOutcome.ts",
   "shared/bringList.ts": "lib/supperClub/bringList.ts",
   "shared/calendarSharing.ts": "lib/calendar/sharing.ts",

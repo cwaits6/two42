@@ -494,3 +494,51 @@ describe("demo lessons", () => {
     expect(lessons.every((lesson) => series.some((s) => s.id === lesson.series_id) || lesson.series_id === null)).toBe(true);
   });
 });
+
+describe("demo announcements", () => {
+  const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
+
+  async function signedIn(email: string) {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  }
+
+  it("shows members only what is published and due, and gives them no drafts", async () => {
+    const { backend, viewer } = await signedIn("henry.mockingham@example.test");
+    expect((await backend.announcements(viewer, GROUP_A)).map((a) => a.title)).toEqual(["Potluck sign-up is open"]);
+    expect(await backend.unpublishedAnnouncements(viewer, GROUP_A)).toEqual([]);
+    expect(await backend.managedAnnouncement(viewer, GROUP_A, "a1000000-0000-0000-0000-000000000003")).toBeNull();
+    expect((await backend.addAnnouncement(viewer, GROUP_A, { title: "X", content: "[]", is_published: false, published_at: null })).ok).toBe(false);
+  });
+
+  it("lets the group's leader add, save and delete one, each showing where the web shows it", async () => {
+    const { backend, viewer } = await signedIn("admin@local.dev");
+    const titles = async () => (await backend.unpublishedAnnouncements(viewer, GROUP_A)).map((a) => a.title);
+    expect(await titles()).toEqual(["Christmas party plans"]);
+
+    expect(await backend.addAnnouncement(viewer, GROUP_A, { title: "Snow day", content: "[]", is_published: false, published_at: null })).toEqual({ ok: true });
+    expect(await titles()).toEqual(["Snow day", "Christmas party plans"]);
+    const added = (await backend.unpublishedAnnouncements(viewer, GROUP_A))[0];
+
+    const now = new Date().toISOString();
+    expect(await backend.saveAnnouncement(viewer, GROUP_A, added.id, { title: "Snow day", content: "[]", is_published: true, published_at: now })).toEqual({ ok: true });
+    expect(await titles()).toEqual(["Christmas party plans"]);
+    expect((await backend.announcements(viewer, GROUP_A)).map((a) => a.title)).toContain("Snow day");
+
+    expect(await backend.deleteAnnouncement(viewer, GROUP_A, added.id)).toEqual({ ok: true });
+    expect((await backend.announcements(viewer, GROUP_A)).map((a) => a.title)).not.toContain("Snow day");
+  });
+
+  it("never gives a new announcement the id of one still kept after a delete", async () => {
+    const { backend, viewer } = await signedIn("admin@local.dev");
+    const draft = { content: "[]", is_published: false, published_at: null };
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "First", ...draft });
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "Second", ...draft });
+    const first = (await backend.unpublishedAnnouncements(viewer, GROUP_A)).find((a) => a.title === "First")!;
+    await backend.deleteAnnouncement(viewer, GROUP_A, first.id);
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "Third", ...draft });
+    const ids = (await backend.unpublishedAnnouncements(viewer, GROUP_A)).map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});

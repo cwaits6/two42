@@ -33,6 +33,9 @@ iphone-standard-events-church-admin large events.yaml $admin"
 links="iphone-standard-links-member large links.yaml $member
 iphone-standard-links-leader large links.yaml $leader
 iphone-standard-links-church-admin large links.yaml $admin"
+announcements="iphone-standard-announcements-member large announcements.yaml $member
+iphone-standard-announcements-leader large announcements.yaml $leader
+iphone-standard-announcements-church-admin large announcements.yaml $admin"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -43,6 +46,7 @@ $areas
 $account
 $events
 $links
+$announcements
 $reduce"
 
 # One shape's tab and setup flows at both text sizes.
@@ -62,6 +66,7 @@ $areas
 $account
 $events
 $links
+$announcements
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -110,6 +115,9 @@ expect "an About screen" "$tabs
 $groups" "mobile/src/screens/about/AboutView.tsx"
 expect "Settings and the account screens" "$tabs
 $account" "mobile/src/app/(member)/profile/delete-account.tsx" "mobile/src/screens/account/shareDataFile.ts"
+expect "an Announcements screen or route" "$tabs
+$announcements" "mobile/src/screens/announcements/AnnouncementForm.tsx" \
+  "mobile/src/app/(member)/g/[groupId]/(home)/announcements/drafts.tsx"
 expect "Find a group" "$tabs
 $groups" "mobile/src/app/(member)/find-a-group/index.tsx"
 expect "a first-time setup step" "$tabs
@@ -208,6 +216,7 @@ $areas
 $account
 $events
 $links
+$announcements
 iphone-standard-new-area large new-area.yaml $member
 $reduce" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
