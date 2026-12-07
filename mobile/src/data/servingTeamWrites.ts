@@ -169,7 +169,7 @@ export async function moveTeam(
   team: ServingTeamRow,
   other: ServingTeamRow,
 ): Promise<ServingWriteResult> {
-  // Each row is written only while it holds the place this move read, so a move from a stale list fails instead of duplicating a place.
+  // Each row is written only while it holds the place this move read. The two writes share no transaction, as on the web, so one can land alone.
   const [first, second] = await Promise.all([
     client
       .from("teams")

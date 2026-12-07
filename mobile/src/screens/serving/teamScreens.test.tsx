@@ -234,6 +234,21 @@ describe("Add team and Edit team", () => {
   });
 });
 
+describe("a member without Manage teams", () => {
+  const member: GroupMembership = { ...leader, isLeader: false, permissions: [] };
+
+  it.each([
+    ["Edit team", <TeamForm key="form" />],
+    ["Who has served", <ServingStatsScreen key="stats" />],
+  ])("is sent away from %s", async (_name, element) => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    b.servingStats.mockResolvedValue({ teams: [], rows: [] });
+    await withGroup(element, member);
+    expect(screen.queryByTestId("team-name")).toBeNull();
+    expect(screen.queryByText(/How often each member has served/)).toBeNull();
+  });
+});
+
 describe("Team settings", () => {
   it("saves the web's row and leaves the answer for the team's page", async () => {
     mockParams = { teamId: "t1" };

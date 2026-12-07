@@ -31,6 +31,15 @@ export function settingsDraft(settings: ServingTeamSettings | null): SettingsDra
   };
 }
 
+/** The date pickers can't be empty, so Set dates starts with the dates they show: From today, To a week later. */
+export function withSchedule(draft: SettingsDraft, schedule: SettingsDraft["schedule"], today: Date): SettingsDraft {
+  if (schedule !== "set") return { ...draft, schedule };
+  const dateFrom = draft.dateFrom || dateKey(today);
+  const from = keyDate(dateFrom, today);
+  const weekLater = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7);
+  return { ...draft, schedule, dateFrom, dateTo: draft.dateTo || dateKey(weekLater) };
+}
+
 /** The web dialog's field errors: the weeks for Rolling, the dates for Set dates. */
 export function settingsErrors(draft: SettingsDraft): { weeks?: string; dates?: string } {
   return {

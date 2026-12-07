@@ -22,7 +22,7 @@ import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
-import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay, type SettingsDraft } from "./teamSettingsDraft";
+import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay, withSchedule, type SettingsDraft } from "./teamSettingsDraft";
 import { teamPageNotice, teamsPageNotice } from "./teamNotices";
 
 const ROUTE = "/g/[groupId]/group/serving/team-settings";
@@ -155,14 +155,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
           <Segmented
             options={SCHEDULE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
             value={draft.schedule}
-            onChange={(schedule) =>
-              setDraft((held) => ({
-                ...held,
-                schedule,
-                // The picker can't be empty, so From starts at the day it shows.
-                dateFrom: schedule === "set" && !held.dateFrom ? dateKey(today) : held.dateFrom,
-              }))
-            }
+            onChange={(schedule) => setDraft((held) => withSchedule(held, schedule, today))}
             disabled={busy}
           />
           {draft.schedule === "rolling" ? (

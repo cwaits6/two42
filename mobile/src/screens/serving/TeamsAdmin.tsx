@@ -3,7 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 
-import { managesTeams, type ServingLinkMode, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
+import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
 import { publishServingChange, useServingChanges } from "@/member/servingChanges";
 import { backend } from "@/services";
@@ -204,7 +204,16 @@ export function TeamsAdmin() {
             }
           />
         ) : null}
-        {read && group.isLeader ? <ServingEmails mode={read.linkMode} onSaved={setNotice} /> : null}
+        {read && group.isLeader ? (
+          <ServingEmails
+            read={read}
+            onSaved={(result) => {
+              setNotice(result);
+              // Replaces a read that started before the save and would put the old setting back.
+              if (result.ok) refresh();
+            }}
+          />
+        ) : null}
         {read ? (
           <RowGroup>
             <Row
@@ -222,18 +231,18 @@ export function TeamsAdmin() {
 }
 
 /** The group's serving email setting, which only leaders change. */
-function ServingEmails({ mode, onSaved }: { mode: ServingLinkMode | null; onSaved: (result: ServingWriteResult) => void }) {
+function ServingEmails({ read, onSaved }: { read: ServingTeamsAdminRead; onSaved: (result: ServingWriteResult) => void }) {
   const { viewer, group } = useGroup();
-  const [saved, setSaved] = useState(mode);
-  const [chosen, setChosen] = useState(mode);
+  const [saved, setSaved] = useState(read.linkMode);
+  const [chosen, setChosen] = useState(read.linkMode);
   const [busy, setBusy] = useState(false);
-  // A refresh that reads the setting after a failed first read makes it editable without a remount.
-  const [lastMode, setLastMode] = useState(mode);
-  if (mode !== lastMode) {
-    setLastMode(mode);
-    if (mode !== null) {
-      setSaved(mode);
-      if (chosen === saved) setChosen(mode);
+  // Taken from every new read, even one matching an earlier value; an unsaved choice stays.
+  const [lastRead, setLastRead] = useState(read);
+  if (read !== lastRead) {
+    setLastRead(read);
+    if (read.linkMode !== null) {
+      setSaved(read.linkMode);
+      if (chosen === saved) setChosen(read.linkMode);
     }
   }
 

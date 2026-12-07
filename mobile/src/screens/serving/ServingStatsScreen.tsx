@@ -1,8 +1,8 @@
-import { Stack } from "expo-router";
+import { Redirect, Stack, type Href } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { ServingStatsRead } from "@/data/servingBackend";
+import { managesTeams, type ServingStatsRead } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { statsRange, todayIn, type StatsRange } from "@/shared/servingDates";
@@ -48,6 +48,7 @@ export function ServingStatsScreen() {
     [group.groupId, range],
     ROUTE,
   );
+  if (!managesTeams(group)) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
   const read = state.status === "ready" ? state.data : null;
 
   return (

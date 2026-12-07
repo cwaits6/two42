@@ -1,10 +1,10 @@
 import { ColorPicker, Host } from "@expo/ui/swift-ui";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 
-import type { ServingTeamRow, TeamFormInput } from "@/data/servingBackend";
+import { managesTeams, type ServingTeamRow, type TeamFormInput } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
 import { publishServingChange } from "@/member/servingChanges";
 import { DEFAULT_LABEL_COLOR, pickedColor } from "@/screens/groupSettings/labelColor";
@@ -50,6 +50,7 @@ export function TeamForm() {
   const router = useRouter();
   const { state, reload } = useLoad(() => backend.servingTeamsAdmin(viewer, group), [group.groupId], ROUTE);
   const title = teamId ? "Edit team" : "Add team";
+  if (!managesTeams(group)) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
   if (state.status === "ready") {
     const team = teamId ? state.data.teams.find((t) => t.id === teamId) : null;
     if (team !== undefined) {

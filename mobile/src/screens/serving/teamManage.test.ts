@@ -3,7 +3,7 @@ import { pathToFileURL } from "url";
 
 import { ICON_CHOICES, iconChoice } from "./iconChoices";
 import { canDeleteTeam, hiddenLine, matchesQuery, nextTeamOrder, rosterRowActions, teamPageTools, teamsPageAccess } from "./teamManage";
-import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay } from "./teamSettingsDraft";
+import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleDay, withSchedule } from "./teamSettingsDraft";
 
 const REPO = new URL("../../../../", pathToFileURL(`${__dirname}/`));
 
@@ -130,6 +130,13 @@ describe("Team settings", () => {
       sendHour: 9,
       sendHourChosen: false,
     });
+  });
+
+  it("starts Set dates with a week from today, and keeps dates already held", () => {
+    const today = new Date(2026, 11, 28);
+    expect(withSchedule(settingsDraft(null), "set", today)).toMatchObject({ dateFrom: "2026-12-28", dateTo: "2027-01-04" });
+    const held = { ...settingsDraft(null), dateFrom: "2027-02-01", dateTo: "2027-03-01" };
+    expect(withSchedule(held, "set", today)).toMatchObject({ dateFrom: "2027-02-01", dateTo: "2027-03-01" });
   });
 
   it("checks the weeks for Rolling and the dates for Set dates, in the web's words", () => {
