@@ -76,6 +76,9 @@ export function PermissionsEditor({
   const [personId, setPersonId] = useState<string | null>(null);
   const person = editing ?? candidates.find((p) => p.id === personId) ?? null;
   const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(editing?.permissions ?? []));
+  // What the leader started from, so a save applies only their own changes to the latest grants
+  // and keeps one another leader made after the editor opened.
+  const [opened] = useState<ReadonlySet<GroupPermission>>(() => new Set(editing?.permissions ?? []));
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const busy = useRef(false);
@@ -94,8 +97,13 @@ export function PermissionsEditor({
     busy.current = true;
     setSaving(true);
     setNotice(null);
+    const after = new Set(person.permissions);
+    for (const permission of GROUP_PERMISSIONS) {
+      if (ticks.has(permission) && !opened.has(permission)) after.add(permission);
+      if (!ticks.has(permission) && opened.has(permission)) after.delete(permission);
+    }
     const result = await backend
-      .savePermissions(viewer, group.groupId, person.id, person.permissions, ticks)
+      .savePermissions(viewer, group.groupId, person.id, person.permissions, after)
       .catch(() => ({ ok: false as const, message: "Couldn't save the permissions. Reload the page and try again." }));
     busy.current = false;
     setSaving(false);

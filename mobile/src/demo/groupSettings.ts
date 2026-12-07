@@ -117,12 +117,17 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
       );
       return permissionPeople(members, rows);
     },
-    async savePermissions(_viewer, groupId, personId, _before, after) {
+    async savePermissions(_viewer, groupId, personId, before, after) {
       const member = hooks.roster(groupId).find((m) => m.profileId === personId);
       if (!leads(groupId) || !member || member.leader || !hooks.hasLogin(personId)) {
         return refused("Couldn't save the permissions. Reload the page and try again.");
       }
-      grants.set(`${groupId}:${personId}`, new Set(GROUP_PERMISSIONS.filter((p) => after.has(p))));
+      const held = new Set(grants.get(`${groupId}:${personId}`) ?? []);
+      for (const permission of GROUP_PERMISSIONS) {
+        if (after.has(permission) && !before.includes(permission)) held.add(permission);
+        if (!after.has(permission) && before.includes(permission)) held.delete(permission);
+      }
+      grants.set(`${groupId}:${personId}`, held);
       return { ok: true };
     },
   };

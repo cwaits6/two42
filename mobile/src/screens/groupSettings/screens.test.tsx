@@ -566,4 +566,18 @@ describe("Permissions editor", () => {
     expect(b.groupPermissions).toHaveBeenCalledTimes(2);
     expect(mockBack).not.toHaveBeenCalled();
   });
+
+  it("keeps a grant another leader gave while the editor was open", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockResolvedValue([{ ...ann, permissions: ["teams", "giving"] }, bo]);
+    b.savePermissions.mockResolvedValueOnce({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    b.savePermissions.mockResolvedValue({ ok: true });
+    await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-teams"));
+    await fireEvent.press(screen.getByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    await waitFor(() => expect(b.groupPermissions).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(b.savePermissions).toHaveBeenLastCalledWith(viewer, "g1", "p1", ["teams", "giving"], new Set(["giving", "prayer"]));
+  });
 });

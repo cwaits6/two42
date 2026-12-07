@@ -48,7 +48,8 @@ export function Details() {
         <Text variant="callout" color={colors.muted}>{`Changes here apply to ${group.name} only.`}</Text>
         {state.status === "loading" ? <Loading rows={3} label="Loading the group's details" /> : null}
         {state.status === "failed" ? <Failed what="this group's details" reference={state.reference} onRetry={reload} /> : null}
-        <PrayerTeamSection />
+        {/* Not while loading: the form mounts its own, and a write pending in this one would be lost. */}
+        {state.status === "failed" ? <PrayerTeamSection /> : null}
       </Screen>
     </>
   );
@@ -66,7 +67,8 @@ function DetailsForm({ details }: { details: GroupDetails }) {
   const nameInput = useRef<TextInputInstance>(null);
   const dirty = hasChanges(detailsSave(saved, draft));
 
-  usePreventRemove(dirty && !leaving, ({ repeat }) => {
+  // Also while saving: a draft edited back to the old baseline reads clean, but the save still lands.
+  usePreventRemove((dirty || saving) && !leaving, ({ repeat }) => {
     Alert.alert("Leave without saving?", "Your changes to this page will be lost.", [
       { text: "Keep editing", style: "cancel" },
       {

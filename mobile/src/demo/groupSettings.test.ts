@@ -48,6 +48,13 @@ describe("demo group settings", () => {
     expect((await backend.groupPermissions(viewer, GROUP_B)).find((p) => p.id === caleb.id)?.permissions).toEqual(["calendar", "announcements"]);
   });
 
+  it("changes only the permissions that differ from what the save started from", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    await backend.savePermissions(viewer, GROUP_B, HENRY, ["announcements"], new Set(["announcements", "calendar"]));
+    await backend.savePermissions(viewer, GROUP_B, HENRY, ["announcements"], new Set(["giving"]));
+    expect((await backend.groupPermissions(viewer, GROUP_B)).find((p) => p.id === HENRY)?.permissions).toEqual(["calendar", "giving"]);
+  });
+
   it("turns the prayer team on and off with one of the group's teams", async () => {
     const { backend, viewer } = await signIn("admin@local.dev");
     const { teams, currentId } = await backend.prayerTeamSetting(viewer, GROUP_A);
