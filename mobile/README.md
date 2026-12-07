@@ -111,7 +111,7 @@ branch, so `main` is where the caches come from:
   ccache folder and the `.app`. When the `.app` for the fingerprint is
   already saved, which is every push that changes only JavaScript, it ends in
   a few minutes and saves nothing.
-- **The weekly run** always does a full native build, and saves again
+- **The nightly run** always does a full native build, and saves again
   whatever has expired. GitHub drops a cache nobody has used for seven days.
 
 Each cache has one entry per key: the `.app` and the ccache folder per
@@ -141,7 +141,8 @@ The flows, in groups:
 | reduce-transparency | `tabs.yaml` with Reduce Transparency on | a member |
 
 **On a pull request**, the job runs only the groups the changed paths call
-for, at the default text size, in light mode:
+for, each as a leader only, at the default text size, in light mode. The
+member and church admin runs of each group wait for the nightly run:
 
 - The tabs group always runs.
 - A change to one area's screens adds that area's group: Serving, Supper club
@@ -170,15 +171,17 @@ checks on every pull request. When you add a flow file, add it to a group in
 file still runs, by itself as a member, whenever every group runs, and the
 test fails.
 
-**Weekly, and when run by hand from the Actions tab**, the job covers every
+**Nightly on `main`, and when run by hand from the Actions tab**, the job covers every
 screen shape: an iPhone SE (or the smallest current iPhone), a standard
 iPhone, a Pro Max, the widest iPhone the runner offers, and a 13-inch iPad.
 Every shape runs the tabs and setup groups at the default and the largest
 accessibility text size. The standard iPhone also runs every other group,
 and then the tabs, roles, groups and areas groups again in dark mode (their
-screenshots end in `-dark`). Dark mode and the largest text size are checked
-only on these runs, so run the job by hand for a change that could look
-different in either.
+screenshots end in `-dark`). Every group runs as each of its roles. Dark mode, the largest text size and
+the member and church admin runs are checked only on these runs, so run the
+job by hand for a change that could differ in any of them. A failed nightly
+run doesn't block anything: it opens, or adds a comment to, one issue named
+"The nightly iPhone simulator run failed".
 
 ## Check it on the Simulator before pushing
 

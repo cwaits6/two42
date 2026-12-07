@@ -98,10 +98,16 @@ chosen_for() {
   "$HERE/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null
 }
 
+# A pull request runs each group as a leader only, so a list it chooses from
+# drops the member and church admin runs.
+leader_only() {
+  echo "$1" | grep -Ev '^[^ ]*-(member|church-admin) ' || true
+}
+
 expect() {
   local title=$1 want=$2
   shift 2
-  check "$title" "$want" "$(chosen_for "$@")"
+  check "$title" "$(leader_only "$want")" "$(chosen_for "$@")"
 }
 
 expect "a serving screen runs the tab flow and Serving and Supper club" "$tabs
@@ -180,9 +186,9 @@ expect "an area and a shared path run every flow" "$everything" \
   "mobile/src/screens/serving/ServingView.tsx" "mobile/src/theme/tokens.ts"
 
 : >"$tmp/empty"
-check "an empty list runs every flow" "$everything" \
+check "an empty list runs every flow" "$(leader_only "$everything")" \
   "$("$HERE/run-devices.sh" --changed "$tmp/empty" --dry-run 2>/dev/null)"
-check "a missing list runs every flow" "$everything" \
+check "a missing list runs every flow" "$(leader_only "$everything")" \
   "$("$HERE/run-devices.sh" --changed "$tmp/missing" --dry-run 2>/dev/null)"
 check "no list runs every flow" "$everything" \
   "$("$HERE/run-devices.sh" --dry-run 2>/dev/null)"
@@ -196,6 +202,14 @@ case "$got" in
   *) echo "ok: a pull request run has no dark-mode or largest-text repeat" ;;
 esac
 
+case "$got" in
+  *-member\ * | *-church-admin\ *)
+    echo "FAILED: a pull request run repeats a group as a member or the church admin"
+    failures=$((failures + 1))
+    ;;
+  *) echo "ok: a pull request run has each group as a leader only" ;;
+esac
+
 check "--all runs every flow in every mode it covers" "$weekly" \
   "$("$HERE/run-devices.sh" --all --dry-run 2>/dev/null)"
 check "--all ignores the list of changed paths" "$weekly" \
@@ -207,7 +221,7 @@ mkdir "$tmp/maestro"
 cp "$HERE"/*.sh "$HERE"/*.yaml "$tmp/maestro/"
 cp "$HERE/tabs.yaml" "$tmp/maestro/new-area.yaml"
 printf '%s\n' mobile/.maestro/new-area.yaml >"$tmp/paths"
-check "a new flow file runs on the pull request that adds it" "$tabs
+check "a new flow file runs on the pull request that adds it" "$(leader_only "$tabs
 $setup
 $roles
 $directory
@@ -218,7 +232,7 @@ $events
 $links
 $announcements
 iphone-standard-new-area large new-area.yaml $member
-$reduce" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+$reduce")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
   *"iphone-standard-new-area large new-area.yaml"*) echo "ok: a new flow file runs with --all" ;;
   *)

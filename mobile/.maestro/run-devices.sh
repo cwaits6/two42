@@ -8,10 +8,11 @@
 #   the repository root, one per line. The tab flow always runs; each path adds
 #   the flow groups the table below gives it. A path the table does not name, a
 #   path it marks "all", or an empty or missing FILE runs every flow group. All
-#   of it at the default text size, in light mode.
+#   of it at the default text size, in light mode, and each group as a leader
+#   only: the member and church admin runs wait for the nightly --all run.
 # - With neither --changed nor --all, every flow group at the default text
 #   size, in light mode.
-# - With --all (weekly, or by hand), every shape runs the tab and setup flows
+# - With --all (nightly, or by hand), every shape runs the tab and setup flows
 #   at the default and the largest accessibility text size, and the standard
 #   iPhone also runs every other group, then the tab, roles, groups and areas
 #   groups again in dark mode. --changed is ignored.
@@ -263,12 +264,20 @@ run_flow() {
   "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@"
 }
 
+# A pull request runs each group as a leader, who sees the most; the member and
+# church admin runs of every group come in the nightly --all run.
+one_role=false
+if $changed_given && ! $all; then
+  one_role=true
+fi
+runs_as() { ! $one_role || [ "$1" = leader ]; }
+
 # The roles flow as a leader and as the church admin. The suffix marks the
 # labels of a run in another mode, such as -dark.
 run_roles() {
   local status=0
   run_flow "$1" "$2-leader$3" large roles.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-church-admin$3" large roles.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-church-admin$3" large roles.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
@@ -276,18 +285,18 @@ run_roles() {
 # Add or Request a group form, as a member, a leader and the church admin.
 run_groups() {
   local status=0
-  run_flow "$1" "$2-groups-member$3" large groups.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-groups-member$3" large groups.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-groups-leader$3" large groups.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-groups-church-admin$3" large groups.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-groups-church-admin$3" large groups.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
 # Serving and Supper club as the member, a leader and the church admin.
 run_areas() {
   local status=0
-  run_flow "$1" "$2-areas-member$3" large serving-supper.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-areas-member$3" large serving-supper.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-areas-leader$3" large serving-supper.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-areas-church-admin$3" large serving-supper.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-areas-church-admin$3" large serving-supper.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
@@ -295,9 +304,9 @@ run_areas() {
 # the Delete my account review, as the member, a leader and the church admin.
 run_account() {
   local status=0
-  run_flow "$1" "$2-account-member$3" large settings.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-account-member$3" large settings.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-account-leader$3" large settings.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-account-church-admin$3" large settings.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-account-church-admin$3" large settings.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
@@ -305,9 +314,9 @@ run_account() {
 # leader and the church admin add an event, edit it and delete it.
 run_events() {
   local status=0
-  run_flow "$1" "$2-events-member$3" large events.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-events-member$3" large events.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-events-leader$3" large events.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-events-church-admin$3" large events.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-events-church-admin$3" large events.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
@@ -315,9 +324,9 @@ run_events() {
 # member, a leader and the church admin.
 run_links() {
   local status=0
-  run_flow "$1" "$2-links-member$3" large links.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-links-member$3" large links.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-links-leader$3" large links.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-links-church-admin$3" large links.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-links-church-admin$3" large links.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
@@ -325,9 +334,9 @@ run_links() {
 # the add, edit and delete forms, as the member, a leader and the church admin.
 run_announcements() {
   local status=0
-  run_flow "$1" "$2-announcements-member$3" large announcements.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-announcements-member$3" large announcements.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
   run_flow "$1" "$2-announcements-leader$3" large announcements.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  run_flow "$1" "$2-announcements-church-admin$3" large announcements.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  ! runs_as admin || run_flow "$1" "$2-announcements-church-admin$3" large announcements.yaml ROLE=admin EMAIL=admin@local.dev || status=1
   return "$status"
 }
 
@@ -426,7 +435,7 @@ run_shape() {
       status=1
     fi
   fi
-  # Weekly and by hand only: with the dark repeats a pull request's run
+  # Nightly and by hand only: with the dark repeats a pull request's run
   # outgrows its time limit. Last, so a failed switch back cannot darken the
   # light runs.
   if $all; then
