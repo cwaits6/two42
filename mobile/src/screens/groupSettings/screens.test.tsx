@@ -456,6 +456,19 @@ describe("Details", () => {
     expect(await screen.findByText("Prayer team turned on.")).toBeTruthy();
     expect(screen.getByText("Care Team")).toBeTruthy();
   });
+
+  it("confirms the prayer team's people as they are now, not as the page first read them", async () => {
+    b.groupDetails.mockResolvedValue(details);
+    b.prayerTeamSetting
+      .mockResolvedValueOnce({ teams: [{ id: "t1", name: "Care Team", memberNames: [], hiddenCount: 0 }], currentId: null })
+      .mockResolvedValue({ teams: [{ id: "t1", name: "Care Team", memberNames: ["Bo Fake"], hiddenCount: 0 }], currentId: null });
+    await withGroup(<Details />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Turn on prayer team" }));
+    const [title, message] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+    expect(title).toBe("Turn on Care Team?");
+    expect(message).toContain("Bo Fake");
+    expect(b.setPrayerTeam).not.toHaveBeenCalled();
+  });
 });
 
 describe("Privacy and joining", () => {
@@ -594,6 +607,21 @@ describe("Permissions editor", () => {
     await fireEvent.press(screen.getByTestId("permission-prayer"));
     await fireEvent.press(screen.getByTestId("permissions-save"));
     expect(b.savePermissions).toHaveBeenLastCalledWith(viewer, "g1", "p1", ["teams", "prayer"], new Set());
+  });
+
+  it("waits for the latest permissions before saving again after a refusal", async () => {
+    mockParams = { id: "p1" };
+    let reread: (people: (typeof ann)[]) => void = () => {};
+    b.groupPermissions.mockResolvedValueOnce([ann, bo]).mockReturnValue(new Promise((resolve) => (reread = resolve)));
+    b.savePermissions.mockResolvedValue({ ok: false, message: "Couldn't save the permissions. Reload the page and try again." });
+    await withGroup(<PermissionEditorScreen />);
+    await fireEvent.press(await screen.findByTestId("permission-prayer"));
+    await fireEvent.press(screen.getByTestId("permissions-save"));
+    expect(await screen.findByTestId("permissions-reload")).toBeTruthy();
+    expect(screen.getByTestId("permissions-save").props.accessibilityState.disabled).toBe(true);
+    await act(async () => reread([{ ...ann, permissions: ["teams", "prayer"] }, bo]));
+    expect(screen.queryByTestId("permissions-reload")).toBeNull();
+    expect(screen.getByTestId("permissions-save").props.accessibilityState.disabled).toBe(false);
   });
 
   it("does not go back when the save finishes after the editor has closed", async () => {

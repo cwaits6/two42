@@ -1,6 +1,6 @@
 import { useRouter, type Href } from "expo-router";
-import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, AppState, StyleSheet, View } from "react-native";
 
 import type { PrayerTeamOption } from "@/data/groupSettingsBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -26,6 +26,17 @@ export function PrayerTeamSection() {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
+  // Back from the web's Teams page, on a platform where the in-app browser resolves on open.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") latestRefresh.current();
+    });
+    return () => subscription.remove();
+  }, []);
 
   const setting = state.status === "ready" ? state.data : null;
   const teams = setting?.teams ?? [];
@@ -58,7 +69,24 @@ export function PrayerTeamSection() {
     setNotice({ ok: true, message: teamId ? "Prayer team turned on." : "Prayer team turned off." });
   }
 
-  function turnOn(team: PrayerTeamOption) {
+  // The people confirmed are read now: another leader may have changed the team since the page opened.
+  async function turnOn(chosenTeam: PrayerTeamOption) {
+    setSaving(true);
+    setNotice(null);
+    const fresh = await backend.prayerTeamSetting(viewer, group.groupId).catch(() => null);
+    setSaving(false);
+    if (!fresh) {
+      setNotice({ ok: false, message: "Couldn't load the team. Try again." });
+      return;
+    }
+    updateData(() => fresh);
+    // Another leader turned one on meanwhile; the page now shows it.
+    if (fresh.currentId) return;
+    const team = fresh.teams.find((t) => t.id === chosenTeam.id);
+    if (!team) {
+      setNotice({ ok: false, message: "That team was deleted. Choose another team." });
+      return;
+    }
     if (team.memberNames.length + team.hiddenCount === 0) {
       void save(team.id);
       return;
@@ -112,7 +140,7 @@ export function PrayerTeamSection() {
             disabled={saving}
             testID="prayer-team"
           />
-          <Button label="Turn on prayer team" disabled={saving} onPress={() => turnOn(chosen)} />
+          <Button label="Turn on prayer team" disabled={saving} onPress={() => void turnOn(chosen)} />
         </>
       ) : null}
     </View>

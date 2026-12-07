@@ -31,6 +31,13 @@ export function Permissions() {
   );
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const editor = `/g/${group.groupId}/group/settings/permission`;
+  // Counts each opening, so a save that finishes after its editor was closed and the same person
+  // opened again does not close the new editor.
+  const [opening, setOpening] = useState(0);
+  const latestOpening = useRef(opening);
+  useEffect(() => {
+    latestOpening.current = opening;
+  });
   const selection = useSelection<string>((id) => (id === NEW ? editor : { pathname: editor, params: { id } }) as Href);
 
   // Back from the editor, its message shows and the list reads again.
@@ -52,6 +59,7 @@ export function Permissions() {
   const people = state.status === "ready" ? splitPeople(state.data) : null;
   const open = (id: string) => {
     setNotice(null);
+    if (id !== selection.selected) setOpening((n) => n + 1);
     selection.open(id);
   };
   const editing = selection.selected && selection.selected !== NEW ? (people?.holders.find((p) => p.id === selection.selected) ?? null) : null;
@@ -101,13 +109,13 @@ export function Permissions() {
               showEditor && openId ? (
                 <DetailPane>
                   <PermissionsEditor
-                    key={openId}
+                    key={`${openId}:${opening}`}
                     editing={editing}
                     candidates={people.candidates}
                     onSaved={() => {
                       setNotice({ ok: true, message: "Permissions saved." });
-                      // Another member may have been opened while this save ran.
-                      selection.clearIf(openId);
+                      // Another editor may have been opened while this save ran.
+                      if (latestOpening.current === opening) selection.clearIf(openId);
                       refresh();
                     }}
                     onFailed={refresh}

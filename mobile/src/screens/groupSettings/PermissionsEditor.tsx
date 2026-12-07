@@ -85,6 +85,10 @@ export function PermissionsEditor({
   // Every permission a save has tried to change. A failed save may have landed some of its writes,
   // so a retry applies the ticks to these too, not only to what differs from the opened grants.
   const attempted = useRef<Set<GroupPermission>>(new Set());
+  // After a failed save the grants on screen may be missing writes that landed, so Save waits for
+  // a read that replaces them; saving against them could write nothing and report success.
+  const [failedOn, setFailedOn] = useState<PermissionPerson | null>(null);
+  const stale = failedOn !== null && failedOn === person;
 
   function toggle(permission: GroupPermission) {
     setTicks((held) => {
@@ -96,7 +100,7 @@ export function PermissionsEditor({
   }
 
   async function save() {
-    if (!person || busy.current) return;
+    if (!person || busy.current || stale) return;
     busy.current = true;
     setSaving(true);
     setNotice(null);
@@ -117,6 +121,7 @@ export function PermissionsEditor({
       return;
     }
     setNotice({ ok: false, message: result.message });
+    setFailedOn(person);
     onFailed();
   }
 
@@ -166,10 +171,11 @@ export function PermissionsEditor({
       </RowGroup>
       <Button
         label={saving ? "Saving…" : "Save permissions"}
-        disabled={saving || !canSave(editing !== null, person !== null, ticks.size)}
+        disabled={saving || stale || !canSave(editing !== null, person !== null, ticks.size)}
         onPress={() => void save()}
         testID="permissions-save"
       />
+      {stale ? <Button kind="secondary" label="Load the latest permissions" onPress={onFailed} testID="permissions-reload" /> : null}
       {onCancel ? <Button kind="secondary" label="Cancel" disabled={saving} onPress={onCancel} /> : null}
     </View>
   );

@@ -6,6 +6,7 @@ import { Alert, StyleSheet, View, type TextInputInstance } from "react-native";
 import type { GroupDetails } from "@/data/groupSettingsBackend";
 import { useGroup } from "@/member/GroupContext";
 import { markGroupsChanged } from "@/member/groupsChanged";
+import { groupAreasChanged } from "@/screens/groupAreas";
 import { backend } from "@/services";
 import { ROWS as CALENDAR_SUBSCRIPTION_ROWS } from "@/shared/calendarSubscriptionRows";
 import type { DetailsFields } from "@/shared/detailsChanges";
@@ -105,6 +106,7 @@ function DetailsForm({ details }: { details: GroupDetails }) {
     setSaved((held) => savedAfter(held, sent, landed));
     // The group's name and color are on the switcher and the tabs, which read the groups again.
     if ((sent.group && landed.includes("group")) || (sent.color && landed.includes("color"))) markGroupsChanged();
+    if (result.ok && sent.settings?.supper_club_enabled !== undefined) groupAreasChanged();
     setNotice(result.ok ? { ok: true, message: "Group saved." } : { ok: false, message: result.message });
   }
 
