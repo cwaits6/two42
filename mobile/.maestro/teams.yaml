@@ -140,8 +140,9 @@ appId: app.two42.mobile
           id: "roster-menu-.*"
           index: 0
       - tapOn: "Make team lead"
+      # The row is read as one: the name, then Team lead.
       - extendedWaitUntil:
-          visible: "Team lead.*"
+          visible: ".*, Team lead"
           timeout: 30000
       - takeScreenshot: ${SHOT}-5-roster
       - tapOn:
