@@ -24,6 +24,8 @@ sources:
   - "app/api/supper-club/suppers/[supperId]/move/**"
   - "supabase/functions/send-supper-reminders/**"
   - "supabase/functions/_shared/supper-reminders.ts"
+  - "mobile/src/app/(member)/g/[groupId]/group/supper-club/**"
+  - "mobile/src/screens/supperClub/**"
 ---
 
 ## How a Supper club works
@@ -65,3 +67,14 @@ After sign-ups close, **Withdraw from this rotation** frees your seats at the su
 If a leader deletes a date, everyone at that date's suppers gets an email saying their supper is off. The leader who deletes it gets no email, and neither do people who turned off Supper club emails.
 
 When a leader ends the rotation, you keep seeing your tables, replies stop, and no new supper emails go out. An email already on its way can still arrive.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Supper club** is on its **Group** tab when the group has it on:
+
+- While sign-ups are open: **Sign up**, or **Sign up again**, then **Change sign-up** or **Withdraw**.
+- Once tables are published: your suppers with **Going** or **Not going**, **Add to calendar** for one supper, and **Calendar link**. If you're not at a table, **Join the waiting list**.
+- A host gets **What guests bring**, **Can't host this supper**, **Move supper** and **Change length**.
+- **Withdraw from this rotation** after sign-ups close.
+
+See [iPhone app](/docs/run/iphone-app#supper-club).

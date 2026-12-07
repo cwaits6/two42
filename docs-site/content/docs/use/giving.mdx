@@ -5,6 +5,10 @@ sources:
   - "app/g/[groupId]/give/**"
   - "components/giving/**"
   - "lib/giving/**"
+  - "mobile/src/app/(member)/g/[groupId]/group/give/**"
+  - "mobile/src/screens/GiveFundCard.tsx"
+  - "mobile/src/screens/GiveMethod.tsx"
+  - "mobile/src/screens/giveActions.ts"
 ---
 
 ## What a fund is
@@ -84,3 +88,7 @@ To put it back on Give, a leader of the group or a member with **Manage giving**
 4. Selects **Confirm fund**, then confirms.
 
 Only a leader or a member with **Manage giving** can confirm a fund. A fund that was retired stays retired after it's confirmed, until one of them reopens it.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Give** is on its **Group** tab and lists the same funds. Each payment method has one button: **Open Venmo**, with an optional **Amount**, **Open PayPal** and **Open Cash App** open that app, or the browser, and **Copy** copies a Zelle or Apple / Google Pay account. **Manage funds** opens Give on the web, where funds are added, edited and confirmed. See [iPhone app](/docs/run/iphone-app#give).

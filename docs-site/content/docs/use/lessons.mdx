@@ -5,6 +5,10 @@ sources:
   - "app/g/[groupId]/lectures/**"
   - "components/lessons/**"
   - "lib/lessons.ts"
+  - "mobile/src/app/(member)/g/[groupId]/group/lessons/**"
+  - "mobile/src/screens/LessonDetail.tsx"
+  - "mobile/src/screens/lessonLibrary.ts"
+  - "mobile/src/screens/watchLesson.ts"
 ---
 
 ## Find a lesson
@@ -59,3 +63,7 @@ Select **Manage series** on the Lessons page to see every series with its teache
 - **Add series**: enter a **Series name** and an optional **Teacher**, then select **Add series**.
 - **Edit**: change the name or teacher. Turn on **Past series** when the series has finished; it then shows under **Past series** on the Lessons page. Select **Save series**.
 - **Delete series**: on the series' edit page, select **Delete series** and confirm. Its lessons stay, but no longer belong to a series.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Lessons** is on its **Group** tab, with **By series** or **All lessons**, and a lesson's page has its recording, **Lesson summary**, **More from** its series and **View series**. **Watch on YouTube** opens the YouTube app, or the browser when it isn't installed; the recording doesn't play inside two42. **Watch recording** opens any other recording in a browser inside the app. Adding and editing lessons and series is on the web only. See [iPhone app](/docs/run/iphone-app#lessons).

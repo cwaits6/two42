@@ -15,6 +15,14 @@ sources:
   - "supabase/functions/_shared/event-*.ts"
   - "supabase/functions/_shared/email-html.ts"
   - "supabase/functions/_shared/expo-push.ts"
+  - "mobile/src/app/(member)/g/[groupId]/calendar/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/calendar/[eventId].tsx"
+  - "mobile/src/app/(member)/subscribe-calendar.tsx"
+  - "mobile/src/screens/calendar/**"
+  - "mobile/src/screens/EventDetail.tsx"
+  - "mobile/src/screens/addToCalendar.ts"
+  - "mobile/src/app/(member)/profile/notifications.tsx"
+  - "mobile/src/push/**"
 ---
 
 ## Open the calendar
@@ -60,7 +68,7 @@ Whether you get one depends on three things:
 
 An event that doesn't ask for replies has nobody to remind, so it sends no reminders.
 
-The two42 phone app isn't out yet. Once it is, each reminder will also come to your phone, with the event's name, date and place; tapping it will open the event. Turning off **Event reminders** in the app's settings will stop them on that phone. The phone will get a reminder only when the email goes out, so turning off **Email me event reminders** will stop both.
+The two42 iPhone app is in testing with a closed group through TestFlight. With its notifications on, each reminder also comes to your phone, with the event's name, date and place; tapping it opens the event. Turning off **Event reminders** under **Notifications** in the app's profile menu stops them on that phone. The phone gets a reminder only when the email goes out, so turning off **Email me event reminders** stops both. See [iPhone app](/docs/run/iphone-app).
 
 If the email service asks two42 to slow down, the reminder waits a moment and is sent again, so nobody gets it twice. It can still fail to go out.
 
@@ -107,3 +115,14 @@ Fill in the event and select **Save event**. Fields marked \* are required: **Ti
 Turn on **Repeats**, then choose **How often** (**Daily**, **Weekly**, **Monthly** or **Yearly**) and when it **Ends**: **Never**, **After a number of times**, or **On a date**.
 
 To change a repeating event, open the date and select **Edit event**. Under **Repeating event**, choose **This date only** or **Every date**, make the change, and select **Save changes**. **Delete event** asks the same: **This date only**, or **All dates** followed by **Delete all dates**. Members see moved and deleted dates in the next week as a notice on Home.
+
+## In the iPhone app
+
+**Calendar** is a tab in the app, with **Month**, **Week** and **List**. It opens in **List** until you pick another view, and then remembers your choice on that phone.
+
+- Reply with **Going**, **Maybe** or **Can't go** in **List** or on the event's page, which lists **Who's coming**.
+- **Add to calendar** on an event's page opens the iPhone's new-event form, filled in with the date.
+- **Subscribe** offers **All my groups** or one group, and on an event's page **This event**. As on the web, it makes a new link and your earlier subscriptions stop updating.
+- Leaders and members with **Manage calendar** add, edit and delete events in the app. See [Events](/docs/administer/events#in-the-iphone-app).
+
+See [iPhone app](/docs/run/iphone-app#calendar).

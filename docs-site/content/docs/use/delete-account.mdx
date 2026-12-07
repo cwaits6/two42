@@ -7,6 +7,7 @@ sources:
   - "lib/account/deletion.ts"
   - "lib/account/deletionCopy.ts"
   - "lib/account/deletionOutcomes.ts"
+  - "mobile/src/app/(member)/profile/delete-account.tsx"
 ---
 
 ## Before you start
@@ -55,3 +56,7 @@ If you were the only person serving on a future date, that date opens up again a
 ## Delete someone else's account
 
 A church admin can delete another person's account, including someone still waiting for approval, with **Delete account** in the members list. The confirmation shows the same **What goes** and **What stays** lists, with funds and groups counted rather than named. See [Members and households](/docs/administer/members-and-households).
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. Open the profile menu, then **Settings**, and select **Delete my account**. The page, **Delete your account?**, has the same **What goes** and **What stays** lists. **Delete my account** at the end asks once more, "You can't undo this.", then deletes the account and signs the app out. If the delete fails, the app says why and you stay signed in. A church's only church admin sees no delete button. See [iPhone app](/docs/run/iphone-app#the-profile-menu).

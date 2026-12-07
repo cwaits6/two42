@@ -7,6 +7,10 @@ sources:
   - "lib/account/export.ts"
   - "app/api/feedback/**"
   - "lib/supperClub/notify.ts"
+  - "mobile/src/app/(member)/profile/settings.tsx"
+  - "mobile/src/app/(member)/profile/notifications.tsx"
+  - "mobile/src/app/(member)/profile/feedback.tsx"
+  - "mobile/src/screens/account/**"
 ---
 
 ## Open Settings
@@ -84,3 +88,15 @@ It doesn't include your photo, prayers you responded to, funds you're second on,
 ## Find help, privacy and terms
 
 The links at the bottom of Settings open **Help**, which starts an email to the two42 team, and the **Privacy** and **Terms** pages.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Settings** and **Notifications** are in its profile menu.
+
+- **Notifications** has this phone's **Event reminders** and **Announcements** switches and, under **Email**, the same three email switches as here. Changing one in the app changes it on the web too.
+- **Settings** has **Change password** and **Change email**, with the same steps.
+- **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.
+- **Download my data** builds `my-two42-data.json` and opens the iPhone's share sheet, to save it to Files or send it on.
+- There is no **Text size**; the app follows the iPhone's own text size and its **Light** or **Dark** setting.
+
+See [iPhone app](/docs/run/iphone-app#the-profile-menu).

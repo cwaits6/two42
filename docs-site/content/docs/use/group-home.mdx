@@ -15,6 +15,11 @@ sources:
   - "lib/groups/groupHomeReads.ts"
   - "lib/groups/home.ts"
   - "lib/supperClub/nextSupper.ts"
+  - "mobile/src/app/(member)/g/[groupId]/(home)/index.tsx"
+  - "mobile/src/app/(member)/no-group.tsx"
+  - "mobile/src/screens/AllGroupsHome.tsx"
+  - "mobile/src/screens/home/**"
+  - "mobile/src/screens/homeCards/**"
 ---
 
 ## Open Home
@@ -82,3 +87,9 @@ With two or more groups, Home shows:
 - **Your groups**: a card for each group with its next event, and its number of announcements and open prayer requests. Select a card to open the group.
 - **This week**: the events in the next 7 days across all your groups. If there are none, it says **Nothing on the calendar this week.**
 - **Find a group**, beside **Your groups**, when your church lets members find groups.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. **Home** is its first tab, and shows a group's Home with the same parts as here: **Starting now**, changed dates, **Your next supper**, your serving cards, **This week** with **Going**, **Maybe** and **Can't go** on its rows, **New in the group** and **Prayer**. A lesson under **New in the group**, and **Watch the recording**, open Lessons on the web. **All announcements** opens the group's announcements. The **To do** list is on the web only.
+
+With **All groups** chosen at the top, Home shows a card for each of your groups with its next event and its number of announcements and open prayer requests, and **Find a group** beside **Your groups** when your church lets members find groups. See [iPhone app](/docs/run/iphone-app#home).

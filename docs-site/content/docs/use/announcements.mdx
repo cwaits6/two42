@@ -7,6 +7,11 @@ sources:
   - "lib/announcements.ts"
   - "supabase/functions/send-announcement-pushes/**"
   - "supabase/functions/_shared/announcement-pushes.ts"
+  - "mobile/src/app/(member)/g/[groupId]/(home)/announcements/**"
+  - "mobile/src/screens/AnnouncementCard.tsx"
+  - "mobile/src/screens/AnnouncementDetail.tsx"
+  - "mobile/src/app/(member)/profile/notifications.tsx"
+  - "mobile/src/push/**"
 ---
 
 ## Read announcements
@@ -15,7 +20,7 @@ Select **Announcements** in the menu. The page lists the group's published annou
 
 Recent announcements also show under **New in the group** on the group's [Home](/docs/use/group-home#new-in-the-group).
 
-Announcements aren't emailed. The two42 phone app isn't out yet. Once it is, members who use it will get each new announcement on their phone within 5 minutes of it being published, with its title and the group's name; tapping it will open the announcement. A scheduled announcement will come when it's published, and whoever added it won't get it. Turning off **Announcements** in the app's settings will stop them on that phone.
+Announcements aren't emailed. The two42 iPhone app is in testing with a closed group through TestFlight. In the app, **Announcements** is on the **Group** tab and lists the group's published announcements; select one to read it. With the app's notifications on, members get each new announcement on their phone within 5 minutes of it being published, with its title and the group's name; tapping it opens the announcement. A scheduled announcement comes when it's published, and whoever added it doesn't get it. Turning off **Announcements** under **Notifications** in the app's profile menu stops them on that phone. See [iPhone app](/docs/run/iphone-app).
 
 ## Add an announcement
 
