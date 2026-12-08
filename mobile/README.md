@@ -248,11 +248,10 @@ can skip one. A run waiting for a macOS runner is not stuck: GitHub sometimes
 has none free for hours, and a part's time limit starts only when it gets one.
 
 A published release builds for TestFlight only after a full run of the
-release commit has passed. `mobile-testflight.yml` first looks for one (a
-nightly or by-hand run of that commit, or an earlier TestFlight run's); with
-none, it starts the full run itself and builds only if every part and the
-checks job pass. A run found already passed counts only if its checks job
-passed too.
+release commit has passed, every part and the checks job.
+`mobile-testflight.yml` first looks for one (a nightly or by-hand run of that
+commit, or an earlier TestFlight run's); with none, it starts the full run
+itself and builds only if that run passes.
 
 ### When one fails
 
