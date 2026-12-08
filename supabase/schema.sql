@@ -3658,6 +3658,23 @@ $$;
 ALTER FUNCTION "public"."profiles_own_event_reminders"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."profiles_own_group_announcements_email"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if auth.uid() is not null and auth.uid() is distinct from old.id then
+    raise exception 'only the person can change their own announcement email setting'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."profiles_own_group_announcements_email"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."profiles_own_supper_club_email"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -8222,6 +8239,7 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "title" "text",
     "suffix" "text",
     "has_login" boolean DEFAULT true NOT NULL,
+    "email_group_announcements" boolean DEFAULT true NOT NULL,
     CONSTRAINT "profiles_birth_day_check" CHECK ((("birth_day" >= 1) AND ("birth_day" <= 31))),
     CONSTRAINT "profiles_birth_month_check" CHECK ((("birth_month" >= 1) AND ("birth_month" <= 12))),
     CONSTRAINT "profiles_birth_year_check" CHECK ((("birth_year" >= 1900) AND ("birth_year" <= 2100))),
@@ -8257,6 +8275,10 @@ COMMENT ON COLUMN "public"."profiles"."suffix" IS 'Part of the name everywhere a
 
 
 COMMENT ON COLUMN "public"."profiles"."has_login" IS 'False for a member a leader added who has no way to sign in. Set only by handle_new_user(); no client can change it.';
+
+
+
+COMMENT ON COLUMN "public"."profiles"."email_group_announcements" IS 'False stops announcement emails to this person. Separate from email_announcements, which is the serving switch; only the person can change it.';
 
 
 
@@ -8986,6 +9008,29 @@ CREATE TABLE IF NOT EXISTS "public"."push_devices" (
 
 
 ALTER TABLE "public"."push_devices" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."queued_emails" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid",
+    "announcement_id" "uuid",
+    "payload" "jsonb" NOT NULL,
+    "idempotency_key" "text" NOT NULL,
+    "send_after" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "expires_at" timestamp with time zone NOT NULL,
+    "claimed_at" timestamp with time zone,
+    "attempts" smallint DEFAULT 0 NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "queued_emails_expires_after_created" CHECK (("expires_at" > "created_at"))
+);
+
+
+ALTER TABLE "public"."queued_emails" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."queued_emails" IS 'Emails waiting to be sent: new announcements, and emails Resend refused for its quota. Deleted once sent or expired. Service key only.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."records_child_suggestions" (
@@ -10298,6 +10343,16 @@ ALTER TABLE ONLY "public"."push_devices"
 
 
 
+ALTER TABLE ONLY "public"."queued_emails"
+    ADD CONSTRAINT "queued_emails_idempotency_key_unique" UNIQUE ("idempotency_key");
+
+
+
+ALTER TABLE ONLY "public"."queued_emails"
+    ADD CONSTRAINT "queued_emails_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."records_child_suggestions"
     ADD CONSTRAINT "records_child_suggestions_id_org_id_key" UNIQUE ("id", "org_id");
 
@@ -10970,6 +11025,18 @@ CREATE INDEX "push_devices_org_profile_idx" ON "public"."push_devices" USING "bt
 
 
 
+CREATE INDEX "queued_emails_announcement_id_idx" ON "public"."queued_emails" USING "btree" ("announcement_id", "org_id") WHERE ("announcement_id" IS NOT NULL);
+
+
+
+CREATE INDEX "queued_emails_org_due_idx" ON "public"."queued_emails" USING "btree" ("org_id", "send_after");
+
+
+
+CREATE INDEX "queued_emails_profile_id_idx" ON "public"."queued_emails" USING "btree" ("profile_id", "org_id") WHERE ("profile_id" IS NOT NULL);
+
+
+
 CREATE INDEX "records_child_suggestions_decided_by_idx" ON "public"."records_child_suggestions" USING "btree" ("decided_by") WHERE ("decided_by" IS NOT NULL);
 
 
@@ -11426,6 +11493,10 @@ CREATE OR REPLACE TRIGGER "profiles_member_without_account_email" BEFORE UPDATE 
 
 
 CREATE OR REPLACE TRIGGER "profiles_own_event_reminders" BEFORE UPDATE OF "email_event_reminders" ON "public"."profiles" FOR EACH ROW WHEN (("old"."email_event_reminders" IS DISTINCT FROM "new"."email_event_reminders")) EXECUTE FUNCTION "public"."profiles_own_event_reminders"();
+
+
+
+CREATE OR REPLACE TRIGGER "profiles_own_group_announcements_email" BEFORE UPDATE OF "email_group_announcements" ON "public"."profiles" FOR EACH ROW WHEN (("old"."email_group_announcements" IS DISTINCT FROM "new"."email_group_announcements")) EXECUTE FUNCTION "public"."profiles_own_group_announcements_email"();
 
 
 
@@ -12191,6 +12262,21 @@ ALTER TABLE ONLY "public"."push_devices"
 
 ALTER TABLE ONLY "public"."push_devices"
     ADD CONSTRAINT "push_devices_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."queued_emails"
+    ADD CONSTRAINT "queued_emails_announcement_fkey" FOREIGN KEY ("announcement_id", "org_id") REFERENCES "public"."announcements"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."queued_emails"
+    ADD CONSTRAINT "queued_emails_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."queued_emails"
+    ADD CONSTRAINT "queued_emails_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -13746,6 +13832,10 @@ CREATE POLICY "org isolation" ON "public"."push_devices" AS RESTRICTIVE TO "auth
 
 
 
+CREATE POLICY "org isolation" ON "public"."queued_emails" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."records_child_suggestions" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -13956,6 +14046,9 @@ ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."push_devices" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."queued_emails" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."records_child_suggestions" ENABLE ROW LEVEL SECURITY;
@@ -14582,6 +14675,12 @@ GRANT ALL ON FUNCTION "public"."profiles_member_without_account_email"() TO "ser
 GRANT ALL ON FUNCTION "public"."profiles_own_event_reminders"() TO "anon";
 GRANT ALL ON FUNCTION "public"."profiles_own_event_reminders"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."profiles_own_event_reminders"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."profiles_own_group_announcements_email"() TO "anon";
+GRANT ALL ON FUNCTION "public"."profiles_own_group_announcements_email"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."profiles_own_group_announcements_email"() TO "service_role";
 
 
 
@@ -15339,6 +15438,11 @@ GRANT SELECT("has_login") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
+GRANT SELECT("email_group_announcements") ON TABLE "public"."profiles" TO "anon";
+GRANT SELECT("email_group_announcements") ON TABLE "public"."profiles" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."families_directory" TO "anon";
 GRANT ALL ON TABLE "public"."families_directory" TO "authenticated";
 GRANT ALL ON TABLE "public"."families_directory" TO "service_role";
@@ -15637,6 +15741,10 @@ GRANT UPDATE("event_reminders") ON TABLE "public"."push_devices" TO "authenticat
 
 
 GRANT UPDATE("announcements") ON TABLE "public"."push_devices" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."queued_emails" TO "service_role";
 
 
 
