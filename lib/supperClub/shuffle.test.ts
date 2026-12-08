@@ -364,6 +364,13 @@ describe("draft warnings and manual changes", () => {
     expect(draftWarnings(fixed, settings).tables[a.key].noHost).toBe(false);
   });
 
+  it("keeps an empty held table when a party moves between other tables", () => {
+    const empty = { ...a, key: "held", tableId: "past", partyIds: [], hosts: [] };
+    const withHeld: Draft = { ...draft, tables: [...draft.tables, empty] };
+    const guest = b.partyIds.find((id) => id !== b.hosts[0].partyId)!;
+    expect(moveParty(withHeld, b.key, guest, a.key).tables.some((t) => t.key === "held")).toBe(true);
+  });
+
   it("asks for no host at a supper already held, which keeps the host it had", () => {
     const rotating = input(parties, { format: "same_table_rotating" });
     const published: Draft = {

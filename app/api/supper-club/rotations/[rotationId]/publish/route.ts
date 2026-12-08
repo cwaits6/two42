@@ -26,9 +26,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ rot
   const orgId = await resolveRequestOrgId(supabase, { label: "Supper club publish" });
   if (!orgId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = (await request.json().catch(() => null)) as { draft?: unknown } | null;
+  // Only an empty body takes the unchecked path; a body that fails to parse must not publish unconfirmed tables.
+  const text = await request.text().catch(() => null);
+  if (text === null) return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
+  let body: unknown = null;
+  if (text.trim() !== "") {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
+    }
+  }
   const named = body !== null && typeof body === "object" && "draft" in body;
-  const draft = named ? body.draft : undefined;
+  const draft = named ? (body as { draft: unknown }).draft : undefined;
   if (named && (draft === null || typeof draft !== "object" || Array.isArray(draft))) {
     return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
   }

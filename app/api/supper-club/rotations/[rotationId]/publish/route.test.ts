@@ -91,6 +91,21 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("refuses a body that is not JSON rather than publishing the tables unconfirmed", async () => {
+    const res = await POST(new Request("https://two42.example", { method: "POST", body: '{"draft":{"tab' }), {
+      params: Promise.resolve({ rotationId: ROTATION }),
+    });
+    expect(res.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("publishes the saved draft unchecked when the request has no body", async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    notifyTablesPublished.mockResolvedValue({ sent: 0, failed: 0, queued: 0 });
+    expect((await publish()).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION });
+  });
+
   it("404s a malformed rotation id before any query", async () => {
     expect((await publish("nope")).status).toBe(404);
     expect(rpc).not.toHaveBeenCalled();

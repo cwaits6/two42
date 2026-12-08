@@ -652,7 +652,8 @@ function without(t: DraftTable, partyId: string): DraftTable {
 
 /**
  * Moves a party to another table. A host who moves leaves their dates with no
- * host; a table the last party leaves is gone, since publish refuses an empty one.
+ * host; a table the last party leaves is gone, since publish refuses an empty
+ * one. Other empty tables stay: they are held tables whose parties withdrew.
  */
 export function moveParty(draft: Draft, fromKey: string, partyId: string, toKey: string): Draft {
   if (fromKey === toKey) return draft;
@@ -667,7 +668,7 @@ export function moveParty(draft: Draft, fromKey: string, partyId: string, toKey:
         if (t.key === toKey) return { ...t, partyIds: [...t.partyIds, partyId] };
         return t;
       })
-      .filter((t) => t.partyIds.length > 0)
+      .filter((t) => t.key !== fromKey || t.partyIds.length > 0)
   );
 }
 
