@@ -211,6 +211,9 @@ describe("ManageSeries", () => {
     expect(screen.getByText("Ada · 1 lesson · Past series")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Romans, Ada · 1 lesson · Past series"));
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/g1/group/lessons/series-form", params: { id: "s1" } });
+    expect(screen.getByLabelText("Romans, Ada · 1 lesson · Past series").props.accessibilityActions).toEqual([
+      { name: "action", label: "Actions for Romans" },
+    ]);
   });
 
   it("carries Add series in the empty state", async () => {

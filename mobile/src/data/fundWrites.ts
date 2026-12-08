@@ -222,13 +222,17 @@ export async function saveFund(
   // Last, so a fund goes back on Give only with what the leader was shown saved.
   if (confirm) {
     try {
-      const result = await client
+      // A recipient who left since the save pauses the fund again, and that pause must stand.
+      const update = client
         .from("giving_funds")
         .update({ needs_review: false, updated_at: new Date().toISOString() })
         .eq("org_id", viewer.orgId)
         .eq("group_id", groupId)
         .eq("id", id)
-        .select("id");
+        .eq("steward_id", payload.steward_id);
+      const result = await (
+        payload.co_steward_id ? update.eq("co_steward_id", payload.co_steward_id) : update.is("co_steward_id", null)
+      ).select("id");
       if (!changedRow(result)) {
         return refuse("Fund confirm failed", "confirm the fund", "giving_funds_confirm", result.error ?? { code: "no_rows" }, { id });
       }
@@ -249,13 +253,15 @@ export async function setFundLive(
 ): Promise<WriteResult> {
   const action = live ? "reopen the fund" : "retire the fund";
   try {
-    const result = await client
+    const update = client
       .from("giving_funds")
       .update({ ...(live ? reopenedFund(fund.retire_on, today) : { is_active: false }), updated_at: new Date().toISOString() })
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId)
-      .eq("id", fund.id)
-      .select("id");
+      .eq("id", fund.id);
+    // Reopening may clear the last day, so it must still be the one that was read.
+    const guarded = !live ? update : fund.retire_on ? update.eq("retire_on", fund.retire_on) : update.is("retire_on", null);
+    const result = await guarded.select("id");
     if (!changedRow(result)) {
       logError("Fund live change failed", result.error ?? { code: "no_rows" }, { route: EDIT_ROUTE, step: "giving_funds_live" });
       return { ok: false, message: failureMessage(action) };

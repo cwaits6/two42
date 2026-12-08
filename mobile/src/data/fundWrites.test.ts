@@ -123,6 +123,8 @@ describe("saveFund", () => {
       "giving_funds:update",
     ]);
     expect(statements[3].values).toEqual({ needs_review: false, updated_at: expect.any(String) });
+    expect(has(statements[3], "eq", "steward_id", "u1")).toBe(true);
+    expect(has(statements[3], "is", "co_steward_id", null)).toBe(true);
     expect(has(statements[0], "eq", "id", "f1")).toBe(true);
     expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
   });
@@ -181,6 +183,14 @@ describe("setFundLive", () => {
     const { client, statements } = recordingClient(() => ok([{ id: "f1" }]));
     await setFundLive(client, viewer, "g1", { id: "f1", retire_on: "2027-01-01" }, true, "2027-06-09");
     expect(statements[0].values).toEqual({ is_active: true, retire_on: null, updated_at: expect.any(String) });
+  });
+
+  it("reopens only while the last day is the one that was read", async () => {
+    const { client, statements } = recordingClient(() => ok([{ id: "f1" }]));
+    await setFundLive(client, viewer, "g1", { id: "f1", retire_on: "2027-01-01" }, true, "2027-06-09");
+    await setFundLive(client, viewer, "g1", { id: "f1", retire_on: null }, true, "2027-06-09");
+    expect(has(statements[0], "eq", "retire_on", "2027-01-01")).toBe(true);
+    expect(has(statements[1], "is", "retire_on", null)).toBe(true);
   });
 
   it("refuses when no row matched", async () => {

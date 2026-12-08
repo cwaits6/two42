@@ -102,6 +102,8 @@ function Form({ read }: { read: FundFormRead }) {
   const [pending, setPending] = useState<"save" | "live" | "delete" | null>(null);
   // A new fund whose methods failed: saving again saves it rather than adding a second one.
   const [savedId, setSavedId] = useState<string | null>(null);
+  // A save that failed part way has still stored the last day, and Reopen goes by the stored one.
+  const [storedRetireOn, setStoredRetireOn] = useState(fund?.retire_on ?? null);
   const busy = pending !== null;
   // The header button stays live for a tap that lands before it shows as disabled.
   const sending = useRef(false);
@@ -182,7 +184,10 @@ function Form({ read }: { read: FundFormRead }) {
       setPending(null);
       if (result.id && !fundId) setSavedId(result.id);
       // Part of the write landed, so Give reads again.
-      if (result.changed) fundSession.wrote(group.groupId, null);
+      if (result.changed) {
+        setStoredRetireOn(payload.retire_on);
+        fundSession.wrote(group.groupId, null);
+      }
       setFailure(result.message);
       return;
     }
@@ -210,7 +215,7 @@ function Form({ read }: { read: FundFormRead }) {
     sending.current = true;
     setPending("live");
     setFailure(null);
-    const result = await backend.setFundLive(viewer, group.groupId, fund, live, todayIn(viewer.timeZone));
+    const result = await backend.setFundLive(viewer, group.groupId, { id: fund.id, retire_on: storedRetireOn }, live, todayIn(viewer.timeZone));
     if (!result.ok) {
       sending.current = false;
       setPending(null);

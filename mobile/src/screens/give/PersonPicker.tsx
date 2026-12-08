@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useStore } from "@/shared/store";
 import { colors } from "@/theme/tokens";
@@ -18,6 +18,8 @@ export function PersonPicker() {
   const router = useRouter();
   const pick = useStore(personPicker);
   const [query, setQuery] = useState("");
+  // The members must not outlive the screen: a link here later, perhaps by another account, would list them.
+  useEffect(() => () => personPicker.set(null), []);
   const shown = pick ? matchingMembers(pick.members, query) : [];
   const offersNobody = !!pick?.nobody && !query.trim();
 

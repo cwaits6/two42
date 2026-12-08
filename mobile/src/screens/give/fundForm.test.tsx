@@ -7,6 +7,7 @@ import { PAYMENT_METHODS } from "@/shared/givingMethods";
 
 import { confirmMessage, FundForm, formStewardNames, pausedMessage } from "./FundForm";
 import { fundSession } from "./fundSession";
+import { PersonPicker } from "./PersonPicker";
 import { matchingMembers, personPicker } from "./pickPersonStore";
 
 const mockPush = jest.fn();
@@ -189,6 +190,20 @@ describe("FundForm", () => {
     expect(screen.getByTestId("fund-delete")).toBeTruthy();
   });
 
+  it("reopens by the last day a failed save stored", async () => {
+    mockGroup.isLeader = true;
+    api.fundForm.mockResolvedValue(formRead({ fund: fund({ is_active: false, retire_on: "2027-01-01" }) }));
+    api.saveFund.mockResolvedValue({ ok: false, message: "No methods.", changed: true, id: "f1" });
+    api.setFundLive.mockResolvedValue({ ok: true });
+    await show("f1");
+    await fireEvent(screen.getByTestId("fund-retire-on"), "valueChange", false);
+    await fireEvent.press(screen.getByLabelText("Save changes"));
+    await act(async () => {});
+    await fireEvent.press(screen.getByText("Reopen fund"));
+    await act(async () => {});
+    expect(api.setFundLive.mock.calls[0][2]).toEqual({ id: "f1", retire_on: null });
+  });
+
   it("reopens a retired fund and deletes a fund after asking", async () => {
     mockGroup.isLeader = true;
     api.fundForm.mockResolvedValue(formRead({ fund: fund({ is_active: false }) }));
@@ -223,6 +238,13 @@ describe("FundForm", () => {
 });
 
 describe("fund form words", () => {
+  it("forgets the members when the picker closes", async () => {
+    personPicker.set({ title: "Who receives it?", members, nobody: false, chosen: null, choose: jest.fn() });
+    await render(<PersonPicker />);
+    await screen.unmount();
+    expect(personPicker.get()).toBeNull();
+  });
+
   it("names a second person after the first one's first name", () => {
     expect(formStewardNames(members[0], members[1])).toBe("Henry & Chloe Mockingham");
     expect(formStewardNames(undefined, members[1])).toBe("");

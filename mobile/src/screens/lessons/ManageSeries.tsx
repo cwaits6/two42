@@ -89,6 +89,7 @@ export function ManageSeries() {
                 }
                 onPress={() => edit(series)}
                 accessibilityHint="Opens Edit series"
+                action={{ label: `Actions for ${series.name}`, onPress: () => openMenu(series) }}
               />
             ))}
           </RowGroup>
