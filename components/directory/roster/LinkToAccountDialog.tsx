@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { INVITE_LIMIT, type MemberAccountResponse } from "@/app/api/groups/[groupId]/members/[profileId]/response";
+import { type MemberAccountResponse } from "@/app/api/groups/[groupId]/members/[profileId]/response";
 import { failureMessage } from "@/lib/errorCopy";
 
 export interface LinkAccountCandidate {
@@ -33,7 +33,7 @@ interface LinkToAccountDialogProps {
 
 const MAX_RESULTS = 8;
 // The statuses the route answers with a meaning of its own.
-const KNOWN_FAILURES = { 400: "Choose an account in this church.", 429: INVITE_LIMIT };
+const KNOWN_FAILURES = { 400: "Choose an account in this church." };
 
 /** The accounts whose name contains every word typed, or none until something is typed. */
 export function matchingAccounts(accounts: LinkAccountCandidate[], query: string): LinkAccountCandidate[] {

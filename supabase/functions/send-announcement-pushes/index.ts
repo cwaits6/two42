@@ -1,10 +1,13 @@
 // Supabase Edge Function: send-announcement-pushes
 //
 // Pushes each announcement, once, to the phones of its group's members who
-// have Announcements on. Scheduled as "send-announcement-pushes" every 5
-// minutes by supabase/migrations/20261218000000_push_devices.sql; the claim
-// in announcement_push_sends keeps a rerun from pushing anything twice —
-// see _shared/announcement-pushes.ts.
+// have Announcements on, and queues its email to those with Email me
+// announcements on. Then sends what is due in queued_emails: those emails,
+// and any email Resend refused earlier for its quota. Scheduled as
+// "send-announcement-pushes" every 5 minutes by
+// supabase/migrations/20261218000000_push_devices.sql; the claim in
+// announcement_push_sends keeps a rerun from pushing anything twice — see
+// _shared/announcement-pushes.ts and _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
@@ -14,23 +17,67 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.9";
 import { serviceKeyCallerOnly } from "../_shared/caller-auth.ts";
 import {
+  type AnnouncementEmailBuilder,
   type AnnouncementPushesClient,
   runAnnouncementPushes,
 } from "../_shared/announcement-pushes.ts";
+import { announcementParagraphs } from "../_shared/announcement-text.ts";
+import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared/branding.ts";
+import { announcementEmail, greetingName } from "../_shared/email-html.ts";
+import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
+import { sendThroughResend } from "../_shared/resend.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
-import { listActiveOrgs, type OrgListClient } from "../_shared/orgs.ts";
+import { listActiveOrgs, type Org, type OrgListClient } from "../_shared/orgs.ts";
 import { logError, logInfo } from "../_shared/log.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SECRET_KEY = resolveServiceKey();
+const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
 // Optional: Expo accepts unauthenticated sends unless the project requires
 // an access token.
 const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") || undefined;
+// The app's one canonical host — the origin of every link in this mail.
+const SITE_URL = Deno.env.get("SITE_URL") || "https://two42.io";
+const EMAIL_FROM = Deno.env.get("EMAIL_FROM") || "two42 <noreply@two42.io>";
+const APP_NAME = Deno.env.get("APP_NAME") || "two42";
+const BRAND_COLOR = Deno.env.get("BRAND_COLOR") || "#B85C38";
+const BRANDING_DEFAULTS = {
+  displayName: APP_NAME,
+  accent: BRAND_COLOR,
+  platformAddress: parseAddress(EMAIL_FROM),
+};
 // Inside the 120 s pg_net timeout the job's migration sets, so the caller
-// records the response. An announcement not yet attempted by then is left
-// for a later firing.
+// records the response. An announcement not yet attempted by then, and an
+// email not yet sent, is left for a later firing.
 const DEADLINE_MS = 110_000;
+// Resend allows 10 requests a second per team.
+const SEND_SPACING_MS = 110;
+
+/** Per church, the Resend request body for one member's announcement email. */
+function announcementEmails(org: Org): AnnouncementEmailBuilder {
+  const branding = resolveEmailBranding(org.branding, BRANDING_DEFAULTS, org.id, org.org_email_domains[0] ?? null);
+  return (announcement, recipient) => {
+    const email = announcementEmail({
+      orgName: branding.orgName,
+      accent: branding.accent,
+      name: greetingName(recipient.preferredName, recipient.firstName),
+      groupName: announcement.groups?.name ?? null,
+      title: announcement.title,
+      paragraphs: announcementParagraphs(announcement.content),
+      announcementsUrl: `${SITE_URL}/g/${announcement.group_id}/announcements`,
+      settingsUrl: `${SITE_URL}/settings`,
+    });
+    // Raw REST body, so the Reply-To field is snake_case `reply_to`.
+    return {
+      from: formatFromHeader(branding.orgName, branding.fromAddress),
+      to: recipient.email,
+      subject: email.subject,
+      html: email.html,
+      ...(branding.replyTo ? { reply_to: branding.replyTo } : {}),
+    };
+  };
+}
 
 Deno.serve(serviceKeyCallerOnly(async () => {
   try {
@@ -48,13 +95,35 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       now: new Date(startedAt),
       pusher,
       remainingMs,
+      email: announcementEmails,
     });
     await pusher.finish();
 
+    let lastSendAt = 0;
+    const queue = await runQueuedEmails(supabase as unknown as QueuedEmailsClient, orgs, {
+      now: new Date(),
+      remainingMs,
+      send: async (email) => {
+        const wait = lastSendAt + SEND_SPACING_MS - Date.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        lastSendAt = Date.now();
+        return await sendThroughResend({
+          apiKey: RESEND_API_KEY,
+          refId: email.profile_id ?? email.id,
+          idempotencyKey: email.idempotency_key,
+          payload: email.payload,
+        });
+      },
+    });
+
     // A receipt error is only known after finish(), so it is not in run.
     const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
+    const failed = run.failed.length > 0 || run.failedItems.length > 0 || queue.failed.length > 0;
     // One line at most, and none for a firing that did nothing.
-    if (run.announcements > 0 || run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed) {
+    if (
+      run.announcements > 0 || run.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 ||
+      queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
+    ) {
       logInfo("announcement push run", {
         route: "send-announcement-pushes",
         ids: {
@@ -63,13 +132,18 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
-          orgsFailed: run.failed.length,
+          orgsFailed: run.failed.length + queue.failed.length,
           announcementsFailed: run.failedItems.length,
+          emailsQueued: run.emailsQueued,
+          emailsSent: queue.sent,
+          emailsDeferred: queue.deferred,
+          emailsExpired: queue.expired,
+          emailsDropped: queue.dropped,
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, pushes: pusher.totals }), {
-      status: run.failed.length > 0 || run.failedItems.length > 0 || pushesFailed ? 500 : 200,
+    return new Response(JSON.stringify({ ...run, pushes: pusher.totals, queue }), {
+      status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {

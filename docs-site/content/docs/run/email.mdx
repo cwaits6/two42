@@ -1,14 +1,12 @@
 ---
 title: Email
-description: How two42 sends email through Resend, which address it sends from, and the per-church daily limit.
+description: How two42 sends email through Resend, which address it sends from, and what happens when Resend's plan limit is reached.
 sources:
   - "lib/email/identity.ts"
   - "lib/email/sendingDomains.ts"
-  - "lib/email/quota.ts"
   - "lib/members/inviteLimits.ts"
   - "app/api/join/[token]/**"
   - "app/join/[token]/**"
-  - "supabase/functions/_shared/quota.ts"
   - "supabase/functions/_shared/branding.ts"
   - "lib/config.ts"
   - "lib/email/resend.ts"
@@ -16,13 +14,15 @@ sources:
   - "supabase/functions/_shared/resend.ts"
   - "supabase/functions/_shared/rate-limit.ts"
   - "supabase/templates/**"
+  - "lib/email/queue.ts"
+  - "supabase/functions/_shared/email-queue.ts"
 ---
 
 ## Who sends what
 
 Two senders are involved.
 
-- **Resend**, from the app and the edge functions: invites, setup links, approvals, serving emails, and event and serving reminders.
+- **Resend**, from the app and the edge functions: invites, setup links, approvals, announcements, serving emails, Supper club emails, and event and serving reminders.
 - **Supabase Auth**, through the SMTP sender configured in the Supabase dashboard: password-reset and email-change emails, in the templates from `supabase/templates/`. See [Configure Supabase Auth](/docs/run/deploy#configure-supabase-auth).
 
 ## Set up Resend
@@ -55,17 +55,14 @@ In this release church admins cannot claim a domain. The page that does it is tu
 
 Resend limits how many requests a second an account can send. When it answers that the rate limit was exceeded, two42 waits the time Resend states (a second when it states none) and sends the same email again under the same idempotency key, so Resend still sends it once. It tries up to three times, and gives up at once when Resend asks for a wait longer than five seconds. An email that still doesn't go out counts as failed, as before: the page says so, or a reminder job stops sending and a later firing the same day sends what it left. The monthly serving broadcast counts it as failed and moves on to the next person.
 
-Resend's daily and monthly quotas are not retried. Once one is reached, emails fail until it resets or you raise it in Resend; a reminder job stops sending for that run. The event and Supper club reminders run at 15:00, 16:00 and 17:00 UTC, and the hourly serving reminders every hour; a reminder still unsent after its day's last firing is not sent later.
+## When the Resend quota is reached
 
-## Set a church's daily email limit
+Every church sends through the one Resend account, so the limit is your Resend plan's: how many emails the account sends a day and a month. Resend's free plan allows 100 a day and 3,000 a month; check [Resend's pricing](https://resend.com/pricing) for current limits. The daily quota resets at midnight UTC. There is nothing to set in two42, and a bigger plan needs no change.
 
-Each church can send a limited number of emails a day. The default is 500. An operator changes it on the church's page under **Daily email limit**: enter a number in **Emails per day** and select **Save limit**. Setting 0 stops the counted emails.
+Resend doesn't hold an email it refuses for its quota, so two42 keeps it in a queue instead. Once Resend refuses one email, the server or job run that sent it puts its later emails straight into the queue until the next reset at midnight UTC. That covers every email two42 sends through Resend: announcements, invites, setup links, serving and Supper club emails, and the event, serving and Supper club reminders. The `send-announcement-pushes` job sends what is waiting, oldest first, every 5 minutes after the reset. When the monthly quota is used up, it tries again after each daily reset until the plan's month starts over. See [send-announcement-pushes](/docs/run/edge-functions#send-announcement-pushes).
 
-Counted against the limit, among others: invites a church admin sends from **Invite member** or **Import members**, the setup email someone gets after joining with an invite link, and the two emails that turn a member without an account into an account: the setup email from **Invite to two42** and the confirmation request from **Link to account**. Not counted: invites a household member sends, approval emails, and the confirmation sent when someone signs up to serve.
+The page that sent the email says it was sent. **Email the team** and the Supper club pages say how many went out and how many wait, for example "Email sent to 80 team members. 20 more go out when the daily email limit resets." If an email can't be kept, the page says it didn't go out, for example "3 didn't get it. Let them know the open dates."
 
-When an email would go over the limit:
+An email waits at most 35 days. One that is no use after a date waits only until then: a reminder until its event, supper or serving date, and an open-dates email until its last date.
 
-- **Invite member** sends nothing and says "The invite wasn't sent. Your church may have reached its daily email limit. Try again later."
-- **Import members** sends none of the selected invites and says "Your church can't send this many emails right now, so no invites were sent. Choose fewer people, or try again later." The limit is checked for the whole batch before anything is sent, so a batch larger than what is left of the day's limit sends nothing; a smaller batch may still go. Once sending starts, an invite that fails is listed by address, and the others still go. It also takes at most 100 people at a time; a larger batch sends nothing and says "Choose 100 people or fewer at a time. No invites were sent."
-- Someone who joins with an invite link is still added, but gets no setup email. The page says "We couldn't send your email" and tells them to open the invite link again later and choose **Continue** to get it. The iPhone app's **Group invite** screen says the same. A link that has reached its limit of uses or expired no longer opens the form, so the page tells them to ask a leader of the group for a new one.
-- **Invite to two42** and **Link to account** send nothing and say "Your church has reached today's email limit. Try again tomorrow." The link that would have been emailed is withdrawn, so sending again later starts fresh. A setup link from an earlier **Invite to two42** to the same address keeps working.
+To send more in a day, raise your plan in Resend.

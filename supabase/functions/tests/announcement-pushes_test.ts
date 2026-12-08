@@ -4,8 +4,10 @@
 
 import { assertEquals } from "jsr:@std/assert@1";
 import {
+  type AnnouncementEmailBuilder,
   type AnnouncementPushesClient,
   type AnnouncementRow,
+  EMAIL_EXPIRY_MS,
   LOOKBACK_MS,
   runAnnouncementPushes,
   STALE_CLAIM_MS,
@@ -22,6 +24,7 @@ const announcement = (id: string, group: string, author: string | null = null): 
   group_id: group,
   title: `Title ${id}`,
   author_id: author,
+  content: "[]",
   groups: { name: `Group ${group}` },
 });
 
@@ -44,6 +47,11 @@ interface FakeOptions {
   staleClaims?: string[];
   /** Claims an earlier firing attempted. */
   attemptedClaims?: string[];
+  /** Per person, their address; a person missing here has none. */
+  emails?: Record<string, string>;
+  /** People with Email me announcements off. */
+  emailOff?: string[];
+  failQueue?: boolean;
 }
 
 function fakeClient(options: FakeOptions = {}) {
@@ -134,7 +142,19 @@ function fakeClient(options: FakeOptions = {}) {
             .map((profile_id) => ({ profile_id }));
           return resolve({ data: limit === null ? all : all.slice(0, limit), error: null });
         }
+        if (table === "queued_emails") {
+          if (options.failQueue) return resolve({ error: { message: "queue refused" } });
+          return resolve({ error: null });
+        }
         const ids = values.get("id") as string[];
+        if (recorded.filters.includes("email_group_announcements=true")) {
+          return resolve({
+            data: ids
+              .filter((id) => !options.emailOff?.includes(id))
+              .map((id) => ({ id, email: options.emails?.[id] ?? null, first_name: `First ${id}`, preferred_name: null })),
+            error: null,
+          });
+        }
         const excludesPending = recorded.filters.includes("role!=pending");
         return resolve({
           data: ids.filter((id) => !(excludesPending && options.pending?.includes(id))).map((id) => ({ id })),
@@ -374,4 +394,61 @@ Deno.test("out of time, the announcements not yet attempted keep their claim for
   assertEquals(pushes.length, 1);
   assertEquals([...claimed].sort(), ["a1", "a2"]);
   assertEquals([...attempted], ["a1"]);
+});
+
+const buildEmail: AnnouncementEmailBuilder = (a, r) => ({ to: r.email, subject: a.title, name: r.firstName });
+
+Deno.test("an announcement's email is queued once per member with an address and the switch on", async () => {
+  const { client, queries } = fakeClient({
+    announcements: { o: [announcement("a1", "g1", "leader")] },
+    members: { g1: ["leader", "ann", "bob", "cal", "pat"] },
+    pending: ["pat"],
+    emails: { leader: "l@example.test", ann: "ann@example.test", cal: "cal@example.test", pat: "pat@example.test" },
+    emailOff: ["cal"],
+  });
+  const { pusher } = fakePusher();
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher, email: () => buildEmail });
+
+  assertEquals(run.emailsQueued, 1);
+  const insert = queries.find((q) => q.table === "queued_emails")!;
+  assertEquals(insert.op, "upsert");
+  assertEquals(insert.rows, [{
+    org_id: "o",
+    profile_id: "ann",
+    announcement_id: "a1",
+    payload: { to: "ann@example.test", subject: "Title a1", name: "First ann" },
+    idempotency_key: "announcement/a1/ann",
+    expires_at: new Date(NOW.getTime() + EMAIL_EXPIRY_MS).toISOString(),
+  }]);
+  const read = queries.find((q) => q.filters.includes("email_group_announcements=true"))!;
+  assertEquals(read.filters[0], "org_id=o");
+});
+
+Deno.test("emails are queued before the claim is marked attempted", async () => {
+  const { client, queries } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann"] },
+    emails: { ann: "ann@example.test" },
+  });
+  const { pusher } = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher, email: () => buildEmail });
+
+  const queued = queries.findIndex((q) => q.table === "queued_emails");
+  const attempt = queries.findIndex((q) => q.op === "update" && q.values && "attempted_at" in q.values);
+  assertEquals(queued >= 0 && queued < attempt, true);
+});
+
+Deno.test("an announcement whose emails could not be queued is released and not pushed", async () => {
+  const { client, claimed } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann"] },
+    emails: { ann: "ann@example.test" },
+    failQueue: true,
+  });
+  const { pusher, pushes } = fakePusher();
+  const run = await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher, email: () => buildEmail });
+
+  assertEquals(run.failedItems, [{ org: "o", item: "a1", error: "queued_emails insert failed: queue refused" }]);
+  assertEquals(pushes.length, 0);
+  assertEquals([...claimed], []);
 });

@@ -7,6 +7,8 @@ sources:
   - "lib/announcements.ts"
   - "supabase/functions/send-announcement-pushes/**"
   - "supabase/functions/_shared/announcement-pushes.ts"
+  - "supabase/functions/_shared/announcement-text.ts"
+  - "supabase/functions/_shared/email-queue.ts"
   - "mobile/src/app/(member)/g/[groupId]/(home)/announcements/**"
   - "mobile/src/screens/AnnouncementCard.tsx"
   - "mobile/src/screens/AnnouncementDetail.tsx"
@@ -22,7 +24,17 @@ Select **Announcements** in the menu. The page lists the group's published annou
 
 Recent announcements also show under **New in the group** on the group's [Home](/docs/use/group-home#new-in-the-group).
 
-Announcements aren't emailed. The two42 iPhone app is in testing with a closed group through TestFlight. In the app, **Announcements** is on the **Group** tab and lists the group's published announcements; select one to read it. With the app's notifications on, members get each new announcement on their phone within 5 minutes of it being published, with its title and the group's name; tapping it opens the announcement. A scheduled announcement comes when it's published, and whoever added it doesn't get it. Turning off **Announcements** under **Notifications** in the app's profile menu stops them on that phone. See [iPhone app](/docs/run/iphone-app).
+## Get announcements by email
+
+Each new announcement starts going out by email to the group's members within 5 minutes of it being published, with its title, its content and a **View announcements** button. A scheduled announcement is emailed when it's published, not when it's saved. Editing a published announcement doesn't email it again, and whoever added it doesn't get the email. Members who are waiting for approval, or have no email address, don't get it. When the church has a lot of email waiting, the last of them can take a few more 5-minute rounds.
+
+To stop these emails, turn off **Email me announcements** in [Settings](/docs/use/settings#choose-which-emails-you-get).
+
+If the day's email limit has been reached, the rest of the emails go out once the limit resets, the next day (midnight UTC). See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
+
+## Get announcements on your phone
+
+The two42 iPhone app is in testing with a closed group through TestFlight. In the app, **Announcements** is on the **Group** tab and lists the group's published announcements; select one to read it. With the app's notifications on, members get each new announcement on their phone within 5 minutes of it being published, with its title and the group's name; tapping it opens the announcement. A scheduled announcement comes when it's published, and whoever added it doesn't get it. Turning off **Announcements** under **Notifications** in the app's profile menu stops them on that phone. See [iPhone app](/docs/run/iphone-app).
 
 ## Add an announcement
 

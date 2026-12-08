@@ -265,7 +265,7 @@ describe("supperSaveBringList", () => {
 
 describe("supperMove", () => {
   it("moves through the web app as the member and reports the emails", async () => {
-    const fetchMock = respond(200, JSON.stringify({ sent: 3, capped: false, unsent: false }));
+    const fetchMock = respond(200, JSON.stringify({ sent: 3, unsent: false }));
     const result = await supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z");
     expect(result).toMatchObject({ ok: true, notice: { kind: "success" } });
     const [url, init] = fetchMock.mock.calls[0];
@@ -298,15 +298,23 @@ describe("supperMove", () => {
     expect(result).not.toMatchObject({ message: "Not found" });
   });
 
-  it("says nothing was sent when the date did not change, and warns when an email could not go", async () => {
-    respond(200, JSON.stringify({ sent: 0, capped: false, unsent: false, unchanged: true }));
-    const same = await supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z");
-    expect(same).toEqual({ ok: true, notice: movedNotice("Supper moved.", { sent: 0, capped: false, unsent: false, unchanged: true }) });
+  it("says how many emails wait for the daily email limit to reset", async () => {
+    respond(200, JSON.stringify({ sent: 0, queued: 2, unsent: false }));
+    await expect(supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z")).resolves.toEqual({
+      ok: true,
+      notice: { kind: "success", text: "Supper moved. 2 emails go out when the daily email limit resets." },
+    });
+  });
 
-    respond(200, JSON.stringify({ sent: 2, capped: false, unsent: true }));
+  it("says nothing was sent when the date did not change, and warns when an email could not go", async () => {
+    respond(200, JSON.stringify({ sent: 0, unsent: false, unchanged: true }));
+    const same = await supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z");
+    expect(same).toEqual({ ok: true, notice: movedNotice("Supper moved.", { sent: 0, unsent: false, unchanged: true }) });
+
+    respond(200, JSON.stringify({ sent: 2, unsent: true }));
     const short = await supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z");
     expect(short).toMatchObject({ ok: true, notice: { kind: "warning" } });
-    respond(200, JSON.stringify({ sent: 0, capped: true, unsent: true }));
+    respond(200, JSON.stringify({ sent: 0, unsent: true }));
     await expect(supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z")).resolves.toMatchObject({
       ok: true,
       notice: { kind: "warning" },

@@ -57,7 +57,7 @@ import { formatReminderDate } from "../_shared/event-time.ts";
 import { listGroups, type GroupClient } from "../_shared/groups.ts";
 import { eventReminderEmail, greetingName } from "../_shared/email-html.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
-import { reserveEmailQuota } from "../_shared/quota.ts";
+import { type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
 import { eventReminderIdempotencyKey, sendThroughResend } from "../_shared/resend.ts";
 import {
   forEachOrg,
@@ -69,7 +69,7 @@ import {
   type OrgListClient,
   type OrgRunCounts,
 } from "../_shared/orgs.ts";
-import { logError, logInfo, logWarn } from "../_shared/log.ts";
+import { logError, logInfo } from "../_shared/log.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
 // Optional: Expo accepts unauthenticated sends unless the project requires
@@ -146,6 +146,7 @@ async function sendEmail(
 async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
   let lastSendAt = 0;
+  const gate: QuotaGate = { reached: false };
   const pusher = createExpoPusher(supabase as unknown as PushDevicesClient, {
     accessToken: EXPO_ACCESS_TOKEN,
     remainingMs: () => PUSH_DEADLINE_MS - (Date.now() - startedAt),
@@ -175,7 +176,11 @@ async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
         const wait = lastSendAt + SEND_SPACING_MS - Date.now();
         if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         lastSendAt = Date.now();
-        return await sendThroughResend({
+        return await sendOrKeep(supabase as unknown as KeepClient, {
+          orgId: org.id,
+          profileId: r.profileId,
+          // A reminder that arrives after the event is no use.
+          expiresAt: new Date(r.date.startIso),
           apiKey: RESEND_API_KEY,
           refId: r.profileId,
           idempotencyKey: eventReminderIdempotencyKey({
@@ -191,7 +196,7 @@ async function runDatesMode(supabase: ServiceClient, orgs: Org[]) {
             html: email.html,
             ...(branding.replyTo ? { reply_to: branding.replyTo } : {}),
           },
-        });
+        }, { now: new Date(), gate });
       };
     },
   });
@@ -246,8 +251,6 @@ async function runBeforeDates(
       if (!events?.length) continue;
 
       for (const event of events) {
-        // Before the quota reservation: a zone Intl rejects throws here and
-        // fails the group, rather than spending the org's cap on no sends.
         const eventDate = formatReminderDate(event.start_time, org.timezone);
 
         const recipients = await resolveEventReminderRecipients(
@@ -257,20 +260,6 @@ async function runBeforeDates(
           event.id,
           localDay(event.start_time, org.timezone),
         );
-
-        // Reserve once per event batch against the org's daily cap,
-        // for the final filtered set only. A cap-hit is a deliberate skip of
-        // this event's batch: logged, not a sendFailure or an itemFailure, so
-        // it does not change the 200/500 contract — and reserveEmailQuota
-        // never throws, so it adds no new failure surface to the loop.
-        const allowed = await reserveEmailQuota(supabase, org.id, recipients.length);
-        if (!allowed) {
-          logWarn("daily email cap reached, skipping reminders", undefined, {
-            route: "send-event-reminders",
-            ids: { org: org.id, event: event.id, skipped: recipients.length },
-          });
-          continue;
-        }
 
         for (const profile of recipients) {
           if (await sendEmail({
@@ -343,7 +332,6 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
             pushesFailed: run.pushes.failed,
             pushesUnconfirmed: run.pushes.unknown,
             phonesForgotten: run.pushes.forgotten,
-            capped: run.capped,
             orgsFailed: run.failed.length,
             eventsFailed: run.failedItems.length,
             stoppedAtTimeBudget: Number(run.budgetExhausted),

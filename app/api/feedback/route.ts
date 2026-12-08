@@ -1,11 +1,10 @@
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { sendFeedbackEmail } from "@/lib/email/resend";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import { displayName } from "@/lib/names";
 import { NextResponse, after } from "next/server";
 import { isMemberRole } from "@/lib/roles";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 
 // Per-user submission cap. Feedback is a low-volume form; this keeps a
 // stuck client or a hostile script from flooding the table and admin inboxes.
@@ -116,18 +115,6 @@ export async function POST(request: Request) {
         .map((a) => a.email)
         .filter((e): e is string => Boolean(e));
       if (emails.length === 0) return;
-
-      // Reserve the filtered batch against the org's daily cap before
-      // sending. A refusal is a skip, never an error — the
-      // feedback row above is the record either way.
-      const allowed = await reserveEmailQuota(profile.org_id, emails.length);
-      if (!allowed) {
-        logWarn("Feedback admin notification skipped — org hit its daily email cap", undefined, {
-          route: "/api/feedback",
-          ids: { org: profile.org_id },
-        });
-        return;
-      }
 
       // Branding for the sender's own org (the RLS-scoped profile above),
       // never the request org.

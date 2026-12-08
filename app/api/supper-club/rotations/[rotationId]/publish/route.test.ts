@@ -44,13 +44,13 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     expect(notifyTablesPublished).not.toHaveBeenCalled();
   });
 
-  it("emails the people whose tables changed, in the caller's church, and reports the daily cap", async () => {
+  it("emails the people whose tables changed, in the caller's church, and reports those kept for the reset", async () => {
     rpc.mockResolvedValue({ data: [{ profile_id: "a" }, { profile_id: "b" }], error: null });
-    notifyTablesPublished.mockResolvedValue({ sent: 0, failed: 0, capped: true });
+    notifyTablesPublished.mockResolvedValue({ sent: 1, failed: 0, queued: 1 });
     const res = await publish();
     expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION });
     expect(notifyTablesPublished).toHaveBeenCalledWith("org-a", ROTATION, ["a", "b"]);
-    expect(await res.json()).toEqual({ changed: 2, sent: 0, capped: true, unsent: true });
+    expect(await res.json()).toEqual({ changed: 2, sent: 1, queued: 1, unsent: false });
   });
 
   it("still answers that the tables are published when the emails could not be sent, and says they were not", async () => {
@@ -58,7 +58,7 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     notifyTablesPublished.mockRejectedValue(new Error("down"));
     const res = await publish();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ changed: 1, sent: 0, capped: false, unsent: true });
+    expect(await res.json()).toEqual({ changed: 1, sent: 0, unsent: true });
   });
 
   it("404s a malformed rotation id before any query", async () => {

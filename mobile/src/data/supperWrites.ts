@@ -252,10 +252,15 @@ const field = (body: unknown, key: string): unknown =>
 /** The route's answer about its emails, or null when the body is something else, such as the sign-in page. */
 function emailOutcomeOf(body: unknown): EmailOutcome | null {
   const sent = field(body, "sent");
-  const capped = field(body, "capped");
   const unsent = field(body, "unsent");
-  if (typeof sent !== "number" || typeof capped !== "boolean" || typeof unsent !== "boolean") return null;
-  return { sent, capped, unsent, ...(field(body, "unchanged") === true ? { unchanged: true } : {}) };
+  if (typeof sent !== "number" || typeof unsent !== "boolean") return null;
+  const queued = field(body, "queued");
+  return {
+    sent,
+    ...(typeof queued === "number" && queued > 0 ? { queued } : {}),
+    unsent,
+    ...(field(body, "unchanged") === true ? { unchanged: true } : {}),
+  };
 }
 
 const MOVE_STEP = "supper_move";

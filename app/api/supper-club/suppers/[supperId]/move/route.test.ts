@@ -48,7 +48,7 @@ describe("POST /api/supper-club/suppers/[supperId]/move", () => {
   });
 
   it("asks the host again: a moved supper clears that they can't host", async () => {
-    notifySuppersMoved.mockResolvedValue({ sent: 0, failed: 0, capped: false });
+    notifySuppersMoved.mockResolvedValue({ sent: 0, failed: 0 });
     await move();
     expect(updates).toEqual([{ starts_at: "2031-02-08T18:00:00.000Z", host_unavailable: false }]);
   });
@@ -77,32 +77,32 @@ describe("POST /api/supper-club/suppers/[supperId]/move", () => {
   });
 
   it("emails the table about the supper it moved, and says everyone heard", async () => {
-    notifySuppersMoved.mockResolvedValue({ sent: 3, failed: 0, capped: false });
+    notifySuppersMoved.mockResolvedValue({ sent: 3, failed: 0 });
     const res = await move();
     expect(notifySuppersMoved).toHaveBeenCalledWith(
       "org-a",
       [{ supperId: SUPPER, oldStartsAt: "2031-02-01T18:00:00+00:00" }],
       "host",
     );
-    expect(await res.json()).toEqual({ sent: 3, capped: false, unsent: false });
+    expect(await res.json()).toEqual({ sent: 3, unsent: false });
   });
 
   it("says the table wasn't emailed when sending fails", async () => {
     notifySuppersMoved.mockRejectedValue(new Error("down"));
     const res = await move();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: true });
+    expect(await res.json()).toEqual({ sent: 0, unsent: true });
   });
 
   it("says some emails didn't go out when one failed", async () => {
-    notifySuppersMoved.mockResolvedValue({ sent: 2, failed: 1, capped: false });
-    expect(await (await move()).json()).toEqual({ sent: 2, capped: false, unsent: true });
+    notifySuppersMoved.mockResolvedValue({ sent: 2, failed: 1 });
+    expect(await (await move()).json()).toEqual({ sent: 2, unsent: true });
   });
 
   it("writes nothing and emails nobody when the start is unchanged", async () => {
     const res = await move("2031-02-01T18:00:00.000Z");
     expect(updates).toEqual([]);
     expect(notifySuppersMoved).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: false, unchanged: true });
+    expect(await res.json()).toEqual({ sent: 0, unsent: false, unchanged: true });
   });
 });

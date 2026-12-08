@@ -23,7 +23,8 @@ import {
   viewSchedule,
 } from "@/supabase/functions/_shared/email-html";
 import { logError } from "@/lib/log";
-import { sendEmail } from "@/lib/email/send";
+import { queueUnder, sendEmail } from "@/lib/email/send";
+import type { CreateEmailOptions } from "resend";
 
 export async function sendServingConfirmationEmail(opts: {
   to: string;
@@ -56,7 +57,7 @@ ${cancelTurn(opts.cancelUrl, b.accent)}`,
         content: Buffer.from(opts.icsContent).toString("base64"),
       },
     ],
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send serving confirmation email", error);
@@ -103,7 +104,7 @@ ${
         content: Buffer.from(opts.icsContent).toString("base64"),
       },
     ],
-  });
+  }, queueUnder(b));
 
   if (error) {
     // A provider's message can echo the address.
@@ -135,7 +136,7 @@ export async function sendServingCancelNoticeEmail(opts: {
 ${paragraph(`${greeting(opts.leaderName)} ${strong(opts.memberLabel)} can no longer serve with ${strong(opts.teamName)} on ${strong(dateLabel)}, so that date is open again.`)}
 ${button(opts.servingUrl, "View schedule", b.accent)}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     // A provider's message can echo the address.
@@ -144,8 +145,7 @@ ${button(opts.servingUrl, "View schedule", b.accent)}`,
   }
 }
 
-/** Leader broadcast listing the open dates, each with its own action link. */
-export async function sendServingBroadcastEmail(opts: {
+export interface ServingBroadcastEmail {
   to: string;
   name: string | null;
   teamName: string;
@@ -154,9 +154,12 @@ export async function sendServingBroadcastEmail(opts: {
   openDates: { date: string; url: string }[];
   scheduleUrl: string;
   branding?: EmailBranding;
-}) {
+}
+
+/** Leader broadcast listing the open dates, each with its own action link. */
+export async function servingBroadcastPayload(opts: ServingBroadcastEmail): Promise<CreateEmailOptions> {
   const b = opts.branding ?? (await resolveRequestEmailBranding());
-  const { error } = await sendEmail({
+  return {
     from: formatFromHeader(b.orgName, b.fromAddress),
     to: opts.to,
     ...(b.replyTo ? { replyTo: b.replyTo } : {}),
@@ -172,10 +175,24 @@ ${openDateRows(
 )}
 ${viewSchedule(opts.scheduleUrl)}`,
     ),
-  });
+  };
+}
+
+/**
+ * Sends the broadcast, or keeps it for after the quota resets: answers true
+ * when it was kept. Throws when it was neither.
+ */
+export async function sendServingBroadcastEmail(
+  opts: ServingBroadcastEmail,
+  target: { profileId: string; expiresAt: Date } | undefined = undefined,
+): Promise<boolean> {
+  const b = opts.branding ?? (await resolveRequestEmailBranding());
+  const payload = await servingBroadcastPayload({ ...opts, branding: b });
+  const { error, queued } = await sendEmail(payload, queueUnder(b, target));
 
   if (error) {
     logError("Failed to send serving broadcast email", error);
     throw error;
   }
+  return queued === true;
 }

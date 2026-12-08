@@ -9,3 +9,14 @@ export function emailReachCopy(emailReach: number | null): { everyone: string; s
   const members = `${emailReach} member${emailReach !== 1 ? "s" : ""}`;
   return { everyone: `Everyone on the team (${members})`, send: `Send to ${members}`, nobody: emailReach === 0 };
 }
+
+/**
+ * The toast once the email is out; `queued` are the ones that wait for the
+ * daily email limit to reset, `unsent` the ones that could not be kept for it.
+ */
+export function emailSentCopy(sent: number, queued = 0, unsent = 0): string {
+  let text = `Email sent to ${sent} team member${sent !== 1 ? "s" : ""}.`;
+  if (queued > 0) text += ` ${queued} more go out when the daily email limit resets.`;
+  if (unsent > 0) text += ` ${unsent} didn't get it. Let them know the open dates.`;
+  return text;
+}

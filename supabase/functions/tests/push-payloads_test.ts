@@ -57,7 +57,7 @@ Deno.test("an event reminder carries the example event_reminder payload", () => 
 Deno.test("an announcement carries the example announcement payload", () => {
   const example = payloads.announcement;
   const notice = announcementNotice(
-    { id: example.announcementId, group_id: example.groupId, title: "Potluck", author_id: null, groups: { name: "Hillside" } },
+    { id: example.announcementId, group_id: example.groupId, title: "Potluck", author_id: null, content: "[]", groups: { name: "Hillside" } },
     "ann",
   );
   assertEquals<unknown>(notice.data, example);

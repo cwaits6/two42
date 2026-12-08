@@ -43,8 +43,6 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/org", () => ({ resolveRequestOrgId: () => Promise.resolve(orgId.value) }));
 vi.mock("@/lib/config", () => ({ siteConfig: { url: "https://two42.example" } }));
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({ reserveEmailQuota: (...a: unknown[]) => reserveEmailQuota(...a) }));
 vi.mock("@/lib/email/identity", () => ({ resolveEmailBranding: () => Promise.resolve({ orgName: "Church" }) }));
 const sendGroupInviteEmail = vi.fn();
 const sendMemberLinkConfirmEmail = vi.fn();
@@ -103,7 +101,6 @@ beforeEach(() => {
   orgId.value = "org-a";
   accountRow = { data: { email: "pat@example.test" }, error: null };
   createServiceClient.mockClear();
-  reserveEmailQuota.mockReset().mockResolvedValue(true);
   sendGroupInviteEmail.mockReset().mockResolvedValue(undefined);
   sendMemberLinkConfirmEmail.mockReset().mockResolvedValue(undefined);
   logError.mockReset();
@@ -145,7 +142,6 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
         args: { _request_id: "req-1", _org_id: "org-a", _token_hash: hashToken(token) },
       },
     ]);
-    expect(reserveEmailQuota).toHaveBeenCalledWith("org-a", 1);
     expect(called("member_account_request_withdraw")).toEqual([]);
   });
 
@@ -164,7 +160,6 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     const body = await res.json();
     if (message) expect(body).toEqual({ field: "email", error: message });
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
     expect(serviceRpcCalls).toEqual([]);
   });
 
@@ -187,19 +182,8 @@ describe("POST /api/groups/[groupId]/members/[profileId]/invite", () => {
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
   });
 
-  it("withdraws the request when the daily email limit is used up", async () => {
-    reserveEmailQuota.mockResolvedValue(false);
-    expect((await post(invite, { email: "nora@example.test" })).status).toBe(429);
-    expect(called("member_account_request_withdraw")[0].args).toEqual({ _request_id: "req-1" });
-    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
-    expect(serviceRpcCalls).toEqual([]);
-  });
-
-  it("leaves a link sent earlier in place when a resend is refused or fails", async () => {
+  it("leaves a link sent earlier in place when a resend fails", async () => {
     rpcResults.member_without_account_invite = { data: [{ ...INVITED.data[0], fresh: false }], error: null };
-    reserveEmailQuota.mockResolvedValue(false);
-    expect((await post(invite, { email: "nora@example.test" })).status).toBe(429);
-    reserveEmailQuota.mockResolvedValue(true);
     sendGroupInviteEmail.mockRejectedValue(new Error("smtp"));
     expect((await post(invite, { email: "nora@example.test" })).status).toBe(500);
     expect(called("member_account_request_withdraw")).toEqual([]);

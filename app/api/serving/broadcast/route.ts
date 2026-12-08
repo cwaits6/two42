@@ -6,12 +6,12 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { createServingToken } from "@/lib/serving/links";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
-import { sendServingBroadcastEmail } from "@/lib/email/serving";
+import { zoned } from "@/lib/time/zone";
+import { sendServingBroadcastEmail, type ServingBroadcastEmail } from "@/lib/email/serving";
 import { greetingName } from "@/supabase/functions/_shared/email-html";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import type { Profile } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 
 /**
  * Leader "Email the team" broadcast: emails every team member the dates
@@ -120,7 +120,8 @@ export async function POST(request: Request) {
 
   // Open dates are recomputed here — the email must reflect the truth at
   // send time, not what the leader's page showed when it loaded
-  const today = todayIn(await orgTimeZoneById(supabase, group.org_id));
+  const zone = await orgTimeZoneById(supabase, group.org_id);
+  const today = todayIn(zone);
   const dates = teamServiceDates(settings, today);
   if (dates.length === 0) {
     return NextResponse.json(
@@ -211,24 +212,15 @@ export async function POST(request: Request) {
     );
   }
 
-  // Reserve the filtered batch against the org's daily cap before the send
-  // loop. Returns before the serving_broadcasts insert below — a
-  // cap-hit broadcast must not be logged as a 0-recipient broadcast row.
-  const allowed = await reserveEmailQuota(group.org_id, members.length);
-  if (!allowed) {
-    logWarn("Serving broadcast skipped — org hit its daily email cap", undefined, {
-      route: "/api/serving/broadcast",
-      ids: { org: group.org_id },
-    });
-    return NextResponse.json(
-      { error: "Your organization has reached its daily email limit. Try again tomorrow." },
-      { status: 429 },
-    );
-  }
-
   const fromName = displayName(profile);
   const scheduleUrl = `${baseUrl}/g/${group.group_id}/serving/${groupId}`;
+  // A date that has passed needs no one, so an email kept for after the
+  // quota resets lapses at the end of the last one, church time.
+  const lastDate = [...openDates].sort()[openDates.length - 1];
+  const expiresAt = zoned(lastDate, zone).endOf("day").toJSDate();
   let sent = 0;
+  let queued = 0;
+  let unsent = 0;
   for (const member of members) {
     const dates = openDates.map((date) => ({
       date,
@@ -243,19 +235,21 @@ export async function POST(request: Request) {
           : scheduleUrl,
     }));
 
+    const email: ServingBroadcastEmail = {
+      to: member.email!,
+      name: greetingName(member.preferred_name, member.first_name),
+      teamName: group.name,
+      fromName,
+      message,
+      openDates: dates,
+      scheduleUrl,
+      branding,
+    };
     try {
-      await sendServingBroadcastEmail({
-        to: member.email!,
-        name: greetingName(member.preferred_name, member.first_name),
-        teamName: group.name,
-        fromName,
-        message,
-        openDates: dates,
-        scheduleUrl,
-        branding,
-      });
-      sent++;
+      if (await sendServingBroadcastEmail(email, { profileId: member.id, expiresAt })) queued++;
+      else sent++;
     } catch (err) {
+      unsent++;
       logError("Serving broadcast failed for member", err, { route: "/api/serving/broadcast", ids: { member: member.id } });
     }
   }
@@ -271,5 +265,5 @@ export async function POST(request: Request) {
     logError("Failed to log serving broadcast", recordError, { route: "/api/serving/broadcast" });
   }
 
-  return NextResponse.json({ sent, openDates });
+  return NextResponse.json({ sent, queued, ...(unsent > 0 ? { unsent } : {}), openDates });
 }

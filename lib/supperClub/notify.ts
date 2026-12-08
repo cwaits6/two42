@@ -6,10 +6,9 @@
 // seats of the tables concerned.
 
 import { formatFromHeader, resolveEmailBranding } from "@/lib/email/identity";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendEmail } from "@/lib/email/send";
 import { siteConfig } from "@/lib/config";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 import { createServiceClient } from "@/lib/supabase/server";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import {
@@ -22,7 +21,7 @@ import {
 import type { NotifyResult } from "./emailOutcome";
 import { supperWhen, partyName } from "./labels";
 
-const NOTHING: NotifyResult = { sent: 0, failed: 0, capped: false };
+const NOTHING: NotifyResult = { sent: 0, failed: 0 };
 
 type Service = Awaited<ReturnType<typeof createServiceClient>>;
 
@@ -83,33 +82,32 @@ interface Message {
 
 async function send(orgId: string, messages: Message[]): Promise<NotifyResult> {
   if (messages.length === 0) return NOTHING;
-  if (!(await reserveEmailQuota(orgId, messages.length))) {
-    logWarn("Daily email cap reached, Supper club emails not sent", undefined, {
-      ids: { org: orgId, skipped: messages.length },
-    });
-    return { sent: 0, failed: 0, capped: true };
-  }
   const b = await resolveEmailBranding(orgId);
   let sent = 0;
   let failed = 0;
+  let queued = 0;
   for (const { to, build } of messages) {
     const email = build({ orgName: b.orgName, accent: b.accent });
     try {
-      const { error } = await sendEmail({
-        from: formatFromHeader(b.orgName, b.fromAddress),
-        to: to.email,
-        ...(b.replyTo ? { replyTo: b.replyTo } : {}),
-        subject: email.subject,
-        html: email.html,
-      });
-      if (error) throw error;
-      sent++;
+      const result = await sendEmail(
+        {
+          from: formatFromHeader(b.orgName, b.fromAddress),
+          to: to.email,
+          ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+          subject: email.subject,
+          html: email.html,
+        },
+        { queue: { orgId, profileId: to.id } },
+      );
+      if (result.error) throw result.error;
+      if (result.queued) queued++;
+      else sent++;
     } catch (err) {
       failed++;
       logError("Failed to send a Supper club email", err, { ids: { org: orgId, profile: to.id } });
     }
   }
-  return { sent, failed, capped: false };
+  return { sent, failed, ...(queued ? { queued } : {}) };
 }
 
 function pageUrl(groupId: string): string {

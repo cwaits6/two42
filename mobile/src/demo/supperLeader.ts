@@ -12,7 +12,7 @@ import { dayKey } from "@/shared/zone";
 import { DEMO_SUPPER, DEMO_SUPPER_ACCOUNTS, type DemoSupperStore } from "./supperClub";
 
 const ZONE = "America/New_York";
-const SENT = { sent: 0, capped: false, unsent: false };
+const SENT = { sent: 0, unsent: false };
 const DATE_HAPPENED = "A date whose suppers have happened stays.";
 const ANOTHER_ROTATION = "Another rotation in this group is taking sign-ups or running.";
 

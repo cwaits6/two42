@@ -13,10 +13,9 @@ import { chunk } from "./chunk.ts";
 import { formatAddress, partyName } from "./supper-labels.ts";
 import { type DueSupper, supperReadWindow, dueSuppers, type ReminderSupperRow } from "./supper-reminder-due.ts";
 import { greetingName } from "./email-html.ts";
-import { reserveEmailQuota } from "./quota.ts";
 import { forEachOrg, type ItemFailure, type Org, type OrgRunCounts, summarize } from "./orgs.ts";
 import type { SendOutcome } from "./serving-hourly.ts";
-import { logError, logWarn } from "./log.ts";
+import { logError } from "./log.ts";
 
 type QueryError = { message: string } | null;
 type Result<T> = PromiseLike<{ data: T[] | null; error: QueryError }>;
@@ -74,10 +73,6 @@ export interface SupperRemindersClient {
     fn: "supper_reminder_claim",
     args: { _org_id: string; _supper_id: string; _supper_date: string; _starts_at: string; _host_party_id: string | null },
   ): PromiseLike<{ data: SupperClaimRow[] | null; error: QueryError }>;
-  rpc(fn: "email_quota_consume", args: { _org_id: string; _n: number }): PromiseLike<{
-    data: boolean | null;
-    error: QueryError;
-  }>;
 }
 
 /** What one reminder email says. */
@@ -119,7 +114,6 @@ export interface SupperRemindersSummary extends ReturnType<typeof summarize> {
   due: number;
   budgetExhausted: boolean;
   rateLimited: boolean;
-  capped: number;
 }
 
 const SETTLE_CHUNK = 100;
@@ -268,7 +262,6 @@ export async function runSupperReminders(
   let due = 0;
   let budgetExhausted = false;
   let rateLimited = false;
-  let capped = 0;
   const outOfTime = () => deps.elapsed() >= deps.budgetMs;
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
@@ -281,7 +274,6 @@ export async function runSupperReminders(
     let sent = 0;
     let sendFailures = 0;
     const itemFailures: ItemFailure[] = [];
-    let capReached = false;
     const send = deps.sender(org);
 
     for (const supper of suppers) {
@@ -316,22 +308,11 @@ export async function runSupperReminders(
       }
 
       let sendFailed = false;
-      for (const [index, row] of read ? queue.entries() : []) {
+      for (const row of read ? queue : []) {
         if (!rateLimited && outOfTime()) budgetExhausted = true;
         if (budgetExhausted || rateLimited) {
           releasedIds.push(row.profile_id);
           continue;
-        }
-        if (capReached || !(await reserveEmailQuota(supabase, org.id, 1))) {
-          if (!capReached) {
-            capReached = true;
-            logWarn("daily email cap reached, supper reminders past it are not sent", undefined, {
-              ids: { org: org.id },
-            });
-          }
-          capped += queue.length - index;
-          releasedIds.push(...queue.slice(index).map((rest) => rest.profile_id));
-          break;
         }
         let outcome: SendOutcome;
         try {
@@ -359,7 +340,7 @@ export async function runSupperReminders(
           sent++;
           sentIds.push(row.profile_id);
         } else {
-          if (outcome === "rate_limited") rateLimited = true;
+          if (outcome === "rate_limited" || outcome === "quota") rateLimited = true;
           else sendFailures++;
           releasedIds.push(row.profile_id);
         }
@@ -389,5 +370,5 @@ export async function runSupperReminders(
     return { sent, sendFailures, itemFailures };
   });
 
-  return { ...summarize(results), due, budgetExhausted, rateLimited, capped };
+  return { ...summarize(results), due, budgetExhausted, rateLimited };
 }

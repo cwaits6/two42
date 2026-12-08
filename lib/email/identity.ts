@@ -32,6 +32,10 @@ export type EmailBranding = {
   // host. Carried here so the generic body builders in lib/email/*.ts stay
   // pure functions of their arguments.
   baseUrl: string;
+  // The org the email is for, from the same validated anchor the branding was
+  // read with: an email over Resend's quota is queued under it. Absent when no
+  // org resolved, and such an email is not queued.
+  orgId?: string;
 };
 
 // Names of only these characters are emitted unquoted. Deliberately narrower
@@ -138,6 +142,7 @@ async function resolveOrgFromAddress(
 function toEmailBranding(
   b: OrgBranding,
   fromAddress: string,
+  orgId?: string,
 ): EmailBranding {
   return {
     orgName: b.display_name,
@@ -145,6 +150,7 @@ function toEmailBranding(
     accent: b.accent,
     fromAddress,
     baseUrl: siteConfig.url,
+    ...(orgId ? { orgId } : {}),
   };
 }
 
@@ -176,7 +182,7 @@ export async function resolveEmailBranding(orgId: string): Promise<EmailBranding
       .maybeSingle();
     if (error) {
       logError("Failed to load email branding for org, using defaults", error, { ids: { org: orgId } });
-      return toEmailBranding(BRANDING_DEFAULTS, PLATFORM_ADDRESS);
+      return toEmailBranding(BRANDING_DEFAULTS, PLATFORM_ADDRESS, orgId);
     }
     if (!data) {
       // Zero rows comes back as { data: null, error: null }, so it never
@@ -184,15 +190,16 @@ export async function resolveEmailBranding(orgId: string): Promise<EmailBranding
       // the orgId itself is stale or wrong-tenant — worth a signal, since the
       // defaults are indistinguishable from org #1's real branding.
       logWarn("No organizations row for org; using email branding defaults", undefined, { ids: { org: orgId } });
-      return toEmailBranding(BRANDING_DEFAULTS, PLATFORM_ADDRESS);
+      return toEmailBranding(BRANDING_DEFAULTS, PLATFORM_ADDRESS, orgId);
     }
     return toEmailBranding(
       resolveBranding(data.branding),
       await resolveOrgFromAddress(service, orgId),
+      orgId,
     );
   } catch (err) {
     logError("Failed to load email branding, using defaults", err);
-    return toEmailBranding(BRANDING_DEFAULTS, PLATFORM_ADDRESS);
+    return toEmailBranding(BRANDING_DEFAULTS, PLATFORM_ADDRESS, orgId);
   }
 }
 
@@ -233,6 +240,7 @@ export async function resolveRequestEmailBranding(): Promise<EmailBranding> {
     return toEmailBranding(
       branding,
       await resolveOrgFromAddress(service, resolvedOrgId),
+      resolvedOrgId,
     );
   } catch (err) {
     logError("Failed to load email branding, using defaults", err);

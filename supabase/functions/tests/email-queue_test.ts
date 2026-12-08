@@ -1,0 +1,320 @@
+// The queued email run against an in-memory queue: the church every chain
+// carries, the claim, and what each answer from Resend does to a row.
+
+import { assertEquals } from "jsr:@std/assert@1";
+import {
+  BATCH,
+  endOfLocalDay,
+  type KeepClient,
+  MAX_ATTEMPTS,
+  QUEUED_EMAIL_EXPIRY_MS,
+  type QueuedEmail,
+  type QueuedEmailsClient,
+  runQueuedEmails,
+  sendOrKeep,
+  STALE_CLAIM_MS,
+} from "../_shared/email-queue.ts";
+import type { Org } from "../_shared/orgs.ts";
+import { nextQuotaReset } from "../_shared/rate-limit.ts";
+import type { SendOutcome } from "../_shared/serving-hourly.ts";
+
+const church = (id: string): Org => ({ id, name: id, timezone: "America/Chicago", branding: null, org_email_domains: [] });
+
+const NOW = new Date("2026-12-08T15:05:00Z");
+
+interface Row {
+  id: string;
+  org_id: string;
+  profile_id: string;
+  payload: Record<string, unknown>;
+  idempotency_key: string;
+  send_after: string;
+  expires_at: string;
+  claimed_at: string | null;
+  attempts: number;
+  created_at: string;
+}
+
+let serial = 0;
+function row(org: string, over: Partial<Row> = {}): Row {
+  serial++;
+  const id = over.id ?? `r${String(serial).padStart(4, "0")}`;
+  return {
+    id,
+    org_id: org,
+    profile_id: `p-${id}`,
+    payload: { to: `${id}@example.test` },
+    idempotency_key: `key/${id}`,
+    send_after: new Date(NOW.getTime() - 60_000).toISOString(),
+    expires_at: new Date(NOW.getTime() + 86_400_000).toISOString(),
+    claimed_at: null,
+    attempts: 0,
+    created_at: new Date(NOW.getTime() - 3_600_000 + serial).toISOString(),
+    ...over,
+  };
+}
+
+interface Recorded {
+  op: string;
+  filters: string[];
+}
+
+function fakeQueue(rows: Row[]) {
+  const queries: Recorded[] = [];
+
+  function unclaimed(r: Row, orFilter: string): boolean {
+    const stale = /claimed_at\.lt\."([^"]+)"/.exec(orFilter)![1];
+    return r.claimed_at === null || r.claimed_at < stale;
+  }
+
+  function from() {
+    const recorded: Recorded = { op: "select", filters: [] };
+    queries.push(recorded);
+    let values: Record<string, unknown> | null = null;
+    let limit = Infinity;
+    const preds: Array<(r: Row) => boolean> = [];
+    const chain = {
+      select: () => chain,
+      update: (v: Record<string, unknown>) => {
+        recorded.op = "update";
+        values = v;
+        return chain;
+      },
+      delete: () => {
+        recorded.op = "delete";
+        return chain;
+      },
+      eq: (c: string, v: unknown) => {
+        recorded.filters.push(`${c}=${String(v)}`);
+        preds.push((r) => (r as unknown as Record<string, unknown>)[c] === v);
+        return chain;
+      },
+      in: (c: string, list: readonly string[]) => {
+        recorded.filters.push(`${c} in ${list.length}`);
+        preds.push((r) => list.includes((r as unknown as Record<string, string>)[c]));
+        return chain;
+      },
+      lt: (c: string, v: string) => {
+        recorded.filters.push(`${c}<${v}`);
+        preds.push((r) => (r as unknown as Record<string, string>)[c] < v);
+        return chain;
+      },
+      lte: (c: string, v: string) => {
+        recorded.filters.push(`${c}<=${v}`);
+        preds.push((r) => (r as unknown as Record<string, string>)[c] <= v);
+        return chain;
+      },
+      or: (f: string) => {
+        recorded.filters.push(`or(${f})`);
+        preds.push((r) => unclaimed(r, f));
+        return chain;
+      },
+      order: () => chain,
+      limit: (n: number) => {
+        limit = n;
+        return chain;
+      },
+      then(resolve: (v: unknown) => unknown) {
+        const hit = rows
+          .filter((r) => preds.every((p) => p(r)))
+          .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+          .slice(0, limit);
+        if (recorded.op === "delete") {
+          for (const r of hit) rows.splice(rows.indexOf(r), 1);
+        } else if (recorded.op === "update") {
+          for (const r of hit) Object.assign(r, values);
+        }
+        return resolve({ data: hit.map((r) => ({ ...r })), error: null });
+      },
+    };
+    return chain;
+  }
+
+  const client = { from } as unknown as QueuedEmailsClient;
+  return { client, queries };
+}
+
+function sender(answer: (email: QueuedEmail, n: number) => SendOutcome = () => "sent") {
+  const sent: QueuedEmail[] = [];
+  return {
+    sent,
+    send: (email: QueuedEmail) => {
+      sent.push(email);
+      return Promise.resolve(answer(email, sent.length));
+    },
+  };
+}
+
+Deno.test("every chain carries the church being run", async () => {
+  const rows = [row("org-a"), row("org-b")];
+  const { client, queries } = fakeQueue(rows);
+  const { send } = sender();
+  await runQueuedEmails(client, [church("org-a"), church("org-b")], { now: NOW, send });
+
+  for (const q of queries) assertEquals(q.filters.some((f) => f.startsWith("org_id=")), true);
+});
+
+Deno.test("due rows are sent oldest first under their own key, and deleted once sent", async () => {
+  const rows = [row("o", { id: "late", created_at: "2026-12-08T14:00:00Z" }), row("o", { id: "early", created_at: "2026-12-08T13:00:00Z" })];
+  const { client } = fakeQueue(rows);
+  const { send, sent } = sender();
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+
+  assertEquals(sent.map((e) => [e.id, e.idempotency_key]), [["early", "key/early"], ["late", "key/late"]]);
+  assertEquals(run.sent, 2);
+  assertEquals(rows, []);
+});
+
+Deno.test("a row not yet due, or claimed by a firing still running, is left alone", async () => {
+  const rows = [
+    row("o", { id: "tomorrow", send_after: "2026-12-09T00:00:00Z" }),
+    row("o", { id: "held", claimed_at: new Date(NOW.getTime() - 60_000).toISOString() }),
+    row("o", { id: "stale", claimed_at: new Date(NOW.getTime() - STALE_CLAIM_MS - 1).toISOString() }),
+  ];
+  const { client } = fakeQueue(rows);
+  const { send, sent } = sender();
+  await runQueuedEmails(client, [church("o")], { now: NOW, send });
+
+  assertEquals(sent.map((e) => e.id), ["stale"]);
+  assertEquals(rows.map((r) => r.id).sort(), ["held", "tomorrow"]);
+});
+
+Deno.test("at Resend's quota the rest wait for the next reset and no other church sends", async () => {
+  const rows = [row("a", { id: "a1" }), row("a", { id: "a2" }), row("a", { id: "a3" }), row("b", { id: "b1" })];
+  const { client } = fakeQueue(rows);
+  const { send, sent } = sender((_e, n) => (n === 2 ? "quota" : "sent"));
+  const run = await runQueuedEmails(client, [church("a"), church("b")], { now: NOW, send });
+
+  assertEquals(sent.map((e) => e.id), ["a1", "a2"]);
+  assertEquals(run.quotaReached, true);
+  assertEquals(run.deferred, 2);
+  const reset = nextQuotaReset(NOW).toISOString();
+  assertEquals(reset, "2026-12-09T00:00:00.000Z");
+  assertEquals(
+    rows.map((r) => [r.id, r.send_after === reset, r.claimed_at]),
+    [["a2", true, null], ["a3", true, null], ["b1", false, null]],
+  );
+});
+
+Deno.test("a rate limit releases the rest for the next firing without moving them", async () => {
+  const rows = [row("o", { id: "x1" }), row("o", { id: "x2" })];
+  const before = rows.map((r) => r.send_after);
+  const { client } = fakeQueue(rows);
+  const { send } = sender(() => "rate_limited");
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+
+  assertEquals(run.quotaReached, false);
+  assertEquals(rows.map((r) => [r.send_after, r.claimed_at]), before.map((b) => [b, null]));
+});
+
+Deno.test("a refused row is tried again later, and dropped after its last try", async () => {
+  const rows = [row("o", { id: "again" }), row("o", { id: "last", attempts: MAX_ATTEMPTS - 1 })];
+  const { client } = fakeQueue(rows);
+  const { send } = sender(() => "retry");
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+
+  assertEquals(run.dropped, 1);
+  assertEquals(rows.map((r) => [r.id, r.attempts, r.claimed_at]), [["again", 1, null]]);
+});
+
+Deno.test("an expired row is deleted unsent", async () => {
+  const rows = [row("o", { id: "old", expires_at: new Date(NOW.getTime() - 1).toISOString() }), row("o", { id: "fresh" })];
+  const { client } = fakeQueue(rows);
+  const { send, sent } = sender();
+  const run = await runQueuedEmails(client, [church("o")], { now: NOW, send });
+
+  assertEquals(run.expired, 1);
+  assertEquals(sent.map((e) => e.id), ["fresh"]);
+});
+
+Deno.test("one firing sends at most a batch per church", async () => {
+  const rows = Array.from({ length: BATCH + 5 }, () => row("o"));
+  const { client } = fakeQueue(rows);
+  const { send, sent } = sender();
+  await runQueuedEmails(client, [church("o")], { now: NOW, send });
+
+  assertEquals(sent.length, BATCH);
+  assertEquals(rows.length, 5);
+});
+
+Deno.test("out of time, the claimed rows are released", async () => {
+  const rows = [row("o", { id: "t1" }), row("o", { id: "t2" })];
+  const { client } = fakeQueue(rows);
+  let left = 1;
+  const { send, sent } = sender(() => {
+    left = 0;
+    return "sent";
+  });
+  await runQueuedEmails(client, [church("o")], { now: NOW, send, remainingMs: () => left });
+
+  assertEquals(sent.map((e) => e.id), ["t1"]);
+  assertEquals(rows.map((r) => [r.id, r.claimed_at]), [["t2", null]]);
+});
+
+function keeper(fail = false) {
+  const kept: Record<string, unknown>[] = [];
+  const client: KeepClient = {
+    from: () => ({
+      upsert: (values) => {
+        kept.push(values);
+        return Promise.resolve({ error: fail ? { message: "boom", code: "XX000" } : null });
+      },
+    }),
+  };
+  return { client, kept };
+}
+
+const EMAIL = { apiKey: "k", payload: { to: ["a@example.test"] }, refId: "p1", orgId: "o", profileId: "p1" };
+
+Deno.test("under the quota an email is sent and nothing is kept", async () => {
+  const { client, kept } = keeper();
+  const gate = { reached: false };
+  assertEquals(await sendOrKeep(client, EMAIL, { now: NOW, gate, send: () => Promise.resolve("sent") }), "sent");
+  assertEquals(kept, []);
+  assertEquals(gate.reached, false);
+});
+
+Deno.test("at the quota the email is kept for the reset, and later emails skip Resend", async () => {
+  const { client, kept } = keeper();
+  const gate = { reached: false };
+  let asked = 0;
+  const send = () => {
+    asked++;
+    return Promise.resolve("quota" as SendOutcome);
+  };
+  assertEquals(await sendOrKeep(client, { ...EMAIL, idempotencyKey: "r/1" }, { now: NOW, gate, send }), "sent");
+  assertEquals(await sendOrKeep(client, { ...EMAIL, orgId: "o2", profileId: null }, { now: NOW, gate, send }), "sent");
+  assertEquals(asked, 1);
+  assertEquals(gate.reached, true);
+  assertEquals(kept.map((k) => [k.org_id, k.profile_id, k.send_after, k.expires_at]), [
+    ["o", "p1", nextQuotaReset(NOW).toISOString(), new Date(NOW.getTime() + QUEUED_EMAIL_EXPIRY_MS).toISOString()],
+    ["o2", null, nextQuotaReset(NOW).toISOString(), new Date(NOW.getTime() + QUEUED_EMAIL_EXPIRY_MS).toISOString()],
+  ]);
+  assertEquals(kept[0].idempotency_key, "r/1");
+});
+
+Deno.test("an email that lapses before the reset is not kept", async () => {
+  const { client, kept } = keeper();
+  const gate = { reached: true };
+  const expiresAt = new Date(nextQuotaReset(NOW).getTime() - 1);
+  assertEquals(await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate }), "retry");
+  assertEquals(kept, []);
+});
+
+Deno.test("a kept email expires when its own date passes", async () => {
+  const { client, kept } = keeper();
+  const expiresAt = new Date("2026-12-10T12:00:00Z");
+  await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate: { reached: true } });
+  assertEquals(kept[0].expires_at, expiresAt.toISOString());
+});
+
+Deno.test("a keep that fails answers quota", async () => {
+  const { client } = keeper(true);
+  assertEquals(await sendOrKeep(client, EMAIL, { now: NOW, gate: { reached: true } }), "quota");
+});
+
+Deno.test("the end of a local day is its last second in that zone", () => {
+  assertEquals(endOfLocalDay("2026-12-08", "America/Chicago").toISOString(), "2026-12-09T05:59:59.000Z");
+  assertEquals(endOfLocalDay("2026-07-04", "America/New_York").toISOString(), "2026-07-05T03:59:59.000Z");
+  assertEquals(endOfLocalDay("2026-12-08", "UTC").toISOString(), "2026-12-08T23:59:59.000Z");
+});

@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
 import { siteConfig } from "@/lib/config";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendMemberLinkConfirmEmail } from "@/lib/email/resend";
 import { isUuid } from "@/lib/groups/active";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 import { hashToken, mintToken } from "@/lib/members/accountRequests";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { INVITE_LIMIT, INVITE_NOT_SENT, type MemberAccountResponse } from "../response";
+import { INVITE_NOT_SENT, type MemberAccountResponse } from "../response";
 
 
 const json = (body: MemberAccountResponse, status: number) =>
@@ -105,15 +104,6 @@ export async function POST(
     });
     await withdraw();
     return failed();
-  }
-
-  if (!(await reserveEmailQuota(orgId, 1))) {
-    await withdraw();
-    logWarn("Link member without an account: daily email limit reservation refused", undefined, {
-      route: "/api/groups/[groupId]/members/[profileId]/link",
-      ids,
-    });
-    return json({ error: INVITE_LIMIT }, 429);
   }
 
   try {

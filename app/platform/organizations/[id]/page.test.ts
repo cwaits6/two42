@@ -40,7 +40,7 @@ const { default: PlatformOrganizationPage } = await import("./page");
 
 type Element = {
   type?: unknown;
-  props: { children?: unknown; rows?: unknown; emailCap?: unknown; emailDomain?: unknown; owner?: unknown; thing?: string };
+  props: { children?: unknown; rows?: unknown; emailDomain?: unknown; owner?: unknown; thing?: string };
 };
 
 async function renderedChildren(): Promise<Element[]> {
@@ -92,25 +92,12 @@ beforeEach(() => {
       error: null,
     },
     access_requests: { data: [], error: null },
-    org_email_limits: { data: { daily_cap: 200 }, error: null },
-    org_email_usage: { data: { sent_count: 3 }, error: null },
     org_email_domains: { data: null, error: null },
     usage_count_totals: { data: [{ kind: "view", pattern: "/dashboard", total: 7 }], error: null },
   };
 });
 
 describe("PlatformOrganizationPage", () => {
-  it("passes no daily email limit when its read fails, and the limit as read when it loads", async () => {
-    results.org_email_limits = FAILED;
-    const failed = await renderedDetail();
-    expect(failed.props.emailCap).toBeNull();
-
-    results.org_email_limits = { data: { daily_cap: 200 }, error: null };
-    const loaded = await renderedDetail();
-
-    expect(loaded.props.emailCap).toEqual({ dailyCap: 200, hasOverride: true, usedToday: 3 });
-  });
-
   it("tells a used invite link from one never sent and one still outstanding", async () => {
     const row = { id: "ar-1", name: "Ada", email: "ada@example.test", status: "approved" };
     const ownerFor = async (signup_token: string | null, token_expires_at: string | null) => {
@@ -133,12 +120,6 @@ describe("PlatformOrganizationPage", () => {
     results.access_requests = FAILED;
 
     expect(await failedThing()).toBe("the first admin");
-  });
-
-  it("passes no daily email limit when today's count can't be read", async () => {
-    results.org_email_usage = FAILED;
-
-    expect((await renderedDetail()).props.emailCap).toBeNull();
   });
 
   it("passes a failed read of the sending domain, not an organization with no domain", async () => {

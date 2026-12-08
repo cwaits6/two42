@@ -8,7 +8,6 @@ sources:
   - "lib/prayer/crypto.ts"
   - "lib/serving/config.ts"
   - "supabase/functions/_shared/caller-auth.ts"
-  - "supabase/functions/_shared/quota.ts"
   - "supabase/functions/_shared/resend.ts"
   - "supabase/functions/_shared/rate-limit.ts"
 ---
@@ -57,8 +56,11 @@ Check, in order:
 2. **A `401` in `net._http_response`.** The Vault key is not one of the project's service keys. Replace it with one that is.
 3. **The function secrets.** `RESEND_API_KEY` must be set in the edge function secrets as well as the app.
 4. **The church's status.** A suspended church gets no reminders. Reactivate it on its platform page; see [Suspend a church](/docs/run/add-a-church#suspend-a-church).
-5. **The daily email limit.** A church that has reached its limit skips further counted emails that day. See [Set a church's daily email limit](/docs/run/email#set-a-churchs-daily-email-limit).
-6. **Resend's quota.** When the Resend account's daily or monthly quota is reached, a run stops sending and a later firing the same day tries again; a reminder still unsent after the day's last firing is not sent. Resend's dashboard shows the account's usage. See [When Resend limits sending](/docs/run/email#when-resend-limits-sending).
+5. **Resend's quota.** When the Resend account's daily or monthly quota is reached, the reminders wait in the queue and go out after the reset at midnight UTC, unless their date has passed by then. Resend's dashboard shows the account's usage. See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
+
+## Some people got an email a day late
+
+Resend's daily quota was reached. Every email after that is kept and sent after the quota resets at midnight UTC, by the `send-announcement-pushes` job. If this happens often, raise your Resend plan. See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
 
 ## Church records never refresh at night
 

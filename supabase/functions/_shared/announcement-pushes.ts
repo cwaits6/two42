@@ -9,12 +9,18 @@
 // later firing once it is stale; an attempted one never is, since its push
 // may have reached Expo.
 //
+// Before a claim is marked attempted, the announcement's emails are added to
+// queued_emails, one per member with Email me announcements on, under a key
+// per announcement and person. Adding them again after a failed attempt adds
+// nothing, and the queued email run (email-queue.ts) sends them.
+//
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
 // import so it can be unit tested offline against the structural types.
 
 import { chunk } from "./chunk.ts";
 import type { ExpoPusher, PushNotice } from "./expo-push.ts";
+import { QUEUED_EMAIL_EXPIRY_MS } from "./email-queue.ts";
 import { logError } from "./log.ts";
 import {
   forEachOrg,
@@ -28,6 +34,8 @@ import {
 // an outage, every announcement already published would otherwise go out at
 // once, long after anyone needed it.
 export const LOOKBACK_MS = 24 * 60 * 60 * 1000;
+/** An announcement email still unsent after this long is dropped. */
+export const EMAIL_EXPIRY_MS = QUEUED_EMAIL_EXPIRY_MS;
 const IN_CHUNK = 100;
 // Longer than any firing runs, so a claim this old has no firing behind it.
 export const STALE_CLAIM_MS = 10 * 60 * 1000;
@@ -41,7 +49,38 @@ export interface AnnouncementRow {
   group_id: string;
   title: string;
   author_id: string | null;
+  content: string;
   groups: { name: string } | null;
+}
+
+/** A member an announcement email goes to. */
+export interface AnnouncementEmailRecipient {
+  id: string;
+  email: string;
+  firstName: string | null;
+  preferredName: string | null;
+}
+
+/** The Resend request body for one announcement email, as its REST API spells it. */
+export type AnnouncementEmailBuilder = (
+  announcement: AnnouncementRow,
+  recipient: AnnouncementEmailRecipient,
+) => Record<string, unknown>;
+
+interface EmailProfileRow {
+  id: string;
+  email: string | null;
+  first_name: string | null;
+  preferred_name: string | null;
+}
+
+export interface QueuedEmailInsert {
+  org_id: string;
+  profile_id: string;
+  announcement_id: string;
+  payload: Record<string, unknown>;
+  idempotency_key: string;
+  expires_at: string;
 }
 
 interface AnnouncementsChain extends PromiseLike<{ data: AnnouncementRow[] | null; error: QueryError }> {
@@ -86,7 +125,13 @@ export interface AnnouncementPushesClient {
     delete(): ReleaseChain;
   };
   from(table: "group_members"): { select(columns: string): IdChain<{ profile_id: string }> };
-  from(table: "profiles"): { select(columns: string): IdChain<{ id: string }> };
+  from(table: "profiles"): { select(columns: string): IdChain<{ id: string } & Partial<EmailProfileRow>> };
+  from(table: "queued_emails"): {
+    upsert(
+      rows: QueuedEmailInsert[],
+      options: { onConflict: string; ignoreDuplicates: boolean },
+    ): PromiseLike<{ error: QueryError }>;
+  };
 }
 
 export interface AnnouncementPushesSummary {
@@ -94,6 +139,8 @@ export interface AnnouncementPushesSummary {
   /** Announcements claimed and handed to the pusher in this firing,
    * including any none of whose members had a phone to receive it. */
   announcements: number;
+  /** Announcement emails added to the queue in this firing. */
+  emailsQueued: number;
   failed: Array<{ org: string; error: string }>;
   failedItems: Array<{ org: string; item: string; error: string }>;
 }
@@ -140,6 +187,57 @@ async function readMembers(
   return people;
 }
 
+/** The idempotency key of one person's email for one announcement. */
+export function announcementEmailKey(announcementId: string, profileId: string): string {
+  return `announcement/${announcementId}/${profileId}`;
+}
+
+/** Adds the announcement's emails to the queue for those of `people` with Email me announcements on. */
+async function queueEmails(
+  supabase: AnnouncementPushesClient,
+  orgId: string,
+  announcement: AnnouncementRow,
+  people: string[],
+  build: AnnouncementEmailBuilder,
+  now: Date,
+): Promise<number> {
+  const expiresAt = new Date(now.getTime() + EMAIL_EXPIRY_MS).toISOString();
+  let queued = 0;
+  for (const part of chunk(people, IN_CHUNK)) {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, email, first_name, preferred_name")
+      .eq("org_id", orgId)
+      .eq("email_group_announcements", true)
+      .in("id", part);
+    if (error) logError("profiles email query failed", error, { ids: { org: orgId, announcement: announcement.id } });
+    if (error) throw new Error(`profiles email query failed: ${error.message}`);
+    const rows: QueuedEmailInsert[] = (data ?? [])
+      .filter((p) => typeof p.email === "string" && p.email.trim() !== "")
+      .map((p) => ({
+        org_id: orgId,
+        profile_id: p.id,
+        announcement_id: announcement.id,
+        payload: build(announcement, {
+          id: p.id,
+          email: p.email!,
+          firstName: p.first_name ?? null,
+          preferredName: p.preferred_name ?? null,
+        }),
+        idempotency_key: announcementEmailKey(announcement.id, p.id),
+        expires_at: expiresAt,
+      }));
+    if (!rows.length) continue;
+    const { error: queueError } = await supabase
+      .from("queued_emails")
+      .upsert(rows.map((row) => ({ ...row, org_id: orgId })), { onConflict: "idempotency_key", ignoreDuplicates: true });
+    if (queueError) logError("queued_emails insert failed", queueError, { ids: { org: orgId, announcement: announcement.id } });
+    if (queueError) throw new Error(`queued_emails insert failed: ${queueError.message}`);
+    queued += rows.length;
+  }
+  return queued;
+}
+
 /** The phone notification for one announcement to one member. */
 export function announcementNotice(announcement: AnnouncementRow, profileId: string): PushNotice {
   return {
@@ -153,8 +251,15 @@ export function announcementNotice(announcement: AnnouncementRow, profileId: str
 export async function runAnnouncementPushes(
   supabase: AnnouncementPushesClient,
   orgs: Org[],
-  deps: { now: Date; pusher: ExpoPusher; remainingMs?: () => number },
+  deps: {
+    now: Date;
+    pusher: ExpoPusher;
+    remainingMs?: () => number;
+    /** Per church, the email each member gets; without it no email is queued. */
+    email?: (org: Org) => AnnouncementEmailBuilder;
+  },
 ): Promise<AnnouncementPushesSummary> {
+  let emailsQueued = 0;
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
     const recent: AnnouncementRow[] = [];
     // Keyset, not offset: ids are random, so one published between pages can
@@ -163,7 +268,7 @@ export async function runAnnouncementPushes(
     for (;;) {
       let query = supabase
         .from("announcements")
-        .select("id, group_id, title, author_id, groups(name)")
+        .select("id, group_id, title, author_id, content, groups(name)")
         .eq("org_id", org.id)
         .eq("is_published", true)
         .lte("published_at", deps.now.toISOString())
@@ -208,11 +313,13 @@ export async function runAnnouncementPushes(
 
     let sent = 0;
     const itemFailures: ItemFailure[] = [];
+    const build = deps.email?.(org);
     for (const announcement of recent.filter((a) => mine.has(a.id))) {
       // What is left keeps an unattempted claim for a later firing.
       if (deps.remainingMs && deps.remainingMs() <= 0) break;
       try {
         const people = await readMembers(supabase, org.id, announcement);
+        if (build) emailsQueued += await queueEmails(supabase, org.id, announcement, people, build, deps.now);
         const { data: attempt, error: attemptError } = await supabase
           .from("announcement_push_sends")
           .update({ attempted_at: deps.now.toISOString() })
@@ -263,6 +370,7 @@ export async function runAnnouncementPushes(
   return {
     orgs: summary.orgs,
     announcements: summary.emailsSent,
+    emailsQueued,
     failed: summary.failed,
     failedItems: summary.failedItems,
   };

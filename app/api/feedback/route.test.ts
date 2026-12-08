@@ -75,7 +75,6 @@ vi.mock("@/lib/email/resend", () => ({
   sendFeedbackEmail: (...args: unknown[]) => sendFeedbackEmail(...args),
 }));
 vi.mock("@/lib/email/identity", () => ({ resolveEmailBranding: async () => ({}) }));
-vi.mock("@/lib/email/quota", () => ({ reserveEmailQuota: async () => true }));
 
 const { POST } = await import("@/app/api/feedback/route");
 

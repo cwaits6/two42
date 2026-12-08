@@ -301,3 +301,40 @@ ${button(opts.pageUrl, "View my table", opts.accent)}`,
     ),
   };
 }
+
+/** One paragraph of an announcement body, as announcement-text.ts reads it. */
+export interface AnnouncementParagraph {
+  kind: "text" | "heading" | "bullet" | "quote";
+  text: string;
+}
+
+function announcementParagraph(p: AnnouncementParagraph): string {
+  if (p.kind === "heading") return paragraph(strong(p.text));
+  if (p.kind === "bullet") return paragraph(`&bull; ${escapeHtml(p.text)}`);
+  if (p.kind === "quote") return paragraph(`<em>${escapeHtml(p.text)}</em>`);
+  return paragraph(escapeHtml(p.text));
+}
+
+export function announcementEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  groupName: string | null;
+  title: string;
+  paragraphs: AnnouncementParagraph[];
+  announcementsUrl: string;
+  settingsUrl: string;
+}): RenderedEmail {
+  const where = opts.groupName ? ` in ${strong(opts.groupName)}` : "";
+  return {
+    subject: opts.groupName ? `${opts.groupName}: ${opts.title}` : opts.title,
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.title)}
+${paragraph(`${greeting(opts.name)} there&#39;s a new announcement${where}.`)}
+${opts.paragraphs.length ? panel(opts.paragraphs.map(announcementParagraph).join("\n")) : ""}
+${primaryAction(opts.announcementsUrl, "View announcements", opts.accent)}
+${smallPrint(`To stop these emails, turn off Email me announcements in ${link(opts.settingsUrl, "Settings")}.`)}`,
+    ),
+  };
+}

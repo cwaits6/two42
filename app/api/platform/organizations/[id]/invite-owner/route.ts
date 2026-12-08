@@ -46,16 +46,6 @@ export async function POST(request: Request, { params }: RouteParams) {
         { error: "No first admin found for this organization." },
         { status: 404 }
       );
-    case "limit":
-      // 409 so the church page shows this text rather than a generic failure.
-      // Hedged: the quota check refuses the same way when it errors.
-      return NextResponse.json(
-        {
-          error:
-            "The invite wasn't sent. This organization may have reached today's email limit. Try again later, or raise the limit on this page.",
-        },
-        { status: 409 }
-      );
     case "failed":
       return NextResponse.json({ error: "Couldn't send the invite. Try again." }, { status: 500 });
   }

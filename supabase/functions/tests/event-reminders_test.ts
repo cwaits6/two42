@@ -1,5 +1,5 @@
 // The event reminder run against a recording fake: the org every chain and
-// call carries, and how the sent record, the time budget, the daily cap and
+// call carries, and how the sent record, the time budget and
 // Resend's answers decide what goes out.
 
 import { assertEquals } from "jsr:@std/assert@1";
@@ -73,13 +73,10 @@ interface FakeOptions {
   failSettle?: boolean;
   /** Events deleted after their claim: a settle matches none of their rows. */
   deletedEvents?: string[];
-  /** How many more reminders the church's daily email cap allows; unlimited when absent. */
-  capLeft?: number;
 }
 
 function fakeClient(options: FakeOptions = {}) {
   const queries: Recorded[] = [];
-  let capLeft = options.capLeft ?? Infinity;
   const claims = new Map(Object.entries(options.claims ?? {}).map(([id, calls]) => [id, [...calls]]));
 
   function from(table: string) {
@@ -134,7 +131,6 @@ function fakeClient(options: FakeOptions = {}) {
     from,
     rpc(fn: string, args: Record<string, unknown>) {
       queries.push({ rpc: fn, args, filters: [] });
-      if (fn === "email_quota_consume") return Promise.resolve({ data: capLeft-- > 0, error: null });
       const next = claims.get(args._event_id as string)?.shift() ?? [];
       return Promise.resolve(
         next instanceof Error ? { data: null, error: { message: next.message } } : { data: next, error: null },
@@ -313,24 +309,6 @@ Deno.test("the time budget stops new sends and releases what was claimed", async
   ]);
   assertEquals(queries.filter((q) => q.rpc === "event_reminder_claim").length, 1, "the next date is not started");
   assertEquals(summary.failed.length + summary.failedItems.length, 0);
-});
-
-Deno.test("the daily cap releases the rest and counts them, later dates too", async () => {
-  const { client, queries } = fakeClient({
-    events: { o: [event("e", 3), event("f", 4)] },
-    claims: { e: [[claim("ann"), claim("bob"), claim("cy")]], f: [[claim("dee")]] },
-    capLeft: 1,
-  });
-  const { deps: d, mailed } = deps();
-  const summary = await runEventReminders(client, [church("o")], d);
-  assertEquals(mailed.map((m) => m.profileId), ["ann"]);
-  assertEquals(summary.capped, 3);
-  assertEquals([summary.emailsFailed, summary.failed.length, summary.failedItems.length], [0, 0, 0]);
-  assertEquals(settles(queries).map((s) => [s.values, s.filters[1], s.filters.at(-1)]), [
-    [{ sent_at: NOW.toISOString() }, "event_id=e", 'profile_id in ["ann"]'],
-    [{ claimed_at: null }, "event_id=e", 'profile_id in ["bob","cy"]'],
-    [{ claimed_at: null }, "event_id=f", 'profile_id in ["dee"]'],
-  ]);
 });
 
 Deno.test("a rate limit stops the firing and releases the rest", async () => {

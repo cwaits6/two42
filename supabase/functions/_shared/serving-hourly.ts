@@ -17,7 +17,6 @@
 
 import { teamServiceDates, upcomingServiceDates } from "./serving-dates.ts";
 import { localClock, orgCanBeDue, teamIsDue } from "./serving-due.ts";
-import { reserveEmailQuota } from "./quota.ts";
 import {
   forEachOrg,
   OrgRunError,
@@ -26,7 +25,7 @@ import {
   type Org,
   type OrgRunCounts,
 } from "./orgs.ts";
-import { logError, logWarn } from "./log.ts";
+import { logError } from "./log.ts";
 
 type QueryError = { message: string } | null;
 
@@ -85,10 +84,6 @@ export interface HourlyClient {
     fn: "serving_reminder_claim",
     args: { _org_id: string; _send_date: string; _service_date: string; _team_ids: string[] },
   ): PromiseLike<{ data: ClaimRow[] | null; error: QueryError }>;
-  rpc(
-    fn: "email_quota_consume",
-    args: { _org_id: string; _n: number },
-  ): PromiseLike<{ data: boolean | null; error: QueryError }>;
 }
 
 export interface Recipient {
@@ -109,10 +104,11 @@ export interface Recipient {
  * sent: Resend accepted it, or had already accepted it under the same key.
  * retry: Resend refused it or it never left; its claim is released for a
  * later firing. rate_limited: Resend's rate limit outlasted the retries
- * sendThroughResend() gives it, or a daily or monthly quota was reached;
- * this and every remaining claim are released and the firing stops sending.
+ * sendThroughResend() gives it; this and every remaining claim are released
+ * and the firing stops sending. quota: Resend's daily or monthly quota was
+ * reached, which a reminder run treats as rate_limited.
  */
-export type SendOutcome = "sent" | "retry" | "rate_limited";
+export type SendOutcome = "sent" | "retry" | "rate_limited" | "quota";
 
 export interface HourlyDeps {
   now: Date;
@@ -129,8 +125,6 @@ export interface HourlySummary extends ReturnType<typeof summarize> {
   due: number;
   budgetExhausted: boolean;
   rateLimited: boolean;
-  /** Reminders left for a later firing because the church's daily email cap refused them. */
-  capped: number;
 }
 
 const DUE_SELECT =
@@ -149,7 +143,6 @@ export async function runHourly(
   let due = 0;
   let budgetExhausted = false;
   let rateLimited = false;
-  let capped = 0;
   const outOfTime = () => deps.elapsed() >= deps.budgetMs;
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
@@ -265,29 +258,15 @@ export async function runHourly(
       }
     }
 
-    // The cap counts attempts, so each reminder reserves its own place just
-    // before it is mailed: a claim released unmailed (out of time, a rate
-    // limit, the cap itself) costs nothing, and a refused send costs one
-    // each time it is tried. A refusal by the cap is a deliberate skip,
-    // never a failure: the claims go back and a later firing may send them
-    // if the cap allows.
-    let capReached = false;
     const send = deps.sender(org);
     while (queue.length > 0) {
       const row = queue.shift()!;
-      if (budgetExhausted || rateLimited || capReached) {
+      if (budgetExhausted || rateLimited) {
         record(releasedIds, row);
         continue;
       }
       if (outOfTime()) {
         budgetExhausted = true;
-        record(releasedIds, row);
-        continue;
-      }
-      if (!(await reserveEmailQuota(supabase, org.id, 1))) {
-        capReached = true;
-        capped += queue.length + 1;
-        logWarn("daily email cap reached, leaving reminders for a later firing", undefined, { ids: { org: org.id, left: queue.length + 1 } });
         record(releasedIds, row);
         continue;
       }
@@ -322,7 +301,7 @@ export async function runHourly(
         sent++;
         record(sentIds, row);
       } else {
-        if (outcome === "rate_limited") rateLimited = true;
+        if (outcome === "rate_limited" || outcome === "quota") rateLimited = true;
         else sendFailures++;
         record(releasedIds, row);
       }
@@ -334,5 +313,5 @@ export async function runHourly(
     return { sent, sendFailures, itemFailures };
   });
 
-  return { ...summarize(results), due, budgetExhausted, rateLimited, capped };
+  return { ...summarize(results), due, budgetExhausted, rateLimited };
 }

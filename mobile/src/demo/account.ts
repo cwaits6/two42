@@ -31,7 +31,12 @@ export type DemoSelf = {
   admin: boolean;
 };
 
-const ALL_ON: EmailSettings = { email_announcements: true, email_event_reminders: true, email_supper_club: true };
+const ALL_ON: EmailSettings = {
+  email_group_announcements: true,
+  email_announcements: true,
+  email_event_reminders: true,
+  email_supper_club: true,
+};
 
 /** A household added in the session has a name and nothing else yet. */
 type KnownHousehold = Pick<DemoHousehold, "id" | "family_name"> & {

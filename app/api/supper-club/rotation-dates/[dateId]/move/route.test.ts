@@ -49,14 +49,14 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
 
   it("emails only the tables whose supper moved with the date, and says everyone heard", async () => {
     reads.push({ data: before, error: null }, { data: after, error: null });
-    notifySuppersMoved.mockResolvedValue({ sent: 2, failed: 0, capped: false });
+    notifySuppersMoved.mockResolvedValue({ sent: 2, failed: 0 });
     const res = await move();
     expect(notifySuppersMoved).toHaveBeenCalledWith(
       "org-a",
       [{ supperId: "moves", oldStartsAt: "2031-02-01T18:00:00+00:00" }],
       "leader",
     );
-    expect(await res.json()).toEqual({ sent: 2, capped: false, unsent: false });
+    expect(await res.json()).toEqual({ sent: 2, unsent: false });
   });
 
   it("says the table wasn't emailed when the moved suppers can't be read back", async () => {
@@ -64,7 +64,7 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     const res = await move();
     expect(res.status).toBe(200);
     expect(notifySuppersMoved).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: true });
+    expect(await res.json()).toEqual({ sent: 0, unsent: true });
   });
 
   it("says the date stays when one of its suppers has happened, and emails nobody", async () => {
@@ -81,6 +81,6 @@ describe("POST /api/supper-club/rotation-dates/[dateId]/move", () => {
     notifySuppersMoved.mockRejectedValue(new Error("down"));
     const res = await move();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: true });
+    expect(await res.json()).toEqual({ sent: 0, unsent: true });
   });
 });

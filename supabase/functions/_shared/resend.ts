@@ -7,15 +7,16 @@
 // left or timed out, is retried by a later firing.
 //
 // A rate limit is waited out here, as rate-limit.ts decides: the same request
-// goes again under the same key. A quota, or a rate limit that outlasts its
-// tries, stops the firing.
+// goes again under the same key. A rate limit that outlasts its tries stops
+// the firing; a quota is answered as its own outcome, since only a reset
+// lifts it.
 //
 // Deliberately free of any supabase-js import, and given its fetch, so it
 // can be unit tested offline without a network.
 
 import type { SendOutcome } from "./serving-hourly.ts";
 import { logError } from "./log.ts";
-import { rateLimitWaitMs } from "./rate-limit.ts";
+import { isQuotaError, rateLimitWaitMs } from "./rate-limit.ts";
 
 const RESEND_SEND_URL = "https://api.resend.com/emails";
 // Well under the hourly firing's budget, which is only checked between sends,
@@ -96,6 +97,7 @@ export async function sendThroughResend(
         continue;
       }
       logError("Resend error for profile", { status: res.status }, { ids: { profile: send.refId } });
+      if (isQuotaError(errorName(body))) return "quota";
       return resendOutcome(res.status, body);
     } catch (err) {
       logError("Resend request failed for profile", err, { ids: { profile: send.refId } });

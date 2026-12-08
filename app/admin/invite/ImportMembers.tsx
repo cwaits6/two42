@@ -9,7 +9,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { failureMessage, NETWORK_ERROR } from "@/lib/errorCopy";
 import {
-  BULK_INVITE_NOT_SENT,
   BULK_INVITE_TOO_MANY,
   MAX_BULK_INVITES,
 } from "@/lib/members/inviteLimits";
@@ -181,7 +180,6 @@ export function ImportMembers() {
         toast.error(
           failureMessage("send the invites", res.status, {
             413: BULK_INVITE_TOO_MANY,
-            429: BULK_INVITE_NOT_SENT,
           })
         );
         return;

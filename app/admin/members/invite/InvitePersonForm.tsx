@@ -18,7 +18,6 @@ import {
   type InvitePersonErrors,
   type InvitePersonField,
 } from "@/lib/members/invite-form";
-import { INVITE_NOT_SENT } from "@/lib/members/inviteLimits";
 import { titleCaseName } from "@/lib/sanitize";
 
 interface HouseholdOption {
@@ -94,8 +93,6 @@ export function InvitePersonForm({
       if (data.fieldErrors) {
         setErrors(data.fieldErrors);
         focusFirstInvalid(data.fieldErrors);
-      } else if (res.status === 429) {
-        setFormError(INVITE_NOT_SENT);
       } else {
         setFormError("Couldn't send the invite. Try again.");
       }

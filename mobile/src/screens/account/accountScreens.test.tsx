@@ -326,12 +326,17 @@ describe("Delete my account", () => {
 });
 
 describe("Email switches in Notifications", () => {
-  const ALL_ON = { email_announcements: true, email_event_reminders: true, email_supper_club: true };
+  const ALL_ON = {
+    email_group_announcements: true,
+    email_announcements: true,
+    email_event_reminders: true,
+    email_supper_club: true,
+  };
 
-  it("lists the web's three settings with its labels, in its order", async () => {
+  it("lists the web's four settings with its labels, in its order", async () => {
     const card = web("app/settings/NotificationsCard.tsx");
     const rows = [...card.matchAll(/\{ key: "(\w+)", id: "[\w-]+", label: "([^"]+)" \}/g)].map(([, key, label]) => ({ key, label }));
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(EMAIL_SETTING_ROWS).toEqual(rows);
     expect(card).toContain("Saved as soon as you change it.");
     mocked.emailSettings.mockResolvedValue(ALL_ON);

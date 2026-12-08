@@ -5,11 +5,9 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { UsageLists, UsagePeriodLinks } from "@/components/analytics/UsageLists";
-import { DEFAULT_DAILY_EMAIL_CAP } from "@/lib/email/quota";
 import { readUsageTotals, usagePeriod } from "@/lib/analytics/usage";
 import {
   OrganizationDetail,
-  type EmailCapInfo,
   type EmailDomainInfo,
   type OrgDetail,
   type OwnerRequest,
@@ -82,32 +80,17 @@ export default async function PlatformOrganizationPage({ params, searchParams }:
     );
   }
 
-  // Email cap + today's usage + the org's sending-domain row. The cap tables
-  // are service-role-only (no permissive policy) and the domain row is
+  // The org's sending-domain row and usage totals. The domain row is
   // scoped to the org's own admins, so these reads must run here;
   // .eq("org_id", org.id) is their tenant boundary on this BYPASSRLS client
   // — org.id, not the raw route param, so the anchor is the validated row.
   // Fail-soft: a failed read renders the card's or section's unavailable
   // state rather than blocking the rest of the page — none is load-bearing
   // for the branding/lifecycle surfaces.
-  const today = new Date().toISOString().slice(0, 10);
   const [
-    { data: capRow, error: capError },
-    { data: usageRow, error: usageError },
     { data: domainRow, error: domainError },
     { data: usageRows, error: usageTotalsError },
   ] = await Promise.all([
-    service
-      .from("org_email_limits")
-      .select("daily_cap")
-      .eq("org_id", org.id)
-      .maybeSingle(),
-    service
-      .from("org_email_usage")
-      .select("sent_count")
-      .eq("org_id", org.id)
-      .eq("usage_date", today)
-      .maybeSingle(),
     service
       .from("org_email_domains")
       .select("domain, status, cleanup_failed_at")
@@ -115,20 +98,6 @@ export default async function PlatformOrganizationPage({ params, searchParams }:
       .maybeSingle(),
     readUsageTotals(service, org.id, days),
   ]);
-
-  let emailCap: EmailCapInfo | null = null;
-  if (capError || usageError) {
-    logError("Platform email cap read failed", capError ?? usageError, {
-      route: "/platform/organizations/[id]",
-      ids: { org: id },
-    });
-  } else {
-    emailCap = {
-      dailyCap: capRow?.daily_cap ?? DEFAULT_DAILY_EMAIL_CAP,
-      hasOverride: capRow !== null,
-      usedToday: usageRow?.sent_count ?? 0,
-    };
-  }
 
   let emailDomain: EmailDomainInfo;
   if (domainError) {
@@ -195,7 +164,6 @@ export default async function PlatformOrganizationPage({ params, searchParams }:
       <OrganizationDetail
         org={detail}
         owner={owner}
-        emailCap={emailCap}
         emailDomain={emailDomain}
       />
       <section className="mt-10">

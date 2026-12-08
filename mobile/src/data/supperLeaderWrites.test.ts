@@ -72,7 +72,7 @@ function respond(status: number, body: unknown) {
   return fetchMock;
 }
 
-const sent = { sent: 3, capped: false, unsent: false };
+const sent = { sent: 3, unsent: false };
 
 describe("the writes that email the tables go through the web app", () => {
   it("moves a date with the member's token and the web's notice", async () => {
@@ -104,19 +104,19 @@ describe("the writes that email the tables go through the web app", () => {
     });
   });
 
-  it("says when the emails about a moved date didn't go out", async () => {
-    respond(200, { sent: 0, capped: true, unsent: true });
+  it("says when the emails about a moved date wait for the limit to reset", async () => {
+    respond(200, { sent: 2, queued: 4, unsent: false });
     await expect(supperDateMove(fake().client, "d1", "x")).resolves.toEqual({
       ok: true,
       notice: {
-        kind: "warning",
-        text: "Date moved. Today's email limit was reached, so no emails went out. Let the table know the new date.",
+        kind: "success",
+        text: "Date moved. 4 emails go out when the daily email limit resets.",
       },
     });
   });
 
   it("deletes a date through its route", async () => {
-    const fetchMock = respond(200, { sent: 1, capped: false, unsent: true });
+    const fetchMock = respond(200, { sent: 1, unsent: true });
     await expect(supperDateDelete(fake().client, "d1")).resolves.toEqual({
       ok: true,
       notice: { kind: "warning", text: "Date deleted. Some emails didn't go out. Let the tables know their supper is off." },

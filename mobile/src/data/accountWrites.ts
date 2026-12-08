@@ -19,11 +19,16 @@ import type { Viewer } from "./types";
 
 const ROUTE = "/settings";
 
-export type EmailSetting = "email_announcements" | "email_event_reminders" | "email_supper_club";
+export type EmailSetting =
+  | "email_group_announcements"
+  | "email_announcements"
+  | "email_event_reminders"
+  | "email_supper_club";
 export type EmailSettings = Record<EmailSetting, boolean>;
 
 /** The web Settings page's email switches, in its order and words. */
 export const EMAIL_SETTING_ROWS: { key: EmailSetting; label: string }[] = [
+  { key: "email_group_announcements", label: "Email me announcements" },
   { key: "email_announcements", label: "Email me serving reminders and open dates" },
   { key: "email_event_reminders", label: "Email me event reminders" },
   { key: "email_supper_club", label: "Email me about Supper club suppers" },
@@ -79,7 +84,7 @@ const bodyOf = (answer: WebAnswer): unknown => (answer === "signedOut" ? null : 
 export async function emailSettings(client: SupabaseClient, viewer: Viewer): Promise<EmailSettings> {
   const { data, error } = await client
     .from("profiles")
-    .select("email_announcements, email_event_reminders, email_supper_club")
+    .select("email_group_announcements, email_announcements, email_event_reminders, email_supper_club")
     .eq("id", viewer.userId)
     .maybeSingle();
   if (error || !data) {
@@ -88,6 +93,7 @@ export async function emailSettings(client: SupabaseClient, viewer: Viewer): Pro
     );
   }
   return {
+    email_group_announcements: data.email_group_announcements ?? true,
     email_announcements: data.email_announcements ?? true,
     email_event_reminders: data.email_event_reminders ?? true,
     email_supper_club: data.email_supper_club ?? true,
