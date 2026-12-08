@@ -106,7 +106,7 @@ async function loadRotations(client: SupabaseClient, viewer: Viewer, groupId: st
   });
 }
 
-async function loadRotationData(client: SupabaseClient, viewer: Viewer, rotationId: string): Promise<RotationData> {
+export async function loadRotationData(client: SupabaseClient, viewer: Viewer, rotationId: string): Promise<RotationData> {
   const table = (name: string, columns: string) =>
     client.from(name).select(columns).eq("org_id", viewer.orgId).eq("rotation_id", rotationId);
   const [dates, parties, members, addresses, notes, unavailable, seats, suppers] = await Promise.all([
@@ -185,7 +185,7 @@ export function personOf(p: NameRow): Person {
   };
 }
 
-async function loadPeople(client: SupabaseClient, viewer: Viewer, ids: string[]): Promise<Person[]> {
+export async function loadPeople(client: SupabaseClient, viewer: Viewer, ids: string[]): Promise<Person[]> {
   if (ids.length === 0) return [];
   const read = rows<NameRow>(
     await client

@@ -55,7 +55,8 @@ import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoGroupSettings } from "./groupSettings";
 import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
-import { createDemoSupper } from "./supperClub";
+import { createDemoSupper, seedDemoSupper } from "./supperClub";
+import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoLinks } from "./links";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
@@ -709,6 +710,8 @@ export function createDemoBackend(): Backend {
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
+  const supperStore = seedDemoSupper();
+
   return {
     ...createDemoServing(() => me().id, {
       name: named,
@@ -717,7 +720,8 @@ export function createDemoBackend(): Backend {
         return { family_id, relationship };
       },
     }),
-    ...createDemoSupper(() => me().id),
+    ...createDemoSupper(() => me().id, supperStore),
+    ...createDemoSupperLeader(supperStore),
     ...createDemoEventWrites(events),
     ...createDemoLessons({ me: () => me().id, manages: managesWith }),
     ...createDemoGiving({

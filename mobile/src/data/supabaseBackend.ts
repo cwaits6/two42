@@ -62,6 +62,7 @@ import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
 import { readEmailReach, readPrayerTeamId, readServingStats, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
+import { createSupabaseSupperLeader } from "./supperLeaderWrites";
 import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
@@ -783,6 +784,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingSaveLinkMode: (viewer, groupId, mode) => saveLinkMode(client, viewer, groupId, mode),
     servingStats: (viewer, group, start, end) => readServingStats(client, viewer, group, start, end),
     ...createSupabaseSupper(client),
+    ...createSupabaseSupperLeader(client),
     ...createSupabaseEventWrites(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),

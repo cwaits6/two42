@@ -3,10 +3,12 @@ import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import type { SupperTablesRead } from "@/data/supperLeaderTypes";
+import type { SupperClubRead } from "@/data/supperTypes";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { BRING_ITEM_MAX } from "@/shared/bringList";
-import { SUPPER_LENGTH_OPTIONS } from "@/shared/supperLabels";
+import { SUPPER_LENGTH_OPTIONS, supperOpen } from "@/shared/supperLabels";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
@@ -29,22 +31,48 @@ import {
   type Choices,
 } from "./bringChoices";
 import { ChoiceRows } from "./ChoiceRows";
+import { leaderBringList } from "./leader/tablesView";
 import { findCard, supperPage, type BringGuest, type BringListView, type SupperCardView } from "./supperPage";
 import { supperSession } from "./supperSession";
 
 const ROUTE = "/g/[groupId]/group/supper-club";
 const GONE = "This supper can't be changed any more.";
 
-/** Reads the page again and finds the supper a host screen was opened for. */
-function useSupper(supperId: string) {
+/** What a host screen needs of the supper it was opened for. */
+type SupperTarget = Pick<SupperCardView, "supperId" | "startsAt" | "lengthMinutes" | "canMove" | "bringList">;
+
+/**
+ * Reads the page again and finds the supper a host screen was opened for: on
+ * the viewer's own table, or with `rotationId`, any of the rotation's suppers,
+ * for whoever manages the Supper club opening it from the Tables screen.
+ */
+function useSupper(supperId: string, rotationId?: string) {
   const { viewer, group } = useGroup();
-  const { state, reload, refresh, refreshing } = useLoad(
-    () => backend.supperClub(viewer, group),
-    [group.groupId, supperId],
+  const { state, reload, refresh, refreshing } = useLoad<object>(
+    () => (rotationId ? backend.supperTables(viewer, group, rotationId) : backend.supperClub(viewer, group)),
+    [group.groupId, supperId, rotationId ?? null],
     ROUTE,
   );
-  const card =
-    state.status === "ready" ? findCard(supperPage(state.data, viewer, group.groupId, new Date()), supperId) : null;
+  let card: SupperTarget | null = null;
+  if (state.status === "ready" && rotationId) {
+    const read = state.data as SupperTablesRead;
+    const supper = read.data?.suppers.find((d) => d.id === supperId);
+    if (read.rotation && read.data && supper) {
+      const open = supperOpen(read.rotation.status, supper.starts_at, new Date());
+      card = {
+        supperId,
+        startsAt: supper.starts_at,
+        lengthMinutes: supper.length_minutes,
+        canMove: open,
+        bringList:
+          open && read.rotation.bring_list_enabled
+            ? leaderBringList({ ...read, rotation: read.rotation, data: read.data }, group.groupId, supperId, viewer.timeZone)
+            : null,
+      };
+    }
+  } else if (state.status === "ready") {
+    card = findCard(supperPage(state.data as SupperClubRead, viewer, group.groupId, new Date()), supperId);
+  }
   return { state, reload, refresh, refreshing, card };
 }
 
@@ -58,7 +86,7 @@ function Waiting({ state, reload }: Pick<ReturnType<typeof useSupper>, "state" |
   );
 }
 
-function Failure({ message }: { message: string | null }) {
+export function Failure({ message }: { message: string | null }) {
   return message ? (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert">
       {message}
@@ -66,7 +94,7 @@ function Failure({ message }: { message: string | null }) {
   ) : null;
 }
 
-function FormToolbar({ action, disabled, onAction }: { action: string; disabled: boolean; onAction: () => void }) {
+export function FormToolbar({ action, disabled, onAction }: { action: string; disabled: boolean; onAction: () => void }) {
   const router = useRouter();
   return (
     <>
@@ -181,8 +209,8 @@ function BringListForm({
 }
 
 /** What guests bring, for a supper's host: set, change or clear each guest party's item. */
-export function BringListScreen({ supperId }: { supperId: string }) {
-  const { state, reload, refresh, refreshing, card } = useSupper(supperId);
+export function BringListScreen({ supperId, rotationId }: { supperId: string; rotationId?: string }) {
+  const { state, reload, refresh, refreshing, card } = useSupper(supperId, rotationId);
   return (
     <>
       <Stack.Screen options={{ title: "What guests bring" }} />
@@ -195,7 +223,7 @@ export function BringListScreen({ supperId }: { supperId: string }) {
   );
 }
 
-function MoveForm({ card }: { card: SupperCardView }) {
+function MoveForm({ card }: { card: SupperTarget }) {
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [value, setValue] = useState(() => new Date(card.startsAt));
@@ -238,8 +266,8 @@ function MoveForm({ card }: { card: SupperCardView }) {
 }
 
 /** Move supper, for the supper's host or whoever manages the Supper club. */
-export function MoveSupperScreen({ supperId }: { supperId: string }) {
-  const { state, reload, card } = useSupper(supperId);
+export function MoveSupperScreen({ supperId, rotationId }: { supperId: string; rotationId?: string }) {
+  const { state, reload, card } = useSupper(supperId, rotationId);
   return (
     <>
       <Stack.Screen options={{ title: "Move supper" }} />
@@ -248,7 +276,7 @@ export function MoveSupperScreen({ supperId }: { supperId: string }) {
   );
 }
 
-function LengthForm({ card }: { card: SupperCardView }) {
+function LengthForm({ card }: { card: SupperTarget }) {
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [value, setValue] = useState(String(card.lengthMinutes));
@@ -284,8 +312,8 @@ function LengthForm({ card }: { card: SupperCardView }) {
 }
 
 /** Change length, for the supper's host or whoever manages the Supper club. Sends no email and keeps replies. */
-export function SupperLengthScreen({ supperId }: { supperId: string }) {
-  const { state, reload, card } = useSupper(supperId);
+export function SupperLengthScreen({ supperId, rotationId }: { supperId: string; rotationId?: string }) {
+  const { state, reload, card } = useSupper(supperId, rotationId);
   return (
     <>
       <Stack.Screen options={{ title: "Change length" }} />
