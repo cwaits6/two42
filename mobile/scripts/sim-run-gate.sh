@@ -21,9 +21,9 @@ FULL_PART="on every screen shape, part"
 CHECKS_JOB="Mobile type check, lint, tests and bundle"
 
 candidates() {
-  gh api "repos/$GH_REPO/actions/workflows/mobile.yml/runs?head_sha=$sha&status=completed&per_page=100" \
+  gh api "repos/$GH_REPO/actions/workflows/mobile.yml/runs?head_sha=$sha&status=completed&per_page=100" --paginate \
     --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.html_url)"'
-  gh api "repos/$GH_REPO/actions/workflows/mobile-testflight.yml/runs?head_sha=$sha&per_page=100" \
+  gh api "repos/$GH_REPO/actions/workflows/mobile-testflight.yml/runs?head_sha=$sha&per_page=100" --paginate \
     --jq '.workflow_runs[] | "\(.id) \(.html_url)"'
 }
 
