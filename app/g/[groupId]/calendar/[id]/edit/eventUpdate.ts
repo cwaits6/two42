@@ -22,8 +22,8 @@ export function rebase(local: string, from: string, onto: string): string {
  * The start and end columns an Every date save writes. A time the leader left alone keeps its stored
  * instant: read back, an autumn hour that repeats is its first occurrence. Opened for one date
  * (`seriesStart` set, the stored first start), a changed start is moved onto the series' own first
- * date, and a changed end keeps the elapsed length typed on the opened date, since every date's end is
- * its start plus the series' length.
+ * date, and a changed start or end rewrites the end to keep the elapsed length typed on the opened date,
+ * since every date's end is its start plus the series' length.
  */
 export function everyDateTimeChanges(
   values: Times,
@@ -46,7 +46,7 @@ export function everyDateTimeChanges(
     new Date(localToUTCISO(end, timeZone)).getTime() - new Date(localToUTCISO(values.start, timeZone)).getTime();
   return {
     ...(startChanged ? { start_time: startTime } : {}),
-    ...(endChanged
+    ...(startChanged || endChanged
       ? { end_time: values.end ? new Date(new Date(startTime).getTime() + elapsed(values.end)).toISOString() : null }
       : {}),
   };

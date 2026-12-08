@@ -11,7 +11,7 @@ describe("everyDateTimeChanges opened from one date", () => {
   it("moves a new start time onto the series' first date, not the opened one", () => {
     expect(
       everyDateTimeChanges({ ...springOpened, start: "2027-03-17T18:00" }, springOpened, CHICAGO, springSeriesStart)
-    ).toEqual({ start_time: "2027-03-04T00:00:00.000Z" });
+    ).toEqual({ start_time: "2027-03-04T00:00:00.000Z", end_time: "2027-03-04T02:00:00.000Z" });
   });
 
   it("moves a new end time onto the series' first date and leaves the start alone", () => {
@@ -53,10 +53,23 @@ describe("everyDateTimeChanges opened from one date", () => {
     ).toEqual({ end_time: "2027-03-07T09:00:00.000Z" });
   });
 
+  it("keeps the length typed when only the start moves on a date the spring change falls inside", () => {
+    // 03:00–05:00 CDT is two hours, so the first date runs 03:00–05:00 CST.
+    const opened = { start: "2027-03-14T01:00", end: "2027-03-14T05:00" };
+    expect(
+      everyDateTimeChanges({ ...opened, start: "2027-03-14T03:00" }, opened, CHICAGO, "2027-03-07T07:00:00.000Z")
+    ).toEqual({ start_time: "2027-03-07T09:00:00.000Z", end_time: "2027-03-07T11:00:00.000Z" });
+  });
+
   it("carries a change of day over to the first date", () => {
     expect(
-      everyDateTimeChanges({ ...springOpened, start: "2027-03-18T19:00" }, springOpened, CHICAGO, springSeriesStart)
-    ).toEqual({ start_time: "2027-03-05T01:00:00.000Z" });
+      everyDateTimeChanges(
+        { start: "2027-03-18T19:00", end: "2027-03-18T20:00" },
+        springOpened,
+        CHICAGO,
+        springSeriesStart
+      )
+    ).toEqual({ start_time: "2027-03-05T01:00:00.000Z", end_time: "2027-03-05T02:00:00.000Z" });
   });
 
   it("writes no time the leader left alone", () => {
