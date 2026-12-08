@@ -125,13 +125,22 @@ check "the update keeps the owner assigned" 1 "$(grep -c -- '--add-assignee owne
 
 fresh report-repeat
 echo '[{"number": 7, "title": "An iPhone simulator run failed or never started"}]' >"$FIX/issues.json"
-echo '{"body": "b", "comments": [{"body": "x <!-- sim-run-report: run:11:failed -->"}]}' >"$FIX/issue-7.json"
+echo '{"body": "b", "comments": [{"body": "x <!-- sim-run-report: run:11:failed -->"}],
+       "assignees": [{"login": "owner-login"}]}' >"$FIX/issue-7.json"
 run_json 11 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-11.json"
 jobs 11 "$(part 1 2)" completed failure r1
 "$HERE/sim-run-report.sh" run 11 >/dev/null
 check "a run the issue already reports is not filed again" 0 "$(writes)"
 echo "body" | "$HERE/sim-run-report.sh" note run:11:no-mac >/dev/null
 check "another finding about the same run is filed" 2 "$(writes)"
+
+fresh report-unassigned
+echo '[{"number": 7, "title": "An iPhone simulator run failed or never started"}]' >"$FIX/issues.json"
+echo '{"body": "b", "comments": [{"body": "x <!-- sim-run-report: run:11:failed -->"}], "assignees": []}' >"$FIX/issue-7.json"
+run_json 11 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-11.json"
+jobs 11 "$(part 1 2)" completed failure r1
+"$HERE/sim-run-report.sh" run 11 >/dev/null
+check "a repeat on an unassigned issue only assigns it" "issue edit 7" "$(awk '{print $1, $2, $3}' "$FIX/writes")"
 
 fresh report-dry
 run_json 12 workflow_dispatch completed failure 2026-12-08T06:00:00Z >"$FIX/run-12.json"

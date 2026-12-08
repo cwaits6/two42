@@ -240,7 +240,7 @@ about 14 flow runs and a limit of 150 minutes, and uploads its own
 | --- | --- | --- |
 | Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone; not required to merge, and it keeps going after the pull request merges |
 | Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows |
-| Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Every flow on every shape, in five parts |
+| Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Tabs and setup on every shape, every flow on the standard iPhone, in five parts |
 | Watch | Every four hours (`41 */4 * * *` UTC) | Looks over recent runs and reports the ones below |
 
 GitHub starts this repository's scheduled runs late, often by many hours, and
@@ -274,8 +274,11 @@ What to do:
    smoke test's is `mobile-screenshots`.
 2. A flow that failed on a real change: fix it in a pull request, and run
    `npm run ios:check -- <groups>` on a Mac first.
-3. A part that timed out, was cancelled or never got a Mac: **Re-run failed
-   jobs** on the run page runs only those parts again. A run with no jobs at
+3. A part that timed out or was cancelled: **Re-run failed jobs** on the run
+   page runs only those parts again. A part still waiting for a Mac has not
+   failed, and its time limit has not started, so let it wait; to give up on
+   it, cancel the run, then use **Re-run failed jobs** once it has ended,
+   which runs the cancelled parts again. A run with no jobs at
    all can't be re-run; cancel it (`gh run cancel <id>`, or
    `gh api -X POST repos/cwaits6/two42/actions/runs/<id>/force-cancel` when
    that does nothing) and start a new one.

@@ -36,7 +36,7 @@ write() {
 
 # file KEY BODY
 file() {
-  local key=$1 body=$2 marker number
+  local key=$1 body=$2 marker number issue
   marker="<!-- sim-run-report: $key -->"
   body="$body
 
@@ -49,8 +49,13 @@ $marker"
     write issue create --repo "$GH_REPO" --title "$TITLE" --assignee "$ASSIGNEE" --body "$body"
     return
   fi
-  if grep -qF -- "$marker" <<<"$(gh issue view "$number" --repo "$GH_REPO" --json body,comments --jq '.body, .comments[].body')"; then
+  issue=$(gh issue view "$number" --repo "$GH_REPO" --json body,comments,assignees \
+    --jq '.body, .comments[].body, (.assignees[]?.login | "assigned to: " + .)')
+  if grep -qF -- "$marker" <<<"$issue"; then
     echo "issue #$number already reports $key"
+    # A retry after the comment landed but the assignment failed.
+    grep -qxF -- "assigned to: $ASSIGNEE" <<<"$issue" ||
+      write issue edit "$number" --repo "$GH_REPO" --add-assignee "$ASSIGNEE"
     return
   fi
   write issue comment "$number" --repo "$GH_REPO" --body "$body"
