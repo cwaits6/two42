@@ -58,8 +58,10 @@ while IFS=$'\x1f' read -r id event status conclusion created sha branch url; do
       ;;
     *) [ "$status" = completed ] && continue ;;
   esac
+  # Every run lists the jobs its event skips (a full run's watch job, a watch
+  # run's simulator parts), so only the jobs that ran say what the run was.
   jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" --paginate \
-    --jq '.jobs[] | [.name, .status, (.conclusion // ""), (.runner_name // "")] | @tsv')
+    --jq '.jobs[] | select(.conclusion != "skipped") | [.name, .status, (.conclusion // ""), (.runner_name // "")] | @tsv')
 
   if [ -z "$jobs" ]; then
     if [ "$status" != completed ] && [ "$age" -ge "$ORPHAN_HOURS" ]; then

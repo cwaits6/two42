@@ -151,9 +151,10 @@ fresh watch-quiet
   run_json 22 pull_request completed failure 2026-12-08T10:00:00Z feature sha22
   run_json 23 push in_progress "" 2026-12-08T19:30:00Z
 } | runs
-jobs 20 "$(part 1 2)" completed success r1 "$(part 2 2)" completed success r2
-jobs 21 "$WATCH_JOB" completed success r1
-jobs 22 "Mobile iOS simulator smoke test" completed failure r1
+jobs 20 "$(part 1 2)" completed success r1 "$(part 2 2)" completed success r2 "$WATCH_JOB" completed skipped ""
+jobs 21 "$WATCH_JOB" completed success r1 "$(part "" 5)" completed skipped "" \
+  "Report a failed full simulator run" completed skipped ""
+jobs 22 "Mobile iOS simulator smoke test" completed failure r1 "$WATCH_JOB" completed skipped ""
 jobs 23 "Mobile iOS simulator build for the caches" in_progress "" r1
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "a passed nightly, a pull request not merged and a fresh push report nothing" 0 "$(writes)"
@@ -175,22 +176,22 @@ fresh watch-no-mac
   run_json 40 schedule in_progress "" 2026-12-08T13:00:00Z
   run_json 41 schedule in_progress "" 2026-12-08T18:30:00Z
 } | runs
-jobs 40 "$(part 1 2)" queued "" "" "$(part 2 2)" completed success r2
-jobs 41 "$(part 1 2)" queued "" ""
+jobs 40 "$(part 1 2)" queued "" "" "$(part 2 2)" completed success r2 "$WATCH_JOB" completed skipped ""
+jobs 41 "$(part 1 2)" queued "" "" "$WATCH_JOB" completed skipped ""
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "a part waiting hours for a Mac is reported, a short wait is not" 1 "$(writes)"
 check "the report names the waiting part" 1 "$(grep -c 'part 1 of 2' "$FIX/writes" || true)"
 
 fresh watch-stuck
 run_json 50 schedule in_progress "" 2026-12-08T05:00:00Z | runs
-jobs 50 "$(part 1 2)" in_progress "" r1 "$(part 2 2)" completed success r2
+jobs 50 "$(part 1 2)" in_progress "" r1 "$(part 2 2)" completed success r2 "$WATCH_JOB" completed skipped ""
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "a full run unfinished past every limit is reported" 1 "$(grep -c 'is still in_progress after 15 hours' "$FIX/writes" || true)"
 
 fresh watch-cancelled
 run_json 60 schedule completed cancelled 2026-12-08T06:00:00Z | runs
 run_json 60 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-60.json"
-jobs 60 "$(part 1 2)" completed cancelled r1 "$(part 2 2)" completed success r2
+jobs 60 "$(part 1 2)" completed cancelled r1 "$(part 2 2)" completed success r2 "$WATCH_JOB" completed skipped ""
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "a cancelled full run is reported" 1 "$(grep -c 'part 1 of 2: cancelled' "$FIX/writes" || true)"
 
@@ -200,8 +201,8 @@ fresh watch-missing
   run_json 71 schedule completed success 2026-12-06T22:00:00Z
   run_json 72 workflow_dispatch completed success 2026-12-08T12:00:00Z
 } | runs
-jobs 70 "$WATCH_JOB" completed success r1
-jobs 71 "$(part 1 1)" completed success r1
+jobs 70 "$WATCH_JOB" completed success r1 "$(part "" 5)" completed skipped ""
+jobs 71 "$(part 1 1)" completed success r1 "$WATCH_JOB" completed skipped ""
 jobs 72 "$(part 1 1)" completed success r1
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "no scheduled full run in 36 hours is reported" 1 "$(grep -c 'No scheduled full simulator run' "$FIX/writes" || true)"
@@ -212,7 +213,7 @@ fresh watch-branch
   run_json 76 schedule completed success 2026-12-08T12:00:00Z
 } | runs
 jobs 75 "$(part 1 1)" completed failure r1
-jobs 76 "$(part 1 1)" completed success r1
+jobs 76 "$(part 1 1)" completed success r1 "$WATCH_JOB" completed skipped ""
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "a full run started by hand on another branch is left to whoever started it" 0 "$(writes)"
 
@@ -223,9 +224,9 @@ fresh watch-merged
   run_json 82 schedule completed success 2026-12-08T10:00:00Z
 } | runs
 jobs 80 "Mobile type check, lint, tests and bundle" completed success r1 \
-  "Mobile iOS simulator smoke test" completed failure r2
+  "Mobile iOS simulator smoke test" completed failure r2 "$WATCH_JOB" completed skipped ""
 jobs 81 "Mobile iOS simulator smoke test" completed timed_out r1
-jobs 82 "$(part 1 1)" completed success r1
+jobs 82 "$(part 1 1)" completed success r1 "$WATCH_JOB" completed skipped ""
 echo '[{"number": 5, "title": "Add a screen", "merged_at": "2026-12-08T10:30:00Z", "head": {"sha": "sha80"}}]' >"$FIX/pulls-sha80.json"
 echo '[{"number": 6, "title": "Older commit", "merged_at": "2026-12-08T10:30:00Z", "head": {"sha": "newer"}}]' >"$FIX/pulls-sha81.json"
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1

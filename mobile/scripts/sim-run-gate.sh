@@ -30,7 +30,7 @@ while read -r id url; do
   [ -n "$id" ] || continue
   # "<conclusion> <part> <of>" for each part job of the run's latest attempt.
   parts=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" --paginate --jq ".jobs[]
-    | select(.name | contains(\"$FULL_PART\"))
+    | select(.conclusion != \"skipped\" and (.name | contains(\"$FULL_PART\")))
     | (.name | capture(\"part (?<k>[0-9]+) of (?<n>[0-9]+)\")) as \$p
     | \"\(.conclusion // \"none\") \(\$p.k) \(\$p.n)\"")
   [ -n "$parts" ] || continue
