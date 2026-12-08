@@ -4,6 +4,8 @@ import { Alert } from "react-native";
 
 import { signOutHere } from "@/auth/signOutHere";
 import { useViewer } from "@/member/MemberContext";
+import { waitingDetail } from "@/screens/churchAdmin/sections";
+import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
 import { HELP_URL, openWeb } from "@/shared/openWeb";
 import { colors } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
@@ -15,6 +17,7 @@ export default function ProfileMenu() {
   const router = useRouter();
   const here = (path: string) => () => router.push(`/profile/${path}` as Href);
   const version = Constants.expoConfig?.version;
+  const waiting = useRequestsWaiting(viewer);
 
   function signOut() {
     Alert.alert("Sign out of two42?", undefined, [
@@ -40,7 +43,13 @@ export default function ProfileMenu() {
         </RowGroup>
         {viewer.role === "admin" ? (
           <RowGroup title="Church">
-            <Row icon="building.columns" label="Church admin" detail="On the web" onPress={() => openWeb("/admin")} />
+            <Row
+              icon="building.columns"
+              label="Church admin"
+              detail={waitingDetail(waiting)}
+              onPress={here("admin")}
+              testID="profile-church-admin"
+            />
           </RowGroup>
         ) : null}
         <RowGroup>

@@ -9,6 +9,7 @@ sources:
   - "lib/groups/roleShortcuts.ts"
   - "mobile/src/screens/groupSettings/Permissions.tsx"
   - "mobile/src/screens/groupSettings/PermissionsEditor.tsx"
+  - "mobile/src/screens/churchAdmin/MemberDetail.tsx"
 ---
 
 ## The roles
@@ -149,3 +150,7 @@ A pending person sees only their own profile and their own requests, and gets no
 | **Supper club** | Group settings, Details | Leader | Whether the group has a Supper club page and sends Supper club email |
 
 The database enforces each of these, not only the screens. The full inventory, with the policies behind it, is in [`docs/security/roles-and-permissions.md`](https://github.com/cwaits6/two42/blob/main/docs/security/roles-and-permissions.md).
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin changes a person's role in the app from **Church admin** › **Members**: open the person and tap **Role**, then choose **Member** or **Church admin**. The app asks first, in the same words as the web. **Move to pending** is on the same page. You can't change your own role, and a church always keeps at least one church admin. See [iPhone app](/docs/run/iphone-app#church-admin).

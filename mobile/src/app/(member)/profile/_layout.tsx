@@ -17,6 +17,7 @@ export default function ProfileStack() {
       {/* Presentation is read when a screen opens; set from inside the page, it moved the open form and left its title and typing behind. */}
       <Stack.Screen name="add-group" options={{ presentation: "modal" }} />
       <Stack.Screen name="feedback" options={{ presentation: "modal" }} />
+      <Stack.Screen name="admin/invite" options={{ presentation: "modal" }} />
     </Stack>
   );
 }

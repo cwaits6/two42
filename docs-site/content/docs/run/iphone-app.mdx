@@ -74,6 +74,9 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/(home)/announcements/**"
   - "mobile/src/screens/announcements/**"
   - "mobile/src/shared/useLoad.ts"
+  - "mobile/src/app/(member)/profile/admin/**"
+  - "mobile/src/screens/churchAdmin/**"
+  - "mobile/src/screens/ProfileEditForm.tsx"
 ---
 
 The iPhone app is in testing with a closed group through TestFlight, Apple's app for installing test builds. Its builds use production, the same site and data as two42.
@@ -93,7 +96,7 @@ Each time you come back, **Prayer**, **Serving**, **Group settings**, **My profi
 
 Home shows the chosen group, top to bottom:
 
-- **To do**, for a leader of the group, and for a team leader whose team is running out of dates. It lists the same things as the web's To do: "2 people asked to join", a team's open dates, "Sunday team needs more dates", and announcements to publish. Tap a row to open it. Requests and a team open in the app; announcements to publish open on the web.
+- **To do**, for a leader of the group, and for a team leader whose team is running out of dates. It lists the same things as the web's To do: "2 people asked to join", a team's open dates, "Sunday team needs more dates", and announcements to publish. Tap a row to open it. Requests and a team open in the app; announcements to publish open on the web. A church admin also sees **Church requests** first, with how many requests are waiting across the church, such as "3 requests waiting." It opens Church admin's **Requests**, with the profile menu beneath it. The web's To do has no such row; on the web the number shows on **Requests** in the church admin menu.
 - **Starting now**, while an online event is open to join, if the event has **Show the Join button on Home** on. It has the Join button, or the meeting ID and passcode to enter in your meeting app. After the event ends it says **This event has ended**, and **Watch the recording** opens Lessons on the web. That line shows for three hours, and only when the group has a lesson.
 - **A notice for each changed date** of a repeating event in the next 7 days: "No Sunday morning on Nov 8" for a deleted date, with the next one, or "Sunday morning on Nov 8 moves" with the new time or place.
 - **Your next supper**, when you're at a table, with **Open Supper club**.
@@ -282,10 +285,31 @@ The profile menu opens over the tab you are on. **Done** closes it and returns y
 - **Household**
 - **Notifications**
 - **Settings**, for your email, password and your data
-- **Church admin**, under **Church**, for church admins only. It opens on the web.
+- **Church admin**, under **Church**, for church admins only, with how many requests are waiting, such as "3 waiting". See [Church admin](#church-admin) below.
 - **Find a group**
 - **Help**, **Privacy** and **Terms**
 - **Sign out**, with the app's version beneath it
+
+### Church admin
+
+**Church admin** opens a list of the church admin pages, in the web's order: **Members**, **Households**, **Groups**, **Requests**, **Usage** and **Church settings**. **Members** and **Requests** open in the app; the others say **On the web** and open the web's page. Only church admins see the row, the pages and the To do row; a member or a leader who opens a link to one lands on the profile menu.
+
+**Requests** lists what is waiting, the same as the web's [Requests](/docs/administer/approving-people) page: **Access requests** (people asking to join the church), **Group requests** (members asking to start a group) and **Join requests** (people asking to join a group, under each group's name). A kind shows only while something is waiting, and the page says how many, such as "3 requests waiting.". Each request has **Approve** and **Decline**:
+
+- Approving an access request sends the same invite email as the web. Declining one asks "Decline Ana Ruiz's request?" first: "They won't get an invite. They can ask again later."
+- Approving a group request adds the group with the person who asked as its leader: "Group added. Ana Ruiz leads it."
+- Approving a join request adds the person to that group: "Ana Ruiz joined Young adults." Declining one asks "Decline Ana Ruiz's request to join Young adults?" first.
+- A request someone else already decided says "This request was already reviewed." and leaves the list.
+
+**Members** lists everyone in the church and the invites still waiting for a sign-up, by name. Search with the search bar at the top, by name or email. **All**, **Invited**, **Pending** and **No account** show how many each has, and the role button shows **All roles**, **Member** or **Church admin**. **+** opens **Invite member**. Each person's **…** button, or a long press on the row, has **Edit**, which opens **Edit member**, and **Move to pending** for someone already approved who isn't you. An invite has no actions. On an iPad or a wide window the person opens beside the list.
+
+A person's page shows their email and their **Role**. Tap **Role** to choose **Member** or **Church admin**; the app asks first in the web's words, such as "Make Ana Ruiz a church admin?". Someone waiting for approval shows "Choose a role", and choosing one approves them. **Move to pending** asks "Move Ana Ruiz back to pending?" "They'll lose access to their groups and teams. Both come back when they're approved again." You can't change your own role there; the page says why. A member a leader added without an account shows "No account" and "A leader added this member. They cannot sign in, so they have no church role or household here."; **Invite to two42 or link an account** opens their page on the web.
+
+**Edit member** is the profile form, with their **Email** and **Household** too. An email is required for someone who can sign in. "Someone in this church already uses that email." shows under Email when it is taken. **Household** opens a list of the church's households and **No household**. It has no photo controls; change a photo on the web.
+
+**Invite member** opens a form with **Email**, **First name**, **Last name** and **Household**, and **Cancel** and **Send invite** at the top. The invite is the same email the web sends. A problem shows under its field, such as "This email already has an account. No invite was sent.". After it sends, the form says "Invite sent to ana@example.com." and clears, ready for the next person.
+
+**Delete account**, **Import members**, Households, Groups, Usage and Church settings stay on the web.
 
 **Notifications** has the switches for this phone's notifications and, under **Email**, the same three switches as [Settings on the web](/docs/use/settings): **Email me serving reminders and open dates**, **Email me event reminders** and **Email me about Supper club suppers**. Each is saved as soon as you change it, and changing one in the app changes it on the web too.
 

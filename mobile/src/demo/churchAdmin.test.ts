@@ -1,0 +1,89 @@
+import { createDemoBackend } from "./backend";
+import { DEMO_NO_ACCOUNT_PERSON, DEMO_PENDING_PERSON } from "./churchAdmin";
+import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
+
+const ADMIN = "admin@local.dev";
+const MEMBER = "henry.mockingham@example.test";
+const HENRY = "a0000000-0000-0000-0000-000000000111";
+
+async function signIn(email: string) {
+  const backend = createDemoBackend();
+  await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+  return { backend, viewer: (await backend.viewer())! };
+}
+
+describe("demo church admin", () => {
+  it("counts and lists the church's requests, join requests from every group included", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const read = await backend.churchRequests(viewer);
+    expect(read.access?.map((r) => r.name)).toEqual(["Nora Testwell", "Owen Fauxley"]);
+    expect(new Set(read.join?.map((r) => r.group.id))).toEqual(new Set(DEMO_GROUPS.slice(0, 2).map((g) => g.id)));
+    expect(await backend.churchRequestsWaiting(viewer)).toBe(read.waiting);
+    expect(read.waiting).toBe(read.access!.length + read.group!.length + read.join!.length);
+  });
+
+  it("approves and declines once; a second decision is already reviewed", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const [nora, owen] = (await backend.churchRequests(viewer)).access!;
+    expect(await backend.approveAccessRequest(nora)).toEqual({ ok: true });
+    expect(await backend.declineAccessRequest(viewer, owen.id)).toEqual({ ok: true });
+    expect(await backend.declineAccessRequest(viewer, nora.id)).toEqual({ ok: false, message: "This request was already reviewed.", gone: true });
+    expect((await backend.churchRequests(viewer)).access).toEqual([]);
+    // An approved request is an invite until that person signs up.
+    expect((await backend.churchPeople(viewer)).invited.map((i) => i.name)).toContain("Nora Testwell");
+  });
+
+  it("approves a member's group request into a group they lead", async () => {
+    const { backend, viewer } = await signIn(MEMBER);
+    const requested = await backend.requestGroup(viewer, { name: "Young adults", description: null });
+    expect(requested.ok).toBe(true);
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: ADMIN, password: SEED_PASSWORD });
+    const admin = (await backend.viewer())!;
+    const [request] = (await backend.churchRequests(admin)).group!;
+    expect(request.requester).toMatchObject({ first_name: "Henry" });
+    expect(await backend.approveGroupRequest(request.id)).toEqual({ ok: true });
+    expect((await backend.churchRequests(admin)).group).toEqual([]);
+    expect((await backend.approveGroupRequest(request.id)).ok).toBe(false);
+  });
+
+  it("lists everyone with their standing, and changes a role but never the last church admin's", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const people = await backend.churchPeople(viewer);
+    expect(people.members.find((m) => m.id === DEMO_PENDING_PERSON)).toMatchObject({ role: "pending", has_login: true });
+    expect(people.members.find((m) => m.id === DEMO_NO_ACCOUNT_PERSON)).toMatchObject({ has_login: false });
+    expect(people.invited.map((i) => i.name)).toEqual(["Quinn Invitedson"]);
+    expect(await backend.setChurchRole(viewer, DEMO_PENDING_PERSON, "member")).toEqual({ ok: true });
+    expect((await backend.churchMember(viewer, DEMO_PENDING_PERSON))?.role).toBe("member");
+    expect(await backend.setChurchRole(viewer, viewer.userId, "member")).toMatchObject({ ok: false, changed: true });
+  });
+
+  it("saves a member's profile, email and household, and refuses an address someone else uses", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const [household] = await backend.churchHouseholds(viewer);
+    expect(await backend.saveChurchMember(viewer, HENRY, { occupation: "Teacher", family_id: household.id })).toEqual({ ok: true });
+    expect((await backend.churchMember(viewer, HENRY))?.profile).toMatchObject({ occupation: "Teacher", family_id: household.id });
+    expect(await backend.saveChurchMember(viewer, HENRY, { email: "admin@local.dev" })).toMatchObject({ ok: false, field: "email" });
+    expect(await backend.saveChurchMember(viewer, HENRY, { email: "henry.new@example.test" })).toEqual({ ok: true });
+    expect((await backend.churchMember(viewer, HENRY))?.email).toBe("henry.new@example.test");
+  });
+
+  it("invites someone new and refuses an address with an account or an invite", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const invite = { email: "new.person@example.test", firstName: "new", lastName: "person", householdId: null };
+    expect(await backend.invitePerson(invite)).toEqual({ ok: true });
+    expect((await backend.churchPeople(viewer)).invited.map((i) => i.name)).toContain("New Person");
+    expect((await backend.invitePerson(invite)).ok).toBe(false);
+    expect(await backend.invitePerson({ ...invite, email: MEMBER })).toMatchObject({ fieldErrors: { email: expect.stringContaining("already has an account") } });
+    expect(await backend.invitePerson({ ...invite, email: "" })).toMatchObject({ fieldErrors: { email: "Enter an email address." } });
+  });
+
+  it("gives a member nothing and refuses their writes", async () => {
+    const { backend, viewer } = await signIn(MEMBER);
+    expect(await backend.churchRequestsWaiting(viewer)).toBe(0);
+    expect(await backend.churchPeople(viewer)).toEqual({ members: [], invited: [] });
+    expect(await backend.churchMember(viewer, HENRY)).toBeNull();
+    expect((await backend.setChurchRole(viewer, HENRY, "admin")).ok).toBe(false);
+    expect((await backend.declineAccessRequest(viewer, "9a000000-0000-0000-0000-000000000001")).ok).toBe(false);
+  });
+});

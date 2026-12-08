@@ -153,7 +153,14 @@ A member sees the same screens without these buttons, rows and menu items. A but
 
 Calendar also has two things for every member. A date in **List** that takes replies has **Going**, **Maybe** and **Can't go** on its row, under the part of the row that opens the event; the chosen one carries a check mark. **Subscribe**, under the view switch and on an event's page, opens a sheet sized to its content, the way the group switcher does: **This event** when it was opened from one, **All my groups** for a member of two or more, and a row per group.
 
-**Church admin** is a row in the profile menu, shown only to church admins. Its pages open inside the profile sheet: Members, Households, Groups, Requests and Church settings. Its row shows the number of requests waiting, and Home's To do card lists them too, so a church admin sees them without opening the menu.
+**Church admin** is a row in the profile menu, shown only to church admins. It opens a list of the web's church admin pages, in the web's order: Members, Households, Groups, Requests, Usage and Church settings. Members and Requests open inside the profile sheet; the others are rows marked **On the web** that open the web's page, so the list is the web's whole menu while the app catches up. Its row shows the number of requests waiting, and Home's To do card lists them too as **Church requests**, so a church admin sees them without opening the menu. Every Church admin route is wrapped in `AdminOnly`, which sends anyone else back to the profile menu; the routes the pages call check the role again.
+
+- **Requests:** a section per kind with something waiting (access, group, join), each with **Approve** and **Decline** in an `AdaptiveRow`. A decline that the web confirms is confirmed in a system alert with the web's copy. Each kind fails on its own, with its reference, so one failed read never hides the others.
+- **Members:** search in the header's search bar, the status tabs as a segmented control with counts, and the role filter as an action sheet. Each row's **…** button, or a long press, opens an action sheet of what the web's row menu has. **+** in the toolbar opens **Invite member** as a modal with **Cancel** and **Send invite**. From 600 pt the person opens beside the list.
+- **A member's page:** **Role** opens an action sheet of the roles; every change is confirmed in an alert with the web's `roleChangeCopy`. **Edit member** pushes the profile form with **Email** and **Household** added.
+- Household choice is an action sheet of the church's households; a church with more than fits one will need a searchable list.
+
+To move a section into the app, give it an in-app `route` in `screens/churchAdmin/sections.ts` instead of its `web` path, add the route under `app/(member)/profile/admin/`, and add its flow steps to `.maestro/church-admin.yaml`.
 
 ## Native patterns
 

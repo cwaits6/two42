@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
+import { ChurchToDoRow } from "@/screens/churchAdmin/ChurchToDoRow";
+import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
@@ -26,6 +28,9 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
     [group.groupId, group.isLeader],
     "/g/[groupId]",
   );
+  // Read on its own, for church admins only: a failed count shows no row rather than a wrong number.
+  const churchWaiting = useRequestsWaiting(viewer, refreshing);
+  const church = churchWaiting ? <ChurchToDoRow waiting={churchWaiting} onOpen={onOpen} /> : null;
   useEffect(() => {
     if (refreshing) refresh();
   }, [refreshing, refresh]);
@@ -49,17 +54,19 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
         <Text variant="heading" style={styles.head}>
           To do
         </Text>
+        {church ? <RowGroup>{church}</RowGroup> : null}
         <Failed what="your to do list" reference={state.reference} onRetry={reload} />
       </>
     );
   }
-  if (state.data.length === 0) return null;
+  if (state.data.length === 0 && !church) return null;
   return (
     <>
       <Text variant="heading" style={styles.head}>
         To do
       </Text>
       <RowGroup>
+        {church}
         {state.data.map((row) => (
           <Row
             key={row.key}

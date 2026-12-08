@@ -21,6 +21,8 @@ sources:
   - "components/analytics/UsageLists.tsx"
   - "lib/analytics/usage.ts"
   - "app/admin/settings/email/**"
+  - "mobile/src/screens/churchAdmin/ChurchAdminHome.tsx"
+  - "mobile/src/screens/churchAdmin/sections.ts"
 ---
 
 ## Open the church admin pages
@@ -91,3 +93,7 @@ Counts are per day for the whole church. They record the kind of page only, neve
 - Branding (the church's display name, accent color and reply-to address) is set by an operator, not a church admin. See [Branding](/docs/administer/branding).
 - A custom sending domain for email has a page in the code, with one required field, **Domain**, but it is turned off in this version and doesn't show. Email goes out from the platform's address. See [Email](/docs/run/email).
 - Group-level settings, such as event reminders and whether a group is private, live in each group's [Group settings](/docs/administer/group-settings), which only its leaders open.
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order. **Members** and **Requests** open in the app; **Households**, **Groups**, **Usage** and **Church settings** say **On the web** and open these pages on the web. See [iPhone app](/docs/run/iphone-app#church-admin).

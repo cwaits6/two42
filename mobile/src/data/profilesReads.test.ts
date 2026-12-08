@@ -22,7 +22,8 @@ function profileSelects(text: string): string[] {
   const selects: string[] = [];
   for (const chain of text.split('.from("profiles")').slice(1)) {
     const next = chain.split(".from(")[0];
-    const argument = /\.select\(\s*([^)]*?)\s*\)/.exec(next)?.[1];
+    // A count's options, such as { count: "exact", head: true }, follow the column list.
+    const argument = /\.select\(\s*([^)]*?)\s*\)/.exec(next)?.[1]?.replace(/,\s*\{[^}]*\}$/, "");
     if (argument === undefined) continue;
     if (argument === "PROFILE_COLUMNS") selects.push(PROFILE_COLUMNS);
     else {
@@ -57,6 +58,7 @@ describe("profile reads", () => {
   it("catches an email or star select", () => {
     expect(profileSelects('client.from("profiles").select("id, email")')).toEqual(["id, email"]);
     expect(profileSelects('client.from("profiles").select("*")')).toEqual(["*"]);
+    expect(profileSelects('client.from("profiles").select("email", { count: "exact", head: true })')).toEqual(["email"]);
     expect(profileSelects('client.from("groups").select("id, profiles(first_name, email)")')).toEqual([
       "first_name, email",
     ]);

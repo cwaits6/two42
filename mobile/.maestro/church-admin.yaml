@@ -1,0 +1,196 @@
+# Signs in to the demo build as EMAIL and walks Church admin. ROLE is "member", "leader" or
+# "admin". The church admin opens Requests from Home's To do and approves and declines an access
+# request, then from the profile menu's Church admin row finds a person waiting for approval in
+# Members, approves them, edits their email, and invites someone new. A member and a leader find no
+# church requests in To do and no Church admin row. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE != 'admin'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "This week"
+          direction: DOWN
+          timeout: 60000
+      - assertNotVisible:
+          id: "todo-church-requests"
+      - takeScreenshot: ${SHOT}-1-home
+      - tapOn:
+          id: "profile-button"
+      - extendedWaitUntil:
+          visible: "My profile"
+          timeout: 10000
+      # Church admin sits just above Find a group, so it is on screen whenever that row is.
+      - scrollUntilVisible:
+          element:
+            text: "Find a group"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 10
+      - assertNotVisible:
+          id: "profile-church-admin"
+      - takeScreenshot: ${SHOT}-2-profile-menu
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "todo-church-requests"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-1-home-to-do
+      - tapOn:
+          id: "todo-church-requests"
+      - extendedWaitUntil:
+          visible: "Access requests"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-requests
+      - tapOn:
+          id: "approve-9a000000-0000-0000-0000-000000000001"
+      - extendedWaitUntil:
+          visible: "Request approved."
+          timeout: 30000
+      - tapOn:
+          id: "decline-9a000000-0000-0000-0000-000000000002"
+      - extendedWaitUntil:
+          visible: "Decline Owen Fauxley's request?"
+          timeout: 10000
+      - tapOn: "Decline request"
+      - extendedWaitUntil:
+          visible: "Request declined."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-declined
+      - scrollUntilVisible:
+          element:
+            text: "Join requests"
+          direction: DOWN
+          timeout: 60000
+      - takeScreenshot: ${SHOT}-4-join-requests
+      # Requests opened from Home has the profile menu beneath it.
+      - tapOn:
+          id: "BackButton"
+      - scrollUntilVisible:
+          element:
+            id: "profile-church-admin"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-5-profile-menu
+      - tapOn:
+          id: "profile-church-admin"
+      - extendedWaitUntil:
+          visible:
+            id: "admin-members"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-6-church-admin
+      - tapOn:
+          id: "admin-members"
+      - extendedWaitUntil:
+          visible: "Quinn Invitedson.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-members
+      - tapOn: "Name or email"
+      - inputText: "Piper"
+      - extendedWaitUntil:
+          visible: "Piper Pendingly.*"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-8-search
+      - tapOn: "Piper Pendingly.*"
+      - extendedWaitUntil:
+          visible:
+            id: "member-role"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-9-member
+      - tapOn:
+          id: "member-role"
+      - tapOn: "Church admin"
+      - extendedWaitUntil:
+          visible: "Make Piper Pendingly a church admin?"
+          timeout: 10000
+      - tapOn: "Make church admin"
+      - extendedWaitUntil:
+          visible: "Role changed."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-10-role-changed
+      - tapOn:
+          id: "member-edit"
+      - extendedWaitUntil:
+          visible:
+            id: "profile-email"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-11-edit-member
+      - scrollUntilVisible:
+          element:
+            id: "profile-email"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "profile-email"
+      - eraseText: 60
+      - inputText: "piper.new@example.test"
+      - scrollUntilVisible:
+          element:
+            text: "Save profile"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn: "Save profile"
+      - extendedWaitUntil:
+          visible: "Profile saved."
+          timeout: 30000
+      - tapOn: "OK"
+      - extendedWaitUntil:
+          visible: "piper.new@example.test"
+          timeout: 30000
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Piper Pendingly.*"
+          timeout: 30000
+      - tapOn: "Invite member"
+      - extendedWaitUntil:
+          visible:
+            id: "invite-email"
+          timeout: 10000
+      - tapOn: "Send invite"
+      - extendedWaitUntil:
+          visible: "Enter an email address."
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-12-invite-errors
+      - tapOn:
+          id: "invite-email"
+      - inputText: "sky.newcomb@example.test"
+      - tapOn:
+          id: "invite-first-name"
+      - inputText: "Sky"
+      - tapOn:
+          id: "invite-last-name"
+      - inputText: "Newcomb"
+      - tapOn: "Send invite"
+      - extendedWaitUntil:
+          visible: "Invite sent to sky.newcomb@example.test."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-13-invite-sent
+      - tapOn: "Cancel"

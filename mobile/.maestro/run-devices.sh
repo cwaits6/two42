@@ -79,14 +79,15 @@ sim_prefix=${SIM_PREFIX:-ci}
 #   group-settings  group-settings.yaml as a member, a leader and the church admin
 #   prayer     prayer.yaml as a member, a leader and the church admin
 #   teams      teams.yaml as a member, a leader and the church admin
+#   church-admin  church-admin.yaml as the church admin, a leader and a member
 #   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas account events links announcements people group-settings prayer teams reduce-transparency"
+every_group="setup roles directory groups areas account events links announcements people group-settings prayer teams church-admin reduce-transparency"
 # What a pull request or --groups all runs when every group is called for.
 pr_every_group="${every_group% reduce-transparency}"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml prayer.yaml teams.yaml"
+group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml prayer.yaml teams.yaml church-admin.yaml"
 helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
 
 fail_usage() {
@@ -176,7 +177,9 @@ teams|mobile/src/app/(member)/g/*/group/settings/teams.tsx
 people|mobile/src/app/(member)/g/*/group/settings/*
 directory roles people|mobile/src/app/(member)/g/*/directory/add-*
 directory roles people|mobile/src/app/(member)/g/*/directory/edit-member/*
-roles people|mobile/src/screens/home/ToDo.tsx
+church-admin|mobile/src/screens/churchAdmin/*
+church-admin|mobile/src/app/(member)/profile/admin/*
+roles people church-admin|mobile/src/screens/home/ToDo.tsx
 roles people|mobile/src/screens/home/toDoRows.ts
 setup|mobile/src/screens/setup/*
 setup|mobile/src/app/(member)/setup/*
@@ -551,6 +554,16 @@ run_teams() {
   return "$status"
 }
 
+# Church admin's pages as the church admin, whose run is the one a pull request needs, and their
+# absence for a leader and a member.
+run_church_admin() {
+  local status=0
+  run_flow "$1" "$2-church-admin-pages$3" large church-admin.yaml ROLE=admin EMAIL=admin@local.dev || status=1
+  run_flow "$1" "$2-church-admin-pages-leader$3" large church-admin.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
+  ! runs_as member || run_flow "$1" "$2-church-admin-pages-member$3" large church-admin.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  return "$status"
+}
+
 # simctl has no switch for Reduce Transparency; this is the setting the
 # Settings app writes. The flow's clean launch starts the app after it.
 reduce_transparency() {
@@ -648,6 +661,9 @@ run_shape() {
   fi
   if wants teams; then
     run_teams "$udid" "$slug" "" || status=1
+  fi
+  if wants church-admin; then
+    run_church_admin "$udid" "$slug" "" || status=1
   fi
   if [ -n "$why" ]; then
     while IFS= read -r name; do
