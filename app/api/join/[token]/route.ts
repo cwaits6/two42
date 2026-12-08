@@ -49,10 +49,10 @@ type RedeemedRow = Database["public"]["Functions"]["group_invite_redeem"]["Retur
  * POST /api/join/[token] — the new-person path of a group invite. The
  * redeem RPC writes the approved access request and the use row; this
  * route mints the signup token, mails it, and clears it again if the mail
- * never left, so the person can simply submit the form once more. When the
- * church's daily email limit is used up the person stays added and the
- * reply says `emailSent: false`; a failed quota check is treated the same. Neither the email address nor the network
- * address is ever logged.
+ * never left, so the person can simply submit the form once more. An email
+ * over the platform's email quota waits in the queue, so the reply always
+ * says `emailSent: true`. Neither the email address nor the network address
+ * is ever logged.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
