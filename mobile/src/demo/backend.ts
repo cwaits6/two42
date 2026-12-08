@@ -58,6 +58,7 @@ import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoLinks } from "./links";
+import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
 
@@ -722,6 +723,7 @@ export function createDemoBackend(): Backend {
     }),
     ...createDemoSupper(() => me().id, supperStore),
     ...createDemoSupperLeader(supperStore),
+    ...createDemoWebSignIn(),
     ...createDemoEventWrites(events),
     ...createDemoLessons({ me: () => me().id, manages: managesWith }),
     ...createDemoGiving({

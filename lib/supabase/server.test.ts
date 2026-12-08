@@ -41,7 +41,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 // vi.mock is hoisted, so these imports see the mocks above.
-const { createClient } = await import("@/lib/supabase/server");
+const { createClient, verifiedBearerUser } = await import("@/lib/supabase/server");
 const { getOptionalUser } = await import("@/lib/supabase/current-user");
 
 const AUTH_COOKIE = { name: "sb-127-auth-token", value: "base64-session" };
@@ -158,5 +158,22 @@ describe("getOptionalUser", () => {
   it("makes no auth call for an anonymous request", async () => {
     expect(await getOptionalUser()).toBeNull();
     expect(createServerClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("verifiedBearerUser", () => {
+  const withAuth = (value: string) => ({ get: (name: string) => (name === "authorization" ? value : null) });
+
+  it("answers the user the Auth server accepts the token for", async () => {
+    expect(await verifiedBearerUser(withAuth(`Bearer ${GOOD}`))).toEqual({
+      token: GOOD,
+      user: { id: "bearer-user", email: "b@example.com" },
+    });
+  });
+
+  it("answers null for a refused token or none", async () => {
+    expect(await verifiedBearerUser(withAuth(`Bearer ${BAD}`))).toBeNull();
+    expect(await verifiedBearerUser(withAuth(""))).toBeNull();
+    expect(logWarn).not.toHaveBeenCalled();
   });
 });

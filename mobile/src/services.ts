@@ -11,6 +11,7 @@ import { createDemoBackend } from "@/demo/backend";
 import { createActiveGroupStore } from "@/groups/activeGroup";
 import { createPushDevices, type PushDb, type PushDevices } from "@/push/devices";
 import { forgetThisDevice, resumeRegistration, unregisterThisDevice } from "@/push/notifications";
+import { setWebSignIn } from "@/shared/openWeb";
 
 function create(): { backend: Backend; push: PushDevices | null } {
   if (DEMO_MODE) return { backend: createDemoBackend(), push: null };
@@ -21,6 +22,8 @@ function create(): { backend: Backend; push: PushDevices | null } {
 const created = create();
 
 export const backend = created.backend;
+
+setWebSignIn((path) => backend.webSignInUrl(path));
 
 /** Null in the demo build, which has no server to register with. */
 export const pushDevices = created.push;

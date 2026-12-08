@@ -12,8 +12,9 @@ import {
 import { loadGroupMemberships } from "@/lib/groups/memberships";
 import { isExpectedHost, normalizeHost } from "@/lib/org";
 import { publicHostRedirect } from "@/lib/publicHost";
+import { CONSENT_COOKIE_NAMES } from "@/lib/auth/appSignInCookie";
 import { siteConfig } from "@/lib/config";
-import { logError } from "@/lib/log";
+import { logError, logWarn } from "@/lib/log";
 import { isMemberRole } from "@/lib/roles";
 import { bearerToken, hasAuthCookie } from "@/lib/supabase/server";
 
@@ -118,7 +119,28 @@ export async function updateSession(request: NextRequest) {
   // trip on every request.
   const { data: claimsData } = await supabase.auth.getClaims();
   const sub = claimsData?.claims?.sub;
-  const user = sub ? { id: sub } : null;
+  let user = sub ? { id: sub } : null;
+
+  // A browser the phone app signed in is checked with the Auth server too, so
+  // signing out in the app, which revokes every session, signs it out here at
+  // once instead of when its access token lapses.
+  const openedByApp = CONSENT_COOKIE_NAMES.some((name) => request.cookies.has(name));
+  if (user && openedByApp) {
+    const { error } = await supabase.auth.getUser();
+    const status = error?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      user = null;
+      request.cookies
+        .getAll()
+        .filter((cookie) => hasAuthCookie([cookie]))
+        .forEach(({ name }) => {
+          request.cookies.delete(name);
+          supabaseResponse.cookies.set(name, "", { path: "/", maxAge: 0 });
+        });
+    } else if (error) {
+      logWarn("Middleware: app session check failed", error);
+    }
+  }
 
   // getClaims() may refresh the session, in which case setAll() has written the
   // rotated auth cookies onto supabaseResponse. A bare NextResponse.redirect()
@@ -170,8 +192,12 @@ export async function updateSession(request: NextRequest) {
     return redirectTo(url);
   }
 
+  // The app's sign-in hand-off works on the sign-in page and must reach it
+  // signed in or not: it may sign the browser in as someone else.
+  const isAppSignIn = pathname === "/login" && request.nextUrl.searchParams.get("from") === "app";
+
   // The sign-in forms have nothing for someone already signed in.
-  if (user && ["/login", "/forgot-password"].some(atOrUnder)) {
+  if (user && !isAppSignIn && ["/login", "/forgot-password"].some(atOrUnder)) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
     url.search = "";
@@ -193,6 +219,7 @@ export async function updateSession(request: NextRequest) {
       "/privacy",
       "/terms",
     ].some(atOrUnder) ||
+    isAppSignIn ||
     isPlatform ||
     pathname.startsWith("/_next/") ||
     /\.\w+$/.test(pathname);
