@@ -415,7 +415,7 @@ export function TablesEditor({
                                   onChange={(choice) => {
                                     const [kind, key, other] = choice.split(":");
                                     void save(
-                                      kind === "move" ? moveParty(draft!, t.key, id, key) : swapParties(draft!, t.key, id, key, other, byId)
+                                      kind === "move" ? moveParty(draft!, t.key, id, key, held) : swapParties(draft!, t.key, id, key, other, byId)
                                     );
                                   }}
                                 />
@@ -471,7 +471,7 @@ export function TablesEditor({
                               onChange={(partyId) => void save(setTableHost(draft!, t.key, partyId, h.rotationDateId))}
                             />
                           )}
-                          {format === "new_tables" && (
+                          {format === "new_tables" && !isHeld(h.rotationDateId) && (
                             <Button
                               size="lg"
                               disabled={saving || publishing}

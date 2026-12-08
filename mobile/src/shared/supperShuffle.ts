@@ -654,9 +654,16 @@ function without(t: DraftTable, partyId: string): DraftTable {
 /**
  * Moves a party to another table. A host who moves leaves their dates with no
  * host; a table the last party leaves is gone, since publish refuses an empty
- * one. Other empty tables stay: they are held tables whose parties withdrew.
+ * one, unless one of its suppers has happened: publish refuses a draft without
+ * that table. Other empty tables stay: they are held tables whose parties withdrew.
  */
-export function moveParty(draft: Draft, fromKey: string, partyId: string, toKey: string): Draft {
+export function moveParty(
+  draft: Draft,
+  fromKey: string,
+  partyId: string,
+  toKey: string,
+  heldSuppers: ReadonlySet<string> = new Set()
+): Draft {
   if (fromKey === toKey) return draft;
   const to = draft.tables.find((t) => t.key === toKey);
   const from = draft.tables.find((t) => t.key === fromKey);
@@ -669,7 +676,9 @@ export function moveParty(draft: Draft, fromKey: string, partyId: string, toKey:
         if (t.key === toKey) return { ...t, partyIds: [...t.partyIds, partyId] };
         return t;
       })
-      .filter((t) => t.key !== fromKey || t.partyIds.length > 0)
+      .filter(
+        (t) => t.key !== fromKey || t.partyIds.length > 0 || anyHeld(t, t.hosts.map((h) => h.rotationDateId), heldSuppers)
+      )
   );
 }
 
@@ -798,7 +807,8 @@ export function seatParty(draft: Draft, partyId: string, toKey: string): Draft {
  * nothing moves: dropping the table would leave that guest without a seat, or
  * the night without a table, and the draft is returned unchanged;
  * `noOtherTable` tells a night with no other table from one without room.
- * A table whose supper that night has happened takes nobody.
+ * A table whose supper that night has happened takes nobody, and gives up
+ * nobody: publish refuses a draft without it.
  */
 export function moveGuests(
   draft: Draft,
@@ -809,7 +819,9 @@ export function moveGuests(
   heldSuppers: ReadonlySet<string> = new Set()
 ): { draft: Draft; unplaced: string[]; noOtherTable: boolean } {
   const from = draft.tables.find((t) => t.key === tableKey);
-  if (!from?.rotationDateId) return { draft, unplaced: [], noOtherTable: false };
+  if (!from?.rotationDateId || heldAt(from, from.rotationDateId, heldSuppers)) {
+    return { draft, unplaced: [], noOtherTable: false };
+  }
   const seen = seenFrom(pastPairs);
   for (const t of draft.tables) {
     if (t.rotationDateId === from.rotationDateId) continue;
@@ -938,8 +950,9 @@ function oneHost(hosts: (string | null)[], published: boolean): { host: string |
  * for the whole rotation gets one host entry per current date, and with one
  * host for the whole rotation every date takes that host, except on a
  * published table, where a date with an entry keeps it, empty or not; a
- * date's tables go with the date. A table left with nobody goes, unless every
- * supper at it has happened: that table keeps its history.
+ * date's tables go with the date. A table left with nobody goes, unless a
+ * supper at it has happened: that table keeps its history, and the leader
+ * seats people for any supper at it still to come.
  */
 export function fitDraft(
   draft: Draft,
@@ -981,19 +994,19 @@ export function fitDraft(
         })),
       };
     })
-    .filter((t) => t.partyIds.length > 0 || allHeld(t, dateIds, heldSuppers));
+    .filter((t) => t.partyIds.length > 0 || anyHeld(t, dateIds, heldSuppers));
   return { ...draft, tables };
 }
 
-function allHeld(t: DraftTable, dateIds: readonly string[], heldSuppers: ReadonlySet<string>): boolean {
-  const dates = tableDates(t, dateIds);
-  return dates.length > 0 && dates.every((d) => heldAt(t, d, heldSuppers));
+function anyHeld(t: DraftTable, dateIds: readonly string[], heldSuppers: ReadonlySet<string>): boolean {
+  return tableDates(t, dateIds).some((d) => heldAt(t, d, heldSuppers));
 }
 
 /**
- * The draft with any published table it lacks whose suppers have all
- * happened, as a draft saved before such a table emptied may. Publish refuses
- * a draft without one.
+ * The draft with any published table it lacks where a supper has happened, as
+ * a draft saved before such a table emptied may. Publish refuses a draft
+ * without one. A party the draft already seats on that table's dates stays
+ * where the draft has them.
  */
 export function withHeldTables(
   draft: Draft,
@@ -1002,7 +1015,17 @@ export function withHeldTables(
   heldSuppers: ReadonlySet<string>
 ): Draft {
   const missing = fromPublished.tables.filter(
-    (t) => t.tableId !== null && !draft.tables.some((o) => o.tableId === t.tableId) && allHeld(t, dateIds, heldSuppers)
+    (t) => t.tableId !== null && !draft.tables.some((o) => o.tableId === t.tableId) && anyHeld(t, dateIds, heldSuppers)
   );
-  return missing.length > 0 ? { ...draft, tables: [...draft.tables, ...missing] } : draft;
+  if (missing.length === 0) return draft;
+  const restored = missing.map((t): DraftTable => {
+    const dates = new Set(tableDates(t, dateIds));
+    const seated = new Set(
+      draft.tables.filter((o) => tableDates(o, dateIds).some((d) => dates.has(d))).flatMap((o) => o.partyIds)
+    );
+    const partyIds = t.partyIds.filter((id) => !seated.has(id));
+    const keepHost = (h: DraftHost) => !h.partyId || partyIds.includes(h.partyId) || heldAt(t, h.rotationDateId, heldSuppers);
+    return { ...t, partyIds, hosts: t.hosts.map((h) => (keepHost(h) ? h : { ...h, partyId: null })) };
+  });
+  return { ...draft, tables: [...draft.tables, ...restored] };
 }

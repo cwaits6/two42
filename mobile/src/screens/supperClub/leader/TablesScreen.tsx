@@ -399,7 +399,7 @@ function TableCard({
             const move = () =>
               choose("Move or swap", moveChoices(tables, t, names), (choice) => {
                 const { kind, key, other } = parseMoveChoice(choice);
-                save(kind === "move" ? moveParty(draft, t.key, id, key) : swapParties(draft, t.key, id, key, other, byId));
+                save(kind === "move" ? moveParty(draft, t.key, id, key, held) : swapParties(draft, t.key, id, key, other, byId));
               });
             return (
               <Row
@@ -460,23 +460,25 @@ function TableCard({
               </RowGroup>
             ) : null}
             {format === "new_tables" ? (
-              <Button
-                label="Move guests"
-                disabled={busy}
-                onPress={() => {
-                  const moved = moveGuests(draft, t.key, byId, rotation.table_size_max, pastPairs, held);
-                  if (moved.draft === draft) {
-                    say(
-                      "error",
-                      moved.noOtherTable
-                        ? `No other table on ${date}, so nobody was moved. Move the supper instead.`
-                        : `Not enough room on ${date} for ${moved.unplaced.map((pid) => names[pid]).join("; ")}, so nobody was moved. Move or swap guests by hand, or move the supper.`,
-                    );
-                    return;
-                  }
-                  save(moved.draft);
-                }}
-              />
+              isHeld(h.rotationDateId) ? null : (
+                <Button
+                  label="Move guests"
+                  disabled={busy}
+                  onPress={() => {
+                    const moved = moveGuests(draft, t.key, byId, rotation.table_size_max, pastPairs, held);
+                    if (moved.draft === draft) {
+                      say(
+                        "error",
+                        moved.noOtherTable
+                          ? `No other table on ${date}, so nobody was moved. Move the supper instead.`
+                          : `Not enough room on ${date} for ${moved.unplaced.map((pid) => names[pid]).join("; ")}, so nobody was moved. Move or swap guests by hand, or move the supper.`,
+                      );
+                      return;
+                    }
+                    save(moved.draft);
+                  }}
+                />
+              )
             ) : (
               <Text color={colors.muted}>Or move the supper in the list of published suppers.</Text>
             )}
