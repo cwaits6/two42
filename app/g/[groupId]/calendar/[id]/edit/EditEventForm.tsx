@@ -59,11 +59,15 @@ function loadedTimes(event: Event, occurrenceISO: string | null, timeZone: strin
     return {
       start: isoToLocalInput(occurrenceISO, timeZone),
       end: occurrenceEnd ? isoToLocalInput(occurrenceEnd, timeZone) : "",
+      startAt: occurrenceISO,
+      endAt: occurrenceEnd,
     };
   }
   return {
     start: isoToLocalInput(event.start_time, timeZone),
     end: event.end_time ? isoToLocalInput(event.end_time, timeZone) : "",
+    startAt: event.start_time,
+    endAt: event.end_time,
   };
 }
 

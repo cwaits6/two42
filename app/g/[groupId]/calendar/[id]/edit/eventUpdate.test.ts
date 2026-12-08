@@ -61,6 +61,19 @@ describe("everyDateTimeChanges opened from one date", () => {
     ).toEqual({ start_time: "2027-03-07T09:00:00.000Z", end_time: "2027-03-07T11:00:00.000Z" });
   });
 
+  it("measures the length from the stored end when it falls in the repeated autumn hour", () => {
+    // 00:30 CDT to the second 01:30 (CST) is two hours; the input shows that end as 01:30 either way.
+    const opened = {
+      start: "2027-11-07T00:30",
+      end: "2027-11-07T01:30",
+      startAt: "2027-11-07T05:30:00.000Z",
+      endAt: "2027-11-07T07:30:00.000Z",
+    };
+    expect(
+      everyDateTimeChanges({ ...opened, start: "2027-11-07T00:45" }, opened, CHICAGO, "2027-10-31T05:30:00.000Z")
+    ).toEqual({ start_time: "2027-10-31T05:45:00.000Z", end_time: "2027-10-31T07:30:00.000Z" });
+  });
+
   it("carries a change of day over to the first date", () => {
     expect(
       everyDateTimeChanges(

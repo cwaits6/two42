@@ -3,6 +3,8 @@ import { isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 
 type Times = { start: string; end: string };
+/** The inputs as loaded, with the stored instants they show: an input in the repeated autumn hour is ambiguous. */
+type LoadedTimes = Times & { startAt?: string; endAt?: string | null };
 
 /** A date already saved on its own: it hangs off a series but does not repeat itself. */
 export function isMovedDate(event: Pick<Event, "series_id" | "recurrence_frequency">): boolean {
@@ -27,7 +29,7 @@ export function rebase(local: string, from: string, onto: string): string {
  */
 export function everyDateTimeChanges(
   values: Times,
-  loaded: Times,
+  loaded: LoadedTimes,
   timeZone: string,
   seriesStart: string | null
 ): { start_time?: string; end_time?: string | null } {
@@ -42,8 +44,10 @@ export function everyDateTimeChanges(
   const startTime = startChanged
     ? localToUTCISO(rebase(values.start, loaded.start, isoToLocalInput(seriesStart, timeZone)), timeZone)
     : seriesStart;
+  const instant = (typed: string, changed: boolean, stored: string | null | undefined) =>
+    new Date(!changed && stored ? stored : localToUTCISO(typed, timeZone)).getTime();
   const elapsed = (end: string) =>
-    new Date(localToUTCISO(end, timeZone)).getTime() - new Date(localToUTCISO(values.start, timeZone)).getTime();
+    instant(end, endChanged, loaded.endAt) - instant(values.start, startChanged, loaded.startAt);
   return {
     ...(startChanged ? { start_time: startTime } : {}),
     ...(startChanged || endChanged
