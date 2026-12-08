@@ -17,11 +17,13 @@ export type WebSignInBackend = {
  */
 export async function requestWebSignIn(client: SupabaseClient, path: string): Promise<string | null> {
   let response: Response;
+  let asker: string | undefined;
   try {
     const { data, error } = await client.auth.getSession();
     if (error) throw error;
     const access = data.session?.access_token;
-    if (!access) return null;
+    asker = data.session?.user?.id;
+    if (!access || !asker) return null;
     response = await fetch(webUrl(ROUTE), {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${access}` },
@@ -35,7 +37,11 @@ export async function requestWebSignIn(client: SupabaseClient, path: string): Pr
     // A sign-in page that fetch followed a redirect to answers 200 too; only a code signs anyone in.
     const body: unknown = await response.json().catch(() => null);
     const code = body && typeof body === "object" ? (body as { code?: unknown }).code : null;
-    if (typeof code === "string" && /^[A-Za-z0-9_-]+$/.test(code)) return webUrl(`/login?from=app#${code}`);
+    if (typeof code === "string" && /^[A-Za-z0-9_-]+$/.test(code)) {
+      // The code signs in whoever asked; if the phone signed out or changed member meanwhile, open the page plainly.
+      const { data } = await client.auth.getSession().catch(() => ({ data: { session: null } }));
+      return data.session?.user?.id === asker ? webUrl(`/login?from=app#${code}`) : null;
+    }
   }
   logWarn("Web sign-in request refused", { status: response.status }, { route: ROUTE });
   return null;

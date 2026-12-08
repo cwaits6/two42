@@ -127,8 +127,9 @@ export async function updateSession(request: NextRequest) {
   const openedByApp = CONSENT_COOKIE_NAMES.some((name) => request.cookies.has(name));
   if (user && openedByApp) {
     const { error } = await supabase.auth.getUser();
-    const status = error?.status;
-    if (typeof status === "number" && status >= 400 && status < 500) {
+    // Only a rejected session signs out; a 429 or other client error is a
+    // passing failure and must not drop a valid session.
+    if (error?.status === 401 || error?.status === 403) {
       user = null;
       request.cookies
         .getAll()

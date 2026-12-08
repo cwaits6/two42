@@ -9,10 +9,13 @@ jest.mock("@/log", () => ({ logWarn: jest.fn(), logError: jest.fn() }));
 
 const CODE = "c2VhbGVkLWNvZGU_with-url-safe_chars";
 
+const MEMBER = "member-1";
+const session = (access: string | null, user = MEMBER) => ({
+  data: { session: access ? { access_token: access, user: { id: user } } : null },
+  error: null,
+});
 const client = (access: string | null = "app-access") =>
-  ({
-    auth: { getSession: async () => ({ data: { session: access ? { access_token: access } : null }, error: null }) },
-  }) as unknown as SupabaseClient;
+  ({ auth: { getSession: async () => session(access) } }) as unknown as SupabaseClient;
 
 let fetchMock: jest.Mock;
 function respond(status: number, body: string) {
@@ -37,6 +40,16 @@ describe("requestWebSignIn", () => {
     respond(200, JSON.stringify({ code: CODE }));
     expect(await requestWebSignIn(client(null), "/admin")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["signed out", session(null)],
+    ["signed in as someone else", session("other-access", "member-2")],
+  ])("opens the page plainly when the phone %s while the code was on its way", async (_, after) => {
+    respond(200, JSON.stringify({ code: CODE }));
+    const getSession = jest.fn().mockResolvedValueOnce(session("app-access")).mockResolvedValueOnce(after);
+    const switching = { auth: { getSession } } as unknown as SupabaseClient;
+    expect(await requestWebSignIn(switching, "/admin")).toBeNull();
   });
 
   it.each([

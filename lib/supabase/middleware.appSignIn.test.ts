@@ -56,8 +56,8 @@ describe("a browser the phone app signed in", () => {
     expect(res.cookies.get("__Host-two42-app-signin")).toBeUndefined();
   });
 
-  it("keeps the session when the Auth server could not answer", async () => {
-    getUser.mockResolvedValue({ data: { user: null }, error: { status: 500 } });
+  it.each([500, 429])("keeps the session when the Auth server answers %i", async (status) => {
+    getUser.mockResolvedValue({ data: { user: null }, error: { status } });
     const res = await updateSession(request("/dashboard", fromApp));
     expect(res.headers.get("location")).toBeNull();
     expect(logWarn).toHaveBeenCalledTimes(1);

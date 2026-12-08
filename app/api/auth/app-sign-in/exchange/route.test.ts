@@ -126,7 +126,13 @@ describe("POST /api/auth/app-sign-in/exchange", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, "", "garbage", code().slice(0, -2) + "AA"])("sends a bad code %# to the sign-in page", async (bad) => {
+  const tampered = () => {
+    const raw = Buffer.from(code(), "base64url");
+    raw[raw.length - 1] ^= 1;
+    return raw.toString("base64url");
+  };
+
+  it.each([undefined, "", "garbage", tampered()])("sends a bad code %# to the sign-in page", async (bad) => {
     expect(await (await post({ code: bad, confirm: true })).json()).toEqual(LOGIN);
     expect(verifyOtp).not.toHaveBeenCalled();
   });
