@@ -15,9 +15,8 @@ import {
   sendServingConfirmationEmail,
 } from "@/lib/email/serving";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import { siteConfig } from "@/lib/config";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 
 export interface NamedProfile {
   id: string;
@@ -251,11 +250,6 @@ export async function notifyLeadersOfCancel(
     logError("Serving leaders lookup failed for team", error, { ids: { team: opts.teamId, org: opts.orgId } });
   }
 
-  // Filter to the final sendable set first, then reserve once for its size
-  // against the org's daily cap — the same "filter, then reserve
-  // per batch" ordering as app/api/serving/broadcast/route.ts. A refused
-  // reservation is a skip, preserving this function's non-throwing contract
-  // (reserveEmailQuota itself never throws).
   const recipients = (leaders ?? [])
     .map(
       (row) =>
@@ -274,12 +268,6 @@ export async function notifyLeadersOfCancel(
   // organizations read, wasted when the team has no sendable leaders.
   const branding = await resolveEmailBranding(opts.orgId);
   const baseUrl = siteConfig.url;
-
-  const allowed = await reserveEmailQuota(opts.orgId, recipients.length * opts.serviceDates.length);
-  if (!allowed) {
-    logWarn("Serving cancel notice skipped — org hit its daily email cap", undefined, { ids: { org: opts.orgId } });
-    return;
-  }
 
   for (const serviceDate of opts.serviceDates) {
     for (const leader of recipients) {

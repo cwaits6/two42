@@ -3,12 +3,10 @@ import { requireOrgAdmin } from "@/lib/members/access";
 import { findExistingInvitees, sendMemberInvite } from "@/lib/members/invite";
 import { normalizeEmail } from "@/lib/members/invite-form";
 import {
-  BULK_INVITE_NOT_SENT,
   BULK_INVITE_TOO_MANY,
   MAX_BULK_INVITES,
 } from "@/lib/members/inviteLimits";
-import { reserveEmailQuota } from "@/lib/email/quota";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 
 export async function POST(request: Request) {
   const gate = await requireOrgAdmin();
@@ -60,17 +58,6 @@ export async function POST(request: Request) {
     (email) => !existing.accounts.has(email) && !existing.invited.has(email)
   );
   const skipped = normalizedEmails.length - toSend.length;
-
-  if (!(await reserveEmailQuota(gate.orgId, toSend.length))) {
-    logWarn("invite-bulk: skipped, daily email limit reservation refused", undefined, {
-      route: "/api/admin/invite-bulk",
-      ids: { org: gate.orgId, n: toSend.length },
-    });
-    return NextResponse.json(
-      { error: BULK_INVITE_NOT_SENT, sent: 0, skipped },
-      { status: 429 }
-    );
-  }
 
   let sent = 0;
   const errors: string[] = [];

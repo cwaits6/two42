@@ -1,12 +1,10 @@
 // The queued email run: sends each church's due rows from queued_emails,
 // oldest first. A row is claimed before it is sent, so an overlapping firing
-// skips it, and deleted once Resend accepts it. When Resend answers with its
-// daily or monthly quota, the claimed rows wait for the next reset at
-// 00:00 UTC and the firing stops sending; a church whose rows were not
-// reached finds out on a later firing. A row still unsent at expires_at is
-// deleted unsent.
-//
-// Every row is counted against its church's own daily cap as it is sent.
+// skips it, and deleted once Resend accepts it. Resend's quota is the whole
+// platform's, so when it answers with its daily or monthly quota, the claimed
+// rows wait for the next reset at 00:00 UTC and the firing stops sending for
+// every church; a church whose rows were not reached finds out on a later
+// firing. A row still unsent at expires_at is deleted unsent.
 //
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
@@ -15,10 +13,16 @@
 import { chunk } from "./chunk.ts";
 import { logError, logWarn } from "./log.ts";
 import { forEachOrg, type Org, summarize } from "./orgs.ts";
-import { type QuotaClient, reserveEmailQuota } from "./quota.ts";
 import { nextQuotaReset } from "./rate-limit.ts";
+import { type ResendSend, sendThroughResend } from "./resend.ts";
 import type { SendOutcome } from "./serving-hourly.ts";
 
+/**
+ * A queued email still unsent after this long is dropped: past a monthly
+ * reset, so an email kept for the monthly quota still goes out. Mirrored by
+ * lib/email/queue.ts.
+ */
+export const QUEUED_EMAIL_EXPIRY_MS = 35 * 24 * 60 * 60 * 1000;
 /** Rows one church sends in one firing at most. */
 export const BATCH = 100;
 /** Longer than any firing runs, so a claim this old has no firing behind it. */
@@ -31,7 +35,7 @@ type QueryError = { message: string } | null;
 
 export interface QueuedEmail {
   id: string;
-  profile_id: string;
+  profile_id: string | null;
   /** The request body, as Resend's REST API spells it. */
   payload: Record<string, unknown>;
   idempotency_key: string;
@@ -50,7 +54,7 @@ export interface QueueChain<Row> extends PromiseLike<{ data: Row[] | null; error
 }
 
 /** The narrow slice of the Supabase client this module needs. */
-export interface QueuedEmailsClient extends QuotaClient {
+export interface QueuedEmailsClient {
   from(table: "queued_emails"): {
     select(columns: string): QueueChain<{ id: string }>;
     update(
@@ -150,13 +154,6 @@ export async function runQueuedEmails(
         release.push(...rows.slice(i).map((r) => r.id));
         break;
       }
-      if (!(await reserveEmailQuota(supabase, org.id, 1))) {
-        logWarn("daily email cap reached, leaving queued emails for a later firing", undefined, {
-          ids: { org: org.id, left: rows.length - i },
-        });
-        release.push(...rows.slice(i).map((r) => r.id));
-        break;
-      }
 
       let outcome: SendOutcome;
       try {
@@ -236,4 +233,92 @@ export async function runQueuedEmails(
     failed: summary.failed,
     failedItems: summary.failedItems,
   };
+}
+
+/** The slice of the Supabase client sendOrKeep() needs. */
+export interface KeepClient {
+  from(table: "queued_emails"): {
+    upsert(
+      values: {
+        org_id: string;
+        profile_id: string | null;
+        payload: Record<string, unknown>;
+        idempotency_key: string;
+        send_after: string;
+        expires_at: string;
+      },
+      options: { onConflict: string; ignoreDuplicates: boolean },
+    ): PromiseLike<{ error: QueryError }>;
+  };
+}
+
+/** Set once Resend answers with its quota in a firing: it holds for every church. */
+export interface QuotaGate {
+  reached: boolean;
+}
+
+/**
+ * Sends one email, or keeps it in queued_emails for after the next quota
+ * reset once Resend's quota is reached: answers "sent" for a kept email, so
+ * the caller records it as done. An email that could not be kept answers
+ * "quota". `orgId` must be the org the caller's read resolved.
+ */
+export async function sendOrKeep(
+  supabase: KeepClient,
+  email: ResendSend & { orgId: string; profileId: string | null; expiresAt?: Date },
+  deps: {
+    now: Date;
+    gate: QuotaGate;
+    send?: (send: ResendSend) => Promise<SendOutcome>;
+  },
+): Promise<SendOutcome> {
+  if (!deps.gate.reached) {
+    const outcome = await (deps.send ?? sendThroughResend)(email);
+    if (outcome !== "quota") return outcome;
+    deps.gate.reached = true;
+  }
+  const sendAfter = nextQuotaReset(deps.now);
+  const latest = new Date(deps.now.getTime() + QUEUED_EMAIL_EXPIRY_MS);
+  const expiresAt = email.expiresAt && email.expiresAt < latest ? email.expiresAt : latest;
+  if (expiresAt <= sendAfter) {
+    logWarn("email over the quota lapses before the reset, not queued", undefined, {
+      ids: { org: email.orgId, profile: email.refId },
+    });
+    return "quota";
+  }
+  const { error } = await supabase.from("queued_emails").upsert(
+    {
+      org_id: email.orgId,
+      profile_id: email.profileId,
+      payload: email.payload,
+      // A retried reminder carries the same key, so it is kept once.
+      idempotency_key: email.idempotencyKey ?? `queued/${crypto.randomUUID()}`,
+      send_after: sendAfter.toISOString(),
+      expires_at: expiresAt.toISOString(),
+    },
+    { onConflict: "idempotency_key", ignoreDuplicates: true },
+  );
+  if (error) {
+    logError("queueing an email over the quota failed", error, { ids: { org: email.orgId, profile: email.refId } });
+    return "quota";
+  }
+  return "sent";
+}
+
+/** The last second of a local date in `zone`, as an instant. */
+export function endOfLocalDay(date: string, zone: string): Date {
+  const utc = Date.parse(`${date}T23:59:59Z`);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(utc));
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+  return new Date(utc - (wall - utc));
 }

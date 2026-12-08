@@ -3,7 +3,7 @@
 // canonical origin, with branding resolved for opts.orgId. This mocks every
 // collaborator (same mock-the-collaborator shape as
 // lib/email/resend.test.ts) and asserts only that — not the file's broader
-// behavior (quota reservation, resolveCanSign interaction).
+// behavior (resolveCanSign interaction).
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,10 +27,6 @@ vi.mock("@/lib/serving/links", () => ({
   createServingToken: (...args: unknown[]) => createServingToken(...args),
 }));
 
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({
-  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
-}));
 
 const sendServingConfirmationEmail = vi.fn();
 const sendServingCancelNoticeEmail = vi.fn();
@@ -87,7 +83,6 @@ beforeEach(() => {
   resolveEmailBranding.mockReset().mockResolvedValue(BRANDING);
   getServingLinkMode.mockReset();
   createServingToken.mockReset().mockReturnValue("signed-token");
-  reserveEmailQuota.mockReset().mockResolvedValue(true);
   sendServingConfirmationEmail.mockReset();
   sendServingCancelNoticeEmail.mockReset();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -214,7 +209,6 @@ describe("notifyLeadersOfCancel", () => {
     });
 
     expect(from.mock.calls.filter(([table]) => table === "team_members")).toHaveLength(1);
-    expect(reserveEmailQuota).toHaveBeenCalledWith("org-1", 2);
     expect(sendServingCancelNoticeEmail.mock.calls.map(([call]) => call.serviceDate)).toEqual([
       "2026-09-13",
       "2026-09-20",

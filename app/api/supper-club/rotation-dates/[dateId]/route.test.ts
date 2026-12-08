@@ -42,7 +42,7 @@ describe("DELETE /api/supper-club/rotation-dates/[dateId]", () => {
   it("reads who to email before the delete, sends after it, and says everyone heard", async () => {
     const deliver = vi.fn(() => {
       order.push("send");
-      return Promise.resolve({ sent: 3, failed: 0, capped: false });
+      return Promise.resolve({ sent: 3, failed: 0 });
     });
     prepare.mockImplementation(() => {
       order.push("prepare");
@@ -51,7 +51,7 @@ describe("DELETE /api/supper-club/rotation-dates/[dateId]", () => {
     const res = await remove();
     expect(prepare).toHaveBeenCalledWith("org-a", DATE, "leader");
     expect(order).toEqual(["prepare", "delete", "send"]);
-    expect(await res.json()).toEqual({ sent: 3, capped: false, unsent: false });
+    expect(await res.json()).toEqual({ sent: 3, unsent: false });
   });
 
   it("sends nothing when the delete is refused because a supper has happened", async () => {
@@ -77,13 +77,13 @@ describe("DELETE /api/supper-club/rotation-dates/[dateId]", () => {
     const res = await remove();
     expect(order).toEqual(["delete"]);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: true });
+    expect(await res.json()).toEqual({ sent: 0, unsent: true });
   });
 
   it("says the tables weren't emailed when sending fails", async () => {
     prepare.mockResolvedValue(() => Promise.reject(new Error("down")));
     const res = await remove();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ sent: 0, capped: false, unsent: true });
+    expect(await res.json()).toEqual({ sent: 0, unsent: true });
   });
 });

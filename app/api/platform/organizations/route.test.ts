@@ -15,10 +15,6 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => createServiceClient(),
 }));
 
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({
-  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
-}));
 
 vi.mock("@/lib/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/config")>();
@@ -62,7 +58,6 @@ function addRequest(ownerEmail: string) {
 beforeEach(() => {
   requirePlatformAdmin.mockReset().mockResolvedValue({ ok: true, user: { id: "operator-1" } });
   createServiceClient.mockReset();
-  reserveEmailQuota.mockReset().mockResolvedValue(true);
   send.mockReset().mockResolvedValue({ data: { id: "email-1" }, error: null });
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -87,7 +82,6 @@ describe("POST /api/platform/organizations", () => {
     for (const call of fake.calls.filter((c) => c.table === "access_requests")) {
       expect(call.filters).toContainEqual(["org_id", ORG]);
     }
-    expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 1);
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0][0];
     expect(mail.to).toBe("admin@hillside.example");
@@ -175,7 +169,6 @@ describe("POST /api/platform/organizations", () => {
     expect(await refused.json()).toEqual({
       error: "That email already has an invite or an approved request in another organization.",
     });
-    expect(reserveEmailQuota).toHaveBeenCalledTimes(1);
     expect(fake.calls.filter((c) => c.op === "update")).toHaveLength(1);
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -193,18 +186,6 @@ describe("POST /api/platform/organizations", () => {
     expect(rollback.payload).toEqual({ signup_token: null, token_expires_at: null });
     expect(rollback.filters).toContainEqual(["org_id", ORG]);
     expect(rollback.filters).toContainEqual(["signup_token", mint.payload?.signup_token]);
-  });
-
-  it("mints no token and sends nothing when the church is at its email limit", async () => {
-    const fake = fakeFirstAdminService({ rows: [ADMIN_ROW] });
-    createServiceClient.mockResolvedValue(fake.client);
-    reserveEmailQuota.mockResolvedValue(false);
-
-    const res = await POST(addRequest("admin@hillside.example"));
-
-    expect(await res.json()).toEqual({ success: true, orgId: ORG, inviteSent: false });
-    expect(fake.calls.some((c) => c.op === "update")).toBe(false);
-    expect(send).not.toHaveBeenCalled();
   });
 
   it("refuses a malformed email before adding anything", async () => {

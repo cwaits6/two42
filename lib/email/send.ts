@@ -3,29 +3,68 @@
 // the same idempotency key, so Resend sends it once however many tries it
 // takes. When to try again is decided in supabase/functions/_shared/rate-limit.ts,
 // which the edge functions share.
+//
+// When Resend answers with its daily or monthly quota, the email is kept in
+// queued_emails and goes out after the next reset (lib/email/queue.ts). The
+// quota is the whole platform's, so once one send meets it, this server
+// instance keeps every later email too, without asking Resend, until the reset.
 
 import { randomUUID } from "node:crypto";
 import { Resend, type CreateEmailOptions, type ErrorResponse } from "resend";
-import { rateLimitWaitMs } from "@/supabase/functions/_shared/rate-limit";
+import { isQuotaError, nextQuotaReset, rateLimitWaitMs } from "@/supabase/functions/_shared/rate-limit";
+import { queueForNextReset, type QueueTarget } from "@/lib/email/queue";
 
 export interface SendDeps {
   emails?: Pick<Resend["emails"], "send">;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => Date;
+  keep?: typeof queueForNextReset;
+  /** Until when (epoch ms) Resend's quota is known to be used up. */
+  gate?: { until: number };
+}
+
+export interface SendResult {
+  /** Resend's last answer, or null once the email is sent or kept. */
+  error: ErrorResponse | null;
+  /** True when the email was kept to send after the quota resets. */
+  queued?: true;
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const instanceGate = { until: 0 };
 
-/** Sends one email; the error is Resend's last answer, or null once it is sent. */
+/**
+ * Sends one email. With `queue`, an email over Resend's quota is kept for
+ * after the reset and answers { error: null, queued: true }; without it, or
+ * when it could not be kept, the quota refusal is the error.
+ */
 export async function sendEmail(
   payload: CreateEmailOptions,
-  deps: SendDeps = {},
-): Promise<{ error: ErrorResponse | null }> {
-  const emails = deps.emails ?? new Resend(process.env.RESEND_API_KEY).emails;
-  const sleep = deps.sleep ?? pause;
+  opts: SendDeps & { queue?: QueueTarget } = {},
+): Promise<SendResult> {
+  const now = opts.now ?? (() => new Date());
+  const keep = opts.keep ?? queueForNextReset;
+  const gate = opts.gate ?? instanceGate;
+
+  const kept = async (error: ErrorResponse): Promise<SendResult> => {
+    if (opts.queue && (await keep(payload, opts.queue, now()))) return { error: null, queued: true };
+    return { error };
+  };
+
+  if (now().getTime() < gate.until) {
+    return kept({ name: "daily_quota_exceeded", message: "Resend's quota is used up until the reset", statusCode: 429 });
+  }
+
+  const emails = opts.emails ?? new Resend(process.env.RESEND_API_KEY).emails;
+  const sleep = opts.sleep ?? pause;
   const idempotencyKey = randomUUID();
   for (let attempt = 1; ; attempt++) {
     const { error, headers } = await emails.send(payload, { idempotencyKey });
     if (!error) return { error: null };
+    if (isQuotaError(error.name)) {
+      gate.until = nextQuotaReset(now()).getTime();
+      return kept(error);
+    }
     const wait = rateLimitWaitMs(attempt, {
       status: error.statusCode,
       name: error.name,
@@ -34,4 +73,12 @@ export async function sendEmail(
     if (wait === null) return { error };
     await sleep(wait);
   }
+}
+
+/** sendEmail()'s options to queue an email over the quota under the branding's org; none when no org resolved. */
+export function queueUnder(
+  branding: { orgId?: string },
+  target: Omit<QueueTarget, "orgId"> = {},
+): { queue?: QueueTarget } {
+  return branding.orgId ? { queue: { orgId: branding.orgId, ...target } } : {};
 }

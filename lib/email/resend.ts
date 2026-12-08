@@ -15,7 +15,7 @@ import {
   strong,
 } from "@/supabase/functions/_shared/email-html";
 import { logError } from "@/lib/log";
-import { sendEmail } from "@/lib/email/send";
+import { queueUnder, sendEmail } from "@/lib/email/send";
 
 export async function sendInviteEmail(
   email: string,
@@ -37,7 +37,7 @@ ${paragraph(`Your request to join ${strong(b.orgName)} was approved.`)}
 ${paragraph("Set up your account to get started.")}
 ${primaryAction(safeMagicLink, "Set up account", b.accent)}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send invite email", error);
@@ -70,7 +70,7 @@ ${paragraph(`${strong(b.orgName)} invited you to join its two42 space.`)}
 ${paragraph("Set up your account to get started.")}
 ${primaryAction(safeSetupLink, "Set up account", b.accent)}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send member invite email", error);
@@ -123,7 +123,7 @@ ${paragraph(`${strong(inviterName)} added ${strong(familyMemberName)} to their h
 ${paragraph("Create your account to join your household.")}
 ${primaryAction(safeJoinLink, "Create account", b.accent)}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send family invite email", error);
@@ -159,7 +159,7 @@ ${paragraph(`You&#39;re invited to join ${strong(groupName)} at ${strong(b.orgNa
 ${paragraph("Set up your account, and you&#39;ll go straight to the group.")}
 ${primaryAction(safeSetupLink, "Set up account", b.accent)}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send group invite email", error);
@@ -192,7 +192,7 @@ ${paragraph("If you confirm, that member&#39;s groups, teams and serving dates m
 ${primaryAction(safeConfirmLink, "Review request", b.accent)}
 ${smallPrint("If this isn&#39;t you, open the link and choose Don&#39;t link, or ignore this email.")}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send member link confirmation email", error);
@@ -231,7 +231,7 @@ ${smallPrint(
     : "They don&#39;t have an email address on file, so this email can&#39;t be replied to directly."
 )}`,
     ),
-  });
+  }, queueUnder(b));
 
   if (error) {
     logError("Failed to send feedback email", error);

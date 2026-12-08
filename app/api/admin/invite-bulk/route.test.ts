@@ -6,7 +6,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServiceClient } from "@/lib/members/inviteTestHelpers";
 import {
-  BULK_INVITE_NOT_SENT,
   BULK_INVITE_TOO_MANY,
   MAX_BULK_INVITES,
 } from "@/lib/members/inviteLimits";
@@ -40,10 +39,6 @@ vi.mock("@/lib/email/identity", async (importOriginal) => {
   };
 });
 
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({
-  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
-}));
 
 const send = vi.fn();
 vi.mock("resend", () => ({
@@ -69,7 +64,6 @@ beforeEach(() => {
     orgId: "org-1",
   });
   createServiceClient.mockReset();
-  reserveEmailQuota.mockReset().mockResolvedValue(true);
   send.mockReset().mockResolvedValue({ data: { id: "email-1" }, error: null });
 });
 
@@ -119,8 +113,24 @@ describe("POST /api/admin/invite-bulk", () => {
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: BULK_INVITE_TOO_MANY });
     expect(createServiceClient).not.toHaveBeenCalled();
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends only to the new addresses and counts the rest as skipped", async () => {
+    const fake = fakeServiceClient({
+      existing: {
+        profiles: [{ email: "member@example.com" }],
+        access_requests: [{ email: "invited@example.com" }],
+      },
+    });
+    createServiceClient.mockResolvedValue(fake.client);
+
+    const res = await POST(
+      bulkRequest(["member@example.com", "invited@example.com", "a@example.com", "b@example.com"])
+    );
+
+    expect(await res.json()).toEqual({ sent: 2, skipped: 2, errors: [] });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("accepts exactly the most addresses one request may carry", async () => {
@@ -131,46 +141,5 @@ describe("POST /api/admin/invite-bulk", () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).sent).toBe(MAX_BULK_INVITES);
-  });
-
-  it("reserves once, for only the new addresses, before the first send", async () => {
-    const fake = fakeServiceClient({
-      existing: {
-        profiles: [{ email: "member@example.com" }],
-        access_requests: [{ email: "invited@example.com" }],
-      },
-    });
-    createServiceClient.mockResolvedValue(fake.client);
-    reserveEmailQuota.mockImplementation(async () => {
-      expect(send).not.toHaveBeenCalled();
-      return true;
-    });
-
-    const res = await POST(
-      bulkRequest(["member@example.com", "invited@example.com", "a@example.com", "b@example.com"])
-    );
-
-    expect(await res.json()).toEqual({ sent: 2, skipped: 2, errors: [] });
-    expect(reserveEmailQuota).toHaveBeenCalledTimes(1);
-    expect(reserveEmailQuota).toHaveBeenCalledWith("org-1", 2);
-    expect(send).toHaveBeenCalledTimes(2);
-  });
-
-  it("sends none of the batch and says so when the daily limit refuses it", async () => {
-    const fake = fakeServiceClient({
-      existing: { profiles: [{ email: "member@example.com" }] },
-    });
-    createServiceClient.mockResolvedValue(fake.client);
-    reserveEmailQuota.mockResolvedValue(false);
-
-    const res = await POST(
-      bulkRequest(["member@example.com", "a@example.com", "b@example.com"])
-    );
-
-    expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({ error: BULK_INVITE_NOT_SENT, sent: 0, skipped: 1 });
-    expect(reserveEmailQuota).toHaveBeenCalledWith("org-1", 2);
-    expect(fake.calls.some((c) => c.op === "insert")).toBe(false);
-    expect(send).not.toHaveBeenCalled();
   });
 });

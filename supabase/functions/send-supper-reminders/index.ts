@@ -24,7 +24,8 @@ import {
 import { formatReminderDate } from "../_shared/event-time.ts";
 import { supperReminderEmail, greetingName } from "../_shared/email-html.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
-import { supperReminderIdempotencyKey, sendThroughResend } from "../_shared/resend.ts";
+import { supperReminderIdempotencyKey } from "../_shared/resend.ts";
+import { type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
 import { listActiveOrgs, type OrgListClient } from "../_shared/orgs.ts";
 import { logError, logInfo } from "../_shared/log.ts";
 
@@ -57,6 +58,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
     const orgs = await listActiveOrgs(supabase as unknown as OrgListClient);
     const startedAt = Date.now();
     let lastSendAt = 0;
+    const gate: QuotaGate = { reached: false };
 
     const run = await runSupperReminders(supabase as unknown as SupperRemindersClient, orgs, {
       now: new Date(startedAt),
@@ -80,7 +82,11 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           const wait = lastSendAt + SEND_SPACING_MS - Date.now();
           if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
           lastSendAt = Date.now();
-          return await sendThroughResend({
+          return await sendOrKeep(supabase as unknown as KeepClient, {
+            orgId: org.id,
+            profileId: r.profileId,
+            // A reminder that arrives after the supper is no use.
+            expiresAt: new Date(r.supper.startIso),
             apiKey: RESEND_API_KEY,
             refId: r.profileId,
             idempotencyKey: supperReminderIdempotencyKey({
@@ -96,7 +102,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
               html: email.html,
               ...(branding.replyTo ? { reply_to: branding.replyTo } : {}),
             },
-          });
+          }, { now: new Date(), gate });
         };
       },
     });
@@ -108,7 +114,6 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           due: run.due,
           sent: run.emailsSent,
           rejected: run.emailsFailed,
-          capped: run.capped,
           orgsFailed: run.failed.length,
           suppersFailed: run.failedItems.length,
           stoppedAtTimeBudget: Number(run.budgetExhausted),

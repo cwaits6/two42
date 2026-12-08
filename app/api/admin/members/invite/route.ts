@@ -9,9 +9,7 @@ import { NextResponse } from "next/server";
 import { requireOrgAdmin } from "@/lib/members/access";
 import { findExistingInvitees, sendMemberInvite } from "@/lib/members/invite";
 import { validateInvitePerson } from "@/lib/members/invite-form";
-import { INVITE_NOT_SENT } from "@/lib/members/inviteLimits";
-import { reserveEmailQuota } from "@/lib/email/quota";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
@@ -67,14 +65,6 @@ export async function POST(request: Request) {
       },
       409
     );
-  }
-
-  if (!(await reserveEmailQuota(gate.orgId, 1))) {
-    logWarn("members invite: skipped, daily email limit reservation refused", undefined, {
-      route: "/api/admin/members/invite",
-      ids: { org: gate.orgId },
-    });
-    return json({ error: INVITE_NOT_SENT }, 429);
   }
 
   const sent = await sendMemberInvite({

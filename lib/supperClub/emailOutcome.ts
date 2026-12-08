@@ -7,15 +7,12 @@ export interface NotifyResult {
   failed: number;
   /** Refused for Resend's quota and kept to send once it resets. */
   queued?: number;
-  /** True when the church's daily email cap refused the batch: nothing was sent. */
-  capped: boolean;
 }
 
 export interface EmailOutcome {
   sent: number;
   /** Kept to send once the daily email limit resets; absent when none were. */
   queued?: number;
-  capped: boolean;
   /** True when someone who should have had an email did not. */
   unsent: boolean;
   /** True when the save changed nothing, so no one was emailed or asked again. */
@@ -24,12 +21,11 @@ export interface EmailOutcome {
 
 /** The outcome of a send, or of one that threw before it finished (null). */
 export function emailOutcome(result: NotifyResult | null): EmailOutcome {
-  if (!result) return { sent: 0, capped: false, unsent: true };
+  if (!result) return { sent: 0, unsent: true };
   return {
     sent: result.sent,
     ...(result.queued ? { queued: result.queued } : {}),
-    capped: result.capped,
-    unsent: result.capped || result.failed > 0,
+    unsent: result.failed > 0,
   };
 }
 
@@ -57,17 +53,11 @@ function unsentCount(outcome: EmailOutcome): string {
 export function movedNotice(saved: string, outcome: EmailOutcome | null): Notice {
   if (outcome?.unchanged) return { kind: "success", text: "It already starts then. Nothing changed and no emails went out." };
   if (!outcome || !outcome.unsent) return { kind: "success", text: `${saved}${queuedText(outcome)}` };
-  if (outcome.capped) {
-    return { kind: "warning", text: `${saved} Today's email limit was reached, so no emails went out. Let the table know the new date.` };
-  }
   return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the table know the new date.${queuedText(outcome)}` };
 }
 
 /** After tables were published. */
 export function publishedNotice(outcome: EmailOutcome & { changed: number }): Notice {
-  if (outcome.capped) {
-    return { kind: "warning", text: "Tables published. Today's email limit was reached, so no emails went out." };
-  }
   if (outcome.unsent) {
     return { kind: "warning", text: `Tables published. ${unsentCount(outcome)} Let the people at the tables know.${queuedText(outcome)}` };
   }
@@ -80,8 +70,5 @@ export function publishedNotice(outcome: EmailOutcome & { changed: number }): No
 export function deletedNotice(outcome: EmailOutcome | null): Notice {
   const saved = "Date deleted.";
   if (!outcome || !outcome.unsent) return { kind: "success", text: `${saved}${queuedText(outcome)}` };
-  if (outcome.capped) {
-    return { kind: "warning", text: `${saved} Today's email limit was reached, so no emails went out. Let the tables know their supper is off.` };
-  }
   return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the tables know their supper is off.${queuedText(outcome)}` };
 }

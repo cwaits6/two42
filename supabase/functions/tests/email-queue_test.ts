@@ -4,10 +4,14 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
   BATCH,
+  endOfLocalDay,
+  type KeepClient,
   MAX_ATTEMPTS,
+  QUEUED_EMAIL_EXPIRY_MS,
   type QueuedEmail,
   type QueuedEmailsClient,
   runQueuedEmails,
+  sendOrKeep,
   STALE_CLAIM_MS,
 } from "../_shared/email-queue.ts";
 import type { Org } from "../_shared/orgs.ts";
@@ -55,9 +59,8 @@ interface Recorded {
   filters: string[];
 }
 
-function fakeQueue(rows: Row[], options: { capAllows?: number } = {}) {
+function fakeQueue(rows: Row[]) {
   const queries: Recorded[] = [];
-  let capLeft = options.capAllows ?? Infinity;
 
   function unclaimed(r: Row, orFilter: string): boolean {
     const stale = /claimed_at\.lt\."([^"]+)"/.exec(orFilter)![1];
@@ -127,14 +130,7 @@ function fakeQueue(rows: Row[], options: { capAllows?: number } = {}) {
     return chain;
   }
 
-  const client = {
-    from,
-    rpc: () => {
-      const ok = capLeft > 0;
-      capLeft--;
-      return Promise.resolve({ data: ok, error: null });
-    },
-  } as unknown as QueuedEmailsClient;
+  const client = { from } as unknown as QueuedEmailsClient;
   return { client, queries };
 }
 
@@ -231,16 +227,6 @@ Deno.test("an expired row is deleted unsent", async () => {
   assertEquals(sent.map((e) => e.id), ["fresh"]);
 });
 
-Deno.test("the church's own daily cap leaves the rest claimed by nobody", async () => {
-  const rows = [row("o", { id: "c1" }), row("o", { id: "c2" })];
-  const { client } = fakeQueue(rows, { capAllows: 1 });
-  const { send, sent } = sender();
-  await runQueuedEmails(client, [church("o")], { now: NOW, send });
-
-  assertEquals(sent.map((e) => e.id), ["c1"]);
-  assertEquals(rows.map((r) => [r.id, r.claimed_at]), [["c2", null]]);
-});
-
 Deno.test("one firing sends at most a batch per church", async () => {
   const rows = Array.from({ length: BATCH + 5 }, () => row("o"));
   const { client } = fakeQueue(rows);
@@ -263,4 +249,72 @@ Deno.test("out of time, the claimed rows are released", async () => {
 
   assertEquals(sent.map((e) => e.id), ["t1"]);
   assertEquals(rows.map((r) => [r.id, r.claimed_at]), [["t2", null]]);
+});
+
+function keeper(fail = false) {
+  const kept: Record<string, unknown>[] = [];
+  const client: KeepClient = {
+    from: () => ({
+      upsert: (values) => {
+        kept.push(values);
+        return Promise.resolve({ error: fail ? { message: "boom", code: "XX000" } : null });
+      },
+    }),
+  };
+  return { client, kept };
+}
+
+const EMAIL = { apiKey: "k", payload: { to: ["a@example.test"] }, refId: "p1", orgId: "o", profileId: "p1" };
+
+Deno.test("under the quota an email is sent and nothing is kept", async () => {
+  const { client, kept } = keeper();
+  const gate = { reached: false };
+  assertEquals(await sendOrKeep(client, EMAIL, { now: NOW, gate, send: () => Promise.resolve("sent") }), "sent");
+  assertEquals(kept, []);
+  assertEquals(gate.reached, false);
+});
+
+Deno.test("at the quota the email is kept for the reset, and later emails skip Resend", async () => {
+  const { client, kept } = keeper();
+  const gate = { reached: false };
+  let asked = 0;
+  const send = () => {
+    asked++;
+    return Promise.resolve("quota" as SendOutcome);
+  };
+  assertEquals(await sendOrKeep(client, { ...EMAIL, idempotencyKey: "r/1" }, { now: NOW, gate, send }), "sent");
+  assertEquals(await sendOrKeep(client, { ...EMAIL, orgId: "o2", profileId: null }, { now: NOW, gate, send }), "sent");
+  assertEquals(asked, 1);
+  assertEquals(gate.reached, true);
+  assertEquals(kept.map((k) => [k.org_id, k.profile_id, k.send_after, k.expires_at]), [
+    ["o", "p1", nextQuotaReset(NOW).toISOString(), new Date(NOW.getTime() + QUEUED_EMAIL_EXPIRY_MS).toISOString()],
+    ["o2", null, nextQuotaReset(NOW).toISOString(), new Date(NOW.getTime() + QUEUED_EMAIL_EXPIRY_MS).toISOString()],
+  ]);
+  assertEquals(kept[0].idempotency_key, "r/1");
+});
+
+Deno.test("an email that lapses before the reset is not kept", async () => {
+  const { client, kept } = keeper();
+  const gate = { reached: true };
+  const expiresAt = new Date(nextQuotaReset(NOW).getTime() - 1);
+  assertEquals(await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate }), "quota");
+  assertEquals(kept, []);
+});
+
+Deno.test("a kept email expires when its own date passes", async () => {
+  const { client, kept } = keeper();
+  const expiresAt = new Date("2026-12-10T12:00:00Z");
+  await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate: { reached: true } });
+  assertEquals(kept[0].expires_at, expiresAt.toISOString());
+});
+
+Deno.test("a keep that fails answers quota", async () => {
+  const { client } = keeper(true);
+  assertEquals(await sendOrKeep(client, EMAIL, { now: NOW, gate: { reached: true } }), "quota");
+});
+
+Deno.test("the end of a local day is its last second in that zone", () => {
+  assertEquals(endOfLocalDay("2026-12-08", "America/Chicago").toISOString(), "2026-12-09T05:59:59.000Z");
+  assertEquals(endOfLocalDay("2026-07-04", "America/New_York").toISOString(), "2026-07-05T03:59:59.000Z");
+  assertEquals(endOfLocalDay("2026-12-08", "UTC").toISOString(), "2026-12-08T23:59:59.000Z");
 });

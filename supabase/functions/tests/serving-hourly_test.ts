@@ -43,13 +43,10 @@ interface FakeOptions {
   switchedOff?: Record<string, string[]>;
   failSwitchRead?: boolean;
   failDelete?: boolean;
-  /** How many more reminders the church's daily email cap allows; unlimited when absent. */
-  capLeft?: number;
 }
 
 function fakeClient(options: FakeOptions = {}) {
   const queries: Recorded[] = [];
-  let capLeft = options.capLeft ?? Infinity;
 
   function from(table: string) {
     const recorded: Recorded = { table, filters: [] };
@@ -100,7 +97,6 @@ function fakeClient(options: FakeOptions = {}) {
     from,
     rpc(fn: string, args: { _org_id: string }) {
       queries.push({ rpc: fn, args, filters: [] });
-      if (fn === "email_quota_consume") return Promise.resolve({ data: capLeft-- > 0, error: null });
       return Promise.resolve({ data: options.claims?.[args._org_id] ?? [], error: null });
     },
   } as unknown as HourlyClient;
@@ -242,7 +238,6 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
   ]);
 
   const [settings, rpc, switches, ...rest] = queries;
-  const quota = rest.filter((q) => q.rpc === "email_quota_consume");
   const [settleT1, settleT2] = rest.filter((q) => q.table === "serving_reminder_sends");
   assertEquals(settings.table, "serving_team_settings");
   assertEquals(rpc.rpc, "serving_reminder_claim");
@@ -252,12 +247,10 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
     _service_date: "2026-11-08",
     _team_ids: ["t1", "t2"],
   });
-  // The cap is reserved one reminder at a time, each just before its send.
-  assertEquals(quota.map((q) => q.args), Array(3).fill({ _org_id: "ny", _n: 1 }));
   // One read of the Settings switch for everyone the claim returned.
   assertEquals(switches.table, "profiles");
   assertEquals(switches.filters, ["org_id=ny", 'id in ["ann","bob","cat"]', "email_announcements=false"]);
-  assertEquals(queries.length, 8);
+  assertEquals(queries.length, 5);
   assertEquals(settleT1.table, "serving_reminder_sends");
   assertEquals(settleT1.values, { sent_at: NOW.toISOString() });
   assertEquals(settleT1.filters, ["org_id=ny", "team_id=t1", "send_date=2026-11-05", 'profile_id in ["ann","bob"]']);
@@ -277,55 +270,11 @@ Deno.test("a pass left unfinished by an earlier firing is picked up", async () =
     "serving_team_settings",
     "serving_reminder_claim",
     "profiles",
-    "email_quota_consume",
     "serving_reminder_sends",
   ]);
-  assertEquals(queries[3].args, { _org_id: "ny", _n: 1 });
 });
 
-Deno.test("a church at its daily email cap releases every claim, mails nothing, and is not a failure", async () => {
-  const { client, queries } = fakeClient({
-    rows: { ny: [team("t1", 9), team("t2", 9)] },
-    claims: { ny: [claim("t1", "ann"), claim("t2", "bob")] },
-    capLeft: 0,
-  });
-  const { deps: d, sent } = deps();
-  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
-  assertEquals(sent, []);
-  assertEquals(summary.capped, 2);
-  assertEquals(summary.emailsSent, 0);
-  assertEquals(summary.emailsFailed, 0);
-  assertEquals(summary.failed, []);
-  assertEquals(summary.failedItems, []);
-  const settles = queries.filter((q) => q.table === "serving_reminder_sends");
-  assertEquals(settles.map((q) => [q.values, q.filters.at(-1)]), [
-    [{ claimed_at: null }, 'profile_id in ["ann"]'],
-    [{ claimed_at: null }, 'profile_id in ["bob"]'],
-  ]);
-  // Asked once: the reminders behind the refused one are released unasked.
-  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 1);
-});
-
-Deno.test("a cap reached partway mails what it allowed and releases the rest", async () => {
-  const { client, queries } = fakeClient({
-    rows: { ny: [team("t1", 9)] },
-    claims: { ny: [claim("t1", "ann"), claim("t1", "bob"), claim("t1", "cat")] },
-    capLeft: 1,
-  });
-  const { deps: d, sent } = deps();
-  const summary = await runHourly(client, [church("ny", "America/New_York")], d);
-  assertEquals(sent.map((r) => r.email), ["ann@example.test"]);
-  assertEquals(summary.emailsSent, 1);
-  assertEquals(summary.capped, 2);
-  assertEquals(summary.failedItems, []);
-  const settles = queries.filter((q) => q.table === "serving_reminder_sends");
-  assertEquals(settles.map((q) => [q.values, q.filters.at(-1)]), [
-    [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
-    [{ claimed_at: null }, 'profile_id in ["bob","cat"]'],
-  ]);
-});
-
-Deno.test("a church with nothing claimed reserves nothing against its cap", async () => {
+Deno.test("a church with nothing claimed mails nobody and settles nothing", async () => {
   const { client, queries } = fakeClient({ rows: { ny: [team("t1", 9)] }, claims: { ny: [] } });
   await runHourly(client, [church("ny", "America/New_York")], deps().deps);
   assertEquals(queries.map((q) => q.table ?? q.rpc), ["serving_team_settings", "serving_reminder_claim"]);
@@ -391,8 +340,6 @@ Deno.test("a rate limit releases every remaining claim and stops the firing", as
     [{ claimed_at: null }, 'profile_id in ["bob"]'],
     [{ claimed_at: null }, 'profile_id in ["cat"]'],
   ]);
-  // Only the two reminders that were tried are counted against the cap.
-  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 2);
   // The second church is never read.
   assertEquals(queriesFor(queries, "chicago").length, 0);
 });
@@ -419,7 +366,6 @@ Deno.test("a firing out of budget stops starting teams, releases what it claimed
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
     [{ claimed_at: null }, 'profile_id in ["bob"]'],
   ]);
-  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 1);
   assertEquals(queriesFor(queries, "chicago").length, 0);
 });
 
@@ -472,8 +418,6 @@ Deno.test("a person with the serving email switch off is not mailed, and their r
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["cat"]'],
   ]);
-  // No place against the daily cap is reserved for a dropped reminder.
-  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 2);
 });
 
 Deno.test("a team whose every reminder is switched off mails nobody and settles nothing", async () => {
@@ -513,7 +457,6 @@ Deno.test("a switch read that fails mails nobody, releases every claim, and is t
   assertEquals(summary?.failed.map((f) => f.org), ["ny", "chicago"]);
   assertEquals(summary?.emailsSent, 0);
   assertEquals(sent, []);
-  assertEquals(queries.filter((q) => q.rpc === "email_quota_consume").length, 0);
   const sends = queriesFor(queries, "ny").filter((q) => q.table === "serving_reminder_sends");
   assertEquals(sends.map((q) => [q.deleted ?? false, q.values, q.filters.at(-1)]), [
     [false, { claimed_at: null }, 'profile_id in ["ann"]'],

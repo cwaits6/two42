@@ -7,13 +7,11 @@ import { createServingToken } from "@/lib/serving/links";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import { zoned } from "@/lib/time/zone";
-import { sendServingBroadcastEmail, servingBroadcastPayload, type ServingBroadcastEmail } from "@/lib/email/serving";
-import { EmailQuotaReached, queueForNextReset, type EmailToQueue } from "@/lib/email/queue";
+import { sendServingBroadcastEmail, type ServingBroadcastEmail } from "@/lib/email/serving";
 import { greetingName } from "@/supabase/functions/_shared/email-html";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import type { Profile } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
-import { logError, logWarn } from "@/lib/log";
+import { logError } from "@/lib/log";
 
 /**
  * Leader "Email the team" broadcast: emails every team member the dates
@@ -214,27 +212,15 @@ export async function POST(request: Request) {
     );
   }
 
-  // Reserve the filtered batch against the org's daily cap before the send
-  // loop. Returns before the serving_broadcasts insert below — a
-  // cap-hit broadcast must not be logged as a 0-recipient broadcast row.
-  const allowed = await reserveEmailQuota(group.org_id, members.length);
-  if (!allowed) {
-    logWarn("Serving broadcast skipped — org hit its daily email cap", undefined, {
-      route: "/api/serving/broadcast",
-      ids: { org: group.org_id },
-    });
-    return NextResponse.json(
-      { error: "Your organization has reached its daily email limit. Try again tomorrow." },
-      { status: 429 },
-    );
-  }
-
   const fromName = displayName(profile);
   const scheduleUrl = `${baseUrl}/g/${group.group_id}/serving/${groupId}`;
+  // A date that has passed needs no one, so an email kept for after the
+  // quota resets lapses at the end of the last one, church time.
+  const lastDate = [...openDates].sort()[openDates.length - 1];
+  const expiresAt = zoned(lastDate, zone).endOf("day").toJSDate();
   let sent = 0;
-  // Once Resend answers with its quota, the rest of the team is queued for
-  // after the reset instead of being refused one by one.
-  const toQueue: EmailToQueue[] = [];
+  let queued = 0;
+  let unsent = 0;
   for (const member of members) {
     const dates = openDates.map((date) => ({
       date,
@@ -259,29 +245,14 @@ export async function POST(request: Request) {
       scheduleUrl,
       branding,
     };
-    if (toQueue.length > 0) {
-      toQueue.push({ profileId: member.id, payload: await servingBroadcastPayload(email) });
-      continue;
-    }
     try {
-      await sendServingBroadcastEmail(email);
-      sent++;
+      if (await sendServingBroadcastEmail(email, { profileId: member.id, expiresAt })) queued++;
+      else sent++;
     } catch (err) {
-      if (err instanceof EmailQuotaReached) {
-        toQueue.push({ profileId: member.id, payload: err.payload });
-        continue;
-      }
+      unsent++;
       logError("Serving broadcast failed for member", err, { route: "/api/serving/broadcast", ids: { member: member.id } });
     }
   }
-
-  // A date that has passed needs no one, so the queued email lapses at the end of the last one, church time.
-  const lastDate = [...openDates].sort()[openDates.length - 1];
-  const queued = await queueForNextReset(group.org_id, toQueue, {
-    expiresAt: zoned(lastDate, zone).endOf("day").toJSDate(),
-  });
-  // Recipients the queue could not keep get nothing, so the leader is told to follow up.
-  const unsent = toQueue.length - queued;
 
   const { error: recordError } = await supabase.from("serving_broadcasts").insert({
     team_id: groupId,

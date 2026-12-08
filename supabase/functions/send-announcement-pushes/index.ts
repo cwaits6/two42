@@ -109,7 +109,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         lastSendAt = Date.now();
         return await sendThroughResend({
           apiKey: RESEND_API_KEY,
-          refId: email.profile_id,
+          refId: email.profile_id ?? email.id,
           idempotencyKey: email.idempotency_key,
           payload: email.payload,
         });

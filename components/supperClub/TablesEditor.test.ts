@@ -95,7 +95,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method} ${url}`);
-      return Response.json({ changed: 0, sent: 0, capped: false, unsent: false });
+      return Response.json({ changed: 0, sent: 0, unsent: false });
     }),
   );
 });

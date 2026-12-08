@@ -1,13 +1,8 @@
-// Unit test for the serving-broadcast cap-hit path. This is the
-// only Tier A quota call site where a refusal changes the HTTP contract
-// (429 + a specific error body) instead of silently skipping-and-logging,
-// and the route's own comment states a cap-hit "must not be logged as a
-// 0-recipient broadcast row" — this pins both the response shape and that
-// the serving_broadcasts insert is never reached on a cap hit. Mocks
-// reserveEmailQuota directly (its own fail-closed contract is already
-// pinned by lib/email/quota.test.ts) and builds a minimal chainable stub
-// for the cookie-bound and service Supabase clients, following the pattern
-// in app/api/admin/email-domain/route.test.ts.
+// Unit tests for the serving broadcast route: the org its branding is
+// resolved for, who it mails, and how it counts emails kept for after the
+// quota resets. Builds a minimal chainable stub for the cookie-bound and
+// service Supabase clients, following the pattern in
+// app/api/admin/email-domain/route.test.ts.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,11 +11,6 @@ const createServiceClient = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
   createClient: () => createClient(),
   createServiceClient: () => createServiceClient(),
-}));
-
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({
-  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
 }));
 
 // Mocked directly (rather than left to run for real against the loosely
@@ -33,18 +23,9 @@ vi.mock("@/lib/email/identity", () => ({
 }));
 
 const sendServingBroadcastEmail = vi.fn();
-const servingBroadcastPayload = vi.fn();
 vi.mock("@/lib/email/serving", () => ({
   sendServingBroadcastEmail: (...args: unknown[]) => sendServingBroadcastEmail(...args),
-  servingBroadcastPayload: (...args: unknown[]) => servingBroadcastPayload(...args),
 }));
-
-const queueForNextReset = vi.fn();
-vi.mock("@/lib/email/queue", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/email/queue")>()),
-  queueForNextReset: (...args: unknown[]) => queueForNextReset(...args),
-}));
-const { EmailQuotaReached } = await import("@/lib/email/queue");
 
 vi.mock("@/lib/serving/config", () => ({
   getServingLinkMode: async () => "login",
@@ -121,10 +102,7 @@ function broadcastRequest(groupId = "group-1") {
 beforeEach(() => {
   createClient.mockReset();
   createServiceClient.mockReset();
-  reserveEmailQuota.mockReset();
-  sendServingBroadcastEmail.mockReset().mockResolvedValue(undefined);
-  servingBroadcastPayload.mockReset().mockImplementation(async (o: { to: string }) => ({ to: o.to }));
-  queueForNextReset.mockReset().mockImplementation(async (_org: string, emails: unknown[]) => emails.length);
+  sendServingBroadcastEmail.mockReset().mockResolvedValue(false);
   resolveEmailBranding.mockReset().mockResolvedValue({
     orgName: "Grace Fellowship",
     fromAddress: "noreply@grace.church",
@@ -134,35 +112,6 @@ beforeEach(() => {
   });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
-});
-
-describe("POST /api/serving/broadcast — cap hit", () => {
-  it("returns 429 and never inserts a serving_broadcasts row when the org is over cap", async () => {
-    const insertSpy = vi.fn(() => ({ data: null, error: null }));
-    createClient.mockResolvedValue(makeCookieClient(insertSpy));
-    createServiceClient.mockResolvedValue(
-      makeServiceClient([
-        {
-          id: "member-1",
-          first_name: "Sam",
-          last_name: "Lee",
-          preferred_name: null,
-          email: "sam@example.com",
-          role: "member",
-          email_announcements: true,
-        },
-      ])
-    );
-    reserveEmailQuota.mockResolvedValue(false);
-
-    const res = await POST(broadcastRequest());
-
-    expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({
-      error: "Your organization has reached its daily email limit. Try again tomorrow.",
-    });
-    expect(insertSpy).not.toHaveBeenCalled();
-  });
 });
 
 describe("POST /api/serving/broadcast — email branding", () => {
@@ -182,10 +131,6 @@ describe("POST /api/serving/broadcast — email branding", () => {
         },
       ])
     );
-    // Cap hit short-circuits before the send loop but after the call
-    // below, so this test doesn't need to also stub sendServingBroadcastEmail.
-    reserveEmailQuota.mockResolvedValue(false);
-
     await POST(broadcastRequest());
 
     // teams in makeCookieClient's stub carries org_id: "org-1" — the
@@ -205,7 +150,6 @@ describe("POST /api/serving/broadcast — serving email switch", () => {
         { ...member, id: "member-2", first_name: "Pat", email: "pat@example.com", email_announcements: false },
       ])
     );
-    reserveEmailQuota.mockResolvedValue(true);
 
     const res = await POST(broadcastRequest());
 
@@ -213,7 +157,6 @@ describe("POST /api/serving/broadcast — serving email switch", () => {
     expect(sendServingBroadcastEmail.mock.calls.map(([o]) => (o as { to: unknown }).to)).toEqual([
       "sam@example.com",
     ]);
-    expect(reserveEmailQuota).toHaveBeenCalledWith(expect.anything(), 1);
   });
 });
 
@@ -228,7 +171,6 @@ describe("POST /api/serving/broadcast — greeting", () => {
         { ...member, id: "member-2", first_name: null, preferred_name: null, email: "anon@example.com" },
       ])
     );
-    reserveEmailQuota.mockResolvedValue(true);
 
     const res = await POST(broadcastRequest());
 
@@ -241,7 +183,7 @@ describe("POST /api/serving/broadcast — greeting", () => {
 });
 
 describe("POST /api/serving/broadcast — Resend's quota", () => {
-  it("queues the refused email and the rest of the team for after the reset", async () => {
+  it("counts the emails kept for after the reset apart from those sent, each lapsing after the last open date", async () => {
     const insertSpy = vi.fn(() => ({ data: null, error: null }));
     createClient.mockResolvedValue(makeCookieClient(insertSpy));
     const member = { last_name: "Lee", preferred_name: null, role: "member", email_announcements: true };
@@ -252,27 +194,21 @@ describe("POST /api/serving/broadcast — Resend's quota", () => {
         { ...member, id: "member-3", first_name: "Kim", email: "kim@example.com" },
       ])
     );
-    reserveEmailQuota.mockResolvedValue(true);
-    sendServingBroadcastEmail
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new EmailQuotaReached({ to: "pat@example.com" } as never));
+    sendServingBroadcastEmail.mockResolvedValueOnce(false).mockResolvedValue(true);
 
     const res = await POST(broadcastRequest());
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ sent: 1, queued: 2 });
-    expect(sendServingBroadcastEmail).toHaveBeenCalledTimes(2);
-    expect(queueForNextReset).toHaveBeenCalledWith(
-      "org-1",
-      [
-        { profileId: "member-2", payload: { to: "pat@example.com" } },
-        { profileId: "member-3", payload: { to: "kim@example.com" } },
-      ],
-      expect.objectContaining({ expiresAt: expect.any(Date) }),
-    );
+    expect(sendServingBroadcastEmail.mock.calls.map(([, target]) => (target as { profileId: string }).profileId)).toEqual([
+      "member-1",
+      "member-2",
+      "member-3",
+    ]);
+    expect(sendServingBroadcastEmail.mock.calls[0][1]).toEqual({ profileId: "member-1", expiresAt: expect.any(Date) });
   });
 
-  it("reports the recipients the queue could not keep", async () => {
+  it("reports the recipients whose email neither went nor was kept", async () => {
     const insertSpy = vi.fn(() => ({ data: null, error: null }));
     createClient.mockResolvedValue(makeCookieClient(insertSpy));
     const member = { last_name: "Lee", preferred_name: null, role: "member", email_announcements: true };
@@ -282,9 +218,7 @@ describe("POST /api/serving/broadcast — Resend's quota", () => {
         { ...member, id: "member-2", first_name: "Pat", email: "pat@example.com" },
       ])
     );
-    reserveEmailQuota.mockResolvedValue(true);
-    sendServingBroadcastEmail.mockRejectedValueOnce(new EmailQuotaReached({ to: "sam@example.com" } as never));
-    queueForNextReset.mockResolvedValueOnce(0);
+    sendServingBroadcastEmail.mockRejectedValue(new Error("quota"));
 
     const res = await POST(broadcastRequest());
 

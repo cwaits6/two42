@@ -1,7 +1,7 @@
 // The new-person path of a group invite: the route mints the signup token,
-// hands it to group_invite_redeem(), reserves quota, mails the link, and
+// hands it to group_invite_redeem(), mails the link, and
 // clears the token on (id, org_id) when the mail never left. Mocks the
-// service client, the sender, the branding and the quota directly. Each
+// service client, the sender and the branding directly. Each
 // request comes from its own address unless a test names one, so the
 // route's per-address attempt limit only trips where a test means it to.
 
@@ -23,10 +23,6 @@ vi.mock("@/lib/email/identity", () => ({
   resolveEmailBranding: (...args: unknown[]) => resolveEmailBranding(...args),
 }));
 
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({
-  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
-}));
 
 const { POST } = await import("@/app/api/join/[token]/route");
 
@@ -80,7 +76,6 @@ function post(body: unknown, token = TOKEN, address = `10.0.0.${++nextAddress}`)
 beforeEach(() => {
   createServiceClient.mockReset();
   sendGroupInviteEmail.mockReset().mockResolvedValue(undefined);
-  reserveEmailQuota.mockReset().mockResolvedValue(true);
   resolveEmailBranding.mockReset().mockResolvedValue({
     orgName: "Grace Fellowship",
     fromAddress: "noreply@grace.church",
@@ -92,7 +87,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/join/[token]", () => {
-  it("redeems, reserves quota for the invite's org and mails the minted token", async () => {
+  it("redeems and mails the minted token", async () => {
     const { client, rpc } = makeClient({ rpc: { data: [ROW], error: null } });
     createServiceClient.mockResolvedValue(client);
 
@@ -104,7 +99,6 @@ describe("POST /api/join/[token]", () => {
     expect(args[0]).toBe("group_invite_redeem");
     expect(args[1]._token).toBe(TOKEN);
     expect(args[1]._signup_token).toMatch(/^[0-9a-f]{64}$/);
-    expect(reserveEmailQuota).toHaveBeenCalledWith("org-1", 1);
     expect(resolveEmailBranding).toHaveBeenCalledWith("org-1");
     expect(sendGroupInviteEmail).toHaveBeenCalledTimes(1);
     const [to, name, groupName, link] = sendGroupInviteEmail.mock.calls[0];
@@ -125,7 +119,6 @@ describe("POST /api/join/[token]", () => {
       error: "This link isn't valid anymore. Ask a leader of the group for a new one.",
     });
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
   });
 
   it("answers an address that cannot sign up with 409 whichever code the RPC raised", async () => {
@@ -156,23 +149,6 @@ describe("POST /api/join/[token]", () => {
     const res = await post({ name: "Ada", email: "ada@example.test" });
 
     expect(res.status).toBe(500);
-    expect(updateEqSpy).toHaveBeenCalledWith("id", "req-1");
-    expect(updateEqSpy).toHaveBeenCalledWith("org_id", "org-1");
-  });
-
-  it("keeps the join and answers emailSent false when the daily limit is used up", async () => {
-    const updateEqSpy = vi.fn();
-    const { client, rpc } = makeClient({ rpc: { data: [ROW], error: null }, updateEqSpy });
-    createServiceClient.mockResolvedValue(client);
-    reserveEmailQuota.mockResolvedValue(false);
-
-    const res = await post({ name: "Ada", email: "ada@example.test" });
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ success: true, emailSent: false });
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
-    // The token nobody received is cleared; the approved request and the use stay.
     expect(updateEqSpy).toHaveBeenCalledWith("id", "req-1");
     expect(updateEqSpy).toHaveBeenCalledWith("org_id", "org-1");
   });

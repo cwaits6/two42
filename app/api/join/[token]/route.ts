@@ -4,7 +4,6 @@ import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/branding";
 import { siteConfig } from "@/lib/config";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendGroupInviteEmail } from "@/lib/email/resend";
 import { isUuid } from "@/lib/groups/active";
 import {
@@ -128,15 +127,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         { route: "/api/join/[token]", ids: { accessRequest: row!.access_request_id, org: row!.org_id } },
       );
     }
-  }
-
-  if (!(await reserveEmailQuota(row.org_id, 1))) {
-    await clearToken();
-    logWarn("Join route: setup email skipped, daily email limit reservation refused", undefined, {
-      route: "/api/join/[token]",
-      ids: { accessRequest: row.access_request_id, org: row.org_id },
-    });
-    return NextResponse.json<JoinReply>({ success: true, emailSent: false });
   }
 
   try {

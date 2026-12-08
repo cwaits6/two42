@@ -20,6 +20,7 @@
 
 import { chunk } from "./chunk.ts";
 import type { ExpoPusher, PushNotice } from "./expo-push.ts";
+import { QUEUED_EMAIL_EXPIRY_MS } from "./email-queue.ts";
 import { logError } from "./log.ts";
 import {
   forEachOrg,
@@ -34,7 +35,7 @@ import {
 // once, long after anyone needed it.
 export const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 /** An announcement email still unsent after this long is dropped. */
-export const EMAIL_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+export const EMAIL_EXPIRY_MS = QUEUED_EMAIL_EXPIRY_MS;
 const IN_CHUNK = 100;
 // Longer than any firing runs, so a claim this old has no firing behind it.
 export const STALE_CLAIM_MS = 10 * 60 * 1000;

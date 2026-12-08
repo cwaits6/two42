@@ -396,7 +396,7 @@ export function createDemoSupper(me: () => string, store: Store = seed()): Suppe
     async supperMove(supperId, startsAt) {
       const supper = store.suppers.find((d) => d.id === supperId);
       if (!supper) return refused("move the supper");
-      const outcome = { sent: 0, capped: false, unsent: false };
+      const outcome = { sent: 0, unsent: false };
       if (Date.parse(supper.starts_at) === Date.parse(startsAt)) {
         return { ok: true, notice: movedNotice("Supper moved.", { ...outcome, unchanged: true }) };
       }

@@ -9,9 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label, RequiredLegend } from "@/components/ui/label";
-import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
-import { useFieldFocus } from "@/app/(auth)/_components/useFieldFocus";
+import { Label } from "@/components/ui/label";
 import { ErrorState } from "@/components/states/ErrorState";
 import {
   ACCENT_CONTRAST_MIN,
@@ -46,14 +44,6 @@ export interface OwnerRequest {
   tokenExpiresAt: string | null;
 }
 
-export interface EmailCapInfo {
-  // The effective cap: the org_email_limits override, or the platform
-  // default when no override row exists.
-  dailyCap: number;
-  hasOverride: boolean;
-  usedToday: number;
-}
-
 export interface EmailDomainRowInfo {
   domain: string;
   status: string;
@@ -71,8 +61,6 @@ export type EmailDomainInfo =
 interface OrganizationDetailProps {
   org: OrgDetail;
   owner: OwnerRequest | null;
-  // null = the server read failed; the card renders its unavailable state.
-  emailCap: EmailCapInfo | null;
   emailDomain: EmailDomainInfo;
 }
 
@@ -105,21 +93,16 @@ export function formatUtcTimestamp(value: string): string {
 export function OrganizationDetail({
   org,
   owner,
-  emailCap,
   emailDomain,
 }: OrganizationDetailProps) {
   const router = useRouter();
-  const focusField = useFieldFocus();
   const [branding, setBranding] = useState(org.branding);
   const [brandingError, setBrandingError] = useState<string | null>(null);
   // Null until the operator types, so the field follows the limit as read:
   // a read that fails and then succeeds on retry fills it.
-  const [capDraft, setCapDraft] = useState<string | null>(null);
-  const capInput = capDraft ?? (emailCap ? String(emailCap.dailyCap) : "");
-  const [capError, setCapError] = useState<string | undefined>();
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const [busy, setBusy] = useState<
-    "branding" | "invite" | "status" | "emailCap" | "customDomain" | "domainCleanup" | null
+    "branding" | "invite" | "status" | "customDomain" | "domainCleanup" | null
   >(null);
 
   // Display-only readout; the API's validateAccent() is the enforced guard.
@@ -178,40 +161,6 @@ export function OrganizationDetail({
       router.refresh();
     } catch (err) {
       logError("Platform founding-admin invite request failed", err, { route: "/platform/organizations/[id]" });
-      toast.error(NETWORK_ERROR);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function handleSaveEmailCap() {
-    // Display-side validation only; the API mirrors the DB CHECK and is the
-    // enforced guard.
-    const parsed = Number(capInput);
-    if (capInput.trim() === "" || !Number.isInteger(parsed) || parsed < 0) {
-      setCapError("Enter a whole number of emails per day (0 or more).");
-      focusField("email-daily-cap");
-      return;
-    }
-    setBusy("emailCap");
-    setCapError(undefined);
-    try {
-      const res = await fetch(`/api/platform/organizations/${org.id}/email-cap`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ daily_cap: parsed }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        const message = operatorMessage(res.status, data, "Couldn't save the limit. Try again.");
-        setCapError(message);
-        toast.error(message);
-        return;
-      }
-      toast.success("Daily email limit saved.");
-      router.refresh();
-    } catch (err) {
-      logError("Platform email cap save request failed", err, { route: "/platform/organizations/[id]" });
       toast.error(NETWORK_ERROR);
     } finally {
       setBusy(null);
@@ -372,56 +321,6 @@ export function OrganizationDetail({
             <p className="text-base text-muted-foreground">
               This organization has no first admin on record.
             </p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Daily email limit</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {emailCap ? (
-            <>
-              <p className="text-base">
-                Sent today: <span className="font-semibold">{emailCap.usedToday}</span> of{" "}
-                <span className="font-semibold">{emailCap.dailyCap}</span>
-                {emailCap.hasOverride ? "" : " (platform default)"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                The most emails this organization can send in a day. Invites a
-                church admin or a household member sends, approval emails, and
-                the confirmation sent when someone signs up to serve are not
-                counted. Set 0 to stop the counted emails.
-              </p>
-              <RequiredLegend />
-              <div className="space-y-2">
-                <Label htmlFor="email-daily-cap" required>Emails per day</Label>
-                <Input
-                  id="email-daily-cap"
-                  aria-required="true"
-                  type="number"
-                  min={0}
-                  value={capInput}
-                  onChange={(e) => {
-                    setCapDraft(e.target.value);
-                    setCapError(undefined);
-                  }}
-                  {...invalidFieldProps("email-daily-cap", capError)}
-                />
-                <FieldError fieldId="email-daily-cap" message={capError} />
-              </div>
-              <Button
-                size="lg"
-                className="text-lg"
-                disabled={busy === "emailCap"}
-                onClick={() => void handleSaveEmailCap()}
-              >
-                {busy === "emailCap" ? "Saving…" : "Save limit"}
-              </Button>
-            </>
-          ) : (
-            <ErrorState thing="the daily email limit" className="py-6" />
           )}
         </CardContent>
       </Card>

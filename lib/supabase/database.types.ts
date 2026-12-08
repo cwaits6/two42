@@ -1423,14 +1423,14 @@ isOneToOne: false
                   ]
                 },"queued_emails": {
                   Row: {
-                    "announcement_id": string | null,"attempts": number,"claimed_at": string | null,"created_at": string,"expires_at": string,"id": string,"idempotency_key": string,"org_id": string,"payload": NonNullable<Json>,"profile_id": string,"send_after": string
+                    "announcement_id": string | null,"attempts": number,"claimed_at": string | null,"created_at": string,"expires_at": string,"id": string,"idempotency_key": string,"org_id": string,"payload": NonNullable<Json>,"profile_id": string | null,"send_after": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"expires_at": string,"id"?: string,"idempotency_key": string,"org_id"?: string,"payload": NonNullable<Json>,"profile_id": string,"send_after"?: string
+                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"expires_at": string,"id"?: string,"idempotency_key": string,"org_id"?: string,"payload": NonNullable<Json>,"profile_id"?: string | null,"send_after"?: string
                   }
                   Update: {
-                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"idempotency_key"?: string,"org_id"?: string,"payload"?: NonNullable<Json>,"profile_id"?: string,"send_after"?: string
+                    "announcement_id"?: string | null,"attempts"?: number,"claimed_at"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"idempotency_key"?: string,"org_id"?: string,"payload"?: NonNullable<Json>,"profile_id"?: string | null,"send_after"?: string
                   }
                   Relationships: [
                     {

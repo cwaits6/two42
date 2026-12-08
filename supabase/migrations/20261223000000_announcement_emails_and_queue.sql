@@ -37,7 +37,9 @@ create trigger profiles_own_group_announcements_email
 -- ── The queue ───────────────────────────────────────────────────────────────
 -- One row per email waiting to go out: announcement emails from the moment
 -- the announcement publishes, and any other email once Resend refused it for
--- its quota. payload is the finished request body, as Resend's REST API
+-- its quota. Resend's quota belongs to the platform's one account, so once it
+-- is reached every email waits here for the next reset. profile_id is null
+-- for an email to someone without a profile, such as an invite. payload is the finished request body, as Resend's REST API
 -- spells it, so the sender needs nothing but the row. send-announcement-pushes
 -- sends what is due every 5 minutes, deletes each row once Resend accepts it,
 -- and deletes a row unsent once expires_at passes. idempotency_key goes to
@@ -47,7 +49,7 @@ create table public.queued_emails (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null default public.app_current_org_id()
     references public.organizations (id) on delete cascade,
-  profile_id uuid not null,
+  profile_id uuid,
   announcement_id uuid,
   payload jsonb not null,
   idempotency_key text not null,
@@ -68,7 +70,8 @@ comment on table public.queued_emails is
   'Emails waiting to be sent: new announcements, and emails Resend refused for its quota. Deleted once sent or expired. Service key only.';
 
 create index queued_emails_org_due_idx on public.queued_emails (org_id, send_after);
-create index queued_emails_profile_id_idx on public.queued_emails (profile_id, org_id);
+create index queued_emails_profile_id_idx on public.queued_emails (profile_id, org_id)
+  where profile_id is not null;
 create index queued_emails_announcement_id_idx on public.queued_emails (announcement_id, org_id)
   where announcement_id is not null;
 

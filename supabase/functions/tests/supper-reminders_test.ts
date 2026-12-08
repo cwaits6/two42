@@ -1,6 +1,6 @@
 // The supper reminder run against a recording fake: the church every chain
-// and call carries, who the email reaches and what it says, and how the
-// daily cap and Resend's answers settle the sent record.
+// and call carries, who the email reaches and what it says, and how
+// Resend's answers settle the sent record.
 
 import { assertEquals } from "jsr:@std/assert@1";
 import type { ReminderSupperRow } from "../_shared/supper-reminder-due.ts";
@@ -55,7 +55,6 @@ interface FakeOptions {
   suppers?: Record<string, ReminderSupperRow[]>;
   claims?: Record<string, SupperClaimRow[]>;
   notGoing?: string[];
-  capLeft?: number;
   /** Per org, the rotations that have ended; the fake keeps them out of a published-only read. */
   ended?: Record<string, string[]>;
   bringListOff?: boolean;
@@ -65,7 +64,6 @@ interface FakeOptions {
 
 function fakeClient(options: FakeOptions = {}) {
   const queries: Recorded[] = [];
-  let capLeft = options.capLeft ?? Infinity;
 
   function from(table: string) {
     const recorded: Recorded = { table, filters: [] };
@@ -141,7 +139,6 @@ function fakeClient(options: FakeOptions = {}) {
     from,
     rpc(fn: string, args: Record<string, unknown>) {
       queries.push({ rpc: fn, args, filters: [] });
-      if (fn === "email_quota_consume") return Promise.resolve({ data: capLeft-- > 0, error: null });
       return Promise.resolve({ data: options.claims?.[args._supper_id as string] ?? [], error: null });
     },
   } as unknown as SupperRemindersClient;
@@ -242,34 +239,19 @@ Deno.test("the email gets the host, the address and who is coming, leaving out w
   });
 });
 
-Deno.test("a sent reminder is recorded, and one the daily cap refuses is released unsent", async () => {
+Deno.test("a sent reminder is recorded on its church and supper", async () => {
   const { client, queries } = fakeClient({
     on: { o: ["g1"] },
     suppers: { o: [supper("d1", "2027-01-10T00:00:00Z")] },
     claims: { d1: [claim("isaac"), claim("ruth")] },
-    capLeft: 1,
-  });
-  const { deps: d, mailed } = deps();
-  const run = await runSupperReminders(client, [church("o")], d);
-  assertEquals(mailed.map((m) => m.profileId), ["isaac"]);
-  assertEquals(run.capped, 1);
-  const settles = queries.filter((q) => q.table === "supper_reminder_sends");
-  assertEquals(settles.map((q) => [q.values, q.filters]), [
-    [{ sent_at: NOW.toISOString() }, ["org_id=o", "supper_id=d1", "supper_date=2027-01-09", 'profile_id in ["isaac"]']],
-    [{ claimed_at: null }, ["org_id=o", "supper_id=d1", "supper_date=2027-01-09", 'profile_id in ["ruth"]']],
-  ]);
-});
-
-Deno.test("a cap of nothing sends nothing", async () => {
-  const { client } = fakeClient({
-    on: { o: ["g1"] },
-    suppers: { o: [supper("d1", "2027-01-10T00:00:00Z")] },
-    claims: { d1: [claim("isaac")] },
-    capLeft: 0,
   });
   const { deps: d, mailed } = deps();
   await runSupperReminders(client, [church("o")], d);
-  assertEquals(mailed, []);
+  assertEquals(mailed.map((m) => m.profileId), ["isaac", "ruth"]);
+  const settles = queries.filter((q) => q.table === "supper_reminder_sends");
+  assertEquals(settles.map((q) => [q.values, q.filters]), [
+    [{ sent_at: NOW.toISOString() }, ["org_id=o", "supper_id=d1", "supper_date=2027-01-09", 'profile_id in ["isaac","ruth"]']],
+  ]);
 });
 
 Deno.test("each guest's reminder says what their party brings, and the host's says nothing", async () => {

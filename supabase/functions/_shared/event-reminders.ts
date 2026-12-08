@@ -20,7 +20,6 @@ import {
 } from "./event-reminder-due.ts";
 import { formatReminderDate } from "./event-time.ts";
 import type { PushNotice, PushResult } from "./expo-push.ts";
-import { reserveEmailQuota } from "./quota.ts";
 import {
   forEachOrg,
   type ItemFailure,
@@ -29,7 +28,7 @@ import {
   summarize,
 } from "./orgs.ts";
 import type { SendOutcome } from "./serving-hourly.ts";
-import { logError, logWarn } from "./log.ts";
+import { logError } from "./log.ts";
 
 type QueryError = { message: string } | null;
 
@@ -91,10 +90,6 @@ export interface EventRemindersClient {
     fn: "event_reminder_claim",
     args: { _org_id: string; _event_id: string; _occurrence_date: string; _reply_event_id: string | null },
   ): PromiseLike<{ data: EventClaimRow[] | null; error: QueryError }>;
-  rpc(
-    fn: "email_quota_consume",
-    args: { _org_id: string; _n: number },
-  ): PromiseLike<{ data: boolean | null; error: QueryError }>;
 }
 
 export interface EventReminder {
@@ -138,8 +133,6 @@ export interface EventRemindersSummary extends ReturnType<typeof summarize> {
   due: number;
   budgetExhausted: boolean;
   rateLimited: boolean;
-  /** Reminders the church's daily email cap refused. */
-  capped: number;
 }
 
 const EVENT_SELECT =
@@ -207,7 +200,6 @@ export async function runEventReminders(
   let due = 0;
   let budgetExhausted = false;
   let rateLimited = false;
-  let capped = 0;
   const outOfTime = () => deps.elapsed() >= deps.budgetMs;
 
   const results = await forEachOrg(orgs, async (org): Promise<OrgRunCounts> => {
@@ -233,11 +225,6 @@ export async function runEventReminders(
     let sent = 0;
     let sendFailures = 0;
     const itemFailures: ItemFailure[] = [];
-    // The cap counts attempts, so each reminder reserves its own place just
-    // before it is mailed. Once it refuses, the later dates are still
-    // claimed and released: that fixes who they go to and counts what the
-    // cap cost.
-    let capReached = false;
     const send = deps.sender(org);
 
     for (const date of dates) {
@@ -262,20 +249,11 @@ export async function runEventReminders(
       const mailed: EventReminder[] = [];
       const releasedIds: string[] = [];
       let sendFailed = false;
-      for (const [index, row] of queue.entries()) {
+      for (const row of queue) {
         if (!rateLimited && outOfTime()) budgetExhausted = true;
         if (budgetExhausted || rateLimited) {
           releasedIds.push(row.profile_id);
           continue;
-        }
-        if (capReached || !(await reserveEmailQuota(supabase, org.id, 1))) {
-          if (!capReached) {
-            capReached = true;
-            logWarn("daily email cap reached, event reminders past it are not sent", undefined, { ids: { org: org.id } });
-          }
-          capped += queue.length - index;
-          releasedIds.push(...queue.slice(index).map((rest) => rest.profile_id));
-          break;
         }
         const reminder: EventReminder = {
           orgId: org.id,
@@ -357,5 +335,5 @@ export async function runEventReminders(
     return { sent, sendFailures, itemFailures };
   });
 
-  return { ...summarize(results), due, budgetExhausted, rateLimited, capped };
+  return { ...summarize(results), due, budgetExhausted, rateLimited };
 }

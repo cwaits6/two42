@@ -14,10 +14,6 @@ vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => createServiceClient(),
 }));
 
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({
-  reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args),
-}));
 
 vi.mock("@/lib/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/config")>();
@@ -63,7 +59,6 @@ function sendInvite(ownerEmail: string) {
 beforeEach(() => {
   requirePlatformAdmin.mockReset().mockResolvedValue({ ok: true, user: { id: "operator-1" } });
   createServiceClient.mockReset();
-  reserveEmailQuota.mockReset().mockResolvedValue(true);
   send.mockReset().mockResolvedValue({ data: { id: "email-1" }, error: null });
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -79,7 +74,6 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0].subject).toBe("You're invited to join Hillside Church");
     for (const call of fake.calls) expect(call.filters).toContainEqual(["org_id", ORG]);
-    expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 1);
   });
 
   it("finds a first admin whose email was saved in mixed case", async () => {
@@ -102,7 +96,6 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
 
     expect(res.status).toBe(404);
     expect(fake.calls.filter((c) => c.op === "update")).toEqual([]);
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -130,22 +123,6 @@ describe("POST /api/platform/organizations/[id]/invite-owner", () => {
     const res = await sendInvite("admin@hillside.example");
 
     expect(res.status).toBe(404);
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("refuses without claiming the limit was reached, since a failed quota check answers the same", async () => {
-    const fake = fakeFirstAdminService({ rows: [{ id: "ar-1", email: "admin@hillside.example" }] });
-    createServiceClient.mockResolvedValue(fake.client);
-    reserveEmailQuota.mockResolvedValue(false);
-
-    const res = await sendInvite("admin@hillside.example");
-
-    expect(res.status).toBe(409);
-    expect((await res.json()).error).toBe(
-      "The invite wasn't sent. This organization may have reached today's email limit. Try again later, or raise the limit on this page.",
-    );
-    expect(fake.calls.some((c) => c.op === "update")).toBe(false);
     expect(send).not.toHaveBeenCalled();
   });
 

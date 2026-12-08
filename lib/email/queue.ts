@@ -1,33 +1,28 @@
-// An email Resend refuses for its daily or monthly quota waits in
-// queued_emails and goes out after the next reset at 00:00 UTC, sent by
-// send-announcement-pushes (supabase/functions/_shared/email-queue.ts).
-// Callers stop calling Resend once it answers with its quota and queue the
-// rest of their list with the refused one.
+// Resend's quota belongs to the platform's one account. Once it is reached,
+// sendEmail() keeps every email in queued_emails instead, and
+// send-announcement-pushes sends them after the next reset at 00:00 UTC
+// (supabase/functions/_shared/email-queue.ts). A monthly quota is tried again
+// after each daily reset until it lifts.
 
 import { randomUUID } from "node:crypto";
-import type { CreateEmailOptions, ErrorResponse } from "resend";
+import type { CreateEmailOptions } from "resend";
 import { logError } from "@/lib/log";
 import { createServiceClient } from "@/lib/supabase/server";
-import { isQuotaError, nextQuotaReset } from "@/supabase/functions/_shared/rate-limit";
+import { nextQuotaReset } from "@/supabase/functions/_shared/rate-limit";
 
-/** A queued email still unsent after this long is dropped. */
-export const QUEUED_EMAIL_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * A queued email still unsent after this long is dropped: past a monthly
+ * reset, so an email kept for the monthly quota still goes out.
+ */
+export const QUEUED_EMAIL_EXPIRY_MS = 35 * 24 * 60 * 60 * 1000;
 
-/** Resend refused a send for its quota; `payload` is the email it refused. */
-export class EmailQuotaReached extends Error {
-  constructor(readonly payload: CreateEmailOptions) {
-    super("Resend's email quota was reached");
-    this.name = "EmailQuotaReached";
-  }
-}
-
-export function isQuotaRefusal(error: ErrorResponse | null): boolean {
-  return !!error && isQuotaError(error.name);
-}
-
-export interface EmailToQueue {
-  profileId: string;
-  payload: CreateEmailOptions;
+export interface QueueTarget {
+  /** From an anchor the caller already validated; never a request header or body field. */
+  orgId: string;
+  /** The recipient's profile, so the row goes when their account does; null for someone without one. */
+  profileId?: string | null;
+  /** When the email is no use any more, such as the last date it asks about. */
+  expiresAt?: Date;
 }
 
 /** The request body as Resend's REST API spells it, which the edge function sends as is. */
@@ -39,45 +34,56 @@ function restPayload(p: CreateEmailOptions): Record<string, unknown> {
     ...("html" in p && p.html ? { html: p.html } : {}),
     ...("text" in p && p.text ? { text: p.text } : {}),
     ...(p.replyTo ? { reply_to: p.replyTo } : {}),
+    ...(p.cc ? { cc: p.cc } : {}),
+    ...(p.bcc ? { bcc: p.bcc } : {}),
+    ...(p.attachments?.length
+      ? {
+          attachments: p.attachments.map((a) => ({
+            filename: a.filename,
+            content:
+              typeof a.content === "string" || a.content === undefined
+                ? a.content
+                : Buffer.from(a.content as Uint8Array).toString("base64"),
+          })),
+        }
+      : {}),
   };
 }
 
 /**
- * Keeps the emails to send after the next quota reset, and answers how many
- * were kept: all of them, or none when the insert failed (logged). `orgId`
- * must come from an anchor the caller already validated.
+ * Keeps one email to send after the next quota reset. Answers false, having
+ * logged why, when it could not be kept: the insert failed, or the email
+ * lapses before the reset.
  */
 export async function queueForNextReset(
-  orgId: string,
-  emails: EmailToQueue[],
-  opts: { now?: Date; expiresAt?: Date } = {},
-): Promise<number> {
-  if (emails.length === 0) return 0;
-  const now = opts.now ?? new Date();
+  payload: CreateEmailOptions,
+  target: QueueTarget,
+  now: Date = new Date(),
+): Promise<boolean> {
   const sendAfter = nextQuotaReset(now);
   const latest = new Date(now.getTime() + QUEUED_EMAIL_EXPIRY_MS);
-  // An expiry before the reset would be deleted unsent, so it is never earlier.
-  const expiresAt = opts.expiresAt && opts.expiresAt < latest ? opts.expiresAt : latest;
-  if (expiresAt <= sendAfter) return 0;
+  const expiresAt = target.expiresAt && target.expiresAt < latest ? target.expiresAt : latest;
+  if (expiresAt <= sendAfter) {
+    logError("Email over the quota lapses before the reset, not queued", undefined, { ids: { org: target.orgId } });
+    return false;
+  }
   try {
     const service = await createServiceClient();
-    const { error } = await service.from("queued_emails").insert(
-      emails.map((e) => ({
-        org_id: orgId,
-        profile_id: e.profileId,
-        payload: restPayload(e.payload),
-        idempotency_key: `queued/${randomUUID()}`,
-        send_after: sendAfter.toISOString(),
-        expires_at: expiresAt.toISOString(),
-      })),
-    );
+    const { error } = await service.from("queued_emails").insert({
+      org_id: target.orgId,
+      profile_id: target.profileId ?? null,
+      payload: restPayload(payload),
+      idempotency_key: `queued/${randomUUID()}`,
+      send_after: sendAfter.toISOString(),
+      expires_at: expiresAt.toISOString(),
+    });
     if (error) {
-      logError("Failed to queue emails for after the quota resets", error, { ids: { org: orgId, n: emails.length } });
-      return 0;
+      logError("Failed to queue an email for after the quota resets", error, { ids: { org: target.orgId } });
+      return false;
     }
-    return emails.length;
+    return true;
   } catch (err) {
-    logError("Queueing emails for after the quota resets threw", err, { ids: { org: orgId, n: emails.length } });
-    return 0;
+    logError("Queueing an email for after the quota resets threw", err, { ids: { org: target.orgId } });
+    return false;
   }
 }

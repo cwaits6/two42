@@ -11,7 +11,6 @@
 import crypto from "crypto";
 import { createServiceClient } from "@/lib/supabase/server";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendMemberInviteEmail } from "@/lib/email/resend";
 import { siteConfig } from "@/lib/config";
 import { normalizeEmail } from "@/lib/sanitize";
@@ -21,7 +20,7 @@ const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type FirstAdminInviteResult =
   | { sent: true }
-  | { sent: false; reason: "not_found" | "limit" | "failed" };
+  | { sent: false; reason: "not_found" | "failed" };
 
 type ServiceClient = Awaited<ReturnType<typeof createServiceClient>>;
 
@@ -80,9 +79,6 @@ export async function sendFirstAdminInvite(opts: {
     if (!row || row.status === "denied" || !email || email !== normalizeEmail(opts.email)) {
       return { sent: false, reason: "not_found" };
     }
-
-    // Before the token, so a refusal leaves nothing to roll back.
-    if (!(await reserveEmailQuota(orgId, 1))) return { sent: false, reason: "limit" };
 
     const signupToken = crypto.randomBytes(32).toString("hex");
     const now = Date.now();

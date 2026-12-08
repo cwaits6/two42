@@ -17,8 +17,11 @@ vi.mock("resend", () => ({
   }),
 }));
 
-const reserveEmailQuota = vi.fn();
-vi.mock("@/lib/email/quota", () => ({ reserveEmailQuota: (...args: unknown[]) => reserveEmailQuota(...args) }));
+// A gate of its own per send, so a quota met in one test leaves the next untouched.
+vi.mock("@/lib/email/send", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/send")>();
+  return { ...actual, sendEmail: (p: never, o: object = {}) => actual.sendEmail(p, { ...o, gate: { until: 0 } }) };
+});
 
 vi.mock("@/lib/email/identity", () => ({
   resolveEmailBranding: async () => ({
@@ -31,10 +34,10 @@ vi.mock("@/lib/email/identity", () => ({
   formatFromHeader: (name: string, address: string) => `${name} <${address}>`,
 }));
 
-const queueForNextReset = vi.fn(async (_org: string, emails: unknown[]) => emails.length);
+const queueForNextReset = vi.fn<(payload: unknown, target: unknown) => Promise<boolean>>(async () => true);
 vi.mock("@/lib/email/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/email/queue")>()),
-  queueForNextReset: (org: string, emails: unknown[]) => queueForNextReset(org, emails),
+  queueForNextReset: (payload: unknown, target: unknown) => queueForNextReset(payload, target),
 }));
 
 vi.mock("@/lib/time/orgZone", () => ({ orgTimeZoneById: async () => "America/Chicago" }));
@@ -163,7 +166,6 @@ const sentTo = () => send.mock.calls.map(([msg]) => (msg as { to: string }).to).
 describe("notifySuppersMoved", () => {
   beforeEach(() => {
     send.mockReset().mockResolvedValue({ data: { id: "x" }, error: null });
-    reserveEmailQuota.mockReset().mockResolvedValue(true);
   });
 
   it("emails everyone still at the table who wants Supper club email, except the person who moved it", async () => {
@@ -173,8 +175,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
     expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
-    expect(result).toEqual({ sent: 2, failed: 0, capped: false });
-    expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 2);
+    expect(result).toEqual({ sent: 2, failed: 0 });
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
 
@@ -184,18 +185,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: NEW }], "mover");
 
     expect(send).not.toHaveBeenCalled();
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: 0, failed: 0, capped: false });
-  });
-
-  it("sends nothing when the church's daily email cap refuses the batch", async () => {
-    reserveEmailQuota.mockResolvedValue(false);
-    createServiceClient.mockResolvedValue(fakeClient(seed()).client);
-
-    const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
-
-    expect(send).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: 0, failed: 0, capped: true });
+    expect(result).toEqual({ sent: 0, failed: 0 });
   });
 
   it("sends nothing for a supper of an ended rotation", async () => {
@@ -204,8 +194,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
     expect(send).not.toHaveBeenCalled();
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: 0, failed: 0, capped: false });
+    expect(result).toEqual({ sent: 0, failed: 0 });
   });
 
   it("counts a send the email provider rejects as failed and keeps going", async () => {
@@ -219,7 +208,7 @@ describe("notifySuppersMoved", () => {
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
     expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
-    expect(result).toEqual({ sent: 1, failed: 1, capped: false });
+    expect(result).toEqual({ sent: 1, failed: 1 });
   });
   it("queues the rest for after the reset once the provider answers with its daily quota", async () => {
     send.mockResolvedValue({ data: null, error: { name: "daily_quota_exceeded", message: "quota" } });
@@ -228,14 +217,14 @@ describe("notifySuppersMoved", () => {
 
     const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
 
-    // The first refusal ends the sends: the rest are never offered to the provider.
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ sent: 0, failed: 0, queued: 2, capped: false });
-    const [org, emails] = queueForNextReset.mock.calls[0];
-    expect(org).toBe(ORG);
-    expect((emails as Array<{ payload: { to: string } }>).map((e) => e.payload.to).sort()).toEqual([
-      "gina@example.org",
-      "partner@example.org",
+    expect(result).toEqual({ sent: 0, failed: 0, queued: 2 });
+    const kept = queueForNextReset.mock.calls.map(([payload, target]) => [
+      (payload as { to: string }).to,
+      target,
+    ]);
+    expect(kept.sort()).toEqual([
+      ["gina@example.org", { orgId: ORG, profileId: "gina" }],
+      ["partner@example.org", { orgId: ORG, profileId: "partner" }],
     ]);
   });
 });
@@ -243,7 +232,6 @@ describe("notifySuppersMoved", () => {
 describe("notifyTablesPublished", () => {
   beforeEach(() => {
     send.mockReset().mockResolvedValue({ data: { id: "x" }, error: null });
-    reserveEmailQuota.mockReset().mockResolvedValue(true);
   });
 
   it("emails only the people named who are still seated and want Supper club email, all within the church", async () => {
@@ -262,20 +250,20 @@ describe("notifyTablesPublished", () => {
     ]);
 
     expect(sentTo()).toEqual(["gina@example.org", "mover@example.org", "partner@example.org"]);
-    expect(result).toEqual({ sent: 3, failed: 0, capped: false });
+    expect(result).toEqual({ sent: 3, failed: 0 });
     expect(chains.length).toBeGreaterThan(0);
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
 
   it("sends nothing for an ended rotation", async () => {
     createServiceClient.mockResolvedValue(fakeClient(ended()).client);
-    expect(await notifyTablesPublished(ORG, "s1", ["mover", "partner", "gina"])).toEqual({ sent: 0, failed: 0, capped: false });
+    expect(await notifyTablesPublished(ORG, "s1", ["mover", "partner", "gina"])).toEqual({ sent: 0, failed: 0 });
     expect(send).not.toHaveBeenCalled();
   });
 
   it("sends nothing when nobody is named", async () => {
     createServiceClient.mockResolvedValue(fakeClient(seed()).client);
-    expect(await notifyTablesPublished(ORG, "s1", [])).toEqual({ sent: 0, failed: 0, capped: false });
+    expect(await notifyTablesPublished(ORG, "s1", [])).toEqual({ sent: 0, failed: 0 });
     expect(send).not.toHaveBeenCalled();
   });
 });
@@ -283,7 +271,6 @@ describe("notifyTablesPublished", () => {
 describe("prepareDateDeletedEmails", () => {
   beforeEach(() => {
     send.mockReset().mockResolvedValue({ data: { id: "x" }, error: null });
-    reserveEmailQuota.mockReset().mockResolvedValue(true);
   });
 
   it("emails everyone still at the date's suppers who wants Supper club email, except the person deleting it, all within the church", async () => {
@@ -296,8 +283,7 @@ describe("prepareDateDeletedEmails", () => {
 
     expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
     expect(send.mock.calls[0][0]).toMatchObject({ subject: expect.stringContaining("is off") });
-    expect(result).toEqual({ sent: 2, failed: 0, capped: false });
-    expect(reserveEmailQuota).toHaveBeenCalledWith(ORG, 2);
+    expect(result).toEqual({ sent: 2, failed: 0 });
     for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
   });
 
@@ -314,17 +300,9 @@ describe("prepareDateDeletedEmails", () => {
 
   it("sends nothing for an ended rotation or a date with no suppers", async () => {
     createServiceClient.mockResolvedValue(fakeClient(ended()).client);
-    expect(await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))()).toEqual({ sent: 0, failed: 0, capped: false });
+    expect(await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))()).toEqual({ sent: 0, failed: 0 });
     createServiceClient.mockResolvedValue(fakeClient(seed()).client);
-    expect(await (await prepareDateDeletedEmails(ORG, "rd-none", "mover"))()).toEqual({ sent: 0, failed: 0, capped: false });
-    expect(send).not.toHaveBeenCalled();
-    expect(reserveEmailQuota).not.toHaveBeenCalled();
-  });
-
-  it("sends nothing when the church's daily email cap refuses the batch", async () => {
-    reserveEmailQuota.mockResolvedValue(false);
-    createServiceClient.mockResolvedValue(fakeClient(seed()).client);
-    expect(await (await prepareDateDeletedEmails(ORG, "rd1", "mover"))()).toEqual({ sent: 0, failed: 0, capped: true });
+    expect(await (await prepareDateDeletedEmails(ORG, "rd-none", "mover"))()).toEqual({ sent: 0, failed: 0 });
     expect(send).not.toHaveBeenCalled();
   });
 });

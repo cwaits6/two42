@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { sendEmail } from "@/lib/email/send";
+import { queueUnder, sendEmail } from "@/lib/email/send";
 import { MAX_SEND_ATTEMPTS } from "@/supabase/functions/_shared/rate-limit";
 
 const PAYLOAD = { from: "Hillside <noreply@hillside.example>", to: "ann@example.test", subject: "Hi", html: "<p>Hi</p>" };
@@ -23,14 +23,14 @@ function resendAnswering(...answers: Answer[]) {
 describe("sendEmail", () => {
   it("sends once when Resend accepts it", async () => {
     const r = resendAnswering(SENT);
-    expect(await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep })).toEqual({ error: null });
+    expect(await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } })).toEqual({ error: null });
     expect(r.send).toHaveBeenCalledTimes(1);
     expect(r.sleep).not.toHaveBeenCalled();
   });
 
   it("waits the stated time after a rate limit and sends the same request again under the same key", async () => {
     const r = resendAnswering(RATE_LIMITED("2"), SENT);
-    expect(await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep })).toEqual({ error: null });
+    expect(await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } })).toEqual({ error: null });
     expect(r.sleep).toHaveBeenCalledExactlyOnceWith(2000);
     expect(r.send).toHaveBeenCalledTimes(2);
     const [first, second] = r.send.mock.calls;
@@ -41,14 +41,14 @@ describe("sendEmail", () => {
 
   it("gives each email its own key", async () => {
     const r = resendAnswering(SENT, SENT);
-    await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep });
-    await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep });
+    await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } });
+    await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } });
     expect(r.send.mock.calls[0][1]).not.toEqual(r.send.mock.calls[1][1]);
   });
 
   it("stops after a bounded number of tries and answers the rate limit", async () => {
     const r = resendAnswering(...Array.from({ length: MAX_SEND_ATTEMPTS + 2 }, () => RATE_LIMITED("1")));
-    const { error } = await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep });
+    const { error } = await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } });
     expect(error?.name).toBe("rate_limit_exceeded");
     expect(r.send).toHaveBeenCalledTimes(MAX_SEND_ATTEMPTS);
     expect(r.sleep).toHaveBeenCalledTimes(MAX_SEND_ATTEMPTS - 1);
@@ -56,7 +56,7 @@ describe("sendEmail", () => {
 
   it.each(["daily_quota_exceeded", "monthly_quota_exceeded"])("does not retry a %s", async (name) => {
     const r = resendAnswering(QUOTA(name));
-    const { error } = await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep });
+    const { error } = await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } });
     expect(error?.name).toBe(name);
     expect(r.send).toHaveBeenCalledTimes(1);
     expect(r.sleep).not.toHaveBeenCalled();
@@ -64,7 +64,57 @@ describe("sendEmail", () => {
 
   it("does not retry any other refusal", async () => {
     const r = resendAnswering({ data: null, error: { name: "validation_error", statusCode: 422, message: "Bad" }, headers: null });
-    expect((await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep })).error?.name).toBe("validation_error");
+    expect((await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } })).error?.name).toBe("validation_error");
     expect(r.send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sendEmail over Resend's quota", () => {
+  const NOW = new Date("2026-12-08T15:00:00Z");
+
+  it("keeps the email for after the reset and answers it kept", async () => {
+    const r = resendAnswering(QUOTA("daily_quota_exceeded"));
+    const keep = vi.fn(async () => true);
+    const gate = { until: 0 };
+    const result = await sendEmail(PAYLOAD, {
+      emails: r.emails,
+      sleep: r.sleep,
+      now: () => NOW,
+      keep,
+      gate,
+      queue: { orgId: "org-1", profileId: "p1" },
+    });
+    expect(result).toEqual({ error: null, queued: true });
+    expect(keep).toHaveBeenCalledExactlyOnceWith(PAYLOAD, { orgId: "org-1", profileId: "p1" }, NOW);
+    expect(gate.until).toBe(Date.parse("2026-12-09T00:00:00Z"));
+  });
+
+  it("keeps later emails without asking Resend until the reset", async () => {
+    const r = resendAnswering(SENT);
+    const keep = vi.fn(async () => true);
+    const gate = { until: Date.parse("2026-12-09T00:00:00Z") };
+    const opts = { emails: r.emails, sleep: r.sleep, keep, gate, queue: { orgId: "org-1" } };
+    expect(await sendEmail(PAYLOAD, { ...opts, now: () => NOW })).toEqual({ error: null, queued: true });
+    expect(r.send).not.toHaveBeenCalled();
+    expect(await sendEmail(PAYLOAD, { ...opts, now: () => new Date("2026-12-09T00:00:01Z") })).toEqual({ error: null });
+    expect(r.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers the quota refusal when the email could not be kept, or has nowhere to be kept", async () => {
+    const r = resendAnswering(QUOTA("monthly_quota_exceeded"), QUOTA("monthly_quota_exceeded"));
+    const keep = vi.fn(async () => false);
+    const base = { emails: r.emails, sleep: r.sleep, now: () => NOW, keep };
+    expect((await sendEmail(PAYLOAD, { ...base, gate: { until: 0 }, queue: { orgId: "org-1" } })).error?.name).toBe(
+      "monthly_quota_exceeded",
+    );
+    expect((await sendEmail(PAYLOAD, { ...base, gate: { until: 0 } })).error?.name).toBe("monthly_quota_exceeded");
+    expect(keep).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("queueUnder", () => {
+  it("queues under the branding's org, or nowhere when none resolved", () => {
+    expect(queueUnder({ orgId: "org-1" }, { profileId: "p1" })).toEqual({ queue: { orgId: "org-1", profileId: "p1" } });
+    expect(queueUnder({})).toEqual({});
   });
 });

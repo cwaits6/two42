@@ -48,7 +48,7 @@ import {
 } from "../_shared/serving-hourly.ts";
 import { sendThroughResend, servingReminderIdempotencyKey } from "../_shared/resend.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
-import { reserveEmailQuota } from "../_shared/quota.ts";
+import { endOfLocalDay, type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
 import { isOpenDatesRecipient, isServingReminderRecipient } from "../_shared/serving-recipients.ts";
 import {
   forEachOrg,
@@ -60,7 +60,7 @@ import {
   type OrgListClient,
   type OrgRunCounts,
 } from "../_shared/orgs.ts";
-import { logError, logInfo, logWarn } from "../_shared/log.ts";
+import { logError, logInfo } from "../_shared/log.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -175,10 +175,13 @@ async function sendEmail(
     refId: string;
     branding: EmailBranding;
     idempotencyKey?: string;
+    /** Keeps the email for after the quota resets once Resend's quota is reached. */
+    keep?: { orgId: string; profileId: string; expiresAt: Date; gate: QuotaGate };
   },
+  supabase?: ServiceClient,
 ): Promise<SendOutcome> {
   await pace();
-  return await sendThroughResend({
+  const send = {
     apiKey: RESEND_API_KEY,
     refId: opts.refId,
     idempotencyKey: opts.idempotencyKey,
@@ -191,7 +194,10 @@ async function sendEmail(
       html: opts.html,
       ...(opts.branding.replyTo ? { reply_to: opts.branding.replyTo } : {}),
     },
-  });
+  };
+  if (!opts.keep || !supabase) return await sendThroughResend(send);
+  const { gate, ...target } = opts.keep;
+  return await sendOrKeep(supabase as unknown as KeepClient, { ...send, ...target }, { now: new Date(), gate });
 }
 
 // ── Shared: resolve link mode ─────────────────────────────────────────────────
@@ -305,24 +311,10 @@ async function runDaily(
         } | null;
       }>;
 
-      // Filter to the final sendable set first, then reserve once per team
-      // batch against the org's daily cap. A cap-hit is a deliberate
-      // skip, not an operational failure: it is logged but NOT pushed to
-      // itemFailures and does not increment sendFailures, so it never flips
-      // the run's HTTP status to 500.
       const recipients = attendees
         .map((a) => a.profiles)
         .filter(isServingReminderRecipient);
       if (recipients.length === 0) continue;
-
-      const allowed = await reserveEmailQuota(supabase, orgId, recipients.length);
-      if (!allowed) {
-        logWarn("daily email cap reached, skipping reminders", undefined, {
-          route: "send-serving-reminders",
-          ids: { org: orgId, team: team_id, skipped: recipients.length },
-        });
-        continue;
-      }
 
       for (const p of recipients) {
         let cancelUrl = `${baseUrl}/g/${group_id}/serving/${team_id}`;
@@ -373,7 +365,8 @@ async function runMonthly(
   org: Org,
   linkModes: Map<string, boolean>,
   branding: EmailBranding,
-  baseUrl: string
+  baseUrl: string,
+  gate: QuotaGate,
 ): Promise<OrgRunCounts> {
   const orgId = org.id;
   // Before any send: a zone Intl rejects fails this org, not its emails.
@@ -466,11 +459,6 @@ async function runMonthly(
         throw new Error(`team_members query failed: ${membersError.message}`);
       }
 
-      // Filter to the final sendable set first, then reserve once per team
-      // batch against the org's daily cap. A cap-hit skips this
-      // team's send loop only — logged, NOT an itemFailure, so it never
-      // flips the run's HTTP status to 500; teamSent stays 0, so the
-      // serving_broadcasts row below records what was actually sent.
       const recipients = (members ?? [])
         .map(
           (row) =>
@@ -485,18 +473,10 @@ async function runMonthly(
         )
         .filter(isOpenDatesRecipient);
 
-      // reserveEmailQuota returns true without an RPC round trip for an
-      // empty batch, so no length guard is needed here.
-      const allowed = await reserveEmailQuota(supabase, orgId, recipients.length);
-      if (!allowed) {
-        logWarn("daily email cap reached, skipping broadcast emails", undefined, {
-          route: "send-serving-reminders",
-          ids: { org: orgId, team: team_id, skipped: recipients.length },
-        });
-      }
-      const sendList = allowed ? recipients : [];
+      // A date that has passed needs no one, so a kept email lapses after the last one listed.
+      const expiresAt = endOfLocalDay([...listedDates].sort()[listedDates.length - 1], org.timezone);
 
-      for (const m of sendList) {
+      for (const m of recipients) {
         const scheduleUrl = `${baseUrl}/g/${group_id}/serving/${team_id}`;
         const dates = await Promise.all(
           listedDates.map(async (date) => ({
@@ -513,6 +493,7 @@ async function runMonthly(
         const outcome = await sendEmail({
           to: m.email,
           refId: m.id,
+          keep: { orgId, profileId: m.id, expiresAt, gate },
           branding,
           ...openDatesEmail({
             orgName: branding.orgName,
@@ -522,7 +503,7 @@ async function runMonthly(
             dates,
             scheduleUrl,
           }),
-        });
+        }, supabase);
         if (outcome === "sent") { sent++; teamSent++; }
         else sendFailures++;
       }
@@ -573,6 +554,7 @@ async function runMonthly(
 
 async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
   const startedAt = Date.now();
+  const gate: QuotaGate = { reached: false };
   return await runHourly(supabase as unknown as HourlyClient, orgs, {
     now: new Date(startedAt),
     elapsed: () => Date.now() - startedAt,
@@ -603,6 +585,8 @@ async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
           refId: r.profileId,
           branding,
           idempotencyKey: servingReminderIdempotencyKey(r),
+          // A reminder that arrives after its date is no use.
+          keep: { orgId: org.id, profileId: r.profileId, expiresAt: endOfLocalDay(r.serviceDate, org.timezone), gate },
           ...servingReminderEmail({
             orgName: branding.orgName,
             accent: branding.accent,
@@ -611,7 +595,7 @@ async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
             dateLabel: formatServiceDateWithYear(r.serviceDate),
             cancelUrl,
           }),
-        });
+        }, supabase);
       };
     },
   });
@@ -655,7 +639,6 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
             due: hourly.due,
             sent: hourly.emailsSent,
             rejected: hourly.emailsFailed,
-            capped: hourly.capped,
             orgsFailed: hourly.failed.length,
             teamsFailed: hourly.failedItems.length,
             stoppedAtTimeBudget: Number(hourly.budgetExhausted),
@@ -671,6 +654,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
       });
     }
 
+    const gate: QuotaGate = { reached: false };
     const summary = summarize(
       await forEachOrg(orgs, async (org) => {
         // Per-group link modes, resolved lazily inside the team loop and
@@ -685,7 +669,7 @@ Deno.serve(serviceKeyCallerOnly(async (req) => {
           org.org_email_domains[0] ?? null,
         );
         return mode === "monthly"
-          ? await runMonthly(supabase, org, linkModes, branding, SITE_URL)
+          ? await runMonthly(supabase, org, linkModes, branding, SITE_URL, gate)
           : await runDaily(supabase, org, linkModes, branding, SITE_URL);
       }),
     );
