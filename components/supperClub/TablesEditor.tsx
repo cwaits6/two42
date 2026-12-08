@@ -346,7 +346,7 @@ export function TablesEditor({
           <div className="grid gap-6 lg:grid-cols-2">
             {tables.map((t, index) => {
               const w = warnings?.tables[t.key];
-              const seats = tableSeats(t, byId);
+              const seats = tableSeats(t, byId, held);
               const others = tables.filter((o) => o.key !== t.key);
               const hostItems = t.partyIds
                 .filter((id) => byId.get(id)?.canHost)
@@ -384,7 +384,7 @@ export function TablesEditor({
                     )}
                     {t.partyIds.length === 0 && (
                       <p className="text-lg text-muted-foreground">
-                        Everyone at this table withdrew after {t.rotationDateId ? "its supper" : "its suppers"}.
+                        No parties are seated at this table.
                       </p>
                     )}
                     {t.partyIds.length > 0 && (

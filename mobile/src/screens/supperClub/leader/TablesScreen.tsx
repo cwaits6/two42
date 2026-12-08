@@ -359,7 +359,7 @@ function TableCard({
 }) {
   const { format, names, cantHost, pastPairs, rotation } = setup;
   const dateLabel = new Map(setup.dates.map((d) => [d.value, d.label]));
-  const seats = tableSeats(t, byId);
+  const seats = tableSeats(t, byId, held);
   const others = tables.filter((o) => o.key !== t.key);
   const hostItems = t.partyIds.filter((id) => byId.get(id)?.canHost).map((id) => ({ value: id, label: names[id] ?? "Party" }));
   // A held supper keeps its host, so only suppers still to come offer one to pick.
@@ -391,7 +391,7 @@ function TableCard({
         </Text>
       ))}
       {t.partyIds.length === 0 ? (
-        <Text color={colors.muted}>{`Everyone at this table withdrew after ${t.rotationDateId ? "its supper" : "its suppers"}.`}</Text>
+        <Text color={colors.muted}>No parties are seated at this table.</Text>
       ) : (
         <RowGroup>
           {t.partyIds.map((id) => {

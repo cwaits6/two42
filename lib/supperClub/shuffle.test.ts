@@ -18,6 +18,7 @@ import {
   shuffle,
   swapHostTurns,
   swapParties,
+  tableSeats,
   tablesWithRoom,
   tooFewHosts,
   withHeldTables,
@@ -798,6 +799,24 @@ describe("when plans change after publishing", () => {
     expect(freeSeats(draft.tables[0], byId, 8)).toBe(0);
     expect(freeSeats(draft.tables[0], byId, 8, new Set(["d2"]))).toBe(4);
     expect(tablesWithRoom(draft, byId.get("w")!, byId, 8, ["d1", "d2"], new Set(["d2"])).map((t) => t.key)).toEqual(["A"]);
+  });
+
+  it("counts a table's seats and warns of too many people from the same hosts as its free seats", () => {
+    // h1 (4 seats) hosted the held first supper; h2 (8 seats) hosts the next, and c1 joined for it.
+    const parties = [party("h1", 2, { seats: 4 }), party("h2", 2, { seats: 8 }), party("c1", 2)];
+    const byId = new Map(parties.map((p) => [p.id, p]));
+    const draft = draftFromPublished(
+      published([{ id: "A", partyIds: ["h1", "h2", "c1"], hosts: [["d1", "h1"], ["d2", "h2"]] }]),
+      "same_table_rotating",
+      ["d1", "d2"],
+      0
+    );
+    const held = new Set([supperKey("A", "d1")]);
+    const settings = input(parties, { format: "same_table_rotating", dateIds: ["d1", "d2"] });
+    expect(tableSeats(draft.tables[0], byId)).toBe(4);
+    expect(tableSeats(draft.tables[0], byId, held)).toBe(8);
+    expect(draftWarnings(draft, settings).tables[draft.tables[0].key].overSeats).toBe(true);
+    expect(draftWarnings(draft, settings, held).tables[draft.tables[0].key].overSeats).toBe(false);
   });
 
   it("offers to seat a waiting party only at tables whose supper is still to come", () => {

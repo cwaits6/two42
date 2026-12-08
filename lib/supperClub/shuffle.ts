@@ -540,9 +540,17 @@ export function partyPeople(draftTable: DraftTable, parties: Map<string, Shuffle
   return draftTable.partyIds.reduce((sum, id) => sum + (parties.get(id)?.size ?? 0), 0);
 }
 
-/** The most people a table holds: its host's seats, or the fewest of its hosts' when they take turns. */
-export function tableSeats(draftTable: DraftTable, parties: Map<string, ShuffleParty>): number | null {
-  const hostIds = [...new Set(draftTable.hosts.map((h) => h.partyId).filter((id): id is string => Boolean(id)))];
+/**
+ * The most people a table holds: its host's seats, or the fewest of its hosts' when they take turns.
+ * A held supper's host no longer limits it.
+ */
+export function tableSeats(
+  draftTable: DraftTable,
+  parties: Map<string, ShuffleParty>,
+  heldSuppers: ReadonlySet<string> = new Set()
+): number | null {
+  const ahead = draftTable.hosts.filter((h) => !heldAt(draftTable, h.rotationDateId, heldSuppers));
+  const hostIds = [...new Set(ahead.map((h) => h.partyId).filter((id): id is string => Boolean(id)))];
   const seats = hostIds.map((id) => parties.get(id)?.seats ?? 0);
   return seats.length > 0 ? Math.min(...seats) : null;
 }
@@ -598,7 +606,7 @@ export function draftWarnings(
 
   const tables: Record<string, TableWarnings> = {};
   for (const t of ordered) {
-    const seats = tableSeats(t, parties);
+    const seats = tableSeats(t, parties, heldSuppers);
     const expected = input.format === "new_tables" ? (t.rotationDateId ? [t.rotationDateId] : []) : input.dateIds;
     const held = (d: string) => t.tableId !== null && heldSuppers.has(supperKey(t.tableId, d));
     const noHost = expected.some((d) => !held(d) && !t.hosts.some((h) => h.rotationDateId === d && h.partyId));
