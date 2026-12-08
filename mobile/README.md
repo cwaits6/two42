@@ -348,6 +348,8 @@ branch, including its migrations, without touching production:
   Prayer, photos and web pages go through it.
 - **The Expo code server** on `:8081`.
 - **`mobile/.env.local`** for the checkout, pointing at the Mac's Wi-Fi address.
+  If that file was yours rather than the script's, it is kept as
+  `mobile/.env.local.bak` first.
 
 Inside herdr the two servers open in a "two42 dev" tab in the current
 workspace; elsewhere they run in the background, logging to
