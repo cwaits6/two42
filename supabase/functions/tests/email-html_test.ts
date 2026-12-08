@@ -211,7 +211,7 @@ Deno.test("an announcement email escapes its title, group and body, and says how
   const email = announcementEmail({
     ...BASE,
     groupName: "Young <b>Couples</b>",
-    title: "Picnic <script>",
+    title: "Picnic <u>Sunday</u>",
     paragraphs: [
       { kind: "heading", text: "Bring <food>" },
       { kind: "text", text: "Noon & after" },
@@ -220,10 +220,10 @@ Deno.test("an announcement email escapes its title, group and body, and says how
     announcementsUrl: "https://two42.io/g/g1/announcements",
     settingsUrl: "https://two42.io/settings",
   });
-  assertEquals(email.subject, "Young <b>Couples</b>: Picnic <script>");
-  assert(!email.html.includes("<script>"));
+  assertEquals(email.subject, "Young <b>Couples</b>: Picnic <u>Sunday</u>");
+  assert(!email.html.includes("<u>"));
   assert(!email.html.includes("<b>Couples"));
-  assertStringIncludes(email.html, "Picnic &lt;script&gt;");
+  assertStringIncludes(email.html, "Picnic &lt;u&gt;Sunday&lt;/u&gt;");
   assertStringIncludes(email.html, "<strong>Bring &lt;food&gt;</strong>");
   assertStringIncludes(email.html, "Noon &amp; after");
   assertStringIncludes(email.html, "&bull; Chairs");
