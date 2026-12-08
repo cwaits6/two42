@@ -21,6 +21,7 @@ import {
   methodAccountField,
   type FundMethodInput,
 } from "@/shared/givingFunds";
+import { todayIn } from "@/shared/servingDates";
 import { METHOD_ORDER, PAYMENT_METHODS, type ResolvedMethod } from "@/shared/givingMethods";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
@@ -209,7 +210,7 @@ function Form({ read }: { read: FundFormRead }) {
     sending.current = true;
     setPending("live");
     setFailure(null);
-    const result = await backend.setFundLive(viewer, group.groupId, fund, live, today);
+    const result = await backend.setFundLive(viewer, group.groupId, fund, live, todayIn(viewer.timeZone));
     if (!result.ok) {
       sending.current = false;
       setPending(null);

@@ -19,6 +19,7 @@ export function PersonPicker() {
   const pick = useStore(personPicker);
   const [query, setQuery] = useState("");
   const shown = pick ? matchingMembers(pick.members, query) : [];
+  const offersNobody = !!pick?.nobody && !query.trim();
 
   function choose(id: string | null) {
     pick?.choose(id);
@@ -42,12 +43,12 @@ export function PersonPicker() {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
-        {pick && shown.length === 0 && !pick.nobody ? (
+        {pick && shown.length === 0 && !offersNobody ? (
           <Empty message={query.trim() ? "No one matches your search." : "No members to choose from."} />
         ) : null}
-        {pick && (shown.length > 0 || pick.nobody) ? (
+        {pick && (shown.length > 0 || offersNobody) ? (
           <RowGroup>
-            {pick.nobody && !query.trim() ? (
+            {offersNobody ? (
               <Row
                 label="Nobody"
                 selected={pick.chosen === null}

@@ -41,7 +41,9 @@ function AddSeriesFields({
   onAdded,
   onClose,
   disabled,
+  onSaving,
 }: {
+  onSaving: (saving: boolean) => void;
   onAdded: (series: SeriesOption) => void;
   onClose: () => void;
   disabled: boolean;
@@ -59,8 +61,10 @@ function AddSeriesFields({
     setFailure(null);
     if (found.name) return;
     setSaving(true);
+    onSaving(true);
     const result = await backend.addSeries(viewer, group.groupId, draft);
     setSaving(false);
+    onSaving(false);
     if (!result.ok) {
       setFailure(result.message);
       return;
@@ -119,6 +123,8 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [addingSeries, setAddingSeries] = useState(false);
   const busy = pending !== null;
+  // Saving the lesson before the new series is chosen would post it under the old one.
+  const [seriesSaving, setSeriesSaving] = useState(false);
   // The header button stays live for a tap that lands before it shows as disabled.
   const sending = useRef(false);
   const { draft } = form;
@@ -129,7 +135,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
   };
 
   async function submit() {
-    if (sending.current) return;
+    if (sending.current || seriesSaving) return;
     const found = validateLesson(draft);
     setErrors(found);
     setFailure(null);
@@ -186,7 +192,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" disabled={busy} accessibilityLabel="Save lesson" onPress={() => void submit()}>
+        <Stack.Toolbar.Button variant="done" disabled={busy || seriesSaving} accessibilityLabel="Save lesson" onPress={() => void submit()}>
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
@@ -221,6 +227,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
         {canManage && addingSeries ? (
           <AddSeriesFields
             disabled={busy}
+            onSaving={setSeriesSaving}
             onClose={() => setAddingSeries(false)}
             onAdded={(added) => {
               setForm((prev) => withAddedSeries(prev, added));

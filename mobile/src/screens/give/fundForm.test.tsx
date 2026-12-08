@@ -194,9 +194,12 @@ describe("FundForm", () => {
     api.fundForm.mockResolvedValue(formRead({ fund: fund({ is_active: false }) }));
     api.setFundLive.mockResolvedValue({ ok: true });
     await show("f1");
+    // The form was left open past midnight: Reopen goes by the day it is pressed.
+    jest.useFakeTimers({ now: new Date("2027-06-10T17:00:00Z"), advanceTimers: true });
     await fireEvent.press(screen.getByText("Reopen fund"));
     await act(async () => {});
-    expect(api.setFundLive).toHaveBeenCalledWith(expect.anything(), "g1", expect.objectContaining({ id: "f1" }), true, "2027-06-09");
+    jest.useRealTimers();
+    expect(api.setFundLive).toHaveBeenCalledWith(expect.anything(), "g1", expect.objectContaining({ id: "f1" }), true, "2027-06-10");
     expect(fundSession.get().notice).toEqual({ kind: "success", text: "Fund reopened." });
 
     await screen.unmount();
