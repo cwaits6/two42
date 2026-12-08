@@ -73,6 +73,8 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
     setBusy(true);
     const ok = settled(await write(), success);
     setBusy(false);
+    // A refusal can mean the page is behind, as when an earlier delete landed but its answer didn't.
+    if (!ok) refresh();
     return ok;
   }
 
@@ -80,7 +82,7 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
   return (
     <>
       <Stack.Screen options={{ title }} />
-      {page ? <RotationMenu page={page} busy={busy} rotationId={rotationId} go={go} run={run} /> : null}
+      {manages && page ? <RotationMenu page={page} busy={busy} rotationId={rotationId} go={go} run={run} /> : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {!manages ? <Empty message="Only a leader or someone who manages the Supper club runs a rotation." /> : null}
         {manages && state.status === "loading" ? <Loading label="Loading the rotation" /> : null}

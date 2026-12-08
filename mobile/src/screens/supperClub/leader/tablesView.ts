@@ -50,8 +50,8 @@ export interface TablesSetup {
   pastPairs: [string, string][];
   publishedSuppers: PublishedSupper[];
   /**
-   * Changes with the table ids, dates and parties, so the editor reads its draft again: a publish gives tables new ids,
-   * and a draft held across a new date has no host slot for it.
+   * Changes with the table ids, dates, parties and the draft as read, so the editor reads its draft again: publishing
+   * a held copy would undo a host or draft someone else changed.
    */
   key: string;
 }
@@ -113,6 +113,8 @@ export function tablesSetup(
     })
     .map((sd) => sd.id);
 
+  const initialDraft = fit(saved) ?? fit(fromPublished);
+
   return {
     rotation,
     format,
@@ -120,7 +122,7 @@ export function tablesSetup(
     dates,
     parties,
     names,
-    initialDraft: fit(saved) ?? fit(fromPublished),
+    initialDraft,
     heldSuppers,
     futureDateIds,
     cantHost: Object.fromEntries(cantHost.map((d) => [supperKey(d.table_id, d.rotation_date_id), d.host_party_id])),
@@ -144,7 +146,7 @@ export function tablesSetup(
           };
         })
       : [],
-    key: [data.tables.map((t) => t.id), [...dateIds].sort(), parties.map((party) => party.id).sort()].join("|"),
+    key: [data.tables.map((t) => t.id), [...dateIds].sort(), parties.map((party) => party.id).sort(), JSON.stringify(initialDraft)].join("|"),
   };
 }
 

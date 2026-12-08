@@ -25,7 +25,9 @@ describe("the demo's dates", () => {
     const backend = createDemoSupperLeader(store);
     const [kept, dropped] = store.dates.filter((d) => d.rotation_id === DEMO_SUPPER.rotationB);
     store.unavailable.push({ party_id: "p1", rotation_date_id: dropped.id }, { party_id: "p1", rotation_date_id: kept.id });
-    await backend.supperDatesPropose(DEMO_SUPPER.rotationB, [kept.starts_at, "2030-01-05T23:30:00.000Z"]);
+    // The seed's dates follow the clock, so a fixed replacement would one day match one of them.
+    const replacement = new Date(Math.max(Date.parse(kept.starts_at), Date.parse(dropped.starts_at)) + 86_400_000).toISOString();
+    await backend.supperDatesPropose(DEMO_SUPPER.rotationB, [kept.starts_at, replacement]);
     const dates = store.dates.filter((d) => d.rotation_id === DEMO_SUPPER.rotationB);
     expect(dates.map((d) => d.id)).toContain(kept.id);
     expect(dates.map((d) => d.id)).not.toContain(dropped.id);
@@ -151,6 +153,15 @@ describe("the tables editor's key", () => {
     expect(keyFor({ parties: [...data.parties].reverse() })).toBe(keyFor({}));
     expect(keyFor({ dates: [...data.dates, { ...data.dates[0], id: "added" }] })).not.toBe(keyFor({}));
     expect(keyFor({ parties: data.parties.slice(1) })).not.toBe(keyFor({}));
+  });
+
+  it("changes when someone else publishes another host on the same tables", async () => {
+    const read = await leader().supperTables(viewer, groupA, DEMO_SUPPER.rotationA);
+    const data = read.data!;
+    const keyFor = (suppers: typeof data.suppers) =>
+      tablesSetup({ ...read, draft: null, rotation: read.rotation!, data: { ...data, suppers } }, viewer.timeZone, new Date()).key;
+    const rehosted = data.suppers.map((d, i) => (i === 0 ? { ...d, host_party_id: null } : d));
+    expect(keyFor(rehosted)).not.toBe(keyFor(data.suppers));
   });
 });
 
