@@ -364,6 +364,8 @@ choose() {
       found=all
       case "$path" in
         mobile/src/app/*) ;;
+        # Metro picks an added platform file for importers that never changed.
+        *.ios.ts | *.ios.tsx | *.native.ts | *.native.tsx) ;;
         mobile/src/*) ! is_added "$path" || found=with ;;
       esac
     fi

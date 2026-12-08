@@ -179,7 +179,8 @@ nightly run too:
 - A file the pull request adds under `src/` but outside `src/app/` that the
   table doesn't name counts the same way: only what imports it can reach a
   screen, and that changes in the same pull request. The workflow passes the
-  added paths with `--added`.
+  added paths with `--added`. A platform file (`.ios`, `.native`) is the
+  exception: it replaces a module for importers that did not change.
 - Every other shared path runs every group but reduce-transparency: the
   theme, any `_layout.tsx`, `src/ui/`, a changed copy in `src/shared/`, the
   rest of `src/data/` and `src/demo/`, the rest of `.maestro/`,

@@ -303,6 +303,8 @@ check "a new route the table does not name runs every flow" "$(leader_only "$pr_
   "$(added_for "A mobile/src/app/(member)/new-page.tsx" "M mobile/src/screens/PrayerCard.tsx")"
 check "a new copy with a prayer screen runs the prayer flow" "$(leader_only "$tabs
 $prayer")" "$(added_for "A mobile/src/shared/newCopy.ts" "M mobile/src/screens/PrayerCard.tsx")"
+check "a new platform file runs every flow" "$(leader_only "$pr_everything")" \
+  "$(added_for "A mobile/src/shared/newCopy.ios.ts" "M mobile/src/screens/PrayerCard.tsx")"
 check "a changed copy the table does not name still runs every flow" "$(leader_only "$pr_everything")" \
   "$(added_for "M mobile/src/shared/newCopy.ts" "M mobile/src/screens/PrayerCard.tsx")"
 expect "without --added a new file the table does not name runs every flow" "$pr_everything" \
