@@ -29,7 +29,12 @@ answer() {
   jq -r "${jqexpr:-.}" "$f"
 }
 case "$1 $2" in
-  "issue list") answer issues.json ;;
+  "issue list")
+    case "$*" in
+      *"--state closed"*) answer closed.json empty-list.json ;;
+      *) answer issues.json ;;
+    esac
+    ;;
   "issue view") answer "issue-$3.json" ;;
   "issue create" | "issue comment" | "issue edit")
     { printf '%s' "$*" | tr '\n' ' '; echo; } >>"$FIX/writes"
@@ -141,6 +146,14 @@ run_json 11 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-11.json"
 jobs 11 "$(part 1 2)" completed failure r1
 "$HERE/sim-run-report.sh" run 11 >/dev/null
 check "a repeat on an unassigned issue only assigns it" "issue edit 7" "$(awk '{print $1, $2, $3}' "$FIX/writes")"
+
+fresh report-closed
+echo '[{"title": "An iPhone simulator run failed or never started", "body": "b",
+        "comments": [{"body": "x <!-- sim-run-report: run:11:failed -->"}]}]' >"$FIX/closed.json"
+echo "body" | "$HERE/sim-run-report.sh" note run:11:failed >/dev/null
+check "a run a closed issue reports is not filed again" 0 "$(writes)"
+echo "body" | "$HERE/sim-run-report.sh" note run:12:failed >/dev/null
+check "a new failure after a close opens an issue" 1 "$(writes)"
 
 fresh report-dry
 run_json 12 workflow_dispatch completed failure 2026-12-08T06:00:00Z >"$FIX/run-12.json"

@@ -46,6 +46,13 @@ $marker"
   number=$(gh issue list --repo "$GH_REPO" --state open --limit 500 --json number,title \
     --jq "[.[] | select(.title == \"$TITLE\") | .number] | min // empty")
   if [ -z "$number" ]; then
+    # The watch looks back two days, so it can see a failure again after its issue was closed.
+    issue=$(gh issue list --repo "$GH_REPO" --state closed --search "\"$TITLE\" in:title" --limit 100 \
+      --json title,body,comments --jq ".[] | select(.title == \"$TITLE\") | .body, .comments[].body")
+    if grep -qF -- "$marker" <<<"$issue"; then
+      echo "a closed issue already reports $key"
+      return
+    fi
     write issue create --repo "$GH_REPO" --title "$TITLE" --assignee "$ASSIGNEE" --body "$body"
     return
   fi

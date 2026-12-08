@@ -267,6 +267,11 @@ build, and each run is reported once. It gets:
   four hours or unfinished after ten, no scheduled full run in 36 hours, and
   a merged pull request whose simulator run on its merged commit failed.
 
+The watch reads only the Mobile workflow's runs. A full run that a TestFlight
+build starts reports its own failures, but one GitHub never starts, or leaves
+waiting for hours, is not noticed: open the release's TestFlight run if no
+build appears.
+
 What to do:
 
 1. Open the run from the issue. Each part's log names the flows that failed
