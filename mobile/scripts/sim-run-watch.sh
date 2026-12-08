@@ -64,7 +64,7 @@ while IFS=$'\x1f' read -r id event status conclusion created sha branch url; do
     --jq '.jobs[] | select(.conclusion != "skipped") | [.name, .status, (.conclusion // ""), (.runner_name // "")] | @tsv')
 
   if [ -z "$jobs" ]; then
-    if [ "$status" != completed ] && [ "$age" -ge "$ORPHAN_HOURS" ]; then
+    if [ "$branch" = "$DEFAULT_BRANCH" ] && [ "$status" != completed ] && [ "$age" -ge "$ORPHAN_HOURS" ]; then
       [ "$event" = schedule ] && [ "$age" -lt "$MISSING_HOURS" ] && full_seen=true
       report "run:$id:no-jobs" "The Mobile run at $url ($event, created $created) has been $status for $age hours without a single job. GitHub created the run but never started it; cancel it from the run page (or \`gh run cancel $id\`) and start a full run by hand if one is due."
       found=$((found + 1))

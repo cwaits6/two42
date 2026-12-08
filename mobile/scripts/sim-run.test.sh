@@ -172,11 +172,13 @@ fresh watch-orphan
 {
   run_json 30 schedule queued "" 2026-12-07T19:12:35Z
   run_json 31 schedule queued "" 2026-12-08T19:40:00Z
+  run_json 32 pull_request queued "" 2026-12-08T12:00:00Z feature sha32
 } | runs
 jobs 30
 jobs 31
+jobs 32
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
-check "a run GitHub never gave a job is reported once, a new one not yet" 1 "$(writes)"
+check "a run GitHub never gave a job is reported once, a new one and a pull request's not" 1 "$(writes)"
 check "the report names the run with no jobs" 1 "$(grep -c 'runs/30 (schedule' "$FIX/writes" || true)"
 check "a never-started nightly is not also reported as missing" 0 "$(grep -c 'No scheduled full' "$FIX/writes" || true)"
 
