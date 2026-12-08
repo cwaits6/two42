@@ -399,6 +399,7 @@ export function ProfileEditForm({
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="off"
+            clearButtonMode="while-editing"
             testID="profile-email"
           />
         ) : null}

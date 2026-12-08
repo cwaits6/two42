@@ -106,7 +106,7 @@ appId: app.two42.mobile
       - tapOn:
           id: "admin-members"
       - extendedWaitUntil:
-          visible: "Quinn Invitedson.*"
+          visible: "Invited \\(\\d+\\)"
           timeout: 30000
       - takeScreenshot: ${SHOT}-7-members
       - tapOn: "Name or email"
@@ -135,8 +135,7 @@ appId: app.two42.mobile
       - tapOn:
           id: "member-edit"
       - extendedWaitUntil:
-          visible:
-            id: "profile-email"
+          visible: "First name \\*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-11-edit-member
       - scrollUntilVisible:
@@ -146,10 +145,16 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      # eraseText deletes only what is left of the cursor, and a tap lands mid-address.
       - tapOn:
           id: "profile-email"
-      - eraseText: 60
+      - tapOn: "Clear text"
       - inputText: "piper.new@example.test"
+      # A tap on the card's heading closes the keyboard, which otherwise covers Save profile.
+      - tapOn: "Email"
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
       - scrollUntilVisible:
           element:
             text: "Save profile"
@@ -169,6 +174,8 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Piper Pendingly.*"
           timeout: 30000
+      # Search hides the header's +. The search bar's X is read "Close" or "Cancel", by iOS version.
+      - tapOn: "Close|Cancel"
       - tapOn: "Invite member"
       - extendedWaitUntil:
           visible:
