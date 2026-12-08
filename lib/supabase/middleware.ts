@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   GROUP_COOKIE,
@@ -126,18 +127,19 @@ export async function updateSession(request: NextRequest) {
   // once instead of when its access token lapses.
   const openedByApp = CONSENT_COOKIE_NAMES.some((name) => request.cookies.has(name));
   if (user && openedByApp) {
+    // Read before the check: the SDK empties these itself for a revoked session.
+    const sessionCookies = request.cookies.getAll().filter((cookie) => hasAuthCookie([cookie]));
     const { error } = await supabase.auth.getUser();
     // Only a rejected session signs out; a 429 or other client error is a
-    // passing failure and must not drop a valid session.
-    if (error?.status === 401 || error?.status === 403) {
+    // passing failure and must not drop a valid session. The SDK reports a
+    // revoked session as a missing one, with neither status.
+    if (error && (isAuthSessionMissingError(error) || error.status === 401 || error.status === 403)) {
       user = null;
-      request.cookies
-        .getAll()
-        .filter((cookie) => hasAuthCookie([cookie]))
-        .forEach(({ name }) => {
-          request.cookies.delete(name);
-          supabaseResponse.cookies.set(name, "", { path: "/", maxAge: 0 });
-        });
+      sessionCookies.forEach(({ name }) => request.cookies.delete(name));
+      // A route that verifies the token itself must not receive it on this request either.
+      requestHeaders.set("cookie", request.headers.get("cookie") ?? "");
+      supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } });
+      sessionCookies.forEach(({ name }) => supabaseResponse.cookies.set(name, "", { path: "/", maxAge: 0 }));
     } else if (error) {
       logWarn("Middleware: app session check failed", error);
     }

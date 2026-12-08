@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 
 const getClaims = vi.fn();
 const getUser = vi.fn();
@@ -47,13 +48,27 @@ describe("a browser the phone app signed in", () => {
   });
 
   it("is signed out once the app signs out, which revokes the session", async () => {
-    getUser.mockResolvedValue({ data: { user: null }, error: { status: 403, code: "session_not_found" } });
+    getUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() });
     const res = await updateSession(request("/g/abc/settings", fromApp));
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
     for (const name of [AUTH, `${AUTH}.0`]) {
       expect(res.cookies.get(name)).toMatchObject({ value: "", maxAge: 0 });
     }
     expect(res.cookies.get("__Host-two42-app-signin")).toBeUndefined();
+  });
+
+  it("does not pass a revoked session on to the route", async () => {
+    getUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() });
+    const res = await updateSession(request("/api/directory/live", fromApp));
+    const forwarded = res.headers.get("x-middleware-request-cookie");
+    expect(forwarded).not.toContain(AUTH);
+    expect(forwarded).toContain("__Host-two42-app-signin");
+  });
+
+  it.each([401, 403])("is signed out when the Auth server answers %i", async (status) => {
+    getUser.mockResolvedValue({ data: { user: null }, error: { status } });
+    const res = await updateSession(request("/dashboard", fromApp));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
   });
 
   it.each([500, 429])("keeps the session when the Auth server answers %i", async (status) => {
