@@ -74,6 +74,18 @@ describe("everyDateTimeChanges opened from one date", () => {
     ).toEqual({ start_time: "2027-10-31T05:45:00.000Z", end_time: "2027-10-31T07:30:00.000Z" });
   });
 
+  it("keeps the end after a stored start in the second repeated autumn hour", () => {
+    const opened = {
+      start: "2027-11-07T01:15",
+      end: "2027-11-07T01:20",
+      startAt: "2027-11-07T07:15:00.000Z",
+      endAt: "2027-11-07T07:20:00.000Z",
+    };
+    expect(
+      everyDateTimeChanges({ ...opened, end: "2027-11-07T01:30" }, opened, CHICAGO, "2027-03-07T07:15:00.000Z")
+    ).toEqual({ end_time: "2027-03-07T07:30:00.000Z" });
+  });
+
   it("carries a change of day over to the first date", () => {
     expect(
       everyDateTimeChanges(

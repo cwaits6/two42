@@ -46,8 +46,11 @@ export function everyDateTimeChanges(
     : seriesStart;
   const instant = (typed: string, changed: boolean, stored: string | null | undefined) =>
     new Date(!changed && stored ? stored : localToUTCISO(typed, timeZone)).getTime();
-  const elapsed = (end: string) =>
-    instant(end, endChanged, loaded.endAt) - instant(values.start, startChanged, loaded.startAt);
+  const elapsed = (end: string) => {
+    const length = instant(end, endChanged, loaded.endAt) - instant(values.start, startChanged, loaded.startAt);
+    // The form only takes a later end, so this is a typed end in the repeated autumn hour read as its first.
+    return length > 0 ? length : length + 3_600_000;
+  };
   return {
     ...(startChanged ? { start_time: startTime } : {}),
     ...(startChanged || endChanged
