@@ -58,6 +58,8 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
+          # The floating tab bar covers a row that has only just scrolled into view.
+          centerElement: true
       - takeScreenshot: ${SHOT}-1-home-to-do
       - tapOn:
           id: "todo-church-requests"
