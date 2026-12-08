@@ -19,6 +19,10 @@ const TAG_BYTES = 16;
 export const DEFAULT_APP_PATH = "/dashboard";
 /** The sign-in page in the mode that takes an app code after the `#`. */
 export const APP_SIGN_IN_PATH = "/login?from=app";
+/** Bounds the normalized path, which percent-encoding can make longer than the input. */
+const MAX_PATH = 1024;
+/** Room for MAX_PATH plus the longest email and the other claims once sealed and encoded. */
+const MAX_CODE = 4096;
 
 export type AppSignInClaims = {
   /** The member's auth user id. */
@@ -59,7 +63,7 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 
 /** The claims of a code this server sealed and that is under a minute old; null for anything else. */
 export function openCode(code: unknown, key: Buffer, now: number): AppSignInClaims | null {
-  if (typeof code !== "string" || code.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(code)) return null;
+  if (typeof code !== "string" || code.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(code)) return null;
   const raw = Buffer.from(code, "base64url");
   if (raw.length <= IV_BYTES + TAG_BYTES) return null;
   let sealed: Sealed;
@@ -105,7 +109,7 @@ export function openCode(code: unknown, key: Buffer, now: number): AppSignInClai
  * parsing because browsers read `/\host` as another host.
  */
 export function safeAppPath(raw: unknown): string {
-  if (typeof raw !== "string" || raw.length > 2048) return DEFAULT_APP_PATH;
+  if (typeof raw !== "string" || raw.length > MAX_PATH) return DEFAULT_APP_PATH;
   const control = [...raw].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
   if (!raw.startsWith("/") || raw.includes("\\") || control) {
     return DEFAULT_APP_PATH;
@@ -115,7 +119,8 @@ export function safeAppPath(raw: unknown): string {
     if (url.origin !== "http://_" || url.pathname.startsWith("//")) return DEFAULT_APP_PATH;
     // Signing in only to land on the sign-in page goes nowhere.
     if (url.pathname === "/login") return DEFAULT_APP_PATH;
-    return url.pathname + url.search + url.hash;
+    const path = url.pathname + url.search + url.hash;
+    return path.length > MAX_PATH ? DEFAULT_APP_PATH : path;
   } catch {
     return DEFAULT_APP_PATH;
   }

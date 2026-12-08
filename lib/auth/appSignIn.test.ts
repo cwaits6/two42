@@ -52,8 +52,15 @@ describe("app sign-in codes", () => {
     expect(openCode(raw.toString("base64url"), KEY, NOW)).toBeNull();
   });
 
-  it.each([undefined, null, 42, "", "not a code!", "abc", "A".repeat(4000)])("refuses %s", (code) => {
+  it.each([undefined, null, 42, "", "not a code!", "abc", "A".repeat(5000)])("refuses %s", (code) => {
     expect(openCode(code, KEY, NOW)).toBeNull();
+  });
+
+  it("opens a code carrying the longest path and email it can be given", () => {
+    const next = safeAppPath(`/${"a".repeat(1023)}`);
+    const longest = { ...CLAIMS, email: `${"m".repeat(64)}@${"d".repeat(184)}.test`, next };
+    expect(next).not.toBe(DEFAULT_APP_PATH);
+    expect(openCode(sealCode(longest, KEY), KEY, NOW)).toEqual(longest);
   });
 
   it("checks the path again when opening", () => {
@@ -89,6 +96,10 @@ describe("safeAppPath", () => {
     "/login?from=app#abc",
   ])("refuses %s", (raw) => {
     expect(safeAppPath(raw)).toBe(DEFAULT_APP_PATH);
+  });
+
+  it("refuses a path that encoding makes too long", () => {
+    expect(safeAppPath(`/${"é".repeat(600)}`)).toBe(DEFAULT_APP_PATH);
   });
 });
 

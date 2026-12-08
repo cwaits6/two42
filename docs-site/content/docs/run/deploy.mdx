@@ -70,7 +70,7 @@ On a host other than Vercel, the proxy or load balancer in front of the app must
 
 The app answers only on the `NEXT_PUBLIC_SITE_URL` host, the `NEXT_PUBLIC_LANDING_URL` host when it is set ([One host or two](#one-host-or-two)), `localhost`, `127.0.0.1` and any `*.vercel.app` host. Every other host gets a 404.
 
-A browser the iPhone app signed in checks its session with Supabase Auth on every page it loads, so signing out of the app signs it out at once. The one-time codes the app uses for that are sealed with a key derived from `SUPABASE_SECRET_KEY`: rotating that key voids any code not yet used, and the person taps the link again.
+A browser the iPhone app signed in checks its session with Supabase Auth on every page it loads, so signing out of the app signs it out too, as long as the app reaches Supabase when the person signs out. If it cannot, the app forgets the session on the phone only, and the browser stays signed in until the person signs out there. The one-time codes the app uses to sign the browser in are sealed with a key derived from `SUPABASE_SECRET_KEY`: rotating that key voids any code not yet used, and the person taps the link again.
 
 `vercel.json` sets the framework to Next.js and the Vercel region to `pdx1`. It and `docs-site/vercel.json` also turn off Vercel's deployments from git (`git.deploymentEnabled: false`), because this repository deploys from GitHub Actions instead. To let Vercel deploy each push for you, delete the `git` block from both files.
 
