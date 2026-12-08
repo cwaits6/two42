@@ -773,7 +773,7 @@ export function createDemoBackend(): Backend {
       emails: (except) =>
         everyone()
           .filter((p) => p.id !== except)
-          .map((p) => p.email?.toLowerCase())
+          .map((p) => emailOf(p)?.toLowerCase())
           .filter((email): email is string => !!email),
       labels,
       join(profileId, groupId) {
@@ -786,6 +786,8 @@ export function createDemoBackend(): Backend {
       setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
       savePerson(profileId, { first_name, last_name, email, phone, hasLogin }) {
         if (hasLogin) newAccounts.add(profileId);
+        // The address saved last wins over an earlier church admin edit.
+        emailEdits.delete(profileId);
         const held = newMembers.find((p) => p.id === profileId);
         if (held) Object.assign(held, { first_name, last_name, email });
         else {
