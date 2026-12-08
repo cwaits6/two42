@@ -41,8 +41,7 @@ export default function Household() {
     useCallback(() => {
       if (seen.current) refresh();
       seen.current = true;
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []),
+    }, [refresh]),
   );
 
   const data = state.status === "ready" ? state.data : null;

@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
@@ -48,17 +48,13 @@ export function AddMember() {
 
   // A member added without an account says so here once that form closes, and the list reads again.
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       const message = memberAdded.take();
       if (message) setNotice({ ok: true, message });
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   async function add(person: DirectoryPerson) {

@@ -119,17 +119,13 @@ export function TeamSchedule({
   });
 
   // Team settings, Email the team and Add person leave their answer here as they close.
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       const left = teamPageNotice.take();
       if (!left) return;
       setNotice(left);
-      if (left.ok) latestRefresh.current();
-    }, []),
+      if (left.ok) refresh();
+    }, [refresh]),
   );
 
   function landed(result: ServingWriteResult) {

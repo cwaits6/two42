@@ -26,24 +26,20 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
     [group.groupId, group.isLeader],
     "/g/[groupId]",
   );
-  const again = useRef(refresh);
   useEffect(() => {
-    again.current = refresh;
-  });
-  useEffect(() => {
-    if (refreshing) again.current();
-  }, [refreshing]);
+    if (refreshing) refresh();
+  }, [refreshing, refresh]);
   // A request approved or a date set elsewhere is gone by the time Home is back in front.
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) again.current();
+      if (shown.current) refresh();
       shown.current = true;
-    }, []),
+    }, [refresh]),
   );
   // A draft is published in the in-app browser, and Home stays in front beneath it.
   const openRow = (target: HomeOpen) => {
-    if ("web" in target) void openWeb(target.web).then(() => again.current());
+    if ("web" in target) void openWeb(target.web).then(() => refresh());
     else onOpen(target);
   };
   if (state.status === "loading") return null;

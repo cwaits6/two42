@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { AboutLeader } from "@/data/about";
@@ -49,18 +49,13 @@ export function AboutPage() {
   );
   const edit = () => router.push(`/g/${group.groupId}/group/about-edit` as Href);
 
-  // Edit About closes back to this page, which then shows what was saved. The read is reached
-  // through a ref: each render's refresh() counts on from that render's attempt.
+  // Edit About closes back to this page, which then shows what was saved.
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   const about = state.status === "ready" ? state.data : null;

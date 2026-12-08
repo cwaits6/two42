@@ -1,6 +1,6 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
@@ -50,17 +50,13 @@ export function TeamsAdmin() {
   const selection = useSelection<string>((teamId) => ({ pathname: `${base}/team-members`, params: { teamId } }) as Href);
 
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       const left = teamsPageNotice.take();
       if (left) setNotice(left);
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
-    }, [setNotice]),
+    }, [setNotice, refresh]),
   );
   useServingChanges(refresh);
 

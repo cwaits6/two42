@@ -44,10 +44,6 @@ export function Permissions() {
 
   // Back from the editor, its message shows and the list reads again.
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       const show = () => {
@@ -56,13 +52,13 @@ export function Permissions() {
         return saved !== null;
       };
       show();
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
       // A save can also finish after the leader has already come back here.
       return permissionsChanges.subscribe(() => {
-        if (show()) latestRefresh.current();
+        if (show()) refresh();
       });
-    }, [group.groupId]),
+    }, [group.groupId, refresh]),
   );
 
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;

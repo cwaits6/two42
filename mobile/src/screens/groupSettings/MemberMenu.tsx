@@ -1,6 +1,6 @@
 import { useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
 import { managesMembers } from "@/data/peopleBackend";
@@ -39,18 +39,14 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
     [managed?.groupId],
     "/g/[groupId]/directory",
   );
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useEffect(
     () =>
       rosterChanges.subscribe(() => {
         const message = memberChanged.take();
         if (message) setNotice({ ok: true, message });
-        latestRefresh.current();
+        refresh();
       }),
-    [],
+    [refresh],
   );
   const admin = state.status === "ready" ? state.data : null;
   const membership = admin?.memberships.find((m) => m.profileId === person.id);

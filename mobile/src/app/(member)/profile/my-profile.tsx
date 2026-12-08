@@ -26,10 +26,12 @@ export default function Profile() {
   const seen = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (seen.current) refresh();
+      if (seen.current) {
+        refreshProfile();
+        setRefreshes((n) => n + 1);
+      }
       seen.current = true;
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []),
+    }, [refreshProfile]),
   );
 
   const data = state.status === "ready" ? state.data : null;

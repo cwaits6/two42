@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Platform, Share, StyleSheet, View } from "react-native";
 
 import type { InviteLink } from "@/data/peopleBackend";
@@ -39,17 +39,13 @@ export function InviteLinks() {
 
   // A link added in the form shows its notice here once the form closes, and the list reads again.
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       const added = inviteAdded.take();
       if (added) setNotice({ ok: true, message: added });
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   async function share(invite: InviteLink) {
