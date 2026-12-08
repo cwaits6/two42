@@ -174,6 +174,16 @@ describe("relabelling someone to Child", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it("says the household changed when the person has since set up their own account", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    await mount({ ...ADULT, birth_year: null });
+    await click("Child");
+    await click("Save changes");
+
+    expect(toast.error).toHaveBeenCalledWith("Your household changed. Go back and open it again.");
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it("saves directly when there's no year and no open invite", async () => {
     await mount({ ...ADULT, birth_year: null });
     await click("Child");

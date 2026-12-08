@@ -173,6 +173,7 @@ export async function saveHouseholdPerson(
     if (answer.status === 400) return { ok: false, message: firstFieldError(answer.body) ?? failed };
     if (answer.status === 403) return { ok: false, message: `Couldn't save ${person.first_name}. You don't have permission to do that.` };
     if (answer.status === 404) return { ok: false, message: "They're no longer in your household." };
+    if (answer.status === 409) return { ok: false, message: "Your household changed. Go back and open it again." };
   } catch (error) {
     logError("Household person save failed", error, { route: ROUTE, step: "household_members" });
   }

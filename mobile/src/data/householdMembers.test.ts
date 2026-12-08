@@ -162,6 +162,11 @@ describe("saveHouseholdPerson", () => {
     await expect(save()).resolves.toEqual({ ok: false, message: "They're no longer in your household." });
   });
 
+  it("says the household changed when the person has since claimed an account", async () => {
+    respond(409, { error: "Your household changed. Go back and open it again." });
+    await expect(save()).resolves.toEqual({ ok: false, message: "Your household changed. Go back and open it again." });
+  });
+
   it("asks the member to sign in again without a session", async () => {
     await expect(save(null)).resolves.toEqual({ ok: false, message: "Couldn't save Ben. Sign in again, then try again." });
   });

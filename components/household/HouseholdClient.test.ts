@@ -214,6 +214,15 @@ describe("saving household details", () => {
     );
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it("names the household it opened on, and says so when that household changed", async () => {
+    await mount();
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    await save();
+    expect(savedBody()).toMatchObject({ household_id: "f1" });
+    expect(toast.error).toHaveBeenLastCalledWith("Your household changed. Go back and open it again.");
+    expect(refresh).not.toHaveBeenCalled();
+  });
 });
 
 describe("details from the church's records", () => {
@@ -258,7 +267,7 @@ describe("details from the church's records", () => {
     expect(document.body.textContent).toContain("Changed in two42");
     const back = [...document.querySelectorAll("button")].find((b) => b.textContent === "Use your church's value")!;
     await act(async () => back.click());
-    expect(savedBody()).toEqual({ anniversary_month: "6", anniversary_day: "1", anniversary_year: "1985" });
+    expect(savedBody()).toEqual({ anniversary_month: "6", anniversary_day: "1", anniversary_year: "1985", household_id: "f1" });
     expect(toast.success).toHaveBeenCalledWith("Your church's value is back.");
     expect(field("anniversary_day").value).toBe("1");
   });
@@ -286,6 +295,7 @@ describe("details from the church's records", () => {
       city: "Springfield",
       state: "IL",
       postal_code: "62703",
+      household_id: "f1",
     });
     expect(field("address_line1").value).toBe("505 Example Drive");
   });

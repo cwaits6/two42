@@ -4,7 +4,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectSchemaHidden, fakeQueryClient, SCHEMA_REVEALING_ERROR, type QueryAnswer } from "@/lib/supabase/testing";
 
-const db: { answers: Record<string, QueryAnswer[]>; updates: unknown[] } = { answers: {}, updates: [] };
+const db: { answers: Record<string, QueryAnswer[]>; updates: unknown[]; updateFilters: unknown[][] } = {
+  answers: {},
+  updates: [],
+  updateFilters: [],
+};
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const client = fakeQueryClient(db.answers);
@@ -17,7 +21,19 @@ vi.mock("@/lib/supabase/server", () => ({
             if (prop !== "update") return Reflect.get(target, prop);
             return (values: unknown) => {
               db.updates.push(values);
-              return query;
+              const filters: unknown[] = [];
+              db.updateFilters.push(filters);
+              const recorded: object = new Proxy(query, {
+                get(inner, method) {
+                  const call = Reflect.get(inner, method);
+                  if (method !== "eq" && method !== "is") return call;
+                  return (...args: unknown[]) => {
+                    filters.push([method, ...args]);
+                    return recorded;
+                  };
+                },
+              });
+              return recorded;
             };
           },
         });
@@ -33,6 +49,7 @@ let log: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   db.updates = [];
+  db.updateFilters = [];
   vi.restoreAllMocks();
   log = vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -114,5 +131,41 @@ describe("/api/household/members/[id] grade", () => {
     expect(res.status).toBe(400);
     expect((await res.json()).fieldErrors).toEqual({ graduation_year: "Choose a grade." });
     expect(db.updates).toEqual([]);
+  });
+});
+
+describe("/api/household/members/[id] after the person or household changed", () => {
+  const patch = () =>
+    PATCH(
+      new Request("http://localhost/api/household/members/fm-1", { method: "PATCH", body: JSON.stringify({ first_name: "Ruth" }) }),
+      params,
+    );
+  const changed = { error: "Your household changed. Go back and open it again." };
+
+  it("writes only to an unclaimed person in the caller's household, in the update itself", async () => {
+    db.answers = { profiles: [primary], family_members: [own, saved] };
+    expect((await patch()).status).toBe(200);
+    expect(db.updateFilters).toEqual([
+      expect.arrayContaining([
+        ["eq", "id", "fm-1"],
+        ["eq", "family_id", "fam-1"],
+        ["is", "claimed_profile_id", null],
+      ]),
+    ]);
+  });
+
+  it("answers 409 and writes nothing when the person has claimed an account", async () => {
+    db.answers = { profiles: [primary], family_members: [{ data: { family_id: "fam-1", claimed_profile_id: "u-9" }, error: null }] };
+    const res = await patch();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual(changed);
+    expect(db.updates).toEqual([]);
+  });
+
+  it("answers 409 when the person claims an account between the check and the write", async () => {
+    db.answers = { profiles: [primary], family_members: [own, { data: null, error: null }] };
+    const res = await patch();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual(changed);
   });
 });

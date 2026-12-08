@@ -56,7 +56,11 @@ import {
   titleCaseCity,
 } from "@/lib/sanitize";
 import { displayName, initials } from "@/lib/names";
-import { canEditSpouseProfiles as computeCanEditSpouseProfiles, type HouseholdSummary } from "@/lib/household";
+import {
+  canEditSpouseProfiles as computeCanEditSpouseProfiles,
+  HOUSEHOLD_CHANGED,
+  type HouseholdSummary,
+} from "@/lib/household";
 import type { Profile, FamilyUnit, FamilyMember, FamilyMemberRelationship } from "@/lib/types";
 
 const LINK_RELATIONSHIPS: { value: FamilyMemberRelationship; label: string }[] = [
@@ -273,7 +277,7 @@ export function HouseholdClient({
     const res = await fetch("/api/household", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, household_id: family.id }),
     }).catch(() => null);
     setSavingInfo(false);
 
@@ -281,6 +285,7 @@ export function HouseholdClient({
       toast.error(
         failureMessage("save the household", res?.status ?? "network", {
           403: "Only that spouse can choose their own number. Choose a shared home phone, or ask them to.",
+          409: HOUSEHOLD_CHANGED,
         }),
       );
       return;
@@ -304,11 +309,11 @@ export function HouseholdClient({
     const res = await fetch("/api/household", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(church),
+      body: JSON.stringify({ ...church, household_id: family.id }),
     }).catch(() => null);
     setRestoring(false);
     if (!res?.ok) {
-      toast.error(failureMessage("use your church's value", res?.status ?? "network"));
+      toast.error(failureMessage("use your church's value", res?.status ?? "network", { 409: HOUSEHOLD_CHANGED }));
       return;
     }
     edit(field === "phone_home" ? { phone_home: formatPhone(church.phone_home) ?? "" } : church);
