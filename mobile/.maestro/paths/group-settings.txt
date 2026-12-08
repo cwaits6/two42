@@ -1,0 +1,3 @@
+group-settings|mobile/src/data/groupSettings*
+group-settings|mobile/src/data/groupPermissions*
+group-settings|mobile/src/demo/groupSettings*

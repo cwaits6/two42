@@ -207,7 +207,9 @@ for path in \
   docs/design/IPHONE-APP.md \
   docs-site/content/docs/run/iphone-app.mdx \
   mobile/scripts/phone-dev.sh \
-  mobile/ios-entitlements.json; do
+  mobile/ios-entitlements.json \
+  mobile/.maestro/tabs.yaml \
+  mobile/.maestro/run-devices.test.sh; do
   expect "$path runs the tab flow only" "$tabs" "$path"
 done
 
@@ -219,7 +221,12 @@ for path in \
   mobile/src/app/_layout.tsx \
   mobile/src/ui/Button.tsx \
   mobile/.maestro/run-flow.sh \
-  mobile/.maestro/tabs.yaml \
+  mobile/.maestro/run-devices.sh \
+  mobile/.maestro/paths/prayer.txt \
+  mobile/src/data/supabaseBackend.ts \
+  mobile/src/data/homeReads.ts \
+  mobile/src/demo/backend.ts \
+  mobile/src/demo/seedPeople.ts \
   mobile/package-lock.json \
   mobile/package.json \
   mobile/app.config.ts \
@@ -232,6 +239,103 @@ for path in \
   some/unknown/path.txt; do
   expect "$path runs every flow but Reduce Transparency" "$pr_everything" "$path"
 done
+
+# A flow file runs the groups that run it, or that run a flow that runs it.
+expect "a group's flow file runs that group" "$tabs
+$prayer" "mobile/.maestro/prayer.yaml"
+expect "the Teams flow runs Teams" "$tabs
+$teams" "mobile/.maestro/teams.yaml"
+expect "the Serving and Supper club flow runs that group" "$tabs
+$areas" "mobile/.maestro/serving-supper.yaml"
+expect "the Settings flow runs the account group" "$tabs
+$account" "mobile/.maestro/settings.yaml"
+expect "a flow other flows run selects the groups that run them" "$tabs
+$roles" "mobile/.maestro/give.yaml"
+expect "the link helper runs the links group" "$tabs
+$links" "mobile/.maestro/open-link.yaml"
+
+# An area's own data and demo files run that area.
+expect "the prayer board reads run the prayer flow" "$tabs
+$prayer" "mobile/src/data/prayerBoard.ts"
+expect "a serving data file runs Serving, Teams and Home" "$tabs
+$roles
+$areas
+$teams" "mobile/src/data/servingTeamWrites.ts"
+expect "the demo Group settings run that group" "$tabs
+$group_settings" "mobile/src/demo/groupSettings.ts"
+
+# Shared files add what the rest of the change calls for, and never nothing.
+expect "the shared backend files with a prayer screen run the prayer flow" "$tabs
+$prayer" "mobile/src/data/backend.ts" "mobile/src/data/supabaseBackend.ts" "mobile/src/demo/backend.ts" \
+  "mobile/src/data/types.ts" "mobile/src/screens/PrayerCard.tsx"
+expect "the shared backend files with only docs and tests run every flow" "$pr_everything" \
+  "mobile/src/data/backend.ts" "mobile/README.md" "mobile/src/data/backend.test.ts"
+expect "the flow runner with a new group's flow runs that group" "$tabs
+$teams" "mobile/.maestro/run-devices.sh" "mobile/.maestro/teams.yaml"
+
+# Why every group runs, from the line the dry run logs.
+reason_for() {
+  printf '%s\n' "$@" >"$tmp/paths"
+  "$HERE/run-devices.sh" --changed "$tmp/paths" --dry-run 2>"$tmp/reason" >/dev/null
+  cat "$tmp/reason"
+}
+check "a shared file alone names itself as the reason" \
+  "flows: every group (mobile/src/data/backend.ts changed, and no other path names a flow group)" \
+  "$(reason_for mobile/src/data/backend.ts)"
+
+# --added: a new file outside the routes reaches a screen only through what
+# imports it, which the same change lists.
+added_for() {
+  local spec
+  : >"$tmp/paths"
+  : >"$tmp/added"
+  for spec in "$@"; do
+    echo "${spec#? }" >>"$tmp/paths"
+    [ "${spec%% *}" != A ] || echo "${spec#? }" >>"$tmp/added"
+  done
+  "$HERE/run-devices.sh" --changed "$tmp/paths" --added "$tmp/added" --dry-run 2>/dev/null
+}
+check "a new data file alone runs every flow" "$(leader_only "$pr_everything")" \
+  "$(added_for "A mobile/src/data/churchAdminWrites.ts")"
+check "a new data file with a Give route runs what the route calls for" "$(leader_only "$tabs
+$roles")" "$(added_for "A mobile/src/data/churchAdminWrites.ts" "M mobile/src/app/(member)/g/[groupId]/group/give/index.tsx")"
+check "a new route the table does not name runs every flow" "$(leader_only "$pr_everything")" \
+  "$(added_for "A mobile/src/app/(member)/new-page.tsx" "M mobile/src/screens/PrayerCard.tsx")"
+check "a new copy with a prayer screen runs the prayer flow" "$(leader_only "$tabs
+$prayer")" "$(added_for "A mobile/src/shared/newCopy.ts" "M mobile/src/screens/PrayerCard.tsx")"
+check "a changed copy the table does not name still runs every flow" "$(leader_only "$pr_everything")" \
+  "$(added_for "M mobile/src/shared/newCopy.ts" "M mobile/src/screens/PrayerCard.tsx")"
+expect "without --added a new file the table does not name runs every flow" "$pr_everything" \
+  "mobile/src/shared/newCopy.ts" "mobile/src/screens/PrayerCard.tsx"
+
+# Feature pull requests' own lists of changed paths, A for an added file and
+# M for a changed one, in test-changes/.
+change_list() {
+  local spec specs=()
+  while IFS= read -r spec; do
+    [ -z "${2:-}" ] || ! grep -qE -- "$2" <<<"$spec" || continue
+    specs+=("$spec")
+  done <"$HERE/test-changes/$1.txt"
+  added_for "${specs[@]}"
+}
+check "a prayer feature runs the prayer flow alone" "$(leader_only "$tabs
+$prayer")" "$(change_list prayer-actions)"
+check "a serving teams feature that changes a layout and a shared control runs every flow" \
+  "$(leader_only "$pr_everything")" "$(change_list serving-teams)"
+check "a serving teams feature's own files run Serving, Teams, Home and Group settings" "$(leader_only "$tabs
+$roles
+$areas
+$people
+$group_settings
+$teams")" "$(change_list serving-teams '_layout\.tsx|SwitchRow')"
+check "a Group settings feature that changes shared screens runs every flow" \
+  "$(leader_only "$pr_everything")" "$(change_list group-settings)"
+check "a Group settings feature's own files run Group settings and what its demo changes" "$(leader_only "$tabs
+$roles
+$areas
+$people
+$group_settings
+$teams")" "$(change_list group-settings 'subscribe-calendar|switch-group|AllGroupsHome|GroupChip|groupAreas|^M mobile/src/shared/|mobile/src/(theme|ui)/')"
 
 expect "two areas run both" "$tabs
 $groups
@@ -282,6 +386,7 @@ check "--all ignores the list of changed paths" "$weekly" \
 # this folder holds one, since it would add a line to every full list.
 mkdir "$tmp/maestro"
 cp "$HERE"/*.sh "$HERE"/*.yaml "$tmp/maestro/"
+cp -R "$HERE/paths" "$tmp/maestro/"
 cp "$HERE/tabs.yaml" "$tmp/maestro/new-area.yaml"
 printf '%s\n' mobile/.maestro/new-area.yaml >"$tmp/paths"
 check "a new flow file runs on the pull request that adds it" "$(leader_only "$tabs
@@ -307,6 +412,19 @@ case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
     failures=$((failures + 1))
     ;;
 esac
+
+# Rows in paths/*.txt: read after the inline table and before the paths no
+# row names.
+printf '%s\n' "# a comment" "" "account|mobile/src/data/homeReads.ts" "account|mobile/src/screens/serving/*" \
+  >"$tmp/maestro/paths/zz-test.txt"
+printf '%s\n' mobile/src/data/homeReads.ts >"$tmp/paths"
+check "a row in a paths file selects its group" "$(leader_only "$tabs
+$account")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+printf '%s\n' mobile/src/screens/serving/ServingView.tsx >"$tmp/paths"
+check "the inline table wins over a paths file" "$(leader_only "$tabs
+$areas
+$teams")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+rm "$tmp/maestro/paths/zz-test.txt"
 
 # --groups, the local check's choice: the tab flow and the named groups, by a
 # pull request's rules.

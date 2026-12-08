@@ -1,0 +1,5 @@
+# Home's serving and Supper club cards read these too, and the roles flow shows Home.
+areas teams roles|mobile/src/data/serving*
+areas teams roles|mobile/src/demo/serving*
+areas roles|mobile/src/data/supper*
+areas roles|mobile/src/demo/supperClub*

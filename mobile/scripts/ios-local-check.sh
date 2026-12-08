@@ -137,9 +137,13 @@ else
     git -C "$root" diff --name-only --no-renames "$base"
     git -C "$root" ls-files --others --exclude-standard
   } | sort -u >"$out/changed-paths"
+  {
+    git -C "$root" diff --name-only --no-renames --diff-filter=A "$base"
+    git -C "$root" ls-files --others --exclude-standard
+  } | sort -u >"$out/added-paths"
   echo "changed paths against origin/main:"
   sed 's/^/  /' "$out/changed-paths"
-  selection=(--changed "$out/changed-paths")
+  selection=(--changed "$out/changed-paths" --added "$out/added-paths")
 fi
 
 failed=0
