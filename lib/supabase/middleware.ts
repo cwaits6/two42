@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   GROUP_COOKIE,
@@ -12,8 +13,9 @@ import {
 import { loadGroupMemberships } from "@/lib/groups/memberships";
 import { isExpectedHost, normalizeHost } from "@/lib/org";
 import { publicHostRedirect } from "@/lib/publicHost";
+import { CONSENT_COOKIE_NAMES } from "@/lib/auth/appSignInCookie";
 import { siteConfig } from "@/lib/config";
-import { logError } from "@/lib/log";
+import { logError, logWarn } from "@/lib/log";
 import { isMemberRole } from "@/lib/roles";
 import { bearerToken, hasAuthCookie } from "@/lib/supabase/server";
 
@@ -118,7 +120,30 @@ export async function updateSession(request: NextRequest) {
   // trip on every request.
   const { data: claimsData } = await supabase.auth.getClaims();
   const sub = claimsData?.claims?.sub;
-  const user = sub ? { id: sub } : null;
+  let user = sub ? { id: sub } : null;
+
+  // A browser the phone app signed in is checked with the Auth server too, so
+  // signing out in the app, which revokes every session, signs it out here at
+  // once instead of when its access token lapses.
+  const openedByApp = CONSENT_COOKIE_NAMES.some((name) => request.cookies.has(name));
+  if (user && openedByApp) {
+    // Read before the check: the SDK empties these itself for a revoked session.
+    const sessionCookies = request.cookies.getAll().filter((cookie) => hasAuthCookie([cookie]));
+    const { error } = await supabase.auth.getUser();
+    // Only a rejected session signs out; a 429 or other client error is a
+    // passing failure and must not drop a valid session. The SDK reports a
+    // revoked session as a missing one, with neither status.
+    if (error && (isAuthSessionMissingError(error) || error.status === 401 || error.status === 403)) {
+      user = null;
+      sessionCookies.forEach(({ name }) => request.cookies.delete(name));
+      // A route that verifies the token itself must not receive it on this request either.
+      requestHeaders.set("cookie", request.headers.get("cookie") ?? "");
+      supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } });
+      sessionCookies.forEach(({ name }) => supabaseResponse.cookies.set(name, "", { path: "/", maxAge: 0 }));
+    } else if (error) {
+      logWarn("Middleware: app session check failed", error);
+    }
+  }
 
   // getClaims() may refresh the session, in which case setAll() has written the
   // rotated auth cookies onto supabaseResponse. A bare NextResponse.redirect()
@@ -170,8 +195,12 @@ export async function updateSession(request: NextRequest) {
     return redirectTo(url);
   }
 
+  // The app's sign-in hand-off works on the sign-in page and must reach it
+  // signed in or not: it may sign the browser in as someone else.
+  const isAppSignIn = pathname === "/login" && request.nextUrl.searchParams.get("from") === "app";
+
   // The sign-in forms have nothing for someone already signed in.
-  if (user && ["/login", "/forgot-password"].some(atOrUnder)) {
+  if (user && !isAppSignIn && ["/login", "/forgot-password"].some(atOrUnder)) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
     url.search = "";
@@ -193,6 +222,7 @@ export async function updateSession(request: NextRequest) {
       "/privacy",
       "/terms",
     ].some(atOrUnder) ||
+    isAppSignIn ||
     isPlatform ||
     pathname.startsWith("/_next/") ||
     /\.\w+$/.test(pathname);

@@ -161,6 +161,7 @@ export function createSessionStore(
         pushStopped = false;
         logWarn("Sign-out cleanup failed", error, { route: ROUTE });
       }
+      // No scope signs out every session, so the in-app browser's web session ends too.
       const { error } = await auth.signOut();
       if (error) {
         // A failed revoke leaves the saved session in place, so forget it on this phone regardless.

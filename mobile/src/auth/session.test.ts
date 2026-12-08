@@ -109,6 +109,15 @@ describe("session store", () => {
     expect(store.get()).toEqual({ status: "signedOut" });
   });
 
+  it("signs out every session, which signs the in-app browser out of the web too", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    await store.signOut();
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(auth.signOut).toHaveBeenCalledWith();
+  });
+
   it.each([
     ["answers false", async () => false],
     ["throws", async () => Promise.reject(new Error("offline"))],

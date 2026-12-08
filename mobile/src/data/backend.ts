@@ -1,4 +1,5 @@
 import type { AuthPort } from "@/auth/session";
+import type { WebSignInBackend } from "@/auth/webSignIn";
 import type { AboutChanges } from "@/shared/aboutChanges";
 import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
@@ -218,4 +219,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend;
+} & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend;

@@ -24,7 +24,14 @@ const noCookies = { getAll: () => [], setAll: () => undefined };
  * checked because the Auth server failed, which is logged.
  */
 async function verifiedBearer(): Promise<string | null> {
-  const token = bearerToken(await headers());
+  return (await verifiedBearerUser(await headers()))?.token ?? null;
+}
+
+/** The bearer token on a request and the user the Auth server says it belongs to; null as in verifiedBearer. */
+export async function verifiedBearerUser(
+  requestHeaders: Pick<Headers, "get">
+): Promise<{ token: string; user: { id: string; email?: string } } | null> {
+  const token = bearerToken(requestHeaders);
   if (!token) return null;
   const { data, error } = await createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -35,7 +42,7 @@ async function verifiedBearer(): Promise<string | null> {
   if (error && !rejected) {
     logWarn("bearer token check failed", error);
   }
-  return !error && data.user ? token : null;
+  return !error && data.user ? { token, user: data.user } : null;
 }
 
 /**

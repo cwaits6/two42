@@ -67,6 +67,7 @@ import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
+import { createSupabaseWebSignIn } from "@/auth/webSignIn";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
 import type {
@@ -791,5 +792,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseGroupSettings(client),
     ...createSupabaseLessonWrites(client),
     ...createSupabaseFundWrites(client),
+    ...createSupabaseWebSignIn(client),
   };
 }
