@@ -87,7 +87,9 @@ function ProfileHouseholdTabsInner({
         <MyProfileView profile={profile} family={family} records={records} />
       </TabsContent>
       <TabsContent value={HOUSEHOLD_TAB}>
+        {/* Keyed so another household remounts the form instead of saving its old values there. */}
         <HouseholdClient
+          key={family.id}
           currentProfile={profile}
           family={family}
           initialFamilyMembers={familyMembers}
