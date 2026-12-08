@@ -108,7 +108,7 @@ church admin can no longer lock a church out by changing their own role
 ## 3. Recommendations
 
 Cost is what each change would need, sized against the rules in
-`CLAUDE.md`: migrations are additive and carry pgTAP, every policy keeps the
+`AGENTS.md`: migrations are additive and carry pgTAP, every policy keeps the
 `ORG AND (arms)` shape, and a new `SECURITY DEFINER` helper is documented in
 the service-role inventory in the same pull request.
 

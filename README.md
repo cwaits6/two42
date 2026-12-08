@@ -91,7 +91,7 @@ such as a password reset, lands in Mailpit at
 
 `npx supabase status` prints the URLs and keys again. `npx supabase stop`
 stops the stack and keeps its data. The checks CI runs, and how to run each
-one locally, are in [`CLAUDE.md`](./CLAUDE.md).
+one locally, are in [`AGENTS.md`](./AGENTS.md).
 
 ## Sign-in
 
@@ -344,7 +344,7 @@ A person can always keep what they typed instead of picking a suggestion.
 - `scripts/` — the tenancy guard, the scheduled-jobs check and the storage re-key, described in `scripts/README.md`
 - `docs/security/` — the tenancy model, the service-role inventory, hosts, roles, and what is logged
 - `docs/design/DESIGN.md` — the design system; `CONTEXT.md` — the product's vocabulary
-- `CLAUDE.md` and `AGENTS.md` — the working rules for contributors and coding agents
+- `AGENTS.md` — the working rules for contributors and coding agents
 
 ## Contributing
 
