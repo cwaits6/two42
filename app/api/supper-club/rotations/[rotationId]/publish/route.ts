@@ -29,16 +29,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ rot
   // Only an empty body takes the unchecked path; a body that fails to parse must not publish unconfirmed tables.
   const text = await request.text().catch(() => null);
   if (text === null) return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
-  let body: unknown = null;
-  if (text.trim() !== "") {
+  const named = text.trim() !== "";
+  let draft: unknown = undefined;
+  if (named) {
     try {
-      body = JSON.parse(text);
+      const body: unknown = JSON.parse(text);
+      if (body !== null && typeof body === "object" && "draft" in body) draft = (body as { draft: unknown }).draft;
     } catch {
       return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
     }
   }
-  const named = body !== null && typeof body === "object" && "draft" in body;
-  const draft = named ? (body as { draft: unknown }).draft : undefined;
   if (named && (draft === null || typeof draft !== "object" || Array.isArray(draft))) {
     return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
   }

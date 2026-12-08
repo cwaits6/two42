@@ -133,9 +133,9 @@ export default async function TablesPage({ params }: { params: Promise<{ groupId
           <TablesEditor
             // A publish that adds tables gives them new ids; remounting drops
             // the pre-publish draft, whose tables would publish as new again.
-            // A draft saved elsewhere remounts it too, so a refused publish
-            // shows the tables as they are now.
-            key={`${data.tables.map((t) => t.id).join(",")}|${stored?.updated_at ?? ""}`}
+            // A draft saved elsewhere, or seats published elsewhere at the same
+            // tables, remount it too, so a refused publish shows the tables as they are now.
+            key={`${data.tables.map((t) => t.id).join(",")}|${stored?.updated_at ?? ""}|${JSON.stringify(initialDraft)}`}
             groupId={group.id}
             rotationId={rotation.id}
             format={format}

@@ -91,6 +91,13 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("refuses a body that names no draft rather than publishing the tables unconfirmed", async () => {
+    for (const body of [{}, null, [], { drfat: DRAFT }]) {
+      expect((await publish(ROTATION, body)).status).toBe(400);
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("refuses a body that is not JSON rather than publishing the tables unconfirmed", async () => {
     const res = await POST(new Request("https://two42.example", { method: "POST", body: '{"draft":{"tab' }), {
       params: Promise.resolve({ rotationId: ROTATION }),
