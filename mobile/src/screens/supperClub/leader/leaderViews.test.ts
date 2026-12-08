@@ -142,6 +142,18 @@ describe("the tables", () => {
   });
 });
 
+describe("the tables editor's key", () => {
+  it("changes when a date or party does, so a held draft is fitted again", async () => {
+    const read = await leader().supperTables(viewer, groupA, DEMO_SUPPER.rotationA);
+    const data = read.data!;
+    const keyFor = (over: Partial<typeof data>) =>
+      tablesSetup({ ...read, rotation: read.rotation!, data: { ...data, ...over } }, viewer.timeZone, new Date()).key;
+    expect(keyFor({ parties: [...data.parties].reverse() })).toBe(keyFor({}));
+    expect(keyFor({ dates: [...data.dates, { ...data.dates[0], id: "added" }] })).not.toBe(keyFor({}));
+    expect(keyFor({ parties: data.parties.slice(1) })).not.toBe(keyFor({}));
+  });
+});
+
 describe("the rotation form", () => {
   it("checks a new rotation in the web's words", () => {
     expect(rotationErrors({ ...NEW_ROTATION, sizeMin: "9" }, false)).toEqual({

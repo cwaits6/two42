@@ -49,7 +49,10 @@ export interface TablesSetup {
   cantHost: Record<string, string>;
   pastPairs: [string, string][];
   publishedSuppers: PublishedSupper[];
-  /** Changes when a publish gives tables new ids, so the editor drops a draft whose tables would publish as new again. */
+  /**
+   * Changes with the table ids, dates and parties, so the editor reads its draft again: a publish gives tables new ids,
+   * and a draft held across a new date has no host slot for it.
+   */
   key: string;
 }
 
@@ -141,7 +144,7 @@ export function tablesSetup(
           };
         })
       : [],
-    key: data.tables.map((t) => t.id).join(","),
+    key: [data.tables.map((t) => t.id), [...dateIds].sort(), parties.map((party) => party.id).sort()].join("|"),
   };
 }
 
