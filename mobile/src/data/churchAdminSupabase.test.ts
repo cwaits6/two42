@@ -341,14 +341,6 @@ describe("invitePerson", () => {
     });
   });
 
-  it("says the daily limit may be reached on a 429", async () => {
-    respond(429, JSON.stringify({ error: "x" }));
-    expect(await invitePerson(webClient("token"), input)).toEqual({
-      ok: false,
-      message: "The invite wasn't sent. Your church may have reached its daily email limit. Try again later.",
-    });
-  });
-
   it("fails on the sign-in page and on any other answer", async () => {
     respond(200, "<!doctype html>", "text/html");
     expect(await invitePerson(webClient("token"), input)).toEqual({ ok: false, message: "Couldn't send the invite. Try again." });

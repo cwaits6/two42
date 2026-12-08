@@ -51,7 +51,8 @@ export async function sendEmail(
     return { error };
   };
 
-  if (now().getTime() < gate.until) {
+  // An email with nowhere to wait still tries, in case the plan has been raised.
+  if (opts.queue && now().getTime() < gate.until) {
     return kept({ name: "daily_quota_exceeded", message: "Resend's quota is used up until the reset", statusCode: 429 });
   }
 

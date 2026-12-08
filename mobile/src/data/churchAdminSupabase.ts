@@ -8,7 +8,6 @@ import { logError, logWarn } from "@/log";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
 import { fetchAll } from "@/shared/fetchAll";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
-import { INVITE_NOT_SENT } from "@/shared/inviteLimits";
 import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm";
 import type { NameParts } from "@/shared/names";
 import { toUserRole } from "@/shared/roles";
@@ -330,7 +329,6 @@ export async function invitePerson(client: SupabaseClient, input: InvitePersonIn
   if (answer.status === 200 && field(answer.body, "sent") === true) return { ok: true };
   const errors = fieldErrors(answer.body);
   if (errors) return { ok: false, message: null, fieldErrors: errors };
-  if (answer.status === 429) return { ok: false, message: INVITE_NOT_SENT };
   logWarn("Invite refused", undefined, { route: INVITE, step: "invite", ids: { status: answer.status } });
   return { ok: false, message: answer.status === 401 || answer.status === 403 ? failureMessage("send the invite", answer.status) : INVITE_FAILED };
 }

@@ -260,8 +260,9 @@ export interface QuotaGate {
 /**
  * Sends one email, or keeps it in queued_emails for after the next quota
  * reset once Resend's quota is reached: answers "sent" for a kept email, so
- * the caller records it as done. An email that could not be kept answers
- * "quota". `orgId` must be the org the caller's read resolved.
+ * the caller records it as done. One that lapses before the reset answers
+ * "retry", so the emails after it are still kept; one that could not be kept
+ * answers "quota". `orgId` must be the org the caller's read resolved.
  */
 export async function sendOrKeep(
   supabase: KeepClient,
@@ -284,7 +285,7 @@ export async function sendOrKeep(
     logWarn("email over the quota lapses before the reset, not queued", undefined, {
       ids: { org: email.orgId, profile: email.refId },
     });
-    return "quota";
+    return "retry";
   }
   const { error } = await supabase.from("queued_emails").upsert(
     {

@@ -50,7 +50,8 @@ function decodeEntity(ref: string, body: string): string {
       ? String.fromCodePoint(code)
       : ref;
   }
-  return ENTITIES[body.toLowerCase()] ?? ref;
+  const name = body.toLowerCase();
+  return Object.prototype.hasOwnProperty.call(ENTITIES, name) ? ENTITIES[name] : ref;
 }
 
 function fromHtml(html: string): Paragraph[] {

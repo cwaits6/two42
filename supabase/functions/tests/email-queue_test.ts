@@ -297,7 +297,7 @@ Deno.test("an email that lapses before the reset is not kept", async () => {
   const { client, kept } = keeper();
   const gate = { reached: true };
   const expiresAt = new Date(nextQuotaReset(NOW).getTime() - 1);
-  assertEquals(await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate }), "quota");
+  assertEquals(await sendOrKeep(client, { ...EMAIL, expiresAt }, { now: NOW, gate }), "retry");
   assertEquals(kept, []);
 });
 

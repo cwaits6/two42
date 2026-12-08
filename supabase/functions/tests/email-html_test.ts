@@ -248,8 +248,8 @@ Deno.test("an announcement body reads as paragraphs from editor blocks and from 
     { kind: "text", text: "One & two" },
     { kind: "bullet", text: "Three" },
   ]);
-  assertEquals(announcementParagraphs("<p>We&#8217;re meeting &mdash; or &#x2014; &bogus; &amp;#39;</p>"), [
-    { kind: "text", text: "We\u2019re meeting \u2014 or \u2014 &bogus; &#39;" },
+  assertEquals(announcementParagraphs("<p>We&#8217;re meeting &mdash; or &#x2014; &bogus; &constructor; &amp;#39;</p>"), [
+    { kind: "text", text: "We\u2019re meeting \u2014 or \u2014 &bogus; &constructor; &#39;" },
   ]);
   assertEquals(announcementParagraphs(null), []);
 });

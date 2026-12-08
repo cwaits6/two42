@@ -35,10 +35,10 @@ function settle(written: Written, step: string, action: string, known: Record<st
 /** The route's answer about its emails, or null when the body is something else, such as the sign-in page. */
 function emailOutcomeOf(body: unknown): EmailOutcome | null {
   const sent = field(body, "sent");
-  const capped = field(body, "capped");
+  const queued = field(body, "queued");
   const unsent = field(body, "unsent");
-  if (typeof sent !== "number" || typeof capped !== "boolean" || typeof unsent !== "boolean") return null;
-  return { sent, capped, unsent, ...(field(body, "unchanged") === true ? { unchanged: true } : {}) };
+  if (typeof sent !== "number" || typeof unsent !== "boolean") return null;
+  return { sent, unsent, ...(typeof queued === "number" ? { queued } : {}), ...(field(body, "unchanged") === true ? { unchanged: true } : {}) };
 }
 
 /** Calls a Supper club route that emails the tables, answering in the web's words. */

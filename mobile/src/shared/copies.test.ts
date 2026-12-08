@@ -112,7 +112,6 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/withoutAccountResponse.ts": "app/api/groups/[groupId]/members/without-account/response.ts",
   "shared/adminSearch.ts": "components/admin/adminSearch.ts",
   "shared/inviteForm.ts": "lib/members/invite-form.ts",
-  "shared/inviteLimits.ts": "lib/members/inviteLimits.ts",
   "shared/memberRoles.ts": "app/admin/members/memberRoles.ts",
   "shared/memberRows.ts": "app/admin/members/memberRows.ts",
   "shared/profileFormEmail.ts": "components/profile/ProfileForm.tsx",
