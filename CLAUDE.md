@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for AI agents working in this repo — interactive Claude Code sessions and autonomous Archon workflow runs alike. See `AGENTS.md` for additional agent notes.
+Guidance for AI agents working in this repo — interactive Claude Code sessions and autonomous Archon workflow runs alike. See `AGENTS.md` for additional agent notes, and `mobile/AGENTS.md` for the phone app.
 
 ## Project
 
@@ -93,6 +93,7 @@ Full rationale, the helper inventory, and the deviations register: [`docs/securi
 - **Merge a PR only when the maintainer explicitly and directly tells you to merge that specific PR** (e.g. "merge #123", "merge it in now"). Never infer or assume merge intent — green CI, "looks good", "ship it", an approved plan, or an implied next step do NOT authorize a merge. Default to opening the PR (draft is fine) and stopping. If it's at all ambiguous whether an instruction is an explicit merge directive, leave the PR open and ask.
 - `main` does not require a PR to be up to date with it, so a green PR can merge without a rebase. Rebase first, and let CI run again, when the PR touches files that something merged since it branched also changed, or when it carries a migration. Prod changes only through a release PR, so staging and `main`'s own CI runs are the net for two PRs that pass alone but break together: after a batch of merges, check that `main`'s latest CI runs are green before a release PR is merged.
 - Do not include Claude/AI session links in PR titles or bodies.
+- Do not compare two42 with other products in tickets, commits, PR titles or bodies, or code comments.
 - **Docs ship with the change.** A change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/` in the same PR, using the app's own copy; a change nobody can see gets the `docs-not-needed` label instead. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](docs-site/README.md) explains it.
 - Tickets live in Linear (team key `T42`). Ticket titles, labels, project names, and which PR template to use are specified in [`docs/contributing/issues-and-prs.md`](docs/contributing/issues-and-prs.md). Ticket titles are plain English; the PR title is the conventional-commit form, `<type>(<scope>): <ticket title>`, with the type taken from the ticket's Type label. The body follows the template for the ticket's Type label — GitHub does not apply templates to PRs opened through the API, so copy its structure yourself.
 
