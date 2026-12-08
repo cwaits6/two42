@@ -202,9 +202,13 @@ export function dateNotices(events: Event[], ctx: HomeContext): HomeNotice[] {
 
     if (row.is_cancelled) {
       if (!inNextWeek(row.start_time, now)) continue;
+      const ofSeries = (o: Event) => o.id === row.series_id || o.series_id === row.series_id;
+      // A deleted moved date can share its day with another date of the series.
+      const day = dayKey(row.start_time, zone);
+      if (upcoming.some((o) => ofSeries(o) && dayKey(o.start_time, zone) === day)) continue;
       const after = new Date(row.start_time).getTime();
       const next = upcoming.find(
-        (o) => (o.id === row.series_id || o.series_id === row.series_id) && new Date(o.start_time).getTime() > after,
+        (o) => ofSeries(o) && new Date(o.start_time).getTime() > after,
       );
       dated.push({
         at: after,
