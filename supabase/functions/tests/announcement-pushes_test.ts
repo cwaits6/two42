@@ -51,6 +51,8 @@ interface FakeOptions {
   emails?: Record<string, string>;
   /** People with Email me announcements off. */
   emailOff?: string[];
+  /** Members without an account. */
+  noLogin?: string[];
   failQueue?: boolean;
 }
 
@@ -151,6 +153,7 @@ function fakeClient(options: FakeOptions = {}) {
           return resolve({
             data: ids
               .filter((id) => !options.emailOff?.includes(id))
+              .filter((id) => !(recorded.filters.includes("has_login=true") && options.noLogin?.includes(id)))
               .map((id) => ({ id, email: options.emails?.[id] ?? null, first_name: `First ${id}`, preferred_name: null })),
             error: null,
           });
@@ -422,6 +425,21 @@ Deno.test("an announcement's email is queued once per member with an address and
   }]);
   const read = queries.find((q) => q.filters.includes("email_group_announcements=true"))!;
   assertEquals(read.filters[0], "org_id=o");
+});
+
+Deno.test("a member without an account is not emailed", async () => {
+  const { client, queries } = fakeClient({
+    announcements: { o: [announcement("a1", "g1")] },
+    members: { g1: ["ann", "bo"] },
+    emails: { ann: "ann@example.test", bo: "bo@example.test" },
+    noLogin: ["bo"],
+  });
+  const { pusher } = fakePusher();
+  await runAnnouncementPushes(client, [church("o")], { now: NOW, pusher, email: () => buildEmail });
+  assertEquals(
+    queries.filter((q) => q.table === "queued_emails").flatMap((q) => q.rows!.map((r) => r.profile_id)),
+    ["ann"],
+  );
 });
 
 Deno.test("emails are queued before the claim is marked attempted", async () => {

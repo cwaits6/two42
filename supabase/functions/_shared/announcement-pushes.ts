@@ -209,6 +209,8 @@ async function queueEmails(
       .select("id, email, first_name, preferred_name")
       .eq("org_id", orgId)
       .eq("email_group_announcements", true)
+      // Only someone who can sign in can turn these emails off.
+      .eq("has_login", true)
       .in("id", part);
     if (error) logError("profiles email query failed", error, { ids: { org: orgId, announcement: announcement.id } });
     if (error) throw new Error(`profiles email query failed: ${error.message}`);
