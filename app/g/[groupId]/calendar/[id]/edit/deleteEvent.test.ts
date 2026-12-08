@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { createClient } from "@/lib/supabase/client";
 import type { Event } from "@/lib/types";
-import { cancelOccurrence, deleteEvent } from "./deleteEvent";
+import { cancelMovedDate, cancelOccurrence, deleteEvent } from "./deleteEvent";
 
 const NY_7PM = "2026-11-03T00:00:00.000Z";
 const LEADER = "11111111-1111-4111-8111-111111111111";
@@ -22,7 +22,7 @@ const series = {
 
 type Call = {
   table: string;
-  op: "insert" | "delete";
+  op: "insert" | "update" | "delete";
   values?: Record<string, unknown>;
   filters: [string, unknown][];
   selected?: string;
@@ -43,6 +43,10 @@ function stubClient(
         call.filters.push([column, value]);
         return self;
       },
+      not(column: string, operator: string, value: unknown) {
+        call.filters.push([`${column} not ${operator}`, value]);
+        return self;
+      },
       select(columns: string) {
         call.selected = columns;
         return Promise.resolve(respond(call));
@@ -56,6 +60,11 @@ function stubClient(
       return {
         insert(values: Record<string, unknown>) {
           const call: Call = { table, op: "insert", values, filters: [] };
+          calls.push(call);
+          return chain(call);
+        },
+        update(values: Record<string, unknown>) {
+          const call: Call = { table, op: "update", values, filters: [] };
           calls.push(call);
           return chain(call);
         },
@@ -147,5 +156,35 @@ describe("deleteEvent", () => {
 
     const errored = stubClient(() => ({ data: null, error: { message: "denied" } }));
     expect(await deleteEvent(errored.client, "s", "g1")).toBe(false);
+  });
+});
+
+describe("cancelMovedDate", () => {
+  it("marks a date saved on its own as cancelled and deletes nothing", async () => {
+    const { client, calls } = stubClient(() => oneRow);
+
+    expect(await cancelMovedDate(client, "m1", "g1")).toBe(true);
+
+    expect(calls.filter((c) => c.op === "delete")).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      table: "events",
+      op: "update",
+      values: { is_cancelled: true },
+      selected: "id",
+      filters: [
+        ["id", "m1"],
+        ["group_id", "g1"],
+        ["series_id not is", null],
+      ],
+    });
+  });
+
+  it("treats a cancel that matches no row as a failure", async () => {
+    const empty = stubClient(() => ({ data: [], error: null }));
+    expect(await cancelMovedDate(empty.client, "m1", "g1")).toBe(false);
+
+    const errored = stubClient(() => ({ data: null, error: { message: "denied" } }));
+    expect(await cancelMovedDate(errored.client, "m1", "g1")).toBe(false);
   });
 });
