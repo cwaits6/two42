@@ -604,10 +604,15 @@ export function createDemoBackend(): Backend {
   const savedGrants = new Map<string, GroupPermission[]>();
   const policyOf = (groupId: string) => savedGroups.get(groupId)?.policy ?? (groupId === OPEN_GROUP.id ? "open" : "approval");
   const groupRequests: { id: string; name: string; by: string }[] = [];
+  let groupRequestSerial = 0;
   const aboutPages = seedAbout();
   const allGroups = () => [...DEMO_GROUPS, ...addedGroups];
   // What a leader's people pages change: the people they add, and who is in and leads each group.
   const newMembers: Person[] = [];
+  const newAccounts = new Set<string>();
+  /** Addresses a church admin changed. */
+  const emailEdits = new Map<string, string | null>();
+  const emailOf = (p: Person) => (emailEdits.has(p.id) ? emailEdits.get(p.id)! : p.email);
   const left = new Set<string>();
   const leads = new Map<string, boolean>();
   const labels = demoGroupLabels();
@@ -707,7 +712,7 @@ export function createDemoBackend(): Backend {
   /** A person as the directory lists them: their profile's shared details over the seeded entry. */
   const listed = (p: Person): DirectoryPerson => {
     const { hide_email, is_unlisted: _, title: __, ...shared } = profileOf(p.id);
-    return { ...directoryPerson(p, photoOf(p.id)), ...shared, email: hide_email ? null : p.email };
+    return { ...directoryPerson(p, photoOf(p.id)), ...shared, email: hide_email ? null : emailOf(p)! };
   };
   /** Whether the household saved an anniversary, a cleared one included, which replaces the one shown from the church's records. */
   const anniversaryEdited = (householdId: string) => "anniversary_month" in (householdEdits.get(householdId) ?? {});
@@ -779,7 +784,8 @@ export function createDemoBackend(): Backend {
       },
       leave: (profileId, groupId) => left.add(`${profileId}:${groupId}`),
       setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
-      savePerson(profileId, { first_name, last_name, email, phone }) {
+      savePerson(profileId, { first_name, last_name, email, phone, hasLogin }) {
+        if (hasLogin) newAccounts.add(profileId);
         const held = newMembers.find((p) => p.id === profileId);
         if (held) Object.assign(held, { first_name, last_name, email });
         else {
@@ -806,12 +812,12 @@ export function createDemoBackend(): Backend {
     ...createDemoChurchAdmin(
       {
         people: () =>
-          ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => ({
-            id: p.id,
-            email: p.email,
-            name: named(p.id),
-          })),
+          [
+            ...ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => ({ p, hasLogin: true })),
+            ...newMembers.filter((n) => !ACCOUNTS.some((a) => a.id === n.id)).map((p) => ({ p, hasLogin: newAccounts.has(p.id) })),
+          ].map(({ p, hasLogin }) => ({ id: p.id, email: emailOf(p), name: named(p.id), hasLogin })),
         profileOf,
+        saveEmail: (id, email) => emailEdits.set(id, email),
         households: () =>
           [
             ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
@@ -1142,7 +1148,7 @@ export function createDemoBackend(): Backend {
 
     async ownProfile() {
       const self = me();
-      return { profile: profileOf(self.id), email: self.email };
+      return { profile: profileOf(self.id), email: emailOf(self)! };
     },
 
     async saveProfile(viewer, update) {
@@ -1668,7 +1674,7 @@ export function createDemoBackend(): Backend {
       if (groupRequests.some((r) => r.by === viewer.userId && r.name === group.name)) {
         return { ok: false, message: "You already asked for a group with this name." };
       }
-      const request = { id: `c2000000-0000-0000-0000-${String(groupRequests.length + 1).padStart(12, "0")}`, name: group.name };
+      const request = { id: `c2000000-0000-0000-0000-${String((groupRequestSerial += 1)).padStart(12, "0")}`, name: group.name };
       groupRequests.push({ ...request, by: viewer.userId });
       return { ok: true, request };
     },

@@ -43,7 +43,7 @@ export function demoGroupLabels(): DemoLabel[] {
   ];
 }
 
-export type DemoProfile = { first_name: string; last_name: string; email: string | null; phone: string | null };
+export type DemoProfile = { first_name: string; last_name: string; email: string | null; phone: string | null; hasLogin?: boolean };
 
 export type DemoPeopleHooks = {
   me: () => string;
@@ -121,7 +121,7 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
         if (!found) continue;
         requests[groupId] = waiting.filter((r) => r.id !== requestId);
         if (approve) {
-          hooks.savePerson(found.profileId, { first_name: found.first_name ?? "", last_name: found.last_name ?? "", email: found.email, phone: null });
+          hooks.savePerson(found.profileId, { first_name: found.first_name ?? "", last_name: found.last_name ?? "", email: found.email, phone: null, hasLogin: true });
           join(groupId, found.profileId);
         }
         return { ok: true };

@@ -225,7 +225,7 @@ export function ProfileEditForm({
   const { reload: reloadMember } = useMember();
   // The draft is compared with the values it started from: a photo change reloads the profile, and
   // comparing with the reloaded values would write back fields changed elsewhere that were not edited here.
-  const [base, setBase] = useState(() => ({ profile, household }));
+  const [base, setBase] = useState(() => ({ profile, household, email }));
   const [form, setForm] = useState<ProfileForm>(() => profileForm(base.profile, base.household));
   const [errors, setErrors] = useState<ProfileFormErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -233,7 +233,7 @@ export function ProfileEditForm({
   const [restoring, setRestoring] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const { inputRef, focusFirst } = useInvalidFocus<keyof ProfileForm>(FIELD_ORDER);
-  const [emailDraft, setEmailDraft] = useState(email ?? "");
+  const [emailDraft, setEmailDraft] = useState(base.email ?? "");
   const [familyId, setFamilyId] = useState(profile.family_id);
   const [emailError, setEmailError] = useState<string | null>(null);
   const emailInput = useRef<TextInputInstance>(null);
@@ -286,7 +286,7 @@ export function ProfileEditForm({
 
   async function save() {
     const result = profileUpdate(form, base.profile, base.household, locks);
-    const emailPart = admin ? emailChange(emailDraft, email, admin.withoutAccount) : {};
+    const emailPart = admin ? emailChange(emailDraft, base.email, admin.withoutAccount) : {};
     setEmailError("error" in emailPart ? emailPart.error : null);
     if ("errors" in result) {
       setErrors(result.errors);
@@ -299,7 +299,7 @@ export function ProfileEditForm({
       return;
     }
     const update = admin
-      ? { ...result.update, ...emailPart, ...householdChange(familyId, profile.family_id, admin.withoutAccount) }
+      ? { ...result.update, ...emailPart, ...householdChange(familyId, base.profile.family_id, admin.withoutAccount) }
       : result.update;
     if (Object.keys(update).length === 0) {
       onDone(false);

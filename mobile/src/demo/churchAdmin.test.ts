@@ -45,6 +45,9 @@ describe("demo church admin", () => {
     expect(await backend.approveGroupRequest(request.id)).toEqual({ ok: true });
     expect((await backend.churchRequests(admin)).group).toEqual([]);
     expect((await backend.approveGroupRequest(request.id)).ok).toBe(false);
+    // A decided request's id is never handed out again, so no two approved groups share one.
+    const again = await backend.requestGroup(admin, { name: "Another group", description: null });
+    expect(again.ok && again.request.id).not.toBe(request.id);
   });
 
   it("lists everyone with their standing, and changes a role but never the last church admin's", async () => {
@@ -66,6 +69,8 @@ describe("demo church admin", () => {
     expect(await backend.saveChurchMember(viewer, HENRY, { email: "admin@local.dev" })).toMatchObject({ ok: false, field: "email" });
     expect(await backend.saveChurchMember(viewer, HENRY, { email: "henry.new@example.test" })).toEqual({ ok: true });
     expect((await backend.churchMember(viewer, HENRY))?.email).toBe("henry.new@example.test");
+    expect(await backend.saveChurchMember(viewer, viewer.userId, { email: "admin.new@example.test" })).toEqual({ ok: true });
+    expect((await backend.ownProfile(viewer))?.email).toBe("admin.new@example.test");
   });
 
   it("invites someone new and refuses an address with an account or an invite", async () => {

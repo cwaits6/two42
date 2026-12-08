@@ -29,7 +29,8 @@ export const DEMO_NO_ACCOUNT_PERSON = "9f000000-0000-0000-0000-000000000002";
 
 export type DemoChurchAdminHooks = {
   /** The church's accounts, with names as each profile has them now. */
-  people: () => { id: string; email: string | null; name: NameParts }[];
+  people: () => { id: string; email: string | null; name: NameParts; hasLogin: boolean }[];
+  saveEmail: (id: string, email: string | null) => void;
   /** A seeded account's profile as its reads return it. */
   profileOf: (id: string) => OwnProfile;
   households: () => HouseholdChoice[];
@@ -102,7 +103,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     emails.has(id) ? emails.get(id)! : (own.get(id)?.email ?? seeded().find((p) => p.id === id)?.email ?? null);
   const exists = (id: string) => own.has(id) || seeded().some((p) => p.id === id);
   const members = (): ChurchMember[] => [
-    ...seeded().map((p) => ({ id: p.id, ...p.name, preferred_name: p.name.preferred_name ?? null, suffix: p.name.suffix ?? null, email: emailOf(p.id), role: roleOf(p.id), has_login: true })),
+    ...seeded().map((p) => ({ id: p.id, ...p.name, preferred_name: p.name.preferred_name ?? null, suffix: p.name.suffix ?? null, email: emailOf(p.id), role: roleOf(p.id), has_login: p.hasLogin })),
     ...[...own.values()].map(({ profile, hasLogin }) => ({
       id: profile.id,
       first_name: profile.first_name,
@@ -177,7 +178,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
         profile: { ...profile },
         role: roleOf(memberId),
         email: emailOf(memberId),
-        hasLogin: held ? held.hasLogin : true,
+        hasLogin: held ? held.hasLogin : seeded().some((p) => p.id === memberId && p.hasLogin),
         adminCount: members().filter((m) => m.role === "admin").length,
         household: profile.family_id ? hooks.householdAddress(profile.family_id) : null,
       };
@@ -205,6 +206,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
           return { ok: false, message: EMAIL_IN_USE, field: "email" };
         }
         emails.set(memberId, next);
+        hooks.saveEmail(memberId, next);
       }
       const { email: _, ...profile } = save;
       const held = own.get(memberId);

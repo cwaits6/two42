@@ -1,7 +1,7 @@
 import { Stack, useRouter } from "expo-router";
 import { Alert } from "react-native";
 
-import { useViewer } from "@/member/MemberContext";
+import { useMember, useViewer } from "@/member/MemberContext";
 import { ProfileEditForm } from "@/screens/ProfileEditForm";
 import { backend } from "@/services";
 import { displayName } from "@/shared/names";
@@ -16,6 +16,7 @@ const ROUTE = "/profile/admin/members/edit/[id]";
 function Form({ memberId }: { memberId: string }) {
   const viewer = useViewer();
   const router = useRouter();
+  const { reload: reloadMember } = useMember();
   // The form saves its Email field and household as they open, so it never opens over a failed read.
   const { state, reload, refresh } = useLoad(
     async () => {
@@ -49,6 +50,8 @@ function Form({ memberId }: { memberId: string }) {
             onChanged={refresh}
             onDone={(saved) => {
               if (saved) Alert.alert("Profile saved.");
+              // The name Home greets comes from the member read once per sign-in.
+              if (saved && memberId === viewer.userId) reloadMember();
               router.back();
             }}
           />

@@ -44,9 +44,10 @@ jest.mock("expo-router", () => {
     useIsFocused: () => true,
   };
 });
+const mockReload = jest.fn();
 jest.mock("@/member/MemberContext", () => ({
   useViewer: () => mockViewer,
-  useMember: () => ({ viewer: mockViewer, groups: [], reload: jest.fn() }),
+  useMember: () => ({ viewer: mockViewer, groups: [], reload: mockReload }),
 }));
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null, photoLinks: { forget: jest.fn() } }));
@@ -429,6 +430,41 @@ describe("Edit member", () => {
     await fireEvent.press(screen.getByText("Save profile"));
     expect(await screen.findByText("Someone in this church already uses that email.")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("rereads the signed-in member only after saving their own profile", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    b.saveChurchMember.mockResolvedValue({ ok: true });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockReload.mockClear();
+    const other = await render(<EditMember memberId="p1" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "ann.new@example.test");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockReload).not.toHaveBeenCalled();
+    await other.unmount();
+    await render(<EditMember memberId="me" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "admin.new@example.test");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(mockReload).toHaveBeenCalled());
+  });
+
+  it("never writes back an email or household changed elsewhere while the form was open", async () => {
+    const church = { birth_month: 4, birth_day: 2, birth_year: null };
+    b.ownProfileRecords.mockResolvedValue({ settings: {}, values: { birthday: { state: "changed", churchValue: church } }, notice: null } as never);
+    b.churchMember.mockResolvedValueOnce(detail());
+    b.churchMember.mockResolvedValue(detail({ email: "elsewhere@example.test", profile: { ...detail().profile, family_id: "f1" } }));
+    b.saveChurchMember.mockResolvedValue({ ok: true });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<EditMember memberId="p1" />);
+    // Restoring the church's value rereads the member, without remounting the form.
+    await fireEvent.press(await screen.findByText(/church’s value|church's value/));
+    await waitFor(() => expect(b.churchMember).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    b.saveChurchMember.mockClear();
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.saveChurchMember).not.toHaveBeenCalled();
   });
 
   it("gives a member without an account no household and no required email", async () => {

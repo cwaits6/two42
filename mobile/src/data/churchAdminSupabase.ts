@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
+import { fetchAll } from "@/shared/fetchAll";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
 import { INVITE_NOT_SENT } from "@/shared/inviteLimits";
 import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm";
@@ -189,13 +190,17 @@ type MemberRow = Omit<ChurchMember, "email" | "role"> & { role: string };
 /** Everyone in the church with the address only a church admin reads, and the invites not yet used. */
 export async function readChurchPeople(client: SupabaseClient, viewer: Viewer): Promise<ChurchPeople> {
   const [members, emails, invites] = await Promise.all([
-    client
-      .from("profiles")
-      .select("id, first_name, last_name, preferred_name, suffix, role, has_login")
-      .eq("org_id", viewer.orgId)
-      .order("last_name", { ascending: true })
-      .order("first_name", { ascending: true }),
-    client.rpc("admin_member_emails"),
+    fetchAll((from, to) =>
+      client
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name, suffix, role, has_login")
+        .eq("org_id", viewer.orgId)
+        .order("last_name", { ascending: true })
+        .order("first_name", { ascending: true })
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) => client.rpc("admin_member_emails").order("profile_id").range(from, to)),
     // Sign-up clears only the token, and a failed setup email clears the expiry too and leaves no
     // account, so an approved request is still waiting unless its token is used. Filtered here so
     // no token reaches the phone.
@@ -257,11 +262,15 @@ export async function readChurchMember(client: SupabaseClient, viewer: Viewer, m
 }
 
 export async function readChurchHouseholds(client: SupabaseClient, viewer: Viewer): Promise<HouseholdChoice[]> {
-  const { data, error } = await client
-    .from("family_units")
-    .select("id, family_name")
-    .eq("org_id", viewer.orgId)
-    .order("family_name", { ascending: true });
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("family_units")
+      .select("id, family_name")
+      .eq("org_id", viewer.orgId)
+      .order("family_name", { ascending: true })
+      .order("id")
+      .range(from, to),
+  );
   if (error) fail("Households read failed", error, MEMBERS, "family_units");
   return (data ?? []) as HouseholdChoice[];
 }

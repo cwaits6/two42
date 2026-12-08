@@ -211,6 +211,22 @@ describe("readChurchPeople", () => {
     expect(has(invites, "or", "signup_token.not.is.null,token_expires_at.is.null")).toBe(true);
   });
 
+  it("reads every page of members, addresses and households", async () => {
+    const { client, statements } = recordingClient((s) => {
+      const page = s.filters.length && has(s, "range", 0, 999);
+      const rows = (make: (i: number) => object) => ok(Array.from({ length: page ? 1000 : 1 }, (_, i) => make(page ? i : 1000)));
+      if (s.table === "profiles") return rows((i) => ({ id: `p${i}`, first_name: "A", last_name: "B", role: "member", has_login: true }));
+      if (s.table === "admin_member_emails") return rows((i) => ({ profile_id: `p${i}`, email: `p${i}@example.test` }));
+      if (s.table === "family_units") return rows((i) => ({ id: `f${i}`, family_name: "A" }));
+      return ok([]);
+    });
+    const read = await readChurchPeople(client, viewer);
+    expect(read.members).toHaveLength(1001);
+    expect(read.members[1000].email).toBe("p1000@example.test");
+    expect(await readChurchHouseholds(client, viewer)).toHaveLength(1001);
+    expect(statements.filter((s) => s.table === "profiles")).toHaveLength(2);
+  });
+
   it("fails whole when any of its reads fails", async () => {
     const { client } = recordingClient((s) => (s.table === "admin_member_emails" ? failed() : ok([])));
     await expect(readChurchPeople(client, viewer)).rejects.toBeInstanceOf(ReadError);
