@@ -1,0 +1,5 @@
+# Give and Lessons are in the roles flow.
+roles|mobile/src/data/giving*
+roles|mobile/src/data/lessons*
+roles|mobile/src/demo/seedGiving*
+roles|mobile/src/demo/seedLessons*

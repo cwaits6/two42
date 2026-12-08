@@ -44,12 +44,6 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/recordsHouseholds.ts": "supabase/functions/_shared/records-households.ts",
   "shared/recordsLabels.ts": "lib/integrations/records/labels.ts",
   "shared/weekGrid.ts": "components/events/weekGrid.ts",
-};
-
-// Member copies whose owner the workflow's path filter does not list yet: they are compared on every
-// mobile run, but a change to the owner alone does not start one. Move a row up to MEMBER_COPIES
-// when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
-const UNWATCHED_COPIES: Record<string, string> = {
   "shared/aboutChanges.ts": "app/g/[groupId]/about/edit/aboutChanges.ts",
   "shared/announcements.ts": "lib/announcements.ts",
   "shared/bookingOutcome.ts": "lib/serving/bookingOutcome.ts",
@@ -125,6 +119,14 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/requestsWaiting.ts": "lib/admin/requestsWaiting.ts",
 };
 
+// Member copies whose owner the workflow's path filter does not list yet: they are compared on every
+// mobile run, but a change to the owner alone does not start one. Move a row up to MEMBER_COPIES
+// when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
+const UNWATCHED_COPIES: Record<string, string> = {};
+
+/** The owner as the workflow's path filter lists it: a [groupId] folder there is a set of characters, so it is written as *. */
+const filterPath = (owner: string) => owner.replace(/\[[^\]/]+\]/g, "*");
+
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
 
 /** Every app source file under src/, relative to it. */
@@ -181,14 +183,14 @@ describe("copies of web-app modules", () => {
   it("runs the mobile checks when an owner changes", () => {
     const workflow = read(".github/workflows/mobile.yml", REPO);
     for (const owner of [...Object.values(COPIES), ...Object.values(MEMBER_COPIES), "lib/profileColumns.ts"]) {
-      expect([owner, workflow.split(`- "${owner}"`).length]).toEqual([owner, 3]);
+      expect([owner, workflow.split(`- "${filterPath(owner)}"`).length]).toEqual([owner, 3]);
     }
   });
 
   it("keeps a copy out of the unwatched list once the workflow lists its owner", () => {
     const workflow = read(".github/workflows/mobile.yml", REPO);
     for (const owner of Object.values(UNWATCHED_COPIES)) {
-      expect([owner, workflow.split(`- "${owner}"`).length]).toEqual([owner, 1]);
+      expect([owner, workflow.split(`- "${filterPath(owner)}"`).length]).toEqual([owner, 1]);
     }
   });
 

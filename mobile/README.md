@@ -161,15 +161,37 @@ nightly run too:
   directory and roles; Home, Calendar, Give and Lessons add roles; Church
   admin's pages add church-admin, which runs as the church admin on a pull
   request too, since only a church admin sees them.
-- A change to shared code runs every group but reduce-transparency: the theme, `src/data/` and
-  `src/demo/`, any `_layout.tsx`, `src/ui/`, anything in `.maestro/`,
+- A changed flow file adds the groups that run it, directly or through a
+  flow that runs it: `prayer.yaml` adds prayer, `give.yaml` adds roles, and
+  `open-tab.yaml`, which nearly every flow runs, adds nearly every group.
+  `tabs.yaml` adds nothing, since the tab flow always runs.
+- An area's own files in `src/data/` and `src/demo/` add that area's group:
+  the prayer board, serving, Supper club, people, Group settings, event
+  writes, account, links, announcements, Give and Lessons each have rows.
+- The files every feature adds a member to — `src/data/backend.ts`,
+  `src/data/supabaseBackend.ts`, `src/data/types.ts`, `src/demo/backend.ts`,
+  `src/demo/types.ts`, `.maestro/run-devices.sh` and `.maestro/paths/` —
+  add whatever the rest of the change calls for, and every group when it calls
+  for none. Type check, lint and the unit tests cover their other members on
+  every push, and the screens that use a new member change in the same pull
+  request. A change to one of their existing members that breaks another
+  area's screen is caught by the nightly run.
+- A file the pull request adds under `src/` but outside `src/app/` that the
+  table doesn't name counts the same way: only what imports it can reach a
+  screen, and that changes in the same pull request. The workflow passes the
+  added paths with `--added`. A platform file (`.ios`, `.native`) is the
+  exception: it replaces a module for importers that did not change.
+- Every other shared path runs every group but reduce-transparency: the
+  theme, any `_layout.tsx`, `src/ui/`, a changed copy in `src/shared/`, the
+  rest of `src/data/` and `src/demo/`, the rest of `.maestro/`,
   `package.json`, `package-lock.json`, `app.config.ts` and the workflow file.
   So does any path the table doesn't name.
 - Tests, Markdown files, `docs/`, `docs-site/` and `scripts/` add nothing.
 
-The table of paths is `path_table` at the top of `.maestro/run-devices.sh`,
-and nowhere else. To see what a change would run, list its paths in a file
-and ask for a dry run, which needs no Simulator:
+The rows are `path_table` at the top of `.maestro/run-devices.sh`, then the
+files in `.maestro/paths/`, in name order; the first row that matches a path
+wins. To see what a change would run, list its paths in a file and ask for a
+dry run, which needs no Simulator:
 
 ```sh
 printf '%s\n' mobile/src/screens/serving/ServingView.tsx > /tmp/paths
@@ -177,10 +199,14 @@ printf '%s\n' mobile/src/screens/serving/ServingView.tsx > /tmp/paths
 ```
 
 `.maestro/run-devices.test.sh` pins the choices and runs with the other
-checks on every pull request. When you add a flow file, add it to a group in
-`run-devices.sh` and give its screens a line in the table. Until then the new
-file still runs, by itself as a member, whenever every group runs, and the
-test fails.
+checks on every pull request; `.maestro/test-changes/` holds the changed
+paths of real feature pull requests it checks. When you add a flow file, add
+it to a group in `run-devices.sh`: the flow file then selects that group with
+no row. Until then the new file still runs, by itself as a member, whenever
+every group runs, and the test fails. Give the new screens and the area's
+data and demo files rows, either in `path_table` or, simplest, in a file of
+your area's own under `.maestro/paths/`, one `groups|pattern` line each, in
+the table's form; blank lines and lines starting with `#` are skipped.
 
 **Nightly on `main`, and when run by hand from the Actions tab**, the job covers every
 screen shape, in three parts that run at once on three macOS runners: an iPhone SE (or the smallest current iPhone), a standard

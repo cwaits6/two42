@@ -1,0 +1,4 @@
+# Home's To do reads the join requests, and the roles flow shows Home.
+people roles|mobile/src/data/people*
+people roles|mobile/src/data/joinRequests*
+people roles|mobile/src/demo/people*

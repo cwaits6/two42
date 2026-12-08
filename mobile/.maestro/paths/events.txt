@@ -1,0 +1,2 @@
+events roles|mobile/src/data/eventWrites*
+events roles|mobile/src/demo/eventWrites*
