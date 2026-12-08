@@ -1,9 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  hkdfSync,
-  randomBytes,
-} from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 /**
  * The code the phone app hands the in-app browser so a web page opens signed
@@ -37,20 +32,11 @@ export type AppSignInClaims = {
   iat: number;
 };
 
-type Sealed = {
-  v: number;
-  sub: string;
-  email: string;
-  th: string;
-  next: string;
-  iat: number;
-};
+type Sealed = { v: number; sub: string; email: string; th: string; next: string; iat: number };
 
 /** Derived, so the code needs no secret of its own; rotating the service key voids codes in flight. */
 export function codeKey(secret: string): Buffer {
-  return Buffer.from(
-    hkdfSync("sha256", secret, Buffer.alloc(0), "two42 app sign-in", 32),
-  );
+  return Buffer.from(hkdfSync("sha256", secret, Buffer.alloc(0), "two42 app sign-in", 32));
 }
 
 export function sealCode(claims: AppSignInClaims, key: Buffer): string {
@@ -63,44 +49,24 @@ export function sealCode(claims: AppSignInClaims, key: Buffer): string {
     iat: claims.iat,
   };
   const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", key, iv, {
-    authTagLength: TAG_BYTES,
-  });
+  const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
   cipher.setAAD(AAD);
-  const body = Buffer.concat([
-    cipher.update(JSON.stringify(sealed), "utf8"),
-    cipher.final(),
-  ]);
+  const body = Buffer.concat([cipher.update(JSON.stringify(sealed), "utf8"), cipher.final()]);
   return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64url");
 }
 
-const nonEmpty = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0;
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
 /** The claims of a code this server sealed and that is under a minute old; null for anything else. */
-export function openCode(
-  code: unknown,
-  key: Buffer,
-  now: number,
-): AppSignInClaims | null {
-  if (
-    typeof code !== "string" ||
-    code.length > 2048 ||
-    !/^[A-Za-z0-9_-]+$/.test(code)
-  )
-    return null;
+export function openCode(code: unknown, key: Buffer, now: number): AppSignInClaims | null {
+  if (typeof code !== "string" || code.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(code)) return null;
   const raw = Buffer.from(code, "base64url");
   if (raw.length <= IV_BYTES + TAG_BYTES) return null;
   let sealed: Sealed;
   try {
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key,
-      raw.subarray(0, IV_BYTES),
-      {
-        authTagLength: TAG_BYTES,
-      },
-    );
+    const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES), {
+      authTagLength: TAG_BYTES,
+    });
     decipher.setAAD(AAD);
     decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
     const text = Buffer.concat([
@@ -140,16 +106,13 @@ export function openCode(
  */
 export function safeAppPath(raw: unknown): string {
   if (typeof raw !== "string" || raw.length > 2048) return DEFAULT_APP_PATH;
-  const control = [...raw].some(
-    (c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f,
-  );
+  const control = [...raw].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
   if (!raw.startsWith("/") || raw.includes("\\") || control) {
     return DEFAULT_APP_PATH;
   }
   try {
     const url = new URL(raw, "http://_");
-    if (url.origin !== "http://_" || url.pathname.startsWith("//"))
-      return DEFAULT_APP_PATH;
+    if (url.origin !== "http://_" || url.pathname.startsWith("//")) return DEFAULT_APP_PATH;
     // Signing in only to land on the sign-in page goes nowhere.
     if (url.pathname === "/login") return DEFAULT_APP_PATH;
     return url.pathname + url.search + url.hash;
@@ -160,7 +123,5 @@ export function safeAppPath(raw: unknown): string {
 
 /** The web sign-in page, returning to `next` once signed in. */
 export function loginPath(next: string | null): string {
-  return next && next !== DEFAULT_APP_PATH
-    ? `/login?redirect=${encodeURIComponent(next)}`
-    : "/login";
+  return next && next !== DEFAULT_APP_PATH ? `/login?redirect=${encodeURIComponent(next)}` : "/login";
 }
