@@ -64,6 +64,9 @@ $group_settings
 $prayer
 $teams
 $reduce"
+# What a pull request runs when every group is called for: no Reduce
+# Transparency pass.
+pr_everything=$(echo "$everything" | grep -v reduce-transparency)
 
 # One shape's tab and setup flows at both text sizes.
 both_sizes() {
@@ -219,20 +222,20 @@ for path in \
   lib/types.ts \
   supabase/seed.sql \
   some/unknown/path.txt; do
-  expect "$path runs every flow" "$everything" "$path"
+  expect "$path runs every flow but Reduce Transparency" "$pr_everything" "$path"
 done
 
 expect "two areas run both" "$tabs
 $groups
 $areas
 $teams" "mobile/README.md" "mobile/src/screens/serving/ServingView.tsx" "mobile/src/screens/groups/FindAGroup.tsx"
-expect "an area and a shared path run every flow" "$everything" \
+expect "an area and a shared path run every flow but Reduce Transparency" "$pr_everything" \
   "mobile/src/screens/serving/ServingView.tsx" "mobile/src/theme/tokens.ts"
 
 : >"$tmp/empty"
-check "an empty list runs every flow" "$(leader_only "$everything")" \
+check "an empty list runs every flow but Reduce Transparency" "$(leader_only "$pr_everything")" \
   "$("$HERE/run-devices.sh" --changed "$tmp/empty" --dry-run 2>/dev/null)"
-check "a missing list runs every flow" "$(leader_only "$everything")" \
+check "a missing list runs every flow but Reduce Transparency" "$(leader_only "$pr_everything")" \
   "$("$HERE/run-devices.sh" --changed "$tmp/missing" --dry-run 2>/dev/null)"
 check "no list runs every flow" "$everything" \
   "$("$HERE/run-devices.sh" --dry-run 2>/dev/null)"
@@ -244,6 +247,14 @@ case "$got" in
     failures=$((failures + 1))
     ;;
   *) echo "ok: a pull request run has no dark-mode or largest-text repeat" ;;
+esac
+
+case "$got" in
+  *reduce-transparency*)
+    echo "FAILED: a pull request run has a Reduce Transparency pass"
+    failures=$((failures + 1))
+    ;;
+  *) echo "ok: a pull request run has no Reduce Transparency pass" ;;
 esac
 
 case "$got" in
@@ -279,12 +290,114 @@ $people
 $group_settings
 $prayer
 $teams
-iphone-standard-new-area large new-area.yaml $member
-$reduce")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+iphone-standard-new-area large new-area.yaml $member")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
   *"iphone-standard-new-area large new-area.yaml"*) echo "ok: a new flow file runs with --all" ;;
   *)
     echo "FAILED: a new flow file runs with --all"
+    failures=$((failures + 1))
+    ;;
+esac
+
+# --groups, the local check's choice: the tab flow and the named groups, by a
+# pull request's rules.
+named() {
+  "$HERE/run-devices.sh" --groups "$1" --dry-run 2>/dev/null
+}
+check "--groups with one group" "$(leader_only "$tabs
+$areas")" "$(named areas)"
+check "--groups with several groups, in the usual order" "$(leader_only "$tabs
+$setup
+$groups
+$people")" "$(named "people groups setup")"
+check "--groups tabs runs the tab flow only" "$tabs" "$(named tabs)"
+check "--groups all runs what a pull request runs for every group" \
+  "$(leader_only "$pr_everything")" "$(named all)"
+check "--groups all keeps Reduce Transparency named after it" \
+  "$(leader_only "$pr_everything")
+$reduce" "$(named "all reduce-transparency")"
+check "--groups all keeps Reduce Transparency named before it" \
+  "$(leader_only "$pr_everything")
+$reduce" "$(named "reduce-transparency all")"
+check "--groups runs Reduce Transparency only when named" "$tabs
+$reduce" "$(named reduce-transparency)"
+got=$(named "areas account events")
+case "$got" in
+  *-dark* | *largest-text* | *-member\ * | *-church-admin\ *)
+    echo "FAILED: --groups runs once, as a leader, at the default size, in light mode"
+    failures=$((failures + 1))
+    ;;
+  *) echo "ok: --groups runs once, as a leader, at the default size, in light mode" ;;
+esac
+
+refused() {
+  local title=$1
+  shift
+  if "$HERE/run-devices.sh" "$@" --dry-run >/dev/null 2>&1; then
+    echo "FAILED: $title"
+    failures=$((failures + 1))
+  else
+    echo "ok: $title"
+  fi
+}
+refused "--groups refuses a name that is no group" --groups "areas nonsense"
+refused "--groups refuses an empty list" --groups " "
+refused "--groups and --changed can't be given together" --groups areas --changed "$tmp/empty"
+refused "--shard refuses a part past the last" --shard 4/3
+refused "--shard refuses part 0" --shard 0/3
+refused "--shard refuses a value that is not K/N" --shard 2
+
+# --shard: the nightly run split across simulator jobs. Each part has runs of
+# its own, no run is in two parts, and the parts together are the --all run.
+all_sorted=$(echo "$weekly" | sort)
+for n in 1 2 3; do
+  union=
+  for k in $(seq 1 "$n"); do
+    part=$("$HERE/run-devices.sh" --shard "$k/$n" --dry-run 2>/dev/null)
+    if [ -z "$part" ]; then
+      echo "FAILED: --shard $k/$n has runs"
+      failures=$((failures + 1))
+    else
+      echo "ok: --shard $k/$n has runs"
+    fi
+    check "--shard $k/$n keeps the --all order" "$(echo "$weekly" | grep -Fx -f <(echo "$part") || true)" "$part"
+    union="$union${union:+
+}$part"
+  done
+  check "the $n parts are the --all run, each run once" "$all_sorted" "$(echo "$union" | sort)"
+done
+check "--shard 1/1 is the --all run" "$weekly" "$("$HERE/run-devices.sh" --shard 1/1 --dry-run 2>/dev/null)"
+dark_runs=$(echo "$weekly" | grep -e '-dark ')
+check "the last of three parts makes every dark-mode run" "$dark_runs" \
+  "$("$HERE/run-devices.sh" --shard 3/3 --dry-run 2>/dev/null | grep -e '-dark ')"
+check "the last of three parts makes the Reduce Transparency run" "$reduce" \
+  "$("$HERE/run-devices.sh" --shard 3/3 --dry-run 2>/dev/null | grep reduce-transparency)"
+for k in 1 2; do
+  case "$("$HERE/run-devices.sh" --shard "$k/3" --dry-run 2>/dev/null)" in
+    *-dark\ * | *reduce-transparency*)
+      echo "FAILED: part $k of three switches no mode"
+      failures=$((failures + 1))
+      ;;
+    *) echo "ok: part $k of three switches no mode" ;;
+  esac
+done
+# A shape is never split: each part runs all of a shape's runs or none, but
+# the standard iPhone's, which are cut in order.
+for slug in iphone-se iphone-pro-max iphone-widest ipad; do
+  holders=0
+  for k in 1 2 3; do
+    part=$("$HERE/run-devices.sh" --shard "$k/3" --dry-run 2>/dev/null)
+    if grep -q "^$slug-" <<<"$part"; then
+      holders=$((holders + 1))
+    fi
+  done
+  check "one of three parts runs every $slug run" 1 "$holders"
+done
+# A new flow file lands in some part.
+case "$(for k in 1 2 3; do "$tmp/maestro/run-devices.sh" --shard "$k/3" --dry-run 2>/dev/null; done)" in
+  *"iphone-standard-new-area large new-area.yaml"*) echo "ok: a new flow file runs in one of the parts" ;;
+  *)
+    echo "FAILED: a new flow file runs in one of the parts"
     failures=$((failures + 1))
     ;;
 esac
