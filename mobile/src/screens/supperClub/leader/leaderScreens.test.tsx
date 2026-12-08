@@ -182,6 +182,28 @@ describe("Add party", () => {
 });
 
 describe("Tables", () => {
+  it("drops its own tables after a refused publish, even when the tables read back as it opened them", async () => {
+    const read = backend.supperTables;
+    let opened: ReturnType<typeof read> | undefined;
+    const reads = jest.spyOn(backend, "supperTables").mockImplementation((...args) => (opened ??= read(...args)));
+    const saves = jest.spyOn(backend, "supperDraftSave").mockResolvedValue({ ok: true });
+    const publishes = jest
+      .spyOn(backend, "supperPublish")
+      .mockResolvedValue({ ok: false, message: "The tables changed.", reload: true });
+
+    await render(<TablesScreen rotationId={DEMO_SUPPER.rotationA} />);
+    const waiting = await screen.findAllByTestId(/^seat-/);
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementationOnce((_options, callback) => callback(0));
+    await fireEvent.press(waiting[0]);
+    await waitFor(() => expect(screen.queryAllByTestId(/^seat-/)).toHaveLength(waiting.length - 1));
+    answerAlert("Publish changes");
+    await fireEvent.press(screen.getByTestId("tables-publish"));
+
+    expect(await screen.findByText("The tables changed.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryAllByTestId(/^seat-/)).toHaveLength(waiting.length));
+    for (const spy of [reads, saves, publishes]) spy.mockRestore();
+  });
+
   it("seats the waiting party and publishes the change", async () => {
     await render(<TablesScreen rotationId={DEMO_SUPPER.rotationA} />);
     expect(await screen.findByText("Waiting for a table")).toBeTruthy();

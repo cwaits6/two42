@@ -17,6 +17,7 @@ import {
   freeSeats,
   moveGuests,
   moveParty,
+  parseMoveChoice,
   partyPeople,
   seatParty,
   setTableHost,
@@ -413,7 +414,7 @@ export function TablesEditor({
                                   placeholder="Choose"
                                   disabled={saving || publishing}
                                   onChange={(choice) => {
-                                    const [kind, key, other] = choice.split(":");
+                                    const { kind, key, other } = parseMoveChoice(choice);
                                     void save(
                                       kind === "move" ? moveParty(draft!, t.key, id, key, held) : swapParties(draft!, t.key, id, key, other, byId)
                                     );

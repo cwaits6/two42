@@ -1380,6 +1380,82 @@ select is((select count(*)::int from public.supper_tables where id = pg_temp.id(
 select is((select host_party_id from public.suppers where table_id = pg_temp.id('ctc')), pg_temp.id('ch2'),
   'and the new host takes the supper still to come');
 
+-- Table b's supper happens, its host withdraws and its last guest moves to
+-- another table that night.
+select pg_temp.keep('csb', (select id::text from public.suppers where table_id = pg_temp.id('ctb')));
+update public.suppers set starts_at = now() - interval '1 day' where id = pg_temp.id('csb');
+insert into public.supper_contributions (org_id, supper_id, party_id, rotation_id, group_id, table_id, item)
+values (pg_temp.id('org_a'), pg_temp.id('csb'), pg_temp.id('cn'), pg_temp.id('cs'), pg_temp.id('grp'), pg_temp.id('ctb'), 'Salad');
+update public.supper_parties set status = 'withdrawn' where id = pg_temp.id('ch2');
+update public.supper_parties set can_host = true, seats = 8 where id = pg_temp.id('cn');
+select pg_temp.cs_save(pg_temp.cs_body(4, jsonb_build_array(
+  pg_temp.cs_table('a', pg_temp.id('cta'), 'ce1', null, array['cn']),
+  pg_temp.cs_table('b', pg_temp.id('ctb'), 'ce1', null, array[]::text[]),
+  pg_temp.cs_table('c', pg_temp.id('ctc'), 'ce2', 'cn', array['cn']))));
+select ok(pg_temp.cs_publish((select body from public.supper_drafts where rotation_id = pg_temp.id('cs'))) ~ '^[0-9]+$',
+  'the last guest at the table of a supper that has happened moves off it');
+select ok((select left_at is not null from public.supper_seats where table_id = pg_temp.id('ctb') and party_id = pg_temp.id('cn')),
+  'their seat there is closed rather than deleted');
+select is((select item from public.supper_contributions where supper_id = pg_temp.id('csb') and party_id = pg_temp.id('cn')), 'Salad',
+  'and what they brought to that supper stays');
+
+-- A table kept for the whole rotation, with one supper held and one to come:
+-- a guest who moves keeps the held supper's history only.
+update public.supper_rotations set status = 'ended' where id = pg_temp.id('cs');
+do $$
+declare s uuid; e1 uuid; e2 uuid;
+begin
+  insert into public.supper_rotations (org_id, group_id, title, format, status, starts_on, ends_on, repeat_kind, repeat_weeks, weekday, signup_closes_on)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), 'Moved guest', 'same_table_one_host', 'open', '2033-06-01', '2033-08-31', 'weeks', 4, 6, '2033-05-31')
+  returning id into s;
+  insert into public.supper_rotation_dates (org_id, rotation_id, group_id, starts_at)
+  values (pg_temp.id('org_a'), s, pg_temp.id('grp'), '2033-06-04 18:00-05') returning id into e1;
+  insert into public.supper_rotation_dates (org_id, rotation_id, group_id, starts_at)
+  values (pg_temp.id('org_a'), s, pg_temp.id('grp'), '2033-07-02 18:00-05') returning id into e2;
+  perform pg_temp.keep('mg', s::text);
+  perform pg_temp.keep('me1', e1::text);
+  perform pg_temp.keep('me2', e2::text);
+  perform pg_temp.keep('mh', pg_temp.party_of(s, array['h'], true));
+  perform pg_temp.keep('mh2', pg_temp.party_of(s, array['h2'], true));
+  perform pg_temp.keep('ml', pg_temp.party_of(s, array['l'], false));
+end $$;
+
+create function pg_temp.mg_table(_table uuid, _host text, _parties text[]) returns jsonb language sql stable as $$
+  select jsonb_build_object(
+    'key', _host, 'tableId', _table, 'rotationDateId', null,
+    'partyIds', to_jsonb(array(select pg_temp.id(p)::text from unnest(_parties) p)),
+    'hosts', jsonb_build_array(
+      jsonb_build_object('rotationDateId', pg_temp.id('me1'), 'partyId', pg_temp.id(_host)),
+      jsonb_build_object('rotationDateId', pg_temp.id('me2'), 'partyId', pg_temp.id(_host))));
+$$;
+create function pg_temp.mg_publish(_tables jsonb) returns text language sql as $$
+  insert into public.supper_drafts (org_id, rotation_id, group_id, body)
+  values (pg_temp.id('org_a'), pg_temp.id('mg'), pg_temp.id('grp'), pg_temp.cs_body(1, _tables))
+  on conflict (rotation_id) do update set body = excluded.body;
+  select pg_temp.read_as('l', format('select count(*) from public.supper_tables_publish(%L)', pg_temp.id('mg')));
+$$;
+
+select ok(pg_temp.mg_publish(jsonb_build_array(
+  pg_temp.mg_table(null, 'mh', array['mh', 'ml']), pg_temp.mg_table(null, 'mh2', array['mh2']))) ~ '^[0-9]+$',
+  'a rotation with one table for the whole of it publishes');
+select pg_temp.keep('mta', (select table_id::text from public.supper_seats where party_id = pg_temp.id('mh')));
+select pg_temp.keep('mtb', (select table_id::text from public.supper_seats where party_id = pg_temp.id('mh2')));
+update public.suppers set starts_at = now() - interval '1 day'
+ where table_id = pg_temp.id('mta') and rotation_date_id = pg_temp.id('me1');
+insert into public.supper_contributions (org_id, supper_id, party_id, rotation_id, group_id, table_id, item)
+select pg_temp.id('org_a'), d.id, pg_temp.id('ml'), pg_temp.id('mg'), pg_temp.id('grp'), d.table_id, 'Bread'
+from public.suppers d where d.table_id = pg_temp.id('mta');
+
+select ok(pg_temp.mg_publish(jsonb_build_array(
+  pg_temp.mg_table(pg_temp.id('mta'), 'mh', array['mh']),
+  pg_temp.mg_table(pg_temp.id('mtb'), 'mh2', array['mh2', 'ml']))) ~ '^[0-9]+$',
+  'a guest moves to another table after the first supper');
+select is(
+  (select array_agg(d.rotation_date_id) from public.supper_contributions c join public.suppers d on d.id = c.supper_id
+   where c.party_id = pg_temp.id('ml') and c.table_id = pg_temp.id('mta')),
+  array[pg_temp.id('me1')],
+  'keeping what they brought to it and dropping what they were to bring later');
+
 -- The dinner club objects were dropped, not renamed, so a missed one would linger.
 select is(
   (select count(*)::int from (

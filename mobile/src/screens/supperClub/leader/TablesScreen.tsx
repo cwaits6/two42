@@ -14,6 +14,7 @@ import {
   freeSeats,
   moveGuests,
   moveParty,
+  parseMoveChoice,
   partyPeople,
   seatParty,
   setTableHost,
@@ -45,7 +46,6 @@ import {
   BLOCKED,
   moveChoices,
   NO_DRAFT,
-  parseMoveChoice,
   publishCopy,
   tableGroups,
   tablesSetup,
@@ -111,7 +111,7 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
               {`${setup.rotation.title} · ${FORMAT_LABELS[setup.format]}`}
             </Text>
             <Notice notice={session.notice} />
-            {setup.rotation.status !== "ended" ? <TablesEditor key={setup.key} setup={setup} /> : null}
+            {setup.rotation.status !== "ended" ? <TablesEditor key={setup.key} setup={setup} onConflict={reload} /> : null}
             {setup.published ? (
               <View style={styles.section}>
                 <Text variant="heading">Published suppers</Text>
@@ -146,7 +146,7 @@ function confirm(title: string, description: string, action: string, run: () => 
   ]);
 }
 
-function TablesEditor({ setup }: { setup: TablesSetup }) {
+function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: () => void }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const wide = useWide();
@@ -199,7 +199,11 @@ function TablesEditor({ setup }: { setup: TablesSetup }) {
     // The draft confirmed: publish refuses when the stored one differs.
     const result = await backend.supperPublish(rotation.id, draft);
     setPublishing(false);
-    if (!result.ok && result.reload) return supperSession.wrote({ kind: "error", text: result.message });
+    if (!result.ok && result.reload) {
+      supperSession.wrote({ kind: "error", text: result.message });
+      // A full reload, not a refresh: the draft read may match the one this editor opened with, which would keep it.
+      return onConflict();
+    }
     if (!result.ok) return say("error", result.message);
     supperSession.wrote(result.notice);
   }

@@ -335,9 +335,10 @@ const PLAN_NODES = 5000;
 /**
  * Hosts for every date with nobody hosting two suppers in a row, or null when
  * there is no such order within the search bound. Dates are tried in order,
- * each with the same host sets the date-by-date pick would weigh, fairest first.
+ * each with its smallest host sets, or with `anySize` larger ones too, fairest first.
  */
-function planHosts(input: ShuffleInput, total: number): string[][] | null {
+function planHosts(input: ShuffleInput, anySize: boolean): string[][] | null {
+  const total = people(input.parties.map((p) => p.id), new Map(input.parties.map((p) => [p.id, p])));
   const tie = new Map(shuffled(input.parties.map((p) => p.id), mulberry32(input.seed ^ 0x5bd1e995)).map((id, i) => [id, i]));
   const hosted = new Map<string, number>();
   const plan: string[][] = [];
@@ -356,7 +357,7 @@ function planHosts(input: ShuffleInput, total: number): string[][] | null {
           awayNext(a) - awayNext(b) ||
           (tie.get(a.id) ?? 0) - (tie.get(b.id) ?? 0)
       );
-    for (const set of hostSets(pool, free.length, needed, total, () => ++nodes <= PLAN_NODES)) {
+    for (const set of hostSets(pool, free.length, needed, input.parties, anySize, () => ++nodes <= PLAN_NODES)) {
       set.forEach((p) => hosted.set(p.id, (hosted.get(p.id) ?? 0) + 1));
       plan.push(set.map((p) => p.id));
       if (visit(index + 1, new Set(plan[index]))) return true;
@@ -369,6 +370,18 @@ function planHosts(input: ShuffleInput, total: number): string[][] | null {
   return visit(0, new Set()) ? plan : null;
 }
 
+/** Whether these hosts' tables can seat everyone with no couple split. */
+function seatsWholeParties(hosts: ShuffleParty[], parties: ShuffleParty[]): boolean {
+  const spare = hosts.map((h) => (h.seats ?? 0) - h.size);
+  const guests = parties.filter((p) => !hosts.includes(p));
+  const couples = guests.filter((p) => p.size === 2).length;
+  return (
+    spare.every((n) => n >= 0) &&
+    spare.reduce((a, n) => a + Math.floor(n / 2), 0) >= couples &&
+    spare.reduce((a, n) => a + n, 0) >= guests.reduce((a, p) => a + p.size, 0)
+  );
+}
+
 /**
  * Host sets drawn from a date's rested hosts, smallest first and in the
  * pool's order: as many as the date needs, with seats for everyone. A pool
@@ -378,11 +391,12 @@ function* hostSets(
   pool: ShuffleParty[],
   freeCount: number,
   needed: number,
-  total: number,
+  parties: ShuffleParty[],
+  /** Go on to larger sets once the smallest are used up. */
+  anySize: boolean,
   /** Called for each set weighed; false stops the search. */
   spend: () => boolean
 ): Generator<ShuffleParty[]> {
-  const seats = (set: ShuffleParty[]) => set.reduce((a, p) => a + (p.seats ?? 0), 0);
   if (pool.length === 0) {
     if (freeCount === 0) yield [];
     return;
@@ -401,7 +415,7 @@ function* hostSets(
         return;
       }
       const set = pick.map((i) => pool[i]);
-      if (seats(set) >= total) yield set;
+      if (seatsWholeParties(set, parties)) yield set;
       return;
     }
     for (let i = from; i <= pool.length - (size - pick.length) && !stopped; i++) {
@@ -410,7 +424,7 @@ function* hostSets(
       pick.pop();
     }
   }
-  for (let size = needed; size <= pool.length && !yielded && !stopped; size++) {
+  for (let size = needed; size <= pool.length && (anySize || !yielded) && !stopped; size++) {
     for (const set of choose(size, 0)) {
       yielded = true;
       yield set;
@@ -422,8 +436,8 @@ function* hostSets(
 function newTables(input: ShuffleInput, rng: () => number): DraftTable[] {
   const greedy = newTablesWith(input, rng, null);
   if (input.allowBackToBack || !greedy.doubled) return greedy.tables;
-  const total = people(input.parties.map((p) => p.id), new Map(input.parties.map((p) => [p.id, p])));
-  const plan = planHosts(input, total);
+  // Larger host sets are searched apart, so they can't use up the smaller sets' search.
+  const plan = planHosts(input, false) ?? planHosts(input, true);
   return plan ? newTablesWith(input, mulberry32(input.seed), plan).tables : greedy.tables;
 }
 
@@ -687,6 +701,14 @@ export function moveParty(
         (t) => t.key !== fromKey || t.partyIds.length > 0 || anyHeld(t, t.hosts.map((h) => h.rotationDateId), heldSuppers)
       )
   );
+}
+
+/** Reads a "move:key" or "swap:key:partyId" choice; a new-tables key carries its own colon, party ids do not. */
+export function parseMoveChoice(choice: string): { kind: "move" | "swap"; key: string; other: string } {
+  const rest = choice.slice(choice.indexOf(":") + 1);
+  if (choice.startsWith("move:")) return { kind: "move", key: rest, other: "" };
+  const cut = rest.lastIndexOf(":");
+  return { kind: "swap", key: rest.slice(0, cut), other: rest.slice(cut + 1) };
 }
 
 /**
@@ -1013,7 +1035,8 @@ function anyHeld(t: DraftTable, dateIds: readonly string[], heldSuppers: Readonl
  * The draft with any published table it lacks where a supper has happened, as
  * a draft saved before such a table emptied may. Publish refuses a draft
  * without one. A party the draft already seats on that table's dates stays
- * where the draft has them.
+ * where the draft has them. New tables on a date with a supper held, as a
+ * shuffle makes, give way to the published ones: publish would backdate them.
  */
 export function withHeldTables(
   draft: Draft,
@@ -1021,18 +1044,31 @@ export function withHeldTables(
   dateIds: readonly string[],
   heldSuppers: ReadonlySet<string>
 ): Draft {
+  const heldDates = new Set(
+    fromPublished.tables.flatMap((t) => tableDates(t, dateIds).filter((d) => heldAt(t, d, heldSuppers)))
+  );
+  const replaced = new Set(
+    draft.tables
+      .filter((t) => t.tableId === null && tableDates(t, dateIds).some((d) => heldDates.has(d)))
+      .flatMap((t) => tableDates(t, dateIds))
+  );
+  const onReplaced = (t: DraftTable) => tableDates(t, dateIds).some((d) => replaced.has(d));
+  const kept = draft.tables.filter((t) => !onReplaced(t));
   const missing = fromPublished.tables.filter(
-    (t) => t.tableId !== null && !draft.tables.some((o) => o.tableId === t.tableId) && anyHeld(t, dateIds, heldSuppers)
+    (t) =>
+      t.tableId !== null &&
+      !kept.some((o) => o.tableId === t.tableId) &&
+      (anyHeld(t, dateIds, heldSuppers) || onReplaced(t))
   );
   if (missing.length === 0) return draft;
   const restored = missing.map((t): DraftTable => {
     const dates = new Set(tableDates(t, dateIds));
     const seated = new Set(
-      draft.tables.filter((o) => tableDates(o, dateIds).some((d) => dates.has(d))).flatMap((o) => o.partyIds)
+      kept.filter((o) => tableDates(o, dateIds).some((d) => dates.has(d))).flatMap((o) => o.partyIds)
     );
     const partyIds = t.partyIds.filter((id) => !seated.has(id));
     const keepHost = (h: DraftHost) => !h.partyId || partyIds.includes(h.partyId) || heldAt(t, h.rotationDateId, heldSuppers);
     return { ...t, partyIds, hosts: t.hosts.map((h) => (keepHost(h) ? h : { ...h, partyId: null })) };
   });
-  return { ...draft, tables: [...draft.tables, ...restored] };
+  return { ...draft, tables: [...kept, ...restored] };
 }

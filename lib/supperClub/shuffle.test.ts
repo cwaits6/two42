@@ -12,6 +12,7 @@ import {
   moveParty,
   pairKey,
   parseDraft,
+  parseMoveChoice,
   partyPeople,
   seatParty,
   setTableHost,
@@ -1014,5 +1015,77 @@ describe("shuffle, keeping last rotations' tablemates apart", () => {
     const settings = input(few, { pastPairs: [["s1", "s2"]], tableSize: { min: 2, max: 4 } });
     const warnings = draftWarnings(shuffle(settings), settings);
     expect(Object.values(warnings.tables).flatMap((w) => w.repeatPairs.map((pair) => [...pair].sort()))).toEqual([["s1", "s2"]]);
+  });
+});
+
+describe("choices and drafts for new tables each supper", () => {
+  const published = [
+    { id: "A", rotationDateId: "d1", position: 0, partyIds: ["h1", "c1"], hosts: [{ rotationDateId: "d1", partyId: "h1" }] },
+    { id: "B", rotationDateId: "d2", position: 1, partyIds: ["h2", "c2"], hosts: [{ rotationDateId: "d2", partyId: "h2" }] },
+  ];
+
+  it("reads a move or swap choice whose table key has its own colon", () => {
+    expect(parseMoveChoice("move:d1:2")).toEqual({ kind: "move", key: "d1:2", other: "" });
+    expect(parseMoveChoice("swap:d1:2:p9")).toEqual({ kind: "swap", key: "d1:2", other: "p9" });
+    expect(parseMoveChoice("swap:t1:p9")).toEqual({ kind: "swap", key: "t1", other: "p9" });
+  });
+
+  it("drops a shuffle's tables for a date already held and keeps its tables for later dates", () => {
+    const fromPublished = draftFromPublished(published, "new_tables", ["d1", "d2"], 0);
+    const parties = [party("h1", 2, { seats: 8 }), party("h2", 2, { seats: 8 }), party("c1", 2), party("c2", 2)];
+    const shuffled = shuffle(input(parties, { format: "new_tables", dateIds: ["d1", "d2"] }));
+    const restored = withHeldTables(shuffled, fromPublished, ["d1", "d2"], new Set([supperKey("A", "d1")]));
+    expect(restored.tables.filter((t) => t.rotationDateId === "d1")).toEqual([fromPublished.tables[0]]);
+    expect(restored.tables.filter((t) => t.rotationDateId === "d2")).toEqual(
+      shuffled.tables.filter((t) => t.rotationDateId === "d2")
+    );
+  });
+
+  it("drops a whole-rotation shuffle made after a supper was held", () => {
+    const fromPublished = draftFromPublished(
+      [{ ...published[0], rotationDateId: null, hosts: ["d1", "d2"].map((d) => ({ rotationDateId: d, partyId: "h1" })) }],
+      "same_table_one_host",
+      ["d1", "d2"],
+      0
+    );
+    const parties = [party("h1", 2, { seats: 8 }), party("c1", 2)];
+    const shuffled = shuffle(input(parties, { dateIds: ["d1", "d2"] }));
+    const restored = withHeldTables(shuffled, fromPublished, ["d1", "d2"], new Set([supperKey("A", "d1")]));
+    expect(restored.tables).toEqual(fromPublished.tables);
+  });
+
+  it("takes a larger host set when the smallest leaves a later date with two in a row", () => {
+    const parties = [
+      party("a", 1, { seats: 8, unavailable: ["d1", "d2"] }),
+      party("b", 1, { seats: 4, unavailable: ["d2", "d4"] }),
+      party("c", 1, { seats: 4, unavailable: ["d2", "d4"] }),
+      party("d", 1, { seats: 8, unavailable: ["d1", "d3", "d4"] }),
+      ...["e", "f", "g", "h"].map((id) => party(id, 1)),
+    ];
+    const settings = input(parties, { format: "new_tables", dateIds: ["d1", "d2", "d3", "d4"] });
+    for (const seed of [1, 2, 3, 42, 1000]) {
+      const draft = shuffle({ ...settings, seed });
+      const warnings = Object.values(draftWarnings(draft, settings).tables);
+      expect(warnings.flatMap((w) => w.backToBack)).toEqual([]);
+      expect(warnings.some((w) => w.overSeats || w.noHost)).toBe(false);
+    }
+  });
+
+  it("passes over hosts whose seats cannot take whole couples", () => {
+    const parties = [
+      party("a", 2, { seats: 8, unavailable: ["d1", "d2"] }),
+      party("b", 2, { seats: 5, unavailable: ["d1", "d2", "d4"] }),
+      party("c", 2, { seats: 7, unavailable: ["d1", "d2", "d4"] }),
+      party("d", 2, { seats: 8, unavailable: ["d2", "d4"] }),
+      party("e", 2, { seats: 12, unavailable: ["d1", "d3", "d4"] }),
+      party("f", 2, { seats: 4, unavailable: ["d2", "d3"] }),
+    ];
+    const settings = input(parties, { format: "new_tables", dateIds: ["d1", "d2", "d3", "d4"], tableSize: { min: 6, max: 12 } });
+    for (const seed of [1, 2, 3, 42, 1000]) {
+      const draft = shuffle({ ...settings, seed });
+      const warnings = Object.values(draftWarnings(draft, settings).tables);
+      expect(warnings.flatMap((w) => w.backToBack)).toEqual([]);
+      expect(warnings.some((w) => w.overSeats || w.noHost)).toBe(false);
+    }
   });
 });

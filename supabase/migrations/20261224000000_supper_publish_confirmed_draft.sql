@@ -287,17 +287,24 @@ begin
     _kept := _kept || _table;
 
     _party_ids := array(select x::uuid from jsonb_array_elements_text(_entry -> 'partyIds') as x);
-    -- The host of a supper already held leaves rather than losing the seat,
-    -- which would clear that supper's host.
-    update public.supper_seats st
-       set left_at = pg_catalog.now()
-     where st.table_id = _table and st.org_id = _org and st.left_at is null
-       and not (st.party_id = any (_party_ids))
-       and exists (
-         select 1 from public.suppers d
-         where d.table_id = _table and d.org_id = _org and d.host_party_id = st.party_id
-           and d.starts_at <= pg_catalog.now()
-       );
+    -- At a table with a supper held, a party leaves rather than losing the
+    -- seat, which would take that supper's host and bring list with it. What
+    -- it was to bring to suppers still to come goes.
+    with gone as (
+      update public.supper_seats st
+         set left_at = pg_catalog.now()
+       where st.table_id = _table and st.org_id = _org and st.left_at is null
+         and not (st.party_id = any (_party_ids))
+         and exists (
+           select 1 from public.suppers d
+           where d.table_id = _table and d.org_id = _org and d.starts_at <= pg_catalog.now()
+         )
+      returning st.party_id
+    )
+    delete from public.supper_contributions c
+    using public.suppers d, gone
+    where c.supper_id = d.id and c.party_id = gone.party_id and c.org_id = _org
+      and d.org_id = _org and d.table_id = _table and d.starts_at > pg_catalog.now();
     delete from public.supper_seats st
      where st.table_id = _table and st.org_id = _org and st.left_at is null
        and not (st.party_id = any (_party_ids));

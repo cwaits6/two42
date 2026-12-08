@@ -224,14 +224,6 @@ export function moveChoices(tables: DraftTable[], from: DraftTable, names: Recor
     ]);
 }
 
-/** Reads a moveChoices value back; a new-tables key carries its own colon ("dateId:2"), party ids do not. */
-export function parseMoveChoice(choice: string): { kind: "move" | "swap"; key: string; other: string } {
-  const rest = choice.slice(choice.indexOf(":") + 1);
-  if (choice.startsWith("move:")) return { kind: "move", key: rest, other: "" };
-  const cut = rest.lastIndexOf(":");
-  return { kind: "swap", key: rest.slice(0, cut), other: rest.slice(cut + 1) };
-}
-
 /** Why publish is held, and the leader's warnings, in the web's words. */
 export const BLOCKED = "Every supper needs a host, and every date needs tables, before you can publish.";
 export const NO_DRAFT = "Shuffle to make a draft of the tables. Only leaders see it until you publish.";

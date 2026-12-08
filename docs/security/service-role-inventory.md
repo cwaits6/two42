@@ -1314,7 +1314,9 @@ revoked from `public` and `anon`; none takes an org.
   lock and never written, and a difference (or no stored row) raises `SC006`
   with nothing written; a call without it publishes the stored draft as
   before. A table may list no parties only when every supper it sits on has
-  been held. Tables, seats and suppers are
+  been held. A party moved off a table with a held supper has its seat marked
+  left, not deleted, and loses only what it was to bring to that table's
+  suppers still to come. Tables, seats and suppers are
   written in one transaction under locks on the rotation, its parties and the
   draft, so a sign-up, withdrawal or draft save waits for it or lands before
   its checks; the rotation's status update must touch exactly one row, and it returns the people whose tables or hosts changed, for the

@@ -6,7 +6,9 @@ import { NEW_ROTATION } from "@/shared/rotationValues";
 
 import { formSetup, rotationColumns, rotationErrors } from "./rotationForm";
 import { removePartyCopy, rotationPage } from "./rotationPage";
-import { moveChoices, parseMoveChoice, tablesSetup, waitingList } from "./tablesView";
+import { parseMoveChoice } from "@/shared/supperShuffle";
+
+import { moveChoices, tablesSetup, waitingList } from "./tablesView";
 
 const viewer = { userId: "a0000000-0000-0000-0000-000000000116", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const groupA = { groupId: DEMO_GROUPS[0].id, isLeader: true, permissions: [] } as unknown as GroupMembership;
