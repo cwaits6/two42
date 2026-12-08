@@ -1,10 +1,13 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { LessonDetail } from "@/screens/LessonDetail";
 import { library, type Library } from "@/screens/lessonLibrary";
+import { canEditLesson, managesLessons } from "@/screens/lessons/lessonRules";
+import { lessonNoticeFor, lessonSession, useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
+import { Notice } from "@/screens/supperClub/Notice";
 import { LessonPoster } from "@/screens/LessonPoster";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
@@ -20,14 +23,23 @@ import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-type Shown = "series" | "all";
+type Shown = "series" | "all" | "needs-summary";
 
 const VIEWS: { value: Shown; label: string }[] = [
   { value: "series", label: "By series" },
   { value: "all", label: "All lessons" },
 ];
 
-function MostRecent({ latest, onOpen }: { latest: NonNullable<Library["latest"]>; onOpen: () => void }) {
+function MostRecent({
+  latest,
+  onOpen,
+  onEdit,
+}: {
+  latest: NonNullable<Library["latest"]>;
+  onOpen: () => void;
+  /** Left out for anyone the web offers no Edit. */
+  onEdit?: () => void;
+}) {
   const { lesson, meta } = latest;
   return (
     <Card style={styles.latest}>
@@ -56,12 +68,25 @@ function MostRecent({ latest, onOpen }: { latest: NonNullable<Library["latest"]>
           </Text>
         </View>
       ) : null}
-      <Button
-        label="View lesson"
-        accessibilityLabel={`View lesson ${lesson.title}`}
-        onPress={onOpen}
-        testID="view-latest-lesson"
-      />
+      <AdaptiveRow style={styles.actions}>
+        <Button
+          label="View lesson"
+          accessibilityLabel={`View lesson ${lesson.title}`}
+          onPress={onOpen}
+          testID="view-latest-lesson"
+          style={adaptiveText}
+        />
+        {onEdit ? (
+          <Button
+            kind="secondary"
+            label="Edit"
+            accessibilityLabel={`Edit ${lesson.title}`}
+            onPress={onEdit}
+            testID="edit-latest-lesson"
+            style={adaptiveText}
+          />
+        ) : null}
+      </AdaptiveRow>
     </Card>
   );
 }
@@ -83,28 +108,76 @@ export default function Lessons() {
     setRefreshes((n) => n + 1);
   };
   const openSeries = (id: string) => router.push(`${base}/series/${id}` as Href);
+  const manages = managesLessons(group);
+  const session = useRefreshOnLessonWrite(refreshAll);
+  // A line from an earlier visit says nothing about this one.
+  useEffect(() => () => lessonSession.say(null), []);
+  const addLesson = () => router.push(`${base}/lesson-form` as Href);
+  const addSeries = () => router.push(`${base}/series-form` as Href);
+  const editLesson = (id: string) => router.push({ pathname: `${base}/lesson-form`, params: { id } } as Href);
   const page = state.status === "ready" && state.data.lessons.length > 0 ? library(state.data.lessons, state.data.series) : null;
+  const views = manages && page ? [...VIEWS, { value: "needs-summary" as const, label: `Needs summary (${page.awaiting.length})` }] : VIEWS;
+  const showing = shown === "needs-summary" && !manages ? "series" : shown;
+  const latest = page?.latest ?? null;
 
   return (
     <>
       <Stack.Screen options={{ title: "Lessons" }} />
+      {manages ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon="plus" accessibilityLabel="Add">
+            <Stack.Toolbar.MenuAction icon="play.rectangle" onPress={addLesson}>
+              Add lesson
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon="square.stack" onPress={addSeries}>
+              Add series
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      ) : null}
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
           {`Recordings and lesson summaries from ${group.name}.`}
         </Text>
+        <Notice notice={lessonNoticeFor(session, group.groupId)} />
+        {manages ? (
+          <RowGroup>
+            <Row
+              icon="square.stack"
+              label="Series"
+              detail="Lessons grouped under one title and teacher."
+              onPress={() => router.push(`${base}/series` as Href)}
+              testID="lessons-manage-series"
+            />
+          </RowGroup>
+        ) : null}
         {state.status === "loading" ? <Loading label="Loading lessons" /> : null}
         {state.status === "failed" ? <Failed what="lessons" reference={state.reference} onRetry={reload} /> : null}
-        {state.status === "ready" && !page ? <Empty message="No lessons yet." /> : null}
+        {state.status === "ready" && !page ? (
+          <Empty message="No lessons yet." action={manages ? { label: "Add lesson", onPress: addLesson } : undefined} />
+        ) : null}
         {page ? (
           <ListDetail
             wide={selection.wide}
             placeholder="Choose a lesson to see it here."
             list={
               <View style={styles.list}>
-                {page.latest ? <MostRecent latest={page.latest} onOpen={() => selection.open(page.latest!.lesson.id)} /> : null}
-                <Segmented options={VIEWS} value={shown} onChange={setShown} />
-                {shown === "all" ? (
+                {latest ? (
+                  <MostRecent
+                    latest={latest}
+                    onOpen={() => selection.open(latest.lesson.id)}
+                    onEdit={canEditLesson(group, viewer.userId, latest.lesson) ? () => editLesson(latest.lesson.id) : undefined}
+                  />
+                ) : null}
+                <Segmented options={views} value={showing} onChange={setShown} />
+                {showing === "all" ? (
                   <LessonRows lessons={page.all} selected={selection.selected} onOpen={selection.open} />
+                ) : showing === "needs-summary" ? (
+                  page.awaiting.length > 0 ? (
+                    <LessonRows lessons={page.awaiting} selected={selection.selected} onOpen={selection.open} />
+                  ) : (
+                    <Empty message="Every lesson has a summary." />
+                  )
                 ) : (
                   <>
                     {page.currentSeries.map(({ series, detail, lessons }) => (
@@ -174,4 +247,5 @@ const styles = StyleSheet.create({
   latestText: { gap: space.xs },
   section: { gap: space.md },
   sectionHead: { gap: space.md },
+  actions: { gap: space.md },
 });

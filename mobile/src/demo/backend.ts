@@ -31,6 +31,7 @@ import type { LeaderEntry } from "@/shared/aboutChanges";
 import { failureMessage } from "@/shared/errorCopy";
 import { creationActionFor, groupCreationErrorMessage } from "@/shared/groupCreation";
 import { joinErrorMessage, type DiscoverableGroup } from "@/shared/joining";
+import { displayName, initials } from "@/shared/names";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import { buildExceptionMap, expandOccurrences } from "@/shared/recurrence";
 import { dayKey } from "@/shared/zone";
@@ -46,8 +47,8 @@ import {
 } from "./directoryExtras";
 import { DEMO_ADMIN_ID, DEMO_ORG, demoPhotoLinks, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
-import { demoGive } from "./seedGiving";
-import { demoLesson, demoLessons, demoSeries } from "./seedLessons";
+import { createDemoGiving } from "./seedGiving";
+import { createDemoLessons } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount } from "./account";
 import { createDemoPeople, demoGroupLabels } from "./people";
@@ -641,6 +642,9 @@ export function createDemoBackend(): Backend {
     return edited !== undefined ? edited : demoStoredPhoto(id);
   };
   const inGroup = (groupId: string) => everyone().filter((p) => groupsOf(p).some((g) => g.id === groupId));
+  /** A leader holds every permission; anyone else only those Group settings gave them. */
+  const managesWith = (groupId: string, permission: GroupPermission) =>
+    managesIn(groupId) || (savedGrants.get(`${groupId}:${me().id}`) ?? []).includes(permission);
   const peopleIn = (householdId: string) =>
     [
       ...DEMO_PEOPLE.filter((p) => p.family_id === householdId).map((p) => ({
@@ -715,6 +719,19 @@ export function createDemoBackend(): Backend {
     }),
     ...createDemoSupper(() => me().id),
     ...createDemoEventWrites(events),
+    ...createDemoLessons({ me: () => me().id, manages: managesWith }),
+    ...createDemoGiving({
+      me: () => me().id,
+      timeZone: ZONE,
+      manages: managesWith,
+      steward: (id) => ({ id, ...named(id), avatar_url: photoOf(id) }),
+      members: (groupId) =>
+        inGroup(groupId)
+          .filter((p) => !!p.email)
+          .map((p) => ({ p, name: named(p.id) }))
+          .sort((a, b) => (a.name.last_name ?? "").localeCompare(b.name.last_name ?? "") || (a.name.first_name ?? "").localeCompare(b.name.first_name ?? ""))
+          .map(({ p, name }) => ({ id: p.id, name: displayName(name), initials: initials(name), photo: photoOf(p.id) })),
+    }),
     ...createDemoLinks(
       {
         signedIn: () => !!state.session,
@@ -1390,10 +1407,6 @@ export function createDemoBackend(): Backend {
 
     discoveryOn: async () => true,
 
-    async give(_viewer, group) {
-      return demoGive(group.groupId, (id) => ({ id, ...named(id), avatar_url: photoOf(id) }));
-    },
-
     // The seed names a household by its last name alone; a household added in setup is "<last name> Family".
     async findHouseholds(lastName) {
       const wanted = lastName.trim().toLowerCase();
@@ -1567,18 +1580,6 @@ export function createDemoBackend(): Backend {
     async saveHouseholdPerson(personId, edit) {
       personEdits.set(personId, edit);
       return { ok: true };
-    },
-
-    async lessons(_viewer, groupId) {
-      return demoLessons(groupId);
-    },
-
-    async lesson(_viewer, groupId, id) {
-      return demoLesson(groupId, id);
-    },
-
-    async lessonSeries(_viewer, groupId, id) {
-      return demoSeries(groupId, id);
     },
 
     // The seed church's settings: groups are listed, and a member asks a church admin for a new one.

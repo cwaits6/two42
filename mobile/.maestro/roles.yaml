@@ -58,8 +58,13 @@ appId: app.two42.mobile
     file: give.yaml
     env:
       SHOT: ${SHOT}
-# A leader and a church admin get the same read-only Lessons a member does.
-- runFlow: lessons.yaml
+      ROLE: ${ROLE}
+# A leader and a church admin also get Add lesson, Series and Needs summary.
+- runFlow:
+    file: lessons.yaml
+    env:
+      SHOT: ${SHOT}
+      ROLE: ${ROLE}
 - tapOn:
     id: "profile-button"
 - extendedWaitUntil:

@@ -183,8 +183,13 @@ appId: app.two42.mobile
     file: give.yaml
     env:
       SHOT: ${SHOT}
+      ROLE: member
 # Lessons opens in the app: its list, a lesson and a series.
-- runFlow: lessons.yaml
+- runFlow:
+    file: lessons.yaml
+    env:
+      SHOT: ${SHOT}
+      ROLE: member
 # The photo in the header opens the profile menu as a sheet over the tab.
 - tapOn:
     id: "profile-button"

@@ -14,12 +14,24 @@ import { backend } from "@/services";
 const mockPush = jest.fn();
 let mockWidth = 390;
 
-jest.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
-  useRouter: () => ({ push: mockPush }),
-  useIsFocused: () => true,
-  useLocalSearchParams: () => ({ id: "x1" }),
-}));
+jest.mock("expo-router", () => {
+  const { Pressable, Text } = jest.requireActual("react-native");
+  const Toolbar = ({ children }: { children: React.ReactNode }) => children;
+  const Item = (props: { children?: string; onPress?: () => void; accessibilityLabel?: string }) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={props.accessibilityLabel ?? props.children} onPress={props.onPress}>
+      <Text>{props.children ?? ""}</Text>
+    </Pressable>
+  );
+  Toolbar.Button = Item;
+  Toolbar.Menu = ({ children }: { children: React.ReactNode }) => children;
+  Toolbar.MenuAction = Item;
+  return {
+    Stack: { Screen: () => null, Toolbar },
+    useRouter: () => ({ push: mockPush }),
+    useIsFocused: () => true,
+    useLocalSearchParams: () => ({ id: "x1" }),
+  };
+});
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "opened" })) }));
 jest.mock("@/services", () => ({ backend: { lessons: jest.fn(), lesson: jest.fn(), lessonSeries: jest.fn() } }));
@@ -46,6 +58,7 @@ const lesson = (id: string, over: Partial<Lesson> = {}): Lesson => ({
   lecture_date: null,
   summary: null,
   series_id: null,
+  created_by: null,
   ...over,
 });
 const romans: LessonSeries = { id: "s1", name: "Romans", teacher: "Ada Teacher", is_archived: false };
@@ -138,9 +151,48 @@ describe("the Lessons list", () => {
     expect(screen.getByText("Added since.")).toBeTruthy();
   });
 
-  it("is the same list for a leader: adding and editing stay on the web", async () => {
-    await show(<Lessons />, group({ isLeader: true, permissions: ["lessons"] }));
-    for (const label of [/Add lesson/, /Manage series/, /Edit/, /Needs summary/]) expect(screen.queryByText(label)).toBeNull();
+  it("offers a member no way to add, edit or manage lessons", async () => {
+    await show(<Lessons />);
+    for (const label of [/Add lesson/, /Add series/, /^Series$/, /^Edit$/, /Needs summary/]) expect(screen.queryByText(label)).toBeNull();
+  });
+
+  it("gives whoever manages lessons Add lesson, Add series, Series, Edit and Needs summary", async () => {
+    await show(<Lessons />, group({ permissions: ["lessons"] }));
+    await fireEvent.press(screen.getByText("Add lesson"));
+    expect(mockPush).toHaveBeenLastCalledWith("/g/g1/group/lessons/lesson-form");
+    await fireEvent.press(screen.getByText("Add series"));
+    expect(mockPush).toHaveBeenLastCalledWith("/g/g1/group/lessons/series-form");
+    await fireEvent.press(screen.getByTestId("lessons-manage-series"));
+    expect(mockPush).toHaveBeenLastCalledWith("/g/g1/group/lessons/series");
+    await fireEvent.press(screen.getByLabelText("Edit Lesson l2"));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/lessons/lesson-form", params: { id: "l2" } });
+    await fireEvent.press(screen.getByText("Needs summary (3)"));
+    expect(screen.getByLabelText("Lesson l1, Romans · Part 1 · May 31, 2026")).toBeTruthy();
+    expect(screen.queryByLabelText(/^Lesson l2/)).toBeNull();
+  });
+
+  it("gives a lesson's creator Edit on it, and nothing else", async () => {
+    jest.mocked(backend.lessons).mockResolvedValue({
+      lessons: [{ ...lessons[0], created_by: "u1" }, ...lessons.slice(1)],
+      series: [romans, psalms],
+    });
+    await show(<Lessons />);
+    expect(screen.getByLabelText("Edit Lesson l2")).toBeTruthy();
+    for (const label of [/Add lesson/, /Add series/, /Needs summary/]) expect(screen.queryByText(label)).toBeNull();
+  });
+
+  it("says every lesson has a summary when none is waiting", async () => {
+    jest.mocked(backend.lessons).mockResolvedValue({ lessons: [lessons[0]], series: [romans] });
+    await show(<Lessons />, group({ isLeader: true }));
+    await fireEvent.press(screen.getByText("Needs summary (0)"));
+    expect(screen.getByText("Every lesson has a summary.")).toBeTruthy();
+  });
+
+  it("carries Add lesson in the empty state for whoever manages lessons", async () => {
+    jest.mocked(backend.lessons).mockResolvedValue({ lessons: [], series: [] });
+    await show(<Lessons />, group({ isLeader: true }));
+    expect(screen.getByText("No lessons yet.")).toBeTruthy();
+    expect(screen.getAllByText("Add lesson").length).toBe(2);
   });
 
   it("says so when the group has no lessons, even with a series", async () => {

@@ -1,3 +1,4 @@
+import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -13,6 +14,8 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { lessonPage, type Recording } from "./lessonLibrary";
+import { canEditLesson } from "./lessons/lessonRules";
+import { useRefreshOnLessonWrite } from "./lessons/lessonSession";
 import { LessonPoster } from "./LessonPoster";
 import { LessonRows } from "./LessonRow";
 import { watchLesson } from "./watchLesson";
@@ -43,11 +46,14 @@ export function LessonBody({
   read,
   onOpenLesson,
   onOpenSeries,
+  onEdit,
 }: {
   read: LessonRead;
   onOpenLesson: (id: string) => void;
   /** Left out where the series' own page is already the one open. */
   onOpenSeries?: (id: string) => void;
+  /** Edit lesson under the heading, for whoever may edit it where the header isn't the lesson's own. */
+  onEdit?: () => void;
 }) {
   const { lesson, series } = read;
   const page = lessonPage(read);
@@ -79,6 +85,17 @@ export function LessonBody({
           </Text>
         ) : null}
       </View>
+
+      {onEdit ? (
+        <Button
+          kind="secondary"
+          label="Edit lesson"
+          accessibilityLabel={`Edit ${lesson.title}`}
+          onPress={onEdit}
+          style={styles.edit}
+          testID="edit-lesson"
+        />
+      ) : null}
 
       <RecordingCard recording={page.recording} />
 
@@ -118,19 +135,24 @@ export function LessonDetail({
   refreshes = 0,
   onOpenLesson,
   onOpenSeries,
+  editInHeader = false,
 }: {
   id: string;
   /** Counts the list's pulls to refresh, so a lesson open beside it refreshes with it. */
   refreshes?: number;
   onOpenLesson: (id: string) => void;
   onOpenSeries?: (id: string) => void;
+  /** On the lesson's own page, Edit sits in the header; beside a list, it sits on the lesson. */
+  editInHeader?: boolean;
 }) {
   const { viewer, group } = useGroup();
+  const router = useRouter();
   const { state, reload, refresh } = useLoad(
     () => backend.lesson(viewer, group.groupId, id),
     [group.groupId, id],
     "/g/[groupId]/lessons/[id]",
   );
+  useRefreshOnLessonWrite(refresh);
   const pulled = useRef(refreshes);
   useEffect(() => {
     if (pulled.current === refreshes) return;
@@ -140,13 +162,29 @@ export function LessonDetail({
   if (state.status === "loading") return <Loading rows={1} label="Loading the lesson" />;
   if (state.status === "failed") return <Failed what="this lesson" reference={state.reference} onRetry={reload} />;
   if (!state.data) return <Empty message="This lesson isn’t available. It may have been deleted." />;
-  return <LessonBody read={state.data} onOpenLesson={onOpenLesson} onOpenSeries={onOpenSeries} />;
+  const read = state.data;
+  const edit = canEditLesson(group, viewer.userId, read.lesson)
+    ? () => router.push({ pathname: `/g/${group.groupId}/group/lessons/lesson-form`, params: { id: read.lesson.id } } as Href)
+    : undefined;
+  return (
+    <>
+      {editInHeader && edit ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button accessibilityLabel="Edit lesson" onPress={edit}>
+            Edit
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
+      <LessonBody read={read} onOpenLesson={onOpenLesson} onOpenSeries={onOpenSeries} onEdit={editInHeader ? undefined : edit} />
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
   body: { gap: space.xl },
   heading: { gap: space.sm },
   seriesLink: { alignSelf: "flex-start", paddingHorizontal: 0 },
+  edit: { alignSelf: "flex-start" },
   recording: { gap: space.md },
   unavailable: { alignItems: "center", paddingVertical: space.xl },
   section: { gap: space.md },

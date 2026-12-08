@@ -80,6 +80,7 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/labelForm.ts": "app/g/[groupId]/settings/labels/labelForm.ts",
   "shared/labelsCopy.ts": "app/g/[groupId]/settings/labels/LabelsManager.tsx",
   "shared/lastLeader.ts": "lib/groups/lastLeader.ts",
+  "shared/lessonDraft.ts": "app/g/[groupId]/lectures/lessonDraft.ts",
   "shared/lessons.ts": "lib/lessons.ts",
   "shared/liveDetails.ts": "components/directory/liveDetails.ts",
   "shared/livePlan.ts": "lib/integrations/records/livePlan.ts",

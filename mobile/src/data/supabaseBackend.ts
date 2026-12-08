@@ -63,6 +63,8 @@ import { readEmailReach, readPrayerTeamId, readServingStats, readTeamRoster, rea
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseEventWrites } from "./eventWrites";
+import { createSupabaseFundWrites } from "./fundWrites";
+import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
@@ -785,5 +787,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseGroupSettings(client),
+    ...createSupabaseLessonWrites(client),
+    ...createSupabaseFundWrites(client),
   };
 }

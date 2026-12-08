@@ -1,5 +1,5 @@
 // Copied from lib/lessons.ts in the web app; keep the two in step.
-// Holds the members the app uses: the web's player address and its leader-only summary check are left out.
+// Holds the members the app uses: the web's player address is left out.
 
 // A lesson date is a calendar date with no time of day. Reading it as UTC
 // midnight and formatting in UTC keeps it the same day on every server.
@@ -68,6 +68,10 @@ export function seriesDateRange(
   if (!isPast) return `${start} – present`;
   const end = formatMonthYear(dated[dated.length - 1].lecture_date!);
   return end === start ? start : `${start} – ${end}`;
+}
+
+export function needsSummary(summary: string | null): boolean {
+  return !summary || summary.trim() === "";
 }
 
 /** The URL when it is http(s), otherwise null: stored links reach href and src. */
