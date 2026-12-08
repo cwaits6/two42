@@ -213,9 +213,21 @@ export function TablesEditor({
       return;
     }
     try {
-      const res = await fetch(`/api/supper-club/rotations/${rotationId}/publish`, { method: "POST" });
-      const body = (await res.json().catch(() => null)) as ({ error?: string; changed: number } & EmailOutcome) | null;
+      // The draft confirmed: publish refuses when the stored one differs.
+      const res = await fetch(`/api/supper-club/rotations/${rotationId}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft }),
+      });
+      const body = (await res.json().catch(() => null)) as
+        | ({ error?: string; tablesChanged?: boolean; changed: number } & EmailOutcome)
+        | null;
       setPublishing(false);
+      if (res.status === 409 && body?.tablesChanged) {
+        toast.error(body.error ?? failureMessage("publish the tables", res.status));
+        router.refresh();
+        return;
+      }
       if (!res.ok || !body) {
         toast.error(res.status === 400 ? (body?.error ?? failureMessage("publish the tables")) : failureMessage("publish the tables", res.status));
         return;
@@ -289,7 +301,7 @@ export function TablesEditor({
             </p>
             <ul className="divide-y divide-border rounded-xl border border-border">
               {waiting.map(({ dateId, party }) => {
-                const room = tablesWithRoom(draft!, party, byId, tableSize.max, dateIds, future).filter(
+                const room = tablesWithRoom(draft!, party, byId, tableSize.max, dateIds, future, held).filter(
                   (t) => t.rotationDateId === dateId
                 );
                 return (
@@ -304,7 +316,7 @@ export function TablesEditor({
                         label="Seat at"
                         items={room.map((t) => ({
                           value: t.key,
-                          label: `Table ${tableNumber(t)} (${freeSeats(t, byId, tableSize.max, future)} free)`,
+                          label: `Table ${tableNumber(t)} (${freeSeats(t, byId, tableSize.max, future, held)} free)`,
                         }))}
                         value={null}
                         placeholder="Choose a table"
@@ -370,42 +382,49 @@ export function TablesEditor({
                         ))}
                       </ul>
                     )}
-                    <ul className="divide-y divide-border rounded-xl border border-border">
-                      {t.partyIds.map((id) => {
-                        const moves: Option[] = others.flatMap((o) => [
-                          { value: `move:${o.key}`, label: `Move to Table ${tables.indexOf(o) + 1}` },
-                          ...o.partyIds.map((other) => ({
-                            value: `swap:${o.key}:${other}`,
-                            label: `Swap with ${names[other] ?? "party"} (Table ${tables.indexOf(o) + 1})`,
-                          })),
-                        ]);
-                        const hosting = t.hosts.some((h) => h.partyId === id);
-                        return (
-                          <li key={id} className="space-y-3 p-4">
-                            <p className="text-lg font-semibold">
-                              {names[id]}
-                              {hosting && <span className="ml-2 text-base font-normal text-brand-primary-text">Host</span>}
-                            </p>
-                            {others.length > 0 && (
-                              <OptionSelect
-                                id={`move-${t.key}-${id}`}
-                                label="Move or swap"
-                                items={moves}
-                                value={null}
-                                placeholder="Choose"
-                                disabled={saving || publishing}
-                                onChange={(choice) => {
-                                  const [kind, key, other] = choice.split(":");
-                                  void save(
-                                    kind === "move" ? moveParty(draft!, t.key, id, key) : swapParties(draft!, t.key, id, key, other)
-                                  );
-                                }}
-                              />
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                    {t.partyIds.length === 0 && (
+                      <p className="text-lg text-muted-foreground">
+                        Everyone at this table withdrew after {t.rotationDateId ? "its supper" : "its suppers"}.
+                      </p>
+                    )}
+                    {t.partyIds.length > 0 && (
+                      <ul className="divide-y divide-border rounded-xl border border-border">
+                        {t.partyIds.map((id) => {
+                          const moves: Option[] = others.flatMap((o) => [
+                            { value: `move:${o.key}`, label: `Move to Table ${tables.indexOf(o) + 1}` },
+                            ...o.partyIds.map((other) => ({
+                              value: `swap:${o.key}:${other}`,
+                              label: `Swap with ${names[other] ?? "party"} (Table ${tables.indexOf(o) + 1})`,
+                            })),
+                          ]);
+                          const hosting = t.hosts.some((h) => h.partyId === id);
+                          return (
+                            <li key={id} className="space-y-3 p-4">
+                              <p className="text-lg font-semibold">
+                                {names[id]}
+                                {hosting && <span className="ml-2 text-base font-normal text-brand-primary-text">Host</span>}
+                              </p>
+                              {others.length > 0 && (
+                                <OptionSelect
+                                  id={`move-${t.key}-${id}`}
+                                  label="Move or swap"
+                                  items={moves}
+                                  value={null}
+                                  placeholder="Choose"
+                                  disabled={saving || publishing}
+                                  onChange={(choice) => {
+                                    const [kind, key, other] = choice.split(":");
+                                    void save(
+                                      kind === "move" ? moveParty(draft!, t.key, id, key) : swapParties(draft!, t.key, id, key, other, byId)
+                                    );
+                                  }}
+                                />
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                     {cantHostDates.map((h) => {
                       const date = dateLabel.get(h.rotationDateId) ?? "this date";
                       const absent = cantHost[supperKey(t.tableId!, h.rotationDateId)];
@@ -457,7 +476,7 @@ export function TablesEditor({
                               size="lg"
                               disabled={saving || publishing}
                               onClick={() => {
-                                const moved = moveGuests(draft!, t.key, byId, tableSize.max, pastPairs);
+                                const moved = moveGuests(draft!, t.key, byId, tableSize.max, pastPairs, held);
                                 if (moved.draft === draft) {
                                   toast.error(
                                     moved.noOtherTable

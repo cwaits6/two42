@@ -6,9 +6,15 @@ import { supperClubRefusal, serverError } from "@/lib/supperClub/routeErrors";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 
-/** Publishes the rotation's saved draft, then emails each person whose tables changed. */
-export async function POST(_request: Request, { params }: { params: Promise<{ rotationId: string }> }) {
+/**
+ * Publishes the rotation's saved draft, then emails each person whose tables
+ * changed. A body naming the `draft` the leader confirmed publishes only when
+ * the saved draft is still that one; a request with no body publishes the
+ * saved draft as it is, as builds of the app before that check do.
+ */
+export async function POST(request: Request, { params }: { params: Promise<{ rotationId: string }> }) {
   const { rotationId } = await params;
   if (!isUuid(rotationId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -20,7 +26,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ro
   const orgId = await resolveRequestOrgId(supabase, { label: "Supper club publish" });
   if (!orgId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data, error } = await supabase.rpc("supper_tables_publish", { _rotation_id: rotationId });
+  const body = (await request.json().catch(() => null)) as { draft?: unknown } | null;
+  const named = body !== null && typeof body === "object" && "draft" in body;
+  const draft = named ? body.draft : undefined;
+  if (named && (draft === null || typeof draft !== "object" || Array.isArray(draft))) {
+    return NextResponse.json({ error: "Check the tables and try again." }, { status: 400 });
+  }
+
+  const { data, error } = await supabase.rpc(
+    "supper_tables_publish",
+    named ? { _rotation_id: rotationId, _draft: draft as Json } : { _rotation_id: rotationId }
+  );
   if (error) {
     const refused = supperClubRefusal(error);
     if (refused) return refused;

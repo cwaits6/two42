@@ -14,6 +14,7 @@ import { DEMO_SUPPER, DEMO_SUPPER_ACCOUNTS, type DemoSupperStore } from "./suppe
 const ZONE = "America/New_York";
 const SENT = { sent: 0, unsent: false };
 const DATE_HAPPENED = "A date whose suppers have happened stays.";
+const TABLES_CHANGED = "The tables changed since you confirmed them. Check them and publish again.";
 const ANOTHER_ROTATION = "Another rotation in this group is taking sign-ups or running.";
 
 type Extra = Omit<LeaderRotation, "id" | "title" | "status" | "format" | "signup_closes_on" | "previous_rotation_id" | "bring_list_enabled">;
@@ -234,8 +235,11 @@ export function createDemoSupperLeader(store: DemoSupperStore): SupperLeaderBack
       return { ok: true };
     },
 
-    async supperPublish(rotationId) {
+    async supperPublish(rotationId, confirmed) {
       const rotation = store.rotations.find((r) => r.id === rotationId);
+      if (JSON.stringify(drafts.get(rotationId)) !== JSON.stringify(confirmed)) {
+        return { ok: false, message: TABLES_CHANGED, reload: true };
+      }
       const draft = parseDraft(drafts.get(rotationId));
       if (!rotation || !draft) return { ok: false, message: "Check the tables and try again." };
       const now = new Date().toISOString();

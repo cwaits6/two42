@@ -12,7 +12,7 @@ import { supperWhen, supperLengthLabel, FORMAT_LABELS, partyName } from "@/lib/s
 import { cantHostSuppers } from "@/lib/supperClub/attention";
 import { bringListFor } from "@/lib/supperClub/bringList";
 import { pastPairsFromHistory } from "@/lib/supperClub/history";
-import { supperKey, draftFromPublished, fitDraft, parseDraft, type Draft } from "@/lib/supperClub/shuffle";
+import { supperKey, draftFromPublished, fitDraft, parseDraft, withHeldTables, type Draft } from "@/lib/supperClub/shuffle";
 import { groupPath, isUuid } from "@/lib/groups/active";
 import { requireGroupPermission } from "@/lib/groups/server";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -54,7 +54,7 @@ export default async function TablesPage({ params }: { params: Promise<{ groupId
 
   const [data, { data: stored, error: draftError }, pastTables] = await Promise.all([
     loadRotationData(supabase, rotation.id),
-    supabase.from("supper_drafts").select("body").eq("rotation_id", rotation.id).maybeSingle(),
+    supabase.from("supper_drafts").select("body, updated_at").eq("rotation_id", rotation.id).maybeSingle(),
     loadPastTables(supabase, rotation),
   ]);
   const people = data ? await loadPeople(supabase, data.members.map((m) => m.profile_id)) : null;
@@ -88,16 +88,19 @@ export default async function TablesPage({ params }: { params: Promise<{ groupId
         0
       )
     : null;
-  const saved = stored ? parseDraft(stored.body) : null;
-  const shuffleable = shuffleParties(data);
-  const fit = (draft: Draft | null) =>
-    draft && fitDraft(draft, format, dates.map((d) => d.value), shuffleable.map((p) => p.id));
-  const initialDraft = fit(saved) ?? fit(fromPublished);
-  const addressOf = new Map(data.addresses.map((a) => [a.party_id, formatAddress(a)]));
   const now = new Date();
   const heldSuppers = data.suppers
     .filter((d) => new Date(d.starts_at) <= now)
     .map((d) => supperKey(d.table_id, d.rotation_date_id));
+  const held = new Set(heldSuppers);
+  const dateIds = dates.map((d) => d.value);
+  const parsed = stored ? parseDraft(stored.body) : null;
+  const saved = parsed && fromPublished ? withHeldTables(parsed, fromPublished, dateIds, held) : parsed;
+  const shuffleable = shuffleParties(data);
+  const fit = (draft: Draft | null) =>
+    draft && fitDraft(draft, format, dateIds, shuffleable.map((p) => p.id), held);
+  const initialDraft = fit(saved) ?? fit(fromPublished);
+  const addressOf = new Map(data.addresses.map((a) => [a.party_id, formatAddress(a)]));
   const futureSuppers = data.suppers.filter((d) => new Date(d.starts_at) > now);
   const cantHost = cantHostSuppers(futureSuppers, data.parties);
   const cantHostIds = new Set(cantHost.map((d) => d.id));
@@ -130,7 +133,9 @@ export default async function TablesPage({ params }: { params: Promise<{ groupId
           <TablesEditor
             // A publish that adds tables gives them new ids; remounting drops
             // the pre-publish draft, whose tables would publish as new again.
-            key={data.tables.map((t) => t.id).join(",")}
+            // A draft saved elsewhere remounts it too, so a refused publish
+            // shows the tables as they are now.
+            key={`${data.tables.map((t) => t.id).join(",")}|${stored?.updated_at ?? ""}`}
             groupId={group.id}
             rotationId={rotation.id}
             format={format}

@@ -46,8 +46,11 @@ export type SupperLeaderBackend = {
   /** Deletes a date through the web app, which deletes its suppers and emails their tables. */
   supperDateDelete(dateId: string): Promise<SupperEmailed>;
   supperDraftSave(viewer: Viewer, rotationId: string, groupId: string, draft: Draft): Promise<WriteResult>;
-  /** Publishes the saved draft through the web app, which emails each person whose table changed. */
-  supperPublish(rotationId: string): Promise<SupperEmailed>;
+  /**
+   * Publishes the saved draft through the web app, which emails each person
+   * whose table changed; refused with `reload` when the saved draft is no longer `draft`.
+   */
+  supperPublish(rotationId: string, draft: Draft): Promise<SupperEmailed>;
   supperHostingDetails(viewer: Viewer, details: HostingDetails): Promise<WriteResult>;
   supperPartyAdd(rotationId: string, profileIds: string[]): Promise<WriteResult>;
   /** Deletes the party while sign-ups are open; once tables are published it withdraws, which keeps its seats at suppers held. */

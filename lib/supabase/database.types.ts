@@ -3480,7 +3480,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
 "supper_tables_publish":
-{ Args: { "_rotation_id": string }; Returns: {
+{ Args: { "_draft"?: Json,"_rotation_id": string }; Returns: {
               "profile_id": string
             }[]
                            },

@@ -13,6 +13,7 @@ import {
   fitDraft,
   parseDraft,
   supperKey,
+  withHeldTables,
   type Draft,
   type DraftTable,
   type ShuffleParty,
@@ -83,7 +84,13 @@ export function tablesSetup(
         0,
       )
     : null;
-  const saved = read.draft ? parseDraft(read.draft) : null;
+  const time = now.getTime();
+  const heldSuppers = data.suppers
+    .filter((d) => new Date(d.starts_at).getTime() <= time)
+    .map((d) => supperKey(d.table_id, d.rotation_date_id));
+  const held = new Set(heldSuppers);
+  const parsed = read.draft ? parseDraft(read.draft) : null;
+  const saved = parsed && fromPublished ? withHeldTables(parsed, fromPublished, dateIds, held) : parsed;
   const parties = shuffleParties(data);
   const fit = (draft: Draft | null) =>
     draft &&
@@ -92,11 +99,8 @@ export function tablesSetup(
       format,
       dateIds,
       parties.map((p) => p.id),
+      held,
     );
-  const time = now.getTime();
-  const heldSuppers = data.suppers
-    .filter((d) => new Date(d.starts_at).getTime() <= time)
-    .map((d) => supperKey(d.table_id, d.rotation_date_id));
   const cantHost = cantHostSuppers(
     data.suppers.filter((d) => new Date(d.starts_at).getTime() > time),
     data.parties,

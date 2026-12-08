@@ -150,8 +150,10 @@ end $$;
 select ok(not has_function_privilege('anon', 'public.supper_my_party_ids()', 'execute'),
   'anon runs no Supper club policy helper');
 select ok(not has_function_privilege('anon', 'public.supper_party_create(uuid, uuid[])', 'execute')
-  and not has_function_privilege('anon', 'public.supper_tables_publish(uuid)', 'execute'),
+  and not has_function_privilege('anon', 'public.supper_tables_publish(uuid, jsonb)', 'execute'),
   'anon runs neither sign-up nor publish');
+select ok(has_function_privilege('authenticated', 'public.supper_tables_publish(uuid, jsonb)', 'execute'),
+  'a signed-in person may call publish, which checks who they are');
 select ok(not has_function_privilege('authenticated', 'public.supper_reminder_claim(uuid, uuid, date, timestamptz, uuid)', 'execute')
   and has_function_privilege('service_role', 'public.supper_reminder_claim(uuid, uuid, date, timestamptz, uuid)', 'execute'),
   'only the service key claims reminders');
@@ -1239,6 +1241,144 @@ select is(pg_temp.wrote('xb', format(
 delete from public.group_members where group_id = pg_temp.id('grp') and profile_id = pg_temp.id('u');
 select is((select count(*)::int from public.supper_party_members where rotation_id = pg_temp.id('rs') and profile_id = pg_temp.id('u')), 0,
   'leaving the group still takes a person out of an ended rotation''s party');
+
+-- ── Publishing the draft the leader confirmed ───────────────────────────────
+-- A rotation whose tables change each supper: h and h2 host, l and n are
+-- guests.
+do $$
+declare s uuid; e1 uuid; e2 uuid;
+begin
+  insert into public.supper_rotations (org_id, group_id, title, format, status, starts_on, ends_on, repeat_kind, repeat_weeks, weekday, signup_closes_on)
+  values (pg_temp.id('org_a'), pg_temp.id('grp'), 'Confirmed', 'new_tables', 'open', '2032-06-01', '2032-08-31', 'weeks', 4, 6, '2032-05-31')
+  returning id into s;
+  insert into public.supper_rotation_dates (org_id, rotation_id, group_id, starts_at)
+  values (pg_temp.id('org_a'), s, pg_temp.id('grp'), '2032-06-05 18:00-05') returning id into e1;
+  insert into public.supper_rotation_dates (org_id, rotation_id, group_id, starts_at)
+  values (pg_temp.id('org_a'), s, pg_temp.id('grp'), '2032-07-03 18:00-05') returning id into e2;
+  perform pg_temp.keep('cs', s::text);
+  perform pg_temp.keep('ce1', e1::text);
+  perform pg_temp.keep('ce2', e2::text);
+  perform pg_temp.keep('ch', pg_temp.party_of(s, array['h'], true));
+  perform pg_temp.keep('ch2', pg_temp.party_of(s, array['h2'], true));
+  perform pg_temp.keep('cg', pg_temp.party_of(s, array['l'], false));
+  perform pg_temp.keep('cn', pg_temp.party_of(s, array['n'], false));
+end $$;
+
+create function pg_temp.cs_table(_key text, _table uuid, _date text, _host text, _parties text[]) returns jsonb
+language sql stable as $$
+  select jsonb_build_object(
+    'key', _key,
+    'tableId', _table,
+    'rotationDateId', pg_temp.id(_date),
+    'partyIds', to_jsonb(array(select pg_temp.id(p)::text from unnest(_parties) p)),
+    'hosts', jsonb_build_array(jsonb_build_object(
+      'rotationDateId', pg_temp.id(_date), 'partyId', case when _host is null then null else pg_temp.id(_host) end)));
+$$;
+
+create function pg_temp.cs_body(_seed int, _tables jsonb) returns jsonb language sql as $$
+  select jsonb_build_object('version', 1, 'seed', _seed, 'tables', _tables);
+$$;
+
+create function pg_temp.cs_save(_body jsonb) returns void language sql as $$
+  insert into public.supper_drafts (org_id, rotation_id, group_id, body)
+  values (pg_temp.id('org_a'), pg_temp.id('cs'), pg_temp.id('grp'), _body)
+  on conflict (rotation_id) do update set body = excluded.body;
+$$;
+
+create function pg_temp.cs_publish(_draft jsonb) returns text language sql as $$
+  select pg_temp.read_as('l', format('select count(*) from public.supper_tables_publish(%L, %L::jsonb)', pg_temp.id('cs'), _draft));
+$$;
+
+select pg_temp.cs_save(pg_temp.cs_body(1, jsonb_build_array(
+  pg_temp.cs_table('a', null, 'ce1', 'ch', array['ch', 'cg']),
+  pg_temp.cs_table('b', null, 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', null, 'ce2', 'ch', array['ch', 'cn']),
+  pg_temp.cs_table('d', null, 'ce2', 'ch2', array['ch2', 'cg']))));
+-- Another leader's save after this one confirmed: same tables, other seed.
+select is(pg_temp.cs_publish(pg_temp.cs_body(2, jsonb_build_array(
+  pg_temp.cs_table('a', null, 'ce1', 'ch', array['ch', 'cg']),
+  pg_temp.cs_table('b', null, 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', null, 'ce2', 'ch', array['ch', 'cn']),
+  pg_temp.cs_table('d', null, 'ce2', 'ch2', array['ch2', 'cg'])))), 'SC006',
+  'publishing a draft other than the one saved is refused');
+select is((select status from public.supper_rotations where id = pg_temp.id('cs')), 'open',
+  'and the rotation is not published');
+select is((select count(*)::int from public.supper_tables where rotation_id = pg_temp.id('cs')), 0,
+  'nor are any of its tables');
+select is((select count(*)::int from public.supper_seats s join public.supper_parties p on p.id = s.party_id
+           where p.rotation_id = pg_temp.id('cs')), 0,
+  'nor anyone seated');
+select is((select count(*)::int from public.supper_drafts where rotation_id = pg_temp.id('cs')), 1,
+  'and the saved draft stays');
+
+-- The confirmed draft compares as JSON, so the order of its keys does not matter.
+select is(pg_temp.cs_publish(
+  (select jsonb_build_object('tables', body -> 'tables', 'seed', body -> 'seed', 'version', body -> 'version')
+   from public.supper_drafts where rotation_id = pg_temp.id('cs'))), '4',
+  'publishing the draft saved publishes it');
+select is((select status from public.supper_rotations where id = pg_temp.id('cs')), 'published', 'the rotation is published');
+select is(pg_temp.cs_publish(pg_temp.cs_body(1, '[]')), 'SC006',
+  'naming a draft when none is saved is refused');
+
+select pg_temp.keep('cta', (select table_id::text from public.suppers where rotation_date_id = pg_temp.id('ce1') and host_party_id = pg_temp.id('ch')));
+select pg_temp.keep('ctb', (select table_id::text from public.suppers where rotation_date_id = pg_temp.id('ce1') and host_party_id = pg_temp.id('ch2')));
+select pg_temp.keep('ctc', (select table_id::text from public.suppers where rotation_date_id = pg_temp.id('ce2') and host_party_id = pg_temp.id('ch')));
+select pg_temp.keep('ctd', (select table_id::text from public.suppers where rotation_date_id = pg_temp.id('ce2') and host_party_id = pg_temp.id('ch2')));
+select pg_temp.keep('csa', (select id::text from public.suppers where table_id = pg_temp.id('cta')));
+
+-- Table a's supper happens, then everyone at it withdraws.
+-- Moving a supper clears its replies, so the reply is written after.
+update public.suppers set starts_at = now() - interval '1 day' where id = pg_temp.id('csa');
+insert into public.supper_replies (org_id, supper_id, profile_id, status)
+values (pg_temp.id('org_a'), pg_temp.id('csa'), pg_temp.id('l'), 'going');
+select is(pg_temp.wrote('h', format('update public.supper_parties set status = ''withdrawn'' where id = %L', pg_temp.id('ch'))), '1',
+  'the host of a supper that has happened withdraws');
+select is(pg_temp.wrote('l', format('update public.supper_parties set status = ''withdrawn'' where id = %L', pg_temp.id('cg'))), '1',
+  'and so does everyone else at that table');
+
+select pg_temp.cs_save(pg_temp.cs_body(3, jsonb_build_array(
+  pg_temp.cs_table('b', pg_temp.id('ctb'), 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', pg_temp.id('ctc'), 'ce2', 'ch2', array['ch2', 'cn']))));
+select is(pg_temp.cs_publish((select body from public.supper_drafts where rotation_id = pg_temp.id('cs'))), 'SC005',
+  'changes that drop the emptied table of a supper that has happened are refused');
+
+select pg_temp.cs_save(pg_temp.cs_body(3, jsonb_build_array(
+  pg_temp.cs_table('a', pg_temp.id('cta'), 'ce1', null, array[]::text[]),
+  pg_temp.cs_table('b', pg_temp.id('ctb'), 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', pg_temp.id('ctc'), 'ce2', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('d', pg_temp.id('ctd'), 'ce2', null, array[]::text[]))));
+select is(pg_temp.cs_publish((select body from public.supper_drafts where rotation_id = pg_temp.id('cs'))), 'SC002',
+  'a table still to come with nobody at it is refused');
+select pg_temp.cs_save(pg_temp.cs_body(3, jsonb_build_array(
+  pg_temp.cs_table('a', pg_temp.id('cta'), 'ce1', null, array[]::text[]),
+  pg_temp.cs_table('b', pg_temp.id('ctb'), 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', pg_temp.id('ctc'), 'ce2', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('n', null, 'ce2', null, array[]::text[]))));
+select is(pg_temp.cs_publish((select body from public.supper_drafts where rotation_id = pg_temp.id('cs'))), 'SC002',
+  'and so is a new table with nobody at it');
+select pg_temp.cs_save(pg_temp.cs_body(3, jsonb_build_array(
+  pg_temp.cs_table('a', pg_temp.id('cta'), 'ce1', null, array[]::text[]),
+  pg_temp.cs_table('b', pg_temp.id('ctb'), 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', pg_temp.id('ctc'), 'ce2', null, array['ch2', 'cn']))));
+select is(pg_temp.cs_publish((select body from public.supper_drafts where rotation_id = pg_temp.id('cs'))), 'SC002',
+  'a table still to come with no host is refused');
+
+select pg_temp.cs_save(pg_temp.cs_body(3, jsonb_build_array(
+  pg_temp.cs_table('a', pg_temp.id('cta'), 'ce1', null, array[]::text[]),
+  pg_temp.cs_table('b', pg_temp.id('ctb'), 'ce1', 'ch2', array['ch2', 'cn']),
+  pg_temp.cs_table('c', pg_temp.id('ctc'), 'ce2', 'ch2', array['ch2', 'cn']))));
+select ok(pg_temp.cs_publish((select body from public.supper_drafts where rotation_id = pg_temp.id('cs'))) ~ '^[0-9]+$',
+  'changes to suppers still to come publish with the emptied table of a supper that has happened');
+select is((select count(*)::int from public.supper_tables where id = pg_temp.id('cta')), 1,
+  'that table stays');
+select is((select host_party_id from public.suppers where id = pg_temp.id('csa')), pg_temp.id('ch'),
+  'with its supper and the host it had');
+select is((select count(*)::int from public.supper_replies where supper_id = pg_temp.id('csa')), 1,
+  'and the replies to it');
+select is((select count(*)::int from public.supper_tables where id = pg_temp.id('ctd')), 0,
+  'the table dropped from a supper still to come goes');
+select is((select host_party_id from public.suppers where table_id = pg_temp.id('ctc')), pg_temp.id('ch2'),
+  'and the new host takes the supper still to come');
 
 -- The dinner club objects were dropped, not renamed, so a missed one would linger.
 select is(
