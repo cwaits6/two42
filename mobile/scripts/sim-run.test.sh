@@ -258,8 +258,19 @@ check "a failed part keeps the gate shut" passed=false "$(gate)"
 
 fresh gate-missing-part
 run_json 102 workflow_dispatch completed success 2026-12-08T10:00:00Z | runs
-jobs 102 "$(part 1 3)" completed success r1 "$(part 3 3)" completed success r3
+jobs 102 "$(part 1 3)" completed success r1 "$(part 3 3)" completed success r3 \
+  "Mobile type check, lint, tests and bundle" completed success r4
 check "a missing part keeps the gate shut" passed=false "$(gate)"
+
+fresh gate-checks-failed
+run_json 105 workflow_dispatch completed failure 2026-12-08T10:00:00Z | runs
+jobs 105 "$(part 1 1)" completed success r1 "Mobile type check, lint, tests and bundle" completed failure r2
+check "a failed checks job keeps the gate shut" passed=false "$(gate)"
+
+fresh gate-checks-missing
+run_json 106 workflow_dispatch completed success 2026-12-08T10:00:00Z | runs
+jobs 106 "$(part 1 1)" completed success r1
+check "a run with no checks job keeps the gate shut" passed=false "$(gate)"
 
 fresh gate-smoke
 run_json 103 pull_request completed success 2026-12-08T10:00:00Z | runs
@@ -274,6 +285,7 @@ fresh gate-testflight
 echo '{"workflow_runs": []}' >"$FIX/mobile-runs.json"
 run_json 104 release completed failure 2026-12-08T10:00:00Z | jq -s '{workflow_runs: .}' >"$FIX/testflight-runs.json"
 jobs 104 "simulator / $(part 1 2)" completed success r1 "simulator / $(part 2 2)" completed success r2 \
+  "simulator / Mobile type check, lint, tests and bundle" completed success r4 \
   "Send the iPhone app to TestFlight" completed failure r3
 check "the full run an earlier TestFlight run made counts" passed=true "$(gate)"
 
