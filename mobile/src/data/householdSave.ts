@@ -20,8 +20,8 @@ const ROLE_REFUSAL = "Only the household primary or spouse can update household 
  * Saves the member's household through the web app. Row-level security lets
  * any member of a household update its row; the route is what limits a save
  * to the household's primary and spouse, so the write goes through it. The
- * route saves whichever household the member is in when it runs, so the save
- * first checks that is still the one the form was opened on.
+ * save names the household the form was opened on, and the route refuses it
+ * with 409 when the member is no longer in that household.
  */
 export async function saveHouseholdThroughWeb(
   client: SupabaseClient,
@@ -29,19 +29,11 @@ export async function saveHouseholdThroughWeb(
   update: HouseholdUpdate | Record<string, string>,
 ): Promise<WriteResult> {
   try {
-    const current = await callWeb(client, "/api/household");
-    if (current === "signedOut" || current.status === 401) return { ok: false, message: SIGNED_OUT };
-    const currentId = current.status === 200 ? field(field(current.body, "data"), "id") : undefined;
-    if (typeof currentId !== "string") {
-      logError("Household check refused", { status: current.status }, { route: ROUTE, step: "household" });
-      return { ok: false, message: SAVE_FAILED };
-    }
-    if (currentId !== householdId) return { ok: false, message: MOVED };
-
-    const answer = await callWeb(client, "/api/household", { method: "PATCH", body: JSON.stringify(update) });
+    const answer = await callWeb(client, "/api/household", { method: "PATCH", body: JSON.stringify({ ...update, household_id: householdId }) });
     if (answer === "signedOut" || answer.status === 401) return { ok: false, message: SIGNED_OUT };
     if (answer.status === 200 && field(field(answer.body, "data"), "id") === householdId) return { ok: true };
     logError("Household save refused", { status: answer.status }, { route: ROUTE, step: "household" });
+    if (answer.status === 409) return { ok: false, message: MOVED };
     if (answer.status === 403) {
       const said = field(answer.body, "error");
       if (said === PHONE_REFUSAL) return { ok: false, message: REFUSED };

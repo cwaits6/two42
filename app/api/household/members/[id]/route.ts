@@ -4,6 +4,7 @@ import { memberNames } from "@/lib/nameField";
 import { parseGraduationYear } from "@/lib/grade";
 import { isMemberRole } from "@/lib/roles";
 import { logError } from "@/lib/log";
+import { HOUSEHOLD_CHANGED } from "@/lib/household";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -50,12 +51,16 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   // Verify the family member belongs to the current user's household
   const { data: existing } = await supabase
     .from("family_members")
-    .select("family_id")
+    .select("family_id, claimed_profile_id")
     .eq("id", id)
     .single();
 
   if (!existing || existing.family_id !== ctx.profile.family_id) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  // Someone who claimed an account shows as their profile, so an edit here would never show.
+  if (existing.claimed_profile_id) {
+    return NextResponse.json({ error: HOUSEHOLD_CHANGED }, { status: 409 });
   }
 
   let body: Record<string, unknown>;
@@ -94,13 +99,18 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     .from("family_members")
     .update(updates)
     .eq("id", id)
+    // Repeated in the update itself: the person may claim an account or leave
+    // the household between the read above and this write.
+    .eq("family_id", ctx.profile.family_id)
+    .is("claimed_profile_id", null)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error) {
     logError("household/members PATCH error", error, { route: "/api/household/members/[id]" });
     return NextResponse.json({ error: "Couldn't save their details. Try again." }, { status: 500 });
   }
+  if (!data) return NextResponse.json({ error: HOUSEHOLD_CHANGED }, { status: 409 });
 
   return NextResponse.json({ data });
 }

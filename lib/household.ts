@@ -24,3 +24,6 @@ export type HouseholdSummary = Pick<
   Profile,
   "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "relationship" | "role" | "avatar_url"
 >;
+
+/** The form was opened on a household or person that has since changed; nothing was saved. */
+export const HOUSEHOLD_CHANGED = "Your household changed. Go back and open it again.";

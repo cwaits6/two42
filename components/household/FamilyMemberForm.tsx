@@ -28,7 +28,7 @@ import {
   type BirthdayErrors,
 } from "@/components/profile/birthday";
 import { useRelabelToChild } from "@/components/household/useRelabelToChild";
-import { isChildWithoutAccount } from "@/lib/household";
+import { HOUSEHOLD_CHANGED, isChildWithoutAccount } from "@/lib/household";
 import { calendarDate } from "@/components/directory/utils";
 import { GRADES, gradeFor, gradeLabel, graduationYearFor } from "@/lib/grade";
 import { titleCaseName } from "@/lib/sanitize";
@@ -159,6 +159,11 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ avatar_url: url }),
       });
+      if (res.status === 409) {
+        setAvatarUrl(previousAvatarUrl);
+        toast.error(HOUSEHOLD_CHANGED);
+        return;
+      }
       if (!res.ok) throw new Error("Failed to save avatar");
       toast.success("Photo updated.");
       onChanged?.();
@@ -243,7 +248,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
     setSaving(false);
 
     if (!res.ok) {
-      toast.error(failureMessage(`save ${first}`, res.status));
+      toast.error(failureMessage(`save ${first}`, res.status, { 409: HOUSEHOLD_CHANGED }));
       return false;
     }
 

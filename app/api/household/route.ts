@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { isMemberRole } from "@/lib/roles";
 import { householdUpdates } from "./householdUpdates";
 import { logError } from "@/lib/log";
+import { HOUSEHOLD_CHANGED } from "@/lib/household";
 
 // Raised by the family_units_phone_owner_guard trigger, the server's own refusal.
 const PHONE_OWNER_REFUSED = "HP001";
@@ -70,6 +71,16 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  // The household the form was opened on. It is only compared with the caller's
+  // own household and never picks the row; older iPhone builds send none.
+  const openedOn = body.household_id;
+  if (openedOn !== undefined && typeof openedOn !== "string") {
+    return NextResponse.json({ error: "Invalid household" }, { status: 400 });
+  }
+  if (openedOn !== undefined && openedOn !== ctx.profile.family_id) {
+    return NextResponse.json({ error: HOUSEHOLD_CHANGED }, { status: 409 });
+  }
+
   const result = householdUpdates(body, ctx.user.id);
   if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status });
   const { updates } = result;
@@ -83,7 +94,7 @@ export async function PATCH(request: Request) {
     .update(updates)
     .eq("id", ctx.profile.family_id)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error?.code === PHONE_OWNER_REFUSED) {
     return NextResponse.json({ error: "Only that spouse can choose their own number." }, { status: 403 });
@@ -92,6 +103,9 @@ export async function PATCH(request: Request) {
     logError("household PATCH error", error, { route: "/api/household" });
     return NextResponse.json({ error: "Couldn't save the household. Try again." }, { status: 500 });
   }
+  // Row-level security re-checks membership when the update runs, so a caller
+  // who moved household after the profile read matches no row.
+  if (!data) return NextResponse.json({ error: HOUSEHOLD_CHANGED }, { status: 409 });
 
   return NextResponse.json({ data });
 }
