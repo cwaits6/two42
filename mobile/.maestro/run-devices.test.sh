@@ -479,7 +479,7 @@ refused "--shard refuses a value that is not K/N" --shard 2
 # --shard: the nightly run split across simulator jobs. Each part has runs of
 # its own, no run is in two parts, and the parts together are the --all run.
 all_sorted=$(echo "$weekly" | sort)
-for n in 1 2 3; do
+for n in 1 2 3 4 5; do
   union=
   for k in $(seq 1 "$n"); do
     part=$("$HERE/run-devices.sh" --shard "$k/$n" --dry-run 2>/dev/null)
@@ -497,33 +497,38 @@ for n in 1 2 3; do
 done
 check "--shard 1/1 is the --all run" "$weekly" "$("$HERE/run-devices.sh" --shard 1/1 --dry-run 2>/dev/null)"
 dark_runs=$(echo "$weekly" | grep -e '-dark ')
-check "the last of three parts makes every dark-mode run" "$dark_runs" \
-  "$("$HERE/run-devices.sh" --shard 3/3 --dry-run 2>/dev/null | grep -e '-dark ')"
-check "the last of three parts makes the Reduce Transparency run" "$reduce" \
-  "$("$HERE/run-devices.sh" --shard 3/3 --dry-run 2>/dev/null | grep reduce-transparency)"
-for k in 1 2; do
-  case "$("$HERE/run-devices.sh" --shard "$k/3" --dry-run 2>/dev/null)" in
+check "the last of five parts makes every dark-mode run" "$dark_runs" \
+  "$("$HERE/run-devices.sh" --shard 5/5 --dry-run 2>/dev/null | grep -e '-dark ')"
+check "the last of five parts makes the Reduce Transparency run" "$reduce" \
+  "$("$HERE/run-devices.sh" --shard 5/5 --dry-run 2>/dev/null | grep reduce-transparency)"
+for k in 1 2 3 4; do
+  case "$("$HERE/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null)" in
     *-dark\ * | *reduce-transparency*)
-      echo "FAILED: part $k of three switches no mode"
+      echo "FAILED: part $k of five switches no mode"
       failures=$((failures + 1))
       ;;
-    *) echo "ok: part $k of three switches no mode" ;;
+    *) echo "ok: part $k of five switches no mode" ;;
   esac
 done
+# The full run's five parts are close in size: none has more than half as
+# many flow runs again as another.
+sizes=$(for k in 1 2 3 4 5; do "$HERE/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null | grep -c .; done | sort -n)
+check "the five parts are close in size" yes \
+  "$(echo "$sizes" | awk 'NR == 1 { lo = $1 } { hi = $1 } END { print (hi * 2 <= lo * 3) ? "yes" : "no" }')"
 # A shape is never split: each part runs all of a shape's runs or none, but
 # the standard iPhone's, which are cut in order.
 for slug in iphone-se iphone-pro-max iphone-widest ipad; do
   holders=0
-  for k in 1 2 3; do
-    part=$("$HERE/run-devices.sh" --shard "$k/3" --dry-run 2>/dev/null)
+  for k in 1 2 3 4 5; do
+    part=$("$HERE/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null)
     if grep -q "^$slug-" <<<"$part"; then
       holders=$((holders + 1))
     fi
   done
-  check "one of three parts runs every $slug run" 1 "$holders"
+  check "one of five parts runs every $slug run" 1 "$holders"
 done
 # A new flow file lands in some part.
-case "$(for k in 1 2 3; do "$tmp/maestro/run-devices.sh" --shard "$k/3" --dry-run 2>/dev/null; done)" in
+case "$(for k in 1 2 3 4 5; do "$tmp/maestro/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null; done)" in
   *"iphone-standard-new-area large new-area.yaml"*) echo "ok: a new flow file runs in one of the parts" ;;
   *)
     echo "FAILED: a new flow file runs in one of the parts"

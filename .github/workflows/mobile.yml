@@ -249,23 +249,43 @@ on:
   # A pull request that changes the app runs a short simulator check on every
   # push; adding the ios-screenshots label starts one too. The full set of
   # screen shapes, every role, and the dark-mode and largest-text repeats run
-  # nightly on main and on request, split across three simulator jobs.
+  # nightly on main, on request, and before each TestFlight build (called
+  # from mobile-testflight.yml), split across five simulator jobs.
+  # The second schedule runs only the watch job. GitHub starts this
+  # repository's scheduled runs hours late, so the watch runs often.
   schedule:
     - cron: "17 6 * * *"
+    - cron: "41 */4 * * *"
   workflow_dispatch:
+    inputs:
+      watch:
+        description: Only look over recent runs for ones that failed or never started
+        type: boolean
+        default: false
+      dry_run:
+        description: Print the issue updates instead of making them
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      full:
+        description: Run the full simulator run
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
-# A push to main is not cancelled: its run saves the caches pull requests
-# restore, and a merge landing mid-build would otherwise throw that build away.
-# The next push waits instead, and only the newest one waiting runs. On a pull
-# request a newer push, or adding the ios-screenshots label, cancels the run
-# before it; adding any other label runs nothing, so it gets a group of its own
-# and cancels nothing.
+# Only a pull request's run is cancelled, by a newer push or by adding the
+# ios-screenshots label; adding any other label runs nothing, so it gets a
+# group of its own and cancels nothing. Any other run is left to finish, and
+# the next one waits: a push to main saves the caches pull requests restore,
+# and a full run cancelled part-way would only be reported as a failure.
+# github.workflow tells a run called from TestFlight from one of this
+# workflow's own, and a watch run never waits on a full run.
 concurrency:
-  group: mobile-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ios-screenshots' && 'other-label' || 'run' }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: mobile-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ (github.event.schedule == '41 */4 * * *' || inputs.watch) && 'watch' || github.event.action == 'labeled' && github.event.label.name != 'ios-screenshots' && 'other-label' || 'run' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -274,7 +294,9 @@ defaults:
 jobs:
   checks:
     name: Mobile type check, lint, tests and bundle
-    if: github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots'
+    if: >-
+      github.event.schedule != '41 */4 * * *' && !inputs.watch &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -306,6 +328,10 @@ jobs:
       # The check that stops a simulator run whose JavaScript was not replaced.
       - name: Simulator bundle swap check
         run: scripts/ios-swap-bundle.test.sh
+
+      # The full run's failure report, the watch and the TestFlight gate.
+      - name: Simulator run report, watch and gate
+        run: scripts/sim-run.test.sh
 
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
@@ -356,10 +382,11 @@ jobs:
   # - A push to main: the build alone, no flows, to save the caches where
   #   every pull request can restore them. It ends early when the .app for
   #   this native code is already saved.
-  # - Nightly and on request: every screen shape, every flow as every role,
-  #   and the dark-mode and largest-text repeats, split into three parts that
-  #   run at once (run-devices.sh --shard). A nightly failure opens or updates
-  #   one issue instead of blocking anything.
+  # - The full run, nightly, on request and before each TestFlight build:
+  #   every screen shape, every flow as every role, and the dark-mode and
+  #   largest-text repeats, split into five parts (run-devices.sh --shard).
+  #   A failure opens or updates one issue; only a TestFlight build waits on
+  #   it.
   # A pull request and each nightly part restore the .app main built from the
   # same native code and replace only its JavaScript; with none saved, each
   # builds the app. A pull request restores caches saved on its own branch or
@@ -369,27 +396,31 @@ jobs:
   # new simulator spends about ten minutes on its first boot (the first one
   # overlaps the build), and each flow may run ten minutes twice. The limits
   # fit that worst case for one shape (about 80 minutes) and for the largest
-  # nightly part. A busy macOS runner can take twice as long to build, so one
-  # shape gets 120.
+  # full-run part, about 14 flow runs of three to five minutes and up to two
+  # first boots. A busy macOS runner can take twice as long to build, so one
+  # shape gets 120 and a part 150. Time spent waiting for a runner does not
+  # count.
   simulator:
-    name: ${{ matrix.shard != 0 && format('Mobile iOS screenshots on every screen shape, part {0} of 3', matrix.shard) || github.event_name == 'pull_request' && 'Mobile iOS simulator smoke test' || 'Mobile iOS simulator build for the caches' }}
+    name: ${{ matrix.shard != 0 && format('Mobile iOS screenshots on every screen shape, part {0} of 5', matrix.shard) || github.event_name == 'pull_request' && 'Mobile iOS simulator smoke test' || 'Mobile iOS simulator build for the caches' }}
     needs: app-changes
     if: >-
-      !cancelled() && (
+      !cancelled() && github.event.schedule != '41 */4 * * *' && !inputs.watch && (
       github.event_name != 'pull_request' ||
       (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots') ||
       (github.event.action != 'labeled' && needs.app-changes.outputs.app == 'true'))
     runs-on: macos-26
-    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 120 || 200 }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 120 || 150 }}
     strategy:
       fail-fast: false
+      # One of the account's macOS runners is left for pull requests.
+      max-parallel: 4
       matrix:
-        # 0 is one job with no part; the nightly run and a run by hand split
-        # in three. Raising the 3 here and in SHAPES and the name is all a
-        # fourth part takes.
-        shard: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3]' || '[0]') }}
+        # 0 is one job with no part; the full run splits in five. Changing
+        # the 5 here, in SHAPES and in the name is all another count takes.
+        # A run called from TestFlight has the caller's event name.
+        shard: ${{ fromJSON((inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3, 4, 5]' || '[0]') }}
     env:
-      SHAPES: ${{ matrix.shard != 0 && format('--shard {0}/3', matrix.shard) || '' }}
+      SHAPES: ${{ matrix.shard != 0 && format('--shard {0}/5', matrix.shard) || '' }}
       # The fixture backend: a simulator build with no database to sign in to.
       # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
       EXPO_PUBLIC_DEMO_MODE: "1"
@@ -656,39 +687,62 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # A nightly failure is reported, not blocking: one open issue collects them.
-  # It runs once after every part has finished, however many failed.
-  nightly-failure:
-    name: Report a failed nightly simulator run
-    needs: simulator
-    if: failure() && github.event_name == 'schedule'
+  # A full run that fails, times out or is cancelled is reported, not
+  # blocking: one open issue collects them. It runs once after every part has
+  # finished, however many failed. A run called from TestFlight reports here
+  # too, so the caller grants this job's permissions.
+  full-run-report:
+    name: Report a failed full simulator run
+    needs: [checks, simulator]
+    if: >-
+      always() && github.event.schedule != '41 */4 * * *' && !inputs.watch &&
+      (inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # No checkout here, so the workflow's mobile working directory doesn't exist.
-    defaults:
-      run:
-        working-directory: .
     permissions:
+      contents: read
       actions: read
       issues: write
     steps:
-      - name: Open or update the nightly issue
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/scripts
+
+      - name: Open or update the simulator run issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ github.repository_owner }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           RUN_ID: ${{ github.run_id }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="The nightly iPhone simulator run failed"
-          failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --paginate \
-            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- " + .name' || true)
-          body="The run at $RUN_URL failed. Its log names each failed flow, and each part's mobile-screenshots-N artifact has its screens.
+        run: scripts/sim-run-report.sh run "$RUN_ID"
 
-          ${failed:-The failed parts could not be listed; the run page names them.}"
-          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
-            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
+  # Notices the runs that report nothing themselves: one GitHub created but
+  # never started, a part still waiting for a Mac, a full run that never
+  # ended, a missing nightly, and a merged pull request's failed simulator
+  # run. Runs on the second schedule and by hand with "watch".
+  watch:
+    name: Watch the iPhone simulator runs
+    if: github.event.schedule == '41 */4 * * *' || inputs.watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/scripts
+
+      - name: Report runs that failed or never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ github.repository_owner }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: scripts/sim-run-watch.sh

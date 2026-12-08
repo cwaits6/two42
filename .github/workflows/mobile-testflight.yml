@@ -8,10 +8,21 @@ name: Mobile TestFlight
 # submission errors or is canceled, so a green run means the build reached
 # TestFlight (Apple's own processing afterwards is not waited for). Cancelling
 # this job, or it timing out, does not cancel the build on Expo.
+# The build waits for a full simulator run of the same commit to pass: one
+# that already passed (nightly, by hand, or an earlier run of this workflow),
+# or else the one this workflow starts. A failed full run stops the build and
+# is reported on the simulator run issue. A run started by hand can skip the
+# wait with skip_simulator; a release can't, so to send a build past a
+# failing run, start this workflow by hand on the release tag.
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      skip_simulator:
+        description: Build without a passed full simulator run of this commit
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,10 +36,52 @@ defaults:
     working-directory: mobile
 
 jobs:
-  build:
-    name: Send the iPhone app to TestFlight
+  gate:
+    name: Look for a passed full simulator run of this commit
     # EXPO_TOKEN exists only on the main repository; a fork has nothing to send.
     if: github.repository == 'cwaits6/two42'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.gate.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/scripts
+
+      - name: Look for the run
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/sim-run-gate.sh "$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+
+  simulator:
+    name: simulator
+    needs: gate
+    if: needs.gate.outputs.passed != 'true' && !inputs.skip_simulator
+    uses: ./.github/workflows/mobile.yml
+    with:
+      full: true
+    # The called run's report job opens or updates the simulator run issue.
+    # GitHub checks every called job's permissions against these, the
+    # skipped watch job's pull-requests: read included.
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: read
+
+  build:
+    name: Send the iPhone app to TestFlight
+    needs: [gate, simulator]
+    if: >-
+      !cancelled() && needs.gate.result == 'success' &&
+      (needs.gate.outputs.passed == 'true' || needs.simulator.result == 'success' || inputs.skip_simulator)
     runs-on: ubuntu-latest
     # Covers a free-tier queue wait on Expo, the build itself and the
     # submission; eas-cli's wait has no timeout of its own.
