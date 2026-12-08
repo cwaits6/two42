@@ -298,6 +298,14 @@ describe("supperMove", () => {
     expect(result).not.toMatchObject({ message: "Not found" });
   });
 
+  it("says how many emails wait for the daily email limit to reset", async () => {
+    respond(200, JSON.stringify({ sent: 0, queued: 2, capped: false, unsent: false }));
+    await expect(supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z")).resolves.toEqual({
+      ok: true,
+      notice: { kind: "success", text: "Supper moved. 2 emails go out when the daily email limit resets." },
+    });
+  });
+
   it("says nothing was sent when the date did not change, and warns when an email could not go", async () => {
     respond(200, JSON.stringify({ sent: 0, capped: false, unsent: false, unchanged: true }));
     const same = await supperMove(fake({}).client, "s1", "2031-01-05T23:30:00.000Z");

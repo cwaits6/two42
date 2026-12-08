@@ -255,7 +255,14 @@ function emailOutcomeOf(body: unknown): EmailOutcome | null {
   const capped = field(body, "capped");
   const unsent = field(body, "unsent");
   if (typeof sent !== "number" || typeof capped !== "boolean" || typeof unsent !== "boolean") return null;
-  return { sent, capped, unsent, ...(field(body, "unchanged") === true ? { unchanged: true } : {}) };
+  const queued = field(body, "queued");
+  return {
+    sent,
+    ...(typeof queued === "number" && queued > 0 ? { queued } : {}),
+    capped,
+    unsent,
+    ...(field(body, "unchanged") === true ? { unchanged: true } : {}),
+  };
 }
 
 const MOVE_STEP = "supper_move";
