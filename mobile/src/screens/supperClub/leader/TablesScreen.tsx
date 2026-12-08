@@ -45,6 +45,7 @@ import {
   BLOCKED,
   moveChoices,
   NO_DRAFT,
+  parseMoveChoice,
   publishCopy,
   tableGroups,
   tablesSetup,
@@ -392,7 +393,7 @@ function TableCard({
           const hosting = t.hosts.some((h) => h.partyId === id);
           const move = () =>
             choose("Move or swap", moveChoices(tables, t, names), (choice) => {
-              const [kind, key, other] = choice.split(":");
+              const { kind, key, other } = parseMoveChoice(choice);
               save(kind === "move" ? moveParty(draft, t.key, id, key) : swapParties(draft, t.key, id, key, other));
             });
           return (

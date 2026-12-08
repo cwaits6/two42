@@ -65,7 +65,10 @@ describe("the leader's rotation reads", () => {
       supper_rotations: [rotation],
       supper_tables: [{ id: "t1", rotation_date_id: null, position: 0 }],
       group_members: [{ profile_id: "a" }, { profile_id: "b" }],
-      supper_party_members: [{ party_id: "p1", profile_id: "a" }],
+      supper_party_members: [
+        { party_id: "p1", profile_id: "a" },
+        { party_id: "p1", profile_id: "b" },
+      ],
       profiles: [
         { id: "a", first_name: "Ava", last_name: "Sampleton", preferred_name: null, suffix: null, family_id: null, role: "member", has_login: true },
         { id: "b", first_name: "Ben", last_name: "Field", preferred_name: null, suffix: null, family_id: null, role: "member", has_login: false },
@@ -76,6 +79,10 @@ describe("the leader's rotation reads", () => {
     expect(read.data?.tables).toEqual([{ id: "t1", rotation_date_id: null, position: 0 }]);
     expect(read.groupPeople.map((p) => p.name)).toEqual(["Ava Sampleton"]);
     expect(read.partyPeople.map((p) => p.name)).toEqual(["Ava Sampleton", "Ben Field"]);
+    expect(reads.filter((x) => x.table === "profiles").map((x) => x.filters.find((f) => f[0] === "in")?.[2])).toEqual([
+      ["a", "b"],
+      ["a", "b"],
+    ]);
     for (const r of reads) expect(r.filters).toContainEqual(["eq", "org_id", "o1"]);
     for (const r of reads.filter((x) => x.table === "profiles")) {
       expect(r.columns).not.toMatch(/email|\*/);

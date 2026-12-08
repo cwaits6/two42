@@ -181,8 +181,22 @@ export function createDemoSupperLeader(store: DemoSupperStore): SupperLeaderBack
     },
 
     async supperDatesPropose(rotationId, starts) {
-      store.dates = store.dates.filter((d) => d.rotation_id !== rotationId);
-      for (const starts_at of starts) store.dates.push({ id: next("d"), rotation_id: rotationId, starts_at });
+      // As the database does: a date still listed keeps its id, and answers naming a dropped one go with it.
+      const listed = new Set(starts.map((s) => Date.parse(s)));
+      const dropped = new Set(
+        store.dates.filter((d) => d.rotation_id === rotationId && !listed.has(Date.parse(d.starts_at))).map((d) => d.id),
+      );
+      store.dates = store.dates.filter((d) => !dropped.has(d.id));
+      store.unavailable = store.unavailable.filter((u) => !dropped.has(u.rotation_date_id));
+      for (const party of store.parties) {
+        if (party.preferred_rotation_date_id && dropped.has(party.preferred_rotation_date_id)) party.preferred_rotation_date_id = null;
+      }
+      const kept = new Set(store.dates.filter((d) => d.rotation_id === rotationId).map((d) => Date.parse(d.starts_at)));
+      for (const starts_at of new Set(starts)) {
+        if (kept.has(Date.parse(starts_at))) continue;
+        kept.add(Date.parse(starts_at));
+        store.dates.push({ id: next("d"), rotation_id: rotationId, starts_at });
+      }
       return { ok: true };
     },
 

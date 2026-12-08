@@ -6,7 +6,7 @@ import { NEW_ROTATION } from "@/shared/rotationValues";
 
 import { formSetup, rotationColumns, rotationErrors } from "./rotationForm";
 import { removePartyCopy, rotationPage } from "./rotationPage";
-import { moveChoices, tablesSetup, waitingList } from "./tablesView";
+import { moveChoices, parseMoveChoice, tablesSetup, waitingList } from "./tablesView";
 
 const viewer = { userId: "a0000000-0000-0000-0000-000000000116", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const groupA = { groupId: DEMO_GROUPS[0].id, isLeader: true, permissions: [] } as unknown as GroupMembership;
@@ -18,6 +18,21 @@ async function published() {
   const read = await leader().supperRotation(viewer, groupA, DEMO_SUPPER.rotationA);
   return rotationPage({ ...read, rotation: read.rotation!, data: read.data! }, viewer.timeZone, new Date());
 }
+
+describe("the demo's dates", () => {
+  it("keeps a re-proposed date's id and drops answers naming a date no longer listed", async () => {
+    const store = seedDemoSupper();
+    const backend = createDemoSupperLeader(store);
+    const [kept, dropped] = store.dates.filter((d) => d.rotation_id === DEMO_SUPPER.rotationB);
+    store.unavailable.push({ party_id: "p1", rotation_date_id: dropped.id }, { party_id: "p1", rotation_date_id: kept.id });
+    await backend.supperDatesPropose(DEMO_SUPPER.rotationB, [kept.starts_at, "2030-01-05T23:30:00.000Z"]);
+    const dates = store.dates.filter((d) => d.rotation_id === DEMO_SUPPER.rotationB);
+    expect(dates.map((d) => d.id)).toContain(kept.id);
+    expect(dates.map((d) => d.id)).not.toContain(dropped.id);
+    expect(dates).toHaveLength(2);
+    expect(store.unavailable.map((u) => u.rotation_date_id)).toEqual([kept.id]);
+  });
+});
 
 describe("the rotation page", () => {
   it("offers a published rotation's tools in the web's words", async () => {
@@ -98,6 +113,16 @@ describe("the tables", () => {
       { value: "swap:b:p2", label: "Swap with Ava (Table 2)" },
       { value: "swap:b:p3", label: "Swap with Noah (Table 2)" },
     ]);
+  });
+
+  it("keeps the colon in a new-tables key when reading a move or swap back", () => {
+    const tables = [
+      { key: "d1:1", tableId: null, rotationDateId: "d1", partyIds: ["p1"], hosts: [] },
+      { key: "d1:2", tableId: null, rotationDateId: "d1", partyIds: ["p2"], hosts: [] },
+    ];
+    const [move, swap] = moveChoices(tables, tables[0], { p2: "Ava" }).map((o) => parseMoveChoice(o.value));
+    expect(move).toEqual({ kind: "move", key: "d1:2", other: "" });
+    expect(swap).toEqual({ kind: "swap", key: "d1:2", other: "p2" });
   });
 
   it("publishes the saved draft, seating the waiting party", async () => {

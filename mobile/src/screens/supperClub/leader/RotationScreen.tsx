@@ -8,6 +8,7 @@ import type { SupperEmailed } from "@/data/supperLeaderTypes";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useStore } from "@/shared/store";
+import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
@@ -290,7 +291,7 @@ function RotationMenu({
   run: (write: () => Promise<WriteResult>, success: string | null) => Promise<boolean>;
 }) {
   const { viewer } = useGroup();
-  const router = useRouter();
+  const back = useBackWhileOpen();
   const { edit, end } = page.actions;
   if (!edit && !end && !page.actions.delete) return null;
   return (
@@ -323,7 +324,7 @@ function RotationMenu({
             destructive
             onPress={() =>
               confirm("Delete this rotation?", "Its dates go with it. This can't be undone.", "Delete rotation", true, async () => {
-                if (await run(() => backend.supperRotationDelete(viewer, rotationId), "Rotation deleted.")) router.back();
+                if (await run(() => backend.supperRotationDelete(viewer, rotationId), "Rotation deleted.")) back();
               })
             }
           >
