@@ -4,7 +4,7 @@
 # with their spouse and at a table in the group's rotation, so they also take
 # a serving date. The church admin leads that group and is on no team and at
 # no table; the leader's group has no teams and a rotation taking sign-ups.
-# Both get the row to manage the rotation on the web.
+# Both open the rotation: the leader its Move date sheet, the church admin its tables.
 appId: app.two42.mobile
 ---
 - retry:
@@ -131,3 +131,39 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 10
       - takeScreenshot: ${SHOT}-6-supper-club
+      - tapOn:
+          id: "supper-manage"
+      - extendedWaitUntil:
+          visible: "About this rotation"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-rotation
+- runFlow:
+    when:
+      true: ${ROLE == 'leader'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "date-menu-.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 50
+      - tapOn:
+          id: "date-menu-.*"
+          index: 0
+      - tapOn: "Move date"
+      - extendedWaitUntil:
+          visible: "Choose the new date and time."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-8-move-date
+      - tapOn: "Cancel"
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - tapOn:
+          id: "rotation-tables"
+      - extendedWaitUntil:
+          visible:
+            id: "tables-shuffle"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-8-tables
