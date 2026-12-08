@@ -210,7 +210,7 @@ export function EditEventForm({
       },
       loaded,
       timeZone,
-      isRecurringSeries && occurrenceISO ? isoToLocalInput(event.start_time, timeZone) : null
+      isRecurringSeries && occurrenceISO ? event.start_time : null
     );
     const { data: updated, error } = await supabase
       .from("events")

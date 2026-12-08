@@ -4,7 +4,7 @@ import { everyDateTimeChanges, isMovedDate, rebase } from "./eventUpdate";
 const CHICAGO = "America/Chicago";
 
 // A weekly series whose first date is before the spring change, opened from a date after it.
-const springSeriesStart = "2027-03-03T19:00";
+const springSeriesStart = "2027-03-04T01:00:00.000Z";
 const springOpened = { start: "2027-03-17T19:00", end: "2027-03-17T20:00" };
 
 describe("everyDateTimeChanges opened from one date", () => {
@@ -38,11 +38,19 @@ describe("everyDateTimeChanges opened from one date", () => {
     const opened = { start: "2027-11-10T19:00", end: "2027-11-10T20:00" };
     // First date 2027-10-27 is CDT (UTC-5); the opened date is CST (UTC-6).
     expect(
-      everyDateTimeChanges({ start: "2027-11-10T20:00", end: "2027-11-10T21:00" }, opened, CHICAGO, "2027-10-27T19:00")
+      everyDateTimeChanges({ start: "2027-11-10T20:00", end: "2027-11-10T21:00" }, opened, CHICAGO, "2027-10-28T00:00:00.000Z")
     ).toEqual({
       start_time: "2027-10-28T01:00:00.000Z",
       end_time: "2027-10-28T02:00:00.000Z",
     });
+  });
+
+  it("keeps the length typed on a date the spring change falls inside", () => {
+    // 01:00–04:00 CST on the first date is three hours, so the opened date shows 01:00–05:00 CDT.
+    const opened = { start: "2027-03-14T01:00", end: "2027-03-14T05:00" };
+    expect(
+      everyDateTimeChanges({ ...opened, end: "2027-03-14T04:00" }, opened, CHICAGO, "2027-03-07T07:00:00.000Z")
+    ).toEqual({ end_time: "2027-03-07T09:00:00.000Z" });
   });
 
   it("carries a change of day over to the first date", () => {

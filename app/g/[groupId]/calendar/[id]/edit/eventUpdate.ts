@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import { localToUTCISO } from "@/lib/time/zone";
+import { isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 
 type Times = { start: string; end: string };
@@ -21,8 +21,9 @@ export function rebase(local: string, from: string, onto: string): string {
 /**
  * The start and end columns an Every date save writes. A time the leader left alone keeps its stored
  * instant: read back, an autumn hour that repeats is its first occurrence. Opened for one date
- * (`seriesStart` set), a changed time is moved onto the series' own first date, so the series keeps
- * its first date and its length.
+ * (`seriesStart` set, the stored first start), a changed start is moved onto the series' own first
+ * date, and a changed end keeps the elapsed length typed on the opened date, since every date's end is
+ * its start plus the series' length.
  */
 export function everyDateTimeChanges(
   values: Times,
@@ -30,10 +31,23 @@ export function everyDateTimeChanges(
   timeZone: string,
   seriesStart: string | null
 ): { start_time?: string; end_time?: string | null } {
-  const stored = (local: string) =>
-    localToUTCISO(seriesStart ? rebase(local, loaded.start, seriesStart) : local, timeZone);
+  const startChanged = values.start !== loaded.start;
+  const endChanged = values.end !== loaded.end;
+  if (!seriesStart) {
+    return {
+      ...(startChanged ? { start_time: localToUTCISO(values.start, timeZone) } : {}),
+      ...(endChanged ? { end_time: values.end ? localToUTCISO(values.end, timeZone) : null } : {}),
+    };
+  }
+  const startTime = startChanged
+    ? localToUTCISO(rebase(values.start, loaded.start, isoToLocalInput(seriesStart, timeZone)), timeZone)
+    : seriesStart;
+  const elapsed = (end: string) =>
+    new Date(localToUTCISO(end, timeZone)).getTime() - new Date(localToUTCISO(values.start, timeZone)).getTime();
   return {
-    ...(values.start !== loaded.start ? { start_time: stored(values.start) } : {}),
-    ...(values.end !== loaded.end ? { end_time: values.end ? stored(values.end) : null } : {}),
+    ...(startChanged ? { start_time: startTime } : {}),
+    ...(endChanged
+      ? { end_time: values.end ? new Date(new Date(startTime).getTime() + elapsed(values.end)).toISOString() : null }
+      : {}),
   };
 }
