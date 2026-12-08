@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import { emailSentCopy } from "@/shared/emailTeam";
 import { failureMessage } from "@/shared/errorCopy";
 
 import { callWeb, type WebAnswer } from "./householdWrites";
@@ -13,8 +14,7 @@ const TEAMS_ROUTE = "/g/[groupId]/group/settings/teams";
 // A fetch that never got an answer comes back from PostgREST with status 0.
 const failure = (status: number): number | "network" => (status === 0 ? "network" : status);
 
-/** The web's words once the email is out. */
-export const emailSentCopy = (sent: number) => `Email sent to ${sent} team member${sent !== 1 ? "s" : ""}.`;
+export { emailSentCopy };
 
 // The web confirms a lead change or a move only by showing it, so those answer with no words.
 const done = (message: string): ServingWriteResult => ({ ok: true, message });
@@ -108,8 +108,10 @@ export async function emailTeam(client: SupabaseClient, teamId: string, message:
     return refused(failureMessage("email the team", "network"));
   }
   if (answer === "signedOut") return refused(failureMessage("email the team", 401));
-  const sent = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown }).sent : undefined;
-  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent));
+  const body = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown; queued?: unknown }) : {};
+  const sent = body.sent;
+  const queued = typeof body.queued === "number" ? body.queued : 0;
+  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent, queued));
   if (answer.status === 200) {
     logError("Email the team answered with another page", { status: 200 }, { route: TEAM_ROUTE, step: "broadcast" });
     return refused(failureMessage("email the team"));

@@ -104,6 +104,8 @@ begin
   -- The announcement push record is service-role-only, like the reminders'.
   insert into public.announcement_push_sends (org_id, announcement_id)
     values (_org, _announcement);
+  insert into public.queued_emails (org_id, profile_id, announcement_id, payload, idempotency_key, expires_at)
+    values (_org, _owner, _announcement, '{}'::jsonb, _tag || '-queued-leak', now() + interval '1 day');
   insert into public.about_page (org_id, group_id, body)
     values (_org, _group, _tag || ' about');
   insert into public.group_settings (org_id, group_id, serving_link_mode)
@@ -454,7 +456,7 @@ begin
                          'records_intake_settings', 'records_intake_requests',
                          'records_pending_person_clears', 'records_pending_household_clears',
                          'supper_reminder_passes', 'supper_reminder_sends',
-                         'announcement_push_sends', 'member_account_requests') then
+                         'announcement_push_sends', 'member_account_requests', 'queued_emails') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -464,7 +466,8 @@ begin
       -- records_household_suggestions / records_intake_settings /
       -- records_intake_requests / records_pending_person_clears /
       -- records_pending_household_clears / supper_reminder_passes /
-      -- supper_reminder_sends / announcement_push_sends / member_account_requests): a privilege
+      -- supper_reminder_sends / announcement_push_sends / member_account_requests /
+      -- queued_emails): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing

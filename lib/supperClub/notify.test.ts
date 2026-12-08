@@ -31,6 +31,12 @@ vi.mock("@/lib/email/identity", () => ({
   formatFromHeader: (name: string, address: string) => `${name} <${address}>`,
 }));
 
+const queueForNextReset = vi.fn(async (_org: string, emails: unknown[]) => emails.length);
+vi.mock("@/lib/email/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email/queue")>()),
+  queueForNextReset: (org: string, emails: unknown[]) => queueForNextReset(org, emails),
+}));
+
 vi.mock("@/lib/time/orgZone", () => ({ orgTimeZoneById: async () => "America/Chicago" }));
 
 vi.mock("@/lib/log", () => ({ logError: () => {}, logWarn: () => {}, logInfo: () => {} }));
@@ -214,6 +220,23 @@ describe("notifySuppersMoved", () => {
 
     expect(sentTo()).toEqual(["gina@example.org", "partner@example.org"]);
     expect(result).toEqual({ sent: 1, failed: 1, capped: false });
+  });
+  it("queues the rest for after the reset once the provider answers with its daily quota", async () => {
+    send.mockResolvedValue({ data: null, error: { name: "daily_quota_exceeded", message: "quota" } });
+    queueForNextReset.mockClear();
+    createServiceClient.mockResolvedValue(fakeClient(seed()).client);
+
+    const result = await notifySuppersMoved(ORG, [{ supperId: "d1", oldStartsAt: OLD }], "mover");
+
+    // The first refusal ends the sends: the rest are never offered to the provider.
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ sent: 0, failed: 0, queued: 2, capped: false });
+    const [org, emails] = queueForNextReset.mock.calls[0];
+    expect(org).toBe(ORG);
+    expect((emails as Array<{ payload: { to: string } }>).map((e) => e.payload.to).sort()).toEqual([
+      "gina@example.org",
+      "partner@example.org",
+    ]);
   });
 });
 

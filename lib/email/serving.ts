@@ -24,6 +24,8 @@ import {
 } from "@/supabase/functions/_shared/email-html";
 import { logError } from "@/lib/log";
 import { sendEmail } from "@/lib/email/send";
+import { EmailQuotaReached, isQuotaRefusal } from "@/lib/email/queue";
+import type { CreateEmailOptions } from "resend";
 
 export async function sendServingConfirmationEmail(opts: {
   to: string;
@@ -144,8 +146,7 @@ ${button(opts.servingUrl, "View schedule", b.accent)}`,
   }
 }
 
-/** Leader broadcast listing the open dates, each with its own action link. */
-export async function sendServingBroadcastEmail(opts: {
+export interface ServingBroadcastEmail {
   to: string;
   name: string | null;
   teamName: string;
@@ -154,9 +155,12 @@ export async function sendServingBroadcastEmail(opts: {
   openDates: { date: string; url: string }[];
   scheduleUrl: string;
   branding?: EmailBranding;
-}) {
+}
+
+/** Leader broadcast listing the open dates, each with its own action link. */
+export async function servingBroadcastPayload(opts: ServingBroadcastEmail): Promise<CreateEmailOptions> {
   const b = opts.branding ?? (await resolveRequestEmailBranding());
-  const { error } = await sendEmail({
+  return {
     from: formatFromHeader(b.orgName, b.fromAddress),
     to: opts.to,
     ...(b.replyTo ? { replyTo: b.replyTo } : {}),
@@ -172,10 +176,17 @@ ${openDateRows(
 )}
 ${viewSchedule(opts.scheduleUrl)}`,
     ),
-  });
+  };
+}
+
+/** Sends the broadcast; throws EmailQuotaReached, carrying the email, when Resend refuses it for its quota. */
+export async function sendServingBroadcastEmail(opts: ServingBroadcastEmail) {
+  const payload = await servingBroadcastPayload(opts);
+  const { error } = await sendEmail(payload);
 
   if (error) {
     logError("Failed to send serving broadcast email", error);
+    if (isQuotaRefusal(error)) throw new EmailQuotaReached(payload);
     throw error;
   }
 }

@@ -296,6 +296,14 @@ describe("emailTeam", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ groupId: "t1" });
   });
 
+  it("says how many wait for the daily email limit to reset", async () => {
+    respond(200, { sent: 80, queued: 20 });
+    expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({
+      ok: true,
+      message: "Email sent to 80 team members. 20 more go out when the daily email limit resets.",
+    });
+  });
+
   it.each([
     [403, "Couldn't email the team. You don't have permission to do that."],
     [429, "Couldn't email the team. Wait a minute, then try again."],

@@ -9,6 +9,7 @@ sources:
   - "supabase/functions/refresh-church-records/**"
   - "supabase/functions/send-announcement-pushes/**"
   - "supabase/functions/_shared/announcement-pushes.ts"
+  - "supabase/functions/_shared/email-queue.ts"
   - "supabase/functions/_shared/expo-push.ts"
   - "supabase/functions/_shared/records-refresh.ts"
   - "supabase/functions/_shared/records-fetch.ts"
@@ -58,7 +59,9 @@ Each reminder it emails and records also goes to the person's phones that have t
 
 ### send-announcement-pushes
 
-Every 5 minutes, sends each announcement published in the last day to the phones of its group's members that have the phone app's **Announcements** switch on. It leaves out the announcement's author and anyone whose account is still pending. It records each announcement before sending it, so a rerun or an overlapping firing never sends one twice. An announcement whose members can't be read, or that Expo refused for every one of its phones, is tried again at the next firing. One whose send to Expo got no answer, a timeout for example, is not, since Expo may have accepted it. One the job recorded but stopped before sending, because it ran out of time or the run was cut off, is sent by a firing at least 10 minutes later. Announcements published more than a day ago are never sent, so the first run after an upgrade doesn't send every old one.
+Every 5 minutes, sends each announcement published in the last day to the phones of its group's members that have the phone app's **Announcements** switch on, and emails it to those with **Email me announcements** on in Settings. It leaves out the announcement's author and anyone whose account is still pending. It records each announcement before sending it, so a rerun or an overlapping firing never sends one twice. An announcement whose members can't be read, or that Expo refused for every one of its phones, is tried again at the next firing. One whose send to Expo got no answer, a timeout for example, is not, since Expo may have accepted it. One the job recorded but stopped before sending, because it ran out of time or the run was cut off, is sent by a firing at least 10 minutes later. Announcements published more than a day ago are never sent, so the first run after an upgrade doesn't send every old one.
+
+Each announcement's emails are added to the email queue before its push goes out, once per person, so a retry adds none twice. After the pushes, the job sends what is due in the queue: those announcement emails, and any email Resend refused earlier for its daily or monthly quota. It sends up to 100 per church per firing, oldest first, and deletes each once Resend accepts it. When Resend answers with its quota, the rest wait until midnight UTC. An email Resend refuses for another reason is tried at the next firing, up to 5 times. Each email counts against its church's daily limit when it is sent. It needs the `RESEND_API_KEY` function secret, as the reminder jobs do. See [When the Resend quota is reached](/docs/run/email#when-the-resend-quota-is-reached).
 
 The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
 

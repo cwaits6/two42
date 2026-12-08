@@ -36,6 +36,12 @@ export function emailReachCopy(emailReach: number | null): { everyone: string; s
   return { everyone: `Everyone on the team (${members})`, send: `Send to ${members}`, nobody: emailReach === 0 };
 }
 
+/** The toast once the email is out; `queued` are the ones that wait for the daily email limit to reset. */
+export function emailSentCopy(sent: number, queued = 0): string {
+  const text = `Email sent to ${sent} team member${sent !== 1 ? "s" : ""}.`;
+  return queued > 0 ? `${text} ${queued} more go out when the daily email limit resets.` : text;
+}
+
 /**
  * Leader broadcast: previews the open dates the email will list, then sends
  * every team member a message with one-tap signup links.
@@ -64,7 +70,7 @@ export function EmailTeamButton({
 
       if (res.ok) {
         const data = await res.json();
-        toast.success(`Email sent to ${data.sent} team member${data.sent !== 1 ? "s" : ""}.`);
+        toast.success(emailSentCopy(data.sent, data.queued));
         setOpen(false);
         setMessage("");
         router.refresh();

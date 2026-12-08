@@ -109,10 +109,11 @@ export interface Recipient {
  * sent: Resend accepted it, or had already accepted it under the same key.
  * retry: Resend refused it or it never left; its claim is released for a
  * later firing. rate_limited: Resend's rate limit outlasted the retries
- * sendThroughResend() gives it, or a daily or monthly quota was reached;
- * this and every remaining claim are released and the firing stops sending.
+ * sendThroughResend() gives it; this and every remaining claim are released
+ * and the firing stops sending. quota: Resend's daily or monthly quota was
+ * reached, which a reminder run treats as rate_limited.
  */
-export type SendOutcome = "sent" | "retry" | "rate_limited";
+export type SendOutcome = "sent" | "retry" | "rate_limited" | "quota";
 
 export interface HourlyDeps {
   now: Date;
@@ -322,7 +323,7 @@ export async function runHourly(
         sent++;
         record(sentIds, row);
       } else {
-        if (outcome === "rate_limited") rateLimited = true;
+        if (outcome === "rate_limited" || outcome === "quota") rateLimited = true;
         else sendFailures++;
         record(releasedIds, row);
       }

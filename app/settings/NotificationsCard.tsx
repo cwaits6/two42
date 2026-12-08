@@ -9,9 +9,10 @@ import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { logError } from "@/lib/log";
 
-type Setting = "email_announcements" | "email_event_reminders" | "email_supper_club";
+type Setting = "email_group_announcements" | "email_announcements" | "email_event_reminders" | "email_supper_club";
 
 const ROWS: { key: Setting; id: string; label: string }[] = [
+  { key: "email_group_announcements", id: "email-group-announcements", label: "Email me announcements" },
   { key: "email_announcements", id: "email-announcements", label: "Email me serving reminders and open dates" },
   { key: "email_event_reminders", id: "email-event-reminders", label: "Email me event reminders" },
   { key: "email_supper_club", id: "email-supper-club", label: "Email me about Supper club suppers" },

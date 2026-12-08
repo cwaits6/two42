@@ -60,3 +60,17 @@ describe("deletedNotice", () => {
     expect(deletedNotice(emailOutcome({ sent: 0, failed: 0, capped: true })).text).toContain("email limit");
   });
 });
+
+describe("emails kept until the daily email limit resets", () => {
+  it("are counted in the notice and are not a failure", () => {
+    const outcome = emailOutcome({ sent: 4, failed: 0, queued: 2, capped: false });
+    expect(outcome).toEqual({ sent: 4, queued: 2, capped: false, unsent: false });
+    expect(publishedNotice({ changed: 6, ...outcome }).text).toBe(
+      "Tables published. 4 people were emailed. 2 emails go out when the daily email limit resets.",
+    );
+    expect(movedNotice("Supper moved.", emailOutcome({ sent: 0, failed: 0, queued: 1, capped: false })).text).toBe(
+      "Supper moved. 1 email goes out when the daily email limit resets.",
+    );
+    expect(deletedNotice(outcome).text).toBe("Date deleted. 2 emails go out when the daily email limit resets.");
+  });
+});

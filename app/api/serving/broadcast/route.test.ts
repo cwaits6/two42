@@ -33,9 +33,18 @@ vi.mock("@/lib/email/identity", () => ({
 }));
 
 const sendServingBroadcastEmail = vi.fn();
+const servingBroadcastPayload = vi.fn();
 vi.mock("@/lib/email/serving", () => ({
   sendServingBroadcastEmail: (...args: unknown[]) => sendServingBroadcastEmail(...args),
+  servingBroadcastPayload: (...args: unknown[]) => servingBroadcastPayload(...args),
 }));
+
+const queueForNextReset = vi.fn();
+vi.mock("@/lib/email/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email/queue")>()),
+  queueForNextReset: (...args: unknown[]) => queueForNextReset(...args),
+}));
+const { EmailQuotaReached } = await import("@/lib/email/queue");
 
 vi.mock("@/lib/serving/config", () => ({
   getServingLinkMode: async () => "login",
@@ -114,6 +123,8 @@ beforeEach(() => {
   createServiceClient.mockReset();
   reserveEmailQuota.mockReset();
   sendServingBroadcastEmail.mockReset().mockResolvedValue(undefined);
+  servingBroadcastPayload.mockReset().mockImplementation(async (o: { to: string }) => ({ to: o.to }));
+  queueForNextReset.mockReset().mockImplementation(async (_org: string, emails: unknown[]) => emails.length);
   resolveEmailBranding.mockReset().mockResolvedValue({
     orgName: "Grace Fellowship",
     fromAddress: "noreply@grace.church",
@@ -226,5 +237,38 @@ describe("POST /api/serving/broadcast — greeting", () => {
       "Sammy",
       null,
     ]);
+  });
+});
+
+describe("POST /api/serving/broadcast — Resend's quota", () => {
+  it("queues the refused email and the rest of the team for after the reset", async () => {
+    const insertSpy = vi.fn(() => ({ data: null, error: null }));
+    createClient.mockResolvedValue(makeCookieClient(insertSpy));
+    const member = { last_name: "Lee", preferred_name: null, role: "member", email_announcements: true };
+    createServiceClient.mockResolvedValue(
+      makeServiceClient([
+        { ...member, id: "member-1", first_name: "Sam", email: "sam@example.com" },
+        { ...member, id: "member-2", first_name: "Pat", email: "pat@example.com" },
+        { ...member, id: "member-3", first_name: "Kim", email: "kim@example.com" },
+      ])
+    );
+    reserveEmailQuota.mockResolvedValue(true);
+    sendServingBroadcastEmail
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new EmailQuotaReached({ to: "pat@example.com" } as never));
+
+    const res = await POST(broadcastRequest());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ sent: 1, queued: 2 });
+    expect(sendServingBroadcastEmail).toHaveBeenCalledTimes(2);
+    expect(queueForNextReset).toHaveBeenCalledWith(
+      "org-1",
+      [
+        { profileId: "member-2", payload: { to: "pat@example.com" } },
+        { profileId: "member-3", payload: { to: "kim@example.com" } },
+      ],
+      expect.objectContaining({ expiresAt: expect.any(Date) }),
+    );
   });
 });

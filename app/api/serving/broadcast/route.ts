@@ -6,7 +6,8 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { createServingToken } from "@/lib/serving/links";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
-import { sendServingBroadcastEmail } from "@/lib/email/serving";
+import { sendServingBroadcastEmail, servingBroadcastPayload, type ServingBroadcastEmail } from "@/lib/email/serving";
+import { EmailQuotaReached, queueForNextReset, type EmailToQueue } from "@/lib/email/queue";
 import { greetingName } from "@/supabase/functions/_shared/email-html";
 import { reserveEmailQuota } from "@/lib/email/quota";
 import type { Profile } from "@/lib/types";
@@ -229,6 +230,9 @@ export async function POST(request: Request) {
   const fromName = displayName(profile);
   const scheduleUrl = `${baseUrl}/g/${group.group_id}/serving/${groupId}`;
   let sent = 0;
+  // Once Resend answers with its quota, the rest of the team is queued for
+  // after the reset instead of being refused one by one.
+  const toQueue: EmailToQueue[] = [];
   for (const member of members) {
     const dates = openDates.map((date) => ({
       date,
@@ -243,22 +247,37 @@ export async function POST(request: Request) {
           : scheduleUrl,
     }));
 
+    const email: ServingBroadcastEmail = {
+      to: member.email!,
+      name: greetingName(member.preferred_name, member.first_name),
+      teamName: group.name,
+      fromName,
+      message,
+      openDates: dates,
+      scheduleUrl,
+      branding,
+    };
+    if (toQueue.length > 0) {
+      toQueue.push({ profileId: member.id, payload: await servingBroadcastPayload(email) });
+      continue;
+    }
     try {
-      await sendServingBroadcastEmail({
-        to: member.email!,
-        name: greetingName(member.preferred_name, member.first_name),
-        teamName: group.name,
-        fromName,
-        message,
-        openDates: dates,
-        scheduleUrl,
-        branding,
-      });
+      await sendServingBroadcastEmail(email);
       sent++;
     } catch (err) {
+      if (err instanceof EmailQuotaReached) {
+        toQueue.push({ profileId: member.id, payload: err.payload });
+        continue;
+      }
       logError("Serving broadcast failed for member", err, { route: "/api/serving/broadcast", ids: { member: member.id } });
     }
   }
+
+  // A date that has passed needs no one, so the queued email lapses after the last one.
+  const lastDate = [...openDates].sort()[openDates.length - 1];
+  const queued = await queueForNextReset(group.org_id, toQueue, {
+    expiresAt: new Date(`${lastDate}T23:59:59Z`),
+  });
 
   const { error: recordError } = await supabase.from("serving_broadcasts").insert({
     team_id: groupId,
@@ -271,5 +290,5 @@ export async function POST(request: Request) {
     logError("Failed to log serving broadcast", recordError, { route: "/api/serving/broadcast" });
   }
 
-  return NextResponse.json({ sent, openDates });
+  return NextResponse.json({ sent, queued, openDates });
 }

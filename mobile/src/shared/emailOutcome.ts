@@ -3,6 +3,8 @@
 
 export interface EmailOutcome {
   sent: number;
+  /** Kept to send once the daily email limit resets; absent when none were. */
+  queued?: number;
   capped: boolean;
   /** True when someone who should have had an email did not. */
   unsent: boolean;
@@ -19,6 +21,13 @@ function people(n: number): string {
   return `${n} ${n === 1 ? "person was" : "people were"}`;
 }
 
+/** The sentence for emails kept until the limit resets, or "" when there are none. */
+function queuedText(outcome: EmailOutcome | null): string {
+  const n = outcome?.queued ?? 0;
+  if (n === 0) return "";
+  return ` ${n} ${n === 1 ? "email goes" : "emails go"} out when the daily email limit resets.`;
+}
+
 function unsentCount(outcome: EmailOutcome): string {
   return outcome.sent === 0 ? "No emails went out." : "Some emails didn't go out.";
 }
@@ -26,7 +35,7 @@ function unsentCount(outcome: EmailOutcome): string {
 /** After a supper or a rotation date moved. */
 export function movedNotice(saved: string, outcome: EmailOutcome | null): Notice {
   if (outcome?.unchanged) return { kind: "success", text: "It already starts then. Nothing changed and no emails went out." };
-  if (!outcome || !outcome.unsent) return { kind: "success", text: saved };
+  if (!outcome || !outcome.unsent) return { kind: "success", text: `${saved}${queuedText(outcome)}` };
   if (outcome.capped) {
     return { kind: "warning", text: `${saved} Today's email limit was reached, so no emails went out. Let the table know the new date.` };
   }

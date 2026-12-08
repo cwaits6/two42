@@ -52,7 +52,12 @@ async function mount() {
     root.render(
       createElement(NotificationsCard, {
         userId: "u1",
-        initial: { email_announcements: true, email_event_reminders: true, email_supper_club: true },
+        initial: {
+          email_group_announcements: true,
+          email_announcements: true,
+          email_event_reminders: true,
+          email_supper_club: true,
+        },
       })
     )
   );
@@ -66,6 +71,7 @@ describe("NotificationsCard", () => {
   it("names each switch after the emails it controls", async () => {
     const { labels } = await mount();
     expect(labels).toEqual([
+      ["email-group-announcements", "Email me announcements"],
       ["email-announcements", "Email me serving reminders and open dates"],
       ["email-event-reminders", "Email me event reminders"],
       ["email-supper-club", "Email me about Supper club suppers"],

@@ -8,6 +8,7 @@
 import { formatFromHeader, resolveEmailBranding } from "@/lib/email/identity";
 import { reserveEmailQuota } from "@/lib/email/quota";
 import { sendEmail } from "@/lib/email/send";
+import { isQuotaRefusal, queueForNextReset, type EmailToQueue } from "@/lib/email/queue";
 import { siteConfig } from "@/lib/config";
 import { logError, logWarn } from "@/lib/log";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -92,16 +93,28 @@ async function send(orgId: string, messages: Message[]): Promise<NotifyResult> {
   const b = await resolveEmailBranding(orgId);
   let sent = 0;
   let failed = 0;
+  // Once Resend answers with its quota, the rest are queued for after the
+  // reset instead of being refused one by one.
+  const toQueue: EmailToQueue[] = [];
   for (const { to, build } of messages) {
     const email = build({ orgName: b.orgName, accent: b.accent });
+    const payload = {
+      from: formatFromHeader(b.orgName, b.fromAddress),
+      to: to.email,
+      ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+      subject: email.subject,
+      html: email.html,
+    };
+    if (toQueue.length > 0) {
+      toQueue.push({ profileId: to.id, payload });
+      continue;
+    }
     try {
-      const { error } = await sendEmail({
-        from: formatFromHeader(b.orgName, b.fromAddress),
-        to: to.email,
-        ...(b.replyTo ? { replyTo: b.replyTo } : {}),
-        subject: email.subject,
-        html: email.html,
-      });
+      const { error } = await sendEmail(payload);
+      if (isQuotaRefusal(error)) {
+        toQueue.push({ profileId: to.id, payload });
+        continue;
+      }
       if (error) throw error;
       sent++;
     } catch (err) {
@@ -109,7 +122,8 @@ async function send(orgId: string, messages: Message[]): Promise<NotifyResult> {
       logError("Failed to send a Supper club email", err, { ids: { org: orgId, profile: to.id } });
     }
   }
-  return { sent, failed, capped: false };
+  const queued = await queueForNextReset(orgId, toQueue);
+  return { sent, failed: failed + toQueue.length - queued, ...(queued ? { queued } : {}), capped: false };
 }
 
 function pageUrl(groupId: string): string {

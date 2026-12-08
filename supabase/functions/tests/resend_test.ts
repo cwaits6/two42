@@ -82,10 +82,10 @@ Deno.test("a rate limit that outlasts its tries stops the firing", async () => {
 });
 
 for (const name of ["daily_quota_exceeded", "monthly_quota_exceeded"]) {
-  Deno.test(`a ${name} is not retried and stops the firing`, async () => {
+  Deno.test(`a ${name} is not retried and is answered as a quota`, async () => {
     const { fetchFn, calls } = answeringInTurn({ status: 429, body: `{"name":"${name}"}`, retryAfter: "1" });
     const { waits, sleep } = sleeper();
-    assertEquals(await sendThroughResend(SEND, fetchFn, sleep), "rate_limited");
+    assertEquals(await sendThroughResend(SEND, fetchFn, sleep), "quota");
     assertEquals(calls.length, 1);
     assertEquals(waits, []);
   });

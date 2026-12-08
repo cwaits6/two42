@@ -359,7 +359,7 @@ export async function runSupperReminders(
           sent++;
           sentIds.push(row.profile_id);
         } else {
-          if (outcome === "rate_limited") rateLimited = true;
+          if (outcome === "rate_limited" || outcome === "quota") rateLimited = true;
           else sendFailures++;
           releasedIds.push(row.profile_id);
         }

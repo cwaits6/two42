@@ -138,7 +138,7 @@ Set once per Supabase project with `npx supabase secrets set NAME=value`, or und
 
 | Secret | Required | What it does |
 |---|---|---|
-| `RESEND_API_KEY` | yes | Sends the reminder emails. |
+| `RESEND_API_KEY` | yes | Sends the reminder emails, announcement emails, and the emails kept until the Resend quota resets. |
 | `SITE_URL` | yes | The origin for every link in a reminder, the same origin as `NEXT_PUBLIC_SITE_URL`. Unset, it falls back to `https://two42.io`, which redirects to `https://app.two42.io`. |
 | `SERVING_LINK_SECRET` | yes | The same value as the app's. Without it, serving emails carry links that require sign-in instead. |
 | `EMAIL_FROM` | in production | The `From:` address, same rule as the app's `NEXT_PUBLIC_EMAIL_FROM`. Defaults to `two42 <noreply@two42.io>`. |

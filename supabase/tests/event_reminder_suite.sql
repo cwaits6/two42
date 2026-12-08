@@ -1,5 +1,5 @@
 -- Event reminder choices and the sent record: who can change the event's
--- choice, the group's settings and a person's own setting (by row count,
+-- choice, the group's settings and a person's own settings (by row count,
 -- since a write a policy filters out reports success); who a date's
 -- reminder goes to; the claim the job makes before it mails anyone; the
 -- nightly cleanup's bounded delete; and the cut-over from the job that kept
@@ -324,6 +324,32 @@ select is(
 select is(
   pg_temp.wrote('er.yes', $$ update public.profiles set preferred_name = 'Mae' where id = current_setting('er.maybe')::uuid $$),
   '1', 'and so does the household''s manager');
+
+-- ── A person's own announcement email setting ───────────────────────────────
+select col_default_is('public', 'profiles', 'email_group_announcements', 'true',
+  'announcement emails default to on, existing people included');
+select col_not_null('public', 'profiles', 'email_group_announcements', 'and the setting is NOT NULL');
+select is(
+  pg_temp.wrote('er.maybe', $$ update public.profiles set email_group_announcements = false where id = current_setting('er.maybe')::uuid $$),
+  '1', 'a person turns their own announcement emails off');
+select is(
+  pg_temp.wrote('er.admin_a', $$ update public.profiles set email_group_announcements = true where id = current_setting('er.maybe')::uuid $$),
+  '42501', 'a church admin cannot turn someone else''s back on');
+select is(
+  pg_temp.wrote('er.yes', $$ update public.profiles set email_group_announcements = true where id = current_setting('er.maybe')::uuid $$),
+  '42501', 'nor can the manager of their household');
+select is(
+  (select email_group_announcements from public.profiles where id = current_setting('er.maybe')::uuid), false,
+  'and the setting stays off');
+
+-- ── The email queue is the service key's alone ──────────────────────────────
+select ok(
+  not has_table_privilege('authenticated', 'public.queued_emails', 'select')
+    and not has_table_privilege('authenticated', 'public.queued_emails', 'insert')
+    and not has_table_privilege('anon', 'public.queued_emails', 'select'),
+  'no signed-in or anonymous client can read or write queued emails');
+select ok(has_table_privilege('service_role', 'public.queued_emails', 'insert'),
+  'the service key queues them');
 
 -- ── Tables no client can reach ──────────────────────────────────────────────
 select ok(

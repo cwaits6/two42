@@ -3,7 +3,9 @@
 // app's emails is pinned on the other side, in lib/email/layout.test.ts.
 
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
+import { announcementParagraphs } from "../_shared/announcement-text.ts";
 import {
+  announcementEmail,
   supperCancelledEmail,
   supperMovedEmail,
   supperReminderEmail,
@@ -203,4 +205,48 @@ Deno.test("supper emails say supper, never dinner, and the reminder names the Su
   for (const { subject, html } of reminders.slice(3)) {
     assert(!/dinner/i.test(`${subject} ${html}`), subject);
   }
+});
+
+Deno.test("an announcement email escapes its title, group and body, and says how to stop it", () => {
+  const email = announcementEmail({
+    ...BASE,
+    groupName: "Young <b>Couples</b>",
+    title: "Picnic <script>",
+    paragraphs: [
+      { kind: "heading", text: "Bring <food>" },
+      { kind: "text", text: "Noon & after" },
+      { kind: "bullet", text: "Chairs" },
+    ],
+    announcementsUrl: "https://two42.io/g/g1/announcements",
+    settingsUrl: "https://two42.io/settings",
+  });
+  assertEquals(email.subject, "Young <b>Couples</b>: Picnic <script>");
+  assert(!email.html.includes("<script>"));
+  assert(!email.html.includes("<b>Couples"));
+  assertStringIncludes(email.html, "Picnic &lt;script&gt;");
+  assertStringIncludes(email.html, "<strong>Bring &lt;food&gt;</strong>");
+  assertStringIncludes(email.html, "Noon &amp; after");
+  assertStringIncludes(email.html, "&bull; Chairs");
+  assertStringIncludes(email.html, "View announcements");
+  assertStringIncludes(email.html, "turn off Email me announcements");
+});
+
+Deno.test("an announcement body reads as paragraphs from editor blocks and from older HTML", () => {
+  const blocks = JSON.stringify([
+    { type: "heading", content: [{ type: "text", text: "Picnic" }] },
+    { type: "paragraph", content: [{ type: "text", text: "At " }, { type: "link", content: [{ type: "text", text: "the park" }] }] },
+    { type: "bulletListItem", content: [{ type: "text", text: "Chairs" }], children: [{ type: "paragraph", content: "Blankets" }] },
+    { type: "paragraph", content: [] },
+  ]);
+  assertEquals(announcementParagraphs(blocks), [
+    { kind: "heading", text: "Picnic" },
+    { kind: "text", text: "At the park" },
+    { kind: "bullet", text: "Chairs" },
+    { kind: "text", text: "Blankets" },
+  ]);
+  assertEquals(announcementParagraphs("<p>One &amp; two</p><ul><li>Three</li></ul><script>x</script>"), [
+    { kind: "text", text: "One & two" },
+    { kind: "bullet", text: "Three" },
+  ]);
+  assertEquals(announcementParagraphs(null), []);
 });

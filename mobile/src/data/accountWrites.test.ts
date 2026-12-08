@@ -55,18 +55,21 @@ const SUMMARY: DeletionSummary = {
 beforeEach(() => jest.mocked(logError).mockClear());
 
 describe("emailSettings", () => {
-  it("reads the member's own three settings by name, and a setting never chosen as on", async () => {
+  it("reads the member's own four settings by name, and a setting never chosen as on", async () => {
     const { client, statements } = recordingClient(() =>
-      ok({ email_announcements: false, email_event_reminders: null, email_supper_club: true }),
+      ok({ email_group_announcements: true, email_announcements: false, email_event_reminders: null, email_supper_club: true }),
     );
     await expect(emailSettings(client, viewer)).resolves.toEqual({
+      email_group_announcements: true,
       email_announcements: false,
       email_event_reminders: true,
       email_supper_club: true,
     });
     expect(statements).toHaveLength(1);
     expect(statements[0].table).toBe("profiles");
-    expect(statements[0].columns).toBe("email_announcements, email_event_reminders, email_supper_club");
+    expect(statements[0].columns).toBe(
+      "email_group_announcements, email_announcements, email_event_reminders, email_supper_club",
+    );
     expect(has(statements[0], "eq", "id", "u1")).toBe(true);
   });
 
@@ -80,7 +83,7 @@ describe("emailSettings", () => {
 });
 
 describe("saveEmailSetting", () => {
-  it.each<EmailSetting>(["email_announcements", "email_event_reminders", "email_supper_club"])(
+  it.each<EmailSetting>(["email_group_announcements", "email_announcements", "email_event_reminders", "email_supper_club"])(
     "writes %s on the member's own profile, as the web's switch does",
     async (key) => {
       const { client, statements } = recordingClient(() => ok([{ id: "u1" }]));
