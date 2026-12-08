@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
@@ -86,22 +86,17 @@ export function FindAGroup({
   const [joining, setJoining] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  // The form closes back to this list, which then shows the request or group it made. The read is
-  // reached through a ref: each render's refresh() counts on from that render's attempt.
+  // The form closes back to this list, which then shows the request or group it made.
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       if (seen.current) {
         const left = groupNotice.take();
         if (left) setNotice(left);
-        latestRefresh.current();
+        refresh();
       }
       seen.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   async function join(row: DiscoverableGroup) {

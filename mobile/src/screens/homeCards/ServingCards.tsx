@@ -56,20 +56,16 @@ export function ServingCards({ refreshing = false }: { refreshing?: boolean }) {
     [group.groupId, group.isLeader],
     "/g/[groupId]",
   );
-  const again = useRef(refresh);
   useEffect(() => {
-    again.current = refresh;
-  });
-  useEffect(() => {
-    if (refreshing) again.current();
-  }, [refreshing]);
+    if (refreshing) refresh();
+  }, [refreshing, refresh]);
   // A date taken on the team's page changes the card by the time Home is back in front.
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) again.current();
+      if (shown.current) refresh();
       shown.current = true;
-    }, []),
+    }, [refresh]),
   );
   if (state.status === "failed") return <Failed what="serving dates" reference={state.reference} onRetry={reload} />;
   if (state.status !== "ready" || state.data.length === 0) return null;

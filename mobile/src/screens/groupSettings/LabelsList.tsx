@@ -1,6 +1,6 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { GroupLabelCount } from "@/data/peopleBackend";
@@ -31,17 +31,13 @@ export function LabelsList() {
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
       const saved = labelSaved.take();
       if (saved) setNotice({ ok: true, message: saved });
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   const base = `/g/${group.groupId}/group/settings/label`;

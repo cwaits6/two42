@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
@@ -31,13 +31,9 @@ export function useGroupAreas(refreshing = false): { serving: boolean; supperClu
     [group.groupId, group.isLeader, group.permissions.join(",")],
     "/g/[groupId]/group",
   );
-  const again = useRef(refresh);
   useEffect(() => {
-    again.current = refresh;
-  });
-  useEffect(() => {
-    if (refreshing) again.current();
-  }, [refreshing]);
-  useEffect(() => areaChanges.subscribe(() => again.current()), []);
+    if (refreshing) refresh();
+  }, [refreshing, refresh]);
+  useEffect(() => areaChanges.subscribe(() => refresh()), [refresh]);
   return state.status === "ready" ? state.data : { serving: false, supperClub: false };
 }

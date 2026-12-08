@@ -22,20 +22,16 @@ export function NextSupperCard({ refreshing = false }: { refreshing?: boolean })
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(() => backend.nextSupper(viewer, group.groupId), [group.groupId], "/g/[groupId]");
-  const again = useRef(refresh);
   useEffect(() => {
-    again.current = refresh;
-  });
-  useEffect(() => {
-    if (refreshing) again.current();
-  }, [refreshing]);
+    if (refreshing) refresh();
+  }, [refreshing, refresh]);
   // A reply or a moved supper changes the card by the time Home is back in front.
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) again.current();
+      if (shown.current) refresh();
       shown.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   // Once the shown supper starts it is no longer the next one, so the card reads again then.
@@ -45,9 +41,9 @@ export function NextSupperCard({ refreshing = false }: { refreshing?: boolean })
     const wait = new Date(startsAt).getTime() - Date.now() + 1000;
     // Beyond what a timer can hold, focus and pull to refresh read it again first.
     if (!(wait > 0 && wait <= MAX_TIMER)) return;
-    const timer = setTimeout(() => again.current(), wait);
+    const timer = setTimeout(() => refresh(), wait);
     return () => clearTimeout(timer);
-  }, [startsAt]);
+  }, [startsAt, refresh]);
 
   if (state.status === "failed") return <Failed what="your next supper" reference={state.reference} onRetry={reload} />;
   const supper = state.status === "ready" ? state.data : null;

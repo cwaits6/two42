@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AppState, StyleSheet, View } from "react-native";
 
 import type { PrayerTeamOption } from "@/data/groupSettingsBackend";
@@ -29,16 +29,12 @@ export function PrayerTeamSection() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   // Back from the web's Teams page, on a platform where the in-app browser resolves on open.
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") latestRefresh.current();
+      if (next === "active") refresh();
     });
     return () => subscription.remove();
-  }, []);
+  }, [refresh]);
 
   const setting = state.status === "ready" ? state.data : null;
   const teams = setting?.teams ?? [];

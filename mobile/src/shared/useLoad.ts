@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ReadError } from "@/data/backend";
 import { logError } from "@/log";
@@ -14,16 +14,19 @@ const LOADING = { status: "loading" } as const;
  * Runs a read when the screen mounts and whenever `deps` change, and again on
  * reload() or refresh(). A failed read keeps the reference it was logged
  * under, for the failed state to show; a failed refresh keeps what is on
- * screen.
+ * screen. reload() and refresh() keep the same identity across renders and
+ * always start a new read, so a copy held from an earlier render still works.
  */
 export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], route: string) {
   const key = JSON.stringify(deps);
   const [run, setRun] = useState({ key, attempt: 0, refresh: false });
   const [result, setResult] = useState<{ key: string; state: Loaded<T> } | null>(null);
   const readRef = useRef(read);
+  const keyRef = useRef(key);
   const reading = useRef(false);
   useEffect(() => {
     readRef.current = read;
+    keyRef.current = key;
   });
 
   // A change of deps starts a fresh load; the render reads it as loading until it lands.
@@ -59,14 +62,23 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current.key, current.attempt]);
 
+  // The next attempt comes from the latest run, not this render's: a focus callback keeps the
+  // first render's copy, and an attempt number taken from it would stop changing after one use.
+  const again = useCallback((refresh: boolean) => {
+    const latest = keyRef.current;
+    setRun((r) => ({ key: latest, attempt: r.key === latest ? r.attempt + 1 : 1, refresh }));
+  }, []);
+  const reload = useCallback(() => {
+    setResult(null);
+    again(false);
+  }, [again]);
+  const refresh = useCallback(() => again(true), [again]);
+
   return {
     state,
     refreshing: current.refresh,
-    reload: () => {
-      setResult(null);
-      setRun({ key, attempt: current.attempt + 1, refresh: false });
-    },
-    refresh: () => setRun({ key, attempt: current.attempt + 1, refresh: true }),
+    reload,
+    refresh,
     /** Replaces the loaded value after a write, without a round trip. */
     // A write that finishes after the deps changed must not replace the new deps' result: no read
     // would run again to bring it back.

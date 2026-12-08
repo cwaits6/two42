@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
@@ -31,15 +31,11 @@ export function GroupSettings() {
 
   // Back from Requests, the count reads again.
   const seen = useRef(false);
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
   useFocusEffect(
     useCallback(() => {
-      if (seen.current) latestRefresh.current();
+      if (seen.current) refresh();
       seen.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   if (sections.length === 0) return <Redirect href={`/g/${group.groupId}/group` as Href} />;

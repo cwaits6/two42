@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { managesTeams } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -32,17 +32,12 @@ export default function Serving() {
   const selection = useSelection<string>((teamId) => `/g/${group.groupId}/group/serving/${teamId}` as Href);
 
   // A date taken or cancelled on a team's own screen changes that team's line here.
-  // Each render's `refresh` asks for the read after the one it saw, so a return calls the latest.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) again.current();
+      if (shown.current) refresh();
       shown.current = true;
-    }, []),
+    }, [refresh]),
   );
 
   const list = state.status === "ready" ? servingList(state.data, manages) : null;
