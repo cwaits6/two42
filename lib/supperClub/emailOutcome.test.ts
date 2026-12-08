@@ -73,4 +73,18 @@ describe("emails kept until the daily email limit resets", () => {
     );
     expect(deletedNotice(outcome).text).toBe("Date deleted. 2 emails go out when the daily email limit resets.");
   });
+
+  it("are counted in a warning too, after its follow-up", () => {
+    const outcome = emailOutcome({ sent: 1, failed: 1, queued: 2, capped: false });
+    expect(movedNotice("Supper moved.", outcome)).toEqual({
+      kind: "warning",
+      text: "Supper moved. Some emails didn't go out. Let the table know the new date. 2 emails go out when the daily email limit resets.",
+    });
+    expect(publishedNotice({ changed: 4, ...outcome }).text).toBe(
+      "Tables published. Some emails didn't go out. Let the people at the tables know. 2 emails go out when the daily email limit resets.",
+    );
+    expect(deletedNotice(outcome).text).toBe(
+      "Date deleted. Some emails didn't go out. Let the tables know their supper is off. 2 emails go out when the daily email limit resets.",
+    );
+  });
 });

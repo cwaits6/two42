@@ -39,7 +39,7 @@ export function movedNotice(saved: string, outcome: EmailOutcome | null): Notice
   if (outcome.capped) {
     return { kind: "warning", text: `${saved} Today's email limit was reached, so no emails went out. Let the table know the new date.` };
   }
-  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the table know the new date.` };
+  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the table know the new date.${queuedText(outcome)}` };
 }
 
 /** After tables were published. */

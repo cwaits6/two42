@@ -304,6 +304,14 @@ describe("emailTeam", () => {
     });
   });
 
+  it("says how many could not be kept for after the reset", async () => {
+    respond(200, { sent: 80, queued: 0, unsent: 20 });
+    expect(await emailTeam(stubClient({}).client, "t1", "")).toEqual({
+      ok: true,
+      message: "Email sent to 80 team members. 20 didn't get it. Let them know the open dates.",
+    });
+  });
+
   it.each([
     [403, "Couldn't email the team. You don't have permission to do that."],
     [429, "Couldn't email the team. Wait a minute, then try again."],

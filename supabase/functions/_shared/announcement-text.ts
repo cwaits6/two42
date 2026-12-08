@@ -38,7 +38,21 @@ function fromBlocks(blocks: Block[], out: Paragraph[]) {
   }
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
+const ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026",
+};
+
+/** A character reference as its character; an unknown name or an invalid code point stays as written. */
+function decodeEntity(ref: string, body: string): string {
+  if (body[0] === "#") {
+    const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+    return Number.isInteger(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+      ? String.fromCodePoint(code)
+      : ref;
+  }
+  return ENTITIES[body.toLowerCase()] ?? ref;
+}
 
 function fromHtml(html: string): Paragraph[] {
   const text = html
@@ -47,7 +61,7 @@ function fromHtml(html: string): Paragraph[] {
     .replace(/<\s*li[^>]*>/gi, "\n• ")
     .replace(/<\/\s*(p|div|h[1-6]|li|blockquote)\s*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
-    .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => ENTITIES[name]);
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, decodeEntity);
   return text
     .split(/\n+/)
     .map((line) => line.trim())

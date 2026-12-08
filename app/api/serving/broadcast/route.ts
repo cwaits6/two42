@@ -6,6 +6,7 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { createServingToken } from "@/lib/serving/links";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
+import { zoned } from "@/lib/time/zone";
 import { sendServingBroadcastEmail, servingBroadcastPayload, type ServingBroadcastEmail } from "@/lib/email/serving";
 import { EmailQuotaReached, queueForNextReset, type EmailToQueue } from "@/lib/email/queue";
 import { greetingName } from "@/supabase/functions/_shared/email-html";
@@ -121,7 +122,8 @@ export async function POST(request: Request) {
 
   // Open dates are recomputed here — the email must reflect the truth at
   // send time, not what the leader's page showed when it loaded
-  const today = todayIn(await orgTimeZoneById(supabase, group.org_id));
+  const zone = await orgTimeZoneById(supabase, group.org_id);
+  const today = todayIn(zone);
   const dates = teamServiceDates(settings, today);
   if (dates.length === 0) {
     return NextResponse.json(
@@ -273,11 +275,13 @@ export async function POST(request: Request) {
     }
   }
 
-  // A date that has passed needs no one, so the queued email lapses after the last one.
+  // A date that has passed needs no one, so the queued email lapses at the end of the last one, church time.
   const lastDate = [...openDates].sort()[openDates.length - 1];
   const queued = await queueForNextReset(group.org_id, toQueue, {
-    expiresAt: new Date(`${lastDate}T23:59:59Z`),
+    expiresAt: zoned(lastDate, zone).endOf("day").toJSDate(),
   });
+  // Recipients the queue could not keep get nothing, so the leader is told to follow up.
+  const unsent = toQueue.length - queued;
 
   const { error: recordError } = await supabase.from("serving_broadcasts").insert({
     team_id: groupId,
@@ -290,5 +294,5 @@ export async function POST(request: Request) {
     logError("Failed to log serving broadcast", recordError, { route: "/api/serving/broadcast" });
   }
 
-  return NextResponse.json({ sent, queued, openDates });
+  return NextResponse.json({ sent, queued, ...(unsent > 0 ? { unsent } : {}), openDates });
 }

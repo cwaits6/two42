@@ -23,6 +23,12 @@ describe("announcementParagraphs", () => {
     ]);
   });
 
+  it("decodes numeric character references once", () => {
+    expect(announcementParagraphs("<p>We&#8217;re here &#x2014; &AMP; &amp;#39;</p>")).toEqual([
+      { kind: "text", text: "We\u2019re here \u2014 & &#39;" },
+    ]);
+  });
+
   it("reads plain text, which is what the seed stores", () => {
     expect(announcementPreview("RSVP on the calendar.")).toBe("RSVP on the calendar.");
     expect(announcementParagraphs(null)).toEqual([]);

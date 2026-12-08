@@ -108,10 +108,11 @@ export async function emailTeam(client: SupabaseClient, teamId: string, message:
     return refused(failureMessage("email the team", "network"));
   }
   if (answer === "signedOut") return refused(failureMessage("email the team", 401));
-  const body = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown; queued?: unknown }) : {};
+  const body = answer.body && typeof answer.body === "object" ? (answer.body as { sent?: unknown; queued?: unknown; unsent?: unknown }) : {};
   const sent = body.sent;
   const queued = typeof body.queued === "number" ? body.queued : 0;
-  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent, queued));
+  const unsent = typeof body.unsent === "number" ? body.unsent : 0;
+  if (answer.status === 200 && typeof sent === "number") return done(emailSentCopy(sent, queued, unsent));
   if (answer.status === 200) {
     logError("Email the team answered with another page", { status: 200 }, { route: TEAM_ROUTE, step: "broadcast" });
     return refused(failureMessage("email the team"));

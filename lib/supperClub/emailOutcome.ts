@@ -60,7 +60,7 @@ export function movedNotice(saved: string, outcome: EmailOutcome | null): Notice
   if (outcome.capped) {
     return { kind: "warning", text: `${saved} Today's email limit was reached, so no emails went out. Let the table know the new date.` };
   }
-  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the table know the new date.` };
+  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the table know the new date.${queuedText(outcome)}` };
 }
 
 /** After tables were published. */
@@ -69,7 +69,7 @@ export function publishedNotice(outcome: EmailOutcome & { changed: number }): No
     return { kind: "warning", text: "Tables published. Today's email limit was reached, so no emails went out." };
   }
   if (outcome.unsent) {
-    return { kind: "warning", text: `Tables published. ${unsentCount(outcome)} Let the people at the tables know.` };
+    return { kind: "warning", text: `Tables published. ${unsentCount(outcome)} Let the people at the tables know.${queuedText(outcome)}` };
   }
   if (outcome.changed === 0) return { kind: "success", text: "Tables published. No one's table changed." };
   if (outcome.sent === 0) return { kind: "success", text: `Tables published.${queuedText(outcome)}` };
@@ -83,5 +83,5 @@ export function deletedNotice(outcome: EmailOutcome | null): Notice {
   if (outcome.capped) {
     return { kind: "warning", text: `${saved} Today's email limit was reached, so no emails went out. Let the tables know their supper is off.` };
   }
-  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the tables know their supper is off.` };
+  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the tables know their supper is off.${queuedText(outcome)}` };
 }

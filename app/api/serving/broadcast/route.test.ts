@@ -271,4 +271,24 @@ describe("POST /api/serving/broadcast — Resend's quota", () => {
       expect.objectContaining({ expiresAt: expect.any(Date) }),
     );
   });
+
+  it("reports the recipients the queue could not keep", async () => {
+    const insertSpy = vi.fn(() => ({ data: null, error: null }));
+    createClient.mockResolvedValue(makeCookieClient(insertSpy));
+    const member = { last_name: "Lee", preferred_name: null, role: "member", email_announcements: true };
+    createServiceClient.mockResolvedValue(
+      makeServiceClient([
+        { ...member, id: "member-1", first_name: "Sam", email: "sam@example.com" },
+        { ...member, id: "member-2", first_name: "Pat", email: "pat@example.com" },
+      ])
+    );
+    reserveEmailQuota.mockResolvedValue(true);
+    sendServingBroadcastEmail.mockRejectedValueOnce(new EmailQuotaReached({ to: "sam@example.com" } as never));
+    queueForNextReset.mockResolvedValueOnce(0);
+
+    const res = await POST(broadcastRequest());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ sent: 0, queued: 0, unsent: 2 });
+  });
 });
