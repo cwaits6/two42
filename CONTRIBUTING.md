@@ -23,4 +23,4 @@ Thanks for your interest — contributions are welcome. two42 is open source und
 - Follow [`docs/design/DESIGN.md`](./docs/design/DESIGN.md): the wordmark, type, color, and the accessibility floor.
 - Plain, functional copy — verb+noun labels, no salesy subtitles.
 
-See also `AGENTS.md` and `CLAUDE.md` for repo conventions.
+See also [`AGENTS.md`](AGENTS.md) for repo conventions.
