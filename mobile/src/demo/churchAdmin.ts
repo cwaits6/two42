@@ -1,0 +1,243 @@
+// Church admin's Requests and Members for the demo backend, held in memory so the simulator flow can
+// approve, decline, change a role, invite and edit, and read each back. The people, their profiles,
+// households, groups and join requests are the backend's; the access requests, the person waiting
+// for approval, the invite and the member without an account are the demo's own.
+import type { WriteResult } from "@/data/backend";
+import type {
+  AccessRequest,
+  ChurchAdminBackend,
+  ChurchMember,
+  HouseholdChoice,
+  MemberSave,
+} from "@/data/churchAdminBackend";
+import { invitedNotSignedUp } from "@/data/churchAdminRows";
+import type { JoinRequest, ReviewResult } from "@/data/peopleBackend";
+import type { OwnProfile, UserRole, Viewer } from "@/data/types";
+import { failureMessage } from "@/shared/errorCopy";
+import { groupCreationErrorMessage } from "@/shared/groupCreation";
+import { validateInvitePerson } from "@/shared/inviteForm";
+import type { NameParts } from "@/shared/names";
+import { normalizeEmail } from "@/shared/sanitize";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ALREADY_REVIEWED = "This request was already reviewed.";
+const LAST_CHURCH_ADMIN = "Couldn't change this role. A church needs at least one church admin.";
+const EMAIL_IN_USE = "Someone in this church already uses that email.";
+
+export const DEMO_PENDING_PERSON = "9f000000-0000-0000-0000-000000000001";
+export const DEMO_NO_ACCOUNT_PERSON = "9f000000-0000-0000-0000-000000000002";
+
+export type DemoChurchAdminHooks = {
+  /** The church's accounts, with names as each profile has them now. */
+  people: () => { id: string; email: string | null; name: NameParts; hasLogin: boolean }[];
+  saveEmail: (id: string, email: string | null) => void;
+  /** A seeded account's profile as its reads return it. */
+  profileOf: (id: string) => OwnProfile;
+  households: () => HouseholdChoice[];
+  householdAddress: (id: string) => { address_line1: string | null; city: string | null } | null;
+  /** Writes a seeded account's profile changes, for the backend's other reads of it. */
+  saveProfile: (id: string, save: MemberSave) => void;
+  groups: () => { id: string; name: string }[];
+  joinRequests: (groupId: string) => Promise<JoinRequest[]>;
+  /** Requests for a new group that members sent, oldest first. */
+  groupRequests: () => { id: string; name: string; by: string }[];
+  groupRequestDecided: (id: string, approved: boolean) => void;
+  named: (id: string) => NameParts;
+};
+
+type Held = { profile: OwnProfile; email: string | null; hasLogin: boolean };
+
+const blankProfile = (id: string, first: string, last: string): OwnProfile => ({
+  id,
+  first_name: first,
+  last_name: last,
+  preferred_name: null,
+  phone_mobile: null,
+  phone_home: null,
+  phone_work: null,
+  address_line1: null,
+  address_line2: null,
+  city: null,
+  state: null,
+  postal_code: null,
+  birth_month: null,
+  birth_day: null,
+  birth_year: null,
+  occupation: null,
+  employer: null,
+  family_id: null,
+  relationship: "primary",
+  hide_email: false,
+  is_unlisted: false,
+  title: null,
+  suffix: null,
+  gender: null,
+  avatar_url: null,
+});
+
+const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
+
+export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): ChurchAdminBackend {
+  const access: (AccessRequest & { status: "pending" | "approved" | "denied" })[] = [
+    { id: "9a000000-0000-0000-0000-000000000001", name: "Nora Testwell", email: "nora.testwell@example.test", message: "We visited last Sunday and would love to join.", created_at: ago(1), status: "pending" },
+    { id: "9a000000-0000-0000-0000-000000000002", name: "Owen Fauxley", email: "owen.fauxley@example.test", message: null, created_at: ago(3), status: "pending" },
+    { id: "9a000000-0000-0000-0000-000000000003", name: "Quinn Invitedson", email: "quinn.invitedson@example.test", message: null, created_at: ago(6), status: "approved" },
+  ];
+  // The demo's own people: someone who signed up and waits for approval, and someone a leader added.
+  const own = new Map<string, Held>([
+    [DEMO_PENDING_PERSON, { profile: blankProfile(DEMO_PENDING_PERSON, "Piper", "Pendingly"), email: "piper.pendingly@example.test", hasLogin: true }],
+    [DEMO_NO_ACCOUNT_PERSON, { profile: blankProfile(DEMO_NO_ACCOUNT_PERSON, "Rowan", "Nologin"), email: null, hasLogin: false }],
+  ]);
+  const roles = new Map<string, UserRole>([
+    [adminId, "admin"],
+    [DEMO_PENDING_PERSON, "pending"],
+    [DEMO_NO_ACCOUNT_PERSON, "member"],
+  ]);
+  const emails = new Map<string, string | null>();
+  let serial = access.length;
+
+  const isAdmin = (viewer: Viewer) => viewer.role === "admin";
+  const roleOf = (id: string): UserRole => roles.get(id) ?? "member";
+  const seeded = () => hooks.people().filter((p) => !own.has(p.id));
+  const emailOf = (id: string): string | null =>
+    emails.has(id) ? emails.get(id)! : (own.get(id)?.email ?? seeded().find((p) => p.id === id)?.email ?? null);
+  const exists = (id: string) => own.has(id) || seeded().some((p) => p.id === id);
+  const members = (): ChurchMember[] => [
+    ...seeded().map((p) => ({ id: p.id, ...p.name, preferred_name: p.name.preferred_name ?? null, suffix: p.name.suffix ?? null, email: emailOf(p.id), role: roleOf(p.id), has_login: p.hasLogin })),
+    ...[...own.values()].map(({ profile, hasLogin }) => ({
+      id: profile.id,
+      first_name: profile.first_name,
+      last_name: profile.last_name,
+      preferred_name: profile.preferred_name,
+      suffix: profile.suffix,
+      email: emailOf(profile.id),
+      role: roleOf(profile.id),
+      has_login: hasLogin,
+    })),
+  ];
+  const pending = () => access.filter((r) => r.status === "pending");
+  const refused = (message: string, gone = false): ReviewResult => ({ ok: false, message, gone });
+  /** `viewer` is null for an approval, whose route makes its own church admin check. */
+  const decide = (viewer: Viewer | null, id: string, status: "approved" | "denied"): ReviewResult => {
+    if (viewer && !isAdmin(viewer)) return refused(failureMessage("decline the request", 403));
+    const found = access.find((r) => r.id === id && r.status === "pending");
+    if (!found) return refused(ALREADY_REVIEWED, true);
+    found.status = status;
+    return { ok: true };
+  };
+
+  return {
+    async churchRequestsWaiting(viewer) {
+      if (!isAdmin(viewer)) return 0;
+      const join = await Promise.all(hooks.groups().map((g) => hooks.joinRequests(g.id)));
+      return pending().length + hooks.groupRequests().length + join.flat().length;
+    },
+
+    async churchRequests(viewer) {
+      if (!isAdmin(viewer)) return { access: [], group: [], join: [], waiting: 0, failed: {} };
+      const groups = hooks.groups();
+      const join = await Promise.all(groups.map(async (group) => (await hooks.joinRequests(group.id)).map((r) => ({ ...r, group }))));
+      const group = hooks.groupRequests().map((r, i) => ({ id: r.id, name: r.name, description: null, created_at: ago(i + 1), requester: hooks.named(r.by) }));
+      const rows = pending().map(({ status: _, ...r }) => r);
+      return { access: rows, group, join: join.flat(), waiting: rows.length + group.length + join.flat().length, failed: {} };
+    },
+
+    async approveAccessRequest(request) {
+      return decide(null, request.id, "approved");
+    },
+
+    async declineAccessRequest(viewer, requestId) {
+      return decide(viewer, requestId, "denied");
+    },
+
+    async approveGroupRequest(requestId) {
+      if (!hooks.groupRequests().some((r) => r.id === requestId)) return refused(groupCreationErrorMessage("GC004"), true);
+      hooks.groupRequestDecided(requestId, true);
+      return { ok: true };
+    },
+
+    async declineGroupRequest(viewer, requestId) {
+      if (!isAdmin(viewer)) return refused(failureMessage("decline the request", 403));
+      if (!hooks.groupRequests().some((r) => r.id === requestId)) return refused(ALREADY_REVIEWED, true);
+      hooks.groupRequestDecided(requestId, false);
+      return { ok: true };
+    },
+
+    async churchPeople(viewer) {
+      if (!isAdmin(viewer)) return { members: [], invited: [] };
+      const people = members();
+      const invited = access.filter((r) => r.status === "approved").map(({ id, name, email }) => ({ id, name, email }));
+      return { members: people, invited: invitedNotSignedUp(invited, people) };
+    },
+
+    async churchMember(viewer, memberId) {
+      if (!isAdmin(viewer) || !exists(memberId)) return null;
+      const held = own.get(memberId);
+      const profile = held ? held.profile : hooks.profileOf(memberId);
+      return {
+        profile: { ...profile },
+        role: roleOf(memberId),
+        email: emailOf(memberId),
+        hasLogin: held ? held.hasLogin : seeded().some((p) => p.id === memberId && p.hasLogin),
+        adminCount: members().filter((m) => m.role === "admin").length,
+        household: profile.family_id ? hooks.householdAddress(profile.family_id) : null,
+      };
+    },
+
+    async churchHouseholds(viewer) {
+      return isAdmin(viewer) ? hooks.households() : [];
+    },
+
+    async setChurchRole(viewer, memberId, role): Promise<WriteResult> {
+      if (!isAdmin(viewer) || !exists(memberId)) return { ok: false, message: failureMessage("change this role") };
+      const admins = members().filter((m) => m.role === "admin").length;
+      if (roleOf(memberId) === "admin" && role !== "admin" && admins <= 1) {
+        return { ok: false, message: LAST_CHURCH_ADMIN, changed: true };
+      }
+      roles.set(memberId, role);
+      return { ok: true };
+    },
+
+    async saveChurchMember(viewer, memberId, save) {
+      if (!isAdmin(viewer) || !exists(memberId)) return { ok: false, message: failureMessage("save the profile") };
+      if (save.email !== undefined) {
+        const next = normalizeEmail(save.email);
+        if (next && members().some((m) => m.id !== memberId && normalizeEmail(m.email) === next)) {
+          return { ok: false, message: EMAIL_IN_USE, field: "email" };
+        }
+        emails.set(memberId, next);
+        hooks.saveEmail(memberId, next);
+      }
+      const { email: _, ...profile } = save;
+      const held = own.get(memberId);
+      if (held) held.profile = { ...held.profile, ...profile };
+      else hooks.saveProfile(memberId, profile);
+      return { ok: true };
+    },
+
+    async invitePerson(input) {
+      const { input: clean, errors } = validateInvitePerson(input);
+      if (Object.keys(errors).length) return { ok: false, message: null, fieldErrors: errors };
+      if (members().some((m) => normalizeEmail(m.email) === clean.email)) {
+        return { ok: false, message: null, fieldErrors: { email: "This email already has an account. No invite was sent." } };
+      }
+      if (access.some((r) => r.status !== "denied" && normalizeEmail(r.email) === clean.email)) {
+        return {
+          ok: false,
+          message: null,
+          fieldErrors: { email: "This email already has an invite or a request to join. No invite was sent." },
+        };
+      }
+      serial += 1;
+      access.push({
+        id: `9a000000-0000-0000-0000-${String(serial).padStart(12, "0")}`,
+        name: `${clean.firstName} ${clean.lastName}`,
+        email: clean.email,
+        message: null,
+        created_at: new Date().toISOString(),
+        status: "approved",
+      });
+      return { ok: true };
+    },
+  };
+}

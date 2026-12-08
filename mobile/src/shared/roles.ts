@@ -19,3 +19,11 @@ type StoredRole = keyof typeof STORED_ROLES;
 export const STORED_MEMBER_ROLES = (Object.keys(STORED_ROLES) as StoredRole[]).filter(
   (stored) => STORED_ROLES[stored] !== "pending"
 );
+
+/**
+ * Read a stored `profiles.role` as an app role. An unrecognized value reads
+ * as `pending`, so it grants nothing.
+ */
+export function toUserRole(stored: string): UserRole {
+  return Object.hasOwn(STORED_ROLES, stored) ? STORED_ROLES[stored as StoredRole] : "pending";
+}

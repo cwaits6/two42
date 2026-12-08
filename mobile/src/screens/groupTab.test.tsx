@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import Group, { opensGroupSettings, settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
 import ProfileMenu from "@/app/(member)/profile/index";
@@ -16,11 +16,12 @@ jest.mock("expo-router", () => {
   return {
     Stack: { Screen: () => null, Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
+    useFocusEffect: () => {},
   };
 });
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/services", () => ({
-  backend: { waitingJoinRequests: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn() },
+  backend: { waitingJoinRequests: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), churchRequestsWaiting: jest.fn() },
 }));
 jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
@@ -163,20 +164,32 @@ describe("the profile menu", () => {
     "Sign out",
   ];
 
-  it("shows a member their own pages, the links and Sign out, in order", async () => {
+  it("shows a member their own pages, the links and Sign out, in order, and never counts church requests", async () => {
     mockViewer = viewer("member");
     await render(<ProfileMenu />);
     expect(rows()).toEqual(MEMBER_ROWS);
     expect(screen.queryByText("CHURCH")).toBeNull();
+    expect(backend.churchRequestsWaiting).not.toHaveBeenCalled();
   });
 
-  it("adds Church admin under Church for a church admin only", async () => {
+  it("adds Church admin under Church for a church admin only, with the requests waiting, opening inside the sheet", async () => {
     mockViewer = viewer("admin");
+    jest.mocked(backend.churchRequestsWaiting).mockResolvedValue(3);
     await render(<ProfileMenu />);
     expect(screen.getByText("CHURCH")).toBeTruthy();
-    expect(rows()).toEqual([...MEMBER_ROWS.slice(0, 4), "Church admin, On the web", ...MEMBER_ROWS.slice(4)]);
-    await fireEvent.press(screen.getByLabelText("Church admin, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/admin");
+    expect(await screen.findByLabelText("Church admin, 3 waiting")).toBeTruthy();
+    expect(rows()).toEqual([...MEMBER_ROWS.slice(0, 4), "Church admin, 3 waiting", ...MEMBER_ROWS.slice(4)]);
+    await fireEvent.press(screen.getByLabelText("Church admin, 3 waiting"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin");
+    expect(openWeb).not.toHaveBeenCalled();
+  });
+
+  it("shows no number on Church admin when nothing is waiting or the count failed", async () => {
+    mockViewer = viewer("admin");
+    jest.mocked(backend.churchRequestsWaiting).mockResolvedValue(null);
+    await render(<ProfileMenu />);
+    await waitFor(() => expect(backend.churchRequestsWaiting).toHaveBeenCalled());
+    expect(screen.getByLabelText("Church admin")).toBeTruthy();
   });
 
   it.each([

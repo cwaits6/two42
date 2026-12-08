@@ -14,6 +14,11 @@ sources:
   - "lib/account/deletion.ts"
   - "lib/account/deletionCopy.ts"
   - "components/account/DeletePersonButton.tsx"
+  - "mobile/src/screens/churchAdmin/Members.tsx"
+  - "mobile/src/screens/churchAdmin/MemberDetail.tsx"
+  - "mobile/src/screens/churchAdmin/EditMember.tsx"
+  - "mobile/src/screens/churchAdmin/InvitePerson.tsx"
+  - "mobile/src/screens/churchAdmin/HouseholdChoice.tsx"
 ---
 
 ## Find a person
@@ -97,3 +102,7 @@ Choose **Save changes** when you're done. To take someone listed without an acco
 Choose **Edit** beside the household, then **Delete household**, and confirm with **Delete household**. Its members with an account are left without a household. People listed in it without an account are deleted. This can't be undone.
 
 A household's primary person and spouse can also edit their own household from their profile. See [Directory](/docs/use/directory).
+
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin opens **Members** from **Church admin** in the profile menu. It has the same search, tabs and role filter. A person's page has their email, **Role**, **Move to pending** and **Edit member**, which edits their profile, email and household. **+** opens **Invite member**, with **Email**, **First name**, **Last name** and **Household**, and sends the same invite email. Deleting a person, **Import members**, **Invite to two42** and **Link to account** for someone without an account, and the **Households** page are on the web. See [iPhone app](/docs/run/iphone-app#church-admin).

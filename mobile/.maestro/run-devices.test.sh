@@ -48,6 +48,9 @@ iphone-standard-prayer-church-admin large prayer.yaml $admin"
 teams="iphone-standard-teams-member large teams.yaml $member
 iphone-standard-teams-leader large teams.yaml $leader
 iphone-standard-teams-church-admin large teams.yaml $admin"
+church_admin="iphone-standard-church-admin-pages large church-admin.yaml $admin
+iphone-standard-church-admin-pages-leader large church-admin.yaml $leader
+iphone-standard-church-admin-pages-member large church-admin.yaml $member"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
 everything="$tabs
 $setup
@@ -63,6 +66,7 @@ $people
 $group_settings
 $prayer
 $teams
+$church_admin
 $reduce"
 # What a pull request runs when every group is called for: no Reduce
 # Transparency pass.
@@ -90,6 +94,7 @@ $people
 $group_settings
 $prayer
 $teams
+$church_admin
 $reduce
 iphone-standard-dark large tabs.yaml
 iphone-standard-leader-dark large roles.yaml $leader
@@ -186,7 +191,10 @@ $directory
 $people" "mobile/src/app/(member)/g/[groupId]/directory/add-member.tsx"
 expect "Home's To do" "$tabs
 $roles
-$people" "mobile/src/screens/home/ToDo.tsx"
+$people
+$church_admin" "mobile/src/screens/home/ToDo.tsx"
+expect "a Church admin screen or route" "$tabs
+$church_admin" "mobile/src/screens/churchAdmin/Members.tsx" "mobile/src/app/(member)/profile/admin/members/[id].tsx"
 expect "a Prayer route or screen runs the prayer flow" "$tabs
 $prayer" "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx" "mobile/src/screens/PrayerThread.tsx" \
   "mobile/src/screens/prayerRules.ts" "mobile/src/screens/usePrayerActions.ts"
@@ -290,6 +298,7 @@ $people
 $group_settings
 $prayer
 $teams
+$church_admin
 iphone-standard-new-area large new-area.yaml $member")" "$("$tmp/maestro/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
 case "$("$tmp/maestro/run-devices.sh" --all --dry-run 2>/dev/null)" in
   *"iphone-standard-new-area large new-area.yaml"*) echo "ok: a new flow file runs with --all" ;;

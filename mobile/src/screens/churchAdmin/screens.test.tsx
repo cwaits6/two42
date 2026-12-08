@@ -1,0 +1,510 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { ActionSheetIOS, Alert, type AlertButton } from "react-native";
+
+import type { ChurchMemberDetail, ChurchPeople, ChurchRequests } from "@/data/churchAdminBackend";
+import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { ToDo } from "@/screens/home/ToDo";
+import { backend } from "@/services";
+import { openWeb } from "@/shared/openWeb";
+
+import { ChurchAdminHome } from "./ChurchAdminHome";
+import { EditMember } from "./EditMember";
+import { InvitePerson } from "./InvitePerson";
+import { MemberDetail } from "./MemberDetail";
+import { Members } from "./Members";
+import { Requests } from "./Requests";
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+let mockViewer: Viewer;
+let mockScreenOptions: { headerSearchBarOptions?: { onChangeText: (e: { nativeEvent: { text: string } }) => void } } = {};
+
+jest.mock("expo-router", () => {
+  const { Text } = jest.requireActual("react-native");
+  const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, {
+    Button: ({ children, onPress, accessibilityLabel, disabled }: { children?: string; onPress?: () => void; accessibilityLabel?: string; disabled?: boolean }) => (
+      <Text accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children} onPress={disabled ? undefined : onPress}>
+        {children ?? accessibilityLabel}
+      </Text>
+    ),
+    View: () => null,
+  });
+  return {
+    Stack: {
+      Screen: ({ options }: { options?: typeof mockScreenOptions }) => {
+        if (options) mockScreenOptions = options;
+        return null;
+      },
+      Toolbar,
+    },
+    Redirect: ({ href }: { href: string }) => <Text>{`Redirect to ${href}`}</Text>,
+    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useFocusEffect: () => {},
+    useIsFocused: () => true,
+  };
+});
+const mockReload = jest.fn();
+jest.mock("@/member/MemberContext", () => ({
+  useViewer: () => mockViewer,
+  useMember: () => ({ viewer: mockViewer, groups: [], reload: mockReload }),
+}));
+jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null, photoLinks: { forget: jest.fn() } }));
+jest.mock("@/services", () => ({
+  backend: {
+    churchRequestsWaiting: jest.fn(),
+    churchRequests: jest.fn(),
+    approveAccessRequest: jest.fn(),
+    declineAccessRequest: jest.fn(),
+    approveGroupRequest: jest.fn(),
+    declineGroupRequest: jest.fn(),
+    reviewJoinRequest: jest.fn(),
+    churchPeople: jest.fn(),
+    churchMember: jest.fn(),
+    churchHouseholds: jest.fn(),
+    setChurchRole: jest.fn(),
+    saveChurchMember: jest.fn(),
+    invitePerson: jest.fn(),
+    ownProfileRecords: jest.fn(),
+    groupToDo: jest.fn(),
+  },
+}));
+
+const b = jest.mocked(backend);
+const base = { orgId: "o1", setupCompleted: true, firstName: null, preferredName: null, lastName: null, suffix: null, timeZone: "America/New_York", churchName: null };
+const admin = { ...base, userId: "me", role: "admin" } as Viewer;
+const member = { ...base, userId: "m1", role: "member" } as Viewer;
+
+const requests = (): ChurchRequests => ({
+  access: [{ id: "a1", name: "Nora Testwell", email: "nora@example.test", message: "We visited last Sunday.", created_at: "2026-12-01T15:00:00Z" }],
+  group: [{ id: "r1", name: "Young adults", description: "Thursday nights", created_at: "2026-12-02T15:00:00Z", requester: { first_name: "Ann", last_name: "Lee" } }],
+  join: [
+    { id: "j1", first_name: "Sam", last_name: "Rivers", preferred_name: null, suffix: null, email: null, created_at: "2026-12-03T15:00:00Z", group: { id: "g1", name: "Group A" } },
+  ],
+  waiting: 3,
+  failed: {},
+});
+
+const profile = (id: string, first: string, last: string): OwnProfile =>
+  ({ id, first_name: first, last_name: last, preferred_name: null, family_id: null, hide_email: false, is_unlisted: false, gender: null, relationship: "primary" }) as OwnProfile;
+
+const detail = (overrides: Partial<ChurchMemberDetail> = {}): ChurchMemberDetail => ({
+  profile: profile("p1", "Ann", "Lee"),
+  role: "member",
+  email: "ann@example.test",
+  hasLogin: true,
+  adminCount: 2,
+  household: null,
+  ...overrides,
+});
+
+const people = (): ChurchPeople => ({
+  members: [
+    { id: "me", first_name: "Local", last_name: "Admin", preferred_name: null, suffix: null, email: "admin@example.test", role: "admin", has_login: true },
+    { id: "p1", first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null, email: "ann@example.test", role: "member", has_login: true },
+    { id: "p2", first_name: "Piper", last_name: "Pendingly", preferred_name: null, suffix: null, email: "piper@example.test", role: "pending", has_login: true },
+    { id: "p3", first_name: "Rowan", last_name: "Nologin", preferred_name: null, suffix: null, email: null, role: "member", has_login: false },
+  ],
+  invited: [{ id: "i1", name: "Quinn Invitedson", email: "quinn@example.test" }],
+});
+
+/** Answers each alert by pressing the button with this label. */
+function answerAlerts(label: string) {
+  return jest.spyOn(Alert, "alert").mockImplementation((_title, _message, buttons?: AlertButton[]) => {
+    buttons?.find((button) => button.text === label)?.onPress?.();
+  });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.restoreAllMocks();
+  mockViewer = admin;
+  mockScreenOptions = {};
+  b.churchRequestsWaiting.mockResolvedValue(3);
+});
+
+describe("only church admins", () => {
+  it.each([
+    ["Church admin", () => <ChurchAdminHome />],
+    ["Requests", () => <Requests />],
+    ["Members", () => <Members />],
+    ["Invite member", () => <InvitePerson />],
+    ["Edit member", () => <EditMember memberId="p1" />],
+  ])("turns a member away from %s without reading anything", async (_name, page) => {
+    mockViewer = member;
+    await render(page());
+    expect(screen.getByText("Redirect to /profile")).toBeTruthy();
+    for (const read of [b.churchRequestsWaiting, b.churchRequests, b.churchPeople, b.churchMember, b.churchHouseholds]) {
+      expect(read).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("Church admin", () => {
+  it("lists its pages with the count on Requests, opening the app's pages here and the rest on the web", async () => {
+    await render(<ChurchAdminHome />);
+    expect(await screen.findByLabelText("Requests, 3 waiting")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Members"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/members");
+    await fireEvent.press(screen.getByLabelText("Households, On the web"));
+    expect(openWeb).toHaveBeenCalledWith("/admin/families");
+  });
+});
+
+describe("Requests", () => {
+  it("shows each kind with the web's words and the total waiting", async () => {
+    b.churchRequests.mockResolvedValue(requests());
+    await render(<Requests />);
+    expect(await screen.findByText("3 requests waiting.")).toBeTruthy();
+    for (const text of ["Access requests", "People asking to join the church.", "Group requests", "Requested by Ann Lee", "Join requests", "Group A", "Sam Rivers"]) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+    expect(screen.getByText("Thursday nights · Dec 2, 2026")).toBeTruthy();
+  });
+
+  it("approves an access request through the web route and takes it out of the list", async () => {
+    b.churchRequests.mockResolvedValue(requests());
+    b.approveAccessRequest.mockResolvedValue({ ok: true });
+    await render(<Requests />);
+    await fireEvent.press(await screen.findByLabelText("Approve Nora Testwell"));
+    expect(b.approveAccessRequest).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", email: "nora@example.test" }));
+    expect(await screen.findByText("Request approved.")).toBeTruthy();
+    expect(screen.queryByText("Nora Testwell")).toBeNull();
+  });
+
+  it("asks before declining an access request, in the web's words", async () => {
+    b.churchRequests.mockResolvedValue(requests());
+    b.declineAccessRequest.mockResolvedValue({ ok: true });
+    const alert = answerAlerts("Decline request");
+    await render(<Requests />);
+    await fireEvent.press(await screen.findByLabelText("Decline Nora Testwell"));
+    expect(alert).toHaveBeenCalledWith("Decline Nora Testwell's request?", "They won't get an invite. They can ask again later.", expect.any(Array));
+    await waitFor(() => expect(b.declineAccessRequest).toHaveBeenCalledWith(admin, "a1"));
+    expect(await screen.findByText("Request declined.")).toBeTruthy();
+  });
+
+  it("says a request decided elsewhere was already reviewed, and drops it", async () => {
+    b.churchRequests.mockResolvedValue(requests());
+    b.approveAccessRequest.mockResolvedValue({ ok: false, message: "This request was already reviewed.", gone: true });
+    await render(<Requests />);
+    await fireEvent.press(await screen.findByLabelText("Approve Nora Testwell"));
+    expect(await screen.findByText("This request was already reviewed.")).toBeTruthy();
+    expect(screen.queryByText("Nora Testwell")).toBeNull();
+  });
+
+  it("keeps a request whose decision failed", async () => {
+    b.churchRequests.mockResolvedValue(requests());
+    b.declineGroupRequest.mockResolvedValue({ ok: false, message: "Couldn't decline the request. Try again.", gone: false });
+    await render(<Requests />);
+    await fireEvent.press(await screen.findByLabelText("Decline Young adults"));
+    expect(await screen.findByText("Couldn't decline the request. Try again.")).toBeTruthy();
+    expect(screen.getByText("Young adults")).toBeTruthy();
+  });
+
+  it("names the new group's leader on approval, and the group a person joined", async () => {
+    b.churchRequests.mockResolvedValue(requests());
+    b.approveGroupRequest.mockResolvedValue({ ok: true });
+    b.reviewJoinRequest.mockResolvedValue({ ok: true });
+    await render(<Requests />);
+    await fireEvent.press(await screen.findByLabelText("Approve Young adults"));
+    expect(await screen.findByText("Group added. Ann Lee leads it.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Approve Sam Rivers"));
+    expect(b.reviewJoinRequest).toHaveBeenCalledWith("j1", true);
+    expect(await screen.findByText("Sam Rivers joined Group A.")).toBeTruthy();
+  });
+
+  it("says when nothing is waiting", async () => {
+    b.churchRequests.mockResolvedValue({ access: [], group: [], join: [], waiting: 0, failed: {} });
+    await render(<Requests />);
+    expect(await screen.findByText("No requests waiting.")).toBeTruthy();
+  });
+
+  it("shows a kind that failed on its own, with the others in place", async () => {
+    b.churchRequests.mockResolvedValue({ ...requests(), group: null, failed: { group: "REF123" } });
+    await render(<Requests />);
+    expect(await screen.findByText("Couldn’t load the group requests.")).toBeTruthy();
+    expect(screen.getByText("Reference: REF123")).toBeTruthy();
+    expect(screen.getByText("Nora Testwell")).toBeTruthy();
+  });
+});
+
+describe("Members", () => {
+  it("lists everyone and the invites, with the web's status tabs and counts", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    await render(<Members />);
+    expect(await screen.findByText("Quinn Invitedson")).toBeTruthy();
+    for (const tab of ["All (5)", "Invited (1)", "Pending (1)", "No account (1)"]) expect(screen.getByText(tab)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Pending (1)"));
+    expect(screen.getByText("Piper Pendingly")).toBeTruthy();
+    expect(screen.queryByText("Ann Lee")).toBeNull();
+    expect(screen.getByText("1 of 5 members")).toBeTruthy();
+  });
+
+  it("finds a person by name or email from the header's search bar", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    await render(<Members />);
+    await screen.findByText("Ann Lee");
+    await act(async () => mockScreenOptions.headerSearchBarOptions!.onChangeText({ nativeEvent: { text: "piper@" } }));
+    expect(screen.getByText("Piper Pendingly")).toBeTruthy();
+    expect(screen.queryByText("Ann Lee")).toBeNull();
+    await act(async () => mockScreenOptions.headerSearchBarOptions!.onChangeText({ nativeEvent: { text: "nobody" } }));
+    expect(screen.getByText("No members match that search.")).toBeTruthy();
+  });
+
+  it("filters by role in a native menu, and clears the filters", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(2));
+    await render(<Members />);
+    await fireEvent.press(await screen.findByLabelText("Role: All roles"));
+    expect(screen.getByText("Local Admin")).toBeTruthy();
+    expect(screen.queryByText("Ann Lee")).toBeNull();
+    await act(async () => mockScreenOptions.headerSearchBarOptions!.onChangeText({ nativeEvent: { text: "nobody" } }));
+    await fireEvent.press(screen.getByText("Clear filters"));
+    expect(screen.getByText("Ann Lee")).toBeTruthy();
+  });
+
+  it("moves someone back to pending from their menu, after the web's question", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    b.setChurchRole.mockResolvedValue({ ok: true });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    const alert = answerAlerts("Move to pending");
+    await render(<Members />);
+    await fireEvent.press(await screen.findByLabelText("More actions for Ann Lee"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Move to pending", "Cancel"]);
+    expect(alert.mock.calls[0][0]).toBe("Move Ann Lee back to pending?");
+    await waitFor(() => expect(b.setChurchRole).toHaveBeenCalledWith(admin, "p1", "pending"));
+    expect(await screen.findByText("Role changed.")).toBeTruthy();
+  });
+
+  it("offers only Edit on the viewer's own row and on someone pending, and nothing on an invite", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
+    await render(<Members />);
+    await fireEvent(await screen.findByTestId("member-me"), "longPress");
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Cancel"]);
+    await fireEvent.press(screen.getByLabelText("More actions for Piper Pendingly"));
+    expect(sheet.mock.calls[1][0].options).toEqual(["Edit", "Cancel"]);
+    expect(screen.queryByLabelText("More actions for Quinn Invitedson")).toBeNull();
+  });
+
+  it("opens Invite member from the header", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    await render(<Members />);
+    await fireEvent.press(await screen.findByLabelText("Invite member"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/invite");
+  });
+});
+
+describe("a member's page", () => {
+  it("changes a role from the menu after the web's question", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    b.setChurchRole.mockResolvedValue({ ok: true });
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    const alert = answerAlerts("Make church admin");
+    await render(<MemberDetail memberId="p1" />);
+    await fireEvent.press(await screen.findByLabelText("Role, Member"));
+    expect(alert.mock.calls[0][0]).toBe("Make Ann Lee a church admin?");
+    await waitFor(() => expect(b.setChurchRole).toHaveBeenCalledWith(admin, "p1", "admin"));
+    expect(await screen.findByText("Role changed.")).toBeTruthy();
+  });
+
+  it("approves someone pending by choosing a role", async () => {
+    b.churchMember.mockResolvedValue(detail({ role: "pending" }));
+    b.setChurchRole.mockResolvedValue({ ok: true });
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(0));
+    const alert = answerAlerts("Approve member");
+    await render(<MemberDetail memberId="p1" />);
+    expect(screen.queryByText("Move to pending")).toBeNull();
+    await fireEvent.press(await screen.findByLabelText("Role, Choose a role"));
+    expect(alert.mock.calls[0][0]).toBe("Approve Ann Lee as a member?");
+    await waitFor(() => expect(b.setChurchRole).toHaveBeenCalledWith(admin, "p1", "member"));
+  });
+
+  it("locks the viewer's own role with the web's reason", async () => {
+    b.churchMember.mockResolvedValue(detail({ profile: profile("me", "Local", "Admin"), role: "admin", adminCount: 1 }));
+    await render(<MemberDetail memberId="me" />);
+    expect(await screen.findByText("A church needs at least one church admin, so add another before changing your role.")).toBeTruthy();
+    expect(screen.queryByText("Move to pending")).toBeNull();
+  });
+
+  it("shows the last church admin refusal", async () => {
+    b.churchMember.mockResolvedValue(detail({ role: "admin" }));
+    b.setChurchRole.mockResolvedValue({ ok: false, message: "Couldn't change this role. A church needs at least one church admin.", changed: true });
+    answerAlerts("Move to pending");
+    await render(<MemberDetail memberId="p1" />);
+    await fireEvent.press(await screen.findByText("Move to pending"));
+    expect(await screen.findByText("Couldn't change this role. A church needs at least one church admin.")).toBeTruthy();
+  });
+
+  it("explains a member without an account and sends their account actions to the web", async () => {
+    b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+    await render(<MemberDetail memberId="p1" />);
+    expect(await screen.findByText("A leader added this member. They cannot sign in, so they have no church role or household here.")).toBeTruthy();
+    expect(screen.queryByTestId("member-role")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Invite to two42 or link an account, On the web"));
+    expect(openWeb).toHaveBeenCalledWith("/admin/members/p1");
+  });
+});
+
+describe("Invite member", () => {
+  const HOUSEHOLD = "f0000000-0000-0000-0000-000000000001";
+  beforeEach(() => b.churchHouseholds.mockResolvedValue([{ id: HOUSEHOLD, family_name: "Sampleton" }]));
+
+  it("checks the fields as the web does before sending anything", async () => {
+    await render(<InvitePerson />);
+    await fireEvent.press(screen.getByLabelText("Send invite"));
+    expect(screen.getByText("Enter an email address.")).toBeTruthy();
+    expect(b.invitePerson).not.toHaveBeenCalled();
+  });
+
+  it("sends the invite with the household chosen, then clears the form", async () => {
+    b.invitePerson.mockResolvedValue({ ok: true });
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    await render(<InvitePerson />);
+    await fireEvent.changeText(screen.getByTestId("invite-email"), " Nora@Example.test ");
+    await fireEvent.changeText(screen.getByTestId("invite-first-name"), "nora");
+    await fireEvent.changeText(screen.getByTestId("invite-last-name"), "testwell");
+    await fireEvent.press(await screen.findByLabelText("Household, No household"));
+    await fireEvent.press(screen.getByLabelText("Send invite"));
+    expect(b.invitePerson).toHaveBeenCalledWith({ email: "nora@example.test", firstName: "Nora", lastName: "Testwell", householdId: HOUSEHOLD });
+    expect(await screen.findByText("Invite sent to nora@example.test.")).toBeTruthy();
+    expect(screen.getByTestId("invite-email").props.value).toBe("");
+  });
+
+  it("puts the route's messages under their fields, and the daily limit at the top", async () => {
+    b.invitePerson.mockResolvedValueOnce({ ok: false, message: null, fieldErrors: { email: "This email already has an account. No invite was sent." } });
+    await render(<InvitePerson />);
+    await fireEvent.changeText(screen.getByTestId("invite-email"), "ann@example.test");
+    await fireEvent.changeText(screen.getByTestId("invite-first-name"), "Ann");
+    await fireEvent.changeText(screen.getByTestId("invite-last-name"), "Lee");
+    await fireEvent.press(screen.getByLabelText("Send invite"));
+    expect(await screen.findByText("This email already has an account. No invite was sent.")).toBeTruthy();
+    b.invitePerson.mockResolvedValueOnce({ ok: false, message: "The invite wasn't sent. Your church may have reached its daily email limit. Try again later." });
+    await fireEvent.press(screen.getByLabelText("Send invite"));
+    expect(await screen.findByText("The invite wasn't sent. Your church may have reached its daily email limit. Try again later.")).toBeTruthy();
+  });
+
+  it("can still send when the households couldn't be read", async () => {
+    b.churchHouseholds.mockRejectedValue(new Error("offline"));
+    await render(<InvitePerson />);
+    expect(await screen.findByText("Couldn’t load households. You can still send the invite and add a household later.")).toBeTruthy();
+  });
+});
+
+describe("Edit member", () => {
+  const records = { settings: {}, values: {}, notice: null } as never;
+  beforeEach(() => {
+    b.churchHouseholds.mockResolvedValue([{ id: "f1", family_name: "Sampleton" }]);
+    b.ownProfileRecords.mockResolvedValue(records);
+  });
+
+  it("requires an email of someone who can sign in", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    await render(<EditMember memberId="p1" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "");
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(screen.getByText("Enter an email address.")).toBeTruthy();
+    expect(b.saveChurchMember).not.toHaveBeenCalled();
+  });
+
+  it("saves only what changed, the email and household included", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    b.saveChurchMember.mockResolvedValue({ ok: true });
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<EditMember memberId="p1" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "Ann.New@Example.test");
+    await fireEvent.press(screen.getByLabelText("Household, No household"));
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", { email: "ann.new@example.test", family_id: "f1" }));
+    expect(alert).toHaveBeenCalledWith("Profile saved.");
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it("puts an address someone else uses under the Email field", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    b.saveChurchMember.mockResolvedValue({ ok: false, message: "Someone in this church already uses that email.", field: "email" });
+    await render(<EditMember memberId="p1" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "taken@example.test");
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(await screen.findByText("Someone in this church already uses that email.")).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("rereads the signed-in member only after saving their own profile", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    b.saveChurchMember.mockResolvedValue({ ok: true });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockReload.mockClear();
+    const other = await render(<EditMember memberId="p1" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "ann.new@example.test");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockReload).not.toHaveBeenCalled();
+    await other.unmount();
+    await render(<EditMember memberId="me" />);
+    await fireEvent.changeText(await screen.findByTestId("profile-email"), "admin.new@example.test");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(mockReload).toHaveBeenCalled());
+  });
+
+  it("never writes back an email or household changed elsewhere while the form was open", async () => {
+    const church = { birth_month: 4, birth_day: 2, birth_year: null };
+    b.ownProfileRecords.mockResolvedValue({ settings: {}, values: { birthday: { state: "changed", churchValue: church } }, notice: null } as never);
+    b.churchMember.mockResolvedValueOnce(detail());
+    b.churchMember.mockResolvedValue(detail({ email: "elsewhere@example.test", profile: { ...detail().profile, family_id: "f1" } }));
+    b.saveChurchMember.mockResolvedValue({ ok: true });
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<EditMember memberId="p1" />);
+    // Restoring the church's value rereads the member, without remounting the form.
+    await fireEvent.press(await screen.findByText(/church’s value|church's value/));
+    await waitFor(() => expect(b.churchMember).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    b.saveChurchMember.mockClear();
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(b.saveChurchMember).not.toHaveBeenCalled();
+  });
+
+  it("gives a member without an account no household and no required email", async () => {
+    b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+    await render(<EditMember memberId="p1" />);
+    expect(await screen.findByLabelText("Email")).toBeTruthy();
+    expect(screen.queryByTestId("household-choice")).toBeNull();
+  });
+});
+
+describe("Home's To do for a church admin", () => {
+  const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+  const withGroup = (viewer: Viewer, onOpen = jest.fn()) =>
+    render(
+      <GroupContext.Provider value={{ viewer, group }}>
+        <ToDo onOpen={onOpen} />
+      </GroupContext.Provider>,
+    );
+
+  it("lists the church's waiting requests first, opening Requests with the menu beneath", async () => {
+    b.groupToDo.mockResolvedValue([]);
+    const onOpen = jest.fn();
+    await withGroup(admin, onOpen);
+    await fireEvent.press(await screen.findByLabelText("Church requests, 3 requests waiting."));
+    expect(onOpen).toHaveBeenCalledWith({ app: "/profile/admin/requests", anchored: true });
+  });
+
+  it("shows no church row when nothing is waiting or the count failed, and keeps the group's rows", async () => {
+    b.groupToDo.mockResolvedValue([]);
+    b.churchRequestsWaiting.mockResolvedValue(0);
+    await withGroup(admin);
+    await waitFor(() => expect(b.churchRequestsWaiting).toHaveBeenCalled());
+    expect(screen.queryByText("Church requests")).toBeNull();
+  });
+
+  it("never counts the church's requests for a member", async () => {
+    b.groupToDo.mockResolvedValue([]);
+    await withGroup(member);
+    await waitFor(() => expect(b.groupToDo).toHaveBeenCalled());
+    expect(b.churchRequestsWaiting).not.toHaveBeenCalled();
+    expect(screen.queryByText("Church requests")).toBeNull();
+  });
+});

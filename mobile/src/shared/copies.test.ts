@@ -116,6 +116,13 @@ const UNWATCHED_COPIES: Record<string, string> = {
   "shared/teamRoster.ts": "components/serving/TeamRoster.tsx",
   "shared/teamsCopy.ts": "app/g/[groupId]/settings/teams/TeamsManager.tsx",
   "shared/withoutAccountResponse.ts": "app/api/groups/[groupId]/members/without-account/response.ts",
+  "shared/adminSearch.ts": "components/admin/adminSearch.ts",
+  "shared/inviteForm.ts": "lib/members/invite-form.ts",
+  "shared/inviteLimits.ts": "lib/members/inviteLimits.ts",
+  "shared/memberRoles.ts": "app/admin/members/memberRoles.ts",
+  "shared/memberRows.ts": "app/admin/members/memberRows.ts",
+  "shared/profileFormEmail.ts": "components/profile/ProfileForm.tsx",
+  "shared/requestsWaiting.ts": "lib/admin/requestsWaiting.ts",
 };
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;

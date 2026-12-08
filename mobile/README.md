@@ -143,6 +143,7 @@ The flows, in groups:
 | groups | `groups.yaml`: About, Edit About, Find a group and the Add or Request a group form | a member, a leader, then the church admin |
 | areas | `serving-supper.yaml`: Serving and Supper club | a member, a leader, then the church admin |
 | account | `settings.yaml`: Settings, the email switches, Send feedback, Download my data and the Delete my account review | a member, a leader, then the church admin |
+| church-admin | `church-admin.yaml`: Home's church requests, Requests, Members, a member's role, Edit member and Invite member | the church admin and a leader, then a member |
 | reduce-transparency | `tabs.yaml` with Reduce Transparency on (nightly, or when named) | a member |
 
 **On a pull request**, the job runs only the groups the changed paths call
@@ -157,7 +158,9 @@ nightly run too:
   and their Home cards add areas; About and Find a group add groups;
   Settings, Notifications, Send feedback and Delete my account add account;
   first-time setup adds setup; the Directory and the Household page add
-  directory and roles; Home, Calendar, Give and Lessons add roles.
+  directory and roles; Home, Calendar, Give and Lessons add roles; Church
+  admin's pages add church-admin, which runs as the church admin on a pull
+  request too, since only a church admin sees them.
 - A change to shared code runs every group but reduce-transparency: the theme, `src/data/` and
   `src/demo/`, any `_layout.tsx`, `src/ui/`, anything in `.maestro/`,
   `package.json`, `package-lock.json`, `app.config.ts` and the workflow file.

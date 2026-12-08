@@ -1,0 +1,81 @@
+import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm";
+import type { NameParts } from "@/shared/names";
+
+import type { WriteResult } from "./backend";
+import type { JoinRequest, ReviewResult } from "./peopleBackend";
+import type { OwnProfile, ProfileUpdate, UserRole, Viewer } from "./types";
+
+/** The profile columns the Members list shows; the address comes from admin_member_emails(). */
+export type Profile = NameParts & { id: string; email: string | null; role: UserRole };
+
+/** An access request as Requests and the Members list read it; never its signup token. */
+export type AccessRequest = { id: string; name: string; email: string; message: string | null; created_at: string };
+
+export type ChurchGroupRequest = {
+  id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  requester: NameParts | null;
+};
+
+export type ChurchJoinRequest = JoinRequest & { group: { id: string; name: string } };
+
+/** Each kind is null when its own read failed, so the others still show. */
+export type ChurchRequests = {
+  access: AccessRequest[] | null;
+  group: ChurchGroupRequest[] | null;
+  join: ChurchJoinRequest[] | null;
+  /** The church's count as the menu reads it; null when it couldn't be counted. */
+  waiting: number | null;
+  /** The reference each failed kind was logged under, for its failed state. */
+  failed: Partial<Record<"access" | "group" | "join", string>>;
+};
+
+export type ChurchMember = Pick<Profile, "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "email" | "role"> & {
+  has_login: boolean;
+};
+
+/** Everyone in the church, and the invites still waiting on a sign-up. */
+export type ChurchPeople = { members: ChurchMember[]; invited: Pick<AccessRequest, "id" | "name" | "email">[] };
+
+export type ChurchMemberDetail = {
+  profile: OwnProfile;
+  role: UserRole;
+  email: string | null;
+  hasLogin: boolean;
+  /** How many church admins the church has; an unknown count reads as one, the stricter lock. */
+  adminCount: number;
+  /** The person's household address, which decides whether the form offers its own. */
+  household: { address_line1: string | null; city: string | null } | null;
+};
+
+export type HouseholdChoice = { id: string; family_name: string };
+
+/** A church admin's save of someone's profile: their email and household too. */
+export type MemberSave = ProfileUpdate & { email?: string | null; family_id?: string | null };
+
+/** `field` puts the message under that field instead of at the end of the form. */
+export type MemberSaved = { ok: true } | { ok: false; message: string; field?: "email" };
+
+export type InviteSent = { ok: true } | { ok: false; message: string | null; fieldErrors?: InvitePersonErrors };
+
+export type ChurchAdminBackend = {
+  /** Requests waiting on a church admin across the church; null when any count failed. */
+  churchRequestsWaiting(viewer: Viewer): Promise<number | null>;
+  churchRequests(viewer: Viewer): Promise<ChurchRequests>;
+  /** Approves through the web route, which emails the invite and takes the approval back if it can't. */
+  approveAccessRequest(request: AccessRequest): Promise<ReviewResult>;
+  declineAccessRequest(viewer: Viewer, requestId: string): Promise<ReviewResult>;
+  approveGroupRequest(requestId: string): Promise<ReviewResult>;
+  declineGroupRequest(viewer: Viewer, requestId: string): Promise<ReviewResult>;
+  churchPeople(viewer: Viewer): Promise<ChurchPeople>;
+  /** Null when the church has no such person. */
+  churchMember(viewer: Viewer, memberId: string): Promise<ChurchMemberDetail | null>;
+  churchHouseholds(viewer: Viewer): Promise<HouseholdChoice[]>;
+  /** `changed` marks a refusal after which the role should be read again. */
+  setChurchRole(viewer: Viewer, memberId: string, role: UserRole): Promise<WriteResult>;
+  saveChurchMember(viewer: Viewer, memberId: string, save: MemberSave): Promise<MemberSaved>;
+  /** Sends the web's invite email through the web route. */
+  invitePerson(input: InvitePersonInput): Promise<InviteSent>;
+};

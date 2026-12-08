@@ -1,11 +1,14 @@
-import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
+import type { HouseholdChoice as Household, MemberSave, MemberSaved } from "@/data/churchAdminBackend";
 import { photoLinks } from "@/data/photoLinks";
 import type { Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { logError } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
+import { emailChange, householdChange } from "@/screens/churchAdmin/adminProfile";
+import { HouseholdChoice } from "@/screens/churchAdmin/HouseholdChoice";
 import { pickSquareJpeg } from "@/screens/pickPhoto";
 import {
   householdHasAddress,
@@ -182,10 +185,18 @@ function PhotoCard({
   );
 }
 
+/** What a church admin's edit adds to the form: the person's email and household. */
+export type AdminEdit = {
+  households: Household[];
+  /** Someone a leader added who can't sign in: no address is required, and they have no household here. */
+  withoutAccount: boolean;
+};
+
 /**
  * The profile form, for the member's own profile or, with `editingOther`, for
  * another member of the household its primary or spouse edits: no email, no
- * photo, and that person's own records locks.
+ * photo, and that person's own records locks. With `admin` as well, a church
+ * admin edits anyone in the church, their email and household included.
  */
 export function ProfileEditForm({
   profile,
@@ -193,16 +204,18 @@ export function ProfileEditForm({
   household,
   records,
   editingOther = false,
+  admin,
   save: write,
   onDone,
   onChanged,
 }: {
   profile: OwnProfile;
   email: string | null;
-  household: OwnHousehold | null;
+  household: Pick<OwnHousehold, "address_line1" | "city"> | null;
   records: ProfileRecords | null;
   editingOther?: boolean;
-  save: (update: ProfileUpdate) => Promise<WriteResult>;
+  admin?: AdminEdit;
+  save: (update: ProfileUpdate & Pick<MemberSave, "email" | "family_id">) => Promise<WriteResult | MemberSaved>;
   /** The form is finished; `saved` is false when nothing had changed. */
   onDone: (saved: boolean) => void;
   /** Something was written outside a save, so what the screen read is stale. */
@@ -212,7 +225,7 @@ export function ProfileEditForm({
   const { reload: reloadMember } = useMember();
   // The draft is compared with the values it started from: a photo change reloads the profile, and
   // comparing with the reloaded values would write back fields changed elsewhere that were not edited here.
-  const [base, setBase] = useState(() => ({ profile, household }));
+  const [base, setBase] = useState(() => ({ profile, household, email }));
   const [form, setForm] = useState<ProfileForm>(() => profileForm(base.profile, base.household));
   const [errors, setErrors] = useState<ProfileFormErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -220,6 +233,10 @@ export function ProfileEditForm({
   const [restoring, setRestoring] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const { inputRef, focusFirst } = useInvalidFocus<keyof ProfileForm>(FIELD_ORDER);
+  const [emailDraft, setEmailDraft] = useState(base.email ?? "");
+  const [familyId, setFamilyId] = useState(profile.family_id);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const emailInput = useRef<TextInputInstance>(null);
   const set =
     <K extends keyof ProfileForm>(field: K) =>
     (value: ProfileForm[K]) =>
@@ -269,21 +286,35 @@ export function ProfileEditForm({
 
   async function save() {
     const result = profileUpdate(form, base.profile, base.household, locks);
+    const emailPart = admin ? emailChange(emailDraft, base.email, admin.withoutAccount) : {};
+    setEmailError("error" in emailPart ? emailPart.error : null);
     if ("errors" in result) {
       setErrors(result.errors);
       focusFirst(result.errors);
       return;
     }
     setErrors({});
-    if (Object.keys(result.update).length === 0) {
+    if ("error" in emailPart) {
+      emailInput.current?.focus();
+      return;
+    }
+    const update = admin
+      ? { ...result.update, ...emailPart, ...householdChange(familyId, base.profile.family_id, admin.withoutAccount) }
+      : result.update;
+    if (Object.keys(update).length === 0) {
       onDone(false);
       return;
     }
     setBusy(true);
     setFailure(null);
-    const claimed = "birth_month" in result.update ? await clearClaimed(result.update.birth_month) : null;
-    const saved = claimed && !claimed.ok ? { ok: false as const, message: saveFailed } : await write(result.update);
+    const claimed = "birth_month" in update ? await clearClaimed(update.birth_month) : null;
+    const saved = claimed && !claimed.ok ? { ok: false as const, message: saveFailed } : await write(update);
     setBusy(false);
+    if (!saved.ok && "field" in saved && saved.field === "email") {
+      setEmailError(saved.message);
+      emailInput.current?.focus();
+      return;
+    }
     if (!saved.ok) {
       setFailure(saved.message);
       return;
@@ -354,6 +385,24 @@ export function ProfileEditForm({
       </Card>
       <Card>
         <Text variant="heading">Email</Text>
+        {admin ? (
+          <Field
+            ref={emailInput}
+            label={admin.withoutAccount ? "Email" : "Email *"}
+            value={emailDraft}
+            onChangeText={(value) => {
+              setEmailDraft(value);
+              setEmailError(null);
+            }}
+            error={emailError}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            clearButtonMode="while-editing"
+            testID="profile-email"
+          />
+        ) : null}
         {editingOther ? null : (
           <>
             <Text variant="body">{email ?? "No email on file"}</Text>
@@ -362,12 +411,20 @@ export function ProfileEditForm({
             </Text>
           </>
         )}
-        <SwitchRow
-          label={editingOther ? "Hide email from the directory" : "Hide my email from the directory"}
-          value={form.hide_email}
-          onChange={set("hide_email")}
-        />
+        {admin?.withoutAccount ? null : (
+          <SwitchRow
+            label={editingOther ? "Hide email from the directory" : "Hide my email from the directory"}
+            value={form.hide_email}
+            onChange={set("hide_email")}
+          />
+        )}
       </Card>
+      {admin && !admin.withoutAccount ? (
+        <Card>
+          <Text variant="heading">Household</Text>
+          <HouseholdChoice households={admin.households} value={familyId} onChange={setFamilyId} disabled={busy} />
+        </Card>
+      ) : null}
       <Card>
         <Text variant="heading">Birthday</Text>
         <View style={styles.row}>
