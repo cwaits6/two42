@@ -1,10 +1,12 @@
-import { Stack, useLocalSearchParams, type Href } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { LessonDetail } from "@/screens/LessonDetail";
 import { seriesPage } from "@/screens/lessonLibrary";
+import { managesLessons } from "@/screens/lessons/lessonRules";
+import { useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -29,12 +31,35 @@ export default function SeriesScreen() {
     refresh();
     setRefreshes((n) => n + 1);
   };
+  useRefreshOnLessonWrite(refreshAll);
+  const router = useRouter();
+  const base = `/g/${group.groupId}/group/lessons`;
   const read = state.status === "ready" ? state.data : null;
   const page = read ? seriesPage(read) : null;
 
   return (
     <>
       <Stack.Screen options={{ title: read?.series.name ?? "Series" }} />
+      {read && managesLessons(group) ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Series actions">
+            <Stack.Toolbar.MenuAction
+              icon="pencil"
+              onPress={() =>
+                router.push({ pathname: `${base}/series-form`, params: { id: read.series.id, from: "series" } } as Href)
+              }
+            >
+              Edit series
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="plus"
+              onPress={() => router.push({ pathname: `${base}/lesson-form`, params: { series: read.series.id } } as Href)}
+            >
+              Add lesson
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      ) : null}
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide && !!page?.lessons?.length}>
         {state.status === "loading" ? <Loading label="Loading the series" /> : null}
         {state.status === "failed" ? <Failed what="this series" reference={state.reference} onRetry={reload} /> : null}

@@ -1,6 +1,7 @@
 # From the Group tab: opens Lessons, the most recent lesson and its series, and
-# takes a screenshot of each, then returns to the Group tab's first screen.
-# SHOT names the screenshots, as in the flow that runs this one.
+# takes a screenshot of each, then returns to the Group tab's first screen. For a leader
+# or the church admin it first opens Add lesson, the Series page and Needs summary.
+# SHOT names the screenshots and ROLE is "member", "leader" or "admin".
 appId: app.two42.mobile
 ---
 - scrollUntilVisible:
@@ -14,6 +15,47 @@ appId: app.two42.mobile
     visible: "Recordings and lesson summaries from.*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-lessons-1-list
+- runFlow:
+    when:
+      true: ${ROLE == 'leader' || ROLE == 'admin'}
+    commands:
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          visible: "Add series"
+          timeout: 10000
+      - tapOn: "Add lesson"
+      - extendedWaitUntil:
+          visible:
+            id: "lesson-title"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-lessons-1b-add-lesson
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible:
+            id: "lessons-manage-series"
+          timeout: 30000
+      - tapOn:
+          id: "lessons-manage-series"
+      - extendedWaitUntil:
+          visible: "Lessons grouped under one title and teacher\\."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-lessons-1c-series
+      - tapOn:
+          id: "BackButton"
+      - scrollUntilVisible:
+          element:
+            text: "Needs summary.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn: "Needs summary.*"
+      - takeScreenshot: ${SHOT}-lessons-1d-needs-summary
+      - tapOn: "By series"
+      - scrollUntilVisible:
+          element:
+            id: "view-latest-lesson"
+          direction: UP
+          timeout: 60000
 - scrollUntilVisible:
     element:
       id: "view-latest-lesson"

@@ -8,6 +8,8 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/lessons/**"
   - "mobile/src/screens/LessonDetail.tsx"
   - "mobile/src/screens/lessonLibrary.ts"
+  - "mobile/src/screens/lessons/**"
+  - "mobile/src/data/lessonWrites.ts"
   - "mobile/src/screens/watchLesson.ts"
 ---
 
@@ -66,4 +68,14 @@ Select **Manage series** on the Lessons page to see every series with its teache
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. **Lessons** is on its **Group** tab, with **By series** or **All lessons**, and a lesson's page has its recording, **Lesson summary**, **More from** its series and **View series**. **Watch on YouTube** opens the YouTube app, or the browser when it isn't installed; the recording doesn't play inside two42. **Watch recording** opens any other recording in a browser inside the app. Adding and editing lessons and series is on the web only. See [iPhone app](/docs/run/iphone-app#lessons).
+The two42 iPhone app is in testing with a closed group through TestFlight. **Lessons** is on its **Group** tab, with **By series** or **All lessons**, and a lesson's page has its recording, **Lesson summary**, **More from** its series and **View series**. **Watch on YouTube** opens the YouTube app, or the browser when it isn't installed; the recording doesn't play inside two42. **Watch recording** opens any other recording in a browser inside the app.
+
+Leaders and members with **Manage lessons** do the same things in the app as on the web, and whoever added a lesson can edit it there too:
+
+- **+** at the top of Lessons opens **Add lesson** or **Add series**. A series' page has **…** with **Edit series** and **Add lesson**, which starts the lesson in that series.
+- **Edit** sits beside **View lesson** under **Most recent**, and in the header of a lesson's page.
+- The lesson form has the same fields and rules. **Series** lists each series to tick, with **Add series** below it to add one without leaving the form. **Date** is a switch that shows a date picker. Select **Save** at the top. **Delete lesson** is at the bottom when you edit, and asks before it deletes.
+- **Needs summary** is a third choice beside **By series** and **All lessons**, with the number waiting.
+- **Series** at the top of Lessons opens the series list, with **+** to add one. Tap a series to edit it, or **…** for **Add lesson** and **Edit**. **Past series** and **Delete series** are on its edit form.
+
+See [iPhone app](/docs/run/iphone-app#lessons).

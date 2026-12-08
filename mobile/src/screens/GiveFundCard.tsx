@@ -6,12 +6,27 @@ import { fundRecipientLine } from "@/shared/givingFunds";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
+import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
 import { GiveMethod } from "./GiveMethod";
 
 /** A fund: who it goes to, and its ways to pay once it is opened. */
-export function GiveFundCard({ fund, open, onToggle }: { fund: GiveFund; open: boolean; onToggle: () => void }) {
+export function GiveFundCard({
+  fund,
+  open,
+  onToggle,
+  onEdit,
+  noMethods = "Members can't give to this fund until it has a payment method.",
+}: {
+  fund: GiveFund;
+  open: boolean;
+  onToggle: () => void;
+  /** Edit fund under its methods, for whoever may edit it. */
+  onEdit?: () => void;
+  /** The line shown in place of payment methods when there are none. */
+  noMethods?: string;
+}) {
   const recipient = fundRecipientLine(fund.stewardNames, fund.role);
   return (
     <View style={[styles.card, open && styles.open]}>
@@ -52,9 +67,23 @@ export function GiveFundCard({ fund, open, onToggle }: { fund: GiveFund; open: b
               {fund.description}
             </Text>
           ) : null}
-          {fund.methods.map((method) => (
-            <GiveMethod key={method.method} resolved={method} fundName={fund.name} />
-          ))}
+          {fund.methods.length > 0 ? (
+            fund.methods.map((method) => <GiveMethod key={method.method} resolved={method} fundName={fund.name} />)
+          ) : (
+            <Text variant="body" color={colors.muted}>
+              {noMethods}
+            </Text>
+          )}
+          {onEdit ? (
+            <Button
+              kind="plain"
+              label="Edit fund"
+              accessibilityLabel={`Edit ${fund.name}`}
+              onPress={onEdit}
+              style={styles.edit}
+              testID={`give-edit-${fund.id}`}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -90,4 +119,5 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   body: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.lg },
+  edit: { alignSelf: "flex-end" },
 });

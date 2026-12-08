@@ -9,6 +9,9 @@ sources:
   - "mobile/src/screens/GiveFundCard.tsx"
   - "mobile/src/screens/GiveMethod.tsx"
   - "mobile/src/screens/giveActions.ts"
+  - "mobile/src/screens/give/**"
+  - "mobile/src/data/giving.ts"
+  - "mobile/src/data/fundWrites.ts"
 ---
 
 ## What a fund is
@@ -91,4 +94,13 @@ Only a leader or a member with **Manage giving** can confirm a fund. A fund that
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. **Give** is on its **Group** tab and lists the same funds. Each payment method has one button: **Open Venmo**, with an optional **Amount**, **Open PayPal** and **Open Cash App** open that app, or the browser, and **Copy** copies a Zelle or Apple / Google Pay account. **Manage funds** opens Give on the web, where funds are added, edited and confirmed. See [iPhone app](/docs/run/iphone-app#give).
+The two42 iPhone app is in testing with a closed group through TestFlight. **Give** is on its **Group** tab and lists the same funds. Each payment method has one button: **Open Venmo**, with an optional **Amount**, **Open PayPal** and **Open Cash App** open that app, or the browser, and **Copy** copies a Zelle or Apple / Google Pay account.
+
+Whoever can add, edit or confirm funds on the web can do it in the app too:
+
+- **+** at the top of Give opens **Add fund**, with the same fields, rules and **How members see it** preview. **Who receives it?** and **Second person** open the group's members, with search at the top. A member adding their own fund is the recipient. **Retire on** is a switch that shows a date picker, and each payment method has its own switch. Select **Add** or **Save** at the top.
+- **Edit fund** is under the payment methods of a fund you can edit.
+- **Hidden from members** is at the bottom of Give, with **Review** or **Edit** on each fund.
+- **Confirm fund**, **Retire fund** or **Reopen fund**, and **Delete fund** are at the bottom of the edit form. Confirming and deleting ask first.
+
+See [iPhone app](/docs/run/iphone-app#give).

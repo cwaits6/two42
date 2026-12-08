@@ -1,7 +1,21 @@
-import { giveFunds, type FundMethodRow, type FundRow, type GiveRead } from "@/data/giving";
+import type { Backend } from "@/data/backend";
+import type { EditableFund, FundMember, FundWritesBackend } from "@/data/fundWrites";
+import {
+  canManageFund,
+  giveFunds,
+  hiddenFunds,
+  managesGiving,
+  type FundMethodRow,
+  type FundRow,
+  type GiveRead,
+  type HiddenFundRow,
+} from "@/data/giving";
+import { failureMessage } from "@/shared/errorCopy";
+import { reopenedFund } from "@/shared/givingFunds";
+import { METHOD_ORDER } from "@/shared/givingMethods";
+import { dayKey } from "@/shared/zone";
 
-import { demoStoredPhoto } from "./photos";
-import { DEMO_GROUPS, DEMO_PEOPLE } from "./seedPeople";
+import { DEMO_GROUPS } from "./seedPeople";
 
 const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((group) => group.id);
 
@@ -12,18 +26,6 @@ const CHLOE = "a0000000-0000-0000-0000-000000000112";
 
 type Steward = NonNullable<FundRow["steward"]>;
 
-function seededSteward(id: string): Steward {
-  const person = DEMO_PEOPLE.find((p) => p.id === id)!;
-  return {
-    id,
-    first_name: person.first_name,
-    last_name: person.last_name,
-    preferred_name: null,
-    suffix: null,
-    avatar_url: demoStoredPhoto(id),
-  };
-}
-
 /** A last day some months off, so the fund always shows its Through date. */
 function lastDay(now: Date): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 4, 0)).toISOString().slice(0, 10);
@@ -31,13 +33,16 @@ function lastDay(now: Date): string {
 
 type SeedFund = Pick<FundRow, "id" | "name" | "description" | "steward_role"> & {
   groupId: string;
-  stewardId: string;
+  stewardId: string | null;
   coStewardId?: string;
   ends?: true;
+  needsReview?: true;
+  retired?: true;
   /** Accounts in the order shown; every one is made up. */
   methods: [FundMethodRow["method"], string][];
 };
 
+// The last two are hidden from members, so the leaders' group has a fund to review and one to reopen.
 const FUNDS: SeedFund[] = [
   {
     id: "91000000-0000-0000-0000-000000000001",
@@ -75,35 +80,179 @@ const FUNDS: SeedFund[] = [
     steward_role: null,
     methods: [["venmo", "@sample-coffee"]],
   },
+  {
+    id: "91000000-0000-0000-0000-000000000004",
+    groupId: GROUP_B,
+    name: "Retreat Scholarships",
+    description: "Covers the cost of the spring retreat for anyone who asks.",
+    stewardId: HENRY,
+    steward_role: null,
+    needsReview: true,
+    methods: [["paypal", "sampleretreat"]],
+  },
+  {
+    id: "91000000-0000-0000-0000-000000000005",
+    groupId: GROUP_B,
+    name: "Christmas Baskets",
+    description: "Food baskets for families in the neighborhood.",
+    stewardId: CHLOE,
+    steward_role: "Coordinator",
+    retired: true,
+    methods: [["zelle", "baskets@example.test"]],
+  },
 ];
 
+type Fund = Omit<EditableFund, "methods"> & { group_id: string; methods: FundMethodRow[] };
+
+function seededFunds(now: Date): Fund[] {
+  return FUNDS.map((fund) => ({
+    id: fund.id,
+    group_id: fund.groupId,
+    name: fund.name,
+    description: fund.description,
+    steward_id: fund.stewardId,
+    co_steward_id: fund.coStewardId ?? null,
+    steward_role: fund.steward_role,
+    retire_on: fund.ends ? lastDay(now) : null,
+    needs_review: !!fund.needsReview,
+    is_active: !fund.retired,
+    methods: fund.methods.map(([method, custom_handle], display_order) => ({ fund_id: fund.id, method, custom_handle, display_order })),
+  }));
+}
+
+type GivingDeps = {
+  me: () => string;
+  timeZone: string;
+  /** Whether the signed-in person leads the group or holds this permission in it. */
+  manages: (groupId: string, permission: "giving") => boolean;
+  /** A recipient's profile as it stands, since a real read joins it. */
+  steward: (id: string) => Steward;
+  /** The group's members the fund form offers. */
+  members: (groupId: string) => FundMember[];
+};
+
 /**
- * The demo group's funds, through the same rules as a real read. The demo church lets members add their own.
- * `steward` returns a recipient's profile as it stands, since a real read joins it.
+ * The demo church's funds, read and written through the same rules as the
+ * real ones. The demo church lets members run their own funds.
  */
-export function demoGive(
-  groupId: string,
-  steward: (id: string) => Steward = seededSteward,
-  now: Date = new Date(),
-): GiveRead {
-  const seeded = FUNDS.filter((fund) => fund.groupId === groupId);
-  const rows = seeded.map(
-    (fund): FundRow => ({
-      id: fund.id,
-      name: fund.name,
-      description: fund.description,
-      retire_on: fund.ends ? lastDay(now) : null,
-      steward_id: fund.stewardId,
-      steward_role: fund.steward_role,
-      needs_review: false,
-      steward: steward(fund.stewardId),
-      co_steward: fund.coStewardId ? steward(fund.coStewardId) : null,
-    }),
-  );
-  const methods = seeded.flatMap((fund) =>
-    fund.methods.map(
-      ([method, custom_handle], display_order): FundMethodRow => ({ fund_id: fund.id, method, custom_handle, display_order }),
-    ),
-  );
-  return { funds: giveFunds(rows, methods), canAdd: true };
+export function createDemoGiving(deps: GivingDeps, now: () => Date = () => new Date()): Pick<Backend, "give"> & FundWritesBackend {
+  const funds = seededFunds(now());
+  let serial = funds.length;
+  const today = () => dayKey(now().toISOString(), deps.timeZone);
+  const stewardsCanManage = true;
+  const mayManage = (groupId: string, fund: Pick<Fund, "steward_id">) =>
+    canManageFund(fund, deps.me(), deps.manages(groupId, "giving"), stewardsCanManage);
+  const inGroup = (groupId: string, id: string) => funds.find((f) => f.group_id === groupId && f.id === id);
+
+  return {
+    async give(_viewer, group) {
+      const canManageGiving = managesGiving(group);
+      const all = funds.filter((f) => f.group_id === group.groupId);
+      const shown = all.filter((f) => f.is_active && (!f.retire_on || f.retire_on >= today()));
+      const rows = shown.map(
+        (f): FundRow => ({
+          id: f.id,
+          name: f.name,
+          description: f.description,
+          retire_on: f.retire_on,
+          steward_id: f.steward_id,
+          steward_role: f.steward_role,
+          needs_review: f.needs_review,
+          steward: f.steward_id ? deps.steward(f.steward_id) : null,
+          co_steward: f.co_steward_id ? deps.steward(f.co_steward_id) : null,
+        }),
+      );
+      const list = giveFunds(
+        rows,
+        shown.flatMap((f) => f.methods),
+        (fund) => mayManage(group.groupId, fund),
+      );
+      const canAdd = canManageGiving || stewardsCanManage;
+      const hidden = canAdd
+        ? hiddenFunds(
+            [...all]
+              .sort((a, b) => Number(b.is_active) - Number(a.is_active))
+              .map(
+                ({ group_id: _g, methods: _m, co_steward_id: _c, description: _d, steward_id, ...f }): HiddenFundRow => ({
+                  ...f,
+                  steward_id,
+                  steward: steward_id ? deps.steward(steward_id) : null,
+                }),
+              ),
+            all.flatMap((f) => f.methods),
+            new Set(list.map((f) => f.id)),
+            deps.me(),
+            canManageGiving,
+          )
+        : [];
+      return { funds: list, canAdd, canManageGiving, stewardsCanManage, today: today(), hidden, hiddenReference: null } satisfies GiveRead;
+    },
+
+    async fundForm(_viewer, groupId, fundId) {
+      const found = fundId ? inGroup(groupId, fundId) : undefined;
+      return {
+        members: deps.members(groupId),
+        fund: found
+          ? {
+              ...found,
+              methods: found.methods.map(({ method, custom_handle }) => ({ method, custom_handle })),
+            }
+          : null,
+        stewardsCanManage,
+        today: today(),
+      };
+    },
+
+    async saveFund(_viewer, groupId, fundId, payload, methods, confirm) {
+      const action = fundId ? "save the fund" : "add the fund";
+      const canManageGiving = deps.manages(groupId, "giving");
+      let fund: Fund | undefined;
+      if (fundId) {
+        fund = inGroup(groupId, fundId);
+        // A recipient's change of their own fund keeps them as its recipient, as the policy requires.
+        if (!fund || !mayManage(groupId, fund) || (!canManageGiving && payload.steward_id !== deps.me())) {
+          return { ok: false, message: failureMessage(action) };
+        }
+        Object.assign(fund, payload);
+      } else {
+        if (!canManageGiving && (!stewardsCanManage || payload.steward_id !== deps.me())) {
+          return { ok: false, message: failureMessage(action) };
+        }
+        serial += 1;
+        fund = {
+          ...payload,
+          id: `91000000-0000-0000-0000-${String(serial).padStart(12, "0")}`,
+          group_id: groupId,
+          needs_review: false,
+          is_active: true,
+          methods: [],
+        };
+        funds.push(fund);
+      }
+      const saved = fund;
+      saved.methods = METHOD_ORDER.flatMap((key, display_order) =>
+        methods[key].enabled ? [{ fund_id: saved.id, method: key, custom_handle: methods[key].custom.trim(), display_order }] : [],
+      );
+      if (confirm) {
+        if (!canManageGiving) return { ok: false, message: failureMessage("confirm the fund"), changed: true, id: saved.id };
+        saved.needs_review = false;
+      }
+      return { ok: true, id: saved.id };
+    },
+
+    async setFundLive(_viewer, groupId, target, live, day) {
+      const fund = inGroup(groupId, target.id);
+      if (!fund || !mayManage(groupId, fund)) return { ok: false, message: failureMessage(live ? "reopen the fund" : "retire the fund") };
+      if (live) Object.assign(fund, reopenedFund(fund.retire_on, day));
+      else fund.is_active = false;
+      return { ok: true };
+    },
+
+    async deleteFund(_viewer, groupId, fundId) {
+      const fund = inGroup(groupId, fundId);
+      if (!fund || !mayManage(groupId, fund)) return { ok: false, message: failureMessage("delete the fund") };
+      funds.splice(funds.indexOf(fund), 1);
+      return { ok: true };
+    },
+  };
 }

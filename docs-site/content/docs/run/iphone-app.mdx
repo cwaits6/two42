@@ -27,6 +27,9 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/give/**"
   - "mobile/src/app/(member)/g/[groupId]/group/lessons/**"
   - "mobile/src/screens/LessonDetail.tsx"
+  - "mobile/src/screens/lessons/**"
+  - "mobile/src/screens/give/**"
+  - "mobile/src/screens/GiveFundCard.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
   - "mobile/src/app/(member)/g/[groupId]/group/supper-club/**"
   - "mobile/src/screens/serving/**"
@@ -186,7 +189,15 @@ Announcements added in the app are the same as those added on the web: drafts an
 - **Watch on YouTube** opens a YouTube recording in the YouTube app, or in the browser when the app isn't installed. The recording doesn't play inside two42.
 - **Watch recording** opens any other recording in a browser inside the app.
 
-Lessons are read-only in the app. A leader, or a member with **Manage lessons**, adds and edits lessons and series on the web. See [Lessons](/docs/use/lessons).
+A leader, or a member with **Manage lessons**, also adds and edits lessons and series in the app, the same as on the web:
+
+- **+** in the header opens **Add lesson** or **Add series**, each as a form with **Cancel** and the action at the top.
+- **Edit** sits beside **View lesson** under **Most recent** and in the header of a lesson's page. Whoever added a lesson gets **Edit** on it too, but no **Add series** or **Delete lesson**.
+- **Needs summary**, with the number waiting, is a third choice beside **By series** and **All lessons**.
+- **Series** at the top opens every series with its teacher, its number of lessons and whether it's current or past, with **+** to add one. Tap a series to edit it, or **…** for **Add lesson** and **Edit**. A series' own page has **…** with **Edit series** and **Add lesson**.
+- **Delete lesson** and **Delete series** are at the bottom of the edit forms and ask first.
+
+See [Lessons](/docs/use/lessons).
 
 ### Give
 
@@ -196,7 +207,16 @@ Lessons are read-only in the app. A leader, or a member with **Manage lessons**,
 - **Open PayPal** and **Open Cash App** open the account in that app, or in the browser.
 - **Copy** copies a Zelle or Apple / Google Pay account, to paste in that app.
 
-The app takes no payments: every button opens another app or copies the account. Anyone who can add a fund sees **Manage funds**, which opens Give on the web, where funds are added, edited and reviewed. See [Give](/docs/use/giving).
+The app takes no payments: every button opens another app or copies the account.
+
+Funds are added and managed in the app by the same people as on the web:
+
+- **+** in the header opens **Add fund**, for anyone who can add one. **Who receives it?** and **Second person** open the group's members with search at the top; a member adding their own fund is the recipient. Each payment method has a switch, **Retire on** shows a date picker, and **How members see it** previews the fund.
+- **Edit fund** is under the payment methods of each fund you can edit. A fund with no payment method shows only to whoever can edit it, with a line saying members can't give to it yet.
+- **Hidden from members**, at the bottom, lists retired funds and funds waiting on review, each with **Edit** or **Review**.
+- The edit form ends with **Confirm fund** for a fund waiting on review, **Retire fund** or **Reopen fund**, and **Delete fund**. Confirming lists who the fund goes to and each account, and deleting asks first.
+
+See [Give](/docs/use/giving).
 
 ### The Directory tab
 

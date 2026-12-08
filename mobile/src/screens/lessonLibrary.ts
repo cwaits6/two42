@@ -4,6 +4,7 @@ import {
   lessonsInOrder,
   lessonThumbnail,
   lessonWatchUrl,
+  needsSummary,
   partNumbers,
   safeHttpUrl,
   seriesDateRange,
@@ -33,6 +34,8 @@ export type Library = {
   standalone: LessonItem[];
   pastSeries: LessonSeries[];
   all: LessonItem[];
+  /** Lessons with no summary yet, for the Needs summary view whoever manages lessons gets. */
+  awaiting: LessonItem[];
 };
 
 const lessonCount = (count: number) => `${count} ${count === 1 ? "lesson" : "lessons"}`;
@@ -80,6 +83,9 @@ export function library(lessons: Lesson[], series: LessonSeries[]): Library {
     })),
     pastSeries: series.filter((s) => s.is_archived),
     all: lessons.map((l) => ({ id: l.id, title: l.title, description: null, meta: fullMeta(l) })),
+    awaiting: lessons
+      .filter((l) => needsSummary(l.summary))
+      .map((l) => ({ id: l.id, title: l.title, description: null, meta: fullMeta(l) })),
   };
 }
 

@@ -20,6 +20,7 @@ export function Row({
   disabled,
   destructive,
   testID,
+  action,
 }: {
   label: string;
   detail?: string | null;
@@ -33,6 +34,8 @@ export function Row({
   disabled?: boolean;
   destructive?: boolean;
   testID?: string;
+  /** What a control inside a pressable row does: VoiceOver can't focus it, so the row offers it as an action. */
+  action?: { label: string; onPress: () => void };
 }) {
   const body = (
     <>
@@ -69,6 +72,8 @@ export function Row({
       accessibilityState={{ selected: !!selected, disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
+      accessibilityActions={action ? [{ name: "action", label: action.label }] : undefined}
+      onAccessibilityAction={action ? () => action.onPress() : undefined}
       style={({ pressed }) => [styles.row, (pressed || selected) && styles.pressed]}
     >
       {body}

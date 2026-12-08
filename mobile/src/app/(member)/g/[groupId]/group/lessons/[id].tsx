@@ -15,6 +15,7 @@ export default function LessonScreen() {
       <Screen>
         <LessonDetail
           id={id}
+          editInHeader
           onOpenLesson={(lessonId) => router.push(`${base}/${lessonId}` as Href)}
           onOpenSeries={(seriesId) => router.push(`${base}/series/${seriesId}` as Href)}
         />

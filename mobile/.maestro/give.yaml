@@ -1,6 +1,9 @@
 # From the Group tab, opens Give and takes a screenshot of the fund list with
 # the first fund open, then, in the demo group that has two funds, of the second.
-# SHOT names the screenshots. No button that leaves the app is tapped. The fund ids are the demo's own.
+# For a leader or the church admin it also opens Add fund and, in the group with a fund
+# waiting on review, that fund's Review, and closes each with Cancel.
+# SHOT names the screenshots and ROLE is "member", "leader" or "admin". No button that
+# leaves the app is tapped. The fund ids are the demo's own.
 appId: app.two42.mobile
 ---
 # The flows that run this one have scrolled the Group tab down, so the row is on screen or above it.
@@ -38,5 +41,44 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 10
       - takeScreenshot: ${SHOT}-give-2-fund
+- runFlow:
+    when:
+      true: ${ROLE == 'leader' || ROLE == 'admin'}
+    commands:
+      - tapOn: "Add fund"
+      - extendedWaitUntil:
+          visible:
+            id: "fund-name"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-give-3-add-fund
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible:
+            id: "give-fund-.*"
+          timeout: 30000
+# The leaders' group has a fund waiting on review, under Hidden from members.
+- runFlow:
+    when:
+      true: ${ROLE == 'leader'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "hidden-fund-open-91000000-0000-0000-0000-000000000004"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-give-4-hidden
+      - tapOn:
+          id: "hidden-fund-open-91000000-0000-0000-0000-000000000004"
+      - extendedWaitUntil:
+          visible:
+            id: "fund-paused"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-give-5-review
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible:
+            id: "hidden-fund-open-91000000-0000-0000-0000-000000000004"
+          timeout: 30000
 - tapOn:
     id: "BackButton"

@@ -1,11 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { giveFunds, readGive, type FundMethodRow, type FundRow } from "./giving";
+import { canManageFund, giveFunds, hiddenFunds, managesGiving, readGive, type FundMethodRow, type FundRow, type HiddenFundRow } from "./giving";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
-const group = (permissions: string[] = []) => ({ groupId: "g1", permissions });
+const group = (permissions: string[] = []) => ({ groupId: "g1", isLeader: false, permissions });
 // Evening of June 9 in Chicago, already June 10 in UTC.
 const NOW = new Date("2027-06-10T02:00:00Z");
 
@@ -155,7 +155,8 @@ describe("readGive", () => {
   });
 
   it("doesn't read methods when the group has no funds", async () => {
-    const { client, on } = stubClient(results({ giving_funds: ok([]) }));
+    // Only leaders may add funds here, so there is no hidden list to read either.
+    const { client, on } = stubClient(results({ giving_funds: ok([]), site_settings: ok({ value: "leaders" }) }));
     expect((await readGive(client, viewer, group(), NOW)).funds).toEqual([]);
     expect(on("giving_fund_methods")).toBeNull();
   });
@@ -188,5 +189,70 @@ describe("readGive", () => {
     ])("is %s: %s", async (_who, permissions, setting, expected) => {
       expect(await canAdd(permissions as string[], setting as Result)).toBe(expected);
     });
+  });
+});
+
+describe("who may edit a fund", () => {
+  it("is whoever manages giving, or its recipient when the church lets members run their own", () => {
+    expect(canManageFund({ steward_id: "p1" }, "u1", true, false)).toBe(true);
+    expect(canManageFund({ steward_id: "u1" }, "u1", false, true)).toBe(true);
+    expect(canManageFund({ steward_id: "u1" }, "u1", false, false)).toBe(false);
+    expect(canManageFund({ steward_id: "p1" }, "u1", false, true)).toBe(false);
+  });
+
+  it("counts a leader as managing giving", () => {
+    expect(managesGiving({ isLeader: true, permissions: [] })).toBe(true);
+    expect(managesGiving({ isLeader: false, permissions: ["giving"] })).toBe(true);
+    expect(managesGiving({ isLeader: false, permissions: ["lessons"] })).toBe(false);
+  });
+
+  it("keeps a fund with no payment method only for whoever can fix it", () => {
+    expect(giveFunds([fund()], [], () => true)).toEqual([expect.objectContaining({ id: "f1", methods: [], canManage: true })]);
+    expect(giveFunds([fund()], [], () => false)).toEqual([]);
+  });
+});
+
+describe("hiddenFunds", () => {
+  const row = (over: Partial<HiddenFundRow> = {}): HiddenFundRow => ({
+    id: "h1",
+    name: "Retreat",
+    steward_id: "u1",
+    steward_role: null,
+    needs_review: true,
+    is_active: true,
+    retire_on: null,
+    steward: { first_name: "Linda", last_name: "Park", preferred_name: null, suffix: null },
+    ...over,
+  });
+
+  it("lists every fund Give leaves out for whoever manages giving, with its methods in Give's order", () => {
+    const rows = [row(), row({ id: "h2", steward_id: "p2", needs_review: false, is_active: false, steward: null }), row({ id: "f1" })];
+    const methods = [
+      { fund_id: "h1", method: "zelle" as const },
+      { fund_id: "h1", method: "venmo" as const },
+    ];
+    expect(hiddenFunds(rows, methods, new Set(["f1"]), "u1", true)).toEqual([
+      expect.objectContaining({ id: "h1", stewardName: "Linda Park", methods: ["venmo", "zelle"] }),
+      expect.objectContaining({ id: "h2", stewardName: null, methods: [] }),
+    ]);
+  });
+
+  it("lists only the member's own funds waiting on a leader for anyone else", () => {
+    const rows = [row(), row({ id: "h2", needs_review: false, is_active: false }), row({ id: "h3", steward_id: "p2" })];
+    expect(hiddenFunds(rows, [], new Set(), "u1", false).map((f) => f.id)).toEqual(["h1"]);
+  });
+});
+
+describe("readGive's hidden funds", () => {
+  it("reads them for whoever may add a fund, in the member's church and group", async () => {
+    const { client } = stubClient(results());
+    const read = await readGive(client, viewer, group(["giving"]), NOW);
+    expect(read).toMatchObject({ canManageGiving: true, stewardsCanManage: true, today: "2027-06-09", hiddenReference: null });
+    expect(read.hidden).toEqual([]);
+  });
+
+  it("reads none for a member who may not add a fund", async () => {
+    const { client } = stubClient(results({ site_settings: ok({ value: "leaders" }) }));
+    expect((await readGive(client, viewer, group(), NOW)).hidden).toEqual([]);
   });
 });

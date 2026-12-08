@@ -12,6 +12,8 @@ import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
 import type { AboutPerson, GroupAbout } from "./about";
 import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice, NewGroup } from "./groupFinding";
 import type { EventWritesBackend } from "./eventWrites";
+import type { FundWritesBackend } from "./fundWrites";
+import type { LessonWritesBackend } from "./lessonWrites";
 import type { GroupSettingsBackend } from "./groupSettingsBackend";
 import type { PeopleBackend } from "./peopleBackend";
 import type { ServingBackend } from "./servingBackend";
@@ -182,7 +184,7 @@ export type Backend = {
   /** Whether that person has an invite still open, which changing them to Child deletes. */
   hasOpenInvite(viewer: Viewer, personId: string): Promise<boolean>;
   saveHouseholdPerson(personId: string, person: NewHouseholdPerson): Promise<WriteResult>;
-  /** The funds the group's members can give to, and whether the viewer may add one on the web. */
+  /** The funds the group's members can give to, who may add and edit them, and the funds hidden from members that the viewer may edit. */
   give(viewer: Viewer, group: GroupMembership): Promise<GiveRead>;
   /** The group's lessons, newest first with undated ones last, and its series. */
   lessons(viewer: Viewer, groupId: string): Promise<LessonLibrary>;
@@ -215,4 +217,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & ServingBackend & SupperBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend;
+} & ServingBackend & SupperBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend;

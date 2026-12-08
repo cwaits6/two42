@@ -10,6 +10,7 @@ const lesson = (id: string, over: Partial<Lesson> = {}): Lesson => ({
   lecture_date: null,
   summary: null,
   series_id: null,
+  created_by: null,
   ...over,
 });
 

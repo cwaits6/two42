@@ -41,7 +41,7 @@ describe("readLessons", () => {
     expect(queries).toEqual([
       [
         ["from", "lectures"],
-        ["select", "id, title, description, video_url, lecture_date, summary, series_id"],
+        ["select", "id, title, description, video_url, lecture_date, summary, series_id, created_by"],
         ["eq", "org_id", "o1"],
         ["eq", "group_id", "g1"],
         ["order", "lecture_date", { ascending: false, nullsFirst: false }],
@@ -74,7 +74,7 @@ describe("readLesson", () => {
     expect(queries).toEqual([
       [
         ["from", "lectures"],
-        ["select", "id, title, description, video_url, lecture_date, summary, series_id"],
+        ["select", "id, title, description, video_url, lecture_date, summary, series_id, created_by"],
         ["eq", "org_id", "o1"],
         ["eq", "group_id", "g1"],
         ["eq", "id", "l1"],

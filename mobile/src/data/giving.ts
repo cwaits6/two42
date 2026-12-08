@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { fundPaused, fundThroughTag } from "@/shared/givingFunds";
-import { resolveFundMethods, type ResolvedMethod } from "@/shared/givingMethods";
+import { METHOD_ORDER, resolveFundMethods, type ResolvedMethod } from "@/shared/givingMethods";
 import { displayName, initials } from "@/shared/names";
 import { dayKey } from "@/shared/zone";
 
@@ -26,10 +26,55 @@ export type GiveFund = {
   stewardNames: string;
   role: string | null;
   methods: ResolvedMethod[];
+  /** Whether the viewer may edit it: Edit fund on its card. */
+  canManage: boolean;
 };
 
-/** `canAdd` is the web's rule for who gets Add fund. */
-export type GiveRead = { funds: GiveFund[]; canAdd: boolean };
+/** A fund members don't see on Give that the viewer may edit: retired, paused, or waiting on a leader. */
+export type HiddenFund = {
+  id: string;
+  name: string;
+  steward_id: string | null;
+  steward_role: string | null;
+  needs_review: boolean;
+  is_active: boolean;
+  retire_on: string | null;
+  /** Null when the recipient isn't one the viewer can read, or there is none. */
+  stewardName: string | null;
+  /** The fund's payment methods, in the order Give shows them. */
+  methods: PaymentMethodKey[];
+};
+
+/**
+ * `canAdd` is the web's rule for who gets Add fund. `canManageGiving` is the
+ * group's Manage giving permission and `stewardsCanManage` the church's setting
+ * that lets members run their own funds. `today` is in the church's zone.
+ * `hidden` is null when its read failed, which was logged under `hiddenReference`.
+ */
+export type GiveRead = {
+  funds: GiveFund[];
+  canAdd: boolean;
+  canManageGiving: boolean;
+  stewardsCanManage: boolean;
+  today: string;
+  hidden: HiddenFund[] | null;
+  hiddenReference: string | null;
+};
+
+/** Whoever holds the group's Manage giving permission; a leader holds every permission. */
+export function managesGiving(group: Pick<GroupMembership, "isLeader" | "permissions">): boolean {
+  return group.isLeader || group.permissions.includes("giving");
+}
+
+/** The web's rule for who may edit, retire and delete a fund. */
+export function canManageFund(
+  fund: { steward_id: string | null },
+  viewerId: string,
+  canManageGiving: boolean,
+  stewardsCanManage: boolean,
+): boolean {
+  return canManageGiving || (stewardsCanManage && fund.steward_id === viewerId);
+}
 
 type StewardRow = {
   id: string;
@@ -69,15 +114,19 @@ const stewardPerson = (p: StewardRow): GiveSteward => ({ name: displayName(p), i
 
 /**
  * The funds a member can give to, in the order read. A fund waiting on a
- * leader, one whose recipient the member can't read, and one with no payment
- * method are left out: the app has no fund editing, so a fund nobody can pay
- * is shown only on the web, to whoever can fix it.
+ * leader and one whose recipient the member can't read are left out, and so
+ * is one with no payment method unless the viewer can fix it.
  */
-export function giveFunds(rows: FundRow[], methods: FundMethodRow[]): GiveFund[] {
+export function giveFunds(
+  rows: FundRow[],
+  methods: FundMethodRow[],
+  canManage: (fund: FundRow) => boolean = () => false,
+): GiveFund[] {
   return rows.flatMap((fund) => {
     if (!fund.steward || fundPaused(fund)) return [];
+    const manages = canManage(fund);
     const resolved = resolveFundMethods(methods.filter((m) => m.fund_id === fund.id));
-    if (resolved.length === 0) return [];
+    if (resolved.length === 0 && !manages) return [];
 
     const stewards = [stewardPerson(fund.steward)];
     let stewardNames = stewards[0].name;
@@ -97,13 +146,38 @@ export function giveFunds(rows: FundRow[], methods: FundMethodRow[]): GiveFund[]
         stewardNames,
         role: fund.steward_role,
         methods: resolved,
+        canManage: manages,
       },
     ];
   });
 }
 
+export type HiddenFundRow = Omit<HiddenFund, "stewardName" | "methods"> & {
+  steward: Pick<StewardRow, "first_name" | "last_name" | "preferred_name" | "suffix"> | null;
+};
+
+/**
+ * The web's Hidden from members list: every fund Give leaves out, for whoever
+ * manages giving, and otherwise only the viewer's own funds waiting on a leader.
+ */
+export function hiddenFunds(
+  rows: HiddenFundRow[],
+  methods: Pick<FundMethodRow, "fund_id" | "method">[],
+  shownIds: ReadonlySet<string>,
+  viewerId: string,
+  canManageGiving: boolean,
+): HiddenFund[] {
+  return rows
+    .filter((f) => !shownIds.has(f.id) && (canManageGiving || (f.steward_id === viewerId && fundPaused(f))))
+    .map(({ steward, ...fund }) => ({
+      ...fund,
+      stewardName: steward ? displayName(steward) : null,
+      methods: METHOD_ORDER.filter((key) => methods.some((m) => m.fund_id === fund.id && m.method === key)),
+    }));
+}
+
 /** Whether members may put up their own funds: the church's setting, which is on unless it says otherwise or can't be read. */
-async function stewardsCanManage(client: SupabaseClient, viewer: Viewer): Promise<boolean> {
+export async function readStewardsCanManage(client: SupabaseClient, viewer: Viewer, route: string = ROUTE): Promise<boolean> {
   const { data, error } = await client
     .from("site_settings")
     .select("value")
@@ -111,7 +185,7 @@ async function stewardsCanManage(client: SupabaseClient, viewer: Viewer): Promis
     .eq("key", "giving_manage_mode")
     .maybeSingle();
   if (error) {
-    logWarn("Giving setting read failed", error, { route: ROUTE, step: "site_settings" });
+    logWarn("Giving setting read failed", error, { route, step: "site_settings" });
     return true;
   }
   return ((data as { value: string | null } | null)?.value ?? "stewards") === "stewards";
@@ -121,7 +195,7 @@ async function stewardsCanManage(client: SupabaseClient, viewer: Viewer): Promis
 export async function readGive(
   client: SupabaseClient,
   viewer: Viewer,
-  group: Pick<GroupMembership, "groupId" | "permissions">,
+  group: Pick<GroupMembership, "groupId" | "isLeader" | "permissions">,
   now: Date = new Date(),
 ): Promise<GiveRead> {
   const today = dayKey(now.toISOString(), viewer.timeZone);
@@ -135,7 +209,7 @@ export async function readGive(
       .or(`retire_on.is.null,retire_on.gte.${today}`)
       .order("display_order")
       .order("created_at"),
-    stewardsCanManage(client, viewer),
+    readStewardsCanManage(client, viewer),
   ]);
   if (fundRead.error || !fundRead.data) {
     throw new ReadError(logError("Funds read failed", fundRead.error, { route: ROUTE, step: "giving_funds" }));
@@ -159,5 +233,53 @@ export async function readGive(
     methods = methodRead.data as FundMethodRow[];
   }
 
-  return { funds: giveFunds(rows, methods), canAdd: group.permissions.includes("giving") || membersMayAdd };
+  const canManageGiving = managesGiving(group);
+  const funds = giveFunds(rows, methods, (fund) => canManageFund(fund, viewer.userId, canManageGiving, membersMayAdd));
+  const canAdd = canManageGiving || membersMayAdd;
+  const hidden = canAdd
+    ? await readHidden(client, viewer, group.groupId, new Set(funds.map((f) => f.id)), canManageGiving)
+    : { funds: [], reference: null };
+  return {
+    funds,
+    canAdd,
+    canManageGiving,
+    stewardsCanManage: membersMayAdd,
+    today,
+    hidden: hidden.funds,
+    hiddenReference: hidden.reference,
+  };
+}
+
+/** Retired and paused funds never reach Give's list, and this is the one way back to them. */
+async function readHidden(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupId: string,
+  shownIds: ReadonlySet<string>,
+  canManageGiving: boolean,
+): Promise<{ funds: HiddenFund[] | null; reference: string | null }> {
+  const [fundRead, methodRead] = await Promise.all([
+    client
+      .from("giving_funds")
+      .select(
+        "id, name, steward_id, steward_role, needs_review, is_active, retire_on, steward:profiles!giving_funds_steward_id_fkey(first_name, last_name, preferred_name, suffix)",
+      )
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .order("is_active", { ascending: false })
+      .order("created_at", { ascending: false }),
+    client.from("giving_fund_methods").select("fund_id, method").eq("org_id", viewer.orgId).eq("group_id", groupId),
+  ]);
+  if (fundRead.error || methodRead.error) {
+    const reference = logWarn("Hidden funds read failed", fundRead.error ?? methodRead.error, { route: ROUTE, step: "hidden_funds" });
+    return { funds: null, reference };
+  }
+  const funds = hiddenFunds(
+    (fundRead.data ?? []) as unknown as HiddenFundRow[],
+    (methodRead.data ?? []) as Pick<FundMethodRow, "fund_id" | "method">[],
+    shownIds,
+    viewer.userId,
+    canManageGiving,
+  );
+  return { funds, reference: null };
 }

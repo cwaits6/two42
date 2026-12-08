@@ -15,6 +15,8 @@ export type Lesson = {
   lecture_date: string | null;
   summary: string | null;
   series_id: string | null;
+  /** Whoever added it; they may edit it without the lessons permission. */
+  created_by: string | null;
 };
 
 export type LessonSeries = {
@@ -47,7 +49,7 @@ export type SeriesLesson = {
 /** `lessons` is null when the series was read and its lessons couldn't be; `lessonsReference` is what that failure was logged under. */
 export type SeriesRead = { series: LessonSeries; lessons: SeriesLesson[] | null; lessonsReference: string | null };
 
-const LESSON_COLUMNS = "id, title, description, video_url, lecture_date, summary, series_id";
+const LESSON_COLUMNS = "id, title, description, video_url, lecture_date, summary, series_id, created_by";
 const SERIES_COLUMNS = "id, name, teacher, is_archived";
 
 const LIST_ROUTE = "/g/[groupId]/lessons";
