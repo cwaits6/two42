@@ -28,6 +28,10 @@ export default function TabStack() {
       <Stack.Screen name="supper-club/bring-list" options={{ presentation: "modal" }} />
       <Stack.Screen name="supper-club/move" options={{ presentation: "modal" }} />
       <Stack.Screen name="supper-club/length" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/date" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/rotation-form" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/add-party" options={{ presentation: "modal" }} />
+      <Stack.Screen name="supper-club/hosting-details" options={{ presentation: "modal" }} />
       <Stack.Screen name="settings/invite-add" options={{ presentation: "modal" }} />
       <Stack.Screen name="settings/label" options={{ presentation: "modal" }} />
       <Stack.Screen name="lessons/lesson-form" options={{ presentation: "modal" }} />

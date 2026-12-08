@@ -1,0 +1,164 @@
+import DatePicker from "@expo/ui/community/datetime-picker";
+import { SymbolView } from "expo-symbols";
+import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+
+import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { Button } from "@/ui/Button";
+import { Text } from "@/ui/Text";
+
+export type MenuItem = { label: string; run: () => void; destructive?: boolean };
+
+/** A native menu of an item's actions, with Cancel last. */
+export function openMenu(title: string | undefined, items: MenuItem[]) {
+  if (items.length === 0) return;
+  const destructive = items.findIndex((i) => i.destructive);
+  ActionSheetIOS.showActionSheetWithOptions(
+    {
+      title,
+      options: [...items.map((i) => i.label), "Cancel"],
+      cancelButtonIndex: items.length,
+      destructiveButtonIndex: destructive >= 0 ? destructive : undefined,
+    },
+    (chosen) => items[chosen]?.run(),
+  );
+}
+
+/** The `…` button on a row, which opens the same menu as pressing the row. */
+export function MoreButton({
+  label,
+  onPress,
+  disabled,
+  testID,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.more, pressed && styles.pressed, disabled && styles.disabled]}
+      testID={testID}
+    >
+      <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+    </Pressable>
+  );
+}
+
+/** A warning the leader should act on, set apart in the danger tint. */
+export function Warning({ children }: { children: string }) {
+  return (
+    <View style={styles.warning} accessibilityRole="alert">
+      <Text color={colors.espresso}>{children}</Text>
+    </View>
+  );
+}
+
+const day = (value: string) => new Date(`${value}T12:00:00Z`);
+
+/**
+ * A calendar day, "YYYY-MM-DD", in the native date picker. The picker works in
+ * UTC at noon, so the day it shows is the day stored whatever the phone's zone.
+ * An empty day shows a button that starts the picker on `start`.
+ */
+export function DayField({
+  label,
+  value,
+  start,
+  error,
+  disabled,
+  onChange,
+  testID,
+}: {
+  label: string;
+  value: string;
+  start: string;
+  error?: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.field}>
+      <AdaptiveRow style={styles.picker}>
+        <Text variant="bodyStrong" style={adaptiveText}>
+          {label}
+        </Text>
+        {value ? (
+          <DatePicker
+            testID={testID}
+            value={day(value)}
+            mode="date"
+            display="compact"
+            timeZoneName="UTC"
+            disabled={disabled}
+            onValueChange={(_e, picked) => onChange(picked.toISOString().slice(0, 10))}
+          />
+        ) : (
+          <Button
+            kind="secondary"
+            label="Choose a date"
+            accessibilityLabel={`Choose ${label.replace(/ \*$/, "").toLowerCase()}`}
+            disabled={disabled}
+            onPress={() => onChange(start)}
+            testID={testID}
+          />
+        )}
+      </AdaptiveRow>
+      {error ? (
+        <Text variant="caption" color={colors.danger}>
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** A time of day, "HH:mm", in the native picker; like DayField it works in UTC so the time shown is the one stored. */
+export function TimeField({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <AdaptiveRow style={styles.picker}>
+      <Text variant="bodyStrong" style={adaptiveText}>
+        {label}
+      </Text>
+      <DatePicker
+        value={new Date(`2000-01-01T${value || "18:00"}:00Z`)}
+        mode="time"
+        display="compact"
+        timeZoneName="UTC"
+        disabled={disabled}
+        onValueChange={(_e, picked) => onChange(picked.toISOString().slice(11, 16))}
+      />
+    </AdaptiveRow>
+  );
+}
+
+const styles = StyleSheet.create({
+  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
+  pressed: { opacity: 0.6 },
+  disabled: { opacity: 0.4 },
+  warning: {
+    borderRadius: radius.sm,
+    padding: space.md,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerTint,
+  },
+  field: { gap: space.xs },
+  picker: { alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
+});

@@ -37,8 +37,10 @@ export const DEMO_SUPPER = {
   laterSupper: id("e", 3),
 };
 
+export type DemoSupperRotation = Rotation;
 type Rotation = RotationRow & { group_id: string; created_at: string };
 type Party = PartyRow & { rotation_id: string };
+export type DemoSupperStore = Store;
 type Store = Omit<RotationData, "parties" | "members" | "dates" | "suppers" | "seats"> & {
   rotations: Rotation[];
   dates: { id: string; rotation_id: string; starts_at: string }[];
@@ -64,6 +66,10 @@ function homeAddress(partyId: string, familyName: string): AddressRow {
     state: home.state,
     postal_code: home.postal_code,
   };
+}
+
+export function seedDemoSupper(): Store {
+  return seed();
 }
 
 function seed(): Store {
@@ -166,6 +172,8 @@ function seed(): Store {
   };
 }
 
+export const DEMO_SUPPER_ACCOUNTS = () => ACCOUNTS;
+
 const ACCOUNTS = [
   ...DEMO_PEOPLE.filter((p) => p.email),
   { id: DEMO_ADMIN_ID, first_name: "Local", last_name: "Admin", family_id: null, groups: [{ id: GROUP_A }, { id: GROUP_B }] },
@@ -180,8 +188,7 @@ const personOf = (p: (typeof ACCOUNTS)[number]): Person => ({
 });
 
 /** Fixture Supper club for the simulator checks: reads give each person what row security would, and writes change it. */
-export function createDemoSupper(me: () => string): SupperBackend {
-  const store = seed();
+export function createDemoSupper(me: () => string, store: Store = seed()): SupperBackend {
   // Counts up only: a withdrawn party leaves the list, and its id must not be given out again.
   let partyCount = store.parties.length;
   const refused = (action: string) => ({ ok: false as const, message: failureMessage(action) });

@@ -5,7 +5,6 @@ import { Alert, StyleSheet, View } from "react-native";
 import type { WriteResult } from "@/data/backend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
@@ -64,7 +63,6 @@ export function SupperClubScreen() {
   useEffect(() => () => supperSession.say(null), []);
 
   const base = `/g/${group.groupId}/group/supper-club`;
-  const web = `/g/${group.groupId}/supper-club`;
   const read = state.status === "ready" ? state.data : null;
   const now = new Date();
   const page: SupperPage | null = read ? supperPage(read, viewer, group.groupId, now) : null;
@@ -196,22 +194,29 @@ export function SupperClubScreen() {
 
           {read.canManage ? (
             <RowGroup>
-              {page.kind === "none" ? (
-                <Row
-                  icon="plus"
-                  label="Add rotation"
-                  detail="On the web"
-                  onPress={() => void openWeb(`${web}/rotations/new`).then(refresh)}
-                />
-              ) : (
+              {page.kind !== "none" ? (
                 <Row
                   icon="gearshape"
                   label="Manage rotation"
-                  detail="On the web"
-                  onPress={() => void openWeb(`${web}/rotations/${page.header.rotationId}`).then(refresh)}
+                  onPress={() => router.push(`${base}/rotation/${page.header.rotationId}` as Href)}
                   testID="supper-manage"
                 />
-              )}
+              ) : null}
+              {read.rotation?.status === "ended" ? (
+                <Row
+                  icon="arrow.forward.circle"
+                  label="Start next rotation"
+                  onPress={() => router.push(`${base}/rotation-form?from=${read.rotation!.id}` as Href)}
+                />
+              ) : null}
+              {!read.rotation || read.rotation.status === "ended" ? (
+                <Row
+                  icon="plus"
+                  label="Add rotation"
+                  onPress={() => router.push(`${base}/rotation-form` as Href)}
+                  testID="supper-add-rotation"
+                />
+              ) : null}
             </RowGroup>
           ) : null}
         </>
