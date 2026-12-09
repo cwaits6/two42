@@ -18,6 +18,7 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockDismissTo = jest.fn();
 const mockDismissAll = jest.fn();
+const mockMemberReload = jest.fn();
 let mockViewer: Viewer;
 let mockGroups: { groupId: string; name: string }[] = [];
 let mockScreenOptions: { title?: string; headerSearchBarOptions?: { onChangeText: (e: { nativeEvent: { text: string } }) => void } } = {};
@@ -48,7 +49,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("@/member/MemberContext", () => ({
   useViewer: () => mockViewer,
-  useMember: () => ({ viewer: mockViewer, groups: mockGroups, reload: jest.fn() }),
+  useMember: () => ({ viewer: mockViewer, groups: mockGroups, reload: mockMemberReload }),
 }));
 jest.mock("@/services", () => ({
   activeGroup: { select: jest.fn(async () => {}), showAll: jest.fn(async () => {}) },
@@ -222,16 +223,50 @@ describe("Manage leaders", () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
-  it("stays and says so when the new leader went in but the replaced one is still a leader", async () => {
+  it("stays and says so when the new leader went in but the replaced one couldn't be removed", async () => {
     b.groupLeaderRoster.mockResolvedValue(roster());
     b.addGroupLeader.mockResolvedValue({ ok: true });
     b.removeGroupLeader.mockResolvedValue({ ok: false, message: "Couldn't remove them as a leader. Reload the page and try again." });
     await render(<AddLeader groupId="g1" replacingId="p1" />);
     expect(mockScreenOptions.title).toBe("Replace Zoe West");
     await fireEvent.press(await screen.findByLabelText("Make Bea Cole a leader"));
-    expect(await screen.findByText("Bea Cole is a leader now, but Zoe West is still one. Remove them from the list.")).toBeTruthy();
+    expect(
+      await screen.findByText("Bea Cole is a leader now, but Zoe West couldn't be removed as leader. Check the list of leaders."),
+    ).toBeTruthy();
     expect(b.addGroupLeader).toHaveBeenCalledWith(admin, "g1", "p2", true);
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("reads the people again after a refused add, so the next Add promotes someone who just joined", async () => {
+    b.groupLeaderRoster.mockResolvedValueOnce(roster()).mockResolvedValue({ ...roster(), roles: new Map([["p1", "leader"], ["p2", "member"], ["p3", "member"]]) });
+    b.addGroupLeader.mockResolvedValueOnce({ ok: false, message: "They joined this group a moment ago. Reload the page and try again." });
+    await render(<AddLeader groupId="g1" replacingId={null} />);
+    await fireEvent.press(await screen.findByLabelText("Make Al Dunn a leader"));
+    expect(await screen.findByText("They joined this group a moment ago. Reload the page and try again.")).toBeTruthy();
+    expect(await screen.findByLabelText("Al Dunn, In this group")).toBeTruthy();
+    b.addGroupLeader.mockResolvedValue({ ok: true });
+    await fireEvent.press(screen.getByLabelText("Make Al Dunn a leader"));
+    await waitFor(() => expect(b.addGroupLeader).toHaveBeenLastCalledWith(admin, "g1", "p3", true));
+    expect(mockMemberReload).not.toHaveBeenCalled();
+  });
+
+  it("reloads the signed-in admin's groups after making themself a leader", async () => {
+    b.groupLeaderRoster.mockResolvedValue({ ...roster(), people: [...roster().people, person("me", "Local", "Admin")] });
+    b.addGroupLeader.mockResolvedValue({ ok: true });
+    await render(<AddLeader groupId="g1" replacingId={null} />);
+    await fireEvent.press(await screen.findByLabelText("Make Local Admin a leader"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockMemberReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the signed-in admin's groups after stepping themself down", async () => {
+    b.groupLeaderRoster.mockResolvedValue({ people: [person("me", "Local", "Admin"), ...roster().people], roles: new Map([["me", "leader"], ["p1", "leader"]]) });
+    b.removeGroupLeader.mockResolvedValue({ ok: true });
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    answerAlerts("Remove as leader");
+    await render(<GroupLeaders groupId="g1" />);
+    await fireEvent.press(await screen.findByLabelText("More actions for Local Admin"));
+    await waitFor(() => expect(mockMemberReload).toHaveBeenCalledTimes(1));
   });
 
   it("narrows the people with the header's search bar", async () => {

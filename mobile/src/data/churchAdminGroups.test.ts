@@ -1,3 +1,4 @@
+import { leaderCandidates, leadersOf } from "@/shared/groupLeaders";
 import { STORED_MEMBER_ROLES } from "@/shared/roles";
 
 import { ReadError } from "./backend";
@@ -86,6 +87,22 @@ describe("readLeaderRoster", () => {
     expect(has(people, "eq", "has_login", true)).toBe(true);
     expect(has(people, "in", "role", STORED_MEMBER_ROLES)).toBe(true);
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+  });
+
+  it("keeps a current leader who no longer qualifies, so they can be replaced, but offers no one else", async () => {
+    const { client } = recordingClient((s) =>
+      s.table === "group_members"
+        ? ok([
+            { profile_id: "p1", role: "leader", profiles: { id: "p1", ...name("Zoe", "West") } },
+            { profile_id: "p9", role: "member", profiles: { id: "p9", ...name("Pat", "Pending") } },
+            { profile_id: "p2", role: "leader", profiles: [{ id: "p2", ...name("Bea", "Cole") }] },
+          ])
+        : ok([{ id: "p2", ...name("Bea", "Cole") }]),
+    );
+    const roster = await readLeaderRoster(client, viewer, "g1");
+    expect(roster.people.map((p) => p.id)).toEqual(["p2", "p1"]);
+    expect(leadersOf(roster).map((p) => p.id)).toEqual(["p2", "p1"]);
+    expect(leaderCandidates(roster, "")).toEqual([]);
   });
 
   it("fails as a whole when either read fails", async () => {

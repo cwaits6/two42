@@ -38,12 +38,19 @@ describe("demo church admin groups", () => {
     expect(await backend.removeGroupLeader(viewer, groupId, leaders[0].id)).toEqual({ ok: false, message: "A group needs at least one leader." });
   });
 
-  it("reviews and deletes an account once; it is gone from Members afterwards", async () => {
+  it("reviews and deletes an account once; it is gone from Members, groups and households afterwards", async () => {
     const { backend, viewer } = await signIn(ADMIN);
     const review = await backend.memberDeletionReview(HENRY);
     expect(review.kind).toBe("review");
+    const inGroups = async () =>
+      (await Promise.all(DEMO_GROUPS.map((g) => backend.churchGroup(viewer, g.id)))).some((g) => g?.people.some((p) => p.id === HENRY));
+    const inHouseholds = async () => (await backend.adminHouseholds(viewer)).some((h) => h.members.some((m) => m.id === HENRY));
+    expect(await inGroups()).toBe(true);
+    expect(await inHouseholds()).toBe(true);
     expect(await backend.deleteMember(HENRY)).toEqual({ kind: "deleted", notice: null });
     expect((await backend.churchPeople(viewer)).members.some((m) => m.id === HENRY)).toBe(false);
+    expect(await inGroups()).toBe(false);
+    expect(await inHouseholds()).toBe(false);
     expect(await backend.deleteMember(HENRY)).toEqual({ kind: "gone", message: "That account is already deleted." });
   });
 });

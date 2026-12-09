@@ -21,7 +21,7 @@ import { Text } from "@/ui/Text";
 
 import { householdNotice } from "./householdNotice";
 import { addressLine, listedDetail } from "./householdRules";
-import { memberHref } from "./MemberDetail";
+import { editMemberHref, memberHref } from "./MemberDetail";
 
 const ROUTE = "/profile/admin/households/[id]";
 
@@ -133,16 +133,21 @@ export function HouseholdDetail({
 
   function openMenu(person: ListedPerson) {
     if (busy) return;
+    // Someone who made an account is in the household through their profile, which removing this record leaves in place.
+    const account = person.claimed_profile_id;
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: [person.first_name, person.last_name].filter(Boolean).join(" "),
-        options: ["Edit", "Remove", "Cancel"],
+        options: ["Edit", account ? "Edit member" : "Remove", "Cancel"],
         cancelButtonIndex: 2,
-        destructiveButtonIndex: 1,
+        destructiveButtonIndex: account ? undefined : 1,
       },
       (index) => {
         if (index === 0) router.push(personFormHref(household.id, person.id));
-        if (index === 1) remove(person);
+        if (index === 1) {
+          if (account) router.push(editMemberHref(account));
+          else remove(person);
+        }
       },
     );
   }

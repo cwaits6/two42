@@ -621,7 +621,8 @@ export function createDemoBackend(): Backend {
   const left = new Set<string>();
   const leads = new Map<string, boolean>();
   const labels = demoGroupLabels();
-  const everyone = () => [...ACCOUNTS, ...newMembers];
+  // A deleted account leaves every roster and household with it.
+  const everyone = () => [...ACCOUNTS, ...newMembers].filter((p) => !state.deletedAccounts.has(p.id));
   const anyone = (id: string): Person => newMembers.find((p) => p.id === id) ?? person(id);
   /** A person's groups: the seeded ones, then those joined or added since, less those they were removed from. */
   const groupsOf = (p: Person) =>

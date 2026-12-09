@@ -63,7 +63,9 @@ export function createDemoChurchGroups(hooks: DemoChurchGroupsHooks): GroupsPart
     async groupLeaderRoster(viewer, groupId) {
       if (!isAdmin(viewer)) return { people: [], roles: new Map() };
       const roles = new Map(hooks.roster(groupId).map((m) => [m.profileId, m.leader ? ("leader" as const) : ("member" as const)]));
-      const people = hooks.people().map((id) => {
+      // A current leader stays listed after a move to pending, so they can still be replaced.
+      const leaders = [...roles].filter(([, role]) => role === "leader").map(([id]) => id);
+      const people = [...new Set([...hooks.people(), ...leaders])].map((id) => {
         const { first_name, last_name, preferred_name, suffix } = hooks.named(id);
         return { id, first_name, last_name, preferred_name: preferred_name ?? null, suffix: suffix ?? null };
       });

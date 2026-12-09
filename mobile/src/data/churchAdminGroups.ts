@@ -105,13 +105,19 @@ export async function readChurchGroup(client: SupabaseClient, viewer: Viewer, gr
   return { id, name, description, people };
 }
 
-/** The group's memberships and the approved people with a sign-in the admin can name. */
+type RosterRow = { profile_id: string; role: string; profiles: LeaderPerson | LeaderPerson[] | null };
+
+/**
+ * The group's memberships and the approved people with a sign-in the admin can name. A current
+ * leader is listed even when they no longer qualify, such as after a move to pending, so they can
+ * still be replaced or removed; the candidates leave leaders out either way.
+ */
 export async function readLeaderRoster(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<LeaderRoster> {
   const [members, people] = await Promise.all([
     fetchAll((from, to) =>
       client
         .from("group_members")
-        .select("profile_id, role")
+        .select("profile_id, role, profiles(id, first_name, last_name, preferred_name, suffix)")
         .eq("org_id", viewer.orgId)
         .eq("group_id", groupId)
         .order("id")
@@ -131,13 +137,15 @@ export async function readLeaderRoster(client: SupabaseClient, viewer: Viewer, g
   ]);
   if (members.error) fail("Group leaders read failed", members.error, LEADERS, "group_members");
   if (people.error) fail("Group leaders read failed", people.error, LEADERS, "profiles");
-  const roles = new Map<string, "leader" | "member">(
-    ((members.data ?? []) as { profile_id: string; role: string }[]).map((m) => [
-      m.profile_id,
-      m.role === "leader" ? "leader" : "member",
-    ]),
-  );
-  return { people: [...((people.data ?? []) as LeaderPerson[])].sort(byName), roles };
+  const rows = (members.data ?? []) as RosterRow[];
+  const roles = new Map<string, "leader" | "member">(rows.map((m) => [m.profile_id, m.role === "leader" ? "leader" : "member"]));
+  const named = (people.data ?? []) as LeaderPerson[];
+  const ids = new Set(named.map((p) => p.id));
+  const leaders = rows
+    .filter((m) => m.role === "leader" && !ids.has(m.profile_id))
+    .map((m) => one(m.profiles))
+    .filter((p): p is LeaderPerson => p !== null);
+  return { people: [...named, ...leaders].sort(byName), roles };
 }
 
 const refused = (message: string): WriteResult => ({ ok: false, message });

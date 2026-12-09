@@ -150,6 +150,8 @@ function List() {
 
   const data = state.status === "ready" ? state.data : null;
   const rows = useMemo(() => (data ? toMemberRows(data.members, data.invited) : []), [data]);
+  // A pending row's status hides whether they can sign in, which the delete wording turns on.
+  const withoutLogin = useMemo(() => new Set(data?.members.filter((m) => m.has_login === false).map((m) => m.id)), [data]);
   const counts = statusCounts(rows, { query, role });
   const visible = filterMemberRows(rows, { query, role, status });
   const searching = query.trim() !== "";
@@ -195,9 +197,9 @@ function List() {
       ...(actions.includes("delete")
         ? [
             {
-              label: row.status === "noAccount" ? "Delete member" : "Delete account",
+              label: withoutLogin.has(id) ? "Delete member" : "Delete account",
               destructive: true,
-              run: () => router.push(deleteMemberHref(id, row.status === "noAccount")),
+              run: () => router.push(deleteMemberHref(id, withoutLogin.has(id))),
             },
           ]
         : []),

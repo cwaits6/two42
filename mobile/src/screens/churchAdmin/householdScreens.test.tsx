@@ -192,6 +192,18 @@ describe("A household", () => {
     expect(b.removeListedPerson).toHaveBeenCalledWith(sam);
   });
 
+  it("sends someone who made an account to Edit member instead of removing their record", async () => {
+    b.adminHousehold.mockResolvedValue(detail({ people: [{ ...sam, claimed_profile_id: "p9" }] }));
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(1));
+    const alert = jest.spyOn(Alert, "alert");
+    await render(<Household householdId="h1" />);
+    await fireEvent.press(await screen.findByLabelText("More actions for Sam"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Edit member", "Cancel"]);
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/members/edit/p9");
+    expect(alert).not.toHaveBeenCalled();
+    expect(b.removeListedPerson).not.toHaveBeenCalled();
+  });
+
   it("shows a failed removal as a failure", async () => {
     b.adminHousehold.mockResolvedValue(detail());
     b.removeListedPerson.mockResolvedValue({ ok: false, message: "Couldn't remove Sam. Try again." });

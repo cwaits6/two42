@@ -299,6 +299,17 @@ describe("Members", () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/profile/admin/members/delete/[id]", params: { id: "p3", noAccount: "1" } });
   });
 
+  it("still says Delete member for someone without an account who was moved to pending", async () => {
+    const pendingNoLogin = people();
+    pendingNoLogin.members[3] = { ...pendingNoLogin.members[3], role: "pending" };
+    b.churchPeople.mockResolvedValue(pendingNoLogin);
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    await render(<Members />);
+    await fireEvent.press(await screen.findByLabelText("More actions for Rowan Nologin"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Delete member", "Cancel"]);
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/profile/admin/members/delete/[id]", params: { id: "p3", noAccount: "1" } });
+  });
+
   it("opens Invite member from the header", async () => {
     b.churchPeople.mockResolvedValue(people());
     await render(<Members />);

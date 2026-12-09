@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
-import { useViewer } from "@/member/MemberContext";
+import { useMember, useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
@@ -70,6 +70,7 @@ function PersonLine({
 
 function Leaders({ groupId }: { groupId: string }) {
   const viewer = useViewer();
+  const { reload: reloadMember } = useMember();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(
     () => backend.groupLeaderRoster(viewer, groupId),
@@ -103,6 +104,7 @@ function Leaders({ groupId }: { groupId: string }) {
           void settle(backend.removeGroupLeader(viewer, groupId, person.id), "remove them as a leader").then((result) => {
             setBusy(false);
             setNotice(result.ok ? { ok: true, message: `${name} is no longer a leader.` } : { ok: false, message: result.message });
+            if (result.ok && person.id === viewer.userId) reloadMember();
             refresh();
           });
         },
@@ -183,6 +185,7 @@ export function GroupLeaders({ groupId }: { groupId: string }) {
 
 function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId: string | null }) {
   const viewer = useViewer();
+  const { reload: reloadMember } = useMember();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(() => backend.groupLeaderRoster(viewer, groupId), [groupId], ROUTE);
   const [query, setQuery] = useState("");
@@ -204,19 +207,24 @@ function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId:
       const added = await settle(backend.addGroupLeader(viewer, groupId, person.id, inGroup), "add them as a leader");
       if (!added.ok) {
         setNotice({ ok: false, message: added.message });
+        // They may have joined since this loaded; a fresh roster lets the next Add promote them instead.
+        refresh();
         return;
       }
+      // Group pages read the signed-in admin's memberships, which this just changed.
+      if (person.id === viewer.userId) reloadMember();
       if (replacing) {
         const removed = await settle(backend.removeGroupLeader(viewer, groupId, replacing.id), "remove them as a leader");
         if (!removed.ok) {
-          // The new leader is in; say plainly that the old one still is, on the list that can remove them.
+          // A failed removal may mean someone else already stepped them down, so claim nothing about their role.
           setNotice({
             ok: false,
-            message: `${displayName(person)} is a leader now, but ${displayName(replacing)} is still one. Remove them from the list.`,
+            message: `${displayName(person)} is a leader now, but ${displayName(replacing)} couldn't be removed as leader. Check the list of leaders.`,
           });
           refresh();
           return;
         }
+        if (replacing.id === viewer.userId) reloadMember();
       }
       router.back();
     } finally {
