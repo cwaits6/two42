@@ -192,7 +192,8 @@ function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId:
 
   const roster = state.status === "ready" ? state.data : null;
   const replacing = roster && replacingId ? (roster.people.find((p) => p.id === replacingId) ?? null) : null;
-  const candidates = roster ? leaderCandidates(roster, query) : [];
+  // The person being replaced may have stopped leading since this opened; picking them would promote then remove them.
+  const candidates = roster ? leaderCandidates(roster, query).filter((c) => c.person.id !== replacingId) : [];
 
   async function add({ person, inGroup }: Candidate) {
     if (sending.current) return;

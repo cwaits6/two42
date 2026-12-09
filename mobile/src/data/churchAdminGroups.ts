@@ -79,28 +79,30 @@ export async function readChurchGroups(client: SupabaseClient, viewer: Viewer): 
   }));
 }
 
-type DetailRow = {
-  id: string;
-  name: string;
-  description: string | null;
-  group_members: { role: string; profile_id: string; profiles: NameParts | NameParts[] | null }[];
-};
+type MemberRow = { role: string; profile_id: string; profiles: NameParts | NameParts[] | null };
 
 /** One group and its people, leaders first, then by name. Null when the church has no such group. */
 export async function readChurchGroup(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<ChurchGroup | null> {
-  const { data, error } = await client
-    .from("groups")
-    .select("id, name, description, group_members(role, profile_id, profiles(first_name, last_name, preferred_name, suffix))")
-    .eq("org_id", viewer.orgId)
-    .eq("id", groupId)
-    .maybeSingle();
-  if (error) fail("Group read failed", error, GROUP, "groups");
-  if (!data) return null;
-  const group = data as DetailRow;
-  const people = group.group_members
+  const [group, members] = await Promise.all([
+    client.from("groups").select("id, name, description").eq("org_id", viewer.orgId).eq("id", groupId).maybeSingle(),
+    fetchAll((from, to) =>
+      client
+        .from("group_members")
+        .select("role, profile_id, profiles(first_name, last_name, preferred_name, suffix)")
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  if (group.error) fail("Group read failed", group.error, GROUP, "groups");
+  if (members.error) fail("Group read failed", members.error, GROUP, "group_members");
+  if (!group.data) return null;
+  const { id, name, description } = group.data as { id: string; name: string; description: string | null };
+  const people = ((members.data ?? []) as MemberRow[])
     .map((m) => ({ id: m.profile_id, leader: m.role === "leader", name: displayName(one(m.profiles)) }))
     .sort((a, b) => Number(b.leader) - Number(a.leader) || a.name.localeCompare(b.name));
-  return { id: group.id, name: group.name, description: group.description, people };
+  return { id, name, description, people };
 }
 
 /** The group's memberships and the approved people with a sign-in the admin can name. */

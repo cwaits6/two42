@@ -1,5 +1,6 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SearchBarCommands } from "react-native-screens";
 
 import { useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
@@ -34,6 +35,12 @@ function List() {
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.adminHouseholds(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
+  // The native field keeps its text unless told; "Clear search" clears both.
+  const searchBar = useRef<SearchBarCommands>(null);
+  const clearSearch = () => {
+    searchBar.current?.clearText();
+    setQuery("");
+  };
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   // Pulling the page, or a change made on a form above it, also rereads the household open beside the list.
   const [pulls, setPulls] = useState(0);
@@ -70,7 +77,7 @@ function List() {
           {countLine(visible.length, households.length, searching)}
         </Text>
         {visible.length === 0 ? (
-          <Empty message="No households match that search." action={{ label: "Clear search", onPress: () => setQuery("") }} />
+          <Empty message="No households match that search." action={{ label: "Clear search", onPress: clearSearch }} />
         ) : (
           <RowGroup>
             {visible.map((h) => (
@@ -107,6 +114,7 @@ function List() {
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
             onCancelButtonPress: () => setQuery(""),
+            ref: searchBar,
           },
         }}
       />

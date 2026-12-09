@@ -2,6 +2,7 @@ import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import type { SearchBarCommands } from "react-native-screens";
 
 import { useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
@@ -113,6 +114,12 @@ function List() {
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchPeople(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
+  // The native field keeps its text unless told; "Clear search" clears both.
+  const searchBar = useRef<SearchBarCommands>(null);
+  const clearSearch = () => {
+    searchBar.current?.clearText();
+    setQuery("");
+  };
   const [role, setRole] = useState<RoleFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
@@ -239,7 +246,7 @@ function List() {
         ) : filtering ? (
           <Empty message="No members match those filters." action={{ label: "Clear filters", onPress: clearFilters }} />
         ) : (
-          <Empty message="No members match that search." action={{ label: "Clear search", onPress: () => setQuery("") }} />
+          <Empty message="No members match that search." action={{ label: "Clear search", onPress: clearSearch }} />
         )
       ) : (
         <RowGroup>
@@ -270,6 +277,7 @@ function List() {
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
             onCancelButtonPress: () => setQuery(""),
+            ref: searchBar,
           },
         }}
       />

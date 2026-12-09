@@ -1573,7 +1573,12 @@ export function createDemoBackend(): Backend {
     // The seed names a household by its last name alone; a household added in setup is "<last name> Family".
     async findHouseholds(lastName) {
       const wanted = lastName.trim().toLowerCase();
-      const matches = DEMO_HOUSEHOLDS.filter((h) => wanted && !deletedHouseholds.has(h.id) && h.family_name.toLowerCase() === wanted).map(
+      // Under the name a church admin last saved, including households they added.
+      const current = [
+        ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
+        ...[...addedHouseholds].map(([id, family_name]) => ({ id, family_name })),
+      ];
+      const matches = current.filter((h) => wanted && !deletedHouseholds.has(h.id) && h.family_name.toLowerCase() === wanted).map(
         (h): HouseholdMatch => ({
           id: h.id,
           family_name: h.family_name,

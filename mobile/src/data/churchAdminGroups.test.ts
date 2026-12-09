@@ -40,17 +40,14 @@ describe("readChurchGroups", () => {
 
 describe("readChurchGroup", () => {
   it("lists the group's people, leaders first, then by name", async () => {
-    const { client, statements } = recordingClient(() =>
-      ok({
-        id: "g1",
-        name: "Group A",
-        description: null,
-        group_members: [
-          { role: "member", profile_id: "p2", profiles: name("Bea", "Cole") },
-          { role: "member", profile_id: "p3", profiles: name("Al", "Dunn") },
-          { role: "leader", profile_id: "p1", profiles: name("Zoe", "West") },
-        ],
-      }),
+    const { client, statements } = recordingClient((s) =>
+      s.table === "groups"
+        ? ok({ id: "g1", name: "Group A", description: null })
+        : ok([
+            { role: "member", profile_id: "p2", profiles: name("Bea", "Cole") },
+            { role: "member", profile_id: "p3", profiles: name("Al", "Dunn") },
+            { role: "leader", profile_id: "p1", profiles: name("Zoe", "West") },
+          ]),
     );
     const group = await readChurchGroup(client, viewer, "g1");
     expect(group?.people).toEqual([
@@ -58,12 +55,17 @@ describe("readChurchGroup", () => {
       { id: "p3", name: "Al Dunn", leader: false },
       { id: "p2", name: "Bea Cole", leader: false },
     ]);
-    expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
-    expect(has(statements[0], "eq", "id", "g1")).toBe(true);
+    const groups = statements.find((s) => s.table === "groups")!;
+    expect(has(groups, "eq", "org_id", "o1")).toBe(true);
+    expect(has(groups, "eq", "id", "g1")).toBe(true);
+    const members = statements.find((s) => s.table === "group_members")!;
+    expect(has(members, "eq", "org_id", "o1")).toBe(true);
+    expect(has(members, "eq", "group_id", "g1")).toBe(true);
+    expect(members.filters.some(([key]) => key === "range")).toBe(true);
   });
 
   it("is null for a group the church doesn't have", async () => {
-    const { client } = recordingClient(() => ok(null));
+    const { client } = recordingClient((s) => (s.table === "groups" ? ok(null) : ok([])));
     expect(await readChurchGroup(client, viewer, "g9")).toBeNull();
   });
 });
