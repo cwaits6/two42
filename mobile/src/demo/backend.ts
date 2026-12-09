@@ -665,9 +665,11 @@ export function createDemoBackend(): Backend {
   /** A leader holds every permission; anyone else only those Group settings gave them. */
   const managesWith = (groupId: string, permission: GroupPermission) =>
     managesIn(groupId) || (savedGrants.get(`${groupId}:${me().id}`) ?? []).includes(permission);
+  // A seeded person signs in when the seed gave them an address; anyone added since, when they were given a login, address or not.
+  const signsIn = (p: Person) => newAccounts.has(p.id) || (ACCOUNTS.includes(p) && !!p.email);
   /** The accounts in a household: those whose profile's family_id names it now, the one record of where an account belongs. */
   const accountsIn = (householdId: string) =>
-    [...new Set([...everyone().filter((p) => p.email).map((p) => p.id), ...churchAdmin.ownAccounts()])].filter(
+    [...new Set([...everyone().filter(signsIn).map((p) => p.id), ...churchAdmin.ownAccounts()])].filter(
       (id) => profileOf(id).family_id === householdId,
     );
   const peopleIn = (householdId: string) => {
@@ -1745,10 +1747,7 @@ export function createDemoBackend(): Backend {
     },
 
     async householdMemberProfile(_viewer, householdId, memberId) {
-      const member = DEMO_PEOPLE.find(
-        (p) => p.id === memberId && p.family_id === householdId && p.email && !state.deletedAccounts.has(p.id),
-      );
-      return member ? profileOf(member.id) : null;
+      return accountsIn(householdId).includes(memberId) && !state.deletedAccounts.has(memberId) ? profileOf(memberId) : null;
     },
 
     async saveHouseholdMemberProfile(_viewer, memberId, update) {

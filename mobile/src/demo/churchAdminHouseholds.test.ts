@@ -13,6 +13,10 @@ const FAKEWORTH = "f0000000-0000-0000-0000-000000000002";
 const HENRY = "a0000000-0000-0000-0000-000000000111";
 const CHLOE = "a0000000-0000-0000-0000-000000000112";
 const MIA = "a0000000-0000-0000-0000-000000000105";
+const AVA = "ava.sampleton@example.test";
+const ZOE = "zoe.dummyfield@example.test";
+// The profile the demo gives Silas Mockford when Group B's leader approves his request; he has no email.
+const SILAS = "9b000000-0000-0000-0001-000000000003";
 
 async function signIn(email: string) {
   const backend = createDemoBackend();
@@ -133,5 +137,36 @@ describe("demo church admin households", () => {
     const mockingham = await backend.adminHousehold(viewer, MOCKINGHAM);
     expect(mockingham?.household.members.map((m) => m.id)).toEqual([CHLOE]);
     expect(mockingham?.people.map((p) => p.first_name)).toEqual(["Jack", "Sophie", "Ben"]);
+  });
+
+  it("opens the profile of an approved account the demo holds itself from its household", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    expect(await backend.setChurchRole(viewer, DEMO_PENDING_PERSON, "member")).toEqual({ ok: true });
+    expect(await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, { family_id: SAMPLETON })).toEqual({ ok: true });
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: AVA, password: SEED_PASSWORD });
+    const ava = (await backend.viewer())!;
+    const own = (await backend.ownProfile(ava))!;
+    const household = (await backend.ownHousehold(ava, own.profile))!;
+    expect(household.people.some((p) => p.id === DEMO_PENDING_PERSON && !p.noAccount)).toBe(true);
+    expect((await backend.householdMemberProfile(ava, SAMPLETON, DEMO_PENDING_PERSON))?.id).toBe(DEMO_PENDING_PERSON);
+    expect(await backend.householdMemberProfile(ava, FAKEWORTH, DEMO_PENDING_PERSON)).toBeNull();
+    expect(await backend.householdMemberProfile(ava, SAMPLETON, MIA)).toBeNull();
+  });
+
+  it("keeps a household an approved account without an email is still in", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: ZOE, password: SEED_PASSWORD });
+    const leader = (await backend.viewer())!;
+    const silas = (await backend.joinRequests(leader, DEMO_GROUPS[1].id)).requests.find((r) => r.first_name === "Silas")!;
+    expect(await backend.reviewJoinRequest(silas.id, true)).toEqual({ ok: true });
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: ADMIN, password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    expect(await backend.saveChurchMember(viewer, SILAS, { family_id: FAKEWORTH })).toEqual({ ok: true });
+    expect(await backend.deleteMember(MIA)).toEqual({ kind: "deleted", notice: null });
+    const fakeworth = await backend.adminHousehold(viewer, FAKEWORTH);
+    expect(fakeworth?.household.members.map((m) => m.id)).toEqual([SILAS]);
+    expect(fakeworth?.people.map((p) => p.first_name)).toEqual(["Liam", "Ella"]);
   });
 });
