@@ -223,7 +223,12 @@ appId: app.two42.mobile
           visible: "members-hillside-church.*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-15-export-share-sheet
-      - tapOn: "Close"
+      # The share sheet has no close button; a tap above it closes it.
+      - tapOn:
+          point: "50%,25%"
+      - extendedWaitUntil:
+          notVisible: "Save to Files"
+          timeout: 10000
       # The Delete account review reads what goes and stays; the flow stops at the system alert.
       - scrollUntilVisible:
           element:
