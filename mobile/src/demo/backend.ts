@@ -1434,9 +1434,9 @@ export function createDemoBackend(): Backend {
     // The seed church shows members the people who share one of their groups, until a church admin opens it to everyone.
     async directory(viewer, groupIds) {
       const settings = await churchSettings.churchSettings(viewer);
-      const mine = new Set(me().groups.map((g) => g.id));
-      // People the leader's pages added share a group through those pages, and some have no email.
-      const shares = (p: Person) => (newMembers.includes(p) ? groupsOf(p) : p.groups).some((g) => mine.has(g.id));
+      const mine = new Set(groupsOf(me()).map((g) => g.id));
+      // Groups joined, added or left since the seed count on both sides; people the leader's pages added have no email.
+      const shares = (p: Person) => groupsOf(p).some((g) => mine.has(g.id));
       const visible = everyone().filter(
         (p) => (p.email || newMembers.includes(p)) && (settings.directoryOrgWide === true || shares(p)) && !profileOf(p.id).is_unlisted,
       );
