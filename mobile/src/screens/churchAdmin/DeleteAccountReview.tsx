@@ -47,7 +47,8 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
   const { state, reload } = useLoad(() => backend.memberDeletionReview(memberId), [memberId], ROUTE);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // One delete per review: a request that got no answer may still have landed.
+  // One request at a time. A retry is only ever a fresh tap and alert: if the failed one landed after
+  // all, the route answers 404 and the retry reads as already gone, never as a second delete.
   const deleting = useRef(false);
   const review = state.status === "ready" ? state.data : null;
   const title = noAccount ? "Delete member" : "Delete account";
@@ -72,6 +73,7 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
     }
     setBusy(false);
     if (result.kind === "failed") {
+      deleting.current = false;
       setFailure(result.message);
       return;
     }

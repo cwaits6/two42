@@ -3,8 +3,9 @@
 # request, then from the profile menu's Church admin row finds a person waiting for approval in
 # Members, approves them, edits their email, and invites someone new. It opens the Delete account
 # review for a member and cancels at the alert, then opens Groups, a group, Manage leaders, Add
-# leader and Add group, and last Households, a household and Edit household. A member and a
-# leader find no church requests in To do and no Church admin row. SHOT names the screenshots.
+# leader and Add group, and last Households, a household, Edit on someone listed without an
+# account, and Edit household. A member and a leader find no church requests in To do and no
+# Church admin row. SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - retry:
@@ -305,11 +306,27 @@ appId: app.two42.mobile
           centerElement: true
       - takeScreenshot: ${SHOT}-22-household
       - tapOn:
+          id: "listed-menu-d0000000-0000-0000-0000-000000000003"
+      - tapOn: "Edit"
+      - extendedWaitUntil:
+          visible:
+            id: "person-first_name"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-23-edit-person
+      - tapOn: "Cancel"
+      - scrollUntilVisible:
+          element:
+            id: "household-edit"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
           id: "household-edit"
       - extendedWaitUntil:
           visible: "Household name \\*"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-23-edit-household
+      - takeScreenshot: ${SHOT}-24-edit-household
       - tapOn: "Cancel"
       - tapOn:
           id: "BackButton"

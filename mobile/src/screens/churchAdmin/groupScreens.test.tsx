@@ -298,6 +298,23 @@ describe("Delete account", () => {
     expect(memberNotice.take()).toBeNull();
   });
 
+  it("lets a failed delete be tried again, only through another tap and alert", async () => {
+    b.memberDeletionReview.mockResolvedValue({ kind: "review", copy: review() });
+    b.deleteMember
+      .mockResolvedValueOnce({ kind: "failed", message: "Couldn't delete this account. Try again." })
+      .mockResolvedValueOnce({ kind: "deleted", notice: null });
+    const alert = answerAlerts("Delete account");
+    await render(<DeleteAccountReview memberId="p1" noAccount={false} />);
+    await fireEvent.press(await screen.findByTestId("delete-member-confirm"));
+    expect(await screen.findByText("Couldn't delete this account. Try again.")).toBeTruthy();
+    expect(b.deleteMember).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId("delete-member-confirm"));
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith("/profile/admin/members"));
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(b.deleteMember).toHaveBeenCalledTimes(2);
+    expect(memberNotice.take()).toEqual({ ok: true, message: "Account deleted." });
+  });
+
   it("treats a delete that threw as a failure, not a success", async () => {
     b.memberDeletionReview.mockResolvedValue({ kind: "review", copy: review() });
     b.deleteMember.mockRejectedValue(new TypeError("Network request failed"));
