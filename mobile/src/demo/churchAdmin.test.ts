@@ -134,6 +134,19 @@ describe("demo church admin", () => {
     expect(finding.creation).toEqual(creationActionFor("open", true));
   });
 
+  it("lets a member add a group once a church admin opens group creation", async () => {
+    const { backend, viewer } = await signIn(MEMBER);
+    expect((await backend.addGroup(viewer, { name: "Runners", description: null }, null)).ok).toBe(false);
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: ADMIN, password: SEED_PASSWORD });
+    await backend.saveGroupCreationPolicy((await backend.viewer())!, "open");
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: MEMBER, password: SEED_PASSWORD });
+    const member = (await backend.viewer())!;
+    expect((await backend.findAGroup(member)).creation).toEqual(creationActionFor("open", false));
+    expect(await backend.addGroup(member, { name: "Runners", description: null }, null)).toMatchObject({ ok: true, viewerIsLeader: true });
+  });
+
   it("gives a member nothing and refuses their writes", async () => {
     const { backend, viewer } = await signIn(MEMBER);
     expect(await backend.churchRequestsWaiting(viewer)).toBe(0);

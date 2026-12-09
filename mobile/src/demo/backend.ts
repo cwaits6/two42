@@ -1870,8 +1870,10 @@ export function createDemoBackend(): Backend {
     },
 
     async addGroup(viewer, group, leaderId) {
-      if (viewer.role !== "admin") return { ok: false, message: groupCreationErrorMessage("GC001") };
-      const leader = leaderId ?? viewer.userId;
+      const admin = viewer.role === "admin";
+      const { groups: saved } = await churchSettings.churchSettings(viewer);
+      if (!admin && saved?.policy !== "open") return { ok: false, message: groupCreationErrorMessage("GC001") };
+      const leader = (admin ? leaderId : null) ?? viewer.userId;
       const groupId = `c1000000-0000-0000-0000-${String(addedGroups.length).padStart(12, "0")}`;
       addedGroups.push({ id: groupId, name: group.name, description: group.description ?? "" });
       joins.push({ personId: leader, groupId, leader: true });
