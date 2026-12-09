@@ -10,6 +10,8 @@ import { GROUP_DEFAULT_COLOR } from "@/shared/groups";
 import type { JoinPolicy } from "@/shared/joining";
 import { displayName } from "@/shared/names";
 
+import type { DemoDeletions } from "./deletion";
+
 type Names = { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null };
 
 export type DemoGroupSettingsHooks = {
@@ -25,6 +27,7 @@ export type DemoGroupSettingsHooks = {
   granted: (groupId: string, profileId: string, permissions: GroupPermission[]) => void;
   /** Grants the demo starts with, by group. */
   grants: Record<string, { profileId: string; permission: GroupPermission }[]>;
+  deletions?: DemoDeletions;
 };
 
 type Held = { name: string; description: string | null; fields: DetailsFields; isPrivate: boolean; policy: JoinPolicy; prayerTeamId: string | null };
@@ -47,6 +50,9 @@ export function createDemoGroupSettings(hooks: DemoGroupSettingsHooks): GroupSet
       grants.set(key, new Set([...(grants.get(key) ?? []), permission]));
     }
   }
+  hooks.deletions?.onDelete((profileId) => {
+    for (const key of [...grants.keys()]) if (key.endsWith(`:${profileId}`)) grants.delete(key);
+  });
 
   function state(groupId: string): Held {
     const seeded = hooks.group(groupId);

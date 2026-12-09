@@ -4,6 +4,7 @@ import type { LessonWritesBackend } from "@/data/lessonWrites";
 import { failureMessage } from "@/shared/errorCopy";
 import { lessonColumns, seriesColumns } from "@/shared/lessonDraft";
 
+import type { DemoDeletions } from "./deletion";
 import { DEMO_GROUPS } from "./seedPeople";
 
 // supabase/seed.sql has no lessons, so these are the demo build's own. The first group has a
@@ -174,6 +175,7 @@ type LessonDeps = {
   me: () => string;
   /** Whether the signed-in person leads the group or holds this permission in it. */
   manages: (groupId: string, permission: "lessons") => boolean;
+  deletions?: DemoDeletions;
 };
 
 /** The demo lessons and series, read and written by the web's rules for who may do what. */
@@ -184,6 +186,10 @@ export function createDemoLessons(deps: LessonDeps): Pick<Backend, "lessons" | "
   const lessonIn = (groupId: string, id: string) => store.lessons.find((l) => l.group_id === groupId && l.id === id);
   const seriesIn = (groupId: string, id: string) => store.series.find((s) => s.group_id === groupId && s.id === id);
   const refuse = (action: string) => ({ ok: false as const, message: failureMessage(action) });
+  // A deleted author's lessons stay, without their name.
+  deps.deletions?.onDelete((profileId) => {
+    for (const lesson of store.lessons) if (lesson.created_by === profileId) lesson.created_by = null;
+  });
 
   return {
     lessons: async (_viewer, groupId) => libraryOf(store, groupId),

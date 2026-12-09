@@ -44,11 +44,16 @@ export type DemoChurchAdminHooks = {
   groupRequests: () => { id: string; name: string; by: string }[];
   groupRequestDecided: (id: string, approved: boolean) => void;
   named: (id: string) => NameParts;
-  /** What deleting this account would leave: the groups it leads alone, and its household's fate. */
-  deletionOutcome: (id: string) => { groupsLosingLeader: number; household: DeletionSummary["household"] };
+  /** What deleting this account would leave: its funds, the groups it leads alone, and its household's fate. */
+  deletionOutcome: (id: string) => {
+    fundsPassedOn: number;
+    fundsNeedingRecipient: number;
+    groupsLosingLeader: number;
+    household: DeletionSummary["household"];
+  };
   /** Shared with sign-in, so a deleted account cannot sign in again. */
   deletedAccounts: Set<string>;
-  /** Deletes the account, and its household with it when no other account is left in it. */
+  /** Deletes the account and what it holds, as the review's copy says. */
   deleteAccount: (id: string) => void;
 };
 
@@ -234,7 +239,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
       const admins = members().filter((m) => m.role === "admin").length;
       if (roleOf(memberId) === "admin" && admins <= 1) return { kind: "refused", message: LAST_CHURCH_ADMIN_MESSAGE.other };
       const name = displayName(members().find((m) => m.id === memberId));
-      const { groupsLosingLeader, household } = hooks.deletionOutcome(memberId);
+      const { household, ...counts } = hooks.deletionOutcome(memberId);
       return {
         kind: "review",
         copy: deletionCopy(
@@ -242,7 +247,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
             name,
             lastChurchAdmin: false,
             platformOperator: false,
-            groupContent: { kind: "counts", fundsPassedOn: 0, fundsNeedingRecipient: 0, groupsLosingLeader },
+            groupContent: { kind: "counts", ...counts },
             household,
           },
           "other",

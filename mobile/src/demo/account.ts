@@ -1,6 +1,6 @@
 // Settings for the demo backend: email switches, feedback, the data download and
 // account deletion. The demo build's web address is the live site, so nothing here
-// makes a request; deleting an account changes nothing at all.
+// makes a request; deleting an account runs the demo's own deletion.
 import {
   FEEDBACK_EMPTY,
   FEEDBACK_MAX,
@@ -10,9 +10,10 @@ import {
 } from "@/data/accountWrites";
 import type { Backend } from "@/data/backend";
 import type { HouseholdPerson } from "@/data/types";
-import type { DeletionSummary } from "@/shared/deletionCopy";
+import { LAST_CHURCH_ADMIN_MESSAGE, type DeletionSummary } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 
+import type { DemoDeletionRoutine } from "./deletion";
 import type { DemoHousehold } from "./types";
 
 type DemoAccount = Pick<
@@ -50,6 +51,8 @@ export type DemoWorld = {
   groupName(id: string): string | undefined;
   /** Whether someone other than `selfId` leads the group. */
   ledByAnother(groupId: string, selfId: string): boolean;
+  /** The funds this person receives; `recipient` is the second person's name, who would receive each next. */
+  funds(profileId: string): { name: string; group: string; recipient: string | null }[];
 };
 
 const fullName = (p: { first_name: string | null; last_name: string | null }) =>
@@ -61,6 +64,7 @@ export function demoDeletionSummary(self: DemoSelf, world: DemoWorld): DeletionS
   const others = household ? world.peopleIn(household.id).filter((p) => p.id !== self.id) : [];
   const shared = others.some((p) => !p.noAccount);
   const ledAlone = self.groups.filter((g) => g.leader && !world.ledByAnother(g.id, self.id));
+  const funds = world.funds(self.id);
   return {
     name: fullName(self),
     // The demo church has one church admin.
@@ -68,8 +72,8 @@ export function demoDeletionSummary(self: DemoSelf, world: DemoWorld): DeletionS
     platformOperator: false,
     groupContent: {
       kind: "names",
-      fundsPassedOn: [],
-      fundsNeedingRecipient: [],
+      fundsPassedOn: funds.flatMap(({ name, group, recipient }) => (recipient ? [{ name, group, recipient }] : [])),
+      fundsNeedingRecipient: funds.flatMap(({ name, group, recipient }) => (recipient ? [] : [{ name, group }])),
       groupsLosingLeader: ledAlone.flatMap((g) => world.groupName(g.id) ?? []),
     },
     household: household
@@ -78,9 +82,14 @@ export function demoDeletionSummary(self: DemoSelf, world: DemoWorld): DeletionS
   };
 }
 
-export function createDemoAccount(me: () => DemoSelf, world: DemoWorld): DemoAccount {
+export function createDemoAccount(me: () => DemoSelf, world: DemoWorld, deletions?: DemoDeletionRoutine): DemoAccount {
   const settings = new Map<string, EmailSettings>();
-  const feedback: { personId: string; type: FeedbackKind; message: string; created_at: string }[] = [];
+  const feedback: { personId: string | null; type: FeedbackKind; message: string; created_at: string }[] = [];
+  // Feedback already sent stays, without a name.
+  deletions?.onDelete((profileId) => {
+    settings.delete(profileId);
+    for (const sent of feedback) if (sent.personId === profileId) sent.personId = null;
+  });
 
   return {
     async emailSettings() {
@@ -138,6 +147,10 @@ export function createDemoAccount(me: () => DemoSelf, world: DemoWorld): DemoAcc
     },
 
     async deleteOwnAccount() {
+      const self = me();
+      // The demo church has one church admin.
+      if (self.admin) return { kind: "failed", message: LAST_CHURCH_ADMIN_MESSAGE.self };
+      deletions?.run(self.id);
       return { kind: "deleted", notice: null };
     },
   };

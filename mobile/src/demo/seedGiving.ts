@@ -15,6 +15,7 @@ import { reopenedFund } from "@/shared/givingFunds";
 import { METHOD_ORDER } from "@/shared/givingMethods";
 import { dayKey } from "@/shared/zone";
 
+import type { DemoDeletions } from "./deletion";
 import { DEMO_GROUPS } from "./seedPeople";
 
 const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((group) => group.id);
@@ -129,6 +130,7 @@ type GivingDeps = {
   steward: (id: string) => Steward;
   /** The group's members the fund form offers. */
   members: (groupId: string) => FundMember[];
+  deletions?: DemoDeletions;
 };
 
 /**
@@ -143,6 +145,18 @@ export function createDemoGiving(deps: GivingDeps, now: () => Date = () => new D
   const mayManage = (groupId: string, fund: Pick<Fund, "steward_id">) =>
     canManageFund(fund, deps.me(), deps.manages(groupId, "giving"), stewardsCanManage);
   const inGroup = (groupId: string, id: string) => funds.find((f) => f.group_id === groupId && f.id === id);
+
+  // A fund its recipient leaves goes to the second person, or to nobody, and off Give until a leader confirms it.
+  const received = (profileId: string) => funds.filter((f) => f.steward_id === profileId);
+  deps.deletions?.onFunds((profileId) =>
+    received(profileId).map((f) => ({ name: f.name, groupId: f.group_id, recipientId: f.co_steward_id })),
+  );
+  deps.deletions?.onDelete((profileId) => {
+    for (const fund of received(profileId)) {
+      Object.assign(fund, { steward_id: fund.co_steward_id, co_steward_id: null, needs_review: true });
+    }
+    for (const fund of funds) if (fund.co_steward_id === profileId) fund.co_steward_id = null;
+  });
 
   return {
     async give(_viewer, group) {

@@ -53,7 +53,7 @@ export function createDemoSupperLeader(store: DemoSupperStore): SupperLeaderBack
   const refused = (action: string) => ({ ok: false as const, message: failureMessage(action) });
 
   const people = (ids: (p: { id: string; groups: { id: string }[] }) => boolean): Person[] =>
-    DEMO_SUPPER_ACCOUNTS()
+    DEMO_SUPPER_ACCOUNTS(store)
       .filter(ids)
       .map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}`, firstName: p.first_name, familyId: p.family_id }))
       .sort((a, b) => a.name.localeCompare(b.name));

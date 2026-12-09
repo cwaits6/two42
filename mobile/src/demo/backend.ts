@@ -53,6 +53,7 @@ import { createDemoGiving } from "./seedGiving";
 import { createDemoLessons } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
 import { createDemoAccount, demoDeletionSummary, type DemoWorld } from "./account";
+import { createDemoDeletions } from "./deletion";
 import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoChurchAdmin } from "./churchAdmin";
 import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
@@ -565,6 +566,8 @@ function householdPerson(p: DemoPerson, photo: string | null): HouseholdPerson {
 /** Fixture data for the simulator checks in CI, which have no database to sign in to. */
 export function createDemoBackend(): Backend {
   const state: AuthState = { session: null, deletedAccounts: new Set() };
+  // The one way an account is deleted, by the church admin or by the person themself.
+  const deletions = createDemoDeletions();
   const events = seedEvents();
   const announcements = seedAnnouncements();
   // Deleting must never hand a later add an id that is still in use.
@@ -749,6 +752,31 @@ export function createDemoBackend(): Backend {
   const managesRecordsHousehold = () => me().family_id === DEMO_RECORDS_HOUSEHOLD && profileOf(me().id).relationship !== "child";
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
+  // What this file holds per account. Runs first, while the account's profile still names its household.
+  deletions.onDelete((id) => {
+    const home = profileOf(id).family_id;
+    state.deletedAccounts.add(id);
+    for (const edits of [profileEdits, relationshipEdits, emailEdits]) edits.delete(id);
+    replies.delete(id);
+    for (const people of praying.values()) people.delete(id);
+    const asked = new Set(prayer.filter((r) => r.authorId === id).map((r) => r.id));
+    prayer.splice(0, prayer.length, ...prayer.filter((r) => !asked.has(r.id)));
+    prayerComments.splice(
+      0,
+      prayerComments.length,
+      ...prayerComments.filter((c) => c.writerId !== id && !asked.has(c.request_id)),
+    );
+    joins.splice(0, joins.length, ...joins.filter((j) => j.personId !== id));
+    for (const keys of [left, leads, joinRequests]) for (const key of [...keys.keys()]) if (key.startsWith(`${id}:`)) keys.delete(key);
+    for (const key of [...savedGrants.keys()]) if (key.endsWith(`:${id}`)) savedGrants.delete(key);
+    groupRequests.splice(0, groupRequests.length, ...groupRequests.filter((r) => r.by !== id));
+    for (const [groupId, page] of aboutPages) {
+      aboutPages.set(groupId, { ...page, leaders: page.leaders.filter((l) => l.profile_id !== id) });
+    }
+    for (const label of labels) label.members = label.members.filter((member) => member !== id);
+    if (home && !accountsIn(home).length) removeHousehold(home);
+  });
+
   const supperStore = seedDemoSupper();
   const accountWorld: DemoWorld = {
     household(id) {
@@ -764,6 +792,12 @@ export function createDemoBackend(): Backend {
     groupName: (id) => allGroups().find((g) => g.id === id)?.name,
     ledByAnother: (groupId, selfId) =>
       inGroup(groupId).some((p) => p.id !== selfId && groupsOf(p).some((g) => g.id === groupId && g.leader)),
+    funds: (id) =>
+      deletions.funds(id).map((f) => ({
+        name: f.name,
+        group: allGroups().find((g) => g.id === f.groupId)?.name ?? "",
+        recipient: f.recipientId ? displayName(named(f.recipientId)) : null,
+      })),
   };
   // Church admin's Requests list the join requests a leader's pages hold.
   let demoPeople: PeopleBackend | null = null;
@@ -777,11 +811,7 @@ export function createDemoBackend(): Backend {
       profileOf,
       saveEmail: (id, email) => emailEdits.set(id, email),
       deletedAccounts: state.deletedAccounts,
-      deleteAccount(id) {
-        const household = profileOf(id).family_id;
-        state.deletedAccounts.add(id);
-        if (household && !accountsIn(household).length) removeHousehold(household);
-      },
+      deleteAccount: deletions.run,
       households: () =>
         [
           ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
@@ -797,7 +827,7 @@ export function createDemoBackend(): Backend {
       groups: () => allGroups().map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? g.name })),
       // The demo's join requests are held per group, whoever reads them.
       joinRequests: async (groupId) => (demoPeople ? (await demoPeople.joinRequests({ orgId: ORG } as Viewer, groupId)).requests : []),
-      groupRequests: () => groupRequests.filter((r) => !state.deletedAccounts.has(r.by)),
+      groupRequests: () => groupRequests,
       groupRequestDecided(id, approved) {
         const at = groupRequests.findIndex((r) => r.id === id);
         if (at < 0) return;
@@ -814,7 +844,13 @@ export function createDemoBackend(): Backend {
           { id, first_name: "", last_name: "", email: null, family_id: profileOf(id).family_id, groups: known ? groupsOf(known) : [], admin: false },
           accountWorld,
         );
-        return { groupsLosingLeader: groupContent.kind === "names" ? groupContent.groupsLosingLeader.length : groupContent.groupsLosingLeader, household };
+        const count = (held: unknown[] | number) => (typeof held === "number" ? held : held.length);
+        return {
+          fundsPassedOn: count(groupContent.fundsPassedOn),
+          fundsNeedingRecipient: count(groupContent.fundsNeedingRecipient),
+          groupsLosingLeader: count(groupContent.groupsLosingLeader),
+          household,
+        };
       },
     },
     DEMO_ADMIN_ID,
@@ -827,12 +863,12 @@ export function createDemoBackend(): Backend {
         const { family_id, relationship } = profileOf(id);
         return { family_id, relationship };
       },
-    }),
-    ...createDemoSupper(() => me().id, supperStore),
+    }, deletions),
+    ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
     ...createDemoWebSignIn(),
     ...createDemoEventWrites(events),
-    ...createDemoLessons({ me: () => me().id, manages: managesWith }),
+    ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({
       me: () => me().id,
       timeZone: ZONE,
@@ -844,6 +880,7 @@ export function createDemoBackend(): Backend {
           .map((p) => ({ p, name: named(p.id) }))
           .sort((a, b) => (a.name.last_name ?? "").localeCompare(b.name.last_name ?? "") || (a.name.first_name ?? "").localeCompare(b.name.first_name ?? ""))
           .map(({ p, name }) => ({ id: p.id, name: displayName(name), initials: initials(name), photo: photoOf(p.id) })),
+      deletions,
     }),
     ...createDemoLinks(
       {
@@ -900,13 +937,15 @@ export function createDemoBackend(): Backend {
         inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
       named,
       hasLogin: (id) => everyone().some((p) => p.id === id && signsIn(p)),
-      teams: demoGroupTeams,
+      teams: (groupId) =>
+        demoGroupTeams(groupId).map((t) => ({ ...t, memberIds: t.memberIds.filter((id) => !state.deletedAccounts.has(id)) })),
       changed: (groupId, change) => savedGroups.set(groupId, { ...savedGroups.get(groupId), ...change }),
       granted: (groupId, profileId, permissions) => savedGrants.set(`${groupId}:${profileId}`, permissions),
       grants: {
         [GROUP_B]: [{ profileId: "a0000000-0000-0000-0000-000000000111", permission: "announcements" }],
         [GROUP_A]: [{ profileId: "a0000000-0000-0000-0000-000000000101", permission: "teams" }],
       },
+      deletions,
     }),
     ...createDemoChurchGroups({
       groups: () =>
@@ -1019,7 +1058,7 @@ export function createDemoBackend(): Backend {
         groups: groupsOf(self),
         admin: self.id === DEMO_ADMIN_ID,
       };
-    }, accountWorld),
+    }, accountWorld, deletions),
     auth: demoAuth(state),
 
     async viewer() {
@@ -1673,7 +1712,10 @@ export function createDemoBackend(): Backend {
         }
         return byProfile;
       };
-      const teams = DEMO_TEAMS.filter((team) => team.groupId === groupId);
+      const teams = DEMO_TEAMS.filter((team) => team.groupId === groupId).map((team) => ({
+        ...team,
+        members: team.members.filter((id) => !state.deletedAccounts.has(id)),
+      }));
       const own = labels.filter((label) => label.groupId === groupId);
       return {
         teams: teams.map(({ id, name, color, icon }) => ({ id, name, color, icon })),
