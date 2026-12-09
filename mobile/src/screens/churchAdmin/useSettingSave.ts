@@ -10,13 +10,23 @@ import { failureMessage } from "@/shared/errorCopy";
  * the new value while the write runs and goes back to the saved one, with the web's message in an
  * alert, if the write is refused or matches no row.
  */
+/**
+ * Where a read of the settings sits among the others: reads are numbered as they start, so a
+ * result can be told apart from one that started before a write committed, whenever it lands.
+ */
+export type ReadOrder = {
+  /** The number of the read the settings on screen came from. */
+  seq: number;
+  /** The number of the latest read started so far. */
+  started: () => number;
+  /** Starts a new read. */
+  again: () => void;
+};
+
 export function useSettingSave<T>(
   initial: T,
-  { read, onStale, write, saved, action, onNotice }: {
-    /** The read `initial` came from; a new one is taken up even when its value matches. */
-    read: object;
-    /** Reads the settings again, for a read that overlapped a write and may predate it. */
-    onStale: () => void;
+  { reads, write, saved, action, onNotice }: {
+    reads: ReadOrder;
     write: (next: T) => Promise<WriteResult>;
     saved: (next: T) => string;
     action: string;
@@ -25,16 +35,14 @@ export function useSettingSave<T>(
 ) {
   const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
-  // The read the control last took up. One landing mid-save waits for the save to settle.
-  const [seen, setSeen] = useState(read);
-  if (!saving && seen !== read) {
-    setSeen(read);
+  const [taken, setTaken] = useState(reads.seq);
+  // The latest read started when this control's last write succeeded; a read from then or before
+  // may predate the write, whenever it lands, so it is never taken up.
+  const [writeMark, setWriteMark] = useState(-1);
+  if (!saving && reads.seq !== taken && reads.seq > writeMark) {
+    setTaken(reads.seq);
     setValue(initial);
   }
-  const latest = useRef({ read, initial });
-  useEffect(() => {
-    latest.current = { read, initial };
-  });
   // State lags a second change made before the next render; the ref does not.
   const inFlight = useRef(false);
   const mounted = useRef(true);
@@ -50,25 +58,22 @@ export function useSettingSave<T>(
     if (inFlight.current) return false;
     inFlight.current = true;
     const previous = value;
-    const readBefore = seen;
     setValue(next);
     setSaving(true);
     onNotice(null);
     const result = await write(next).catch((): WriteResult => ({ ok: false, message: failureMessage(action) }));
     inFlight.current = false;
     if (!mounted.current) return result.ok;
-    const arrived = latest.current;
-    const overlapped = arrived.read !== readBefore;
-    // A read taken during the write may hold the value before it or a change made after it, so
-    // the control keeps its own value and asks for a read that comes after both.
-    setSeen(arrived.read);
     setSaving(false);
-    if (overlapped) onStale();
     if (!result.ok) {
-      setValue(overlapped ? arrived.initial : previous);
+      // No mark: a read that lands now, or landed during the write, is taken up as it is.
+      setValue(previous);
       Alert.alert(result.message);
       return false;
     }
+    setWriteMark(reads.started());
+    // A read that starts now comes after the write, and shows any change made since.
+    reads.again();
     onNotice({ ok: true, message: saved(next) });
     return true;
   }

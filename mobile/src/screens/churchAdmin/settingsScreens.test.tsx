@@ -149,7 +149,8 @@ describe("Church settings", () => {
   });
 
   it("saves who can add groups and shows that choice's description", async () => {
-    b.churchSettings.mockResolvedValue(settings());
+    // The read after the save finds the choice saved.
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValue(settings({ groups: { discoveryOn: true, policy: "admins" } }));
     b.saveGroupCreationPolicy.mockResolvedValue({ ok: true });
     await render(<ChurchSettingsScreen />);
     await fireEvent.press(await screen.findByLabelText("Church admins only"));
@@ -220,15 +221,18 @@ describe("Church settings", () => {
   });
 
   it("takes up a later read even when it matches the value before a save", async () => {
-    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ directoryOrgWide: false }));
+    b.churchSettings
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValueOnce(settings({ directoryOrgWide: true }))
+      .mockResolvedValueOnce(settings({ directoryOrgWide: false }));
     b.saveDirectoryVisibility.mockResolvedValue({ ok: true });
     await render(<ChurchSettingsScreen />);
     await fireEvent(await screen.findByLabelText("Directory visible to the whole church"), "valueChange", true);
     expect(await screen.findByText("Members can now see everyone in the church.")).toBeTruthy();
+    await waitFor(() => expect(b.churchSettings).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(true);
     await comeBack();
     await waitFor(() => expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(false));
-    expect(b.churchSettings).toHaveBeenCalledTimes(2);
   });
 
   it("finishes a save quietly when a refresh took its section away", async () => {
