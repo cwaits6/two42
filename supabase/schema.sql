@@ -7263,7 +7263,7 @@ COMMENT ON FUNCTION "public"."supper_tablemate_party_ids"() IS 'The parties seat
 
 
 
-CREATE OR REPLACE FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") RETURNS TABLE("profile_id" "uuid")
+CREATE OR REPLACE FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid", "_draft" "jsonb" DEFAULT NULL::"jsonb") RETURNS TABLE("profile_id" "uuid")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $_$
@@ -7310,6 +7310,11 @@ begin
   select d.body into _body from public.supper_drafts d
    where d.rotation_id = _rotation.id and d.org_id = _org
    for update;
+  -- Compared under the draft row's lock, so a save either lands first and
+  -- fails this check or waits for publish. Only the stored body is written.
+  if _draft is not null and _body is distinct from _draft then
+    raise exception 'the tables changed since they were confirmed' using errcode = 'SC006';
+  end if;
   if _body is null or jsonb_typeof(_body -> 'tables') is distinct from 'array' then
     raise exception 'there is no draft to publish' using errcode = 'SC002';
   end if;
@@ -7333,7 +7338,6 @@ begin
     select 1
     from jsonb_array_elements(_body -> 'tables') t
     where jsonb_typeof(t -> 'partyIds') is distinct from 'array'
-      or jsonb_array_length(t -> 'partyIds') = 0
       or jsonb_typeof(t -> 'hosts') is distinct from 'array'
       or coalesce(t ->> 'tableId', '') !~* '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$'
       or coalesce(t ->> 'rotationDateId', '') !~* '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$'
@@ -7349,6 +7353,27 @@ begin
       )
   ) then
     raise exception 'a table lists a party not signed up this rotation' using errcode = 'SC002';
+  end if;
+  -- A table may list nobody only when every supper it sits on has happened:
+  -- everyone there withdrew afterwards, and the table keeps that history.
+  if exists (
+    select 1 from jsonb_array_elements(_body -> 'tables') t
+    where jsonb_array_length(t -> 'partyIds') = 0
+      and (
+        nullif(t ->> 'tableId', '') is null
+        or exists (
+          select 1 from public.supper_rotation_dates sd
+          where sd.rotation_id = _rotation.id and sd.org_id = _org
+            and (_rotation.format <> 'new_tables' or sd.id = nullif(t ->> 'rotationDateId', '')::uuid)
+            and not exists (
+              select 1 from public.suppers d
+              where d.table_id = nullif(t ->> 'tableId', '')::uuid and d.rotation_date_id = sd.id
+                and d.org_id = _org and d.starts_at <= pg_catalog.now()
+            )
+        )
+      )
+  ) then
+    raise exception 'a table needs people' using errcode = 'SC002';
   end if;
   if exists (
     select 1
@@ -7517,17 +7542,24 @@ begin
     _kept := _kept || _table;
 
     _party_ids := array(select x::uuid from jsonb_array_elements_text(_entry -> 'partyIds') as x);
-    -- The host of a supper already held leaves rather than losing the seat,
-    -- which would clear that supper's host.
-    update public.supper_seats st
-       set left_at = pg_catalog.now()
-     where st.table_id = _table and st.org_id = _org and st.left_at is null
-       and not (st.party_id = any (_party_ids))
-       and exists (
-         select 1 from public.suppers d
-         where d.table_id = _table and d.org_id = _org and d.host_party_id = st.party_id
-           and d.starts_at <= pg_catalog.now()
-       );
+    -- At a table with a supper held, a party leaves rather than losing the
+    -- seat, which would take that supper's host and bring list with it. What
+    -- it was to bring to suppers still to come goes.
+    with gone as (
+      update public.supper_seats st
+         set left_at = pg_catalog.now()
+       where st.table_id = _table and st.org_id = _org and st.left_at is null
+         and not (st.party_id = any (_party_ids))
+         and exists (
+           select 1 from public.suppers d
+           where d.table_id = _table and d.org_id = _org and d.starts_at <= pg_catalog.now()
+         )
+      returning st.party_id
+    )
+    delete from public.supper_contributions c
+    using public.suppers d, gone
+    where c.supper_id = d.id and c.party_id = gone.party_id and c.org_id = _org
+      and d.org_id = _org and d.table_id = _table and d.starts_at > pg_catalog.now();
     delete from public.supper_seats st
      where st.table_id = _table and st.org_id = _org and st.left_at is null
        and not (st.party_id = any (_party_ids));
@@ -7602,10 +7634,10 @@ end;
 $_$;
 
 
-ALTER FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid", "_draft" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") IS 'Publishes the rotation''s stored draft (supper_drafts) as its tables, seats and suppers in one transaction, and returns the people whose tables or hosts changed. Actor from auth.uid(), who must hold the supper_club permission in the group; tenant anchor: the rotation row''s org, pinned against app_request_org_id(). Raises SC001, SC002, SC003, or SC005 when the draft drops the table of a supper that has happened; a held supper keeps its host whatever the draft says.';
+COMMENT ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid", "_draft" "jsonb") IS 'Publishes the rotation''s stored draft (supper_drafts) as its tables, seats and suppers in one transaction, and returns the people whose tables or hosts changed. _draft, when given, is the draft the caller confirmed: it is compared with the stored draft under its row lock and never written, and a difference raises SC006 with nothing published. Actor from auth.uid(), who must hold the supper_club permission in the group; tenant anchor: the rotation row''s org, pinned against app_request_org_id(). A table may list no parties only when every supper it sits on has happened. Raises SC001, SC002, SC003, SC005 when the draft drops the table of a supper that has happened, or SC006; a held supper keeps its host whatever the draft says.';
 
 
 
@@ -15115,9 +15147,9 @@ GRANT ALL ON FUNCTION "public"."supper_tablemate_party_ids"() TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid", "_draft" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid", "_draft" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."supper_tables_publish"("_rotation_id" "uuid", "_draft" "jsonb") TO "service_role";
 
 
 
