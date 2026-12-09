@@ -262,8 +262,8 @@ function Page() {
         <Notice notice={notice} />
         {state.status === "loading" ? <Loading label="Loading church settings" /> : null}
         {state.status === "failed" ? <Failed what="church settings" reference={state.reference} onRetry={reload} /> : null}
-        {/* A read that differs starts the controls again from it, so a time zone picked on its own page shows here. */}
-        {data ? <Settings key={JSON.stringify(data)} data={data} onNotice={setNotice} onRetry={reload} /> : null}
+        {/* Each control takes up a read that differs, unless its own save is running. */}
+        {data ? <Settings data={data} onNotice={setNotice} onRetry={reload} /> : null}
       </Screen>
     </>
   );

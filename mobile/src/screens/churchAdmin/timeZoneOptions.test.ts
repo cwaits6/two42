@@ -34,6 +34,7 @@ describe("time zone options", () => {
     try {
       const values = timeZoneOptions("America/Chicago", now).map((o) => o.value);
       expect(values).toContain("Europe/London");
+      expect(values).toContain("UTC");
       expect(values.length).toBe(new Set([...values, ...IANA_TIME_ZONES]).size);
     } finally {
       intl.supportedValuesOf = real;

@@ -15,7 +15,10 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockViewer: Viewer;
 let mockParams: Record<string, string> = {};
-let mockScreenOptions: { gestureEnabled?: boolean; headerBackVisible?: boolean } = {};
+type SearchBarOptions = { onChangeText?: (event: { nativeEvent: { text: string } }) => void; ref?: { current: unknown } };
+let mockScreenOptions: { gestureEnabled?: boolean; headerBackVisible?: boolean; headerSearchBarOptions?: SearchBarOptions } = {};
+const mockReloadMember = jest.fn();
+let mockFocus: () => void = () => {};
 
 jest.mock("expo-router", () => {
   const { Text } = jest.requireActual("react-native");
@@ -37,10 +40,12 @@ jest.mock("expo-router", () => {
     Redirect: ({ href }: { href: string }) => <Text>{`Redirect to ${href}`}</Text>,
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
-    useFocusEffect: () => {},
+    useFocusEffect: (effect: () => void) => {
+      mockFocus = effect;
+    },
   };
 });
-jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer }));
+jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer, useMember: () => ({ viewer: mockViewer, groups: [], reload: mockReloadMember, refreshing: false }) }));
 jest.mock("./csvFile", () => ({ pickCsvFile: jest.fn() }));
 jest.mock("@/services", () => ({
   backend: {
@@ -72,6 +77,14 @@ const settings = (over: Partial<ChurchSettings> = {}): ChurchSettings => ({
   failed: {},
   ...over,
 });
+
+/** Shows Church settings again, as coming back from the time zone list does; the second focus reads it again. */
+async function comeBack() {
+  await act(async () => {
+    mockFocus();
+    mockFocus();
+  });
+}
 
 /** Presses the alert button with this label, from the latest alert. */
 async function answer(label: string) {
@@ -168,6 +181,40 @@ describe("Church settings", () => {
     expect(b.savePrayerRetention).not.toHaveBeenCalled();
   });
 
+  it("keeps a save's guard when a refresh lands during it, and takes up the refresh elsewhere", async () => {
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ stewardsCanManage: false }));
+    let finish: (result: { ok: true }) => void = () => {};
+    b.saveDirectoryVisibility.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByLabelText("Directory visible to the whole church"), "valueChange", true);
+    // The refresh was read before the write landed, so it still says off.
+    await comeBack();
+    await waitFor(() => expect(screen.getByLabelText("Members can add their own funds").props.value).toBe(false));
+    const directory = screen.getByLabelText("Directory visible to the whole church");
+    expect(directory.props.value).toBe(true);
+    expect(directory.props.accessibilityState?.disabled ?? directory.props.disabled).toBe(true);
+    await fireEvent(directory, "valueChange", false);
+    expect(b.saveDirectoryVisibility).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true }));
+    expect(await screen.findByText("Members can now see everyone in the church.")).toBeTruthy();
+    expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(true);
+  });
+
+  it("finishes a save quietly when a refresh took its section away", async () => {
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ directoryOrgWide: null, failed: { directory: "R1" } }));
+    let finish: (result: { ok: false; message: string }) => void = () => {};
+    b.saveDirectoryVisibility.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByLabelText("Directory visible to the whole church"), "valueChange", true);
+    await comeBack();
+    await waitFor(() => expect(screen.queryByLabelText("Directory visible to the whole church")).toBeNull());
+    await act(async () => finish({ ok: false, message: "Couldn't change who can see the directory. Try again." }));
+    expect(alert).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("opens the time zone list with the church's zone", async () => {
     b.churchSettings.mockResolvedValue(settings());
     await render(<ChurchSettingsScreen />);
@@ -193,6 +240,33 @@ describe("Time zone", () => {
     await fireEvent.press(screen.getByLabelText("Eastern Time (New York)"));
     expect(b.saveTimeZone).toHaveBeenCalledWith(admin, "America/New_York");
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
+  });
+
+  it("reads the viewer again once the zone is saved, so event times use it", async () => {
+    mockParams = { current: "America/Chicago" };
+    b.saveTimeZone.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, message: "Couldn't save the time zone. Try again." });
+    const view = await render(<TimeZonePicker />);
+    await fireEvent.press(screen.getByLabelText("Eastern Time (New York)"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockReloadMember).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    await render(<TimeZonePicker />);
+    await fireEvent.press(screen.getByLabelText("Eastern Time (New York)"));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(mockReloadMember).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the search field too when Clear search is pressed", async () => {
+    mockParams = { current: "America/Chicago" };
+    await render(<TimeZonePicker />);
+    const field = { clearText: jest.fn() };
+    const search = mockScreenOptions.headerSearchBarOptions!;
+    search.ref!.current = field;
+    await act(async () => search.onChangeText?.({ nativeEvent: { text: "nowhere at all" } }));
+    expect(screen.getByText("No time zones match that search.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Clear search"));
+    expect(field.clearText).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Eastern Time (New York)")).toBeTruthy();
   });
 
   it("offers no way back while the save runs, so finishing it never leaves Church settings too", async () => {

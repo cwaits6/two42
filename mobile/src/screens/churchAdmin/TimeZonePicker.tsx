@@ -2,8 +2,9 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
+import type { SearchBarCommands } from "react-native-screens";
 
-import { useViewer } from "@/member/MemberContext";
+import { useMember, useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { US_TIME_ZONES, type TimeZoneOption } from "@/shared/timeZones";
@@ -35,11 +36,18 @@ function ZoneRow({ option, chosen, disabled, onPress }: { option: TimeZoneOption
 
 function Picker() {
   const viewer = useViewer();
+  const { reload: reloadMember } = useMember();
   const router = useRouter();
   const { current } = useLocalSearchParams<{ current?: string }>();
   const zone = current || viewer.timeZone;
   const options = useMemo(() => timeZoneOptions(zone), [zone]);
   const [query, setQuery] = useState("");
+  // The native field keeps its text unless told; "Clear search" clears both.
+  const searchBar = useRef<SearchBarCommands>(null);
+  const clearSearch = () => {
+    searchBar.current?.clearText();
+    setQuery("");
+  };
   const [saving, setSaving] = useState<string | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(true);
@@ -62,6 +70,8 @@ function Picker() {
     setSaving(next);
     const result = await backend.saveTimeZone(viewer, next).catch(() => ({ ok: false as const, message: failureMessage("save the time zone") }));
     inFlight.current = false;
+    // Event times read the zone off the viewer, so it is read again even when this page has closed.
+    if (result.ok) reloadMember();
     // Gone already: going back again would close the page under it.
     if (!mounted.current) return;
     setSaving(null);
@@ -85,6 +95,7 @@ function Picker() {
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
             onCancelButtonPress: () => setQuery(""),
+            ref: searchBar,
           },
         }}
       />
@@ -96,7 +107,7 @@ function Picker() {
         data={shown}
         keyExtractor={(option) => option.value}
         initialNumToRender={20}
-        ListEmptyComponent={<Empty message="No time zones match that search." action={{ label: "Clear search", onPress: () => setQuery("") }} />}
+        ListEmptyComponent={<Empty message="No time zones match that search." action={{ label: "Clear search", onPress: clearSearch }} />}
         renderItem={({ item, index }) => (
           <View>
             {index === 0 && usCount > 0 ? <Heading title="United States" /> : null}

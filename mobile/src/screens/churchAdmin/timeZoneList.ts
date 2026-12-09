@@ -1,5 +1,5 @@
-// Every IANA zone, for a runtime whose Intl can't list them. Written from Node's list; the church's
-// own zone is still listed when it is missing here.
+// Every IANA zone, for a runtime whose Intl can't list them. Written from Node's list, which leaves
+// out UTC, so it is added at the end; the church's own zone is still listed when it is missing here.
 export const IANA_TIME_ZONES: readonly string[] = [
   "Africa/Abidjan", "Africa/Accra", "Africa/Addis_Ababa", "Africa/Algiers", "Africa/Asmera", "Africa/Bamako",
   "Africa/Bangui", "Africa/Banjul", "Africa/Bissau", "Africa/Blantyre", "Africa/Brazzaville", "Africa/Bujumbura",
@@ -76,5 +76,5 @@ export const IANA_TIME_ZONES: readonly string[] = [
   "Pacific/Kwajalein", "Pacific/Majuro", "Pacific/Marquesas", "Pacific/Midway", "Pacific/Nauru", "Pacific/Niue",
   "Pacific/Norfolk", "Pacific/Noumea", "Pacific/Pago_Pago", "Pacific/Palau", "Pacific/Pitcairn", "Pacific/Ponape",
   "Pacific/Port_Moresby", "Pacific/Rarotonga", "Pacific/Saipan", "Pacific/Tahiti", "Pacific/Tarawa",
-  "Pacific/Tongatapu", "Pacific/Truk", "Pacific/Wake", "Pacific/Wallis",
+  "Pacific/Tongatapu", "Pacific/Truk", "Pacific/Wake", "Pacific/Wallis", "UTC",
 ];
