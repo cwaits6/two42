@@ -50,6 +50,21 @@ describe("demo church admin", () => {
     expect(again.ok && again.request.id).not.toBe(request.id);
   });
 
+  it("drops a deleted account's group request, so a stale approval fails", async () => {
+    const { backend, viewer } = await signIn(MEMBER);
+    expect((await backend.requestGroup(viewer, { name: "Young adults", description: null })).ok).toBe(true);
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: ADMIN, password: SEED_PASSWORD });
+    const admin = (await backend.viewer())!;
+    const [request] = (await backend.churchRequests(admin)).group!;
+    const waiting = await backend.churchRequestsWaiting(admin);
+    expect(await backend.deleteMember(HENRY)).toEqual({ kind: "deleted", notice: null });
+    expect((await backend.churchRequests(admin)).group).toEqual([]);
+    expect(await backend.churchRequestsWaiting(admin)).toBe(waiting! - 1);
+    expect((await backend.approveGroupRequest(request.id)).ok).toBe(false);
+    expect((await backend.churchGroups(admin)).some((g) => g.name === "Young adults")).toBe(false);
+  });
+
   it("lists everyone with their standing, and changes a role but never the last church admin's", async () => {
     const { backend, viewer } = await signIn(ADMIN);
     const people = await backend.churchPeople(viewer);

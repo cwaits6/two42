@@ -52,7 +52,7 @@ import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { createDemoGiving } from "./seedGiving";
 import { createDemoLessons } from "./seedLessons";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seedPeople";
-import { createDemoAccount } from "./account";
+import { createDemoAccount, demoDeletionSummary, type DemoWorld } from "./account";
 import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoChurchAdmin } from "./churchAdmin";
 import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
@@ -681,6 +681,9 @@ export function createDemoBackend(): Backend {
       }));
   /** A member's profile as a profile read returns it: the seeded values with their edits over them. */
   const profileOf = (id: string): OwnProfile => {
+    // The demo's own people keep their profile in the church admin store, which Edit member writes.
+    const held = churchAdmin.ownAccount(id)?.profile;
+    if (held) return { ...held };
     const seeded = anyone(id);
     const household = DEMO_HOUSEHOLDS.find((h) => h.id === seeded.family_id);
     return {
@@ -728,6 +731,21 @@ export function createDemoBackend(): Backend {
   const replyId = (e: Event) => `${e.series_id ?? e.id}:${dayKey(e.start_time, ZONE)}`;
 
   const supperStore = seedDemoSupper();
+  const accountWorld: DemoWorld = {
+    household(id) {
+      const found = household(id);
+      if (!found) return undefined;
+      const { family_name, address_line1, city, state, postal_code, phone_home } = {
+        ...found,
+        ...householdEdits.get(found.id),
+      };
+      return { id: found.id, family_name, address_line1, city, state, postal_code, phone_home };
+    },
+    peopleIn,
+    groupName: (id) => allGroups().find((g) => g.id === id)?.name,
+    ledByAnother: (groupId, selfId) =>
+      inGroup(groupId).some((p) => p.id !== selfId && groupsOf(p).some((g) => g.id === groupId && g.leader)),
+  };
   // Church admin's Requests list the join requests a leader's pages hold.
   let demoPeople: PeopleBackend | null = null;
   const churchAdmin = createDemoChurchAdmin(
@@ -755,7 +773,7 @@ export function createDemoBackend(): Backend {
       groups: () => allGroups().map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? g.name })),
       // The demo's join requests are held per group, whoever reads them.
       joinRequests: async (groupId) => (demoPeople ? (await demoPeople.joinRequests({ orgId: ORG } as Viewer, groupId)).requests : []),
-      groupRequests: () => groupRequests,
+      groupRequests: () => groupRequests.filter((r) => !state.deletedAccounts.has(r.by)),
       groupRequestDecided(id, approved) {
         const at = groupRequests.findIndex((r) => r.id === id);
         if (at < 0) return;
@@ -766,6 +784,14 @@ export function createDemoBackend(): Backend {
         joins.push({ personId: request.by, groupId, leader: true });
       },
       named,
+      deletionOutcome(id) {
+        const known = newMembers.find((p) => p.id === id) ?? ACCOUNTS.find((p) => p.id === id);
+        const { groupContent, household } = demoDeletionSummary(
+          { id, first_name: "", last_name: "", email: null, family_id: profileOf(id).family_id, groups: known ? groupsOf(known) : [], admin: false },
+          accountWorld,
+        );
+        return { groupsLosingLeader: groupContent.kind === "names" ? groupContent.groupsLosingLeader.length : groupContent.groupsLosingLeader, household };
+      },
     },
     DEMO_ADMIN_ID,
   );
@@ -978,21 +1004,7 @@ export function createDemoBackend(): Backend {
         groups: groupsOf(self),
         admin: self.id === DEMO_ADMIN_ID,
       };
-    }, {
-      household(id) {
-        const found = household(id);
-        if (!found) return undefined;
-        const { family_name, address_line1, city, state, postal_code, phone_home } = {
-          ...found,
-          ...householdEdits.get(found.id),
-        };
-        return { id: found.id, family_name, address_line1, city, state, postal_code, phone_home };
-      },
-      peopleIn,
-      groupName: (id) => allGroups().find((g) => g.id === id)?.name,
-      ledByAnother: (groupId, selfId) =>
-        inGroup(groupId).some((p) => p.id !== selfId && groupsOf(p).some((g) => g.id === groupId && g.leader)),
-    }),
+    }, accountWorld),
     auth: demoAuth(state),
 
     async viewer() {
@@ -1810,7 +1822,9 @@ export function createDemoBackend(): Backend {
 
     async leaderChoices(viewer) {
       if (viewer.role !== "admin") return [];
-      return ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id)))
+      return ACCOUNTS.filter(
+        (p) => p.email && !state.deletedAccounts.has(p.id) && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id)),
+      )
         .map((p) => ({ id: p.id, ...named(p.id) }))
         .sort(
           (a, b) => (a.last_name ?? "").localeCompare(b.last_name ?? "") || (a.first_name ?? "").localeCompare(b.first_name ?? ""),

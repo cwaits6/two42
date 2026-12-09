@@ -7,6 +7,8 @@ import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
 const ADMIN = "admin@local.dev";
 const MEMBER = "henry.mockingham@example.test";
 const HENRY = "a0000000-0000-0000-0000-000000000111";
+const ZOE = "a0000000-0000-0000-0000-000000000116";
+const CALEB = "a0000000-0000-0000-0000-000000000117";
 
 async function signIn(email: string) {
   const backend = createDemoBackend();
@@ -51,6 +53,42 @@ describe("demo church admin groups", () => {
     expect(leadersOf(await backend.groupLeaderRoster(viewer, groupId)).map((p) => p.id)).toContain(DEMO_PENDING_PERSON);
     const group = await backend.churchGroup(viewer, groupId);
     expect(group?.people).toContainEqual({ id: DEMO_PENDING_PERSON, leader: true, name: "Piper Pendingly" });
+  });
+
+  it("shows an edit to a promoted account's name in the group's people as well as its church admin page", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const groupId = DEMO_GROUPS[0].id;
+    expect(await backend.setChurchRole(viewer, DEMO_PENDING_PERSON, "member")).toEqual({ ok: true });
+    expect(await backend.addGroupLeader(viewer, groupId, DEMO_PENDING_PERSON, false)).toEqual({ ok: true });
+    expect((await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, { last_name: "Promoted" })).ok).toBe(true);
+    expect((await backend.churchGroup(viewer, groupId))?.people).toContainEqual({ id: DEMO_PENDING_PERSON, leader: true, name: "Piper Promoted" });
+    expect((await backend.people(viewer, groupId)).find((p) => p.id === DEMO_PENDING_PERSON)).toMatchObject({ first_name: "Piper", last_name: "Promoted" });
+  });
+
+  it("leaves a deleted account out of the new-group leader choices", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    expect((await backend.leaderChoices(viewer)).some((c) => c.id === HENRY)).toBe(true);
+    expect(await backend.deleteMember(HENRY)).toEqual({ kind: "deleted", notice: null });
+    const choices = await backend.leaderChoices(viewer);
+    expect(choices.some((c) => c.id === HENRY)).toBe(false);
+    expect(choices.some((c) => c.id === ZOE)).toBe(true);
+  });
+
+  it("reviews a deletion from the account's own groups and household", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const zoe = await backend.memberDeletionReview(ZOE);
+    expect(zoe.kind === "review" && zoe.copy.stays).toEqual(
+      expect.arrayContaining([
+        "The Dummyfield household, and everyone else's details in it",
+        "1 group with no leader until a church admin adds one",
+      ]),
+    );
+    expect(await backend.addGroupLeader(viewer, DEMO_GROUPS[1].id, CALEB, true)).toEqual({ ok: true });
+    const coLed = await backend.memberDeletionReview(ZOE);
+    expect(coLed.kind === "review" && coLed.copy.stays.some((s) => s.includes("with no leader"))).toBe(false);
+    const piper = await backend.memberDeletionReview(DEMO_PENDING_PERSON);
+    expect(piper.kind === "review" && piper.copy.stays.some((s) => s.includes("household") || s.includes("with no leader"))).toBe(false);
+    expect(piper.kind === "review" && piper.copy.goes.some((s) => s.includes("household"))).toBe(false);
   });
 
   it("leaves someone moved to pending out of the leader choices, unless they already lead", async () => {
