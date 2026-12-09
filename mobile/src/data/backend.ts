@@ -14,6 +14,7 @@ import type { AboutPerson, GroupAbout } from "./about";
 import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice, NewGroup } from "./groupFinding";
 import type { ChurchAdminBackend } from "./churchAdminBackend";
 import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
+import type { ChurchSettingsBackend } from "./churchSettingsBackend";
 import type { EventWritesBackend } from "./eventWrites";
 import type { FundWritesBackend } from "./fundWrites";
 import type { LessonWritesBackend } from "./lessonWrites";
@@ -221,4 +222,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend;
+} & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend;

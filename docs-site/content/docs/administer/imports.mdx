@@ -13,6 +13,8 @@ sources:
   - "lib/members/import-plan.ts"
   - "lib/members/apply.ts"
   - "lib/integrations/records/locks.ts"
+  - "mobile/src/screens/churchAdmin/ImportMembers.tsx"
+  - "mobile/src/screens/churchAdmin/exportMembers.ts"
 ---
 
 ## Invite people from a CSV file
@@ -33,6 +35,10 @@ If the day's email limit has been reached, the rest of the invites wait and go o
 
 If the file can't be read, the page says why and lists the columns it found. Fix the file and choose it again.
 
+### In the iPhone app
+
+On **Members** in the app, **+** has **Invite member** and **Import members**. **Import members** opens with **Choose a CSV file**, which opens Files. The checks, the list, **Select all new members** and the limit of 100 are the same as on the web. **Send** with the number of invites, such as **Send 12 invites**, is at the top right, and the app asks "Send 12 invites?" before any email goes. The invites go through the same route as the web's, so the same people are skipped. The app keeps no copy of the file once it has read it.
+
 ### What the import doesn't do
 
 - It doesn't add anyone to a group or household. Add people to a household from **Members** after they sign up, and to a group from the group's roster or with an [invite link](/docs/administer/invite-links).
@@ -40,9 +46,9 @@ If the file can't be read, the page says why and lists the columns it found. Fix
 
 ## The member file, with no page yet
 
-two42 also has a full member file: one row per person with their contact details, household, role, groups and directory settings. It has no page in the app.
+two42 also has a full member file: one row per person with their contact details, household, role, groups and directory settings. It has no page on the web.
 
-- **Export.** A church admin who is signed in can download it by opening `/api/admin/members/export` on the church's two42 address. The file is named for the church and the date.
+- **Export.** A church admin who is signed in can download it by opening `/api/admin/members/export` on the church's two42 address. The file is named for the church and the date. In the iPhone app, **Export members** (the share button at the top of **Members**) builds the same file and opens the share sheet with it, to save to Files or send. The app removes its copy once the share sheet closes.
 - **Import.** `/api/admin/members/import` takes the same file back. It checks every row before writing any, and with `?mode=validate` it reports what each row would change without writing anything; `?mode=apply` writes. It updates people it matches and adds people without an account to households. A name that comes locked from your church's records is left as it is, and that row's report says `Name is managed by your church's records; left as it is.` Who is on a group's prayer team is left as it is too, since only a leader of that group or the team's lead changes it; a row that would change it says so in its report. It can't create an account: a new row marked as having a sign-in is an error. Files are limited to 5 MB and 5,000 rows, and a file with an `org_id` column is refused. It is a request with no form in the app, so it is for people comfortable sending one with their signed-in session.
 - **An import that stops partway.** Checking first doesn't make the write all-or-nothing. If writing fails, the response says `Import partially applied`, with the line it stopped at in `failedAtLine` and the lines already written in `appliedLines`. Keep that response; it is the only record of what was written. Delete the `appliedLines` rows from your file and import the rest. Importing the written lines again can create duplicate households. The `failedAtLine` row may be partly written: a new household it names can already exist even though the line isn't in `appliedLines`, and the response doesn't say so. Importing that row again reuses the household, because the import matches an existing household by name; if two households have that name, the row is an error and nothing is written. Check **Households** for what that row already created before importing it again.
 

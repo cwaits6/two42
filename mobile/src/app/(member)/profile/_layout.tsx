@@ -21,6 +21,7 @@ export default function ProfileStack() {
       <Stack.Screen name="admin/households/form" options={{ presentation: "modal" }} />
       <Stack.Screen name="admin/households/person" options={{ presentation: "modal" }} />
       <Stack.Screen name="admin/groups/add" options={{ presentation: "modal" }} />
+      <Stack.Screen name="admin/import" options={{ presentation: "modal" }} />
     </Stack>
   );
 }

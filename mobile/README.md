@@ -143,7 +143,7 @@ The flows, in groups:
 | groups | `groups.yaml`: About, Edit About, Find a group and the Add or Request a group form | a member, a leader, then the church admin |
 | areas | `serving-supper.yaml`: Serving and Supper club | a member, a leader, then the church admin |
 | account | `settings.yaml`: Settings, the email switches, Send feedback, Download my data and the Delete my account review | a member, a leader, then the church admin |
-| church-admin | `church-admin.yaml`: Home's church requests, Requests, Members, a member's role, Edit member, Invite member, the Delete account review, Groups, a group, Manage leaders, Add leader, Add group, Households, a household and Edit household | the church admin and a leader, then a member |
+| church-admin | `church-admin.yaml`: Home's church requests, Requests, Members, a member's role, Edit member, Invite member, Import members, Export members, the Delete account review, Groups, a group, Manage leaders, Add leader, Add group, Households, a household, Edit household, Usage and Church settings | the church admin and a leader, then a member |
 | reduce-transparency | `tabs.yaml` with Reduce Transparency on (nightly, or when named) | a member |
 
 **On a pull request**, the job runs only the groups the changed paths call

@@ -33,6 +33,7 @@ import { Text } from "@/ui/Text";
 import { AdminOnly } from "./AdminOnly";
 import { deleteMemberHref } from "./DeleteAccountReview";
 import { confirmRoleChange } from "./memberActions";
+import { useExportMembers } from "./exportMembers";
 import { editMemberHref, MemberDetail, memberHref } from "./MemberDetail";
 import { memberNotice } from "./memberNotice";
 
@@ -126,6 +127,7 @@ function List() {
   // Pulling the page, or a change made beside it, also rereads the member open beside the list.
   const [pulls, setPulls] = useState(0);
   const selection = useSelection<string>((id) => memberHref(id));
+  const { exporting, run: exportMembers } = useExportMembers();
 
   // A role or profile changed on a member's own page shows here once the list is back in front.
   const again = useRef(refresh);
@@ -284,7 +286,20 @@ function List() {
         }}
       />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Invite member" onPress={() => router.push("/profile/admin/invite" as Href)} />
+        <Stack.Toolbar.Button
+          icon="square.and.arrow.up"
+          accessibilityLabel="Export members"
+          disabled={exporting}
+          onPress={() => void exportMembers()}
+        />
+        <Stack.Toolbar.Menu icon="plus" accessibilityLabel="Add">
+          <Stack.Toolbar.MenuAction icon="envelope" onPress={() => router.push("/profile/admin/invite" as Href)}>
+            Invite member
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon="doc.text" onPress={() => router.push("/profile/admin/import" as Href)}>
+            Import members
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
       </Stack.Toolbar>
       <Screen
         onRefresh={() => {

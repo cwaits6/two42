@@ -29,6 +29,12 @@ jest.mock("expo-router", () => {
       </Text>
     ),
     View: () => null,
+    Menu: ({ children }: { children?: unknown }) => children ?? null,
+    MenuAction: ({ children, onPress }: { children?: string; onPress?: () => void }) => (
+      <Text accessibilityRole="button" accessibilityLabel={children} onPress={onPress}>
+        {children}
+      </Text>
+    ),
   });
   return {
     Stack: {
@@ -315,6 +321,14 @@ describe("Members", () => {
     await render(<Members />);
     await fireEvent.press(await screen.findByLabelText("Invite member"));
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/invite");
+  });
+
+  it("opens Import members from the header's menu, beside Export members", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    await render(<Members />);
+    expect(await screen.findByLabelText("Export members")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Import members"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/import");
   });
 });
 

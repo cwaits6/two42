@@ -25,6 +25,9 @@ const COPIES: Record<string, string> = {
   "shared/signOutOtherSessions.ts": "lib/auth/signOutOtherSessions.ts",
   "shared/storagePaths.ts": "lib/storage/paths.ts",
   "shared/zone.ts": "lib/time/zone.ts",
+  "shared/inviteCsv.ts": "app/admin/invite/csv.ts",
+  "shared/inviteLimits.ts": "lib/members/inviteLimits.ts",
+  "shared/prayerRetention.ts": "lib/prayer/retention.ts",
 };
 
 // Copies that hold only some of their owner's members; each member they hold must match.
@@ -118,6 +121,10 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/memberRows.ts": "app/admin/members/memberRows.ts",
   "shared/profileFormEmail.ts": "components/profile/ProfileForm.tsx",
   "shared/requestsWaiting.ts": "lib/admin/requestsWaiting.ts",
+  "shared/groupCreationCopy.ts": "components/admin/OrgGroupControls.tsx",
+  "shared/timeZones.ts": "components/admin/TimezoneSettings.tsx",
+  "shared/usage.ts": "lib/analytics/usage.ts",
+  "shared/usageKinds.ts": "lib/analytics/recordUsage.ts",
 };
 
 // Member copies whose owner the workflow's path filter does not list yet: they are compared on every

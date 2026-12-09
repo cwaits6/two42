@@ -58,6 +58,7 @@ import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoChurchAdmin } from "./churchAdmin";
 import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
 import { createDemoChurchGroups } from "./churchAdminGroups";
+import { createDemoChurchSettings } from "./churchSettings";
 import { createDemoGroupSettings } from "./groupSettings";
 import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
@@ -1047,6 +1048,7 @@ export function createDemoBackend(): Backend {
       },
       () => !!state.session && me().id === DEMO_ADMIN_ID,
     ),
+    ...createDemoChurchSettings({ memberEmails: () => everyone().map((p) => emailOf(p)) }),
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);
