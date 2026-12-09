@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.39.0](https://github.com/cwaits6/two42/compare/v0.38.0...v0.39.0) (2026-12-09)
+
+
+### Features
+
+* **auth:** sign in once for every web page the iPhone app still opens ([#1149](https://github.com/cwaits6/two42/issues/1149)) ([87231b5](https://github.com/cwaits6/two42/commit/87231b51d23206a6393f5134524a612c4924005c))
+* **email:** email announcements only to members with an account ([#1176](https://github.com/cwaits6/two42/issues/1176)) ([8ad2fd6](https://github.com/cwaits6/two42/commit/8ad2fd68df2e9f82d0342b3f1b42c819ac00819e))
+* **email:** email new announcements and queue every email over Resend's plan limit ([#1145](https://github.com/cwaits6/two42/issues/1145)) ([aa11ace](https://github.com/cwaits6/two42/commit/aa11ace0cb9ebcf92c5b7b46187a18465b51d3e8))
+* **mobile:** add and manage lessons and giving funds from the iPhone app ([#1151](https://github.com/cwaits6/two42/issues/1151)) ([3b80c5b](https://github.com/cwaits6/two42/commit/3b80c5b93643a705cec33eedc6ece64df9cb3a56))
+* **mobile:** approve requests and manage people from the iPhone app ([#1152](https://github.com/cwaits6/two42/issues/1152)) ([ce566fd](https://github.com/cwaits6/two42/commit/ce566fde2a09e79849ada7144ec498ae12c2fb6e))
+* **mobile:** change church settings, see usage, and invite or export by CSV from the iPhone app ([#1178](https://github.com/cwaits6/two42/issues/1178)) ([3237828](https://github.com/cwaits6/two42/commit/3237828a75e0882207ad14eb0d09e9385a3e8185))
+* **mobile:** change group settings from the iPhone app ([#1136](https://github.com/cwaits6/two42/issues/1136)) ([5ca63f6](https://github.com/cwaits6/two42/commit/5ca63f6cb56210486ef7ebc66c8843e8e870e3fd))
+* **mobile:** manage groups, households and accounts from the iPhone app's church admin ([#1180](https://github.com/cwaits6/two42/issues/1180)) ([87309be](https://github.com/cwaits6/two42/commit/87309bee6e6ccc2044640a1c48c09d4ea3249c62))
+* **mobile:** run serving teams from the iPhone app ([#1135](https://github.com/cwaits6/two42/issues/1135)) ([f6bd00a](https://github.com/cwaits6/two42/commit/f6bd00a3675d19625af721f943fac2f9a9fe6b80))
+* **mobile:** run Supper club rotations from the iPhone app ([#1150](https://github.com/cwaits6/two42/issues/1150)) ([e25a5fd](https://github.com/cwaits6/two42/commit/e25a5fde8f105e70417e9d22d64aa4e2ada2fdf2))
+* **mobile:** search, share, mark answered and delete prayer requests in the iPhone app ([#1134](https://github.com/cwaits6/two42/issues/1134)) ([2d05ab7](https://github.com/cwaits6/two42/commit/2d05ab7fea283d42775cc4e79e7cbfce1b3e4960))
+
+
+### Bug Fixes
+
+* **calendar:** keep a repeating event's dates and meeting details right on single-date edits ([#1170](https://github.com/cwaits6/two42/issues/1170)) ([0e5b99d](https://github.com/cwaits6/two42/commit/0e5b99d4accc25fd08f7e01dce458e3c10cfb208))
+* **mobile:** pass the simulator flows on iPad and at the largest text size ([#1186](https://github.com/cwaits6/two42/issues/1186)) ([c527b01](https://github.com/cwaits6/two42/commit/c527b019a80c27b97e441907d33e892aa46e0ea4))
+* **mobile:** show current information every time you return to a screen ([#1148](https://github.com/cwaits6/two42/issues/1148)) ([57ee31b](https://github.com/cwaits6/two42/commit/57ee31bdbb3d13e010ea77f951a017fd796fd1f7))
+* **profile:** save household edits only to the household and person the form opened ([#1171](https://github.com/cwaits6/two42/issues/1171)) ([5188867](https://github.com/cwaits6/two42/commit/51888675ba90d3eb6a90780cdf9b2acfdb575e1e))
+* **supper-club:** publish only the Supper club tables the leader confirmed ([#1174](https://github.com/cwaits6/two42/issues/1174)) ([e589c46](https://github.com/cwaits6/two42/commit/e589c4634eaca67484028016f49d37215381f3f2))
+
 ## [0.38.0](https://github.com/cwaits6/two42/compare/v0.37.1...v0.38.0) (2026-12-07)
 
 
