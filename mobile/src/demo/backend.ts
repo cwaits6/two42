@@ -856,6 +856,13 @@ export function createDemoBackend(): Backend {
     },
     DEMO_ADMIN_ID,
   );
+  // Joined means an account that signs in; someone a leader added without one has an address but hasn't joined.
+  const churchSettings = createDemoChurchSettings({
+    memberEmails: () => [
+      ...everyone().filter(signsIn).map(emailOf),
+      ...churchAdmin.ownAccounts().map((id) => churchAdmin.ownAccount(id)?.email ?? null),
+    ],
+  });
 
   return {
     ...createDemoServing(() => me().id, {
@@ -1048,7 +1055,7 @@ export function createDemoBackend(): Backend {
       },
       () => !!state.session && me().id === DEMO_ADMIN_ID,
     ),
-    ...createDemoChurchSettings({ memberEmails: () => everyone().map((p) => emailOf(p)) }),
+    ...churchSettings,
     ...createDemoAccount(() => {
       const self = me();
       const { first_name, last_name } = named(self.id);
@@ -1424,12 +1431,15 @@ export function createDemoBackend(): Backend {
       return { ok: true, id, created_at };
     },
 
-    // The seed church shows members the people who share one of their groups, its default setting.
-    async directory(_viewer, groupIds) {
+    // The seed church shows members the people who share one of their groups, until a church admin opens it to everyone.
+    async directory(viewer, groupIds) {
+      const settings = await churchSettings.churchSettings(viewer);
       const mine = new Set(me().groups.map((g) => g.id));
       // People the leader's pages added share a group through those pages, and some have no email.
       const shares = (p: Person) => (newMembers.includes(p) ? groupsOf(p) : p.groups).some((g) => mine.has(g.id));
-      const visible = everyone().filter((p) => (p.email || newMembers.includes(p)) && shares(p) && !profileOf(p.id).is_unlisted);
+      const visible = everyone().filter(
+        (p) => (p.email || newMembers.includes(p)) && (settings.directoryOrgWide === true || shares(p)) && !profileOf(p.id).is_unlisted,
+      );
       const visibleIds = new Set(visible.map((p) => p.id));
       const households = DEMO_HOUSEHOLDS.filter((h) => !deletedHouseholds.has(h.id) && visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
@@ -1489,8 +1499,8 @@ export function createDemoBackend(): Backend {
           ),
         households,
         rosters: Object.fromEntries(groupIds.map((id) => [id, new Set(inGroup(id).map((p) => p.id))])),
-        orgVisible: false,
-        discoveryOn: true,
+        orgVisible: settings.directoryOrgWide === true,
+        discoveryOn: settings.groups?.discoveryOn ?? false,
         orgName: "Sample Organization",
         viewerFamilyId: me().family_id || null,
       };
@@ -1648,7 +1658,7 @@ export function createDemoBackend(): Backend {
       );
     },
 
-    discoveryOn: async () => true,
+    discoveryOn: async (viewer) => (await churchSettings.churchSettings(viewer)).groups?.discoveryOn ?? false,
 
     // The seed names a household by its last name alone; a household added in setup is "<last name> Family".
     async findHouseholds(lastName) {
@@ -1832,13 +1842,14 @@ export function createDemoBackend(): Backend {
       return { ok: true };
     },
 
-    // The seed church's settings: groups are listed, and a member asks a church admin for a new one.
     async findAGroup(viewer) {
-      const creation = creationActionFor("approval", viewer.role === "admin");
+      const { groups: saved } = await churchSettings.churchSettings(viewer);
+      const discoveryOn = saved?.discoveryOn ?? false;
+      const creation = creationActionFor(saved?.policy ?? "approval", viewer.role === "admin");
       return {
-        discoveryOn: true,
+        discoveryOn,
         creation,
-        groups: await this.directoryGroups(viewer),
+        groups: discoveryOn ? await this.directoryGroups(viewer) : [],
         pendingRequests:
           creation?.kind === "request"
             ? groupRequests.filter((r) => r.by === viewer.userId).map(({ id, name }) => ({ id, name }))

@@ -32,7 +32,7 @@ export function filterTimeZones(options: TimeZoneOption[], query: string): TimeZ
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return options;
   return options.filter((option) => {
-    const haystack = `${option.label} ${option.value.replaceAll("_", " ")}`.toLowerCase();
+    const haystack = `${option.label} ${option.value} ${option.value.replaceAll("_", " ")}`.toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
 }

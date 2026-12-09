@@ -48,6 +48,8 @@ describe("time zone options", () => {
     const options = timeZoneOptions("America/Chicago", now);
     expect(filterTimeZones(options, "london").map((o) => o.value)).toEqual(["Europe/London"]);
     expect(filterTimeZones(options, "central chicago").map((o) => o.value)).toEqual(["America/Chicago"]);
+    expect(filterTimeZones(options, "America/New_York").map((o) => o.value)).toEqual(["America/New_York"]);
+    expect(filterTimeZones(options, "new york").map((o) => o.value)).toEqual(["America/New_York"]);
     expect(filterTimeZones(options, "  ")).toHaveLength(options.length);
   });
 });

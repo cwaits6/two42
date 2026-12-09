@@ -15,6 +15,7 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockViewer: Viewer;
 let mockParams: Record<string, string> = {};
+let mockScreenOptions: { gestureEnabled?: boolean; headerBackVisible?: boolean } = {};
 
 jest.mock("expo-router", () => {
   const { Text } = jest.requireActual("react-native");
@@ -26,7 +27,13 @@ jest.mock("expo-router", () => {
     ),
   });
   return {
-    Stack: { Screen: () => null, Toolbar },
+    Stack: {
+      Screen: ({ options }: { options?: typeof mockScreenOptions }) => {
+        mockScreenOptions = options ?? {};
+        return null;
+      },
+      Toolbar,
+    },
     Redirect: ({ href }: { href: string }) => <Text>{`Redirect to ${href}`}</Text>,
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
@@ -186,6 +193,29 @@ describe("Time zone", () => {
     await fireEvent.press(screen.getByLabelText("Eastern Time (New York)"));
     expect(b.saveTimeZone).toHaveBeenCalledWith(admin, "America/New_York");
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
+  });
+
+  it("offers no way back while the save runs, so finishing it never leaves Church settings too", async () => {
+    mockParams = { current: "America/Chicago" };
+    let finish: (result: { ok: true }) => void = () => {};
+    b.saveTimeZone.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<TimeZonePicker />);
+    expect(mockScreenOptions).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
+    await fireEvent.press(screen.getByLabelText("Eastern Time (New York)"));
+    expect(mockScreenOptions).toMatchObject({ gestureEnabled: false, headerBackVisible: false });
+    await act(async () => finish({ ok: true }));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't go back when the page closed before its save finished", async () => {
+    mockParams = { current: "America/Chicago" };
+    let finish: (result: { ok: true }) => void = () => {};
+    b.saveTimeZone.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = await render(<TimeZonePicker />);
+    await fireEvent.press(screen.getByLabelText("Eastern Time (New York)"));
+    await view.unmount();
+    await act(async () => finish({ ok: true }));
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it("stays and says so when the save is refused", async () => {

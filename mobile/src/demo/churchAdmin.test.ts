@@ -1,3 +1,5 @@
+import { creationActionFor } from "@/shared/groupCreation";
+
 import { createDemoBackend } from "./backend";
 import { DEMO_NO_ACCOUNT_PERSON, DEMO_PENDING_PERSON } from "./churchAdmin";
 import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
@@ -96,6 +98,40 @@ describe("demo church admin", () => {
     expect((await backend.invitePerson(invite)).ok).toBe(false);
     expect(await backend.invitePerson({ ...invite, email: MEMBER })).toMatchObject({ fieldErrors: { email: expect.stringContaining("already has an account") } });
     expect(await backend.invitePerson({ ...invite, email: "" })).toMatchObject({ fieldErrors: { email: "Enter an email address." } });
+  });
+
+  it("counts only people with an account as joined, with a church admin's address edits", async () => {
+    const { backend } = await signIn("zoe.dummyfield@example.test");
+    const added = await backend.addMemberWithoutAccount(DEMO_GROUPS[1].id, { firstName: "Nia", lastName: "Noaccount", email: "nia@example.test", phone: "" });
+    expect(added.added).toBe(true);
+    await backend.auth.signOut();
+    await backend.auth.signInWithPassword({ email: ADMIN, password: SEED_PASSWORD });
+    const admin = (await backend.viewer())!;
+    expect(await backend.saveChurchMember(admin, HENRY, { email: "henry.new@example.test" })).toEqual({ ok: true });
+    const joined = await backend.churchMemberEmails();
+    expect(joined.has("nia@example.test")).toBe(false);
+    expect(joined.has("henry.new@example.test")).toBe(true);
+    expect(joined.has(MEMBER)).toBe(false);
+    expect(joined.has(ADMIN)).toBe(true);
+  });
+
+  it("reads the church settings a church admin saves in the directory and Find a group", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const groupIds = DEMO_GROUPS.map((g) => g.id);
+    const before = await backend.directory(viewer, groupIds);
+    expect(before).toMatchObject({ orgVisible: false, discoveryOn: true });
+    expect((await backend.findAGroup(viewer)).groups.length).toBeGreaterThan(0);
+
+    await backend.saveDirectoryVisibility(viewer, true);
+    await backend.saveGroupDiscovery(viewer, false);
+    await backend.saveGroupCreationPolicy(viewer, "open");
+    const after = await backend.directory(viewer, groupIds);
+    expect(after).toMatchObject({ orgVisible: true, discoveryOn: false });
+    expect(after.people.length).toBeGreaterThan(before.people.length);
+    expect(await backend.discoveryOn(viewer)).toBe(false);
+    const finding = await backend.findAGroup(viewer);
+    expect(finding).toMatchObject({ discoveryOn: false, groups: [] });
+    expect(finding.creation).toEqual(creationActionFor("open", true));
   });
 
   it("gives a member nothing and refuses their writes", async () => {

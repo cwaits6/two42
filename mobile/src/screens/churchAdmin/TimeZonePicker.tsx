@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
@@ -42,6 +42,13 @@ function Picker() {
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const shown = filterTimeZones(options, query);
   const usCount = shown.filter((o) => US_TIME_ZONES.includes(o.value)).length;
 
@@ -55,6 +62,8 @@ function Picker() {
     setSaving(next);
     const result = await backend.saveTimeZone(viewer, next).catch(() => ({ ok: false as const, message: failureMessage("save the time zone") }));
     inFlight.current = false;
+    // Gone already: going back again would close the page under it.
+    if (!mounted.current) return;
     setSaving(null);
     if (!result.ok) {
       Alert.alert(result.message);
@@ -68,7 +77,9 @@ function Picker() {
       <Stack.Screen
         options={{
           title: "Time zone",
+          // A save finishing goes back, so leaving first would close Church settings too.
           gestureEnabled: saving === null,
+          headerBackVisible: saving === null,
           headerSearchBarOptions: {
             placeholder: "City or region",
             hideWhenScrolling: false,
