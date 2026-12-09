@@ -9,5 +9,22 @@ appId: app.two42.mobile
       visible: "Collapsed"
     commands:
       - tapOn: "Collapsed"
-- tapOn:
-    id: ${TAB}
+- evalScript: ${output.tabOpened = false}
+- runFlow:
+    when:
+      visible:
+        id: ${TAB}
+    commands:
+      - tapOn:
+          id: ${TAB}
+      - evalScript: ${output.tabOpened = true}
+# The iPad's tab bar sits at the top of the screen and does not carry the tab
+# ids, so there the tab is tapped by its label (tab-calendar reads Calendar).
+# It is the topmost text with that label, above any matching link on the page.
+- runFlow:
+    when:
+      true: ${!output.tabOpened}
+    commands:
+      - tapOn:
+          text: ${TAB.charAt(4).toUpperCase() + TAB.slice(5)}
+          index: 0

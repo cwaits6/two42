@@ -80,12 +80,15 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-calendar
+# Centred, so the tap below lands on the card and not on the tab bar, which
+# floats over the bottom of the list.
 - scrollUntilVisible:
     element:
       text: ".*Weekly Group Meeting.*"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10
+    centerElement: true
 - takeScreenshot: ${SHOT}-3-calendar
 - tapOn:
     text: ".*Weekly Group Meeting.*"
