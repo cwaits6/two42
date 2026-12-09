@@ -14,6 +14,7 @@ import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
 import { occurrenceWindow, readEventsBetween } from "./eventRange";
 import { createSupabaseChurchHouseholds } from "./churchAdminHouseholds";
 import { createSupabaseChurchAdmin } from "./churchAdminSupabase";
+import { createSupabaseChurchSettings } from "./churchSettingsSupabase";
 import { createSupabaseGroupSettings } from "./groupSettingsSupabase";
 import { createSupabasePeople } from "./peopleSupabase";
 import {
@@ -797,5 +798,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseWebSignIn(client),
     ...createSupabaseChurchAdmin(client),
     ...createSupabaseChurchHouseholds(client),
+    ...createSupabaseChurchSettings(client),
   };
 }

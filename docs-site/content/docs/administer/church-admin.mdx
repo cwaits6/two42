@@ -23,6 +23,9 @@ sources:
   - "app/admin/settings/email/**"
   - "mobile/src/screens/churchAdmin/ChurchAdminHome.tsx"
   - "mobile/src/screens/churchAdmin/sections.ts"
+  - "mobile/src/screens/churchAdmin/ChurchSettingsScreen.tsx"
+  - "mobile/src/screens/churchAdmin/TimeZonePicker.tsx"
+  - "mobile/src/screens/churchAdmin/UsageScreen.tsx"
 ---
 
 ## Open the church admin pages
@@ -96,4 +99,8 @@ Counts are per day for the whole church. They record the kind of page only, neve
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order. **Members**, **Households**, **Groups** and **Requests** open in the app; **Usage** and **Church settings** say **On the web** and open these pages on the web. See [iPhone app](/docs/run/iphone-app#church-admin).
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order. All six open in the app.
+
+**Church settings** in the app has the same settings, in the same order, and each saves as soon as you change it, the same as on the web: a change in the app shows on the web and the other way round. **Time zone** opens a list with a search bar, United States zones first; choosing one saves it and goes back. Choosing a prayer request period asks you to confirm first, in the same words as the web. A setting that can't be saved goes back to what it was, and the app says so. The email sending domain and church records stay on the web.
+
+**Usage** in the app shows the same two lists, with **Last 7 days**, **Last 30 days** and **Last 90 days** at the top. See [iPhone app](/docs/run/iphone-app#church-admin).
