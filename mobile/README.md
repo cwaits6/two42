@@ -114,10 +114,10 @@ branch, so `main` is where the caches come from:
   ccache folder and the `.app`. When the `.app` for the fingerprint is
   already saved, which is every push that changes only JavaScript, it ends in
   a few minutes and saves nothing.
-- **The nightly run** restores the `.app` the last push to `main` saved and
+- **The full run** restores the `.app` the last push to `main` saved and
   swaps in the JavaScript, as a pull request does; it builds, and saves, only
   when none is saved. GitHub drops a cache nobody has used for seven days, and
-  each nightly restore counts as a use.
+  each full-run restore counts as a use.
 
 Each cache has one entry per key: the `.app` and the ccache folder per
 fingerprint, the other two per `package-lock.json` and `app.config.ts`. A
@@ -208,8 +208,10 @@ data and demo files rows, either in `path_table` or, simplest, in a file of
 your area's own under `.maestro/paths/`, one `groups|pattern` line each, in
 the table's form; blank lines and lines starting with `#` are skipped.
 
-**Nightly on `main`, and when run by hand from the Actions tab**, the job covers every
-screen shape, in three parts that run at once on three macOS runners: an iPhone SE (or the smallest current iPhone), a standard
+**The full run**, nightly on `main`, when run by hand from the Actions tab,
+and before each TestFlight build, covers every screen shape, in five parts
+on up to four macOS runners at once (one is left for pull requests): an
+iPhone SE (or the smallest current iPhone), a standard
 iPhone, a Pro Max, the widest iPhone the runner offers, and a 13-inch iPad.
 Every shape runs the tabs and setup groups at the default and the largest
 accessibility text size. The standard iPhone also runs every other group,
@@ -219,21 +221,82 @@ the member and church admin runs of the multi-role groups are checked only on
 these runs, so run the
 job by hand for a change that could differ in any of them.
 
-`run-devices.sh --shard K/N` picks part K of N, so the three parts together
+`run-devices.sh --shard K/N` picks part K of N, so the five parts together
 are exactly the full run: the iPhone SE, Pro Max, widest iPhone and iPad go
-whole to parts 1 and 2 in turn, and the standard iPhone's runs are cut in
+whole to parts 1 to 4 in turn, and the standard iPhone's runs are cut in
 order so each part takes about as long, counting a simulator's first boot as
-three flow runs. Part 3 takes the rest of them, dark mode and Reduce
-Transparency included, so a new flow always lands in a part. Each part
-uploads its own `mobile-screenshots-K` artifact. To see a part's runs:
+three flow runs. Part 5 takes the rest of them, dark mode and Reduce
+Transparency included, so a new flow always lands in a part. Each part has
+about 14 flow runs and a limit of 150 minutes, and uploads its own
+`mobile-screenshots-K` artifact. To see a part's runs:
 
 ```sh
-.maestro/run-devices.sh --shard 2/3 --dry-run
+.maestro/run-devices.sh --shard 2/5 --dry-run
 ```
 
-A failed nightly run doesn't block anything: once every part has finished,
-one job opens, or adds a comment to, one issue named "The nightly iPhone
-simulator run failed", listing the parts that failed.
+### When each run happens
+
+| Run | When | What it does |
+| --- | --- | --- |
+| Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone; not required to merge, and it keeps going after the pull request merges |
+| Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows |
+| Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Tabs and setup on every shape, every flow on the standard iPhone, in five parts |
+| Watch | Every four hours (`41 */4 * * *` UTC) | Looks over recent runs and reports the ones below |
+
+GitHub starts this repository's scheduled runs late, often by many hours, and
+can skip one. A run waiting for a macOS runner is not stuck: GitHub sometimes
+has none free for hours, and a part's time limit starts only when it gets one.
+
+A published release builds for TestFlight only after a full run of the
+release commit has passed, every part and the checks job.
+`mobile-testflight.yml` first looks for one (a nightly or by-hand run of that
+commit, or an earlier TestFlight run's); with none, it starts the full run
+itself and builds only if that run passes.
+
+### When one fails
+
+Every problem goes to one open issue, "An iPhone simulator run failed or never
+started", assigned to the repository owner: a comment when it is open, a new
+issue when it is not. It is reported, it blocks nothing but a TestFlight
+build, and each run is reported once. It gets:
+
+- a full run that failed, timed out or was cancelled, once every part has
+  ended, naming the parts (`scripts/sim-run-report.sh`);
+- from the watch (`scripts/sim-run-watch.sh`): a run on `main` GitHub created
+  but never gave a job, a full run with a part still waiting for a Mac after
+  four hours or unfinished after ten, no scheduled full run in 36 hours, and
+  a merged pull request whose simulator run on its merged commit failed.
+
+The watch reads only the Mobile workflow's runs. A full run that a TestFlight
+build starts reports its own failures, but one GitHub never starts, or leaves
+waiting for hours, is not noticed: open the release's TestFlight run if no
+build appears.
+
+What to do:
+
+1. Open the run from the issue. Each part's log names the flows that failed
+   and why; its `mobile-screenshots-K` artifact has the screens, and the
+   smoke test's is `mobile-screenshots`.
+2. A flow that failed on a real change: fix it in a pull request, and run
+   `npm run ios:check -- <groups>` on a Mac first.
+3. A part that timed out or was cancelled: **Re-run failed jobs** on the run
+   page runs only those parts again. A part still waiting for a Mac has not
+   failed, and its time limit has not started, so let it wait; to give up on
+   it, cancel the run, then use **Re-run failed jobs** once it has ended,
+   which runs the cancelled parts again. A run with no jobs at
+   all can't be re-run; cancel it (`gh run cancel <id>`, or
+   `gh api -X POST repos/cwaits6/two42/actions/runs/<id>/force-cancel` when
+   that does nothing) and start a new one.
+4. To start a full run by hand: Actions › Mobile › Run workflow on `main`,
+   or `gh workflow run mobile.yml --ref main`. Tick "watch" to run only the
+   watch, and "dry run" to print the issue updates instead of making them.
+5. Close the issue once the runs pass again; the next problem opens a new one.
+
+A TestFlight build stopped by a failed full run sends nothing. Once the
+failure is understood, either fix it and cut a new release, or send the
+build anyway: Actions › Mobile TestFlight › Run workflow on the release tag
+with "skip simulator" ticked
+(`gh workflow run mobile-testflight.yml --ref <tag> -f skip_simulator=true`).
 
 ## Check it on the Simulator before pushing
 
@@ -468,7 +531,10 @@ waits for the build and the upload, and ends red if either errors or is
 canceled, so a green run means the build is on TestFlight. It allows three hours
 for a queued build; cancelling the run does not cancel the build on Expo. To
 build any branch, run the workflow by hand (Actions › Mobile TestFlight › Run
-workflow).
+workflow). Either way the build first waits for a passed full simulator run of
+the commit ("When each run happens" above), which can take two hours or more
+when the workflow has to start one; "skip simulator" on a run by hand builds
+without it.
 
 The app's version is the release's version: the release PR writes it into
 `app.config.ts` (`extra-files` in `release-please-config.json`), and
