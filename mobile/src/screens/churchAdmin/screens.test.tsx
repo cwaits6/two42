@@ -148,15 +148,18 @@ describe("only church admins", () => {
 });
 
 describe("Church admin", () => {
-  it("lists its pages with the count on Requests, opening the app's pages here and the rest on the web", async () => {
+  it("lists its pages with the count on Requests, each opening in the app", async () => {
     await render(<ChurchAdminHome />);
     expect(await screen.findByLabelText("Requests, 3 waiting")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Members"));
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/members");
     await fireEvent.press(screen.getByLabelText("Households"));
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/households");
-    await fireEvent.press(screen.getByLabelText("Usage, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/admin/usage");
+    await fireEvent.press(screen.getByLabelText("Usage"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/usage");
+    await fireEvent.press(screen.getByLabelText("Church settings"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/settings");
+    expect(openWeb).not.toHaveBeenCalled();
   });
 });
 
