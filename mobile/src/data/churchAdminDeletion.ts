@@ -67,8 +67,8 @@ export async function memberDeletionReview(client: SupabaseClient, memberId: str
 }
 
 /**
- * Deletes the account with one request. A delete that got no answer may still have landed, so
- * nothing here or above it sends a second one.
+ * Deletes the account with one request and never retries it. A delete that got no answer may still
+ * have landed: a second one comes only from another tap, and the route answers it 404, read as gone.
  */
 export async function deleteMember(client: SupabaseClient, memberId: string): Promise<MemberDeleted> {
   let answer: WebAnswer;

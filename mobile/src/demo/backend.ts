@@ -824,7 +824,11 @@ export function createDemoBackend(): Backend {
         }),
       roster: (groupId) =>
         inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
-      people: () => ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => p.id),
+      people: () =>
+        [
+          ...ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => p.id),
+          ...newMembers.filter((p) => newAccounts.has(p.id) && !ACCOUNTS.some((a) => a.id === p.id)).map((p) => p.id),
+        ].filter((id) => !state.deletedAccounts.has(id)),
       named,
       setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
       joinAsLeader(profileId, groupId) {
@@ -1242,7 +1246,7 @@ export function createDemoBackend(): Backend {
 
     async households(_viewer, groupId) {
       const ids = new Set(inGroup(groupId).map((p) => p.family_id));
-      return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id)).map((h) => ({
+      return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id) && !deletedHouseholds.has(h.id)).map((h) => ({
         ...h,
         address_line2: null,
         photo_url: null,

@@ -28,6 +28,8 @@ describe("readChurchGroups", () => {
     expect(has(read, "eq", "org_id", "o1")).toBe(true);
     expect(has(read, "eq", "leaders.role", "leader")).toBe(true);
     expect(has(read, "order", "name", { ascending: true })).toBe(true);
+    expect(has(read, "order", "id")).toBe(true);
+    expect(has(read, "range", 0, 999)).toBe(true);
   });
 
   it("throws a logged read error rather than show an empty church", async () => {

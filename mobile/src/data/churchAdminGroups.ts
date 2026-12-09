@@ -57,14 +57,18 @@ type GroupRow = {
  * aliased leaders embed only, so a group with no leader still comes back, with an empty list.
  */
 export async function readChurchGroups(client: SupabaseClient, viewer: Viewer): Promise<ChurchGroupRow[]> {
-  const { data, error } = await client
-    .from("groups")
-    .select(
-      "id, name, description, members:group_members(count), leaders:group_members(profiles(first_name, last_name, preferred_name, suffix))",
-    )
-    .eq("org_id", viewer.orgId)
-    .eq("leaders.role", "leader")
-    .order("name", { ascending: true });
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("groups")
+      .select(
+        "id, name, description, members:group_members(count), leaders:group_members(profiles(first_name, last_name, preferred_name, suffix))",
+      )
+      .eq("org_id", viewer.orgId)
+      .eq("leaders.role", "leader")
+      .order("name", { ascending: true })
+      .order("id")
+      .range(from, to),
+  );
   if (error) fail("Groups read failed", error, GROUPS, "groups");
   return ((data ?? []) as GroupRow[]).map((g) => ({
     id: g.id,
