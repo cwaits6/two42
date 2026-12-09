@@ -100,8 +100,14 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-4-event
-- tapOn:
-    id: "BackButton"
+# A wide window shows the event beside the list, with no page to go back from.
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
 # Month and Week open on today, which the retreat covers without starting on
 # it. The view switch is at the top of the page, so each change of view
 # scrolls back up to it; List is chosen again at the end because the view is
