@@ -17,6 +17,11 @@ export function supperClubRefusal(error: { code?: string }): NextResponse | null
       return NextResponse.json({ error: "Choose a date and time within the rotation that hasn't passed." }, { status: 400 });
     case "SC005":
       return NextResponse.json({ error: "Suppers that have happened keep their tables and hosts." }, { status: 400 });
+    case "SC006":
+      return NextResponse.json(
+        { error: "The tables changed since you confirmed them. Check them and publish again.", tablesChanged: true },
+        { status: 409 }
+      );
     default:
       return null;
   }

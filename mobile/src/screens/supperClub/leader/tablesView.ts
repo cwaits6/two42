@@ -13,6 +13,7 @@ import {
   fitDraft,
   parseDraft,
   supperKey,
+  withHeldTables,
   type Draft,
   type DraftTable,
   type ShuffleParty,
@@ -83,7 +84,13 @@ export function tablesSetup(
         0,
       )
     : null;
-  const saved = read.draft ? parseDraft(read.draft) : null;
+  const time = now.getTime();
+  const heldSuppers = data.suppers
+    .filter((d) => new Date(d.starts_at).getTime() <= time)
+    .map((d) => supperKey(d.table_id, d.rotation_date_id));
+  const held = new Set(heldSuppers);
+  const parsed = read.draft ? parseDraft(read.draft) : null;
+  const saved = parsed && fromPublished ? withHeldTables(parsed, fromPublished, dateIds, held) : parsed;
   const parties = shuffleParties(data);
   const fit = (draft: Draft | null) =>
     draft &&
@@ -92,11 +99,8 @@ export function tablesSetup(
       format,
       dateIds,
       parties.map((p) => p.id),
+      held,
     );
-  const time = now.getTime();
-  const heldSuppers = data.suppers
-    .filter((d) => new Date(d.starts_at).getTime() <= time)
-    .map((d) => supperKey(d.table_id, d.rotation_date_id));
   const cantHost = cantHostSuppers(
     data.suppers.filter((d) => new Date(d.starts_at).getTime() > time),
     data.parties,
@@ -218,14 +222,6 @@ export function moveChoices(tables: DraftTable[], from: DraftTable, names: Recor
         label: `Swap with ${names[other] ?? "party"} (Table ${tables.indexOf(o) + 1})`,
       })),
     ]);
-}
-
-/** Reads a moveChoices value back; a new-tables key carries its own colon ("dateId:2"), party ids do not. */
-export function parseMoveChoice(choice: string): { kind: "move" | "swap"; key: string; other: string } {
-  const rest = choice.slice(choice.indexOf(":") + 1);
-  if (choice.startsWith("move:")) return { kind: "move", key: rest, other: "" };
-  const cut = rest.lastIndexOf(":");
-  return { kind: "swap", key: rest.slice(0, cut), other: rest.slice(cut + 1) };
 }
 
 /** Why publish is held, and the leader's warnings, in the web's words. */

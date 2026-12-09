@@ -6,7 +6,9 @@ import { NEW_ROTATION } from "@/shared/rotationValues";
 
 import { formSetup, rotationColumns, rotationErrors } from "./rotationForm";
 import { removePartyCopy, rotationPage } from "./rotationPage";
-import { moveChoices, parseMoveChoice, tablesSetup, waitingList } from "./tablesView";
+import { parseMoveChoice } from "@/shared/supperShuffle";
+
+import { moveChoices, tablesSetup, waitingList } from "./tablesView";
 
 const viewer = { userId: "a0000000-0000-0000-0000-000000000116", orgId: "o1", timeZone: "America/New_York" } as Viewer;
 const groupA = { groupId: DEMO_GROUPS[0].id, isLeader: true, permissions: [] } as unknown as GroupMembership;
@@ -127,7 +129,7 @@ describe("the tables", () => {
     expect(swap).toEqual({ kind: "swap", key: "d1:2", other: "p2" });
   });
 
-  it("publishes the saved draft, seating the waiting party", async () => {
+  it("publishes the saved draft, seating the waiting party, and refuses one that is not the draft saved", async () => {
     const backend = leader();
     const read = await backend.supperTables(viewer, groupA, DEMO_SUPPER.rotationA);
     const setup = tablesSetup({ ...read, rotation: read.rotation!, data: read.data! }, viewer.timeZone, new Date());
@@ -135,7 +137,12 @@ describe("the tables", () => {
     const draft = setup.initialDraft!;
     const seated = { ...draft, tables: draft.tables.map((t) => ({ ...t, partyIds: [...t.partyIds, ethan.id] })) };
     await backend.supperDraftSave(viewer, DEMO_SUPPER.rotationA, groupA.groupId, seated);
-    await expect(backend.supperPublish(DEMO_SUPPER.rotationA)).resolves.toEqual({
+    await expect(backend.supperPublish(DEMO_SUPPER.rotationA, draft)).resolves.toEqual({
+      ok: false,
+      message: "The tables changed since you confirmed them. Check them and publish again.",
+      reload: true,
+    });
+    await expect(backend.supperPublish(DEMO_SUPPER.rotationA, seated)).resolves.toEqual({
       ok: true,
       notice: { kind: "success", text: "Tables published." },
     });

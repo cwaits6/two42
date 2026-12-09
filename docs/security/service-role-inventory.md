@@ -1305,11 +1305,18 @@ revoked from `public` and `anon`; none takes an org.
   The party and its people insert in one transaction; `(rotation_id,
   profile_id)` is unique, so a second party for a person is `23505`. Granted
   to `authenticated`.
-- `supper_tables_publish(_rotation_id)` — publishes the rotation's stored draft.
+- `supper_tables_publish(_rotation_id, _draft)` — publishes the rotation's stored draft.
   The org is the rotation row's own, compared with `app_request_org_id()`; the
   caller must hold the `supper_club` permission in the group. It reads the `supper_drafts` row, never a
   payload, and checks every party, table, date and host id in it against the
-  rotation and org before writing (`SC002`). Tables, seats and suppers are
+  rotation and org before writing (`SC002`). `_draft`, optional, is the draft
+  the caller confirmed: it is compared with the stored row under that row's
+  lock and never written, and a difference (or no stored row) raises `SC006`
+  with nothing written; a call without it publishes the stored draft as
+  before. A table may list no parties only when every supper it sits on has
+  been held. A party moved off a table with a held supper has its seat marked
+  left, not deleted, and loses only what it was to bring to that table's
+  suppers still to come. Tables, seats and suppers are
   written in one transaction under locks on the rotation, its parties and the
   draft, so a sign-up, withdrawal or draft save waits for it or lands before
   its checks; the rotation's status update must touch exactly one row, and it returns the people whose tables or hosts changed, for the

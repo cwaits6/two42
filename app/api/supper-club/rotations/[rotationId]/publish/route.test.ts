@@ -18,7 +18,12 @@ vi.mock("@/lib/log", () => ({ logError: vi.fn() }));
 const { POST } = await import("@/app/api/supper-club/rotations/[rotationId]/publish/route");
 
 const ROTATION = "11111111-1111-4111-8111-111111111111";
-const publish = (rotationId = ROTATION) => POST(new Request("https://two42.example"), { params: Promise.resolve({ rotationId }) });
+const publish = (rotationId = ROTATION, body?: unknown) =>
+  POST(
+    new Request("https://two42.example", body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+    { params: Promise.resolve({ rotationId }) }
+  );
+const DRAFT = { version: 1, seed: 3, tables: [] };
 
 describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
   beforeEach(() => {
@@ -59,6 +64,53 @@ describe("POST /api/supper-club/rotations/[rotationId]/publish", () => {
     const res = await publish();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changed: 1, sent: 0, unsent: true });
+  });
+
+  it("names the confirmed draft to the database when the body carries one", async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    notifyTablesPublished.mockResolvedValue({ sent: 0, failed: 0, queued: 0 });
+    expect((await publish(ROTATION, { draft: DRAFT })).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION, _draft: DRAFT });
+  });
+
+  it("publishes nothing and emails nobody when the tables changed after they were confirmed", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "SC006", message: "changed" } });
+    const res = await publish(ROTATION, { draft: DRAFT });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: "The tables changed since you confirmed them. Check them and publish again.",
+      tablesChanged: true,
+    });
+    expect(notifyTablesPublished).not.toHaveBeenCalled();
+  });
+
+  it("refuses a confirmed draft that is not an object before any query", async () => {
+    for (const draft of [null, "tables", [DRAFT]]) {
+      expect((await publish(ROTATION, { draft })).status).toBe(400);
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that names no draft rather than publishing the tables unconfirmed", async () => {
+    for (const body of [{}, null, [], { drfat: DRAFT }]) {
+      expect((await publish(ROTATION, body)).status).toBe(400);
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body that is not JSON rather than publishing the tables unconfirmed", async () => {
+    const res = await POST(new Request("https://two42.example", { method: "POST", body: '{"draft":{"tab' }), {
+      params: Promise.resolve({ rotationId: ROTATION }),
+    });
+    expect(res.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("publishes the saved draft unchecked when the request has no body", async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    notifyTablesPublished.mockResolvedValue({ sent: 0, failed: 0, queued: 0 });
+    expect((await publish()).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("supper_tables_publish", { _rotation_id: ROTATION });
   });
 
   it("404s a malformed rotation id before any query", async () => {

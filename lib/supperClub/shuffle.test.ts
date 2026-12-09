@@ -12,14 +12,17 @@ import {
   moveParty,
   pairKey,
   parseDraft,
+  parseMoveChoice,
   partyPeople,
   seatParty,
   setTableHost,
   shuffle,
   swapHostTurns,
   swapParties,
+  tableSeats,
   tablesWithRoom,
   tooFewHosts,
+  withHeldTables,
   type Draft,
   type ShuffleInput,
   type ShuffleParty,
@@ -289,6 +292,35 @@ describe("shuffle, new tables each supper", () => {
     expect(draftWarnings(draft, two).tables[draft.tables[1].key].backToBack).toEqual(["h1"]);
   });
 
+  it("orders hosts so nobody hosts two in a row when another order allows it", () => {
+    // Taking hosts date by date gives d1 B, d2 A, d3 C, and leaves only C for d4.
+    const hosts = [
+      party("A", 1, { seats: 8, unavailable: ["d3", "d4"] }),
+      party("B", 1, { seats: 8, unavailable: ["d2", "d4"] }),
+      party("C", 1, { seats: 8, unavailable: ["d1"] }),
+      party("g", 1),
+    ];
+    for (let seed = 1; seed <= 30; seed++) {
+      const settings = input(hosts, { format: "new_tables", dateIds: ["d1", "d2", "d3", "d4"], seed });
+      const draft = shuffle(settings);
+      expect(draft.tables.map((t) => t.hosts[0].partyId)).toEqual(["B", "A", "B", "C"]);
+      expect(Object.values(draftWarnings(draft, settings).tables).every((w) => w.backToBack.length === 0)).toBe(true);
+      for (const d of ["d1", "d2", "d3", "d4"]) {
+        expect(draft.tables.filter((t) => t.rotationDateId === d).flatMap((t) => t.partyIds).sort()).toEqual(["A", "B", "C", "g"]);
+      }
+    }
+  });
+
+  it("still hosts every supper when only two in a row can", () => {
+    const few = [party("h1", 2, { seats: 8 }), party("h2", 2, { seats: 8, unavailable: ["d2"] }), party("c1", 2)];
+    const settings = input(few, { format: "new_tables", dateIds: ["d1", "d2", "d3"] });
+    const draft = shuffle(settings);
+    expect(draft.tables.map((t) => t.hosts[0].partyId)).toEqual(["h2", "h1", "h2"]);
+    const forced = input(few, { format: "new_tables", dateIds: ["d1", "d2"], seed: 7 });
+    const both = shuffle({ ...forced, parties: [few[0], few[2]] });
+    expect(both.tables.every((t) => t.hosts[0].partyId === "h1")).toBe(true);
+  });
+
   it("keeps people apart who already ate together this rotation where it can", () => {
     const draft = shuffle(base());
     const pairs = new Map<string, number>();
@@ -334,6 +366,13 @@ describe("draft warnings and manual changes", () => {
     expect(draftWarnings(fixed, settings).tables[a.key].noHost).toBe(false);
   });
 
+  it("keeps an empty held table when a party moves between other tables", () => {
+    const empty = { ...a, key: "held", tableId: "past", partyIds: [], hosts: [] };
+    const withHeld: Draft = { ...draft, tables: [...draft.tables, empty] };
+    const guest = b.partyIds.find((id) => id !== b.hosts[0].partyId)!;
+    expect(moveParty(withHeld, b.key, guest, a.key).tables.some((t) => t.key === "held")).toBe(true);
+  });
+
   it("asks for no host at a supper already held, which keeps the host it had", () => {
     const rotating = input(parties, { format: "same_table_rotating" });
     const published: Draft = {
@@ -363,13 +402,34 @@ describe("draft warnings and manual changes", () => {
     expect(moved.tables[0].partyIds).toEqual(["h1", "s1"]);
   });
 
-  it("swaps two parties, hosting included", () => {
+  it("swaps two hosts, hosting included", () => {
     const hostA = a.hosts[0].partyId!;
-    const guestB = b.partyIds.find((id) => id !== b.hosts[0].partyId)!;
-    const swapped = swapParties(draft, a.key, hostA, b.key, guestB);
-    expect(swapped.tables[0].partyIds).toContain(guestB);
+    const hostB = b.hosts[0].partyId!;
+    const swapped = swapParties(draft, a.key, hostA, b.key, hostB, byId(parties));
+    expect(swapped.tables[0].partyIds).toContain(hostB);
     expect(swapped.tables[1].partyIds).toContain(hostA);
-    expect(swapped.tables[0].hosts.every((h) => h.partyId === guestB)).toBe(true);
+    expect(swapped.tables[0].hosts.every((h) => h.partyId === hostB)).toBe(true);
+    expect(swapped.tables[1].hosts.every((h) => h.partyId === hostA)).toBe(true);
+  });
+
+  it("leaves a supper with no host when a host swaps with a party who didn't offer to host", () => {
+    const hostA = a.hosts[0].partyId!;
+    const guestB = b.partyIds.find((id) => !byId(parties).get(id)?.canHost)!;
+    const swapped = swapParties(draft, a.key, hostA, b.key, guestB, byId(parties));
+    expect(swapped.tables[0].partyIds).toContain(guestB);
+    expect(swapped.tables[0].hosts.every((h) => h.partyId === null)).toBe(true);
+    expect(swapped.tables[1].hosts.some((h) => h.partyId === hostA)).toBe(false);
+    const warnings = draftWarnings(swapped, settings);
+    expect(warnings.tables[a.key].noHost).toBe(true);
+    expect(blocksPublish(warnings)).toBe(true);
+  });
+
+  it("leaves a supper with no host when the party swapped in can't host that date", () => {
+    const away = parties.map((p) => (p.id === b.hosts[0].partyId ? { ...p, unavailableDateIds: ["d2"] } : p));
+    const hostA = a.hosts[0].partyId!;
+    const hostB = b.hosts[0].partyId!;
+    const swapped = swapParties(draft, a.key, hostA, b.key, hostB, byId(away));
+    expect(swapped.tables[0].hosts.map((h) => h.partyId)).toEqual(DATES.map((d) => (d === "d2" ? null : hostB)));
   });
 
   it("warns of a repeat pairing", () => {
@@ -387,7 +447,7 @@ describe("draft warnings and manual changes", () => {
     expect(tooFewHosts("new_tables", newTables, ["d1", "d2"], 8)).toBe(true);
   });
 
-  it("rebuilds a draft from published tables, leaving a date added since with no host", () => {
+  it("rebuilds a draft from published tables, with no entry for a date added since", () => {
     const rebuilt = draftFromPublished(
       [
         { id: "T2", rotationDateId: null, position: 2, partyIds: ["h2", "c4"], hosts: [{ rotationDateId: "d1", partyId: "h2" }] },
@@ -398,12 +458,14 @@ describe("draft warnings and manual changes", () => {
       9
     );
     expect(rebuilt.tables.map((t) => t.tableId)).toEqual(["T1", "T2"]);
-    expect(rebuilt.tables[0].hosts).toEqual([
-      { rotationDateId: "d1", partyId: "h1" },
-      { rotationDateId: "d2", partyId: null },
-    ]);
+    expect(rebuilt.tables[0].hosts).toEqual([{ rotationDateId: "d1", partyId: "h1" }]);
     const warnings = draftWarnings(rebuilt, input(parties, { dateIds: ["d1", "d2"] }));
     expect(warnings.tables.T1.noHost).toBe(true);
+    const fitted = fitDraft(rebuilt, "same_table_one_host", ["d1", "d2"], ["h1", "c5", "h2", "c4"])!;
+    expect(fitted.tables[0].hosts).toEqual([
+      { rotationDateId: "d1", partyId: "h1" },
+      { rotationDateId: "d2", partyId: "h1" },
+    ]);
   });
 });
 
@@ -740,6 +802,176 @@ describe("when plans change after publishing", () => {
     expect(tablesWithRoom(draft, byId.get("w")!, byId, 8, ["d1", "d2"], new Set(["d2"])).map((t) => t.key)).toEqual(["A"]);
   });
 
+  it("counts a table's seats and warns of too many people from the same hosts as its free seats", () => {
+    // h1 (4 seats) hosted the held first supper; h2 (8 seats) hosts the next, and c1 joined for it.
+    const parties = [party("h1", 2, { seats: 4 }), party("h2", 2, { seats: 8 }), party("c1", 2)];
+    const byId = new Map(parties.map((p) => [p.id, p]));
+    const draft = draftFromPublished(
+      published([{ id: "A", partyIds: ["h1", "h2", "c1"], hosts: [["d1", "h1"], ["d2", "h2"]] }]),
+      "same_table_rotating",
+      ["d1", "d2"],
+      0
+    );
+    const held = new Set([supperKey("A", "d1")]);
+    const settings = input(parties, { format: "same_table_rotating", dateIds: ["d1", "d2"] });
+    expect(tableSeats(draft.tables[0], byId)).toBe(4);
+    expect(tableSeats(draft.tables[0], byId, held)).toBe(8);
+    expect(draftWarnings(draft, settings).tables[draft.tables[0].key].overSeats).toBe(true);
+    expect(draftWarnings(draft, settings, held).tables[draft.tables[0].key].overSeats).toBe(false);
+  });
+
+  it("offers to seat a waiting party only at tables whose supper is still to come", () => {
+    // A's supper on d2 was moved earlier and has happened; B's is still to come.
+    const parties = [party("h1", 2, { seats: 8 }), party("h2", 2, { seats: 8 }), party("w", 2)];
+    const byId = new Map(parties.map((p) => [p.id, p]));
+    const draft = draftFromPublished(
+      published([
+        { id: "A", date: "d2", partyIds: ["h1"], hosts: [["d2", "h1"]] },
+        { id: "B", date: "d2", partyIds: ["h2"], hosts: [["d2", "h2"]] },
+      ]),
+      "new_tables",
+      ["d1", "d2"],
+      0
+    );
+    const held = new Set([supperKey("A", "d2")]);
+    const future = new Set(["d2"]);
+    expect(tablesWithRoom(draft, byId.get("w")!, byId, 8, ["d1", "d2"], future, held).map((t) => t.key)).toEqual(["B"]);
+    expect(tablesWithRoom(draft, byId.get("w")!, byId, 8, ["d1", "d2"], future).map((t) => t.key)).toEqual(["A", "B"]);
+  });
+
+  it("moves guests only to tables whose supper that night is still to come", () => {
+    const parties = [party("h1", 2, { seats: 8 }), party("h2", 2, { seats: 8 }), party("h3", 2, { seats: 4 }), party("c1", 2)];
+    const byId = new Map(parties.map((p) => [p.id, p]));
+    const draft = draftFromPublished(
+      published([
+        { id: "A", date: "d1", partyIds: ["h1"], hosts: [["d1", "h1"]] },
+        { id: "B", date: "d1", partyIds: ["h2", "c1"], hosts: [["d1", "h2"]] },
+        { id: "C", date: "d1", partyIds: ["h3"], hosts: [["d1", "h3"]] },
+      ]),
+      "new_tables",
+      ["d1"],
+      0
+    );
+    const held = new Set([supperKey("A", "d1")]);
+    const { draft: moved } = moveGuests(draft, "B", byId, 8, [], held);
+    expect(moved.tables.find((t) => t.key === "A")!.partyIds).toEqual(["h1"]);
+    expect(moved.tables.find((t) => t.key === "C")!.partyIds).toEqual(["h3", "c1"]);
+
+    const onlyHeld = draft.tables.filter((t) => t.key !== "C");
+    const refused = moveGuests({ ...draft, tables: onlyHeld }, "B", byId, 8, [], held);
+    expect(refused.noOtherTable).toBe(true);
+    expect(refused.draft.tables).toEqual(onlyHeld);
+  });
+
+  it("moves nobody off a table whose supper has happened", () => {
+    const parties = [party("h1", 2, { seats: 8 }), party("h2", 2, { seats: 8 }), party("c1", 2)];
+    const byId = new Map(parties.map((p) => [p.id, p]));
+    const draft = draftFromPublished(
+      published([
+        { id: "A", date: "d1", partyIds: ["h1", "c1"], hosts: [["d1", "h1"]] },
+        { id: "B", date: "d1", partyIds: ["h2"], hosts: [["d1", "h2"]] },
+      ]),
+      "new_tables",
+      ["d1"],
+      0
+    );
+    const held = new Set([supperKey("A", "d1")]);
+    expect(moveGuests(draft, "A", byId, 8, [], held).draft).toBe(draft);
+  });
+
+  it("keeps a held table its last party moves away from", () => {
+    const draft = draftFromPublished(
+      published([
+        { id: "A", date: "d1", partyIds: ["c1"], hosts: [["d1", "h1"]] },
+        { id: "B", date: "d1", partyIds: ["h2"], hosts: [["d1", "h2"]] },
+      ]),
+      "new_tables",
+      ["d1"],
+      0
+    );
+    const held = new Set([supperKey("A", "d1")]);
+    expect(moveParty(draft, "A", "c1", "B", held).tables.map((t) => t.key)).toEqual(["A", "B"]);
+    expect(moveParty(draft, "A", "c1", "B").tables.map((t) => t.key)).toEqual(["B"]);
+  });
+
+  it("keeps a whole-rotation table emptied after its first supper, and puts it back when a saved draft lost it", () => {
+    const dates = ["d1", "d2"];
+    const fromPublished = draftFromPublished(
+      published([
+        { id: "A", partyIds: ["h1", "c1"], hosts: [["d1", "h1"], ["d2", "h1"]] },
+        { id: "B", partyIds: ["h2", "c2"], hosts: [["d1", "h2"], ["d2", "h2"]] },
+      ]),
+      "same_table_one_host",
+      dates,
+      0
+    );
+    const held = new Set([supperKey("A", "d1"), supperKey("B", "d1")]);
+    const fitted = fitDraft(fromPublished, "same_table_one_host", dates, ["h2", "c2"], held)!;
+    expect(fitted.tables.map((t) => t.key)).toEqual(["A", "B"]);
+    expect(fitted.tables[0].partyIds).toEqual([]);
+
+    const lost = { ...fromPublished, tables: [{ ...fromPublished.tables[1], partyIds: ["h2", "c2", "c1"] }] };
+    const restored = withHeldTables(lost, fromPublished, dates, held);
+    expect(restored.tables.map((t) => t.key)).toEqual(["B", "A"]);
+    expect(restored.tables[1].partyIds).toEqual(["h1"]);
+    expect(restored.tables[1].hosts).toEqual([
+      { rotationDateId: "d1", partyId: "h1" },
+      { rotationDateId: "d2", partyId: "h1" },
+    ]);
+  });
+
+  it("keeps a supper whose host withdrew with no host across saves, and gives a date added since the table's host", () => {
+    const parties = [party("h2", 2, { seats: 8 }), party("c1", 2)];
+    const dates = ["d1", "d2", "d3"];
+    const draft = draftFromPublished(
+      published([{ id: "A", partyIds: ["h1", "h2", "c1"], hosts: [["d1", "h2"], ["d2", "h1"]] }]),
+      "same_table_one_host",
+      dates,
+      0
+    );
+    const once = fitDraft(draft, "same_table_one_host", dates, ["h2", "c1"])!;
+    expect(once.tables[0].hosts.map((h) => h.partyId)).toEqual(["h2", null, "h2"]);
+    const saved = parseDraft(JSON.parse(JSON.stringify(once)))!;
+    const again = fitDraft(saved, "same_table_one_host", dates, ["h2", "c1"])!;
+    expect(again.tables[0].hosts.map((h) => h.partyId)).toEqual(["h2", null, "h2"]);
+    expect(draftWarnings(again, input(parties, { dateIds: dates })).tables.A.noHost).toBe(true);
+  });
+
+  it("keeps a table whose supper has happened after everyone at it withdrew, and drops an empty one still to come", () => {
+    const tables = published([
+      { id: "A", date: "d1", partyIds: ["h1", "c1"], hosts: [["d1", "h1"]] },
+      { id: "B", date: "d1", partyIds: ["h2", "c2"], hosts: [["d1", "h2"]] },
+      { id: "C", date: "d2", partyIds: ["h1", "c1"], hosts: [["d2", "h1"]] },
+      { id: "D", date: "d2", partyIds: ["h2", "c2"], hosts: [["d2", "h2"]] },
+    ]);
+    const draft = draftFromPublished(tables, "new_tables", ["d1", "d2"], 0);
+    const held = new Set([supperKey("A", "d1"), supperKey("B", "d1")]);
+    const fitted = fitDraft(draft, "new_tables", ["d1", "d2"], ["h2", "c2"], held)!;
+    expect(fitted.tables.map((t) => t.key)).toEqual(["A", "B", "D"]);
+    expect(fitted.tables[0]).toMatchObject({ tableId: "A", partyIds: [], hosts: [{ rotationDateId: "d1", partyId: null }] });
+    const parties = [party("h2", 2, { seats: 8 }), party("c2", 2)];
+    const settings = input(parties, { format: "new_tables", dateIds: ["d1", "d2"] });
+    expect(draftWarnings(fitted, settings, held).tables.A.noHost).toBe(false);
+    expect(fitDraft(draft, "new_tables", ["d1", "d2"], ["h2", "c2"])!.tables.map((t) => t.key)).toEqual(["B", "D"]);
+  });
+
+  it("puts back a held table that an older saved draft lost", () => {
+    const fromPublished = draftFromPublished(
+      published([
+        { id: "A", date: "d1", partyIds: [], hosts: [["d1", "h1"]] },
+        { id: "B", date: "d2", partyIds: ["h2"], hosts: [["d2", "h2"]] },
+      ]),
+      "new_tables",
+      ["d1", "d2"],
+      0
+    );
+    const lost = { ...fromPublished, tables: [fromPublished.tables[1]] };
+    const held = new Set([supperKey("A", "d1")]);
+    expect(withHeldTables(lost, fromPublished, ["d1", "d2"], held).tables.map((t) => t.key)).toEqual(["B", "A"]);
+    expect(withHeldTables(fromPublished, fromPublished, ["d1", "d2"], held)).toBe(fromPublished);
+    expect(withHeldTables(lost, fromPublished, ["d1", "d2"], new Set())).toBe(lost);
+  });
+
   it("swaps two dates' hosts at a table where hosts take turns", () => {
     const draft = draftFromPublished(
       published([{ id: "A", partyIds: ["h1", "h2"], hosts: [["d1", "h1"], ["d2", "h2"], ["d3", "h1"]] }]),
@@ -783,5 +1015,77 @@ describe("shuffle, keeping last rotations' tablemates apart", () => {
     const settings = input(few, { pastPairs: [["s1", "s2"]], tableSize: { min: 2, max: 4 } });
     const warnings = draftWarnings(shuffle(settings), settings);
     expect(Object.values(warnings.tables).flatMap((w) => w.repeatPairs.map((pair) => [...pair].sort()))).toEqual([["s1", "s2"]]);
+  });
+});
+
+describe("choices and drafts for new tables each supper", () => {
+  const published = [
+    { id: "A", rotationDateId: "d1", position: 0, partyIds: ["h1", "c1"], hosts: [{ rotationDateId: "d1", partyId: "h1" }] },
+    { id: "B", rotationDateId: "d2", position: 1, partyIds: ["h2", "c2"], hosts: [{ rotationDateId: "d2", partyId: "h2" }] },
+  ];
+
+  it("reads a move or swap choice whose table key has its own colon", () => {
+    expect(parseMoveChoice("move:d1:2")).toEqual({ kind: "move", key: "d1:2", other: "" });
+    expect(parseMoveChoice("swap:d1:2:p9")).toEqual({ kind: "swap", key: "d1:2", other: "p9" });
+    expect(parseMoveChoice("swap:t1:p9")).toEqual({ kind: "swap", key: "t1", other: "p9" });
+  });
+
+  it("drops a shuffle's tables for a date already held and keeps its tables for later dates", () => {
+    const fromPublished = draftFromPublished(published, "new_tables", ["d1", "d2"], 0);
+    const parties = [party("h1", 2, { seats: 8 }), party("h2", 2, { seats: 8 }), party("c1", 2), party("c2", 2)];
+    const shuffled = shuffle(input(parties, { format: "new_tables", dateIds: ["d1", "d2"] }));
+    const restored = withHeldTables(shuffled, fromPublished, ["d1", "d2"], new Set([supperKey("A", "d1")]));
+    expect(restored.tables.filter((t) => t.rotationDateId === "d1")).toEqual([fromPublished.tables[0]]);
+    expect(restored.tables.filter((t) => t.rotationDateId === "d2")).toEqual(
+      shuffled.tables.filter((t) => t.rotationDateId === "d2")
+    );
+  });
+
+  it("drops a whole-rotation shuffle made after a supper was held", () => {
+    const fromPublished = draftFromPublished(
+      [{ ...published[0], rotationDateId: null, hosts: ["d1", "d2"].map((d) => ({ rotationDateId: d, partyId: "h1" })) }],
+      "same_table_one_host",
+      ["d1", "d2"],
+      0
+    );
+    const parties = [party("h1", 2, { seats: 8 }), party("c1", 2)];
+    const shuffled = shuffle(input(parties, { dateIds: ["d1", "d2"] }));
+    const restored = withHeldTables(shuffled, fromPublished, ["d1", "d2"], new Set([supperKey("A", "d1")]));
+    expect(restored.tables).toEqual(fromPublished.tables);
+  });
+
+  it("takes a larger host set when the smallest leaves a later date with two in a row", () => {
+    const parties = [
+      party("a", 1, { seats: 8, unavailable: ["d1", "d2"] }),
+      party("b", 1, { seats: 4, unavailable: ["d2", "d4"] }),
+      party("c", 1, { seats: 4, unavailable: ["d2", "d4"] }),
+      party("d", 1, { seats: 8, unavailable: ["d1", "d3", "d4"] }),
+      ...["e", "f", "g", "h"].map((id) => party(id, 1)),
+    ];
+    const settings = input(parties, { format: "new_tables", dateIds: ["d1", "d2", "d3", "d4"] });
+    for (const seed of [1, 2, 3, 42, 1000]) {
+      const draft = shuffle({ ...settings, seed });
+      const warnings = Object.values(draftWarnings(draft, settings).tables);
+      expect(warnings.flatMap((w) => w.backToBack)).toEqual([]);
+      expect(warnings.some((w) => w.overSeats || w.noHost)).toBe(false);
+    }
+  });
+
+  it("passes over hosts whose seats cannot take whole couples", () => {
+    const parties = [
+      party("a", 2, { seats: 8, unavailable: ["d1", "d2"] }),
+      party("b", 2, { seats: 5, unavailable: ["d1", "d2", "d4"] }),
+      party("c", 2, { seats: 7, unavailable: ["d1", "d2", "d4"] }),
+      party("d", 2, { seats: 8, unavailable: ["d2", "d4"] }),
+      party("e", 2, { seats: 12, unavailable: ["d1", "d3", "d4"] }),
+      party("f", 2, { seats: 4, unavailable: ["d2", "d3"] }),
+    ];
+    const settings = input(parties, { format: "new_tables", dateIds: ["d1", "d2", "d3", "d4"], tableSize: { min: 6, max: 12 } });
+    for (const seed of [1, 2, 3, 42, 1000]) {
+      const draft = shuffle({ ...settings, seed });
+      const warnings = Object.values(draftWarnings(draft, settings).tables);
+      expect(warnings.flatMap((w) => w.backToBack)).toEqual([]);
+      expect(warnings.some((w) => w.overSeats || w.noHost)).toBe(false);
+    }
   });
 });

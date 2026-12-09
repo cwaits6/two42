@@ -64,8 +64,11 @@ async function emailingRoute(
   if (answer === "signedOut") return { ok: false, message: detailed ? failureMessage(action, 401) : failureMessage(action) };
   const outcome = answer.status === 200 ? emailOutcomeOf(answer.body) : null;
   if (outcome) return notice(answer.body, outcome);
-  const sentence = said.includes(answer.status) ? field(answer.body, "error") : undefined;
-  if (typeof sentence === "string" && sentence) return { ok: false, message: sentence };
+  const changed = answer.status === 409 && field(answer.body, "tablesChanged") === true;
+  const sentence = said.includes(answer.status) || changed ? field(answer.body, "error") : undefined;
+  if (typeof sentence === "string" && sentence) {
+    return changed ? { ok: false, message: sentence, reload: true } : { ok: false, message: sentence };
+  }
   logError("Supper club route refused", { status: answer.status }, { route: ROUTE, step });
   return {
     ok: false,
@@ -97,11 +100,12 @@ export function supperDateDelete(client: SupabaseClient, dateId: string): Promis
   );
 }
 
-export function supperPublish(client: SupabaseClient, rotationId: string): Promise<SupperEmailed> {
+/** Publishes only when the saved draft is still `draft`, the one the leader confirmed. */
+export function supperPublish(client: SupabaseClient, rotationId: string, draft: Draft): Promise<SupperEmailed> {
   return emailingRoute(
     client,
     `/api/supper-club/rotations/${rotationId}/publish`,
-    { method: "POST" },
+    { method: "POST", body: JSON.stringify({ draft }) },
     "tables_publish",
     "publish the tables",
     [400],
@@ -281,7 +285,7 @@ export function createSupabaseSupperLeader(client: SupabaseClient): SupperLeader
     supperDateMove: (dateId, startsAt) => supperDateMove(client, dateId, startsAt),
     supperDateDelete: (dateId) => supperDateDelete(client, dateId),
     supperDraftSave: (_viewer, rotationId, groupId, draft) => supperDraftSave(client, rotationId, groupId, draft),
-    supperPublish: (rotationId) => supperPublish(client, rotationId),
+    supperPublish: (rotationId, draft) => supperPublish(client, rotationId, draft),
     supperHostingDetails: (viewer, details) => supperHostingDetails(client, viewer, details),
     supperPartyAdd: (rotationId, profileIds) => supperPartyAdd(client, rotationId, profileIds),
     supperPartyRemove: (viewer, partyId, published) => supperPartyRemove(client, viewer, partyId, published),

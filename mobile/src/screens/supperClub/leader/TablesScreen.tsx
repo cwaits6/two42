@@ -14,6 +14,7 @@ import {
   freeSeats,
   moveGuests,
   moveParty,
+  parseMoveChoice,
   partyPeople,
   seatParty,
   setTableHost,
@@ -45,7 +46,6 @@ import {
   BLOCKED,
   moveChoices,
   NO_DRAFT,
-  parseMoveChoice,
   publishCopy,
   tableGroups,
   tablesSetup,
@@ -111,7 +111,7 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
               {`${setup.rotation.title} · ${FORMAT_LABELS[setup.format]}`}
             </Text>
             <Notice notice={session.notice} />
-            {setup.rotation.status !== "ended" ? <TablesEditor key={setup.key} setup={setup} /> : null}
+            {setup.rotation.status !== "ended" ? <TablesEditor key={setup.key} setup={setup} onConflict={reload} /> : null}
             {setup.published ? (
               <View style={styles.section}>
                 <Text variant="heading">Published suppers</Text>
@@ -146,7 +146,7 @@ function confirm(title: string, description: string, action: string, run: () => 
   ]);
 }
 
-function TablesEditor({ setup }: { setup: TablesSetup }) {
+function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: () => void }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const wide = useWide();
@@ -196,8 +196,14 @@ function TablesEditor({ setup }: { setup: TablesSetup }) {
       setPublishing(false);
       return;
     }
-    const result = await backend.supperPublish(rotation.id);
+    // The draft confirmed: publish refuses when the stored one differs.
+    const result = await backend.supperPublish(rotation.id, draft);
     setPublishing(false);
+    if (!result.ok && result.reload) {
+      supperSession.wrote({ kind: "error", text: result.message });
+      // A full reload, not a refresh: the draft read may match the one this editor opened with, which would keep it.
+      return onConflict();
+    }
     if (!result.ok) return say("error", result.message);
     supperSession.wrote(result.notice);
   }
@@ -254,12 +260,12 @@ function TablesEditor({ setup }: { setup: TablesSetup }) {
           <Text color={colors.muted}>{WAITING_HELP}</Text>
           <RowGroup>
             {waiting.map(({ dateId, party }) => {
-              const room = tablesWithRoom(draft, party, byId, tableSize.max, dateIds, future).filter((t) => t.rotationDateId === dateId);
+              const room = tablesWithRoom(draft, party, byId, tableSize.max, dateIds, future, held).filter((t) => t.rotationDateId === dateId);
               const number = (t: DraftTable) => draft.tables.filter((o) => o.rotationDateId === t.rotationDateId).indexOf(t) + 1;
               const seat = () =>
                 choose(
                   "Seat at",
-                  room.map((t) => ({ value: t.key, label: `Table ${number(t)} (${freeSeats(t, byId, tableSize.max, future)} free)` })),
+                  room.map((t) => ({ value: t.key, label: `Table ${number(t)} (${freeSeats(t, byId, tableSize.max, future, held)} free)` })),
                   (key) => void save(seatParty(draft, party.id, key)),
                 );
               const detail = [dateId ? dateLabel.get(dateId) : null, room.length === 0 ? "No table has room for them." : null]
@@ -357,7 +363,7 @@ function TableCard({
 }) {
   const { format, names, cantHost, pastPairs, rotation } = setup;
   const dateLabel = new Map(setup.dates.map((d) => [d.value, d.label]));
-  const seats = tableSeats(t, byId);
+  const seats = tableSeats(t, byId, held);
   const others = tables.filter((o) => o.key !== t.key);
   const hostItems = t.partyIds.filter((id) => byId.get(id)?.canHost).map((id) => ({ value: id, label: names[id] ?? "Party" }));
   // A held supper keeps its host, so only suppers still to come offer one to pick.
@@ -388,30 +394,34 @@ function TableCard({
           {line}
         </Text>
       ))}
-      <RowGroup>
-        {t.partyIds.map((id) => {
-          const hosting = t.hosts.some((h) => h.partyId === id);
-          const move = () =>
-            choose("Move or swap", moveChoices(tables, t, names), (choice) => {
-              const { kind, key, other } = parseMoveChoice(choice);
-              save(kind === "move" ? moveParty(draft, t.key, id, key) : swapParties(draft, t.key, id, key, other));
-            });
-          return (
-            <Row
-              key={id}
-              label={names[id] ?? ""}
-              detail={hosting ? "Host" : null}
-              disabled={busy}
-              onPress={others.length > 0 ? move : undefined}
-              trailing={
-                others.length > 0 ? (
-                  <MoreButton label={`Move or swap ${names[id] ?? ""}`} disabled={busy} onPress={move} testID={`move-${t.key}-${id}`} />
-                ) : undefined
-              }
-            />
-          );
-        })}
-      </RowGroup>
+      {t.partyIds.length === 0 ? (
+        <Text color={colors.muted}>No parties are seated at this table.</Text>
+      ) : (
+        <RowGroup>
+          {t.partyIds.map((id) => {
+            const hosting = t.hosts.some((h) => h.partyId === id);
+            const move = () =>
+              choose("Move or swap", moveChoices(tables, t, names), (choice) => {
+                const { kind, key, other } = parseMoveChoice(choice);
+                save(kind === "move" ? moveParty(draft, t.key, id, key, held) : swapParties(draft, t.key, id, key, other, byId));
+              });
+            return (
+              <Row
+                key={id}
+                label={names[id] ?? ""}
+                detail={hosting ? "Host" : null}
+                disabled={busy}
+                onPress={others.length > 0 ? move : undefined}
+                trailing={
+                  others.length > 0 ? (
+                    <MoreButton label={`Move or swap ${names[id] ?? ""}`} disabled={busy} onPress={move} testID={`move-${t.key}-${id}`} />
+                  ) : undefined
+                }
+              />
+            );
+          })}
+        </RowGroup>
+      )}
 
       {cantHostDates.map((h) => {
         const date = dateLabel.get(h.rotationDateId) ?? "this date";
@@ -454,23 +464,25 @@ function TableCard({
               </RowGroup>
             ) : null}
             {format === "new_tables" ? (
-              <Button
-                label="Move guests"
-                disabled={busy}
-                onPress={() => {
-                  const moved = moveGuests(draft, t.key, byId, rotation.table_size_max, pastPairs);
-                  if (moved.draft === draft) {
-                    say(
-                      "error",
-                      moved.noOtherTable
-                        ? `No other table on ${date}, so nobody was moved. Move the supper instead.`
-                        : `Not enough room on ${date} for ${moved.unplaced.map((pid) => names[pid]).join("; ")}, so nobody was moved. Move or swap guests by hand, or move the supper.`,
-                    );
-                    return;
-                  }
-                  save(moved.draft);
-                }}
-              />
+              isHeld(h.rotationDateId) ? null : (
+                <Button
+                  label="Move guests"
+                  disabled={busy}
+                  onPress={() => {
+                    const moved = moveGuests(draft, t.key, byId, rotation.table_size_max, pastPairs, held);
+                    if (moved.draft === draft) {
+                      say(
+                        "error",
+                        moved.noOtherTable
+                          ? `No other table on ${date}, so nobody was moved. Move the supper instead.`
+                          : `Not enough room on ${date} for ${moved.unplaced.map((pid) => names[pid]).join("; ")}, so nobody was moved. Move or swap guests by hand, or move the supper.`,
+                      );
+                      return;
+                    }
+                    save(moved.draft);
+                  }}
+                />
+              )
             ) : (
               <Text color={colors.muted}>Or move the supper in the list of published suppers.</Text>
             )}

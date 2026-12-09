@@ -84,7 +84,10 @@ export type RotationAdded =
   | { ok: false; message: string };
 
 /** A write the web app made and emailed about. */
-export type SupperEmailed = { ok: true; notice: Notice } | { ok: false; message: string };
+export type SupperEmailed =
+  | { ok: true; notice: Notice }
+  /** `reload` when the tables changed since the leader confirmed them: show the draft as it is now. */
+  | { ok: false; message: string; reload?: true };
 
 export interface HostingDetails {
   party: { id: string; names: string };

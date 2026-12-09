@@ -73,6 +73,7 @@ function respond(status: number, body: unknown) {
 }
 
 const sent = { sent: 3, unsent: false };
+const DRAFT = { version: 1 as const, seed: 3, tables: [] };
 
 describe("the writes that email the tables go through the web app", () => {
   it("moves a date with the member's token and the web's notice", async () => {
@@ -127,17 +128,30 @@ describe("the writes that email the tables go through the web app", () => {
 
   it("publishes through its route, with the count of changed tables", async () => {
     const fetchMock = respond(200, { changed: 4, ...sent });
-    await expect(supperPublish(fake().client, "r1")).resolves.toEqual({
+    await expect(supperPublish(fake().client, "r1", DRAFT)).resolves.toEqual({
       ok: true,
       notice: { kind: "success", text: "Tables published. 3 people were emailed." },
     });
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/supper-club\/rotations\/r1\/publish$/);
     respond(400, { error: "Check the tables and try again." });
-    await expect(supperPublish(fake().client, "r1")).resolves.toEqual({ ok: false, message: "Check the tables and try again." });
+    await expect(supperPublish(fake().client, "r1", DRAFT)).resolves.toEqual({ ok: false, message: "Check the tables and try again." });
     respond(409, { error: "The rotation has changed. Refresh and try again." });
-    const refused = await supperPublish(fake().client, "r1");
+    const refused = await supperPublish(fake().client, "r1", DRAFT);
     expect(refused.ok).toBe(false);
     expect(refused.ok ? "" : refused.message).toMatch(/^Couldn't publish the tables\./);
+  });
+
+  it("sends the confirmed draft, and asks for the current one when the tables changed since", async () => {
+    const fetchMock = respond(409, {
+      error: "The tables changed since you confirmed them. Check them and publish again.",
+      tablesChanged: true,
+    });
+    await expect(supperPublish(fake().client, "r1", DRAFT)).resolves.toEqual({
+      ok: false,
+      message: "The tables changed since you confirmed them. Check them and publish again.",
+      reload: true,
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ draft: DRAFT });
   });
 
   it("sends nothing without a session", async () => {
