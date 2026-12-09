@@ -899,7 +899,7 @@ export function createDemoBackend(): Backend {
       roster: (groupId) =>
         inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
       named,
-      hasLogin: (id) => everyone().some((p) => p.id === id && !!p.email),
+      hasLogin: (id) => everyone().some((p) => p.id === id && signsIn(p)),
       teams: demoGroupTeams,
       changed: (groupId, change) => savedGroups.set(groupId, { ...savedGroups.get(groupId), ...change }),
       granted: (groupId, profileId, permissions) => savedGrants.set(`${groupId}:${profileId}`, permissions),
