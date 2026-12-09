@@ -148,6 +148,12 @@ describe("dateNotices", () => {
     expect(dateNotices([SUNDAYS, passed, cancelled(NOV_15)], ctx())).toEqual([]);
   });
 
+  it("says nothing about a deleted moved date whose day still has one", () => {
+    const movedOntoNext = { ...cancelled(NOV_8), start_time: NOV_15 };
+    const nextWeek = ctx({ now: new Date("2026-11-10T12:00:00Z") });
+    expect(dateNotices([SUNDAYS, movedOntoNext], nextWeek)).toEqual([]);
+  });
+
   it("says where a moved date went", () => {
     const [notice] = dateNotices([SUNDAYS, moved(NOV_8, { location: "Fellowship Hall" })], ctx());
     expect(notice).toMatchObject({

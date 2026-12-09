@@ -57,3 +57,23 @@ export async function deleteEvent(
 
   return !error && (deleted?.length ?? 0) > 0;
 }
+
+/**
+ * Delete a date already saved on its own by marking its row cancelled. Deleting the row would bring
+ * back the series date it replaced. A zero-row match is a stale or cross-group id, not a success.
+ */
+export async function cancelMovedDate(
+  supabase: BrowserClient,
+  eventId: string,
+  groupId: string
+): Promise<boolean> {
+  const { data: cancelled, error } = await supabase
+    .from("events")
+    .update({ is_cancelled: true })
+    .eq("id", eventId)
+    .eq("group_id", groupId)
+    .not("series_id", "is", null)
+    .select("id");
+
+  return !error && (cancelled?.length ?? 0) > 0;
+}

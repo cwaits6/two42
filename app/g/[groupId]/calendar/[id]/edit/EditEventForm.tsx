@@ -37,10 +37,11 @@ import { groupPath } from "@/lib/groups/active";
 import { addHour, isValidEndTime } from "@/lib/time/datetimeLocal";
 import { failureMessage } from "@/lib/errorCopy";
 import { countUpcomingOccurrences, occurrenceEndTime } from "@/lib/recurrence";
-import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/lib/time/zone";
+import { formatEventDate, isoToLocalInput } from "@/lib/time/zone";
 import type { Event } from "@/lib/types";
 import { DeleteEventDialog } from "./DeleteEventDialog";
-import { cancelOccurrence, deleteEvent } from "./deleteEvent";
+import { cancelMovedDate, cancelOccurrence, deleteEvent } from "./deleteEvent";
+import { everyDateTimeChanges, isMovedDate } from "./eventUpdate";
 
 type EditScope = "all" | "this";
 
@@ -58,11 +59,15 @@ function loadedTimes(event: Event, occurrenceISO: string | null, timeZone: strin
     return {
       start: isoToLocalInput(occurrenceISO, timeZone),
       end: occurrenceEnd ? isoToLocalInput(occurrenceEnd, timeZone) : "",
+      startAt: occurrenceISO,
+      endAt: occurrenceEnd,
     };
   }
   return {
     start: isoToLocalInput(event.start_time, timeZone),
     end: event.end_time ? isoToLocalInput(event.end_time, timeZone) : "",
+    startAt: event.start_time,
+    endAt: event.end_time,
   };
 }
 
@@ -143,7 +148,8 @@ export function EditEventForm({
       found.end_time = "Enter an end time after the start time.";
     }
     const trimmedMeetingUrl = meetingUrl.trim();
-    if (!isSingleOccurrenceEdit) {
+    // A moved date takes its meeting from its series, so it has none of its own to check.
+    if (!isSingleOccurrenceEdit && !event.series_id) {
       Object.assign(found, meetingFieldErrors(trimmedMeetingUrl, meetingId, meetingPasscode));
     }
     setErrors(found);
@@ -201,18 +207,15 @@ export function EditEventForm({
 
     // Edit all events in the series (or a one-off / exception event). A
     // zero-row match is a stale or cross-group id, not a success.
-    // An input value reads back as the first occurrence of a repeated autumn
-    // hour, so each time the leader did not touch keeps its stored instant.
-    const startValue = formData.get("start_time") as string;
-    const endValue = (formData.get("end_time") as string) || "";
-    const timeChanges = {
-      ...(startValue !== loaded.start
-        ? { start_time: localToUTCISO(startValue, timeZone) }
-        : {}),
-      ...(endValue !== loaded.end
-        ? { end_time: endValue ? localToUTCISO(endValue, timeZone) : null }
-        : {}),
-    };
+    const timeChanges = everyDateTimeChanges(
+      {
+        start: formData.get("start_time") as string,
+        end: (formData.get("end_time") as string) || "",
+      },
+      loaded,
+      timeZone,
+      isRecurringSeries && occurrenceISO ? event.start_time : null
+    );
     const { data: updated, error } = await supabase
       .from("events")
       .update({
@@ -221,12 +224,16 @@ export function EditEventForm({
         location: nextLocation || null,
         ...timeChanges,
         is_rsvp_enabled: isRsvpEnabled,
-        meeting_url: trimmedMeetingUrl || null,
-        meeting_id: meetingId.trim() || null,
-        meeting_passcode: meetingPasscode.trim() || null,
-        meeting_show_on_dashboard: meetingShowOnDashboard,
-        meeting_lead_minutes: Number(meetingLeadMinutes),
         // A moved date follows its series, so it never carries a choice of its own.
+        ...(event.series_id
+          ? {}
+          : {
+              meeting_url: trimmedMeetingUrl || null,
+              meeting_id: meetingId.trim() || null,
+              meeting_passcode: meetingPasscode.trim() || null,
+              meeting_show_on_dashboard: meetingShowOnDashboard,
+              meeting_lead_minutes: Number(meetingLeadMinutes),
+            }),
         ...(event.series_id || !sharingTouched ? {} : sharingColumns(ownSharing)),
         ...(event.series_id ? {} : { reminder_days_before: reminderDays }),
       })
@@ -266,6 +273,16 @@ export function EditEventForm({
   };
 
   const handleDeleteAll = async () => {
+    // Deleting a moved date's row would bring back the series date it replaced.
+    if (isMovedDate(event)) {
+      if (!(await cancelMovedDate(supabase, eventId, groupId))) {
+        toast.error(failureMessage("delete this date"));
+        return;
+      }
+      toast.success("Date deleted.");
+      router.push(calendarHref);
+      return;
+    }
     if (!(await deleteEvent(supabase, eventId, groupId))) {
       toast.error(failureMessage("delete the event"));
       return;
@@ -365,32 +382,27 @@ export function EditEventForm({
               <Label htmlFor="is_rsvp_enabled" className="text-lg">Ask for RSVPs</Label>
             </div>
 
-            {/* Meeting lives on the series anchor — hidden when saving a single
-                occurrence, which inherits the series meeting. */}
-            {!(showScopeChoice && editScope === "this") && (
-              <MeetingFieldsSection
-                meetingUrl={meetingUrl}
-                onMeetingUrlChange={(value) => {
-                  setMeetingUrl(value);
-                  clearError("meeting_url");
-                }}
-                meetingId={meetingId}
-                onMeetingIdChange={setMeetingId}
-                passcode={meetingPasscode}
-                onPasscodeChange={setMeetingPasscode}
-                showOnDashboard={meetingShowOnDashboard}
-                onShowOnDashboardChange={setMeetingShowOnDashboard}
-                leadMinutes={meetingLeadMinutes}
-                onLeadMinutesChange={setMeetingLeadMinutes}
-                isRecurring={isRecurringSeries}
-                errors={errors}
-              />
-            )}
-
-            {/* Like the meeting, these live on the series: not shown when saving
-                one date of it, or on a moved date, which follow the series. */}
+            {/* These live on the series: not shown when saving one date of it,
+                or on a moved date, which follow the series. */}
             {!(showScopeChoice && editScope === "this") && !event.series_id && (
               <>
+                <MeetingFieldsSection
+                  meetingUrl={meetingUrl}
+                  onMeetingUrlChange={(value) => {
+                    setMeetingUrl(value);
+                    clearError("meeting_url");
+                  }}
+                  meetingId={meetingId}
+                  onMeetingIdChange={setMeetingId}
+                  passcode={meetingPasscode}
+                  onPasscodeChange={setMeetingPasscode}
+                  showOnDashboard={meetingShowOnDashboard}
+                  onShowOnDashboardChange={setMeetingShowOnDashboard}
+                  leadMinutes={meetingLeadMinutes}
+                  onLeadMinutesChange={setMeetingLeadMinutes}
+                  isRecurring={isRecurringSeries}
+                  errors={errors}
+                />
                 <ReminderField
                   value={reminderDays}
                   onChange={setReminderDays}

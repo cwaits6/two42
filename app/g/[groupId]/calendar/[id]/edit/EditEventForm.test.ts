@@ -7,10 +7,12 @@ import type { Event } from "@/lib/types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const update = vi.fn();
+const remove = vi.fn();
+let search = new URLSearchParams();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => search,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
@@ -22,17 +24,32 @@ vi.mock("@/components/events/ReminderField", () => ({
   ReminderField: ({ onChange }: { onChange: (days: number) => void }) =>
     createElement("button", { type: "button", id: "reminder", onClick: () => onChange(0) }),
 }));
-vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({
-    from: () => ({
-      update: (row: unknown) => {
-        update(row);
-        const chain = { eq: () => chain, select: async () => ({ data: [{ id: "e1" }], error: null }) };
-        return chain;
-      },
-    }),
-  }),
+// The dialog's own choices are covered by its test; this stands in for confirming it.
+vi.mock("./DeleteEventDialog", () => ({
+  DeleteEventDialog: ({ onDeleteAll }: { onDeleteAll: () => Promise<void> }) =>
+    createElement("button", { type: "button", id: "confirm-delete", onClick: () => onDeleteAll() }),
 }));
+vi.mock("@/lib/supabase/client", () => {
+  const chain = {
+    eq: () => chain,
+    not: () => chain,
+    select: async () => ({ data: [{ id: "e1" }], error: null }),
+  };
+  return {
+    createClient: () => ({
+      from: () => ({
+        update: (row: unknown) => {
+          update(row);
+          return chain;
+        },
+        delete: () => {
+          remove();
+          return chain;
+        },
+      }),
+    }),
+  };
+});
 
 const { EditEventForm } = await import("./EditEventForm");
 
@@ -61,7 +78,11 @@ const event = {
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
-beforeEach(() => update.mockReset());
+beforeEach(() => {
+  update.mockReset();
+  remove.mockReset();
+  search = new URLSearchParams();
+});
 
 afterEach(() => {
   if (mounted) {
@@ -155,5 +176,76 @@ describe("EditEventForm reminder", () => {
     expect(container.querySelector("#reminder")).toBeNull();
     await submit();
     expect(update.mock.calls[0][0]).not.toHaveProperty("reminder_days_before");
+  });
+});
+
+// A date of a weekly series saved on its own, with a meeting link it can no longer use.
+const moved = {
+  ...event,
+  series_id: "s1",
+  series_occurrence_date: "2026-11-05T18:00:00.000Z",
+  meeting_url: "not a link",
+} as unknown as Event;
+
+describe("EditEventForm on a moved date", () => {
+  it("offers no online meeting and saves none: it follows its series", async () => {
+    const { container, submit } = await mount(moved);
+    expect(container.querySelector("#meeting_url")).toBeNull();
+    await submit();
+    expect(update).toHaveBeenCalledOnce();
+    const row = update.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.keys(row).filter((key) => key.startsWith("meeting_"))).toEqual([]);
+  });
+
+  it("deletes the date by cancelling it, so the series date it replaced stays gone", async () => {
+    const { container } = await mount(moved);
+    await act(async () => container.querySelector<HTMLElement>("#confirm-delete")!.click());
+    expect(remove).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({ is_cancelled: true });
+  });
+
+  it("still deletes a one-off event", async () => {
+    const { container } = await mount();
+    await act(async () => container.querySelector<HTMLElement>("#confirm-delete")!.click());
+    expect(remove).toHaveBeenCalledOnce();
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe("EditEventForm on every date of a repeating event", () => {
+  // Weekly from Wednesday 3 March 2027, 7 to 8 pm, opened from 17 March, after the spring change.
+  const series = {
+    ...event,
+    start_time: "2027-03-04T01:00:00.000Z",
+    end_time: "2027-03-04T02:00:00.000Z",
+    recurrence_frequency: "weekly",
+    recurrence_interval: 1,
+    recurrence_end_mode: "never",
+  } as unknown as Event;
+
+  function type(input: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("keeps the series' first date when the time is changed from a later date", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { container, submit } = await mount(series);
+    await act(async () => type(container.querySelector<HTMLInputElement>("#start_time")!, "2027-03-17T18:00"));
+    await submit();
+    expect(update.mock.calls[0][0]).toMatchObject({
+      start_time: "2027-03-04T00:00:00.000Z",
+      end_time: "2027-03-04T01:00:00.000Z",
+    });
+  });
+
+  it("writes no time when only the title is changed", async () => {
+    search = new URLSearchParams({ occurrence: "2027-03-18T00:00:00.000Z" });
+    const { submit } = await mount(series);
+    await submit();
+    const row = update.mock.calls[0][0] as Record<string, unknown>;
+    expect(row).not.toHaveProperty("start_time");
+    expect(row).not.toHaveProperty("end_time");
   });
 });
