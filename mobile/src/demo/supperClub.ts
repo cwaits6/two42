@@ -12,6 +12,7 @@ import { isReplyStatus } from "@/shared/supperLabels";
 import { formatAddress, partyName } from "@/shared/supperParty";
 import { dayKey } from "@/shared/zone";
 
+import type { DemoDeletions } from "./deletion";
 import { DEMO_ADMIN_ID } from "./photos";
 import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE } from "./seedPeople";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
@@ -49,6 +50,8 @@ type Store = Omit<RotationData, "parties" | "members" | "dates" | "suppers" | "s
   seats: { table_id: string; party_id: string; left_at: string | null }[];
   suppers: (SupperRow & { rotation_id: string })[];
   feedLinks: Set<string>;
+  /** Accounts deleted since the seed, whom no list of people names. */
+  deleted: Set<string>;
 };
 
 function daysFromToday(days: number, time: string): string {
@@ -169,10 +172,30 @@ function seed(): Store {
       { supper_id: suppers[2].id, party_id: mockingham, item: "Salad" },
     ],
     feedLinks: new Set(),
+    deleted: new Set(),
   };
 }
 
-export const DEMO_SUPPER_ACCOUNTS = () => ACCOUNTS;
+export const DEMO_SUPPER_ACCOUNTS = (store: Store) => ACCOUNTS.filter((p) => !store.deleted.has(p.id));
+
+/**
+ * Deletes an account's replies and calendar link, and its sign-ups unless someone else signed up
+ * with it: a shared sign-up, with its address and food notes, stays with that person.
+ */
+function forgetSupperAccount(store: Store, profileId: string): void {
+  store.deleted.add(profileId);
+  store.replies = store.replies.filter((r) => r.profile_id !== profileId);
+  store.feedLinks.delete(profileId);
+  store.members = store.members.filter((m) => m.profile_id !== profileId);
+  const gone = new Set(store.parties.filter((p) => !store.members.some((m) => m.party_id === p.id)).map((p) => p.id));
+  store.parties = store.parties.filter((p) => !gone.has(p.id));
+  store.addresses = store.addresses.filter((a) => !gone.has(a.party_id));
+  store.notes = store.notes.filter((n) => !gone.has(n.party_id));
+  store.unavailable = store.unavailable.filter((u) => !gone.has(u.party_id));
+  store.seats = store.seats.filter((seat) => !gone.has(seat.party_id));
+  store.contributions = store.contributions.filter((c) => !gone.has(c.party_id));
+  for (const supper of store.suppers) if (supper.host_party_id && gone.has(supper.host_party_id)) supper.host_party_id = null;
+}
 
 const ACCOUNTS = [
   ...DEMO_PEOPLE.filter((p) => p.email),
@@ -188,12 +211,15 @@ const personOf = (p: (typeof ACCOUNTS)[number]): Person => ({
 });
 
 /** Fixture Supper club for the simulator checks: reads give each person what row security would, and writes change it. */
-export function createDemoSupper(me: () => string, store: Store = seed()): SupperBackend {
+export function createDemoSupper(me: () => string, store: Store = seed(), deletions?: DemoDeletions): SupperBackend {
+  deletions?.onDelete((profileId) => forgetSupperAccount(store, profileId));
+  const accounts = () => DEMO_SUPPER_ACCOUNTS(store);
   // Counts up only: a withdrawn party leaves the list, and its id must not be given out again.
   let partyCount = store.parties.length;
   const refused = (action: string) => ({ ok: false as const, message: failureMessage(action) });
   const groupPeople = (groupId: string) =>
-    ACCOUNTS.filter((p) => p.groups.some((g) => g.id === groupId))
+    accounts()
+      .filter((p) => p.groups.some((g) => g.id === groupId))
       .map(personOf)
       .sort((a, b) => a.name.localeCompare(b.name));
   const partyOf = (rotationId: string, profileId: string) =>
@@ -256,7 +282,7 @@ export function createDemoSupper(me: () => string, store: Store = seed()): Suppe
       const mine = partyOf(rotation.id, viewer.userId);
       if (rotation.status === "open") {
         if (dayKey(new Date().toISOString(), ZONE) > rotation.signup_closes_on) return { ...none, data };
-        const self = ACCOUNTS.find((p) => p.id === viewer.userId);
+        const self = accounts().find((p) => p.id === viewer.userId);
         const home = DEMO_HOUSEHOLDS.find((h) => h.id === self?.family_id);
         return { ...none, data, groupPeople: people, prefill: home && !mine ? addressFields(home) : NO_ADDRESS };
       }
@@ -264,7 +290,7 @@ export function createDemoSupper(me: () => string, store: Store = seed()): Suppe
       return {
         ...none,
         data,
-        tablePeople: ACCOUNTS.filter((p) => named.has(p.id)).map(personOf).sort((a, b) => a.name.localeCompare(b.name)),
+        tablePeople: accounts().filter((p) => named.has(p.id)).map(personOf).sort((a, b) => a.name.localeCompare(b.name)),
         groupPeople: !mine && rotation.status === "published" ? people : null,
         hasFeedLink: store.feedLinks.has(viewer.userId),
       };
@@ -429,7 +455,7 @@ export function createDemoSupper(me: () => string, store: Store = seed()): Suppe
       const address = store.addresses.find((a) => a.party_id === supper.host_party_id);
       const reply = store.replies.find((r) => r.supper_id === supper.id && r.profile_id === viewer.userId)?.status;
       const hosts = supper.host_party_id
-        ? peopleOf(store, supper.host_party_id).map((profileId) => ACCOUNTS.find((p) => p.id === profileId)?.first_name ?? "")
+        ? peopleOf(store, supper.host_party_id).map((profileId) => accounts().find((p) => p.id === profileId)?.first_name ?? "")
         : [];
       return {
         startsAt: supper.starts_at,

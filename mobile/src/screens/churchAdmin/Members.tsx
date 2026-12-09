@@ -2,6 +2,7 @@ import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import type { SearchBarCommands } from "react-native-screens";
 
 import { useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
@@ -30,8 +31,10 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { deleteMemberHref } from "./DeleteAccountReview";
 import { confirmRoleChange } from "./memberActions";
 import { editMemberHref, MemberDetail, memberHref } from "./MemberDetail";
+import { memberNotice } from "./memberNotice";
 
 const ROUTE = "/profile/admin/members";
 
@@ -111,6 +114,12 @@ function List() {
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchPeople(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
+  // The native field keeps its text unless told; "Clear search" clears both.
+  const searchBar = useRef<SearchBarCommands>(null);
+  const clearSearch = () => {
+    searchBar.current?.clearText();
+    setQuery("");
+  };
   const [role, setRole] = useState<RoleFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
@@ -126,13 +135,23 @@ function List() {
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
+      // A deletion begun from Groups lands on a fresh list, so its result is taken on the first focus too.
+      const left = memberNotice.take();
+      if (left) {
+        setNotice(left);
+        selection.clear();
+      }
       if (shown.current) again.current();
       shown.current = true;
+      // selection.clear keeps one identity.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
 
   const data = state.status === "ready" ? state.data : null;
   const rows = useMemo(() => (data ? toMemberRows(data.members, data.invited) : []), [data]);
+  // A pending row's status hides whether they can sign in, which the delete wording turns on.
+  const withoutLogin = useMemo(() => new Set(data?.members.filter((m) => m.has_login === false).map((m) => m.id)), [data]);
   const counts = statusCounts(rows, { query, role });
   const visible = filterMemberRows(rows, { query, role, status });
   const searching = query.trim() !== "";
@@ -172,6 +191,15 @@ function List() {
                     }
                   },
                 ),
+            },
+          ]
+        : []),
+      ...(actions.includes("delete")
+        ? [
+            {
+              label: withoutLogin.has(id) ? "Delete member" : "Delete account",
+              destructive: true,
+              run: () => router.push(deleteMemberHref(id, withoutLogin.has(id))),
             },
           ]
         : []),
@@ -220,7 +248,7 @@ function List() {
         ) : filtering ? (
           <Empty message="No members match those filters." action={{ label: "Clear filters", onPress: clearFilters }} />
         ) : (
-          <Empty message="No members match that search." action={{ label: "Clear search", onPress: () => setQuery("") }} />
+          <Empty message="No members match that search." action={{ label: "Clear search", onPress: clearSearch }} />
         )
       ) : (
         <RowGroup>
@@ -251,6 +279,7 @@ function List() {
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
             onCancelButtonPress: () => setQuery(""),
+            ref: searchBar,
           },
         }}
       />

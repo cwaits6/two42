@@ -147,8 +147,10 @@ describe("Church admin", () => {
     expect(await screen.findByLabelText("Requests, 3 waiting")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Members"));
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/members");
-    await fireEvent.press(screen.getByLabelText("Households, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/admin/families");
+    await fireEvent.press(screen.getByLabelText("Households"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/households");
+    await fireEvent.press(screen.getByLabelText("Usage, On the web"));
+    expect(openWeb).toHaveBeenCalledWith("/admin/usage");
   });
 });
 
@@ -271,21 +273,41 @@ describe("Members", () => {
     const alert = answerAlerts("Move to pending");
     await render(<Members />);
     await fireEvent.press(await screen.findByLabelText("More actions for Ann Lee"));
-    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Move to pending", "Cancel"]);
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Move to pending", "Delete account", "Cancel"]);
     expect(alert.mock.calls[0][0]).toBe("Move Ann Lee back to pending?");
     await waitFor(() => expect(b.setChurchRole).toHaveBeenCalledWith(admin, "p1", "pending"));
     expect(await screen.findByText("Role changed.")).toBeTruthy();
   });
 
-  it("offers only Edit on the viewer's own row and on someone pending, and nothing on an invite", async () => {
+  it("offers only Edit on the viewer's own row, no Move to pending for someone pending, and nothing on an invite", async () => {
     b.churchPeople.mockResolvedValue(people());
     const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
     await render(<Members />);
     await fireEvent(await screen.findByTestId("member-me"), "longPress");
     expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Cancel"]);
     await fireEvent.press(screen.getByLabelText("More actions for Piper Pendingly"));
-    expect(sheet.mock.calls[1][0].options).toEqual(["Edit", "Cancel"]);
+    expect(sheet.mock.calls[1][0].options).toEqual(["Edit", "Delete account", "Cancel"]);
     expect(screen.queryByLabelText("More actions for Quinn Invitedson")).toBeNull();
+  });
+
+  it("opens the Delete account review from a row's menu, naming someone without an account Delete member", async () => {
+    b.churchPeople.mockResolvedValue(people());
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    await render(<Members />);
+    await fireEvent.press(await screen.findByLabelText("More actions for Rowan Nologin"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Delete member", "Cancel"]);
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/profile/admin/members/delete/[id]", params: { id: "p3", noAccount: "1" } });
+  });
+
+  it("still says Delete member for someone without an account who was moved to pending", async () => {
+    const pendingNoLogin = people();
+    pendingNoLogin.members[3] = { ...pendingNoLogin.members[3], role: "pending" };
+    b.churchPeople.mockResolvedValue(pendingNoLogin);
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    await render(<Members />);
+    await fireEvent.press(await screen.findByLabelText("More actions for Rowan Nologin"));
+    expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Delete member", "Cancel"]);
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/profile/admin/members/delete/[id]", params: { id: "p3", noAccount: "1" } });
   });
 
   it("opens Invite member from the header", async () => {
@@ -297,6 +319,18 @@ describe("Members", () => {
 });
 
 describe("a member's page", () => {
+  it("offers Delete account for someone else, never for the church admin themself", async () => {
+    b.churchMember.mockResolvedValue(detail());
+    const other = await render(<MemberDetail memberId="p1" />);
+    await fireEvent.press(await screen.findByLabelText("Delete account"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/profile/admin/members/delete/[id]", params: { id: "p1" } });
+    await other.unmount();
+    b.churchMember.mockResolvedValue(detail({ profile: profile("me", "Local", "Admin"), role: "admin" }));
+    await render(<MemberDetail memberId="me" />);
+    await screen.findByText("Local Admin");
+    expect(screen.queryByLabelText("Delete account")).toBeNull();
+  });
+
   it("changes a role from the menu after the web's question", async () => {
     b.churchMember.mockResolvedValue(detail());
     b.setChurchRole.mockResolvedValue({ ok: true });

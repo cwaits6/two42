@@ -1,7 +1,11 @@
 import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm";
 import type { NameParts } from "@/shared/names";
 
+import type { LeaderRoster } from "@/shared/groupLeaders";
+
 import type { WriteResult } from "./backend";
+import type { ChurchGroup, ChurchGroupRow } from "./churchAdminGroups";
+import type { MemberDeleted, MemberDeletionReview } from "./churchAdminDeletion";
 import type { JoinRequest, ReviewResult } from "./peopleBackend";
 import type { OwnProfile, ProfileUpdate, UserRole, Viewer } from "./types";
 
@@ -78,4 +82,15 @@ export type ChurchAdminBackend = {
   saveChurchMember(viewer: Viewer, memberId: string, save: MemberSave): Promise<MemberSaved>;
   /** Sends the web's invite email through the web route. */
   invitePerson(input: InvitePersonInput): Promise<InviteSent>;
+  churchGroups(viewer: Viewer): Promise<ChurchGroupRow[]>;
+  /** Null when the church has no such group. */
+  churchGroup(viewer: Viewer, groupId: string): Promise<ChurchGroup | null>;
+  groupLeaderRoster(viewer: Viewer, groupId: string): Promise<LeaderRoster>;
+  /** `inGroup` promotes a member in place; anyone else joins the group as a leader. */
+  addGroupLeader(viewer: Viewer, groupId: string, profileId: string, inGroup: boolean): Promise<WriteResult>;
+  removeGroupLeader(viewer: Viewer, groupId: string, profileId: string): Promise<WriteResult>;
+  /** What deleting someone's account removes and leaves, read from the web route that deletes it. */
+  memberDeletionReview(memberId: string): Promise<MemberDeletionReview>;
+  /** One delete request, never repeated by itself. */
+  deleteMember(memberId: string): Promise<MemberDeleted>;
 };

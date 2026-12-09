@@ -1,8 +1,11 @@
 # Signs in to the demo build as EMAIL and walks Church admin. ROLE is "member", "leader" or
 # "admin". The church admin opens Requests from Home's To do and approves and declines an access
 # request, then from the profile menu's Church admin row finds a person waiting for approval in
-# Members, approves them, edits their email, and invites someone new. A member and a leader find no
-# church requests in To do and no Church admin row. SHOT names the screenshots.
+# Members, approves them, edits their email, and invites someone new. It opens the Delete account
+# review for a member and cancels at the alert, then opens Groups, a group, Manage leaders, Add
+# leader and Add group, and last Households, a household, Edit on someone listed without an
+# account, and Edit household. A member and a leader find no church requests in To do and no
+# Church admin row. SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - retry:
@@ -203,3 +206,129 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-13-invite-sent
       - tapOn: "Cancel"
+      # The Delete account review reads what goes and stays; the flow stops at the system alert.
+      - scrollUntilVisible:
+          element:
+            id: "member-menu-a0000000-0000-0000-0000-000000000111"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-menu-a0000000-0000-0000-0000-000000000111"
+      - tapOn: "Delete account"
+      - extendedWaitUntil:
+          visible: "What goes"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-14-delete-review
+      - scrollUntilVisible:
+          element:
+            id: "delete-member-confirm"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "delete-member-confirm"
+      - extendedWaitUntil:
+          visible: "This permanently deletes them from the church, and you can't undo it."
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-15-delete-confirm
+      - tapOn: "Cancel"
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "admin-groups"
+      - extendedWaitUntil:
+          visible:
+            id: "admin-group-c0000000-0000-0000-0000-00000000000a"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-16-groups
+      - tapOn:
+          id: "admin-group-c0000000-0000-0000-0000-00000000000a"
+      - extendedWaitUntil:
+          visible:
+            id: "admin-group-leaders"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-17-group
+      - tapOn:
+          id: "admin-group-leaders"
+      - extendedWaitUntil:
+          visible:
+            id: "leaders-add"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-18-leaders
+      - tapOn:
+          id: "leaders-add"
+      - extendedWaitUntil:
+          # Each row reads as one label, "<name>, In this group".
+          visible: ".*, In this group"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-19-add-leader
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "BackButton"
+      - tapOn: "Add group"
+      - extendedWaitUntil:
+          visible:
+            id: "group-name"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-20-add-group
+      - tapOn: "Cancel"
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "admin-households"
+      - extendedWaitUntil:
+          visible: "\\d+ households"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-21-households
+      - scrollUntilVisible:
+          element:
+            id: "household-f0000000-0000-0000-0000-000000000001"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "household-f0000000-0000-0000-0000-000000000001"
+      - scrollUntilVisible:
+          element:
+            id: "household-edit"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-22-household
+      - tapOn:
+          id: "listed-menu-d0000000-0000-0000-0000-000000000003"
+      - tapOn: "Edit"
+      - extendedWaitUntil:
+          visible:
+            id: "person-first_name"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-23-edit-person
+      - tapOn: "Cancel"
+      - scrollUntilVisible:
+          element:
+            id: "household-edit"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "household-edit"
+      - extendedWaitUntil:
+          visible: "Household name \\*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-24-edit-household
+      - tapOn: "Cancel"
+      - tapOn:
+          id: "BackButton"
+      - tapOn:
+          id: "BackButton"

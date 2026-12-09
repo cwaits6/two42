@@ -8,8 +8,8 @@ export type AdminSection = { key: string; label: string; icon: SFSymbol } & ({ r
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { key: "members", label: "Members", icon: "person.2", route: "/profile/admin/members" },
-  { key: "households", label: "Households", icon: "house", web: "/admin/families" },
-  { key: "groups", label: "Groups", icon: "person.3", web: "/admin/groups" },
+  { key: "households", label: "Households", icon: "house", route: "/profile/admin/households" },
+  { key: "groups", label: "Groups", icon: "person.3", route: "/profile/admin/groups" },
   { key: "requests", label: "Requests", icon: "tray", route: "/profile/admin/requests" },
   { key: "usage", label: "Usage", icon: "chart.bar", web: "/admin/usage" },
   { key: "settings", label: "Church settings", icon: "gearshape", web: "/admin/settings" },

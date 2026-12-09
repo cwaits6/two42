@@ -19,6 +19,7 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { deleteMemberHref } from "./DeleteAccountReview";
 import { chooseRole, confirmRoleChange } from "./memberActions";
 
 export const MEMBER_ROUTE = "/profile/admin/members/[id]";
@@ -137,6 +138,14 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
         </Card>
       )}
       <Button kind="secondary" label="Edit member" onPress={() => router.push(editMemberHref(memberId))} testID="member-edit" />
+      {member.profile.id !== viewer.userId ? (
+        <Button
+          kind="danger"
+          label={member.hasLogin ? "Delete account" : "Delete member"}
+          onPress={() => router.push(deleteMemberHref(memberId, !member.hasLogin))}
+          testID="member-delete"
+        />
+      ) : null}
     </View>
   );
 }

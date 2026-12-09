@@ -25,6 +25,7 @@ import { personName, spouseFirstName } from "@/shared/servingDisplay";
 
 import { servingTally } from "@/data/servingTeamReads";
 
+import type { DemoDeletions } from "./deletion";
 import { demoStoredPhoto } from "./photos";
 import { DEMO_GROUPS, DEMO_PEOPLE } from "./seedPeople";
 
@@ -128,7 +129,11 @@ const SEEDED: DemoServingPeople = {
   },
 };
 
-export function createDemoServing(me: () => string, people: DemoServingPeople = SEEDED): ServingBackend {
+export function createDemoServing(
+  me: () => string,
+  people: DemoServingPeople = SEEDED,
+  deletions?: DemoDeletions,
+): ServingBackend {
   const named = (profileId: string): ServingPerson => ({ id: profileId, ...people.name(profileId) });
   // Each backend holds its own copy, so a session's changes to teams start from the seed.
   let teamRows = TEAMS.map((t) => ({ ...t }));
@@ -164,6 +169,20 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
     stored(upcoming[0], AVA, [AVA, NOAH]),
     stored(upcoming[2], CHLOE, [CHLOE]),
   ];
+
+  const deleted = new Set<string>();
+  // As the server's delete does: a date shared with someone stays with them, and one left with nobody
+  // goes if it is still to come or they booked it.
+  deletions?.onDelete((profileId) => {
+    deleted.add(profileId);
+    for (const teamId of Object.keys(rosters)) rosters[teamId] = rosters[teamId].filter((r) => r.profile_id !== profileId);
+    signups = signups.flatMap((s) => {
+      if (s.created_by !== profileId && !s.attendeeIds.includes(profileId)) return [s];
+      const attendeeIds = s.attendeeIds.filter((a) => a !== profileId);
+      if (attendeeIds.length) return [{ ...s, attendeeIds, created_by: s.created_by === profileId ? attendeeIds[0] : s.created_by }];
+      return s.service_date >= today() || s.created_by === profileId ? [] : [{ ...s, attendeeIds }];
+    });
+  });
 
   const inGroup = (groupId: string) =>
     teamRows.filter((t) => t.group_id === groupId).sort((a, b) => a.display_order - b.display_order);
@@ -305,7 +324,7 @@ export function createDemoServing(me: () => string, people: DemoServingPeople = 
         .map((r) => ({ ...rosterPerson(r.profile_id), is_leader: r.is_leader }))
         .sort((a, b) => (a.is_leader !== b.is_leader ? (a.is_leader ? -1 : 1) : byName(a, b)));
       const candidates = groupMembers(group.groupId)
-        .filter((p) => !onTeam.has(p.id))
+        .filter((p) => !onTeam.has(p.id) && !deleted.has(p.id))
         .map((p) => rosterPerson(p.id))
         .sort(byName);
       return { members, candidates, hiddenCount: 0 };

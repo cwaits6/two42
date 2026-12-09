@@ -13,10 +13,11 @@ import type {
 import { invitedNotSignedUp } from "@/data/churchAdminRows";
 import type { JoinRequest, ReviewResult } from "@/data/peopleBackend";
 import type { OwnProfile, UserRole, Viewer } from "@/data/types";
+import { deletionCopy, type DeletionSummary, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
 import { validateInvitePerson } from "@/shared/inviteForm";
-import type { NameParts } from "@/shared/names";
+import { displayName, type NameParts } from "@/shared/names";
 import { normalizeEmail } from "@/shared/sanitize";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,11 +32,11 @@ export type DemoChurchAdminHooks = {
   /** The church's accounts, with names as each profile has them now. */
   people: () => { id: string; email: string | null; name: NameParts; hasLogin: boolean }[];
   saveEmail: (id: string, email: string | null) => void;
-  /** A seeded account's profile as its reads return it. */
+  /** Any account's profile as its reads return it, the demo's own people included. */
   profileOf: (id: string) => OwnProfile;
   households: () => HouseholdChoice[];
   householdAddress: (id: string) => { address_line1: string | null; city: string | null } | null;
-  /** Writes a seeded account's profile changes, for the backend's other reads of it. */
+  /** Writes any account's profile changes, for the backend's other reads of it. */
   saveProfile: (id: string, save: MemberSave) => void;
   groups: () => { id: string; name: string }[];
   joinRequests: (groupId: string) => Promise<JoinRequest[]>;
@@ -43,8 +44,20 @@ export type DemoChurchAdminHooks = {
   groupRequests: () => { id: string; name: string; by: string }[];
   groupRequestDecided: (id: string, approved: boolean) => void;
   named: (id: string) => NameParts;
+  /** What deleting this account would leave: its funds, the groups it leads alone, and its household's fate. */
+  deletionOutcome: (id: string) => {
+    fundsPassedOn: number;
+    fundsNeedingRecipient: number;
+    groupsLosingLeader: number;
+    household: DeletionSummary["household"];
+  };
+  /** Shared with sign-in, so a deleted account cannot sign in again. */
+  deletedAccounts: Set<string>;
+  /** Deletes the account and what it holds, as the review's copy says. */
+  deleteAccount: (id: string) => void;
 };
 
+/** `profile` is as the person was added; their edits are the backend's, as everyone else's are. */
 type Held = { profile: OwnProfile; email: string | null; hasLogin: boolean };
 
 const blankProfile = (id: string, first: string, last: string): OwnProfile => ({
@@ -77,7 +90,19 @@ const blankProfile = (id: string, first: string, last: string): OwnProfile => ({
 
 const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
 
-export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): ChurchAdminBackend {
+type GroupsPart = "churchGroups" | "churchGroup" | "groupLeaderRoster" | "addGroupLeader" | "removeGroupLeader";
+
+export type DemoChurchAdmin = {
+  backend: Omit<ChurchAdminBackend, GroupsPart>;
+  /** A church role as this store holds it, for the backend's other reads of who is approved. */
+  roleOf: (id: string) => UserRole;
+  /** The demo's own people who can sign in, pending ones included. */
+  ownAccounts: () => string[];
+  /** One of the demo's own people with their email, or undefined for anyone else. */
+  ownAccount: (id: string) => { profile: OwnProfile; email: string | null } | undefined;
+};
+
+export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): DemoChurchAdmin {
   const access: (AccessRequest & { status: "pending" | "approved" | "denied" })[] = [
     { id: "9a000000-0000-0000-0000-000000000001", name: "Nora Testwell", email: "nora.testwell@example.test", message: "We visited last Sunday and would love to join.", created_at: ago(1), status: "pending" },
     { id: "9a000000-0000-0000-0000-000000000002", name: "Owen Fauxley", email: "owen.fauxley@example.test", message: null, created_at: ago(3), status: "pending" },
@@ -94,26 +119,22 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     [DEMO_NO_ACCOUNT_PERSON, "member"],
   ]);
   const emails = new Map<string, string | null>();
+  // Accounts a church admin deleted, which every read here then leaves out.
+  const deleted = hooks.deletedAccounts;
   let serial = access.length;
 
   const isAdmin = (viewer: Viewer) => viewer.role === "admin";
   const roleOf = (id: string): UserRole => roles.get(id) ?? "member";
-  const seeded = () => hooks.people().filter((p) => !own.has(p.id));
+  const seeded = () => hooks.people().filter((p) => !own.has(p.id) && !deleted.has(p.id));
   const emailOf = (id: string): string | null =>
     emails.has(id) ? emails.get(id)! : (own.get(id)?.email ?? seeded().find((p) => p.id === id)?.email ?? null);
-  const exists = (id: string) => own.has(id) || seeded().some((p) => p.id === id);
+  const exists = (id: string) => !deleted.has(id) && (own.has(id) || seeded().some((p) => p.id === id));
   const members = (): ChurchMember[] => [
     ...seeded().map((p) => ({ id: p.id, ...p.name, preferred_name: p.name.preferred_name ?? null, suffix: p.name.suffix ?? null, email: emailOf(p.id), role: roleOf(p.id), has_login: p.hasLogin })),
-    ...[...own.values()].map(({ profile, hasLogin }) => ({
-      id: profile.id,
-      first_name: profile.first_name,
-      last_name: profile.last_name,
-      preferred_name: profile.preferred_name,
-      suffix: profile.suffix,
-      email: emailOf(profile.id),
-      role: roleOf(profile.id),
-      has_login: hasLogin,
-    })),
+    ...[...own.values()].filter(({ profile }) => !deleted.has(profile.id)).map(({ profile: { id }, hasLogin }) => {
+      const { first_name, last_name, preferred_name, suffix } = hooks.profileOf(id);
+      return { id, first_name, last_name, preferred_name, suffix, email: emailOf(id), role: roleOf(id), has_login: hasLogin };
+    }),
   ];
   const pending = () => access.filter((r) => r.status === "pending");
   const refused = (message: string, gone = false): ReviewResult => ({ ok: false, message, gone });
@@ -126,7 +147,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     return { ok: true };
   };
 
-  return {
+  const backend: Omit<ChurchAdminBackend, GroupsPart> = {
     async churchRequestsWaiting(viewer) {
       if (!isAdmin(viewer)) return 0;
       const join = await Promise.all(hooks.groups().map((g) => hooks.joinRequests(g.id)));
@@ -173,7 +194,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     async churchMember(viewer, memberId) {
       if (!isAdmin(viewer) || !exists(memberId)) return null;
       const held = own.get(memberId);
-      const profile = held ? held.profile : hooks.profileOf(memberId);
+      const profile = hooks.profileOf(memberId);
       return {
         profile: { ...profile },
         role: roleOf(memberId),
@@ -209,10 +230,36 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
         hooks.saveEmail(memberId, next);
       }
       const { email: _, ...profile } = save;
-      const held = own.get(memberId);
-      if (held) held.profile = { ...held.profile, ...profile };
-      else hooks.saveProfile(memberId, profile);
+      hooks.saveProfile(memberId, profile);
       return { ok: true };
+    },
+
+    async memberDeletionReview(memberId) {
+      if (!exists(memberId)) return { kind: "gone", message: "That account is already deleted." };
+      const admins = members().filter((m) => m.role === "admin").length;
+      if (roleOf(memberId) === "admin" && admins <= 1) return { kind: "refused", message: LAST_CHURCH_ADMIN_MESSAGE.other };
+      const name = displayName(members().find((m) => m.id === memberId));
+      const { household, ...counts } = hooks.deletionOutcome(memberId);
+      return {
+        kind: "review",
+        copy: deletionCopy(
+          {
+            name,
+            lastChurchAdmin: false,
+            platformOperator: false,
+            groupContent: { kind: "counts", ...counts },
+            household,
+          },
+          "other",
+        ),
+      };
+    },
+
+    async deleteMember(memberId) {
+      if (memberId === adminId) return { kind: "failed", message: failureMessage("delete this account", 403) };
+      if (!exists(memberId)) return { kind: "gone", message: "That account is already deleted." };
+      hooks.deleteAccount(memberId);
+      return { kind: "deleted", notice: null };
     },
 
     async invitePerson(input) {
@@ -238,6 +285,16 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
         status: "approved",
       });
       return { ok: true };
+    },
+  };
+
+  return {
+    backend,
+    roleOf,
+    ownAccounts: () => [...own.values()].filter(({ profile, hasLogin }) => hasLogin && !deleted.has(profile.id)).map(({ profile }) => profile.id),
+    ownAccount: (id) => {
+      const held = deleted.has(id) ? undefined : own.get(id);
+      return held && { profile: held.profile, email: emailOf(id) };
     },
   };
 }

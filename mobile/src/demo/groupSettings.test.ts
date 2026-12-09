@@ -5,6 +5,8 @@ const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((g) => g.id);
 const LEADER = "zoe.dummyfield@example.test";
 const MEMBER = "henry.mockingham@example.test";
 const HENRY = "a0000000-0000-0000-0000-000000000111";
+// The profile the demo gives Silas Mockford when his request to join Group B is approved; he has no email.
+const SILAS = "9b000000-0000-0000-0001-000000000003";
 
 async function signIn(email: string) {
   const backend = createDemoBackend();
@@ -46,6 +48,15 @@ describe("demo group settings", () => {
     const caleb = people.find((p) => p.name === "Caleb Dummyfield")!;
     await expect(backend.savePermissions(viewer, GROUP_B, caleb.id, [], new Set(["calendar", "announcements"]))).resolves.toEqual({ ok: true });
     expect((await backend.groupPermissions(viewer, GROUP_B)).find((p) => p.id === caleb.id)?.permissions).toEqual(["calendar", "announcements"]);
+  });
+
+  it("lists an approved member without an email as having a login, and saves their permissions", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    const silas = (await backend.joinRequests(viewer, GROUP_B)).requests.find((r) => r.first_name === "Silas")!;
+    expect(await backend.reviewJoinRequest(silas.id, true)).toEqual({ ok: true });
+    expect((await backend.groupPermissions(viewer, GROUP_B)).some((p) => p.id === SILAS)).toBe(true);
+    await expect(backend.savePermissions(viewer, GROUP_B, SILAS, [], new Set(["calendar"]))).resolves.toEqual({ ok: true });
+    expect((await backend.groupPermissions(viewer, GROUP_B)).find((p) => p.id === SILAS)?.permissions).toEqual(["calendar"]);
   });
 
   it("changes only the permissions that differ from what the save started from", async () => {
