@@ -215,9 +215,10 @@ function Form() {
           Cancel
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
+      {/* The count is in the preview and the confirmation: in the header it leaves the title no room. */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button variant="done" disabled={sending || reading || selected.length === 0} onPress={send}>
-          {sending ? "Sending…" : invitesLabel(selected.length)}
+          {sending ? "Sending…" : "Send"}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
@@ -253,6 +254,9 @@ function Form() {
               </Text>
               <Text variant="callout" color={colors.muted}>
                 Email column: {emailColumn}
+              </Text>
+              <Text variant="callout" color={colors.muted} testID="import-selected">
+                {selected.length} selected to invite.
               </Text>
               <Text variant="callout" color={colors.muted}>
                 Send up to {MAX_BULK_INVITES} invites at a time.

@@ -238,15 +238,15 @@ describe("Import members", () => {
     expect(screen.getByTestId("import-summary").props.children.join("")).toBe("3 contacts found: 2 new, 1 already joined");
     expect(screen.getByText("Email column: Email")).toBeTruthy();
     expect(screen.getByLabelText("Bo Joined, bo@example.com, Already a member").props.accessibilityState).toEqual({ checked: false, disabled: true });
-    expect(screen.getByText("Send 2 invites")).toBeTruthy();
+    expect(screen.getByTestId("import-selected").props.children.join("")).toBe("2 selected to invite.");
   });
 
   it("asks first, then sends once however often Send is tapped, and shows the web's result", async () => {
     await chooseFile();
     let finish: (value: { ok: true; sent: number; skipped: number; errors: string[] }) => void = () => {};
     b.inviteBulk.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    await fireEvent.press(screen.getByText("Send 2 invites"));
-    await fireEvent.press(screen.getByText("Send 2 invites"));
+    await fireEvent.press(screen.getByText("Send"));
+    await fireEvent.press(screen.getByText("Send"));
     expect(alert).toHaveBeenCalledTimes(1);
     expect(alert.mock.calls[0][0]).toBe("Send 2 invites?");
     await answer("Send 2 invites");
@@ -260,7 +260,7 @@ describe("Import members", () => {
 
   it("sends nothing when the church admin cancels", async () => {
     await chooseFile();
-    await fireEvent.press(screen.getByText("Send 2 invites"));
+    await fireEvent.press(screen.getByText("Send"));
     await answer("Cancel");
     expect(b.inviteBulk).not.toHaveBeenCalled();
   });
@@ -268,7 +268,7 @@ describe("Import members", () => {
   it("refuses more than a hundred without sending", async () => {
     const many = ["Email", ...Array.from({ length: 101 }, (_, i) => `p${i}@example.com`)].join("\n");
     await chooseFile(many);
-    await fireEvent.press(screen.getByText("Send 101 invites"));
+    await fireEvent.press(screen.getByText("Send"));
     expect(alert).toHaveBeenCalledWith("Choose 100 people or fewer at a time. No invites were sent.");
     expect(b.inviteBulk).not.toHaveBeenCalled();
   });

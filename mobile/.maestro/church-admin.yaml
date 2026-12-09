@@ -1,8 +1,8 @@
 # Signs in to the demo build as EMAIL and walks Church admin. ROLE is "member", "leader" or
 # "admin". The church admin opens Requests from Home's To do and approves and declines an access
 # request, then from the profile menu's Church admin row finds a person waiting for approval in
-# Members, approves them, edits their email, invites someone new, opens Import members, and
-# exports the members to the share sheet. It opens the Delete account review for a member and
+# Members, approves them, edits their email, invites someone new, opens Import members and Files,
+# and exports the members to the share sheet. It opens the Delete account review for a member and
 # cancels at the alert, then opens Groups, a group, Manage leaders, Add leader and Add group, then
 # Households, a household, Edit on someone listed without an account, and Edit household, and
 # last switches Usage's period and changes Church settings' directory switch and time zone. A
@@ -216,6 +216,20 @@ appId: app.two42.mobile
             id: "import-choose"
           timeout: 10000
       - takeScreenshot: ${SHOT}-14-import-members
+      # Files opening proves the document picker is in the native build.
+      - tapOn:
+          id: "import-choose"
+      - extendedWaitUntil:
+          visible: "Recents|Browse|Shared"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-14b-document-picker
+      - swipe:
+          direction: DOWN
+          duration: 400
+      - extendedWaitUntil:
+          visible:
+            id: "import-choose"
+          timeout: 10000
       - tapOn: "Cancel"
       - tapOn: "Export members"
       # The share sheet names the file the demo exports.
@@ -386,6 +400,7 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
+      - takeScreenshot: ${SHOT}-28b-church-settings-scrolled
       - tapOn:
           id: "settings-time-zone"
       - extendedWaitUntil:
