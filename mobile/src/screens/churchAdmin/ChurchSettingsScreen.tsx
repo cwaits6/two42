@@ -32,7 +32,8 @@ import { useSettingSave } from "./useSettingSave";
 
 const ROUTE = "/profile/admin/settings";
 
-type NoticeProps = { viewer: Viewer; onNotice: (notice: NoticeMessage | null) => void };
+/** Each control takes `read` up as it changes and calls `onStale` to read the settings again. */
+type NoticeProps = { viewer: Viewer; onNotice: (notice: NoticeMessage | null) => void; read: object; onStale: () => void };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -45,12 +46,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function DirectorySetting({ viewer, onNotice, orgWide }: NoticeProps & { orgWide: boolean }) {
+function DirectorySetting({ viewer, onNotice, read, onStale, orgWide }: NoticeProps & { orgWide: boolean }) {
   const { value, saving, save } = useSettingSave(orgWide, {
     write: (next) => backend.saveDirectoryVisibility(viewer, next),
     saved: (next) => (next ? "Members can now see everyone in the church." : "Members now see only people who share a group with them."),
     action: "change who can see the directory",
     onNotice,
+    read,
+    onStale,
   });
   return (
     <Card>
@@ -66,18 +69,22 @@ function DirectorySetting({ viewer, onNotice, orgWide }: NoticeProps & { orgWide
   );
 }
 
-function GroupSettings({ viewer, onNotice, groups }: NoticeProps & { groups: NonNullable<ChurchSettings["groups"]> }) {
+function GroupSettings({ viewer, onNotice, read, onStale, groups }: NoticeProps & { groups: NonNullable<ChurchSettings["groups"]> }) {
   const discovery = useSettingSave(groups.discoveryOn, {
     write: (next) => backend.saveGroupDiscovery(viewer, next),
     saved: (next) => (next ? "Members can now find and request to join groups." : "Members now see only the groups they belong to."),
     action: "update the setting",
     onNotice,
+    read,
+    onStale,
   });
   const policy = useSettingSave<GroupCreationPolicy>(groups.policy, {
     write: (next) => backend.saveGroupCreationPolicy(viewer, next),
     saved: (next) => POLICY_COPY[next].saved,
     action: "save who can add groups",
     onNotice,
+    read,
+    onStale,
   });
   return (
     <>
@@ -106,12 +113,14 @@ function GroupSettings({ viewer, onNotice, groups }: NoticeProps & { groups: Non
   );
 }
 
-function GivingSetting({ viewer, onNotice, on }: NoticeProps & { on: boolean }) {
+function GivingSetting({ viewer, onNotice, read, onStale, on }: NoticeProps & { on: boolean }) {
   const { value, saving, save } = useSettingSave(on, {
     write: (next) => backend.saveStewardsCanManage(viewer, next),
     saved: (next) => (next ? "Members can add their own funds." : "Only leaders can add and edit funds."),
     action: "update the setting",
     onNotice,
+    read,
+    onStale,
   });
   return (
     <Card>
@@ -127,12 +136,14 @@ function GivingSetting({ viewer, onNotice, on }: NoticeProps & { on: boolean }) 
   );
 }
 
-function PrayerSetting({ viewer, onNotice, retention }: NoticeProps & { retention: PrayerRetention }) {
+function PrayerSetting({ viewer, onNotice, read, onStale, retention }: NoticeProps & { retention: PrayerRetention }) {
   const { value, saving, save } = useSettingSave<PrayerRetention>(retention, {
     write: (next) => backend.savePrayerRetention(viewer, next),
     saved: (next) => (next === "off" ? "Prayer requests will be kept." : `Prayer requests will be deleted after ${PRAYER_RETENTION_PERIODS[next]}.`),
     action: "save the prayer request setting",
     onNotice,
+    read,
+    onStale,
   });
 
   function choose(raw: string) {
@@ -173,10 +184,12 @@ function Settings({
   data,
   onNotice,
   onRetry,
+  onStale,
 }: {
   data: ChurchSettings;
   onNotice: (notice: NoticeMessage | null) => void;
   onRetry: () => void;
+  onStale: () => void;
 }) {
   const viewer = useViewer();
   const router = useRouter();
@@ -189,21 +202,21 @@ function Settings({
         {data.directoryOrgWide === null ? (
           failed("directory", "the directory setting")
         ) : (
-          <DirectorySetting viewer={viewer} onNotice={onNotice} orgWide={data.directoryOrgWide} />
+          <DirectorySetting viewer={viewer} onNotice={onNotice} read={data} onStale={onStale} orgWide={data.directoryOrgWide} />
         )}
       </Section>
       <Section title="Groups">
         {data.groups === null ? (
           failed("groups", "the group settings")
         ) : (
-          <GroupSettings viewer={viewer} onNotice={onNotice} groups={data.groups} />
+          <GroupSettings viewer={viewer} onNotice={onNotice} read={data} onStale={onStale} groups={data.groups} />
         )}
       </Section>
       <Section title="Giving">
         {data.stewardsCanManage === null ? (
           failed("giving", "the giving setting")
         ) : (
-          <GivingSetting viewer={viewer} onNotice={onNotice} on={data.stewardsCanManage} />
+          <GivingSetting viewer={viewer} onNotice={onNotice} read={data} onStale={onStale} on={data.stewardsCanManage} />
         )}
       </Section>
       <Section title="Events">
@@ -230,7 +243,7 @@ function Settings({
         {data.prayerRetention === null ? (
           failed("prayer", "the prayer request setting")
         ) : (
-          <PrayerSetting viewer={viewer} onNotice={onNotice} retention={data.prayerRetention} />
+          <PrayerSetting viewer={viewer} onNotice={onNotice} read={data} onStale={onStale} retention={data.prayerRetention} />
         )}
       </Section>
     </>
@@ -262,8 +275,8 @@ function Page() {
         <Notice notice={notice} />
         {state.status === "loading" ? <Loading label="Loading church settings" /> : null}
         {state.status === "failed" ? <Failed what="church settings" reference={state.reference} onRetry={reload} /> : null}
-        {/* Each control takes up a read that differs, unless its own save is running. */}
-        {data ? <Settings data={data} onNotice={setNotice} onRetry={reload} /> : null}
+        {/* Each control takes up every new read, unless its own save is running. */}
+        {data ? <Settings data={data} onNotice={setNotice} onRetry={reload} onStale={refresh} /> : null}
       </Screen>
     </>
   );

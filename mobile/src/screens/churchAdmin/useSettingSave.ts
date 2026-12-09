@@ -12,7 +12,11 @@ import { failureMessage } from "@/shared/errorCopy";
  */
 export function useSettingSave<T>(
   initial: T,
-  { write, saved, action, onNotice }: {
+  { read, onStale, write, saved, action, onNotice }: {
+    /** The read `initial` came from; a new one is taken up even when its value matches. */
+    read: object;
+    /** Reads the settings again, for a read that overlapped a write and may predate it. */
+    onStale: () => void;
     write: (next: T) => Promise<WriteResult>;
     saved: (next: T) => string;
     action: string;
@@ -21,15 +25,15 @@ export function useSettingSave<T>(
 ) {
   const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
-  // The last read the control took up. A read landing mid-save waits: it may predate the write.
-  const [base, setBase] = useState(initial);
-  if (!saving && !Object.is(initial, base)) {
-    setBase(initial);
+  // The read the control last took up. One landing mid-save waits for the save to settle.
+  const [seen, setSeen] = useState(read);
+  if (!saving && seen !== read) {
+    setSeen(read);
     setValue(initial);
   }
-  const latest = useRef(initial);
+  const latest = useRef({ read, initial });
   useEffect(() => {
-    latest.current = initial;
+    latest.current = { read, initial };
   });
   // State lags a second change made before the next render; the ref does not.
   const inFlight = useRef(false);
@@ -46,19 +50,22 @@ export function useSettingSave<T>(
     if (inFlight.current) return false;
     inFlight.current = true;
     const previous = value;
-    const readBefore = base;
+    const readBefore = seen;
     setValue(next);
     setSaving(true);
     onNotice(null);
     const result = await write(next).catch((): WriteResult => ({ ok: false, message: failureMessage(action) }));
     inFlight.current = false;
     if (!mounted.current) return result.ok;
-    // A read that arrived during the write is taken as seen, so it can't undo a save that landed after it.
     const arrived = latest.current;
-    setBase(arrived);
+    const overlapped = arrived.read !== readBefore;
+    // A read taken during the write may hold the value before it or a change made after it, so
+    // the control keeps its own value and asks for a read that comes after both.
+    setSeen(arrived.read);
     setSaving(false);
+    if (overlapped) onStale();
     if (!result.ok) {
-      setValue(Object.is(arrived, readBefore) ? previous : arrived);
+      setValue(overlapped ? arrived.initial : previous);
       Alert.alert(result.message);
       return false;
     }

@@ -181,13 +181,16 @@ describe("Church settings", () => {
     expect(b.savePrayerRetention).not.toHaveBeenCalled();
   });
 
-  it("keeps a save's guard when a refresh lands during it, and takes up the refresh elsewhere", async () => {
-    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ stewardsCanManage: false }));
+  it("keeps a save's guard when a refresh lands during it, takes up the refresh elsewhere, then reads again", async () => {
+    b.churchSettings
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValueOnce(settings({ stewardsCanManage: false }))
+      .mockResolvedValueOnce(settings({ directoryOrgWide: true, stewardsCanManage: false }));
     let finish: (result: { ok: true }) => void = () => {};
     b.saveDirectoryVisibility.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     await render(<ChurchSettingsScreen />);
     await fireEvent(await screen.findByLabelText("Directory visible to the whole church"), "valueChange", true);
-    // The refresh was read before the write landed, so it still says off.
+    // The refresh may have been read before the write landed, so it still says off.
     await comeBack();
     await waitFor(() => expect(screen.getByLabelText("Members can add their own funds").props.value).toBe(false));
     const directory = screen.getByLabelText("Directory visible to the whole church");
@@ -197,7 +200,35 @@ describe("Church settings", () => {
     expect(b.saveDirectoryVisibility).toHaveBeenCalledTimes(1);
     await act(async () => finish({ ok: true }));
     expect(await screen.findByText("Members can now see everyone in the church.")).toBeTruthy();
+    await waitFor(() => expect(b.churchSettings).toHaveBeenCalledTimes(3));
     expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(true);
+  });
+
+  it("shows a change another church admin made while a save was running, once that save settles", async () => {
+    b.churchSettings
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValueOnce(settings({ directoryOrgWide: false }))
+      .mockResolvedValueOnce(settings({ directoryOrgWide: false }));
+    let finish: (result: { ok: true }) => void = () => {};
+    b.saveDirectoryVisibility.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByLabelText("Directory visible to the whole church"), "valueChange", true);
+    await comeBack();
+    await act(async () => finish({ ok: true }));
+    await waitFor(() => expect(b.churchSettings).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(false));
+  });
+
+  it("takes up a later read even when it matches the value before a save", async () => {
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ directoryOrgWide: false }));
+    b.saveDirectoryVisibility.mockResolvedValue({ ok: true });
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByLabelText("Directory visible to the whole church"), "valueChange", true);
+    expect(await screen.findByText("Members can now see everyone in the church.")).toBeTruthy();
+    expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(true);
+    await comeBack();
+    await waitFor(() => expect(screen.getByLabelText("Directory visible to the whole church").props.value).toBe(false));
+    expect(b.churchSettings).toHaveBeenCalledTimes(2);
   });
 
   it("finishes a save quietly when a refresh took its section away", async () => {
