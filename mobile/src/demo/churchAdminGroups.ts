@@ -64,8 +64,8 @@ export function createDemoChurchGroups(hooks: DemoChurchGroupsHooks): GroupsPart
       if (!isAdmin(viewer)) return { people: [], roles: new Map() };
       const roles = new Map(hooks.roster(groupId).map((m) => [m.profileId, m.leader ? ("leader" as const) : ("member" as const)]));
       const people = hooks.people().map((id) => {
-        const { first_name, last_name, preferred_name } = hooks.named(id);
-        return { id, first_name, last_name, preferred_name: preferred_name ?? null };
+        const { first_name, last_name, preferred_name, suffix } = hooks.named(id);
+        return { id, first_name, last_name, preferred_name: preferred_name ?? null, suffix: suffix ?? null };
       });
       return { people: people.sort(byName), roles };
     },
