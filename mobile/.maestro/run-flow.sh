@@ -22,6 +22,10 @@ limit=600
 
 mkdir -p "$out/screenshots"
 xcrun simctl ui "$udid" content_size "$size"
+# A browser page opened by an earlier flow leaves SafariViewService suspended,
+# and the driver then spends about a minute on each attempt to read its
+# hierarchy, which uses up a step's whole timeout.
+xcrun simctl terminate "$udid" com.apple.SafariViewService 2>/dev/null || true
 status=0
 perl -e "alarm $limit; exec @ARGV or die \"cannot run \$ARGV[0]: \$!\\n\"" \
   maestro --device "$udid" test --test-output-dir "$out/maestro-$label" -e SHOT="$label" ${extra[@]+"${extra[@]}"} "$flow" || status=$?
