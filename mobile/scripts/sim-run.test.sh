@@ -23,6 +23,8 @@ for ((i = 1; i <= $#; i++)); do
   fi
 done
 answer() {
+  # A NAME.fail file makes the call fail the way a rate limit or a 5xx does.
+  [ ! -f "$FIX/$1.fail" ] || { echo "gh: HTTP 502 for $1" >&2; exit 1; }
   local f="$FIX/$1"
   [ -f "$f" ] || f="$FIX/${2:-missing}"
   [ -f "$f" ] || { echo "gh stand-in: no reply for $*" >&2; exit 1; }
@@ -154,6 +156,14 @@ echo "body" | "$HERE/sim-run-report.sh" note run:11:failed >/dev/null
 check "a run a closed issue reports is not filed again" 0 "$(writes)"
 echo "body" | "$HERE/sim-run-report.sh" note run:12:failed >/dev/null
 check "a new failure after a close opens an issue" 1 "$(writes)"
+
+fresh report-closed-and-open
+echo '[{"number": 7, "title": "An iPhone simulator run failed or never started"}]' >"$FIX/issues.json"
+echo '{"body": "a later failure", "comments": [], "assignees": [{"login": "owner-login"}]}' >"$FIX/issue-7.json"
+echo '[{"title": "An iPhone simulator run failed or never started", "body": "b",
+        "comments": [{"body": "x <!-- sim-run-report: run:11:failed -->"}]}]' >"$FIX/closed.json"
+echo "body" | "$HERE/sim-run-report.sh" note run:11:failed >/dev/null
+check "a run a closed issue reports is not filed on a newer open issue" 0 "$(writes)"
 
 fresh report-dry
 run_json 12 workflow_dispatch completed failure 2026-12-08T06:00:00Z >"$FIX/run-12.json"
@@ -312,6 +322,32 @@ jobs 104 "simulator / $(part 1 2)" completed success r1 "simulator / $(part 2 2)
   "simulator / Mobile type check, lint, tests and bundle" completed success r4 \
   "Send the iPhone app to TestFlight" completed failure r3
 check "the full run an earlier TestFlight run made counts" passed=true "$(gate)"
+
+# gate_error NAME: a gate whose lookup fails exits non-zero, prints no
+# passed= line for the workflow to read, and says why as an error annotation.
+gate_error() {
+  local out err status=0
+  out=$("$HERE/sim-run-gate.sh" abc123 2>"$FIX/stderr") || status=$?
+  err=$(cat "$FIX/stderr")
+  check "$1 fails the gate" 1 "$status"
+  check "$1 prints no passed= line" "" "$out"
+  check "$1 says why" 1 "$(grep -c '^::error::.*could not' <<<"$err" || true)"
+}
+
+fresh gate-runs-error
+touch "$FIX/mobile-runs.json.fail"
+gate_error "a failed lookup of the nightly runs"
+
+fresh gate-testflight-error
+run_json 107 schedule completed failure 2026-12-08T10:00:00Z | runs
+jobs 107 "$(part 1 1)" completed failure r1
+touch "$FIX/testflight-runs.json.fail"
+gate_error "a failed lookup of the TestFlight runs"
+
+fresh gate-jobs-error
+run_json 108 schedule completed success 2026-12-08T10:00:00Z | runs
+touch "$FIX/jobs-108.json.fail"
+gate_error "a failed lookup of a run's jobs"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

@@ -4,7 +4,9 @@
 # that commit, where every part of the full run and its checks job passed. A
 # pull request's smoke test of the same commit doesn't count, nor a run with a
 # part missing, failed or still going. Prints passed=true or passed=false (the form
-# $GITHUB_OUTPUT takes) and, on standard error, the run it found.
+# $GITHUB_OUTPUT takes) and, on standard error, the run it found. A failed
+# lookup exits non-zero rather than printing passed=false, which would start a
+# full run the commit may not need.
 # Needs GH_REPO and gh signed in.
 # Usage: sim-run-gate.sh SHA
 set -euo pipefail
@@ -20,12 +22,23 @@ sha=$1
 FULL_PART="on every screen shape, part"
 CHECKS_JOB="Mobile type check, lint, tests and bundle"
 
+lookup_failed() {
+  echo "::error::sim-run-gate.sh: could not $1 from the GitHub API, so whether this commit already passed a full simulator run is unknown. Re-run this job." >&2
+  exit 1
+}
+
+# Each call returns its own status: errexit does not reach a function called
+# from a condition.
 candidates() {
   gh api "repos/$GH_REPO/actions/workflows/mobile.yml/runs?head_sha=$sha&status=completed&per_page=100" --paginate \
-    --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.html_url)"'
+    --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.html_url)"' ||
+    return 1
   gh api "repos/$GH_REPO/actions/workflows/mobile-testflight.yml/runs?head_sha=$sha&per_page=100" --paginate \
-    --jq '.workflow_runs[] | "\(.id) \(.html_url)"'
+    --jq '.workflow_runs[] | "\(.id) \(.html_url)"' ||
+    return 1
 }
+
+runs=$(candidates) || lookup_failed "list the runs of $sha"
 
 while read -r id url; do
   [ -n "$id" ] || continue
@@ -38,7 +51,7 @@ while read -r id url; do
         | \"\(.conclusion // \"none\") \(\$p.k) \(\$p.n)\"
       elif (.name | contains(\"$CHECKS_JOB\")) then
         \"\(.conclusion // \"none\") checks\"
-      else empty end")
+      else empty end") || lookup_failed "list the jobs of run $id"
   [ -n "$parts" ] || continue
   if awk '
       $1 != "success" { bad = 1 }
@@ -52,7 +65,7 @@ while read -r id url; do
     echo "passed=true"
     exit 0
   fi
-done < <(candidates)
+done <<<"$runs"
 
 echo "no passed full simulator run of $sha" >&2
 echo "passed=false"
