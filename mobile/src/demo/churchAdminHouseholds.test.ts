@@ -1,12 +1,18 @@
 import type { HouseholdPayload } from "@/data/churchHouseholdsBackend";
 
 import { createDemoBackend } from "./backend";
-import { SEED_PASSWORD } from "./seedPeople";
+import { DEMO_PENDING_PERSON } from "./churchAdmin";
+import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
 
 const ADMIN = "admin@local.dev";
 const MEMBER = "henry.mockingham@example.test";
 const SAMPLETON = "f0000000-0000-0000-0000-000000000001";
 const LILY = "d0000000-0000-0000-0000-000000000003";
+const MOCKINGHAM = "f0000000-0000-0000-0000-000000000005";
+const FAKEWORTH = "f0000000-0000-0000-0000-000000000002";
+const HENRY = "a0000000-0000-0000-0000-000000000111";
+const CHLOE = "a0000000-0000-0000-0000-000000000112";
+const MIA = "a0000000-0000-0000-0000-000000000105";
 
 async function signIn(email: string) {
   const backend = createDemoBackend();
@@ -82,5 +88,50 @@ describe("demo church admin households", () => {
     });
     expect(await backend.removeListedPerson({ id: ruth.id, first_name: "Ruth" })).toEqual({ ok: true });
     expect((await backend.adminHousehold(viewer, SAMPLETON))!.people.some((p) => p.id === ruth.id)).toBe(false);
+  });
+
+  it("detaches an approved account the demo holds itself when its household is deleted", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    expect(await backend.setChurchRole(viewer, DEMO_PENDING_PERSON, "member")).toEqual({ ok: true });
+    expect(await backend.addGroupLeader(viewer, DEMO_GROUPS[0].id, DEMO_PENDING_PERSON, false)).toEqual({ ok: true });
+    const added = await backend.saveAdminHousehold(viewer, null, payload("Pendingly"));
+    const id = added.ok ? added.id : "";
+    expect(await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, { family_id: id })).toEqual({ ok: true });
+    expect((await backend.adminHousehold(viewer, id))?.household.members.map((m) => m.id)).toEqual([DEMO_PENDING_PERSON]);
+    expect(await backend.deleteAdminHousehold(viewer, id)).toEqual({ ok: true });
+    expect((await backend.churchMember(viewer, DEMO_PENDING_PERSON))?.profile.family_id).toBeNull();
+    const review = await backend.memberDeletionReview(DEMO_PENDING_PERSON);
+    expect(review.kind === "review" && [...review.copy.goes, ...review.copy.stays].some((s) => s.includes("Pendingly household"))).toBe(false);
+    // A later Edit member change still wins.
+    expect(await backend.saveChurchMember(viewer, DEMO_PENDING_PERSON, { family_id: SAMPLETON })).toEqual({ ok: true });
+    expect((await backend.churchMember(viewer, DEMO_PENDING_PERSON))?.profile.family_id).toBe(SAMPLETON);
+  });
+
+  it("reviews a deletion from the household's accounts as they are now", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    expect(await backend.saveChurchMember(viewer, HENRY, { family_id: null })).toEqual({ ok: true });
+    const review = await backend.memberDeletionReview(CHLOE);
+    expect(review.kind === "review" && review.copy.goes).toContain(
+      "The Mockingham household, and the people listed in it: Jack Mockingham, Sophie Mockingham, Ben Mockingham",
+    );
+    expect(review.kind === "review" && review.copy.stays.some((s) => s.includes("Mockingham household"))).toBe(false);
+    expect((await backend.adminHousehold(viewer, MOCKINGHAM))?.household.members.map((m) => m.id)).toEqual([CHLOE]);
+  });
+
+  it("deletes an account's household and its listed people with its last account", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const review = await backend.memberDeletionReview(MIA);
+    expect(review.kind === "review" && review.copy.goes).toContain(
+      "The Fakeworth household, and the people listed in it: Liam Fakeworth, Ella Fakeworth",
+    );
+    expect(await backend.deleteMember(MIA)).toEqual({ kind: "deleted", notice: null });
+    expect(await backend.adminHousehold(viewer, FAKEWORTH)).toBeNull();
+    expect((await backend.churchHouseholds(viewer)).some((h) => h.id === FAKEWORTH)).toBe(false);
+
+    // A household another account is still in stays, with its listed people.
+    expect(await backend.deleteMember(HENRY)).toEqual({ kind: "deleted", notice: null });
+    const mockingham = await backend.adminHousehold(viewer, MOCKINGHAM);
+    expect(mockingham?.household.members.map((m) => m.id)).toEqual([CHLOE]);
+    expect(mockingham?.people.map((p) => p.first_name)).toEqual(["Jack", "Sophie", "Ben"]);
   });
 });

@@ -32,11 +32,11 @@ export type DemoChurchAdminHooks = {
   /** The church's accounts, with names as each profile has them now. */
   people: () => { id: string; email: string | null; name: NameParts; hasLogin: boolean }[];
   saveEmail: (id: string, email: string | null) => void;
-  /** A seeded account's profile as its reads return it. */
+  /** Any account's profile as its reads return it, the demo's own people included. */
   profileOf: (id: string) => OwnProfile;
   households: () => HouseholdChoice[];
   householdAddress: (id: string) => { address_line1: string | null; city: string | null } | null;
-  /** Writes a seeded account's profile changes, for the backend's other reads of it. */
+  /** Writes any account's profile changes, for the backend's other reads of it. */
   saveProfile: (id: string, save: MemberSave) => void;
   groups: () => { id: string; name: string }[];
   joinRequests: (groupId: string) => Promise<JoinRequest[]>;
@@ -48,8 +48,11 @@ export type DemoChurchAdminHooks = {
   deletionOutcome: (id: string) => { groupsLosingLeader: number; household: DeletionSummary["household"] };
   /** Shared with sign-in, so a deleted account cannot sign in again. */
   deletedAccounts: Set<string>;
+  /** Deletes the account, and its household with it when no other account is left in it. */
+  deleteAccount: (id: string) => void;
 };
 
+/** `profile` is as the person was added; their edits are the backend's, as everyone else's are. */
 type Held = { profile: OwnProfile; email: string | null; hasLogin: boolean };
 
 const blankProfile = (id: string, first: string, last: string): OwnProfile => ({
@@ -88,8 +91,8 @@ export type DemoChurchAdmin = {
   backend: Omit<ChurchAdminBackend, GroupsPart>;
   /** A church role as this store holds it, for the backend's other reads of who is approved. */
   roleOf: (id: string) => UserRole;
-  /** The demo's own people who can sign in and are approved, as their profiles are now. */
-  approvedOwn: () => OwnProfile[];
+  /** The demo's own people who can sign in, pending ones included. */
+  ownAccounts: () => string[];
   /** One of the demo's own people with their email, or undefined for anyone else. */
   ownAccount: (id: string) => { profile: OwnProfile; email: string | null } | undefined;
 };
@@ -123,16 +126,10 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
   const exists = (id: string) => !deleted.has(id) && (own.has(id) || seeded().some((p) => p.id === id));
   const members = (): ChurchMember[] => [
     ...seeded().map((p) => ({ id: p.id, ...p.name, preferred_name: p.name.preferred_name ?? null, suffix: p.name.suffix ?? null, email: emailOf(p.id), role: roleOf(p.id), has_login: p.hasLogin })),
-    ...[...own.values()].filter(({ profile }) => !deleted.has(profile.id)).map(({ profile, hasLogin }) => ({
-      id: profile.id,
-      first_name: profile.first_name,
-      last_name: profile.last_name,
-      preferred_name: profile.preferred_name,
-      suffix: profile.suffix,
-      email: emailOf(profile.id),
-      role: roleOf(profile.id),
-      has_login: hasLogin,
-    })),
+    ...[...own.values()].filter(({ profile }) => !deleted.has(profile.id)).map(({ profile: { id }, hasLogin }) => {
+      const { first_name, last_name, preferred_name, suffix } = hooks.profileOf(id);
+      return { id, first_name, last_name, preferred_name, suffix, email: emailOf(id), role: roleOf(id), has_login: hasLogin };
+    }),
   ];
   const pending = () => access.filter((r) => r.status === "pending");
   const refused = (message: string, gone = false): ReviewResult => ({ ok: false, message, gone });
@@ -192,7 +189,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     async churchMember(viewer, memberId) {
       if (!isAdmin(viewer) || !exists(memberId)) return null;
       const held = own.get(memberId);
-      const profile = held ? held.profile : hooks.profileOf(memberId);
+      const profile = hooks.profileOf(memberId);
       return {
         profile: { ...profile },
         role: roleOf(memberId),
@@ -228,9 +225,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
         hooks.saveEmail(memberId, next);
       }
       const { email: _, ...profile } = save;
-      const held = own.get(memberId);
-      if (held) held.profile = { ...held.profile, ...profile };
-      else hooks.saveProfile(memberId, profile);
+      hooks.saveProfile(memberId, profile);
       return { ok: true };
     },
 
@@ -258,7 +253,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     async deleteMember(memberId) {
       if (memberId === adminId) return { kind: "failed", message: failureMessage("delete this account", 403) };
       if (!exists(memberId)) return { kind: "gone", message: "That account is already deleted." };
-      deleted.add(memberId);
+      hooks.deleteAccount(memberId);
       return { kind: "deleted", notice: null };
     },
 
@@ -291,10 +286,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
   return {
     backend,
     roleOf,
-    approvedOwn: () =>
-      [...own.values()]
-        .filter(({ profile, hasLogin }) => hasLogin && !deleted.has(profile.id) && roleOf(profile.id) !== "pending")
-        .map(({ profile }) => profile),
+    ownAccounts: () => [...own.values()].filter(({ profile, hasLogin }) => hasLogin && !deleted.has(profile.id)).map(({ profile }) => profile.id),
     ownAccount: (id) => {
       const held = deleted.has(id) ? undefined : own.get(id);
       return held && { profile: held.profile, email: emailOf(id) };
