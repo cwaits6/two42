@@ -477,8 +477,9 @@ function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
 }
 
 type Session = { user: { id: string } };
+type AuthState = { session: Session | null; deletedAccounts: Set<string> };
 
-function demoAuth(state: { session: Session | null }): AuthPort {
+function demoAuth(state: AuthState): AuthPort {
   const listeners = new Set<(event: AuthEvent, session: Session | null) => void>();
   const emit = (event: AuthEvent) => listeners.forEach((listener) => listener(event, state.session));
   const ok = { error: null };
@@ -494,7 +495,7 @@ function demoAuth(state: { session: Session | null }): AuthPort {
     },
     async signInWithPassword({ email, password }) {
       const match = ACCOUNTS.find((p) => p.email === email.toLowerCase());
-      if (!match || password !== SEED_PASSWORD) return { error: { code: "invalid_credentials", status: 400 } };
+      if (!match || state.deletedAccounts.has(match.id) || password !== SEED_PASSWORD) return { error: { code: "invalid_credentials", status: 400 } };
       state.session = { user: { id: match.id } };
       emit("SIGNED_IN");
       return ok;
@@ -563,7 +564,7 @@ function householdPerson(p: DemoPerson, photo: string | null): HouseholdPerson {
 
 /** Fixture data for the simulator checks in CI, which have no database to sign in to. */
 export function createDemoBackend(): Backend {
-  const state: { session: Session | null } = { session: null };
+  const state: AuthState = { session: null, deletedAccounts: new Set() };
   const events = seedEvents();
   const announcements = seedAnnouncements();
   // Deleting must never hand a later add an id that is still in use.
@@ -842,6 +843,7 @@ export function createDemoBackend(): Backend {
           ].map(({ p, hasLogin }) => ({ id: p.id, email: emailOf(p), name: named(p.id), hasLogin })),
         profileOf,
         saveEmail: (id, email) => emailEdits.set(id, email),
+        deletedAccounts: state.deletedAccounts,
         households: () =>
           [
             ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
@@ -878,12 +880,13 @@ export function createDemoBackend(): Backend {
             .filter((id) => !deletedHouseholds.has(id))
             .map((id) => {
               const found = household(id)!;
+              const anniversary = anniversaries.get(id) ?? DEMO_ANNIVERSARIES[id];
               const { family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year } = {
                 address_line2: null,
                 phone_profile_id: null,
-                anniversary_month: null,
-                anniversary_day: null,
-                anniversary_year: null,
+                anniversary_month: anniversary?.month ?? null,
+                anniversary_day: anniversary?.day ?? null,
+                anniversary_year: anniversary?.year ?? null,
                 ...found,
                 ...householdEdits.get(id),
               };
@@ -1344,7 +1347,7 @@ export function createDemoBackend(): Backend {
       const shares = (p: Person) => (newMembers.includes(p) ? groupsOf(p) : p.groups).some((g) => mine.has(g.id));
       const visible = everyone().filter((p) => (p.email || newMembers.includes(p)) && shares(p) && !profileOf(p.id).is_unlisted);
       const visibleIds = new Set(visible.map((p) => p.id));
-      const households = DEMO_HOUSEHOLDS.filter((h) => visible.some((p) => p.family_id === h.id)).map(
+      const households = DEMO_HOUSEHOLDS.filter((h) => !deletedHouseholds.has(h.id) && visible.some((p) => p.family_id === h.id)).map(
         (h): DirectoryHouseholdFull => {
           const inHousehold = DEMO_PEOPLE.filter((p) => p.family_id === h.id);
           const anniversary = anniversaries.get(h.id) ?? DEMO_ANNIVERSARIES[h.id];
@@ -1566,7 +1569,7 @@ export function createDemoBackend(): Backend {
     // The seed names a household by its last name alone; a household added in setup is "<last name> Family".
     async findHouseholds(lastName) {
       const wanted = lastName.trim().toLowerCase();
-      const matches = DEMO_HOUSEHOLDS.filter((h) => wanted && h.family_name.toLowerCase() === wanted).map(
+      const matches = DEMO_HOUSEHOLDS.filter((h) => wanted && !deletedHouseholds.has(h.id) && h.family_name.toLowerCase() === wanted).map(
         (h): HouseholdMatch => ({
           id: h.id,
           family_name: h.family_name,

@@ -44,6 +44,8 @@ export type DemoChurchAdminHooks = {
   groupRequests: () => { id: string; name: string; by: string }[];
   groupRequestDecided: (id: string, approved: boolean) => void;
   named: (id: string) => NameParts;
+  /** Shared with sign-in, so a deleted account cannot sign in again. */
+  deletedAccounts: Set<string>;
 };
 
 type Held = { profile: OwnProfile; email: string | null; hasLogin: boolean };
@@ -98,7 +100,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
   ]);
   const emails = new Map<string, string | null>();
   // Accounts a church admin deleted, which every read here then leaves out.
-  const deleted = new Set<string>();
+  const deleted = hooks.deletedAccounts;
   let serial = access.length;
 
   const isAdmin = (viewer: Viewer) => viewer.role === "admin";

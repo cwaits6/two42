@@ -184,7 +184,7 @@ export function GroupLeaders({ groupId }: { groupId: string }) {
 function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId: string | null }) {
   const viewer = useViewer();
   const router = useRouter();
-  const { state, reload } = useLoad(() => backend.groupLeaderRoster(viewer, groupId), [groupId], ROUTE);
+  const { state, reload, refresh } = useLoad(() => backend.groupLeaderRoster(viewer, groupId), [groupId], ROUTE);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
@@ -213,6 +213,7 @@ function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId:
             ok: false,
             message: `${displayName(person)} is a leader now, but ${displayName(replacing)} is still one. Remove them from the list.`,
           });
+          refresh();
           return;
         }
       }
@@ -229,6 +230,7 @@ function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId:
         options={{
           title: replacing ? `Replace ${displayName(replacing)}` : "Add leader",
           gestureEnabled: !busy,
+          headerBackVisible: !busy,
           headerSearchBarOptions: {
             placeholder: "Search people",
             hideWhenScrolling: false,

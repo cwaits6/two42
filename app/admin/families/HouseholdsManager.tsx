@@ -603,8 +603,9 @@ export function HouseholdsManager() {
       toast.error(
         failureMessage(`remove ${fm.first_name}`, res ? res.status : "network"),
       );
-      // The request may have reached the server before the connection dropped.
-      if (!res) {
+      // A dropped connection may have reached the server, and a 404 means the
+      // person is already gone: either way the list is stale.
+      if (!res || res.status === 404) {
         setRemovingMember(null);
         if (editing) loadFamilyMembers(editing.id);
       }

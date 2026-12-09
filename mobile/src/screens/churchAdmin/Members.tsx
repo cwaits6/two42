@@ -128,14 +128,13 @@ function List() {
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) {
-        const left = memberNotice.take();
-        if (left) {
-          setNotice(left);
-          selection.clear();
-        }
-        again.current();
+      // A deletion begun from Groups lands on a fresh list, so its result is taken on the first focus too.
+      const left = memberNotice.take();
+      if (left) {
+        setNotice(left);
+        selection.clear();
       }
+      if (shown.current) again.current();
       shown.current = true;
       // selection.clear keeps one identity.
       // eslint-disable-next-line react-hooks/exhaustive-deps
