@@ -59,6 +59,10 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     .select()
     .single();
 
+  // .single() on no matching row: gone, or not this church's.
+  if (error?.code === "PGRST116") {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (error) {
     logError("family-members PATCH error", error, { route: "/api/admin/family-members/[id]" });
     return NextResponse.json({ error: "Couldn't save their details. Try again." }, { status: 500 });
@@ -90,14 +94,19 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("family_members")
     .delete()
-    .eq("id", id);
+    .eq("id", id)
+    .select("id");
 
   if (error) {
     logError("family-members DELETE error", error, { route: "/api/admin/family-members/[id]" });
     return NextResponse.json({ error: "Couldn't remove them from the household. Try again." }, { status: 500 });
+  }
+  // A delete that matched no row, already gone or refused by row-level security, removed nothing.
+  if (!data?.length) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   return NextResponse.json({ success: true });

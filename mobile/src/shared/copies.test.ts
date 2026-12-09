@@ -11,6 +11,7 @@ const COPIES: Record<string, string> = {
   "shared/directoryScope.ts": "components/directory/scope.ts",
   "shared/birthday.ts": "components/profile/birthday.ts",
   "shared/grade.ts": "lib/grade.ts",
+  "shared/householdForm.ts": "app/admin/families/householdForm.ts",
   "shared/householdUpdates.ts": "app/api/household/householdUpdates.ts",
   "shared/meetings.ts": "lib/meetings.ts",
   "shared/name-case.ts": "supabase/functions/_shared/name-case.ts",
@@ -111,6 +112,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/teamsCopy.ts": "app/g/[groupId]/settings/teams/TeamsManager.tsx",
   "shared/withoutAccountResponse.ts": "app/api/groups/[groupId]/members/without-account/response.ts",
   "shared/adminSearch.ts": "components/admin/adminSearch.ts",
+  "shared/groupLeaders.ts": "components/admin/groupLeaders.ts",
   "shared/inviteForm.ts": "lib/members/invite-form.ts",
   "shared/memberRoles.ts": "app/admin/members/memberRoles.ts",
   "shared/memberRows.ts": "app/admin/members/memberRows.ts",
@@ -156,8 +158,8 @@ function members(text: string): Map<string, string> {
     .filter((line) => !/^\s*\/\//.test(line) && !/^import /.test(line))
     .join("\n")
     .replace(/\bcrypto\.getRandomValues/g, "getRandomValues");
-  for (const block of body.split(/\n(?=(?:export )?(?:const|function|type|interface) )/)) {
-    const name = /^(?:export )?(?:const|function|type|interface) (\w+)/.exec(block)?.[1];
+  for (const block of body.split(/\n(?=(?:export )?(?:async )?(?:const|function|type|interface) )/)) {
+    const name = /^(?:export )?(?:async )?(?:const|function|type|interface) (\w+)/.exec(block)?.[1];
     if (name) found.set(name, block.replace(/^export /, "").replace(/\n\/\*\*[\s\S]*?\*\/\s*$/, "").trim());
   }
   return found;

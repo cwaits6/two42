@@ -89,3 +89,29 @@ describe("/api/admin/family-members/[id] names", () => {
     expect(db.updates).toEqual([]);
   });
 });
+
+describe("/api/admin/family-members/[id] when no row matches", () => {
+  it("DELETE removes and answers success when a row went", async () => {
+    db.answers = { profiles: [admin], family_members: [{ data: [{ id: "fm-1" }], error: null }] };
+    const res = await DELETE(new Request("http://localhost/api/admin/family-members/fm-1", { method: "DELETE" }), params);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+  });
+
+  it("DELETE answers 404, never success, when nothing was deleted", async () => {
+    db.answers = { profiles: [admin], family_members: [{ data: [], error: null }] };
+    const res = await DELETE(new Request("http://localhost/api/admin/family-members/fm-1", { method: "DELETE" }), params);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not found" });
+  });
+
+  it("PATCH answers 404 when no row matched", async () => {
+    db.answers = { profiles: [admin], family_members: [{ data: null, error: { code: "PGRST116", message: "0 rows" } }] };
+    const res = await PATCH(
+      new Request("http://localhost/api/admin/family-members/fm-1", { method: "PATCH", body: JSON.stringify({ first_name: "Ruth" }) }),
+      params,
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not found" });
+  });
+});

@@ -43,11 +43,11 @@ describe("invitedNotSignedUp", () => {
 });
 
 describe("Church admin sections", () => {
-  it("keeps the web's order, with Members and Requests in the app and the rest on the web", () => {
+  it("keeps the web's order, with Members, Households, Groups and Requests in the app and the rest on the web", () => {
     expect(ADMIN_SECTIONS.map((s) => [s.label, "route" in s ? "app" : "web"])).toEqual([
       ["Members", "app"],
-      ["Households", "web"],
-      ["Groups", "web"],
+      ["Households", "app"],
+      ["Groups", "app"],
       ["Requests", "app"],
       ["Usage", "web"],
       ["Church settings", "web"],

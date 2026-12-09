@@ -24,6 +24,10 @@ sources:
   - "mobile/src/screens/groupSettings/EditMember.tsx"
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
   - "mobile/src/screens/groupSettings/memberActions.ts"
+  - "mobile/src/screens/churchAdmin/Groups.tsx"
+  - "mobile/src/screens/churchAdmin/GroupDetail.tsx"
+  - "mobile/src/screens/churchAdmin/GroupLeaders.tsx"
+  - "mobile/src/data/churchAdminGroups.ts"
 ---
 
 ## What a group is
@@ -71,6 +75,17 @@ A group can have several leaders, each with the same rights. A church admin can 
 A member without an account isn't offered here, because a leader needs to sign in.
 
 Leaders can also make another member a leader, from the roster. See [Manage the roster](#manage-the-roster).
+
+### In the iPhone app
+
+A church admin opens **Groups** from **Church admin** in the profile menu. Each group shows its description, **Leader:** or **Leaders:** and their names, or **No leader**, and how many members it has. Pull down to read the list again.
+
+- Tap a group to open its page: its members, leaders first and marked **Leader**, each opening their page in **Members**. For a group you're not in, it says "You're not in this group, so its calendar, lessons and other pages stay with its members." For a group you're in, **Open group** closes the menu and switches the app to that group.
+- **Manage leaders** is on the group's page, and in the **…** button beside each group, or a long press on it. It lists the group's leaders. Each leader's **…** button has **Replace** and **Remove as leader**; removing asks first, "Remove Ana Ruiz as leader?" "They stay in the group as a member."
+- **Add leader** lists everyone who can lead the group, its own members first, marked **In this group** or **Not in this group yet**. Search with the search bar at the top, and tap **Add** beside a person.
+- **+** at the top of **Groups** opens **Add a group**, with **Group name**, **Meeting time and place** and **Leader**, and **Cancel** and **Add group** at the top. The list then says "Group created."
+
+On an iPad or a wide window a group opens beside the list.
 
 A group needs at least one leader. Nobody, a church admin included, can remove a group's last leader or make them a member; add another leader first. A group loses its last leader only when that person's account is deleted. Such a group shows **No leader** on **Groups** until a church admin adds one.
 

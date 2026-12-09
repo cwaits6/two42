@@ -13,10 +13,11 @@ import type {
 import { invitedNotSignedUp } from "@/data/churchAdminRows";
 import type { JoinRequest, ReviewResult } from "@/data/peopleBackend";
 import type { OwnProfile, UserRole, Viewer } from "@/data/types";
+import { deletionCopy, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
 import { validateInvitePerson } from "@/shared/inviteForm";
-import type { NameParts } from "@/shared/names";
+import { displayName, type NameParts } from "@/shared/names";
 import { normalizeEmail } from "@/shared/sanitize";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -77,7 +78,9 @@ const blankProfile = (id: string, first: string, last: string): OwnProfile => ({
 
 const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
 
-export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): ChurchAdminBackend {
+type GroupsPart = "churchGroups" | "churchGroup" | "groupLeaderRoster" | "addGroupLeader" | "removeGroupLeader";
+
+export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): Omit<ChurchAdminBackend, GroupsPart> {
   const access: (AccessRequest & { status: "pending" | "approved" | "denied" })[] = [
     { id: "9a000000-0000-0000-0000-000000000001", name: "Nora Testwell", email: "nora.testwell@example.test", message: "We visited last Sunday and would love to join.", created_at: ago(1), status: "pending" },
     { id: "9a000000-0000-0000-0000-000000000002", name: "Owen Fauxley", email: "owen.fauxley@example.test", message: null, created_at: ago(3), status: "pending" },
@@ -94,17 +97,19 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     [DEMO_NO_ACCOUNT_PERSON, "member"],
   ]);
   const emails = new Map<string, string | null>();
+  // Accounts a church admin deleted, which every read here then leaves out.
+  const deleted = new Set<string>();
   let serial = access.length;
 
   const isAdmin = (viewer: Viewer) => viewer.role === "admin";
   const roleOf = (id: string): UserRole => roles.get(id) ?? "member";
-  const seeded = () => hooks.people().filter((p) => !own.has(p.id));
+  const seeded = () => hooks.people().filter((p) => !own.has(p.id) && !deleted.has(p.id));
   const emailOf = (id: string): string | null =>
     emails.has(id) ? emails.get(id)! : (own.get(id)?.email ?? seeded().find((p) => p.id === id)?.email ?? null);
-  const exists = (id: string) => own.has(id) || seeded().some((p) => p.id === id);
+  const exists = (id: string) => !deleted.has(id) && (own.has(id) || seeded().some((p) => p.id === id));
   const members = (): ChurchMember[] => [
     ...seeded().map((p) => ({ id: p.id, ...p.name, preferred_name: p.name.preferred_name ?? null, suffix: p.name.suffix ?? null, email: emailOf(p.id), role: roleOf(p.id), has_login: p.hasLogin })),
-    ...[...own.values()].map(({ profile, hasLogin }) => ({
+    ...[...own.values()].filter(({ profile }) => !deleted.has(profile.id)).map(({ profile, hasLogin }) => ({
       id: profile.id,
       first_name: profile.first_name,
       last_name: profile.last_name,
@@ -213,6 +218,33 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
       if (held) held.profile = { ...held.profile, ...profile };
       else hooks.saveProfile(memberId, profile);
       return { ok: true };
+    },
+
+    async memberDeletionReview(memberId) {
+      if (!exists(memberId)) return { kind: "gone", message: "That account is already deleted." };
+      const admins = members().filter((m) => m.role === "admin").length;
+      if (roleOf(memberId) === "admin" && admins <= 1) return { kind: "refused", message: LAST_CHURCH_ADMIN_MESSAGE.other };
+      const name = displayName(members().find((m) => m.id === memberId));
+      return {
+        kind: "review",
+        copy: deletionCopy(
+          {
+            name,
+            lastChurchAdmin: false,
+            platformOperator: false,
+            groupContent: { kind: "counts", fundsPassedOn: 0, fundsNeedingRecipient: 0, groupsLosingLeader: 0 },
+            household: null,
+          },
+          "other",
+        ),
+      };
+    },
+
+    async deleteMember(memberId) {
+      if (memberId === adminId) return { kind: "failed", message: failureMessage("delete this account", 403) };
+      if (!exists(memberId)) return { kind: "gone", message: "That account is already deleted." };
+      deleted.add(memberId);
+      return { kind: "deleted", notice: null };
     },
 
     async invitePerson(input) {

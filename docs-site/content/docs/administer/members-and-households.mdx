@@ -19,6 +19,12 @@ sources:
   - "mobile/src/screens/churchAdmin/EditMember.tsx"
   - "mobile/src/screens/churchAdmin/InvitePerson.tsx"
   - "mobile/src/screens/churchAdmin/HouseholdChoice.tsx"
+  - "mobile/src/screens/churchAdmin/Households.tsx"
+  - "mobile/src/screens/churchAdmin/HouseholdDetail.tsx"
+  - "mobile/src/screens/churchAdmin/HouseholdForm.tsx"
+  - "mobile/src/screens/churchAdmin/HouseholdPersonForm.tsx"
+  - "mobile/src/screens/churchAdmin/DeleteAccountReview.tsx"
+  - "mobile/src/data/churchAdminDeletion.ts"
 ---
 
 ## Find a person
@@ -105,4 +111,8 @@ A household's primary person and spouse can also edit their own household from t
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. A church admin opens **Members** from **Church admin** in the profile menu. It has the same search, tabs and role filter. A person's page has their email, **Role**, **Move to pending** and **Edit member**, which edits their profile, email and household. **+** opens **Invite member**, with **Email**, **First name**, **Last name** and **Household**, and sends the same invite email. Deleting a person, **Import members**, **Invite to two42** and **Link to account** for someone without an account, and the **Households** page are on the web. See [iPhone app](/docs/run/iphone-app#church-admin).
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin opens **Members** from **Church admin** in the profile menu. It has the same search, tabs and role filter. A person's page has their email, **Role**, **Move to pending**, **Edit member**, which edits their profile, email and household, and **Delete account**, or **Delete member** for someone without an account. **+** opens **Invite member**, with **Email**, **First name**, **Last name** and **Household**, and sends the same invite email. **Import members**, **Invite to two42** and **Link to account** for someone without an account are on the web.
+
+**Delete account**, on a person's page or in the **…** button beside them on **Members**, opens a page with the same title, **What goes** and **What stays** as the web's confirmation. **Delete account** at the end asks once more, then deletes them, and **Members** says "Account deleted." If it fails, the page says why and nothing is sent again; the last church admin and an operator show the reason and no button. See [iPhone app](/docs/run/iphone-app#church-admin).
+
+**Households** opens from **Church admin** too. It lists every household with its address, home phone and members; search with the search bar at the top, by household, member or address. Choose a household to see its members, each opening their page, and the people **Listed without an account**. **+** opens **Add household**, and **Edit household** on a household opens the same form, with **Cancel** and **Add** or **Save**: **Household name**, the address, **Home phone** and **Anniversary**. **Delete household** at the end of **Edit household** asks first, with the same words as the web. **Add someone** adds a person without an account, with **First name**, **Last name**, **Relationship** and a birthday; the **…** button beside each person offers **Edit** and **Remove**, and removing asks first. A household's photo, and **Use your church's value** on a detail copied from your church's records, are on the web: **Household photo** opens it.

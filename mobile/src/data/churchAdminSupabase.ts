@@ -28,6 +28,8 @@ import type {
   MemberSave,
   MemberSaved,
 } from "./churchAdminBackend";
+import { deleteMember, memberDeletionReview } from "./churchAdminDeletion";
+import { addGroupLeader, readChurchGroup, readChurchGroups, readLeaderRoster, removeGroupLeader } from "./churchAdminGroups";
 import { invitedNotSignedUp } from "./churchAdminRows";
 import { callWeb, field, type WebAnswer } from "./householdWrites";
 import type { JoinRequest, ReviewResult } from "./peopleBackend";
@@ -347,5 +349,12 @@ export function createSupabaseChurchAdmin(client: SupabaseClient): ChurchAdminBa
     setChurchRole: (viewer, memberId, role) => setChurchRole(client, viewer, memberId, role),
     saveChurchMember: (viewer, memberId, save) => saveChurchMember(client, viewer, memberId, save),
     invitePerson: (input) => invitePerson(client, input),
+    churchGroups: (viewer) => readChurchGroups(client, viewer),
+    churchGroup: (viewer, groupId) => readChurchGroup(client, viewer, groupId),
+    groupLeaderRoster: (viewer, groupId) => readLeaderRoster(client, viewer, groupId),
+    addGroupLeader: (viewer, groupId, profileId, inGroup) => addGroupLeader(client, viewer, groupId, profileId, inGroup),
+    removeGroupLeader: (viewer, groupId, profileId) => removeGroupLeader(client, viewer, groupId, profileId),
+    memberDeletionReview: (memberId) => memberDeletionReview(client, memberId),
+    deleteMember: (memberId) => deleteMember(client, memberId),
   };
 }

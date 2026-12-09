@@ -55,6 +55,8 @@ import { DEMO_GROUPS, DEMO_HOUSEHOLDS, DEMO_PEOPLE, SEED_PASSWORD } from "./seed
 import { createDemoAccount } from "./account";
 import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoChurchAdmin } from "./churchAdmin";
+import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
+import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoGroupSettings } from "./groupSettings";
 import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
@@ -584,6 +586,8 @@ export function createDemoBackend(): Backend {
   const removedPeople = new Set<string>();
   const setupFinished = new Set<string>();
   const addedHouseholds = new Map<string, string>();
+  /** Households a church admin deleted. */
+  const deletedHouseholds = new Set<string>();
   const anniversaries = new Map<string, { month: number | null; day: number | null; year: number | null }>();
   /** A seeded household, or one added in setup, which has a name and nothing else yet. */
   const household = (id: string | null) => {
@@ -811,6 +815,24 @@ export function createDemoBackend(): Backend {
         [GROUP_A]: [{ profileId: "a0000000-0000-0000-0000-000000000101", permission: "teams" }],
       },
     }),
+    ...createDemoChurchGroups({
+      groups: () =>
+        allGroups().map((g) => {
+          const saved = savedGroups.get(g.id);
+          return { id: g.id, name: saved?.name ?? g.name, description: saved?.description !== undefined ? saved.description : g.description };
+        }),
+      roster: (groupId) =>
+        inGroup(groupId).map((p) => ({ profileId: p.id, leader: groupsOf(p).some((g) => g.id === groupId && g.leader) })),
+      people: () => ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => p.id),
+      named,
+      setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
+      joinAsLeader(profileId, groupId) {
+        const key = `${profileId}:${groupId}`;
+        left.delete(key);
+        leads.set(key, true);
+        if (!groupsOf(anyone(profileId)).some((g) => g.id === groupId)) joins.push({ personId: profileId, groupId, leader: true });
+      },
+    }),
     ...createDemoChurchAdmin(
       {
         people: () =>
@@ -824,7 +846,9 @@ export function createDemoBackend(): Backend {
           [
             ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
             ...[...addedHouseholds].map(([id, family_name]) => ({ id, family_name })),
-          ].sort((a, b) => a.family_name.localeCompare(b.family_name)),
+          ]
+            .filter((h) => !deletedHouseholds.has(h.id))
+            .sort((a, b) => a.family_name.localeCompare(b.family_name)),
         householdAddress: (id) => {
           const found = household(id);
           return found ? { address_line1: found.address_line1, city: found.city, ...householdEdits.get(id) } : null;
@@ -846,6 +870,83 @@ export function createDemoBackend(): Backend {
         named,
       },
       DEMO_ADMIN_ID,
+    ),
+    ...createDemoChurchHouseholds(
+      {
+        households: () =>
+          [...DEMO_HOUSEHOLDS.map((h) => h.id), ...addedHouseholds.keys()]
+            .filter((id) => !deletedHouseholds.has(id))
+            .map((id) => {
+              const found = household(id)!;
+              const { family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year } = {
+                address_line2: null,
+                phone_profile_id: null,
+                anniversary_month: null,
+                anniversary_day: null,
+                anniversary_year: null,
+                ...found,
+                ...householdEdits.get(id),
+              };
+              return { id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year };
+            }),
+        accountsIn: (householdId) =>
+          everyone()
+            .filter((p) => p.email && profileOf(p.id).family_id === householdId)
+            .map((p) => ({ id: p.id, ...named(p.id) })),
+        listedIn: (householdId) =>
+          peopleIn(householdId)
+            .filter((p) => p.noAccount)
+            .map((p) => ({
+              id: p.id,
+              first_name: p.first_name ?? "",
+              last_name: p.last_name,
+              relationship: (p.relationship ?? "other") as FamilyMemberRelationship,
+              birth_month: p.birth_month ?? null,
+              birth_day: p.birth_day ?? null,
+              birth_year: p.birth_year ?? null,
+              claimed_profile_id: null,
+            })),
+        add(payload) {
+          const id = `f1000000-0000-0000-0000-${String(addedHouseholds.size + 1).padStart(12, "0")}`;
+          addedHouseholds.set(id, payload.family_name ?? "");
+          householdEdits.set(id, payload as Partial<OwnHousehold>);
+          return id;
+        },
+        save(id, payload) {
+          householdEdits.set(id, { ...householdEdits.get(id), ...(payload as Partial<OwnHousehold>) });
+          if (addedHouseholds.has(id)) addedHouseholds.set(id, payload.family_name ?? "");
+        },
+        remove(id) {
+          for (const p of everyone()) {
+            if (profileOf(p.id).family_id === id) profileEdits.set(p.id, { ...profileEdits.get(p.id), family_id: null });
+          }
+          for (const p of peopleIn(id)) if (p.noAccount) removedPeople.add(p.id);
+          deletedHouseholds.add(id);
+        },
+        addPerson(householdId, person) {
+          addedPeople.push({
+            householdId,
+            id: `d1000000-0000-0000-0000-${String(addedPeople.length + 1).padStart(12, "0")}`,
+            ...person,
+            preferred_name: null,
+            graduation_year: null,
+            is_class_member: false,
+            noAccount: true,
+            avatar_url: null,
+          });
+        },
+        savePerson(householdId, personId, person) {
+          const now = peopleIn(householdId).find((p) => p.id === personId);
+          personEdits.set(personId, {
+            preferred_name: now?.preferred_name ?? null,
+            graduation_year: now?.graduation_year ?? null,
+            is_class_member: now?.is_class_member ?? false,
+            ...person,
+          });
+        },
+        removePerson: (personId) => removedPeople.add(personId),
+      },
+      () => !!state.session && me().id === DEMO_ADMIN_ID,
     ),
     ...createDemoAccount(() => {
       const self = me();

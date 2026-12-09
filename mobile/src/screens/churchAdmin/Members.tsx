@@ -30,8 +30,10 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { deleteMemberHref } from "./DeleteAccountReview";
 import { confirmRoleChange } from "./memberActions";
 import { editMemberHref, MemberDetail, memberHref } from "./MemberDetail";
+import { memberNotice } from "./memberNotice";
 
 const ROUTE = "/profile/admin/members";
 
@@ -126,8 +128,17 @@ function List() {
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) again.current();
+      if (shown.current) {
+        const left = memberNotice.take();
+        if (left) {
+          setNotice(left);
+          selection.clear();
+        }
+        again.current();
+      }
       shown.current = true;
+      // selection.clear keeps one identity.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
 
@@ -172,6 +183,15 @@ function List() {
                     }
                   },
                 ),
+            },
+          ]
+        : []),
+      ...(actions.includes("delete")
+        ? [
+            {
+              label: row.status === "noAccount" ? "Delete member" : "Delete account",
+              destructive: true,
+              run: () => router.push(deleteMemberHref(id, row.status === "noAccount")),
             },
           ]
         : []),
