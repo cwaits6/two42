@@ -106,6 +106,16 @@ export function HouseholdDetail({
   if (!detail) return <Empty message="This household is no longer in your church." />;
   const { household, people } = detail;
   const address = addressLine(household);
+  const unclaimed = people.filter((p) => !p.claimed_profile_id);
+  const claimed = people.filter((p) => p.claimed_profile_id);
+  const listedLine = (person: ListedPerson) => (
+    <ListedLine
+      key={person.id}
+      person={person}
+      onOpen={() => router.push(personFormHref(household.id, person.id))}
+      onMenu={() => openMenu(person)}
+    />
+  );
 
   function remove(person: ListedPerson) {
     Alert.alert(`Remove ${person.first_name} from this household?`, "They won't be listed with this household in the directory anymore.", [
@@ -180,19 +190,13 @@ export function HouseholdDetail({
         )}
       </RowGroup>
       <RowGroup title="Listed without an account">
-        {people.length === 0 ? (
+        {unclaimed.length === 0 ? (
           <Row label="No one is listed without an account yet." disabled />
         ) : (
-          people.map((person) => (
-            <ListedLine
-              key={person.id}
-              person={person}
-              onOpen={() => router.push(personFormHref(household.id, person.id))}
-              onMenu={() => openMenu(person)}
-            />
-          ))
+          unclaimed.map(listedLine)
         )}
       </RowGroup>
+      {claimed.length > 0 ? <RowGroup title="Listed with an account">{claimed.map(listedLine)}</RowGroup> : null}
       <Button
         kind="secondary"
         label="Add someone"

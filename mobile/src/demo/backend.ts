@@ -640,6 +640,8 @@ export function createDemoBackend(): Backend {
   const me = () => person(state.session!.user.id);
   /** A person's name as a profile read returns it: the seeded name with their profile edits over it. */
   const named = (id: string) => {
+    const held = churchAdmin.ownAccount(id)?.profile;
+    if (held) return { first_name: held.first_name, last_name: held.last_name, preferred_name: held.preferred_name, suffix: held.suffix };
     const seeded = anyone(id);
     // Spread, as ownProfile does, so a name the person cleared stays cleared.
     const { first_name, last_name, preferred_name, suffix } = {
@@ -670,7 +672,7 @@ export function createDemoBackend(): Backend {
       })),
       ...addedPeople.filter((p) => p.householdId === householdId).map(({ householdId: _, ...p }) => p),
     ]
-      .filter((p) => !removedPeople.has(p.id))
+      .filter((p) => !removedPeople.has(p.id) && !state.deletedAccounts.has(p.id))
       // Shown as each read returns them: a member's own profile edits, and the household's edits of the others.
       .map((p) => ({
         ...p,
@@ -728,6 +730,45 @@ export function createDemoBackend(): Backend {
   const supperStore = seedDemoSupper();
   // Church admin's Requests list the join requests a leader's pages hold.
   let demoPeople: PeopleBackend | null = null;
+  const churchAdmin = createDemoChurchAdmin(
+    {
+      people: () =>
+        [
+          ...ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => ({ p, hasLogin: true })),
+          ...newMembers.filter((n) => !ACCOUNTS.some((a) => a.id === n.id)).map((p) => ({ p, hasLogin: newAccounts.has(p.id) })),
+        ].map(({ p, hasLogin }) => ({ id: p.id, email: emailOf(p), name: named(p.id), hasLogin })),
+      profileOf,
+      saveEmail: (id, email) => emailEdits.set(id, email),
+      deletedAccounts: state.deletedAccounts,
+      households: () =>
+        [
+          ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
+          ...[...addedHouseholds].map(([id, family_name]) => ({ id, family_name })),
+        ]
+          .filter((h) => !deletedHouseholds.has(h.id))
+          .sort((a, b) => a.family_name.localeCompare(b.family_name)),
+      householdAddress: (id) => {
+        const found = household(id);
+        return found ? { address_line1: found.address_line1, city: found.city, ...householdEdits.get(id) } : null;
+      },
+      saveProfile: (id, save) => profileEdits.set(id, { ...profileEdits.get(id), ...save }),
+      groups: () => allGroups().map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? g.name })),
+      // The demo's join requests are held per group, whoever reads them.
+      joinRequests: async (groupId) => (demoPeople ? (await demoPeople.joinRequests({ orgId: ORG } as Viewer, groupId)).requests : []),
+      groupRequests: () => groupRequests,
+      groupRequestDecided(id, approved) {
+        const at = groupRequests.findIndex((r) => r.id === id);
+        if (at < 0) return;
+        const [request] = groupRequests.splice(at, 1);
+        if (!approved) return;
+        const groupId = `c3000000-0000-0000-0000-${id.slice(-12)}`;
+        addedGroups.push({ id: groupId, name: request.name, description: "" });
+        joins.push({ personId: request.by, groupId, leader: true });
+      },
+      named,
+    },
+    DEMO_ADMIN_ID,
+  );
 
   return {
     ...createDemoServing(() => me().id, {
@@ -829,55 +870,25 @@ export function createDemoBackend(): Backend {
         [
           ...ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => p.id),
           ...newMembers.filter((p) => newAccounts.has(p.id) && !ACCOUNTS.some((a) => a.id === p.id)).map((p) => p.id),
-        ].filter((id) => !state.deletedAccounts.has(id)),
+          ...churchAdmin.approvedOwn().map((p) => p.id),
+        ].filter((id) => !state.deletedAccounts.has(id) && churchAdmin.roleOf(id) !== "pending"),
       named,
       setLeader: (profileId, groupId, leader) => leads.set(`${profileId}:${groupId}`, leader),
       joinAsLeader(profileId, groupId) {
+        const held = churchAdmin.ownAccount(profileId);
+        // The demo's own approved person joins the backend's people, so the group's rosters can hold them.
+        if (held && !newMembers.some((p) => p.id === profileId)) {
+          const { first_name, last_name } = held.profile;
+          newMembers.push({ id: profileId, first_name: first_name ?? "", last_name: last_name ?? "", email: held.email, relationship: "primary", family_id: null, birth_month: null, birth_day: null, groups: [] });
+          newAccounts.add(profileId);
+        }
         const key = `${profileId}:${groupId}`;
         left.delete(key);
         leads.set(key, true);
         if (!groupsOf(anyone(profileId)).some((g) => g.id === groupId)) joins.push({ personId: profileId, groupId, leader: true });
       },
     }),
-    ...createDemoChurchAdmin(
-      {
-        people: () =>
-          [
-            ...ACCOUNTS.filter((p) => p.email && (p.id !== SETUP_PERSON.id || setupFinished.has(p.id))).map((p) => ({ p, hasLogin: true })),
-            ...newMembers.filter((n) => !ACCOUNTS.some((a) => a.id === n.id)).map((p) => ({ p, hasLogin: newAccounts.has(p.id) })),
-          ].map(({ p, hasLogin }) => ({ id: p.id, email: emailOf(p), name: named(p.id), hasLogin })),
-        profileOf,
-        saveEmail: (id, email) => emailEdits.set(id, email),
-        deletedAccounts: state.deletedAccounts,
-        households: () =>
-          [
-            ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
-            ...[...addedHouseholds].map(([id, family_name]) => ({ id, family_name })),
-          ]
-            .filter((h) => !deletedHouseholds.has(h.id))
-            .sort((a, b) => a.family_name.localeCompare(b.family_name)),
-        householdAddress: (id) => {
-          const found = household(id);
-          return found ? { address_line1: found.address_line1, city: found.city, ...householdEdits.get(id) } : null;
-        },
-        saveProfile: (id, save) => profileEdits.set(id, { ...profileEdits.get(id), ...save }),
-        groups: () => allGroups().map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? g.name })),
-        // The demo's join requests are held per group, whoever reads them.
-        joinRequests: async (groupId) => (demoPeople ? (await demoPeople.joinRequests({ orgId: ORG } as Viewer, groupId)).requests : []),
-        groupRequests: () => groupRequests,
-        groupRequestDecided(id, approved) {
-          const at = groupRequests.findIndex((r) => r.id === id);
-          if (at < 0) return;
-          const [request] = groupRequests.splice(at, 1);
-          if (!approved) return;
-          const groupId = `c3000000-0000-0000-0000-${id.slice(-12)}`;
-          addedGroups.push({ id: groupId, name: request.name, description: "" });
-          joins.push({ personId: request.by, groupId, leader: true });
-        },
-        named,
-      },
-      DEMO_ADMIN_ID,
-    ),
+    ...churchAdmin.backend,
     ...createDemoChurchHouseholds(
       {
         households: () =>
@@ -1709,7 +1720,9 @@ export function createDemoBackend(): Backend {
     },
 
     async householdMemberProfile(_viewer, householdId, memberId) {
-      const member = DEMO_PEOPLE.find((p) => p.id === memberId && p.family_id === householdId && p.email);
+      const member = DEMO_PEOPLE.find(
+        (p) => p.id === memberId && p.family_id === householdId && p.email && !state.deletedAccounts.has(p.id),
+      );
       return member ? profileOf(member.id) : null;
     },
 

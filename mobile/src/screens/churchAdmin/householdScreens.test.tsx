@@ -165,6 +165,7 @@ describe("A household", () => {
     await fireEvent.press(await screen.findByLabelText("Ann Lee"));
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/members/p1");
     expect(screen.getByLabelText("Sam Lee, Spouse · March 14")).toBeTruthy();
+    expect(screen.queryByText("LISTED WITH AN ACCOUNT")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Household photo, On the web"));
     expect(openWeb).toHaveBeenCalledWith("/admin/families");
     await fireEvent.press(screen.getByText("Edit household"));
@@ -197,6 +198,8 @@ describe("A household", () => {
     const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(1));
     const alert = jest.spyOn(Alert, "alert");
     await render(<Household householdId="h1" />);
+    expect(await screen.findByText("LISTED WITH AN ACCOUNT")).toBeTruthy();
+    expect(screen.getByText("No one is listed without an account yet.")).toBeTruthy();
     await fireEvent.press(await screen.findByLabelText("More actions for Sam"));
     expect(sheet.mock.calls[0][0].options).toEqual(["Edit", "Edit member", "Cancel"]);
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/members/edit/p9");

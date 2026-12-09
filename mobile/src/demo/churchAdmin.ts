@@ -82,7 +82,17 @@ const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString()
 
 type GroupsPart = "churchGroups" | "churchGroup" | "groupLeaderRoster" | "addGroupLeader" | "removeGroupLeader";
 
-export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): Omit<ChurchAdminBackend, GroupsPart> {
+export type DemoChurchAdmin = {
+  backend: Omit<ChurchAdminBackend, GroupsPart>;
+  /** A church role as this store holds it, for the backend's other reads of who is approved. */
+  roleOf: (id: string) => UserRole;
+  /** The demo's own people who can sign in and are approved, as their profiles are now. */
+  approvedOwn: () => OwnProfile[];
+  /** One of the demo's own people with their email, or undefined for anyone else. */
+  ownAccount: (id: string) => { profile: OwnProfile; email: string | null } | undefined;
+};
+
+export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: string): DemoChurchAdmin {
   const access: (AccessRequest & { status: "pending" | "approved" | "denied" })[] = [
     { id: "9a000000-0000-0000-0000-000000000001", name: "Nora Testwell", email: "nora.testwell@example.test", message: "We visited last Sunday and would love to join.", created_at: ago(1), status: "pending" },
     { id: "9a000000-0000-0000-0000-000000000002", name: "Owen Fauxley", email: "owen.fauxley@example.test", message: null, created_at: ago(3), status: "pending" },
@@ -133,7 +143,7 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     return { ok: true };
   };
 
-  return {
+  const backend: Omit<ChurchAdminBackend, GroupsPart> = {
     async churchRequestsWaiting(viewer) {
       if (!isAdmin(viewer)) return 0;
       const join = await Promise.all(hooks.groups().map((g) => hooks.joinRequests(g.id)));
@@ -272,6 +282,19 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
         status: "approved",
       });
       return { ok: true };
+    },
+  };
+
+  return {
+    backend,
+    roleOf,
+    approvedOwn: () =>
+      [...own.values()]
+        .filter(({ profile, hasLogin }) => hasLogin && !deleted.has(profile.id) && roleOf(profile.id) !== "pending")
+        .map(({ profile }) => profile),
+    ownAccount: (id) => {
+      const held = deleted.has(id) ? undefined : own.get(id);
+      return held && { profile: held.profile, email: emailOf(id) };
     },
   };
 }
