@@ -14,8 +14,18 @@ export function Wordmark({ href, mark = false }: { href: string; mark?: boolean 
         alt={siteConfig.name}
         width={mark ? 32 : 108}
         height={mark ? 32 : 28}
-        className={mark ? "h-8 w-8" : "h-7 w-auto"}
+        className={mark ? "h-8 w-8" : "h-7 w-auto dark:hidden"}
       />
+      {mark ? null : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src="/brand/two42-wordmark-dark.svg"
+          alt={siteConfig.name}
+          width={108}
+          height={28}
+          className="hidden h-7 w-auto dark:block"
+        />
+      )}
     </Link>
   );
 }

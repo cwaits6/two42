@@ -16,13 +16,17 @@ import { shareDataFile } from "@/screens/account/shareDataFile";
 import { account, backend, session } from "@/services";
 import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
+import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
+import { APPEARANCES } from "@/theme/appearance";
+import { appearance } from "@/theme/appearanceChoice";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
+import { Segmented } from "@/ui/Segmented";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
@@ -37,6 +41,7 @@ export default function Settings() {
   const [done, setDone] = useState<string | null>(null);
   const viewer = useViewer();
   const router = useRouter();
+  const appearanceChoice = useStore(appearance);
   const [downloading, setDownloading] = useState(false);
   const [dataFailure, setDataFailure] = useState<string | null>(null);
   const downloadRunning = useRef(false);
@@ -131,6 +136,17 @@ export default function Settings() {
             </Card>
           </>
         ) : null}
+        <Card style={styles.card} testID="appearance">
+          <Text variant="heading">Appearance</Text>
+          <Text variant="body" color={colors.subtle}>
+            System follows this phone’s Light or Dark setting.
+          </Text>
+          <Segmented
+            options={[...APPEARANCES]}
+            value={appearanceChoice}
+            onChange={(choice) => void appearance.choose(choice)}
+          />
+        </Card>
         {viewer.role !== "pending" ? (
           <Card style={styles.card}>
             <Text variant="heading">Feedback</Text>

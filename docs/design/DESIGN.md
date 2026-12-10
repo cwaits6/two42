@@ -67,7 +67,9 @@ Clay (the primary accent) is the one color a tenant can override (see [Theming](
 
 ### Dark mode
 
-The iPhone app follows the phone's Light / Dark setting. Its dark palette is built from the same four colors:
+The website and the iPhone app each have an **Appearance** setting with **System** (the default), **Light** and **Dark**. System follows the device's own light or dark setting and changes with it while the page or app is open. The choice is kept on the device, never in the database: `localStorage` (`pref-appearance`, absent for System) on the web, the phone's secure store in the app. Emails are light only.
+
+Both use one dark palette, built from the same four colors:
 
 - Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.
 - Clay and Marigold are the same fills in both modes. Text and tints have their own dark values.
@@ -102,6 +104,32 @@ Each token has a light and a dark value. The app's `mobile/src/theme/palette.ts`
 | `glass` | `rgba(255,255,255,0.8)` | `rgba(38,30,24,0.8)` | Not for navigation, which is the system's glass |
 | `scrim` | `rgba(42,33,26,0.25)` | `rgba(0,0,0,0.5)` | Dimming behind an overlay |
 
+**On the web** the dark values are a second set of values for the existing tokens, in the `html.dark` block of `app/globals.css`. A page is written once, with tokens, and not with a `dark:` variant for color. The one exception is the landing page's product mock-ups, whose panels are fixed colors and name their dark ground with `dark:`.
+
+| Web token | Dark value | Palette token |
+|---|---|---|
+| `--background`, `--sidebar` | `#1C1611` | `paper` |
+| `--card`, `--popover` | `#261E18` | `card` |
+| `--muted`, `--brand-warm`, `--brand-bg-muted` | `#2E251D` | `panel` |
+| `--foreground` | `#F4EEE2` | `espresso` |
+| `--muted-foreground` | `#B9AC9C` | `muted` |
+| `--secondary` / `--secondary-foreground` | `#4A2A1C` / `#F6D9C9` | `clayTint` / `clayDeep` |
+| `--brand-primary-text` | `#E9A483` | `clayText` |
+| `--brand-accent-text` | `#EDB45C` | `marigoldText` |
+| `--brand-success` | `#8FCFA3` | `success` |
+| `--destructive` / `--destructive-foreground` | `#FF9A8D` / `#1C1611` | `danger` / `onEspresso` |
+| `--input` | `#857564` | `hairline`: the edge of a control, 3:1 |
+| `--border` | `#4A3D32` | web only: a decorative divider, kept quiet |
+| `--brand-bg-light` | `#3A2C12` | web only: the Marigold tint |
+| `--primary`, `--accent`, `--brand-accent` | unchanged | `clay`, `marigold`: the same fills in both modes |
+
+- **No flash.** The inline script in `app/layout.tsx` (`DISPLAY_PREFS_SCRIPT` in `lib/appearance.ts`) sets the `dark` class on `<html>` in `<head>`, before the body paints, from the saved choice or the device's setting. `components/ui/useAppearance.ts` keeps the class in step afterwards.
+- **Brand tokens are runtime variables.** `--color-brand-*` in `@theme` point at `--brand-*` variables declared in `:root` and `html.dark`. A literal in `@theme inline` is compiled into every utility, where neither mode could change it.
+- **Three colors stay the same in both modes on purpose:** `brand-navy` and `brand-on-navy` (an Espresso band and its text: the footer, the sign-in verse panel, the landing page's dark panels) and `brand-clay-deep` (deep Clay as a fill under white text). Use these, not `bg-foreground text-background`, for a band that should stay dark.
+- **Text on Marigold** is `text-accent-foreground`, and a darkening overlay on a Clay fill is `bg-brand-navy/NN`. `text-foreground` and `bg-foreground` flip with the mode.
+- **The wordmark** swaps to `two42-wordmark-dark.svg`.
+- **Measured:** `app/darkTokens.test.ts` holds every text and ground pair above to 4.5:1, edges and icons to 3:1, and the shared values to `mobile/src/theme/palette.ts`.
+
 ---
 
 ## Theming (multi-tenant)
@@ -121,6 +149,8 @@ Tokens come in two layers.
 **Contrast is enforced on `accent` at the write path (#319).** `--primary` is paired with a hardcoded `--primary-foreground: #FFFFFF` in `app/globals.css`, so a light accent would yield white-on-light on every primary button — `#FFFF00` scores about 1.07:1. `validateAccent()` (`lib/branding.ts`, math in `lib/contrast.ts`) therefore rejects any accent below 4.5:1 against `#FFFFFF` at the `/platform` branding write path. The read path deliberately does **not** check contrast at all: `resolveBranding()` enforces only the hex shape, so a low-contrast accent already sitting in the column keeps rendering rather than 500ing a page or silently swapping to the platform default. That is the accepted consequence of enforcing at the write path only — the check is not retroactive, so any value stored before #319 stays as-is until it is re-saved. Deriving a per-accent foreground remains the right long-term fix for the read side. **Accepted limit:** the ratio is measured against white, not Warm Paper `#F4EEE2` — Clay itself scores 3.93:1 on Warm Paper, which is exactly why deep clay `#8A4227` (`text-brand-primary-text`) is the text-safe variant on light grounds; enforcing against Warm Paper would reject the platform's own default accent.
 
 **The hover fill is derived, not validated.** Primary buttons hover to a *solid* darker shade: `--primary-hover` in `app/globals.css` is `color-mix(in srgb, var(--primary) 90%, black)`, so the browser derives it from whatever `--primary` the root layout wrote for the org, and `bg-brand-primary-hover` reads it (the shadcn `Button` `default` variant uses it). Darkening strictly lowers luminance, so an accent that passed the write-path guard yields a hover that scores higher against white than the accent itself — Clay `#B85C38` (4.54:1) hovers as `#A65332` (5.38:1), and an accent sitting exactly on the floor hovers at about 5.3:1 (`lib/contrast.test.ts` pins both the declaration and that property). The earlier 90% *alpha* composite went the other way (3.84:1 over a white card), which is why no `hover:bg-*/90` survives on a primary fill. No tenant-supplied value reaches the hover beyond the `accent` in `--primary`, which is contrast-checked only at the write path — an accent stored before #319 reaches the hover unchecked, the same as it reaches `--primary`.
+
+**In dark mode the accent is lifted only when it has to be.** A dark accent such as a navy passes the write-path guard and then disappears against a dark ground. `accentOnDark()` (`lib/contrast.ts`) returns the accent unchanged when it already holds 3:1 on the lightest dark ground (`#2E251D`), and otherwise mixes it toward white just far enough to reach 3:1. Stopping there keeps white text on it above 4.5:1 for every accent the guard accepts, so one value serves as fill, line and focus ring. Clay is unchanged. The root layout writes the result in an `html.dark` rule for `--primary`, `--ring`, `--sidebar-primary` and `--sidebar-ring`, after checking it against `HEX` again; the stored accent, `HEX` and `validateAccent()` are untouched. `bg-brand-primary` and `border-brand-primary` read `--primary`, so they follow the church's accent in both modes.
 
 Overriding `accent` produces a *partial* palette by design: only the fill (`--primary`, `--sidebar-primary`), its derived hover, and the focus rings (`--ring`, `--sidebar-ring`) follow the tenant. `--color-brand-primary-light`, `--color-brand-primary-text` (deep clay), `--color-brand-accent` (Marigold), `--color-brand-accent-text`, and `--color-brand-warm` all stay bound to the platform constants rather than inventing a wider color-derivation scheme. Note the resulting name collision — `branding.accent` overrides `NEXT_PUBLIC_COLOR_PRIMARY`, *not* `NEXT_PUBLIC_COLOR_ACCENT`.
 

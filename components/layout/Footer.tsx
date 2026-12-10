@@ -12,7 +12,7 @@ const LINKS = [
 
 export function Footer() {
   return (
-    <footer className="mt-auto bg-foreground text-background">
+    <footer className="mt-auto bg-brand-navy text-brand-on-navy">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-5 px-6 py-9">
         <span className="font-serif text-[1.75rem] font-medium leading-none">
           two<span className="text-brand-accent">42</span>
@@ -28,7 +28,7 @@ export function Footer() {
             </Link>
           ))}
         </nav>
-        <span className="text-base text-background/80">
+        <span className="text-base text-brand-on-navy/80">
           &copy; {new Date().getFullYear()} two42 · {APP_VERSION}
         </span>
       </div>

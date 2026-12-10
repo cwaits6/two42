@@ -50,7 +50,7 @@ function Screenshot({
     >
       <div
         aria-hidden="true"
-        className={cn("flex h-8 items-center gap-1.5 px-3 md:h-7", dark ? "bg-[#40342b]" : "bg-foreground")}
+        className={cn("flex h-8 items-center gap-1.5 px-3 md:h-7", dark ? "bg-[#40342b]" : "bg-brand-navy")}
       >
         {/* A phone's browser has no window buttons: below md the bar is the address alone. */}
         <i className="hidden size-2 rounded-full bg-[#ec6a5e] md:block" />
@@ -59,7 +59,7 @@ function Screenshot({
         <span
           className={cn(
             "flex h-5 flex-1 items-center justify-center rounded-md text-xs font-medium md:hidden",
-            dark ? "bg-foreground text-background" : "bg-[#40342b] text-background",
+            dark ? "bg-brand-navy text-brand-on-navy" : "bg-[#40342b] text-brand-on-navy",
           )}
         >
           two42.io
@@ -146,7 +146,7 @@ const LARGE: (Feature & { dark: boolean; textFirst: boolean })[] = [
     text: "Events that repeat, RSVP, a link to join online, reminders before each one, and a feed that subscribes into Apple or Google Calendar.",
     name: "calendar",
     alt: "The Calendar in list view: each event with its time and place, RSVP buttons and Add to Calendar",
-    tone: "bg-foreground text-background",
+    tone: "bg-brand-navy text-brand-on-navy",
     dark: true,
     textFirst: false,
   },
@@ -158,14 +158,14 @@ const PAIR: Feature[] = [
     text: "People and households, birthdays and anniversaries, all searchable by name.",
     name: "directory",
     alt: "The Directory: members, households, birthdays and anniversaries, with search",
-    tone: "bg-white ring-1 ring-inset ring-border",
+    tone: "bg-white ring-1 ring-inset ring-border dark:bg-card",
   },
   {
     title: "Prayer requests",
     text: "Share a request with your group, by name or anonymously, and let people know you’re praying for theirs.",
     name: "prayer",
     alt: "The Prayer page: requests from the group, each with a You’re praying button, and a form to share one by name or anonymously",
-    tone: "bg-[color-mix(in_srgb,var(--color-brand-accent)_48%,var(--background))]",
+    tone: "bg-[color-mix(in_srgb,var(--color-brand-accent)_48%,var(--background))] dark:bg-[color-mix(in_srgb,var(--color-brand-accent)_36%,var(--background))]",
   },
 ];
 
@@ -182,7 +182,7 @@ const PAIR_TWO: Feature[] = [
     text: "News for the whole group, kept in one list that anyone can look back through.",
     name: "announcements",
     alt: "The Announcements page: the group’s announcements, newest first, each with its date",
-    tone: "bg-white ring-1 ring-inset ring-border",
+    tone: "bg-white ring-1 ring-inset ring-border dark:bg-card",
   },
 ];
 
@@ -191,7 +191,7 @@ const GIVING: Feature & { dark: boolean; textFirst: boolean } = {
   text: "A group sets up a fund for a person or cause, and members send gifts straight to whoever it goes to.",
   name: "giving",
   alt: "The Give page: a fund, who it goes to, and the ways to send a gift",
-  tone: "bg-brand-primary-text text-white",
+  tone: "bg-brand-clay-deep text-white",
   dark: false,
   textFirst: true,
 };
@@ -205,10 +205,10 @@ const NOTES = [
 
 export function LandingPage() {
   return (
-    <div className="flex flex-col text-lg leading-normal selection:bg-brand-accent selection:text-foreground">
+    <div className="flex flex-col text-lg leading-normal selection:bg-brand-accent selection:text-accent-foreground">
       <section
         id="top"
-        className="overflow-x-clip bg-[radial-gradient(75rem_40rem_at_50%_78%,#F9DFB4_0%,var(--background)_72%)]"
+        className="overflow-x-clip bg-[radial-gradient(75rem_40rem_at_50%_78%,var(--hero-glow)_0%,var(--background)_72%)]"
       >
         <div className={`${WRAP} flex flex-col items-center pt-10 pb-16 text-center md:pt-14 md:pb-24`}>
           <p className="text-sm font-bold uppercase tracking-[0.14em] text-brand-accent-text md:text-[0.9375rem]">
@@ -253,7 +253,7 @@ export function LandingPage() {
         <Panel {...GIVING} />
       </section>
 
-      <section className="mt-16 bg-foreground text-background md:mt-24">
+      <section className="mt-16 bg-brand-navy text-brand-on-navy md:mt-24">
         <figure className={`${WRAP} flex flex-col items-center py-20 text-center md:py-28`}>
           <blockquote
             className="max-w-[66rem] text-balance font-serif text-[clamp(1.75rem,4.2vw,3.25rem)] font-normal italic leading-[1.22] tracking-[-0.015em]"
@@ -265,7 +265,7 @@ export function LandingPage() {
             <span className="text-[0.9375rem] font-bold uppercase tracking-[0.14em] text-brand-accent">
               Acts 2:42
             </span>
-            <span className="mx-auto max-w-[40rem] text-xl leading-[1.45] text-background/80">
+            <span className="mx-auto max-w-[40rem] text-xl leading-[1.45] text-brand-on-navy/80">
               two42 is for groups that learn together, pray together, share a table and keep up
               with one another through the week.
             </span>
@@ -305,7 +305,7 @@ export function LandingPage() {
           <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
             <Button
               size="lg"
-              className="h-14 rounded-xl bg-background px-7 text-lg font-semibold text-foreground hover:bg-white"
+              className="h-14 rounded-xl bg-background px-7 text-lg font-semibold text-foreground hover:bg-card"
               nativeButton={false}
               render={<a href={`mailto:${CONTACT_EMAIL}`} />}
             >

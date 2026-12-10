@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
+import { setAppearance, useAppearance } from "@/components/ui/useAppearance";
+import { APPEARANCE_OPTIONS } from "@/lib/appearance";
 
 type TextSize = "normal" | "large" | "larger";
 
@@ -24,6 +26,7 @@ function persist(key: string, value: string | null) {
 
 export function DisplayCard() {
   const [textSize, setTextSize] = useState<TextSize>("normal");
+  const appearance = useAppearance();
 
   // The <head> script applied the saved pref before paint; sync state to it.
   useEffect(() => {
@@ -61,6 +64,21 @@ export function DisplayCard() {
               options={TEXT_SIZE_OPTIONS}
               value={textSize}
               onChange={applyTextSize}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <Label className="text-base">Appearance</Label>
+          <p className="text-base text-muted-foreground">
+            System follows this device’s light or dark setting.
+          </p>
+          <div>
+            <Segmented
+              label="Appearance"
+              options={APPEARANCE_OPTIONS}
+              value={appearance}
+              onChange={setAppearance}
             />
           </div>
         </div>

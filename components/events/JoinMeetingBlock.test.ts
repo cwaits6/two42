@@ -43,8 +43,9 @@ const css = readFileSync(joinPath(process.cwd(), "app/globals.css"), "utf8");
 const TOKENS = {
   "--primary": /--primary:\s*(#[0-9a-fA-F]{6});/,
   "--primary-foreground": /--primary-foreground:\s*(#[0-9a-fA-F]{6});/,
-  "--foreground": /--foreground:\s*(#[0-9a-fA-F]{6});/,
-  "--color-brand-accent": /--color-brand-accent:\s*(#[0-9a-fA-F]{6});/,
+  "--color-brand-navy": /--color-brand-navy:\s*(#[0-9a-fA-F]{6});/,
+  "--accent-foreground": /--accent-foreground:\s*(#[0-9a-fA-F]{6});/,
+  "--brand-accent": /--brand-accent:\s*(#[0-9a-fA-F]{6});/,
 } as const;
 const hexToken = (name: keyof typeof TOKENS): string => {
   const match = css.match(TOKENS[name]);
@@ -85,7 +86,7 @@ describe("JoinMeetingBlock", () => {
     const html = render(state, url);
     for (const tag of surfaces(html)) {
       const tagFills = fills(tag);
-      for (const fill of tagFills) expect(fill.token, tag).toBe("foreground");
+      for (const fill of tagFills) expect(fill.token, tag).toBe("brand-navy");
       const base = tagFills.find((fill) => !fill.hover);
       const hover = tagFills.find((fill) => fill.hover);
       if (base && hover) expect(hover.alpha, tag).toBeGreaterThan(base.alpha);
@@ -94,7 +95,7 @@ describe("JoinMeetingBlock", () => {
 
   it.each(states)("keeps white text at 4.5:1 on every fill in the %s block over Clay", (state, url) => {
     const clay = hexToken("--primary");
-    const espresso = hexToken("--foreground");
+    const espresso = hexToken("--color-brand-navy");
     const white = hexToken("--primary-foreground");
     expect(contrastRatio(clay, white)).toBeGreaterThanOrEqual(4.5);
     for (const fill of surfaces(render(state, url)).flatMap(fills)) {
@@ -111,8 +112,8 @@ describe("JoinMeetingBlock", () => {
     // --primary-hover mixes Clay with black. Opacity fades the button's text along with
     // its fill, so both are composited onto the panel.
     const panel = composite("#000000", hexToken("--primary"), 0.1);
-    const fill = composite(hexToken("--color-brand-accent"), panel, opacity);
-    const text = composite(hexToken("--foreground"), panel, opacity);
+    const fill = composite(hexToken("--brand-accent"), panel, opacity);
+    const text = composite(hexToken("--accent-foreground"), panel, opacity);
     expect(contrastRatio(fill, text)).toBeGreaterThanOrEqual(4.5);
   });
 });

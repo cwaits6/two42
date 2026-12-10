@@ -286,11 +286,11 @@ describe("the palette", () => {
   it.each([
     ["page", "--background"],
     ["card", "--card"],
-    ["panel", "--color-brand-warm"],
-    ["rule", "--color-brand-bg-muted"],
+    ["panel", "--brand-warm"],
+    ["rule", "--brand-bg-muted"],
     ["ink", "--foreground"],
     ["muted", "--muted-foreground"],
-    ["link", "--color-brand-primary-text"],
+    ["link", "--brand-primary-text"],
     ["onAccent", "--primary-foreground"],
   ] as const)("EMAIL_COLORS.%s is the app's %s", (name, token) => {
     const declared = declarations.find((declaration) => declaration[1] === token);

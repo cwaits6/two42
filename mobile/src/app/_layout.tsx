@@ -3,12 +3,13 @@ import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, useFonts } from "
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
+import { appearance } from "@/theme/appearanceChoice";
 import { useStackOptions } from "@/ui/stackOptions";
 
 void SplashScreen.preventAutoHideAsync();
@@ -17,6 +18,12 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({ Fraunces_600SemiBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const state = useStore(session);
   const options = useStackOptions();
+  const [appearanceRead, setAppearanceRead] = useState(false);
+
+  // The splash stays up until the saved choice is applied, so the app never opens in the other mode.
+  useEffect(() => {
+    void appearance.start().then(() => setAppearanceRead(true));
+  }, []);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -27,7 +34,7 @@ export default function RootLayout() {
   }, []);
 
   // Text falls back to the system font when a bundled font fails to load.
-  const ready = (fontsLoaded || fontError !== null) && state.status !== "loading";
+  const ready = (fontsLoaded || fontError !== null) && state.status !== "loading" && appearanceRead;
   useEffect(() => {
     if (!ready) return;
     void SplashScreen.hideAsync();

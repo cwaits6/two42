@@ -22,14 +22,14 @@ it("colors the title, the header buttons and the page with tokens that have a da
 });
 
 describe("useStackOptions", () => {
-  it("gives the header the phone's setting, and follows a switch while the app is open", async () => {
+  it("gives the header and the status bar the mode the app is in, and follows a switch while the app is open", async () => {
     phoneSetting.mockReturnValue("light");
     const { result, rerender } = await renderHook(() => useStackOptions());
-    expect(result.current).toEqual({ ...stackOptions, headerUserInterfaceStyle: "light" });
+    expect(result.current).toEqual({ ...stackOptions, headerUserInterfaceStyle: "light", statusBarStyle: "dark" });
 
     phoneSetting.mockReturnValue("dark");
     await rerender({});
-    expect(result.current).toEqual({ ...stackOptions, headerUserInterfaceStyle: "dark" });
+    expect(result.current).toEqual({ ...stackOptions, headerUserInterfaceStyle: "dark", statusBarStyle: "light" });
   });
 
   it("is light when the phone reports no setting", async () => {

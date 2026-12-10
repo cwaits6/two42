@@ -20,6 +20,7 @@ import {
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
 import { useState } from "react";
+import { useScheme } from "@/components/ui/useAppearance";
 import { normalizeBlocks } from "./normalizeBlocks";
 import { curatedSchema, type CuratedBlock, type CuratedPartialBlock } from "./schema";
 
@@ -110,12 +111,13 @@ export default function BlockEditor({
   labelledBy,
 }: BlockEditorProps) {
   const [editor] = useState(() => createEditor(initialContent, labelledBy));
+  const scheme = useScheme();
 
   return (
     <BlockNoteView
       editor={editor}
       editable={editable}
-      theme="light"
+      theme={scheme}
       formattingToolbar={false}
       slashMenu={false}
       sideMenu={false}

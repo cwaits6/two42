@@ -128,7 +128,7 @@ It opens as a sheet over the current tab, with **Done** at the top right. Its pa
 
 **Notifications** holds this phone's notification switches and, in an **Email** card beneath them, the web's three email switches with the web's labels. Each saves on change and is disabled while a save is pending; a failed save puts the switch back and says so in a system alert.
 
-**Settings** is one page of cards in the web's order: **Sign-in and security**, **Feedback** and **Your data**. The web's Display card has no counterpart, since the app follows the phone's text size. My profile's **Settings** row opens the same page; no row opens the web's Settings.
+**Settings** is one page of cards in the web's order: **Sign-in and security**, **Appearance**, **Feedback** and **Your data**. **Appearance** stands in for the web's Display card; it has no text size, since the app follows the phone's. My profile's **Settings** row opens the same page; no row opens the web's Settings.
 
 - **Send feedback** opens a modal form with **Cancel** and **Send** in the header: a segmented choice of **An idea** or **Something's broken**, and one required message field. It closes on success and Settings shows "Feedback sent."
 - **Download my data** writes `my-two42-data.json` to a temporary file, hands it to the system share sheet, and removes the file when the sheet closes.
@@ -210,7 +210,7 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 
 **Color**
 - The brand palette from `src/theme/tokens.ts`. This deliberately differs from Expo's advice to use iOS system colors: two42's palette and contrast rules are set in DESIGN.md, and the app keeps the same look as the web.
-- The app follows the phone's Light / Dark setting and has no setting of its own. Every token has a light and a dark value (`src/theme/palette.ts`) and is an iOS dynamic color, so a screen that uses tokens switches while it is open, without a restart.
+- **Settings** › **Appearance** offers **System** (the default), **Light** and **Dark**. System follows the phone's Light / Dark setting; Light or Dark overrides the whole app's interface style with `Appearance.setColorScheme` (`src/theme/appearance.ts`), so dynamic colors, the tab bar, sheets, alerts and `useColorScheme()` change together. The choice is kept on the phone and applied before the splash screen hides. Every token has a light and a dark value (`src/theme/palette.ts`) and is an iOS dynamic color, so a screen that uses tokens switches while it is open, without a restart.
 - Headers take the phone's setting too: every stack passes `useStackOptions()` (`src/ui/stackOptions.ts`), because a stack with no header style keeps its bar in Light. Text placed in a header through `Stack.Toolbar.View` (the group chip's name, the profile button's initials) takes its color from `useHeaderColors()` (`src/theme/useHeaderColors.ts`) instead of a token, so it changes when the phone switches while the app is open.
 - A screen never writes a color value. It reads a token, and a new color is added to the palette with both values and a row in the contrast list (`contrastPairs`), which a test checks: 4.5:1 for text, 3:1 for icons and dividers.
 - Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.

@@ -13,6 +13,7 @@ import { signOutHere } from "@/auth/signOutHere";
 import { backend, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
+import { appearance } from "@/theme/appearanceChoice";
 
 import { settingsNotice } from "./settingsNotice";
 import { shareDataFile } from "./shareDataFile";
@@ -66,6 +67,21 @@ jest.mock("@/push/notifications", () => ({
   askAndRegister: jest.fn(),
 }));
 jest.mock("./shareDataFile", () => ({ shareDataFile: jest.fn() }));
+const mockApplied: string[] = [];
+jest.mock("@/theme/appearanceChoice", () => {
+  const kept = new Map<string, string>();
+  const { createAppearanceStore } = jest.requireActual("@/theme/appearance");
+  return {
+    appearance: createAppearanceStore(
+      {
+        getItem: async (key: string) => kept.get(key) ?? null,
+        setItem: async (key: string, value: string) => void kept.set(key, value),
+        removeItem: async (key: string) => void kept.delete(key),
+      },
+      (style: string) => mockApplied.push(style),
+    ),
+  };
+});
 
 const mocked = jest.mocked(backend);
 const forgetHere = jest.mocked(session.forgetHere);
@@ -112,6 +128,24 @@ describe("Settings", () => {
     expect(mockPush).toHaveBeenCalledWith("/profile/feedback");
     await fireEvent.press(screen.getByText("Delete my account"));
     expect(mockPush).toHaveBeenCalledWith("/profile/delete-account");
+  });
+
+  it("shows Appearance with System, Light and Dark, marks the current one and applies a new one at once", async () => {
+    await act(() => appearance.choose("system"));
+    mockApplied.length = 0;
+    await render(<Settings />);
+    const chosen = () => ["System", "Light", "Dark"].filter((name) => screen.queryByRole("tab", { name, selected: true }));
+    expect(screen.getByText("Appearance")).toBeTruthy();
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(chosen()).toEqual(["System"]);
+
+    await fireEvent.press(screen.getByText("Dark"));
+    expect(mockApplied).toEqual(["dark"]);
+    expect(chosen()).toEqual(["Dark"]);
+
+    await fireEvent.press(screen.getByText("System"));
+    expect(mockApplied).toEqual(["dark", "unspecified"]);
+    expect(chosen()).toEqual(["System"]);
   });
 
   it("hands the downloaded file to the share sheet", async () => {

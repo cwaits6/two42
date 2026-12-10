@@ -77,3 +77,35 @@ export function validateAccent(raw: unknown): AccentValidation {
   }
   return { ok: true, accent: raw, ratio };
 }
+
+/**
+ * The lightest ground the dark palette draws the accent on (`--muted` /
+ * `--brand-warm` in app/globals.css's html.dark block), and the floor a fill
+ * or line must hold against it to be seen.
+ */
+export const DARK_ACCENT_GROUND = "#2E251D";
+export const DARK_ACCENT_MIN = 3;
+
+/**
+ * The accent as dark mode draws it: unchanged when it already stands out from
+ * the dark grounds, otherwise mixed toward white only as far as
+ * DARK_ACCENT_MIN needs. Stopping there keeps white text on it above 4.5:1
+ * for every accent the write-path guard accepts (3:1 on the ground is about
+ * 5:1 against white). Takes an accent that already matches HEX and returns
+ * `#RRGGBB`; anything else is returned untouched for the caller to reject.
+ */
+export function accentOnDark(accent: string): string {
+  if (!HEX.test(accent)) return accent;
+  const n = parseInt(accent.slice(1), 16);
+  for (let step = 0; step <= 255; step++) {
+    const channel = (shift: number) => {
+      const c = (n >> shift) & 0xff;
+      return Math.round(c + ((255 - c) * step) / 255)
+        .toString(16)
+        .padStart(2, "0");
+    };
+    const mixed = step === 0 ? accent : `#${channel(16)}${channel(8)}${channel(0)}`.toUpperCase();
+    if (contrastRatio(mixed, DARK_ACCENT_GROUND) >= DARK_ACCENT_MIN) return mixed;
+  }
+  return "#FFFFFF";
+}

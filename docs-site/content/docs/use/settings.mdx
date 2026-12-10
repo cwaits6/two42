@@ -1,8 +1,9 @@
 ---
 title: Settings
-description: Change your text size, password and email, choose which emails you get, send feedback, and download your data.
+description: Change your text size, choose light or dark, change your password and email, choose which emails you get, send feedback, and download your data.
 sources:
   - "app/settings/**"
+  - "lib/appearance.ts"
   - "app/api/account/export/**"
   - "lib/account/export.ts"
   - "app/api/feedback/**"
@@ -24,6 +25,16 @@ Settings opens once a church admin has approved you. Until then it takes you bac
 ## Make the text larger
 
 Under **Display**, choose a **Text size**: **Normal**, **Large** or **Larger**. The change applies straight away, on the device you're using only. Set it again on each phone, tablet or computer you use.
+
+## Choose light or dark
+
+Under **Display**, **Appearance** has three choices:
+
+- **System** follows your device's own light or dark setting, and changes with it. This is what you get until you choose otherwise.
+- **Light** keeps two42 light, whatever the device is set to.
+- **Dark** keeps two42 dark.
+
+The choice applies straight away and is kept on the device you're using, in that browser. Set it again on each phone, tablet or computer you use. Emails from two42 are always light.
 
 ## Change your password
 
@@ -98,6 +109,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Set
 - **Settings** has **Change password** and **Change email**, with the same steps.
 - **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.
 - **Download my data** builds `my-two42-data.json` and opens the iPhone's share sheet, to save it to Files or send it on.
-- There is no **Text size**; the app follows the iPhone's own text size and its **Light** or **Dark** setting.
+- **Appearance** has the same **System**, **Light** and **Dark** choices. The app keeps its own choice, separate from the website's.
+- There is no **Text size**; the app follows the iPhone's own text size.
 
 See [iPhone app](/docs/run/iphone-app#the-profile-menu).

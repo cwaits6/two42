@@ -7,6 +7,11 @@
   width: 100%;
   max-width: 65rem;
   margin-inline: auto;
+  --surface: #fff;
+}
+
+:global(html.dark) .stage {
+  --surface: var(--card);
 }
 
 .win {
@@ -25,7 +30,7 @@
   height: 44px;
   padding: 0 16px;
   border-radius: 16px 16px 0 0;
-  background: var(--foreground);
+  background: #2a211a;
 }
 
 /* A phone's browser has no window buttons: below md the bar is the address alone. */
@@ -59,7 +64,7 @@
   padding: 0 12px;
   border-radius: 8px;
   background: #40342b;
-  color: var(--background);
+  color: #f4eee2;
   font-size: 14px;
   font-weight: 500;
 }
@@ -117,7 +122,7 @@
   padding: 12px 12px 14px;
   border-left: 1px solid var(--border);
   border-radius: 0 0 16px 0;
-  background: #fff;
+  background: var(--surface);
   box-shadow: -18px 0 40px rgb(42 33 26 / 0.16);
   clip-path: inset(0 0 0 100%);
 }
@@ -152,7 +157,7 @@
   padding: 0 10px;
   border-radius: 10px;
   border-left: 4px solid transparent;
-  background: #fff;
+  background: var(--surface);
   color: var(--muted-foreground);
   font-size: 15px;
   font-weight: 500;
@@ -276,7 +281,7 @@
 
 .reply span:first-child {
   background: var(--color-brand-accent);
-  color: var(--foreground);
+  color: var(--accent-foreground);
 }
 
 .pair {
@@ -289,7 +294,7 @@
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: #fff;
+  background: var(--surface);
 }
 
 .mini:last-child {
