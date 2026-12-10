@@ -5,7 +5,7 @@ import type { EditableFund, FundFormRead } from "@/data/fundWrites";
 import { backend } from "@/services";
 import { PAYMENT_METHODS } from "@/shared/givingMethods";
 
-import { confirmMessage, FundForm, formStewardNames, pausedMessage, RETIRE_HINT } from "./FundForm";
+import { confirmMessage, FundForm, formStewardNames, pausedMessage, retireHint } from "./FundForm";
 import { fundSession } from "./fundSession";
 import { PersonPicker } from "./PersonPicker";
 import { matchingMembers, personPicker } from "./pickPersonStore";
@@ -185,8 +185,14 @@ describe("FundForm", () => {
   it("says where to reopen a fund before it is retired, and not once it is", async () => {
     api.fundForm.mockResolvedValue(formRead({ fund: fund({ steward_id: "u1" }) }));
     await show("f1");
-    expect(screen.getByTestId("fund-retire-hint").props.children).toBe(RETIRE_HINT);
-    expect(RETIRE_HINT).toContain("You can reopen it from Hidden from members on the Give page.");
+    expect(screen.getByTestId("fund-retire-hint").props.children).toBe(retireHint(false));
+    expect(retireHint(false)).toContain("You can reopen it from Hidden from members on the Give page.");
+    await screen.unmount();
+
+    api.fundForm.mockResolvedValue(formRead({ fund: fund({ steward_id: "u1", needs_review: true }) }));
+    await show("f1");
+    expect(screen.getByTestId("fund-retire-hint").props.children).toBe(retireHint(true));
+    expect(retireHint(true)).toContain("After a leader confirms it, you can reopen it from Hidden from members on the Give page.");
     await screen.unmount();
 
     api.fundForm.mockResolvedValue(formRead({ fund: fund({ steward_id: "u1", is_active: false }) }));

@@ -38,8 +38,12 @@ import { Text } from "@/ui/Text";
 import { fundSession } from "./fundSession";
 import { personPicker } from "./pickPersonStore";
 
-/** Shown before Retire fund, in the web's words. */
-export const RETIRE_HINT = "Retire fund hides it from members. You can reopen it from Hidden from members on the Give page.";
+/** Shown before Retire fund, in the web's words. A paused fund that is retired offers no Reopen fund until it is confirmed. */
+export function retireHint(paused: boolean): string {
+  return paused
+    ? "Retire fund hides it from members. After a leader confirms it, you can reopen it from Hidden from members on the Give page."
+    : "Retire fund hides it from members. You can reopen it from Hidden from members on the Give page.";
+}
 
 /** The paused fund's banner sentence, chosen the way the web chooses it. */
 export function pausedMessage(canManageGiving: boolean, recipientOffered: boolean): string {
@@ -468,7 +472,7 @@ function Form({ read }: { read: FundFormRead }) {
         ) : null}
         {fund && !retired ? (
           <Text variant="callout" color={colors.muted} testID="fund-retire-hint">
-            {RETIRE_HINT}
+            {retireHint(paused)}
           </Text>
         ) : null}
         {/* Reopening waits for the confirmation, which keeps a retired fund retired. */}

@@ -256,6 +256,17 @@ describe("FundForm", () => {
     expect(hint?.textContent).toContain(HINT);
   });
 
+  it("says a leader confirms a fund waiting on review before it can be reopened", async () => {
+    await mount({
+      canManageGiving: false,
+      fund: storedFund({ is_active: true, retire_on: null, steward_id: "me", needs_review: true }),
+    });
+    const hint = document.getElementById(button("Retire fund").getAttribute("aria-describedby")!);
+    expect(hint?.textContent).toContain(
+      "After a leader confirms it, you can reopen it from Hidden from members on the Give page."
+    );
+  });
+
   it("leaves that sentence off a retired fund and off a new one", async () => {
     await mount({ fund: storedFund({ is_active: false, retire_on: null }) });
     expect(document.body.textContent).not.toContain(HINT);

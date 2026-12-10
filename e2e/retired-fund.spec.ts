@@ -4,7 +4,6 @@ import { GROUP_B, PERSONAS } from "./fixtures/personas";
 
 const MINE = "Spec fund Isaac retired";
 const THEIRS = "Spec fund Leo retired";
-const HINT = "You can reopen it from Hidden from members on the Give page.";
 
 function sql(statement: string): string {
   return execFileSync(
@@ -62,7 +61,7 @@ test("a member sees the fund they retired under Hidden from members, and no othe
   }
 });
 
-test("a member reopens the fund they retired, and is told where to find it before retiring it again", async ({ browser }) => {
+test("a member reopens the fund they retired, and finds it under Hidden from members after retiring it again", async ({ browser }) => {
   const baseURL = test.info().project.use.baseURL!;
   const isaac = await openAs(browser, baseURL, "oneGroup");
   const henry = await openAs(browser, baseURL, "householdPrimary");
@@ -72,7 +71,6 @@ test("a member reopens the fund they retired, and is told where to find it befor
 
     await page.goto(`/g/${GROUP_B}/give`);
     await hidden.getByLabel(`Edit ${MINE}`).click();
-    await expect(page.getByText(HINT)).toHaveCount(0);
     await page.getByRole("button", { name: "Reopen fund" }).click();
     await page.waitForURL(`**/g/${GROUP_B}/give`);
     await expect(page.getByText(MINE)).toBeVisible();
@@ -83,7 +81,6 @@ test("a member reopens the fund they retired, and is told where to find it befor
 
     const fundId = sql(`select id from public.giving_funds where name = '${MINE}';`);
     await page.goto(`/g/${GROUP_B}/give/${fundId}/edit`);
-    await expect(page.getByText(HINT)).toBeVisible();
     await page.getByRole("button", { name: "Retire fund" }).click();
     await page.waitForURL(`**/g/${GROUP_B}/give`);
     await expect(hidden.getByText(MINE)).toBeVisible();

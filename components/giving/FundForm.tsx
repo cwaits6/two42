@@ -57,8 +57,12 @@ export interface MemberOption {
   avatarUrl: string | null;
 }
 
-const RETIRE_HINT =
-  "Retire fund hides it from members. You can reopen it from Hidden from members on the Give page.";
+/** A paused fund that is retired offers no Reopen fund until it is confirmed. */
+function retireHint(paused: boolean): string {
+  return paused
+    ? "Retire fund hides it from members. After a leader confirms it, you can reopen it from Hidden from members on the Give page."
+    : "Retire fund hides it from members. You can reopen it from Hidden from members on the Give page.";
+}
 
 interface FundFormProps {
   /** null = create */
@@ -558,7 +562,7 @@ export function FundForm({
 
         {fund && !retired && (
           <p id="fund-retire-hint" className="text-base text-muted-foreground">
-            {RETIRE_HINT}
+            {retireHint(paused)}
           </p>
         )}
         {fund && (
