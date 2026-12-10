@@ -71,7 +71,9 @@ export async function findAGroup(client: SupabaseClient, viewer: Viewer): Promis
   }
 
   let pendingRequests: PendingGroupRequest[] = [];
-  if (creation?.kind === "request") {
+  // Read whatever the church's setting is now, so a request sent before it changed stays in view.
+  // A church admin reviews requests on Requests and files none.
+  if (viewer.role !== "admin") {
     const { data, error } = await client
       .from("group_requests")
       .select("id, name")
@@ -79,7 +81,7 @@ export async function findAGroup(client: SupabaseClient, viewer: Viewer): Promis
       .eq("requested_by", viewer.userId)
       .eq("status", "pending")
       .order("created_at", { ascending: true });
-    // The list is a reminder under the button; the page still works without it.
+    // The list is a reminder; the page still works without it.
     if (error) logWarn("Group requests read failed", error, { route: ROUTE, step: "group_requests" });
     else pendingRequests = (data ?? []) as PendingGroupRequest[];
   }

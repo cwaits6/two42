@@ -67,8 +67,18 @@ describe("findAGroup", () => {
     const { client, statements } = recordingClient(answers({ organizations: settings(true, policy) }));
     const found = await findAGroup(client, viewer(role));
     expect(found.creation?.label ?? null).toBe(label);
-    // Only someone who files requests has any to list.
-    expect(statements.some((s) => s.table === "group_requests")).toBe(label === "Request a group");
+    // A request outlives the setting it was sent under; only a church admin has none to list.
+    expect(statements.some((s) => s.table === "group_requests")).toBe(role !== "admin");
+  });
+
+  it("still lists a member's waiting request after the church stops taking requests", async () => {
+    const { client } = recordingClient(
+      answers({ organizations: settings(true, "admins"), group_requests: ok([{ id: "r1", name: "Men's Breakfast" }]) }),
+    );
+    await expect(findAGroup(client, viewer())).resolves.toMatchObject({
+      creation: null,
+      pendingRequests: [{ id: "r1", name: "Men's Breakfast" }],
+    });
   });
 
   it("lists no groups, and asks for none, when the church doesn't list them", async () => {

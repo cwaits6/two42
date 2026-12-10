@@ -69,7 +69,8 @@ function GroupRow({
 
 /**
  * The groups the member may find, each with their standing in it or the button that changes it, and
- * the church's Add a group or Request a group button. `addHref` gives the form's route in the stack
+ * the church's Add a group or Request a group button, and the member's own requests still waiting.
+ * `addHref` gives the form's route in the stack
  * this list is shown in; `closable` adds Done for the list that opens as its own sheet.
  */
 export function FindAGroup({
@@ -134,14 +135,16 @@ export function FindAGroup({
         {state.status === "failed" ? <Failed what="groups to join" reference={state.reference} onRetry={reload} /> : null}
         {found ? (
           <>
-            {found.creation ? (
+            {found.creation || found.pendingRequests.length > 0 ? (
               <View style={styles.creation}>
-                <Button
-                  kind="secondary"
-                  label={found.creation.label}
-                  onPress={() => router.push(addHref(found.creation!.kind))}
-                  testID="add-or-request-group"
-                />
+                {found.creation ? (
+                  <Button
+                    kind="secondary"
+                    label={found.creation.label}
+                    onPress={() => router.push(addHref(found.creation!.kind))}
+                    testID="add-or-request-group"
+                  />
+                ) : null}
                 {found.pendingRequests.map((request) => (
                   <Text key={request.id} variant="callout" color={colors.muted}>
                     {`Waiting for approval: ${request.name}`}

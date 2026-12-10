@@ -1856,7 +1856,7 @@ export function createDemoBackend(): Backend {
         creation,
         groups: discoveryOn ? await this.directoryGroups(viewer) : [],
         pendingRequests:
-          creation?.kind === "request"
+          viewer.role !== "admin"
             ? groupRequests.filter((r) => r.by === viewer.userId).map(({ id, name }) => ({ id, name }))
             : [],
       };
