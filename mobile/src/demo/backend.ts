@@ -588,6 +588,8 @@ export function createDemoBackend(): Backend {
   let suggestionOpen = true;
   const prayerComments: (PrayerComment & { writerId: string })[] = [];
   const addedPeople: (HouseholdPerson & { householdId: string })[] = [];
+  /** Household and key of each person setup added, so a repeated save adds no one twice. */
+  const setupKeys = new Set<string>();
   const removedPeople = new Set<string>();
   const setupFinished = new Set<string>();
   const addedHouseholds = new Map<string, string>();
@@ -1692,6 +1694,9 @@ export function createDemoBackend(): Backend {
     async finishSetup(viewer, save) {
       profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), ...save.profile });
       for (const listed of save.people) {
+        const stored = `${save.profile.family_id}:${listed.key}`;
+        if (setupKeys.has(stored)) continue;
+        setupKeys.add(stored);
         addedPeople.push({
           householdId: save.profile.family_id,
           id: `d1000000-0000-0000-0000-${String(addedPeople.length + 1).padStart(12, "0")}`,

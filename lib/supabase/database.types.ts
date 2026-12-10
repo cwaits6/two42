@@ -401,14 +401,14 @@ isOneToOne: false
                   ]
                 },"family_members": {
                   Row: {
-                    "avatar_url": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"claimed_profile_id": string | null,"created_at": string,"family_id": string,"first_name": string,"graduation_year": number | null,"id": string,"is_class_member": boolean,"last_name": string | null,"org_id": string,"preferred_name": string | null,"relationship": string,"updated_at": string
+                    "avatar_url": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"claimed_profile_id": string | null,"created_at": string,"family_id": string,"first_name": string,"graduation_year": number | null,"id": string,"is_class_member": boolean,"last_name": string | null,"org_id": string,"preferred_name": string | null,"relationship": string,"setup_key": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id": string,"first_name": string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"org_id"?: string,"preferred_name"?: string | null,"relationship": string,"updated_at"?: string
+                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id": string,"first_name": string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"org_id"?: string,"preferred_name"?: string | null,"relationship": string,"setup_key"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id"?: string,"first_name"?: string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"org_id"?: string,"preferred_name"?: string | null,"relationship"?: string,"updated_at"?: string
+                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id"?: string,"first_name"?: string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"org_id"?: string,"preferred_name"?: string | null,"relationship"?: string,"setup_key"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {

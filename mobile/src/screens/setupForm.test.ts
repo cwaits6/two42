@@ -192,8 +192,8 @@ describe("setupSave", () => {
     const saved = setupSave(typed, profile, {}, "h1", [spouse, child], new Set(), anniversary);
     expect(saved.anniversary).toEqual({ anniversary_month: 6, anniversary_day: 12, anniversary_year: null });
     expect(saved.people).toEqual([
-      { first_name: "William", last_name: null, birth_month: null, birth_day: null, birth_year: null, relationship: "spouse" },
-      { first_name: "Lily", last_name: null, birth_month: 7, birth_day: 19, birth_year: null, relationship: "child" },
+      { key: "k1", first_name: "William", last_name: null, birth_month: null, birth_day: null, birth_year: null, relationship: "spouse" },
+      { key: "k2", first_name: "Lily", last_name: null, birth_month: 7, birth_day: 19, birth_year: null, relationship: "child" },
     ]);
     expect(setupSave(typed, profile, {}, "h1", [child], new Set(), anniversary).anniversary).toBeNull();
     expect(setupSave(typed, profile, {}, "h1", [spouse], new Set(), noDate).anniversary).toBeNull();

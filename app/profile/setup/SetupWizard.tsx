@@ -502,7 +502,9 @@ export function SetupWizard({
 
       const unsavedPeople = pendingPeople.filter((m) => !savedPeople.has(m.tempId));
       if (householdId && unsavedPeople.length > 0) {
-        const { error } = await supabase.from("family_members").insert(
+        // A lost response leaves these people unmarked, so Finish can send them
+        // again: the key makes the database skip anyone it already stored.
+        const { error } = await supabase.from("family_members").upsert(
           unsavedPeople.map((m) => ({
             family_id: householdId,
             first_name: m.first_name,
@@ -510,7 +512,9 @@ export function SetupWizard({
             ...birthdayColumns({ month: m.birth_month, day: m.birth_day, year: m.birth_year }),
             relationship: m.relationship,
             is_class_member: false,
+            setup_key: m.tempId,
           })),
+          { onConflict: "org_id,family_id,setup_key", ignoreDuplicates: true },
         );
         if (error) throw error;
         setSavedPeople(new Set([...savedPeople, ...unsavedPeople.map((m) => m.tempId)]));
