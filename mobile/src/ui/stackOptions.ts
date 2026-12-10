@@ -19,9 +19,11 @@ export const stackOptions: StaticOptions = {
 /**
  * The options every stack passes. Without a header style the navigator pins
  * its bar to Light, and everything in the bar then resolves light colors on a
- * dark phone, so the bar is given the phone's own setting.
+ * dark phone, so the bar is given the phone's own setting. The status bar is
+ * named too: left to itself it follows the phone's setting, not the mode
+ * chosen in Settings, and its clock would be dark on a dark page.
  */
 export function useStackOptions(): StaticOptions {
   const { scheme } = useScheme();
-  return { ...stackOptions, headerUserInterfaceStyle: scheme };
+  return { ...stackOptions, headerUserInterfaceStyle: scheme, statusBarStyle: scheme === "dark" ? "light" : "dark" };
 }
