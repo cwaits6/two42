@@ -18,8 +18,9 @@ import { logError } from "@/lib/log";
 
 /**
  * The member-facing "Add a group" / "Request a group" button with its
- * dialog. Renders nothing when the org leaves creation to its admins. In
- * request mode the viewer's own pending requests are listed under it.
+ * dialog, and the viewer's own pending group requests. The button follows
+ * the org's setting; the requests are listed whatever it is now, so a request
+ * sent before the setting changed stays in view.
  */
 export function CreateGroupAction({ className }: { className?: string }) {
   const router = useRouter();
@@ -29,11 +30,10 @@ export function CreateGroupAction({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<RequestedGroup[]>([]);
 
-  const requesting = action?.kind === "request";
-
-  // RLS narrows group_requests to the viewer's own rows for a non-admin.
+  // RLS narrows group_requests to the viewer's own rows for a non-admin. A
+  // church admin's read returns the whole church's, which belong on Requests.
   useEffect(() => {
-    if (!requesting) return;
+    if (isOrgAdmin) return;
     let cancelled = false;
     supabase
       .from("group_requests")
@@ -51,9 +51,9 @@ export function CreateGroupAction({ className }: { className?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [requesting, supabase]);
+  }, [isOrgAdmin, supabase]);
 
-  if (!action) return null;
+  if (!action && pending.length === 0) return null;
 
   function handleCreated({ id, viewerIsLeader }: CreatedGroup) {
     if (viewerIsLeader) router.push(groupPath(id, "/dashboard"));
@@ -66,28 +66,32 @@ export function CreateGroupAction({ className }: { className?: string }) {
 
   return (
     <div className={cn("space-y-3", className)}>
-      <Button
-        size="lg"
-        onClick={() => setOpen(true)}
-      >
-        <Plus aria-hidden="true" />
-        {action.label}
-      </Button>
-      {requesting && pending.length > 0 && (
+      {action && (
+        <Button
+          size="lg"
+          onClick={() => setOpen(true)}
+        >
+          <Plus aria-hidden="true" />
+          {action.label}
+        </Button>
+      )}
+      {pending.length > 0 && (
         <ul className="space-y-1 text-base text-muted-foreground">
           {pending.map((request) => (
             <li key={request.id}>Waiting for approval: {request.name}</li>
           ))}
         </ul>
       )}
-      <CreateGroupDialog
-        mode={action.kind}
-        isOrgAdmin={isOrgAdmin}
-        open={open}
-        onOpenChange={setOpen}
-        onCreated={handleCreated}
-        onRequested={handleRequested}
-      />
+      {action && (
+        <CreateGroupDialog
+          mode={action.kind}
+          isOrgAdmin={isOrgAdmin}
+          open={open}
+          onOpenChange={setOpen}
+          onCreated={handleCreated}
+          onRequested={handleRequested}
+        />
+      )}
     </div>
   );
 }

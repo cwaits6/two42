@@ -65,6 +65,16 @@ describe("demo Find a group", () => {
     expect((await backend.findAGroup(viewer)).pendingRequests.map((r) => r.name)).toEqual(["Men's Breakfast"]);
   });
 
+  it("keeps a member's waiting request listed after the church stops taking requests", async () => {
+    const { backend, viewer } = await signIn(MEMBER);
+    await backend.requestGroup(viewer, { name: "Men's Breakfast", description: null });
+    await backend.saveGroupCreationPolicy(viewer, "admins");
+    await expect(backend.findAGroup(viewer)).resolves.toMatchObject({
+      creation: null,
+      pendingRequests: [{ name: "Men's Breakfast" }],
+    });
+  });
+
   it("lets the church admin add a group they lead, or name its leader and stay out of it", async () => {
     const { backend, viewer } = await signIn(ADMIN);
     expect((await backend.findAGroup(viewer)).creation).toEqual({ kind: "create", label: "Add a group" });

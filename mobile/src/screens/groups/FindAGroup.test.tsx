@@ -166,6 +166,13 @@ describe("Find a group", () => {
     expect(screen.queryByTestId("add-or-request-group")).toBeNull();
   });
 
+  it("keeps a request still waiting in view, with no form, after the church stops taking requests", async () => {
+    find.mockResolvedValue(finding({ creation: null, pendingRequests: [{ id: "r1", name: "Men's Breakfast" }] }));
+    await show();
+    expect(await screen.findByText("Waiting for approval: Men's Breakfast")).toBeTruthy();
+    expect(screen.queryByTestId("add-or-request-group")).toBeNull();
+  });
+
   it("says so when no group is open to join", async () => {
     find.mockResolvedValue(finding({ groups: [] }));
     await show();
