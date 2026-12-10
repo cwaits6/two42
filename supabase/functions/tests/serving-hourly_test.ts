@@ -41,6 +41,10 @@ interface FakeOptions {
   failSettle?: boolean;
   /** Per church, the people whose serving email switch is off. */
   switchedOff?: Record<string, string[]>;
+  /** Per church, the members without an account. */
+  noAccount?: Record<string, string[]>;
+  /** Per church, people the switch read returns no row for. */
+  unread?: Record<string, string[]>;
   failSwitchRead?: boolean;
   failDelete?: boolean;
 }
@@ -83,8 +87,15 @@ function fakeClient(options: FakeOptions = {}) {
           if (options.failSwitchRead) return resolve({ data: null, error: { message: "profiles refused", code: "57014" } });
           const org = recorded.filters.find((f) => f.startsWith("org_id="))!.slice("org_id=".length);
           const asked = JSON.parse(recorded.filters.find((f) => f.startsWith("id in "))!.slice("id in ".length));
-          const off = (options.switchedOff?.[org] ?? []).filter((id) => asked.includes(id));
-          return resolve({ data: off.map((id) => ({ id })), error: null });
+          const off = options.switchedOff?.[org] ?? [];
+          const noAccount = options.noAccount?.[org] ?? [];
+          const unread = options.unread?.[org] ?? [];
+          return resolve({
+            data: (asked as string[])
+              .filter((id) => !unread.includes(id))
+              .map((id) => ({ id, email_announcements: !off.includes(id), has_login: !noAccount.includes(id) })),
+            error: null,
+          });
         }
         if (recorded.deleted) return resolve({ error: options.failDelete ? { message: "delete refused" } : null });
         return resolve({ error: options.failSettle ? { message: "settle refused" } : null });
@@ -249,7 +260,7 @@ Deno.test("a due team is claimed once per church, mailed, and settled per team",
   });
   // One read of the Settings switch for everyone the claim returned.
   assertEquals(switches.table, "profiles");
-  assertEquals(switches.filters, ["org_id=ny", 'id in ["ann","bob","cat"]', "email_announcements=false"]);
+  assertEquals(switches.filters, ["org_id=ny", 'id in ["ann","bob","cat"]']);
   assertEquals(queries.length, 5);
   assertEquals(settleT1.table, "serving_reminder_sends");
   assertEquals(settleT1.values, { sent_at: NOW.toISOString() });
@@ -418,6 +429,18 @@ Deno.test("a person with the serving email switch off is not mailed, and their r
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["ann"]'],
     [{ sent_at: NOW.toISOString() }, 'profile_id in ["cat"]'],
   ]);
+});
+
+Deno.test("the sender is told who has no account, and never guesses it for someone the read left out", async () => {
+  const { client } = fakeClient({
+    rows: { ny: [team("t1", 9)] },
+    claims: { ny: [claim("t1", "ann"), claim("t1", "bob"), claim("t1", "cat")] },
+    noAccount: { ny: ["bob"] },
+    unread: { ny: ["cat"] },
+  });
+  const { deps: d, sent } = deps();
+  await runHourly(client, [church("ny", "America/New_York")], d);
+  assertEquals(sent.map((r) => [r.profileId, r.hasLogin]), [["ann", true], ["bob", false], ["cat", null]]);
 });
 
 Deno.test("a team whose every reminder is switched off mails nobody and settles nothing", async () => {

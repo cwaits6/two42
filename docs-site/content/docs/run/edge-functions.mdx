@@ -82,7 +82,7 @@ Runs in two modes, one per job:
 
 Both skip anyone who has turned off **Email me serving reminders and open dates** in Settings. The hourly mode reads that switch each time it runs, once per church with a reminder to send; if the read fails it sends that church nothing, answers 500, and tries again the next hour.
 
-Serving emails carry links that act without signing in when `SERVING_LINK_SECRET` is set and the link mode is `signed`. See [Environment variables](/docs/run/environment#edge-function-secrets).
+Serving emails carry links that act without signing in when `SERVING_LINK_SECRET` is set and the link mode is `signed`. The same secret signs the **Stop these emails** link and the one-click unsubscribe headers that serving emails to a member without an account carry, whatever the link mode; without it those emails go out with neither. See [Environment variables](/docs/run/environment#edge-function-secrets).
 
 ### refresh-church-records
 

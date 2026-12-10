@@ -36,6 +36,7 @@ function restPayload(p: CreateEmailOptions): Record<string, unknown> {
     ...(p.replyTo ? { reply_to: p.replyTo } : {}),
     ...(p.cc ? { cc: p.cc } : {}),
     ...(p.bcc ? { bcc: p.bcc } : {}),
+    ...(p.headers ? { headers: p.headers } : {}),
     ...(p.attachments?.length
       ? {
           attachments: p.attachments.map((a) => ({

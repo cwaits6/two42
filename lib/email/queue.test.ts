@@ -43,6 +43,15 @@ describe("queueForNextReset", () => {
     ]);
   });
 
+  it("keeps the email's own headers, so a kept serving email can still be unsubscribed from", async () => {
+    const headers = {
+      "List-Unsubscribe": "<https://two42.io/api/serving/unsubscribe?token=t>",
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    };
+    await queueForNextReset({ ...PAYLOAD, headers }, { orgId: "org-1" }, NOW);
+    expect(insert.mock.calls[0][0].payload.headers).toEqual(headers);
+  });
+
   it("lapses at the caller's expiry when that comes first", async () => {
     await queueForNextReset(PAYLOAD, { orgId: "org-1", expiresAt: new Date("2026-12-10T05:00:00Z") }, NOW);
     expect(insert.mock.calls[0][0].expires_at).toBe("2026-12-10T05:00:00.000Z");

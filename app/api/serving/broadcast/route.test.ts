@@ -160,6 +160,37 @@ describe("POST /api/serving/broadcast — serving email switch", () => {
   });
 });
 
+describe("POST /api/serving/broadcast — stopping the emails", () => {
+  it("gives only a member without an account the link and headers, signed for the team's org", async () => {
+    vi.stubEnv("SERVING_LINK_SECRET", "test-secret");
+    try {
+      const insertSpy = vi.fn(() => ({ data: null, error: null }));
+      createClient.mockResolvedValue(makeCookieClient(insertSpy));
+      const member = { last_name: "Lee", role: "member", email_announcements: true };
+      createServiceClient.mockResolvedValue(
+        makeServiceClient([
+          { ...member, id: "member-1", first_name: "Sam", email: "sam@example.com", has_login: true },
+          { ...member, id: "member-2", first_name: "Pat", email: "pat@example.com", has_login: false },
+        ])
+      );
+
+      expect((await POST(broadcastRequest())).status).toBe(200);
+
+      const [withAccount, without] = sendServingBroadcastEmail.mock.calls.map(
+        ([o]) => (o as { unsubscribe: { url: string; headers: Record<string, string> } | null }).unsubscribe
+      );
+      expect(withAccount).toBeNull();
+      expect(without!.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+      const { verifyUnsubscribeToken } = await import("@/lib/serving/unsubscribe");
+      const named = verifyUnsubscribeToken(new URL(without!.url).searchParams.get("token")!);
+      expect(named).toMatchObject({ p: "member-2" });
+      expect(named!.o).toBe("org-1");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("POST /api/serving/broadcast — greeting", () => {
   it("greets each member by preferred or first name, and by no name when both are missing", async () => {
     const insertSpy = vi.fn(() => ({ data: null, error: null }));

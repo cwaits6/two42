@@ -39,7 +39,7 @@ The request host never names an org.
 | Caller | Org comes from |
 |--------|----------------|
 | Authenticated | `profiles.org_id` via `app_current_org_id()` — independent of hostname |
-| Anonymous, token link | The token's own row, read on the service client: `/setup-account` (signup token), `/join/family/[token]` (family invite), `/serving/go` (HMAC-validated serving token), `/join/[token]` (group invite) |
+| Anonymous, token link | The token's own row, read on the service client: `/setup-account` (signup token), `/join/family/[token]` (family invite), `/serving/go` and `/api/serving/unsubscribe` (HMAC-validated serving token), `/join/[token]` (group invite) |
 | Anything else anonymous | Resolves no org (fail closed): `app_request_org_id()` is NULL, so every org-owned read returns no rows and every write is refused |
 
 ## The expected-host check

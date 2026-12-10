@@ -47,6 +47,11 @@ import {
   type SendOutcome,
 } from "../_shared/serving-hourly.ts";
 import { sendThroughResend, servingReminderIdempotencyKey } from "../_shared/resend.ts";
+import {
+  servingUnsubscribeFor,
+  unsubscribeExpiry,
+  type ServingUnsubscribe,
+} from "../_shared/serving-unsubscribe.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { endOfLocalDay, type KeepClient, type QuotaGate, sendOrKeep } from "../_shared/email-queue.ts";
 import { isOpenDatesRecipient, isServingReminderRecipient } from "../_shared/serving-recipients.ts";
@@ -156,6 +161,22 @@ async function createToken(
   return `${payloadB64}.${await hmacSign(payloadB64, secret)}`;
 }
 
+/**
+ * The link and headers that stop serving emails, for a member without an
+ * account only. It does not follow the group's link mode: that setting is
+ * about acting on dates, and this person has no sign-in to fall back on.
+ */
+async function unsubscribeFor(
+  p: { id: string; has_login?: boolean | null },
+  orgId: string,
+  fromMs: number = Date.now(),
+): Promise<ServingUnsubscribe | null> {
+  return await servingUnsubscribeFor(
+    { profileId: p.id, orgId, hasLogin: p.has_login },
+    { siteUrl: SITE_URL, secret: SERVING_LINK_SECRET, exp: unsubscribeExpiry(fromMs) },
+  );
+}
+
 // ── Email ─────────────────────────────────────────────────────────────────────
 
 let lastSendAt = 0;
@@ -175,6 +196,8 @@ async function sendEmail(
     refId: string;
     branding: EmailBranding;
     idempotencyKey?: string;
+    /** Extra mail headers, such as List-Unsubscribe. */
+    headers?: Record<string, string>;
     /** Keeps the email for after the quota resets once Resend's quota is reached. */
     keep?: { orgId: string; profileId: string; expiresAt: Date; gate: QuotaGate };
   },
@@ -193,6 +216,7 @@ async function sendEmail(
       subject: opts.subject,
       html: opts.html,
       ...(opts.branding.replyTo ? { reply_to: opts.branding.replyTo } : {}),
+      ...(opts.headers ? { headers: opts.headers } : {}),
     },
   };
   if (!opts.keep || !supabase) return await sendThroughResend(send);
@@ -288,7 +312,7 @@ async function runDaily(
       // inside this tenant. See the note in _shared/orgs.ts.
       const { data: signup, error: signupError } = await supabase
         .from("serving_signups")
-        .select("id, serving_signup_attendees(profiles(id, first_name, preferred_name, email, email_announcements, role))")
+        .select("id, serving_signup_attendees(profiles(id, first_name, preferred_name, email, email_announcements, role, has_login))")
         .eq("org_id", orgId)
         .eq("team_id", team_id)
         .eq("service_date", serviceDate)
@@ -308,6 +332,7 @@ async function runDaily(
           email: string | null;
           email_announcements: boolean;
           role: string;
+          has_login: boolean | null;
         } | null;
       }>;
 
@@ -325,10 +350,12 @@ async function runDaily(
           )}`;
         }
 
+        const unsubscribe = await unsubscribeFor(p, orgId);
         const outcome = await sendEmail({
           to: p.email,
           refId: p.id,
           branding,
+          headers: unsubscribe?.headers,
           ...servingReminderEmail({
             orgName: branding.orgName,
             accent: branding.accent,
@@ -336,6 +363,7 @@ async function runDaily(
             teamName,
             dateLabel: formatServiceDateWithYear(serviceDate),
             cancelUrl,
+            unsubscribeUrl: unsubscribe?.url,
           }),
         });
         if (outcome === "sent") sent++;
@@ -451,7 +479,7 @@ async function runMonthly(
       // from the org-filtered team_members parent — see _shared/orgs.ts.
       const { data: members, error: membersError } = await supabase
         .from("team_members")
-        .select("profiles(id, first_name, preferred_name, email, email_announcements, role)")
+        .select("profiles(id, first_name, preferred_name, email, email_announcements, role, has_login)")
         .eq("org_id", orgId)
         .eq("team_id", team_id);
       if (membersError) {
@@ -469,6 +497,7 @@ async function runMonthly(
               email: string | null;
               email_announcements: boolean;
               role: string;
+              has_login: boolean | null;
             } | null,
         )
         .filter(isOpenDatesRecipient);
@@ -490,11 +519,13 @@ async function runMonthly(
           }))
         );
 
+        const unsubscribe = await unsubscribeFor(m, orgId);
         const outcome = await sendEmail({
           to: m.email,
           refId: m.id,
           keep: { orgId, profileId: m.id, expiresAt, gate },
           branding,
+          headers: unsubscribe?.headers,
           ...openDatesEmail({
             orgName: branding.orgName,
             accent: branding.accent,
@@ -502,6 +533,7 @@ async function runMonthly(
             teamName,
             dates,
             scheduleUrl,
+            unsubscribeUrl: unsubscribe?.url,
           }),
         }, supabase);
         if (outcome === "sent") { sent++; teamSent++; }
@@ -580,10 +612,17 @@ async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
             exp,
           )}`;
         }
+        // Dated from the send date for the same reason as the cancel link.
+        const unsubscribe = await unsubscribeFor(
+          { id: r.profileId, has_login: r.hasLogin },
+          org.id,
+          Date.parse(`${r.sendDate}T00:00:00Z`),
+        );
         return await sendEmail({
           to: r.email,
           refId: r.profileId,
           branding,
+          headers: unsubscribe?.headers,
           idempotencyKey: servingReminderIdempotencyKey(r),
           // A reminder that arrives after its date is no use.
           keep: { orgId: org.id, profileId: r.profileId, expiresAt: endOfLocalDay(r.serviceDate, org.timezone), gate },
@@ -594,6 +633,7 @@ async function runHourlyMode(supabase: ServiceClient, orgs: Org[]) {
             teamName: r.teamName,
             dateLabel: formatServiceDateWithYear(r.serviceDate),
             cancelUrl,
+            unsubscribeUrl: unsubscribe?.url,
           }),
         }, supabase);
       };

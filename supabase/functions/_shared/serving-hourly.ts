@@ -6,10 +6,11 @@
 // or runs out of time leaves the rest to the next one, until the retry
 // window closes for the day.
 //
-// The claim fixes its recipients in SQL without reading the Settings switch,
-// so each firing reads who has it off and drops their reminders before any
-// send. The read can move into serving_reminder_claim() when that function
-// is next replaced.
+// The claim fixes its recipients in SQL without reading the Settings switch
+// or whether each can sign in, so each firing reads both: it drops the
+// reminders of whoever has the switch off before any send, and tells the
+// sender who has no account. The read can move into serving_reminder_claim()
+// when that function is next replaced.
 //
 // Runs on the service key, so every chain here carries the org_id the
 // listActiveOrgs() read resolved. Deliberately free of any supabase-js
@@ -67,7 +68,13 @@ interface SettleChain extends PromiseLike<{ error: QueryError }> {
   in(column: string, values: readonly unknown[]): SettleChain;
 }
 
-interface OptOutChain extends PromiseLike<{ data: Array<{ id: string }> | null; error: QueryError }> {
+interface SwitchRow {
+  id: string;
+  email_announcements: boolean | null;
+  has_login: boolean | null;
+}
+
+interface OptOutChain extends PromiseLike<{ data: SwitchRow[] | null; error: QueryError }> {
   eq(column: string, value: unknown): OptOutChain;
   in(column: string, values: readonly unknown[]): OptOutChain;
 }
@@ -95,6 +102,8 @@ export interface Recipient {
   email: string;
   firstName: string | null;
   preferredName: string | null;
+  /** False for a member without an account; null when the read did not name them. */
+  hasLogin: boolean | null;
   /** The local date of the send, part of the record's key. */
   sendDate: string;
   serviceDate: string;
@@ -219,14 +228,14 @@ export async function runHourly(
     let sent = 0;
     let sendFailures = 0;
     let queue = [...(claimed ?? [])];
+    const hasLogin = new Map<string, boolean | null>();
 
     if (queue.length > 0) {
-      const { data: optedOut, error: optOutError } = await supabase
+      const { data: switches, error: optOutError } = await supabase
         .from("profiles")
-        .select("id")
+        .select("id, email_announcements, has_login")
         .eq("org_id", org.id)
-        .in("id", [...new Set(queue.map((row) => row.profile_id))])
-        .eq("email_announcements", false);
+        .in("id", [...new Set(queue.map((row) => row.profile_id))]);
       if (optOutError) {
         // Without the answer nobody is mailed: the claims go back and the
         // next firing asks again.
@@ -240,7 +249,8 @@ export async function runHourly(
       // pass still stands so the claim never adds them back, and it counts
       // as finished once everyone else is mailed. A delete that fails
       // leaves the row to be claimed and dropped again by a later firing.
-      const off = new Set((optedOut ?? []).map((p) => p.id));
+      const off = new Set((switches ?? []).filter((p) => p.email_announcements === false).map((p) => p.id));
+      for (const p of switches ?? []) hasLogin.set(p.id, p.has_login);
       const droppedIds = new Map<string, string[]>();
       for (const row of queue) if (off.has(row.profile_id)) record(droppedIds, row);
       queue = queue.filter((row) => !off.has(row.profile_id));
@@ -282,6 +292,7 @@ export async function runHourly(
           email: row.email,
           firstName: row.first_name,
           preferredName: row.preferred_name,
+          hasLogin: hasLogin.get(row.profile_id) ?? null,
           sendDate: clock.date,
           serviceDate,
         });

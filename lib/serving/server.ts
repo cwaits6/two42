@@ -9,6 +9,7 @@ import { generateServingICS } from "@/lib/calendar/ics";
 import { getServingLinkMode } from "@/lib/serving/config";
 import { signupDisplayName } from "@/lib/serving/display";
 import { createServingToken } from "@/lib/serving/links";
+import { servingUnsubscribe } from "@/lib/serving/unsubscribe";
 import {
   sendServingAssignedEmail,
   sendServingCancelNoticeEmail,
@@ -200,6 +201,7 @@ export async function notifyAssigned(
       serviceDate: opts.serviceDate,
       assignedByName: opts.assignedByName,
       cancelUrl,
+      unsubscribe: await servingUnsubscribe(recipient, opts.orgId),
       icsContent: generateServingICS({
         signupId: opts.signupId,
         serviceDate: opts.serviceDate,

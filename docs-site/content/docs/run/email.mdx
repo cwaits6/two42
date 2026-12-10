@@ -42,6 +42,7 @@ Every email a church's people get carries that church's branding:
 - **From:** the church's display name, then the sending address. The display name is set per church by an operator on the platform pages; `NEXT_PUBLIC_APP_NAME` (`APP_NAME` in the edge functions) is used when it is empty. The address is always `NEXT_PUBLIC_EMAIL_FROM`'s (or `EMAIL_FROM`'s in the edge functions), unless the church has a verified custom sending domain.
 - **Reply-To:** the church's **Reply-to email**, when an operator has set one. Without it, the email has no Reply-To header and replies go to the sending address.
 - **Links:** always built on the app's origin, `NEXT_PUBLIC_SITE_URL` in the app and `SITE_URL` in the edge functions, never on the public host or a per-church address.
+- **List-Unsubscribe:** only on the **You're serving**, reminder and open-dates emails to a member without an account, and only when `SERVING_LINK_SECRET` is set. They carry `List-Unsubscribe` and `List-Unsubscribe-Post` headers, so a mail app's own **Unsubscribe** turns that person's serving emails off, and end with a **Stop these emails** link. An email that waits in the queue keeps its headers. See [Stop serving emails without an account](/docs/use/serving#stop-serving-emails-without-an-account).
 
 To set a church's display name and reply-to address, see [Add a church](/docs/run/add-a-church#set-a-churchs-branding).
 
