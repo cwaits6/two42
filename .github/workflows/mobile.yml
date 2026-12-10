@@ -198,10 +198,10 @@ jobs:
   #   A failure opens or updates one issue; only a TestFlight build waits on
   #   it.
   # Each of a pull request's jobs and each nightly part restore the .app main
-  # built from the same native code and replace only its JavaScript; with none saved, each
-  # builds the app. A pull request restores caches saved on its own branch or
-  # on main, and nothing else, so what main saves is what a new pull request
-  # starts from.
+  # built from the same native code and replace only its JavaScript; with
+  # none saved, each builds the app. A pull request restores caches saved on
+  # its own branch or on main, and nothing else, so what main saves is what a
+  # new pull request starts from.
   # A Release build with nothing restored has taken 22 to 43 minutes, each
   # new simulator spends about ten minutes on its first boot (the first one
   # overlaps the build), and each flow may run ten minutes twice. The limits
