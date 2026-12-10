@@ -1,0 +1,5 @@
+# Serving and Supper club.
+full|areas-member|serving-supper.yaml|member
+pr|areas-leader|serving-supper.yaml|leader
+full|areas-church-admin|serving-supper.yaml|admin
+dark

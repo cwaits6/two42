@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Checks which flows run-devices.sh chooses for a list of changed paths, from
 # its --dry-run output. Needs no Mac: a dry run touches no simulator.
+# Two tiers, so that adding a flow group never edits this file:
+# - The pinned tier runs against a copy of this folder holding only the groups,
+#   flows and path files named below, and compares with lists written out by
+#   hand. A group added later is not in the copy.
+# - The live tier runs against this folder and checks only what holds for any
+#   set of groups.
 # Usage: run-devices.test.sh
 set -euo pipefail
 
@@ -8,6 +14,22 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failures=0
+
+PIN="$tmp/pinned"
+mkdir -p "$PIN/groups" "$PIN/paths"
+cp "$HERE"/*.sh "$PIN/"
+cp -R "$HERE/test-changes" "$PIN/"
+for name in 020-roles 030-directory 040-groups 050-areas 060-account 070-events 080-links \
+  090-announcements 100-people 110-group-settings 120-prayer 130-teams 140-church-admin; do
+  cp "$HERE/groups/$name.txt" "$PIN/groups/"
+done
+for name in announcements church-admin directory events give group-settings groups lessons links \
+  open-link open-tab people prayer roles serving-supper settings setup tabs teams; do
+  cp "$HERE/$name.yaml" "$PIN/"
+done
+for name in account announcements areas events group-settings links people prayer roles; do
+  cp "$HERE/paths/$name.txt" "$PIN/paths/"
+done
 
 member="ROLE=member EMAIL=henry.mockingham@example.test"
 leader="ROLE=leader EMAIL=zoe.dummyfield@example.test"
@@ -123,7 +145,7 @@ check() {
 # The flows chosen when the given paths changed.
 chosen_for() {
   printf '%s\n' "$@" >"$tmp/paths"
-  "$HERE/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null
+  "$PIN/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null
 }
 
 # A pull request runs each group as a leader only, so a list it chooses from
@@ -276,7 +298,7 @@ $teams" "mobile/.maestro/run-devices.sh" "mobile/.maestro/teams.yaml"
 # Why every group runs, from the line the dry run logs.
 reason_for() {
   printf '%s\n' "$@" >"$tmp/paths"
-  "$HERE/run-devices.sh" --changed "$tmp/paths" --dry-run 2>"$tmp/reason" >/dev/null
+  "$PIN/run-devices.sh" --changed "$tmp/paths" --dry-run 2>"$tmp/reason" >/dev/null
   cat "$tmp/reason"
 }
 check "a shared file alone names itself as the reason" \
@@ -293,7 +315,7 @@ added_for() {
     echo "${spec#? }" >>"$tmp/paths"
     [ "${spec%% *}" != A ] || echo "${spec#? }" >>"$tmp/added"
   done
-  "$HERE/run-devices.sh" --changed "$tmp/paths" --added "$tmp/added" --dry-run 2>/dev/null
+  "$PIN/run-devices.sh" --changed "$tmp/paths" --added "$tmp/added" --dry-run 2>/dev/null
 }
 check "a new data file alone runs every flow" "$(leader_only "$pr_everything")" \
   "$(added_for "A mobile/src/data/churchAdminWrites.ts")"
@@ -317,7 +339,7 @@ change_list() {
   while IFS= read -r spec; do
     [ -z "${2:-}" ] || ! grep -qE -- "$2" <<<"$spec" || continue
     specs+=("$spec")
-  done <"$HERE/test-changes/$1.txt"
+  done <"$PIN/test-changes/$1.txt"
   added_for "${specs[@]}"
 }
 check "a prayer feature runs the prayer flow alone" "$(leader_only "$tabs
@@ -348,11 +370,11 @@ expect "an area and a shared path run every flow but Reduce Transparency" "$pr_e
 
 : >"$tmp/empty"
 check "an empty list runs every flow but Reduce Transparency" "$(leader_only "$pr_everything")" \
-  "$("$HERE/run-devices.sh" --changed "$tmp/empty" --dry-run 2>/dev/null)"
+  "$("$PIN/run-devices.sh" --changed "$tmp/empty" --dry-run 2>/dev/null)"
 check "a missing list runs every flow but Reduce Transparency" "$(leader_only "$pr_everything")" \
-  "$("$HERE/run-devices.sh" --changed "$tmp/missing" --dry-run 2>/dev/null)"
+  "$("$PIN/run-devices.sh" --changed "$tmp/missing" --dry-run 2>/dev/null)"
 check "no list runs every flow" "$everything" \
-  "$("$HERE/run-devices.sh" --dry-run 2>/dev/null)"
+  "$("$PIN/run-devices.sh" --dry-run 2>/dev/null)"
 
 got=$(chosen_for "mobile/src/theme/palette.ts")
 case "$got" in
@@ -380,15 +402,12 @@ case "$got" in
 esac
 
 check "--all runs every flow in every mode it covers" "$weekly" \
-  "$("$HERE/run-devices.sh" --all --dry-run 2>/dev/null)"
+  "$("$PIN/run-devices.sh" --all --dry-run 2>/dev/null)"
 check "--all ignores the list of changed paths" "$weekly" \
-  "$(printf '%s\n' mobile/README.md >"$tmp/paths" && "$HERE/run-devices.sh" --all --changed "$tmp/paths" --dry-run 2>/dev/null)"
+  "$(printf '%s\n' mobile/README.md >"$tmp/paths" && "$PIN/run-devices.sh" --all --changed "$tmp/paths" --dry-run 2>/dev/null)"
 
-# A flow file no group names still runs. The checks above already fail when
-# this folder holds one, since it would add a line to every full list.
-mkdir "$tmp/maestro"
-cp "$HERE"/*.sh "$HERE"/*.yaml "$tmp/maestro/"
-cp -R "$HERE/paths" "$tmp/maestro/"
+# A flow file no group names still runs.
+cp -R "$PIN" "$tmp/maestro"
 cp "$HERE/tabs.yaml" "$tmp/maestro/new-area.yaml"
 printf '%s\n' mobile/.maestro/new-area.yaml >"$tmp/paths"
 check "a new flow file runs on the pull request that adds it" "$(leader_only "$tabs
@@ -431,7 +450,7 @@ rm "$tmp/maestro/paths/zz-test.txt"
 # --groups, the local check's choice: the tab flow and the named groups, by a
 # pull request's rules.
 named() {
-  "$HERE/run-devices.sh" --groups "$1" --dry-run 2>/dev/null
+  "$PIN/run-devices.sh" --groups "$1" --dry-run 2>/dev/null
 }
 check "--groups with one group" "$(leader_only "$tabs
 $areas")" "$(named areas)"
@@ -462,7 +481,7 @@ esac
 refused() {
   local title=$1
   shift
-  if "$HERE/run-devices.sh" "$@" --dry-run >/dev/null 2>&1; then
+  if "$PIN/run-devices.sh" "$@" --dry-run >/dev/null 2>&1; then
     echo "FAILED: $title"
     failures=$((failures + 1))
   else
@@ -482,7 +501,7 @@ all_sorted=$(echo "$weekly" | sort)
 for n in 1 2 3 4 5; do
   union=
   for k in $(seq 1 "$n"); do
-    part=$("$HERE/run-devices.sh" --shard "$k/$n" --dry-run 2>/dev/null)
+    part=$("$PIN/run-devices.sh" --shard "$k/$n" --dry-run 2>/dev/null)
     if [ -z "$part" ]; then
       echo "FAILED: --shard $k/$n has runs"
       failures=$((failures + 1))
@@ -495,14 +514,14 @@ for n in 1 2 3 4 5; do
   done
   check "the $n parts are the --all run, each run once" "$all_sorted" "$(echo "$union" | sort)"
 done
-check "--shard 1/1 is the --all run" "$weekly" "$("$HERE/run-devices.sh" --shard 1/1 --dry-run 2>/dev/null)"
+check "--shard 1/1 is the --all run" "$weekly" "$("$PIN/run-devices.sh" --shard 1/1 --dry-run 2>/dev/null)"
 dark_runs=$(echo "$weekly" | grep -e '-dark ')
 check "the last of five parts makes every dark-mode run" "$dark_runs" \
-  "$("$HERE/run-devices.sh" --shard 5/5 --dry-run 2>/dev/null | grep -e '-dark ')"
+  "$("$PIN/run-devices.sh" --shard 5/5 --dry-run 2>/dev/null | grep -e '-dark ')"
 check "the last of five parts makes the Reduce Transparency run" "$reduce" \
-  "$("$HERE/run-devices.sh" --shard 5/5 --dry-run 2>/dev/null | grep reduce-transparency)"
+  "$("$PIN/run-devices.sh" --shard 5/5 --dry-run 2>/dev/null | grep reduce-transparency)"
 for k in 1 2 3 4; do
-  case "$("$HERE/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null)" in
+  case "$("$PIN/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null)" in
     *-dark\ * | *reduce-transparency*)
       echo "FAILED: part $k of five switches no mode"
       failures=$((failures + 1))
@@ -512,7 +531,7 @@ for k in 1 2 3 4; do
 done
 # The full run's five parts are close in size: none has more than half as
 # many flow runs again as another.
-sizes=$(for k in 1 2 3 4 5; do "$HERE/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null | grep -c .; done | sort -n)
+sizes=$(for k in 1 2 3 4 5; do "$PIN/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null | grep -c .; done | sort -n)
 check "the five parts are close in size" yes \
   "$(echo "$sizes" | awk 'NR == 1 { lo = $1 } { hi = $1 } END { print (hi * 2 <= lo * 3) ? "yes" : "no" }')"
 # A shape is never split: each part runs all of a shape's runs or none, but
@@ -520,7 +539,7 @@ check "the five parts are close in size" yes \
 for slug in iphone-se iphone-pro-max iphone-widest ipad; do
   holders=0
   for k in 1 2 3 4 5; do
-    part=$("$HERE/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null)
+    part=$("$PIN/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null)
     if grep -q "^$slug-" <<<"$part"; then
       holders=$((holders + 1))
     fi
@@ -535,6 +554,171 @@ case "$(for k in 1 2 3 4 5; do "$tmp/maestro/run-devices.sh" --shard "$k/5" --dr
     failures=$((failures + 1))
     ;;
 esac
+
+fail() {
+  echo "FAILED: $1"
+  failures=$((failures + 1))
+}
+
+# A pull request's flows split across simulator jobs: --parts says whether to
+# split, and --shard K/N with the same choice is one part. Each part has runs,
+# keeps the order, and the parts together are the choice, each run once.
+split_check() {
+  local title=$1 dir=$2 n=$3 whole part union="" k
+  shift 3
+  whole=$("$dir/run-devices.sh" "$@" --dry-run 2>/dev/null)
+  for k in $(seq 1 "$n"); do
+    part=$("$dir/run-devices.sh" "$@" --shard "$k/$n" --dry-run 2>/dev/null)
+    [ -n "$part" ] || fail "$title: part $k of $n has runs"
+    check "$title: part $k of $n keeps the order" "$(echo "$whole" | grep -Fx -f <(echo "$part") || true)" "$part"
+    union="$union${union:+
+}$part"
+  done
+  check "$title: the $n parts are the chosen flows, each run once" "$(echo "$whole" | sort)" "$(echo "$union" | sort)"
+}
+# Splits in three when --parts says to, and otherwise checks nothing more.
+split_if_worth() {
+  local title=$1 dir=$2 count
+  shift 2
+  count=$("$dir/run-devices.sh" "$@" --parts 3 2>/dev/null)
+  case "$count" in
+    3) split_check "$title" "$dir" 3 "$@" ;;
+    1) echo "ok: $title: one job" ;;
+    *) fail "$title: --parts 3 printed '$count'" ;;
+  esac
+}
+parts_for() {
+  "$PIN/run-devices.sh" "$@" --parts 3 2>/dev/null
+}
+
+check "every group is worth three jobs" 3 "$(parts_for --groups all)"
+check "one area is one job" 1 "$(parts_for --groups prayer)"
+check "the tab flow alone is one job" 1 "$(parts_for --groups tabs)"
+check "six flow runs are one job" 1 "$(parts_for --groups "setup roles directory groups areas")"
+check "seven flow runs are worth three jobs" 3 "$(parts_for --groups "setup roles directory groups areas account")"
+printf '%s\n' mobile/src/theme/palette.ts >"$tmp/paths"
+check "a shared path is worth three jobs" 3 "$(parts_for --changed "$tmp/paths")"
+check "a missing list is worth three jobs" 3 "$(parts_for --changed "$tmp/missing")"
+printf '%s\n' "mobile/src/app/(member)/g/[groupId]/prayer/index.tsx" >"$tmp/paths"
+check "a prayer route is one job" 1 "$(parts_for --changed "$tmp/paths")"
+check "--parts prints nothing else" 1 "$("$PIN/run-devices.sh" --groups prayer --parts 3 2>&1)"
+
+split_check "every group" "$PIN" 3 --groups all
+split_check "seven flow runs" "$PIN" 3 --groups "setup roles directory groups areas account"
+printf '%s\n' mobile/src/theme/palette.ts >"$tmp/paths"
+split_check "a shared path" "$PIN" 3 --changed "$tmp/paths"
+split_check "a missing list" "$PIN" 3 --changed "$tmp/missing"
+check "the three parts of every group are 6, 6 and 4 flow runs" "6 6 4" \
+  "$(for k in 1 2 3; do "$PIN/run-devices.sh" --groups all --shard "$k/3" --dry-run 2>/dev/null | grep -c .; done | xargs)"
+for list in "$PIN"/test-changes/*.txt; do
+  sed 's/^. //' "$list" >"$tmp/paths"
+  grep '^A ' "$list" | sed 's/^. //' >"$tmp/added" || true
+  split_if_worth "$(basename "$list" .txt)'s changes" "$PIN" --changed "$tmp/paths" --added "$tmp/added"
+done
+for group in setup roles directory groups areas account events links announcements people group-settings \
+  prayer teams church-admin reduce-transparency; do
+  split_if_worth "--groups $group" "$PIN" --groups "$group"
+done
+got=$("$PIN/run-devices.sh" --groups all --shard 2/3 --dry-run 2>/dev/null)
+case "$got" in
+  *-dark* | *largest-text* | *-member\ * | *iphone-se* | *ipad*)
+    fail "a part of a pull request's flows stays on one iPhone, as a leader, in light mode"
+    ;;
+  *) echo "ok: a part of a pull request's flows stays on one iPhone, as a leader, in light mode" ;;
+esac
+printf '%s\n' mobile/README.md >"$tmp/paths"
+check "--all --shard ignores the list of changed paths" "$("$PIN/run-devices.sh" --shard 2/5 --dry-run 2>/dev/null)" \
+  "$("$PIN/run-devices.sh" --all --shard 2/5 --changed "$tmp/paths" --dry-run 2>/dev/null)"
+refused "--parts refuses a value that is not a number" --groups all --parts three
+refused "--parts and --shard can't be given together" --groups all --parts 3 --shard 1/3
+
+# Adding a group is adding files: its list in groups/, its flow, and its rows
+# in paths/.
+ADD="$tmp/added-group"
+cp -R "$PIN" "$ADD"
+cp "$HERE/tabs.yaml" "$ADD/new-area.yaml"
+printf '%s\n' "# A new area." "full|new-area-member|new-area.yaml|member" "pr|new-area-leader|new-area.yaml|leader" \
+  >"$ADD/groups/150-new-area.txt"
+printf '%s\n' "new-area|mobile/src/screens/newArea/*" >"$ADD/paths/new-area.txt"
+new_area="iphone-standard-new-area-member large new-area.yaml $member
+iphone-standard-new-area-leader large new-area.yaml $leader"
+check "--groups takes a group added as a file" "$(leader_only "$tabs
+$new_area")" "$("$ADD/run-devices.sh" --groups new-area --dry-run 2>/dev/null)"
+printf '%s\n' mobile/.maestro/new-area.yaml >"$tmp/paths"
+check "an added group's flow file runs that group" "$(leader_only "$tabs
+$new_area")" "$("$ADD/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+printf '%s\n' mobile/.maestro/groups/150-new-area.txt mobile/.maestro/new-area.yaml mobile/.maestro/paths/new-area.txt \
+  mobile/src/screens/newArea/NewArea.tsx >"$tmp/paths"
+check "the pull request that adds a group runs it alone" "$(leader_only "$tabs
+$new_area")" "$("$ADD/run-devices.sh" --changed "$tmp/paths" --added "$tmp/paths" --dry-run 2>/dev/null)"
+printf '%s\n' mobile/.maestro/groups/150-new-area.txt >"$tmp/paths"
+check "a group file alone runs every flow" "$(leader_only "$pr_everything
+$new_area")" "$("$ADD/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+check "the full run holds an added group as every role" "$new_area" \
+  "$("$ADD/run-devices.sh" --all --dry-run 2>/dev/null | grep new-area)"
+check "one of the full run's five parts holds an added group" "$new_area" \
+  "$(for k in 1 2 3 4 5; do "$ADD/run-devices.sh" --shard "$k/5" --dry-run 2>/dev/null; done | grep new-area)"
+split_check "every group and an added one" "$ADD" 3 --groups all
+cp "$HERE/tabs.yaml" "$ADD/other-area.yaml"
+printf '%s\n' "pr|other-area|other-area.yaml|" "dark" >"$ADD/groups/150-other-area.txt"
+check "two groups added under the same number both run, in name order" "$(leader_only "$pr_everything
+$new_area")
+iphone-standard-other-area large other-area.yaml" "$("$ADD/run-devices.sh" --groups all --dry-run 2>/dev/null)"
+check "an added group marked dark repeats in dark mode" "iphone-standard-other-area-dark large other-area.yaml" \
+  "$("$ADD/run-devices.sh" --all --dry-run 2>/dev/null | grep other-area-dark)"
+printf '%s\n' "sometimes|other-area|other-area.yaml|" >"$ADD/groups/150-other-area.txt"
+if "$ADD/run-devices.sh" --groups tabs --dry-run >/dev/null 2>&1; then
+  fail "a group file with a line of no known kind is refused"
+else
+  echo "ok: a group file with a line of no known kind is refused"
+fi
+
+# The live tier: this folder as it is, whatever groups it holds.
+live() {
+  "$HERE/run-devices.sh" "$@" --dry-run 2>/dev/null
+}
+live_groups=$(for file in "$HERE"/groups/*.txt; do basename "$file" .txt | sed 's/^[0-9]*-//'; done)
+if live --groups tabs >/dev/null; then
+  echo "ok: every group file reads"
+else
+  fail "every group file reads"
+fi
+named_flows=$(grep -hE '^(pr|full|helper)\|' "$HERE"/groups/*.txt | awk -F'|' '{ print ($1 == "helper") ? $2 : $3 }' | sort -u)
+for name in $named_flows; do
+  [ -f "$HERE/$name" ] || fail "a group names $name, and this folder has no such flow"
+done
+# A flow no group names would run alone, as a member only, on every full run.
+for file in "$HERE"/*.yaml; do
+  name=$(basename "$file")
+  case " tabs.yaml setup.yaml open-tab.yaml $(echo "$named_flows" | xargs) " in
+    *" $name "*) ;;
+    *) fail "$name is in no group file" ;;
+  esac
+done
+echo "ok: the flows the group files name were compared with this folder's"
+live_tabs=$(live --groups tabs)
+union=$live_tabs
+for group in setup $live_groups; do
+  union="$union
+$(live --groups "$group" | grep -vxF "$live_tabs" || true)"
+done
+check "this folder: --groups all is the tab flow and each group's own runs, in order" "$union" "$(live --groups all)"
+live_all=$(live --all)
+for n in 1 2 3 4 5; do
+  union=
+  for k in $(seq 1 "$n"); do
+    part=$(live --shard "$k/$n")
+    [ -n "$part" ] || fail "this folder: --shard $k/$n has runs"
+    check "this folder: --shard $k/$n keeps the --all order" "$(echo "$live_all" | grep -Fx -f <(echo "$part") || true)" "$part"
+    union="$union${union:+
+}$part"
+  done
+  check "this folder: the $n parts are the --all run, each run once" "$(echo "$live_all" | sort)" "$(echo "$union" | sort)"
+done
+split_if_worth "this folder: every group" "$HERE" --groups all
+for group in setup $live_groups; do
+  split_if_worth "this folder: --groups $group" "$HERE" --groups "$group"
+done
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

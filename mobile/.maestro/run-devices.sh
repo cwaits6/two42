@@ -7,7 +7,7 @@
 # - With --changed FILE (a pull request), FILE lists the changed paths from
 #   the repository root, one per line. The tab flow always runs; each path adds
 #   the flow groups the path table below gives it, a flow file the groups that
-#   run it. A path the table does not name, a path it marks "all", or an empty
+#   run it. The groups are the files in groups/, and setup. A path the table does not name, a path it marks "all", or an empty
 #   or missing FILE runs every flow group but reduce-transparency. A shared
 #   path it marks "with" adds the groups the other paths call for, and every
 #   group when they call for none. --added FILE lists the paths the change
@@ -27,11 +27,14 @@
 #   at the default and the largest accessibility text size, and the standard
 #   iPhone also runs every other group, then the tab, roles, groups and areas
 #   groups again in dark mode. --changed is ignored.
-# With --shard K/N (implies --all), only part K of N of the --all run: the
-#   other shapes go whole to parts 1 to N-1 in turn, and the standard iPhone's
-#   runs are cut in order so each part takes about as long, counting a first
-#   boot as three runs; the last part takes the rest, dark mode included.
-#   Together the N parts make exactly the --all run.
+# With --shard K/N, only part K of N of the run: of the --all run when neither
+#   --changed nor --groups is given, and otherwise of the flows those select.
+#   The other shapes go whole to parts 1 to N-1 in turn, and the standard
+#   iPhone's runs are cut in order so each part takes about as long, counting
+#   a first boot as three runs; the last part takes the rest, dark mode
+#   included. Together the N parts make exactly the run, each flow run once.
+# With --parts N, it prints how many simulator jobs the chosen flows are worth:
+#   N, or 1 when they are too few to split. It touches no simulator.
 # With --dry-run, it prints one line per flow run it would make (label, text
 # size, flow, then each KEY=VALUE) and touches no simulator.
 # With --boot, it only creates and starts booting the first shape's simulator
@@ -39,9 +42,10 @@
 # the first boot of a new simulator takes about ten minutes, which then
 # overlaps the app build.
 # SIM_PREFIX (default ci) starts the name of each simulator it creates.
-# Usage: run-devices.sh [--all | --shard K/N] --boot STATE
-#        run-devices.sh [--all | --shard K/N | --changed FILE [--added FILE] | --groups NAMES] [--prebooted STATE] APP OUT
-#        run-devices.sh [--all | --shard K/N | --changed FILE [--added FILE] | --groups NAMES] --dry-run
+# Usage: run-devices.sh [--all] [--shard K/N] --boot STATE
+#        run-devices.sh [--all | --changed FILE [--added FILE] | --groups NAMES] [--shard K/N] [--prebooted STATE] APP OUT
+#        run-devices.sh [--all | --changed FILE [--added FILE] | --groups NAMES] [--shard K/N] --dry-run
+#        run-devices.sh [--all | --changed FILE [--added FILE] | --groups NAMES] --parts N
 set -euo pipefail
 
 all=false
@@ -54,10 +58,12 @@ dry_run=false
 groups_given=false
 named=
 shard=
+parts=
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) all=true; shift ;;
-    --shard) shard=$2; all=true; shift 2 ;;
+    --shard) shard=$2; shift 2 ;;
+    --parts) parts=$2; shift 2 ;;
     --groups) named=$2; groups_given=true; shift 2 ;;
     --boot) boot=$2; shift 2 ;;
     --prebooted) prebooted=$2; shift 2 ;;
@@ -67,40 +73,60 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+if [ -n "$shard" ] && ! $changed_given && ! $groups_given; then
+  all=true
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SELF="$HERE/$(basename "$0")"
 sim_prefix=${SIM_PREFIX:-ci}
-
-# Flow groups, and the flow each one runs:
-#   tabs       tabs.yaml as a member (always runs)
-#   setup      setup.yaml as the member with first-time setup to do
-#   roles      roles.yaml as a leader and as the church admin
-#   directory  directory.yaml as a member
-#   groups     groups.yaml as a member, a leader and the church admin
-#   areas      serving-supper.yaml as a member, a leader and the church admin
-#   account    settings.yaml as a member, a leader and the church admin
-#   events     events.yaml as a member, a leader and the church admin
-#   links      links.yaml as a member, a leader and the church admin
-#   announcements  announcements.yaml as a member, a leader and the church admin
-#   people     people.yaml as a member, a leader and the church admin
-#   group-settings  group-settings.yaml as a member, a leader and the church admin
-#   prayer     prayer.yaml as a member, a leader and the church admin
-#   teams      teams.yaml as a member, a leader and the church admin
-#   church-admin  church-admin.yaml as the church admin, a leader and a member
-#   reduce-transparency  tabs.yaml with Reduce Transparency on
-every_group="setup roles directory groups areas account events links announcements people group-settings prayer teams church-admin reduce-transparency"
-# What a pull request or --groups all runs when every group is called for.
-pr_every_group="${every_group% reduce-transparency}"
-# Every flow file a group runs, and the ones other flows run and that never run
-# alone. A .yaml here that is in neither list runs by itself, as a member,
-# whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml roles.yaml directory.yaml groups.yaml serving-supper.yaml settings.yaml events.yaml links.yaml announcements.yaml people.yaml group-settings.yaml prayer.yaml teams.yaml church-admin.yaml"
-helper_flows="give.yaml lessons.yaml open-link.yaml open-tab.yaml"
 
 fail_usage() {
   echo "run-devices.sh: $1" >&2
   exit 2
 }
+
+# Flow groups. Three are built in: tabs (tabs.yaml as a member, always runs),
+# setup (setup.yaml as the member with first-time setup to do) and
+# reduce-transparency (tabs.yaml with Reduce Transparency on). Every other
+# group is a file in groups/, named NN-GROUP.txt; the number only sets the
+# order the groups run in. Blank and # lines are skipped; the rest are:
+#   pr|LABEL|FLOW|ROLE    a run every kind of run makes
+#   full|LABEL|FLOW|ROLE  a run a pull request and --groups leave to --all
+#   dark                  --all repeats the group in dark mode
+#   helper|FLOW           a flow the group's flows run, which never runs alone
+# LABEL follows the shape in the run's name, and ROLE is member, leader, admin
+# or empty for a flow that signs in by itself.
+# $group_rows holds every line with its group's name in front, in file order.
+group_rows=
+if compgen -G "$HERE/groups/*.txt" >/dev/null; then
+  group_rows=$(awk -F'|' '
+    FNR == 1 {
+      name = FILENAME
+      sub(/.*\//, "", name); sub(/\.txt$/, "", name); sub(/^[0-9]+-/, "", name)
+      if (name !~ /^[a-z][a-z0-9-]*$/ || name ~ /^(all|tabs|setup|reduce-transparency)$/) bad("a group cannot be named " name)
+    }
+    /^[[:space:]]*(#|$)/ { next }
+    ($1 == "pr" || $1 == "full") && NF == 4 && $2 != "" && $3 ~ /\.yaml$/ && ($4 == "" || $4 ~ /^(member|leader|admin)$/) { print name "|" $0; next }
+    $1 == "dark" && NF == 1 { print name "|" $0; next }
+    $1 == "helper" && NF == 2 && $2 ~ /\.yaml$/ { print name "|" $0; next }
+    { bad("line " FNR " is not a pr, full, dark or helper line: " $0) }
+    function bad(why) { print "run-devices.sh: " FILENAME ": " why > "/dev/stderr"; failed = 1; exit 2 }
+    END { exit failed ? 2 : 0 }' "$HERE"/groups/*.txt) || exit 2
+fi
+# The distinct values of one field of the rows of one kind, in order.
+group_field() {
+  awk -F'|' -v kind="$1" -v field="$2" '$2 ~ kind && !seen[$field]++ { printf "%s%s", sep, $field; sep = " " }' <<<"$group_rows"
+}
+file_groups=$(group_field '^(pr|full)$' 1)
+dark_groups=$(group_field '^dark$' 1)
+every_group="setup${file_groups:+ $file_groups} reduce-transparency"
+# What a pull request or --groups all runs when every group is called for.
+pr_every_group="${every_group% reduce-transparency}"
+# Every flow file a group runs, and the ones other flows run and that never run
+# alone. A .yaml here that is in neither list runs by itself, as a member,
+# whenever every group runs, so a new flow is never skipped.
+group_flows="tabs.yaml setup.yaml $(group_field '^(pr|full)$' 4)"
+helper_flows="open-tab.yaml $(group_field '^helper$' 3)"
 
 if $groups_given; then
   $changed_given && fail_usage "--groups and --changed can't be given together"
@@ -118,6 +144,13 @@ if [ -n "$shard" ]; then
     *) fail_usage "--shard takes K/N, part K of N, such as 2/3" ;;
   esac
   [ "${shard%/*}" -le "${shard#*/}" ] || fail_usage "--shard $shard: there is no part ${shard%/*} of ${shard#*/}"
+fi
+if [ -n "$parts" ]; then
+  case "$parts" in
+    [1-9]) ;;
+    *) fail_usage "--parts takes the number of parts to split into, 1 to 9" ;;
+  esac
+  [ -z "$shard" ] || fail_usage "--parts and --shard can't be given together"
 fi
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
@@ -149,6 +182,7 @@ with|mobile/src/demo/backend.ts
 with|mobile/src/demo/types.ts
 with|mobile/.maestro/run-devices.sh
 with|mobile/.maestro/paths/*
+with|mobile/.maestro/groups/*
 flow|mobile/.maestro/*.yaml
 all|*/_layout.tsx
 all|mobile/src/theme/*
@@ -249,19 +283,11 @@ groups_for() {
   [ "$found" != flow ] || flow_groups "$1"
 }
 
-# "group flow" for each flow file each group runs besides the tab flow's, and
-# "tabs flow" for the tab flow's; read once from dry runs.
-flow_map=
-load_flow_map() {
-  [ -z "$flow_map" ] || return 0
-  local base group
-  base=$("$SELF" --groups tabs --dry-run 2>/dev/null </dev/null)
-  flow_map=$(awk '{ print "tabs", $3 }' <<<"$base")
-  for group in $pr_every_group; do
-    flow_map="$flow_map
-$("$SELF" --groups "$group" --dry-run 2>/dev/null </dev/null | grep -vxF "$base" | awk -v g="$group" '{ print g, $3 }' || true)"
-  done
-}
+# "group flow" for each flow file a group runs on a pull request, and
+# "tabs flow" for the tab flow's.
+flow_map="tabs tabs.yaml
+setup setup.yaml
+$(awk -F'|' '$2 == "pr" && !seen[$1 " " $4]++ { print $1, $4 }' <<<"$group_rows")"
 
 # Sets $found to the groups that run a flow file, directly or through the
 # flows that run it: "none" when only the tab flow does, and "all" when
@@ -274,7 +300,6 @@ flow_groups() {
       return 0
       ;;
   esac
-  load_flow_map
   queue=$name
   while [ -n "$queue" ]; do
     next=${queue%% *}
@@ -423,11 +448,37 @@ unnamed_flows() {
   done
 }
 
+# The arguments that choose the same flows again in a dry run.
+selection=()
+if $all; then
+  selection=(--all)
+elif $groups_given; then
+  selection=(--groups "$named")
+elif $changed_given; then
+  selection=(--changed "$changed")
+  [ -z "$added" ] || selection+=(--added "$added")
+fi
+
+# A choice of more flow runs than this is worth splitting across simulator
+# jobs. Each part spends about ten minutes on setup before its first flow, so
+# up to six runs of three to five minutes finish sooner in one job than they
+# would free up three runners.
+split_above=6
+if [ -n "$parts" ]; then
+  count=$("$SELF" ${selection[@]+"${selection[@]}"} --dry-run 2>/dev/null | grep -c . || true)
+  if [ "$count" -gt "$split_above" ]; then
+    echo "$parts"
+  else
+    echo 1
+  fi
+  exit 0
+fi
+
 # The labels of the runs this part of a --shard run makes, one per line, in
-# --all order. The weights are minutes, roughly: a flow run takes three to
+# the run's order. The weights are minutes, roughly: a flow run takes three to
 # five and a first boot about ten.
 shard_labels() {
-  "$SELF" --all --dry-run 2>/dev/null | awk -v k="${shard%/*}" -v n="${shard#*/}" \
+  "$SELF" "${selection[@]}" --dry-run 2>/dev/null | awk -v k="${shard%/*}" -v n="${shard#*/}" \
     -v slugs="iphone-se iphone-standard iphone-pro-max iphone-widest ipad" '
     BEGIN { boot = 3; std = "iphone-standard"; ns = split(slugs, slug, " ") }
     {
@@ -553,129 +604,40 @@ run_flow() {
   "$HERE/run-flow.sh" "$udid" "$label" "$size" "$OUT" "$@"
 }
 
-# A pull request runs each multi-role group as a leader, who sees the most; its
-# member and church admin runs come in the nightly --all run.
+# A pull request runs only the lines its group files mark "pr": for most
+# groups the leader, who sees the most. The lines marked "full" come in the
+# nightly --all run.
 one_role=false
 if { $changed_given || $groups_given; } && ! $all; then
   one_role=true
 fi
-runs_as() { ! $one_role || [ "$1" = leader ]; }
+runs_as() { ! $one_role || [ "$1" != full ]; }
 
-# The roles flow as a leader and as the church admin. The suffix marks the
-# labels of a run in another mode, such as -dark.
-run_roles() {
-  local status=0
-  run_flow "$1" "$2-leader$3" large roles.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-church-admin$3" large roles.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# The groups flow: About, Edit About for the two who lead, Find a group and the
-# Add or Request a group form, as a member, a leader and the church admin.
+# The chosen groups' runs on one simulator, in groups/ order. A suffix marks
+# the labels of a run in another mode, such as -dark, and keeps the run to the
+# groups that repeat in it.
 run_groups() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-groups-member$3" large groups.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-groups-leader$3" large groups.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-groups-church-admin$3" large groups.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Serving and Supper club as the member, a leader and the church admin.
-run_areas() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-areas-member$3" large serving-supper.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-areas-leader$3" large serving-supper.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-areas-church-admin$3" large serving-supper.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Settings, Notifications' email switches, Send feedback, the data download and
-# the Delete my account review, as the member, a leader and the church admin.
-run_account() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-account-member$3" large settings.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-account-leader$3" large settings.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-account-church-admin$3" large settings.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Calendar's add button and an event's actions: the member sees neither, and a
-# leader and the church admin add an event, edit it and delete it.
-run_events() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-events-member$3" large events.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-events-leader$3" large events.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-events-church-admin$3" large events.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# The invite and account setup links, signed out and then signed in, as the
-# member, a leader and the church admin.
-run_links() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-links-member$3" large links.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-links-leader$3" large links.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-links-church-admin$3" large links.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Announcements, and for a leader and the church admin Drafts and scheduled and
-# the add, edit and delete forms, as the member, a leader and the church admin.
-run_announcements() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-announcements-member$3" large announcements.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-announcements-leader$3" large announcements.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-announcements-church-admin$3" large announcements.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Home's To do, Requests to join, Group settings, Invite links, Labels and the
-# Directory's member actions, as the member, a leader and the church admin.
-run_people() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-people-member$3" large people.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-people-leader$3" large people.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-people-church-admin$3" large people.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Details, Privacy and joining and Permissions under Group settings, as the member, a leader
-# and the church admin.
-run_group_settings() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-group-settings-member$3" large group-settings.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-group-settings-leader$3" large group-settings.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-group-settings-church-admin$3" large group-settings.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Share a request, search, Mark answered, and deleting a comment and a request,
-# as the member, a leader and the church admin.
-run_prayer() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-prayer-member$3" large prayer.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-prayer-leader$3" large prayer.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-prayer-church-admin$3" large prayer.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Group settings › Teams, a team's roster, Team settings and Email the team, as the
-# member, a leader and the church admin.
-run_teams() {
-  local status=0
-  ! runs_as member || run_flow "$1" "$2-teams-member$3" large teams.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
-  run_flow "$1" "$2-teams-leader$3" large teams.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as admin || run_flow "$1" "$2-teams-church-admin$3" large teams.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  return "$status"
-}
-
-# Church admin's pages as the church admin, whose run is the one a pull request needs, and their
-# absence for a leader and a member.
-run_church_admin() {
-  local status=0
-  run_flow "$1" "$2-church-admin-pages$3" large church-admin.yaml ROLE=admin EMAIL=admin@local.dev || status=1
-  run_flow "$1" "$2-church-admin-pages-leader$3" large church-admin.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test || status=1
-  ! runs_as member || run_flow "$1" "$2-church-admin-pages-member$3" large church-admin.yaml ROLE=member EMAIL=henry.mockingham@example.test || status=1
+  local udid=$1 slug=$2 suffix=$3 status=0 group kind label flow role
+  # On descriptor 3, so a flow that reads its input cannot eat the list.
+  while IFS='|' read -r group kind label flow role <&3; do
+    case "$kind" in
+      pr) ;;
+      full) runs_as full || continue ;;
+      *) continue ;;
+    esac
+    if [ -n "$suffix" ]; then
+      case " $dark_groups " in *" $group "*) ;; *) continue ;; esac
+    else
+      wants "$group" || continue
+    fi
+    case "$role" in
+      member) set -- ROLE=member EMAIL=henry.mockingham@example.test ;;
+      leader) set -- ROLE=leader EMAIL=zoe.dummyfield@example.test ;;
+      admin) set -- ROLE=admin EMAIL=admin@local.dev ;;
+      *) set -- ;;
+    esac
+    run_flow "$udid" "$slug-$label$suffix" large "$flow" "$@" || status=1
+  done 3<<<"$group_rows"
   return "$status"
 }
 
@@ -713,7 +675,11 @@ fi
 
 choose
 if [ -n "$shard" ]; then
-  note "part $shard of the --all run: $(grep -c . <<<"$mine") flow runs"
+  if $all; then
+    note "part $shard of the --all run: $(grep -c . <<<"$mine" || true) flow runs"
+  else
+    note "part $shard of the chosen flows: $(grep -c . <<<"$mine" || true) flow runs"
+  fi
 fi
 if [ -n "$why" ]; then
   note "flows: every group ($why)"
@@ -741,45 +707,7 @@ run_shape() {
     fi
   done
   [ "$slug" = iphone-standard ] || return "$status"
-  if wants roles; then
-    run_roles "$udid" "$slug" "" || status=1
-  fi
-  if wants directory; then
-    run_flow "$udid" "$slug-directory" large directory.yaml || status=1
-  fi
-  if wants groups; then
-    run_groups "$udid" "$slug" "" || status=1
-  fi
-  if wants areas; then
-    run_areas "$udid" "$slug" "" || status=1
-  fi
-  if wants account; then
-    run_account "$udid" "$slug" "" || status=1
-  fi
-  if wants events; then
-    run_events "$udid" "$slug" "" || status=1
-  fi
-  if wants links; then
-    run_links "$udid" "$slug" "" || status=1
-  fi
-  if wants announcements; then
-    run_announcements "$udid" "$slug" "" || status=1
-  fi
-  if wants people; then
-    run_people "$udid" "$slug" "" || status=1
-  fi
-  if wants group-settings; then
-    run_group_settings "$udid" "$slug" "" || status=1
-  fi
-  if wants prayer; then
-    run_prayer "$udid" "$slug" "" || status=1
-  fi
-  if wants teams; then
-    run_teams "$udid" "$slug" "" || status=1
-  fi
-  if wants church-admin; then
-    run_church_admin "$udid" "$slug" "" || status=1
-  fi
+  run_groups "$udid" "$slug" "" || status=1
   if [ -n "$why" ]; then
     while IFS= read -r name; do
       [ -n "$name" ] || continue
@@ -801,9 +729,7 @@ run_shape() {
   if $all && owns_dark "$slug"; then
     if $dry_run || xcrun simctl ui "$udid" appearance dark; then
       run_flow "$udid" "$slug-dark" large || status=1
-      run_roles "$udid" "$slug" -dark || status=1
       run_groups "$udid" "$slug" -dark || status=1
-      run_areas "$udid" "$slug" -dark || status=1
       $dry_run || xcrun simctl ui "$udid" appearance light || true
     else
       note "$slug: dark mode could not be switched on"

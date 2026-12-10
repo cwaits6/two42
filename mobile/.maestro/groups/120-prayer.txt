@@ -1,0 +1,4 @@
+# Share a request, search, Mark answered, and deleting a comment and a request.
+full|prayer-member|prayer.yaml|member
+pr|prayer-leader|prayer.yaml|leader
+full|prayer-church-admin|prayer.yaml|admin

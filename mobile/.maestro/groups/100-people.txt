@@ -1,0 +1,5 @@
+# Home's To do, Requests to join, Group settings, Invite links, Labels and the
+# Directory's member actions.
+full|people-member|people.yaml|member
+pr|people-leader|people.yaml|leader
+full|people-church-admin|people.yaml|admin
