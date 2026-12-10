@@ -128,7 +128,7 @@ It opens as a sheet over the current tab, with **Done** at the top right. Its pa
 
 **Notifications** holds this phone's notification switches and, in an **Email** card beneath them, the web's three email switches with the web's labels. Each saves on change and is disabled while a save is pending; a failed save puts the switch back and says so in a system alert.
 
-**Settings** is one page of cards in the web's order: **Sign-in and security**, **Feedback** and **Your data**. The web's Display card has no counterpart, since the app follows the phone's text size. My profile's **Settings** row opens the same page; no row opens the web's Settings.
+**Settings** is one page of cards in the web's order: **Sign-in and security**, **Appearance**, **Feedback** and **Your data**. **Appearance** stands in for the web's Display card; it has no text size, since the app follows the phone's. My profile's **Settings** row opens the same page; no row opens the web's Settings.
 
 - **Send feedback** opens a modal form with **Cancel** and **Send** in the header: a segmented choice of **An idea** or **Something's broken**, and one required message field. It closes on success and Settings shows "Feedback sent."
 - **Download my data** writes `my-two42-data.json` to a temporary file, hands it to the system share sheet, and removes the file when the sheet closes.

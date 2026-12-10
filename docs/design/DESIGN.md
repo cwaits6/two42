@@ -104,7 +104,7 @@ Each token has a light and a dark value. The app's `mobile/src/theme/palette.ts`
 | `glass` | `rgba(255,255,255,0.8)` | `rgba(38,30,24,0.8)` | Not for navigation, which is the system's glass |
 | `scrim` | `rgba(42,33,26,0.25)` | `rgba(0,0,0,0.5)` | Dimming behind an overlay |
 
-**On the web** the dark values are a second set of values for the existing tokens, in the `html.dark` block of `app/globals.css`. A page is written once, with tokens, and never with a `dark:` variant for color.
+**On the web** the dark values are a second set of values for the existing tokens, in the `html.dark` block of `app/globals.css`. A page is written once, with tokens, and not with a `dark:` variant for color. The one exception is the landing page's product mock-ups, whose panels are fixed colors and name their dark ground with `dark:`.
 
 | Web token | Dark value | Palette token |
 |---|---|---|
