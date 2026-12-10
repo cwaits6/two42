@@ -192,6 +192,23 @@ describe("readGroupHome", () => {
     expect(replies[1].calls).toContainEqual(["or", "event_id.gt.e499,and(event_id.eq.e499,occurrence_date.gt.2026-11-05)"]);
   });
 
+  it("reads every serving date of the week past one page, in a unique order", async () => {
+    const all = Array.from({ length: 1001 }, (_, i) => ({ team_id: "t1", service_date: `date-${i}`, serving_signup_attendees: [] }));
+    const { client, chains } = stubClient((table, _select, calls) => {
+      if (table !== "serving_signups") return {};
+      const [, from, to] = calls.find(([method]) => method === "range") ?? ["range", 0, 999];
+      return { data: all.slice(from as number, (to as number) + 1) };
+    });
+    const home = await read(client);
+    expect(home.signups).toHaveLength(1001);
+    expect(home.signups?.[1000].service_date).toBe("date-1000");
+    const signups = chains.filter((c) => c.table === "serving_signups");
+    for (const { calls } of signups) {
+      expect(calls.filter(([method]) => method === "order").map(([, column]) => column)).toEqual(["service_date", "id"]);
+      expect(calls).toContainEqual(["eq", "org_id", "o1"]);
+    }
+  });
+
   it("fails one list only, under its own reference, when its read fails", async () => {
     for (const [table, list, name] of [
       ["events", "events", "events"],

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -81,17 +82,25 @@ export function MembersList() {
       { data: emails, error: emailsError },
       { data: auth, error: viewerError },
     ] = await Promise.all([
-      supabase
-        .from("access_requests")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("profiles")
-        .select(`${PROFILE_COLUMNS}, has_login`)
-        .order("last_name", { ascending: true })
-        .order("first_name", { ascending: true })
-        .returns<(ProfileColumns & { has_login: boolean })[]>(),
-      supabase.rpc("admin_member_emails"),
+      fetchAll((from, to) =>
+        supabase
+          .from("access_requests")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      fetchAll((from, to) =>
+        supabase
+          .from("profiles")
+          .select(`${PROFILE_COLUMNS}, has_login`)
+          .order("last_name", { ascending: true })
+          .order("first_name", { ascending: true })
+          .order("id")
+          .range(from, to)
+          .returns<(ProfileColumns & { has_login: boolean })[]>(),
+      ),
+      fetchAll((from, to) => supabase.rpc("admin_member_emails").order("profile_id").range(from, to)),
       supabase.auth.getUser(),
     ]);
     // Without the viewer every row would offer Edit only, with no reason shown.

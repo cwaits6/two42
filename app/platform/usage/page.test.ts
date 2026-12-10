@@ -57,13 +57,16 @@ const listsIn = (node: unknown) => elementsIn(node).filter((element) => element.
 
 beforeEach(() => {
   getPlatformAdmin.mockReset().mockResolvedValue({ id: "operator" });
-  organizations.mockReset().mockResolvedValue({
-    data: [
-      { id: "org-a", name: "A" },
-      { id: "org-b", name: "B" },
-    ],
+  organizations.mockReset().mockImplementation(async (from: number) => ({
+    data:
+      from === 0
+        ? [
+            { id: "org-a", name: "A" },
+            { id: "org-b", name: "B" },
+          ]
+        : [],
     error: null,
-  });
+  }));
   totals.mockReset().mockResolvedValue({ data: [{ kind: "view", pattern: "/dashboard", total: 3 }], error: null });
 });
 
@@ -83,12 +86,13 @@ describe("PlatformUsagePage", () => {
 
   it("reads every page of churches before adding them up", async () => {
     const firstPage = Array.from({ length: 1000 }, (_, i) => ({ id: `org-${i}`, name: `${i}` }));
-    organizations.mockImplementation(async (from: number) => ({
-      data: from === 0 ? firstPage : [{ id: "org-last", name: "Last" }],
+    const churches = [...firstPage, { id: "org-last", name: "Last" }];
+    organizations.mockImplementation(async (from: number, to: number) => ({
+      data: churches.slice(from, to + 1),
       error: null,
     }));
     const [lists] = listsIn(await PlatformUsagePage({ searchParams }));
-    expect(organizations.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+    expect(organizations.mock.calls).toEqual([[0, 999], [1000, 1999], [1001, 2000]]);
     expect(totals).toHaveBeenCalledTimes(1001);
     expect(totals).toHaveBeenLastCalledWith("org-last");
     expect(lists.props?.rows).toEqual([{ kind: "view", pattern: "/dashboard", total: 3003 }]);

@@ -53,6 +53,19 @@ export function recordingClient(answer: (statement: Statement) => Result) {
   return { client, statements };
 }
 
+/**
+ * The same client for reads that page until an empty page: a list answered to a `.range(from, to)`
+ * read is cut to that window, as the API would, so an answer need not page itself.
+ */
+export function pagingClient(answer: (statement: Statement) => Result) {
+  return recordingClient((statement) => {
+    const result = answer(statement);
+    const range = statement.filters.find(([method]) => method === "range");
+    if (!range || !Array.isArray(result.data)) return result;
+    return { ...result, data: result.data.slice(range[1] as number, (range[2] as number) + 1) };
+  });
+}
+
 /** Whether a statement carries this filter, e.g. has(statement, "eq", "org_id", "o1"). */
 export function has(statement: Statement, ...filter: unknown[]): boolean {
   return statement.filters.some((applied) => JSON.stringify(applied) === JSON.stringify(filter));

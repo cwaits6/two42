@@ -32,6 +32,7 @@ import {
 } from "@/components/serving/TeamRoster";
 import { mintSignedUrls } from "@/lib/storage/read";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { readList } from "@/lib/supabase/readList";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -128,15 +129,23 @@ export default async function ServingSchedulePage({
 
   const [{ data: memberRows, error: memberError }, { data: groupRows, error: groupError }] =
     await Promise.all([
-      supabase
-        .from("team_members")
-        .select(`is_leader, ${ROSTER_PROFILE}`)
-        .eq("team_id", teamId),
+      fetchAll((from, to) =>
+        supabase
+          .from("team_members")
+          .select(`is_leader, ${ROSTER_PROFILE}`)
+          .eq("team_id", teamId)
+          .order("profile_id")
+          .range(from, to)
+      ),
       canManageRoster
-        ? supabase
-            .from("group_members")
-            .select(ROSTER_PROFILE)
-            .eq("group_id", group.id)
+        ? fetchAll((from, to) =>
+            supabase
+              .from("group_members")
+              .select(ROSTER_PROFILE)
+              .eq("group_id", group.id)
+              .order("profile_id")
+              .range(from, to)
+          )
         : Promise.resolve({ data: [], error: null }),
     ]);
   // A failed read would otherwise render as an empty roster or an empty
@@ -226,19 +235,27 @@ export default async function ServingSchedulePage({
   // for everything before it.
   const [signupRead, pastSignupRead] = await Promise.all([
     dates.length > 0
-      ? supabase
-          .from("serving_signups")
-          .select(SIGNUP_SELECT)
-          .eq("team_id", teamId)
-          .gte("service_date", dates[0])
-          .lte("service_date", dates[dates.length - 1])
+      ? fetchAll((from, to) =>
+          supabase
+            .from("serving_signups")
+            .select(SIGNUP_SELECT)
+            .eq("team_id", teamId)
+            .gte("service_date", dates[0])
+            .lte("service_date", dates[dates.length - 1])
+            .order("service_date")
+            .range(from, to)
+        )
       : Promise.resolve({ data: [], error: null }),
-    supabase
-      .from("serving_signups")
-      .select(SIGNUP_SELECT)
-      .eq("team_id", teamId)
-      .lt("service_date", dates[0] ?? today)
-      .order("service_date", { ascending: false }),
+    // A team has one signup per date, so the date alone is a unique order.
+    fetchAll((from, to) =>
+      supabase
+        .from("serving_signups")
+        .select(SIGNUP_SELECT)
+        .eq("team_id", teamId)
+        .lt("service_date", dates[0] ?? today)
+        .order("service_date", { ascending: false })
+        .range(from, to)
+    ),
   ]);
   const signups = readList(signupRead, "upcoming serving signups");
   const pastSignupRows = readList(pastSignupRead, "past serving signups");

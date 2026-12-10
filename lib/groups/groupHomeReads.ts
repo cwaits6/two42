@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { readList } from "@/lib/supabase/readList";
 import type { PrayerKeys } from "@/lib/prayer/crypto";
 import { loadPrayerKeys } from "@/lib/prayer/keys";
@@ -189,12 +190,15 @@ export async function loadGroupHomeReads(
       .eq("org_id", orgId)
       .order("family_name", { ascending: true })
       .then((read) => readList(read, "directory households") as unknown as FamilyDirectoryFull[] | null),
-    client
-      .from("group_members")
-      .select("profile_id, joined_at")
-      .eq("org_id", orgId)
-      .eq("group_id", groupId)
-      .then((read) => readList<RosterRow>(read, "the group's roster")),
+    fetchAll((from, to) =>
+      client
+        .from("group_members")
+        .select("profile_id, joined_at")
+        .eq("org_id", orgId)
+        .eq("group_id", groupId)
+        .order("profile_id")
+        .range(from, to),
+    ).then((read) => readList<RosterRow>(read, "the group's roster")),
     client
       .from("serving_team_settings")
       .select("team_id, schedule, window_weeks, date_from, date_to, teams!inner(name, group_id)")
@@ -208,14 +212,18 @@ export async function loadGroupHomeReads(
       .eq("org_id", orgId)
       .eq("profile_id", userId)
       .then((read) => readList(read, "the viewer's teams")),
-    client
-      .from("serving_signups")
-      .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
-      .eq("org_id", orgId)
-      .eq("teams.group_id", groupId)
-      .gte("service_date", today)
-      .lte("service_date", lastServingDate)
-      .then((read) => readList(read, "upcoming serving dates") as unknown as ServingSignupRow[] | null),
+    fetchAll((from, to) =>
+      client
+        .from("serving_signups")
+        .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
+        .eq("org_id", orgId)
+        .eq("teams.group_id", groupId)
+        .gte("service_date", today)
+        .lte("service_date", lastServingDate)
+        .order("service_date")
+        .order("id")
+        .range(from, to),
+    ).then((read) => readList(read, "upcoming serving dates") as unknown as ServingSignupRow[] | null),
     isLeader
       ? client
           .from("group_join_requests")

@@ -18,6 +18,7 @@ import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
 import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { readList } from "@/lib/supabase/readList";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import { groupPageTitle } from "@/lib/pageTitle";
@@ -77,22 +78,32 @@ export default async function ServingPage({
 
   const [settingsRead, rosterRead, membershipRead, signupRead] = await Promise.all([
     supabase.from("serving_team_settings").select("*").in("team_id", teamIds),
-    supabase
-      .from("team_members")
-      .select(
-        "team_id, is_leader, profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url)"
-      )
-      .in("team_id", teamIds),
+    fetchAll((from, to) =>
+      supabase
+        .from("team_members")
+        .select(
+          "team_id, is_leader, profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url)"
+        )
+        .in("team_id", teamIds)
+        .order("team_id")
+        .order("profile_id")
+        .range(from, to)
+    ),
     supabase
       .from("team_members")
       .select("team_id, is_leader")
       .eq("profile_id", user.id)
       .in("team_id", teamIds),
-    supabase
-      .from("serving_signups")
-      .select("team_id, service_date")
-      .in("team_id", teamIds)
-      .gte("service_date", today),
+    fetchAll((from, to) =>
+      supabase
+        .from("serving_signups")
+        .select("team_id, service_date")
+        .in("team_id", teamIds)
+        .gte("service_date", today)
+        .order("team_id")
+        .order("service_date")
+        .range(from, to)
+    ),
   ]);
   const settingsRows = readList(settingsRead, "serving team settings") as ServingTeamSettings[] | null;
   const rosterList = readList(rosterRead, "team rosters") as unknown as RosterRow[] | null;

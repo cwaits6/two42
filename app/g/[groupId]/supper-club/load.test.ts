@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
-import { loadPastTables, loadRotationTitles, type RotationRow } from "./load";
+import { orderOf, pagedTestClient, rowsOf } from "@/lib/supabase/pagedTestClient";
+import { loadGroupPeople, loadPastTables, loadPeople, loadRotationData, loadRotationTitles, type RotationRow } from "./load";
 
 vi.mock("@/lib/log", () => ({ logError: vi.fn(), stepOf: (what: string) => what }));
 
@@ -40,7 +41,10 @@ function fakeClient(
       },
       order: () => chain,
       limit: async () => answer(),
-      range: async () => answer(),
+      range: async (start: number, end: number) => {
+        const { data, error } = answer();
+        return { data: data && data.slice(start, end + 1), error };
+      },
     };
     return chain;
   };
@@ -129,5 +133,68 @@ describe("loadRotationTitles", () => {
 
   it("returns null when the read fails", async () => {
     expect(await loadRotationTitles(titlesClient(true), "G")).toBeNull();
+  });
+});
+
+describe("long lists", () => {
+  const asClient = (client: unknown) => client as SupabaseClient<Database>;
+  const idsIn = (calls: [string, ...unknown[]][]) => calls.find(([method]) => method === "in")![2] as string[];
+  const profile = (id: string) => ({
+    id,
+    first_name: "Sam",
+    last_name: id,
+    preferred_name: null,
+    suffix: null,
+    family_id: null,
+    role: "member",
+    has_login: true,
+  });
+
+  it("reads every party member of a rotation past one page, in a unique order", async () => {
+    const { client, readsOf } = pagedTestClient({
+      tables: { supper_party_members: rowsOf(1001, (i) => ({ party_id: `party-${i}`, profile_id: `p${i}` })) },
+    });
+
+    const data = await loadRotationData(asClient(client), "rotation");
+
+    expect(data?.members).toHaveLength(1001);
+    expect(data?.members.at(-1)).toEqual({ party_id: "party-1000", profile_id: "p1000" });
+    expect(orderOf(readsOf("supper_party_members")[0])).toEqual(["created_at", "party_id", "profile_id"]);
+  });
+
+  it("offers every member of the group as a partner past one page", async () => {
+    const { client, readsOf } = pagedTestClient({
+      tables: {
+        group_members: rowsOf(1001, (i) => ({ profile_id: `p${i}` })),
+        profiles: (calls) => idsIn(calls).map(profile),
+      },
+    });
+
+    const people = await loadGroupPeople(asClient(client), "group");
+
+    expect(people).toHaveLength(1001);
+    expect(people?.map((p) => p.id)).toContain("p1000");
+    expect(orderOf(readsOf("group_members")[0])).toEqual(["profile_id"]);
+  });
+
+  it("names a long list of people a part at a time, each id asked for once", async () => {
+    const { client, readsOf } = pagedTestClient({ tables: { profiles: (calls) => idsIn(calls).map(profile) } });
+    const ids = rowsOf(250, (i) => `p${i}`);
+
+    const people = await loadPeople(asClient(client), [...ids, "p0"]);
+
+    expect(people).toHaveLength(250);
+    expect(readsOf("profiles").map((read) => idsIn(read.calls).length)).toEqual([100, 100, 50]);
+  });
+
+  it("returns null when one part of the names fails", async () => {
+    const { client } = pagedTestClient({
+      tables: {
+        profiles: (calls) =>
+          idsIn(calls).includes("p150") ? { error: { code: "57014", message: "timeout" } } : idsIn(calls).map(profile),
+      },
+    });
+
+    expect(await loadPeople(asClient(client), rowsOf(250, (i) => `p${i}`))).toBeNull();
   });
 });

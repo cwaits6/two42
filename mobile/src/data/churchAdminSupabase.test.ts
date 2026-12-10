@@ -14,7 +14,7 @@ import {
   saveChurchMember,
   setChurchRole,
 } from "./churchAdminSupabase";
-import { failed, has, ok, recordingClient, type Result, type Statement } from "./recordingClient";
+import { failed, has, ok, pagingClient, type Result, type Statement } from "./recordingClient";
 import type { Viewer } from "./types";
 
 jest.mock("@/config", () => ({ webUrl: (p: string) => `https://two42.io${p}` }));
@@ -37,7 +37,7 @@ function respond(status: number, body: string, contentType = "application/json")
 describe("readRequestsWaiting", () => {
   it("counts each kind waiting in the viewer's church, without reading rows", async () => {
     const counts: Record<string, number> = { access_requests: 2, group_requests: 1, group_join_requests: 3 };
-    const { client, statements } = recordingClient((s) => counted(counts[s.table]));
+    const { client, statements } = pagingClient((s) => counted(counts[s.table]));
     expect(await readRequestsWaiting(client, viewer)).toBe(6);
     expect(statements.map((s) => s.table).sort()).toEqual(["access_requests", "group_join_requests", "group_requests"]);
     for (const s of statements) {
@@ -48,9 +48,9 @@ describe("readRequestsWaiting", () => {
   });
 
   it("is null when any count fails or comes back without a number, never a short total", async () => {
-    const one = recordingClient((s) => (s.table === "group_requests" ? counted(null, { code: "XX000" }) : counted(1)));
+    const one = pagingClient((s) => (s.table === "group_requests" ? counted(null, { code: "XX000" }) : counted(1)));
     expect(await readRequestsWaiting(one.client, viewer)).toBeNull();
-    const none = recordingClient((s) => (s.table === "access_requests" ? counted(null) : counted(1)));
+    const none = pagingClient((s) => (s.table === "access_requests" ? counted(null) : counted(1)));
     expect(await readRequestsWaiting(none.client, viewer)).toBeNull();
   });
 });
@@ -72,7 +72,7 @@ describe("readChurchRequests", () => {
   };
 
   it("reads each kind in the viewer's church, never a signup token, and tags each join request with its group", async () => {
-    const { client, statements } = recordingClient(answer());
+    const { client, statements } = pagingClient(answer());
     const read = await readChurchRequests(client, viewer);
     expect(read.access).toHaveLength(1);
     expect(read.group?.[0].requester).toEqual({ first_name: "Ann", last_name: "Lee" });
@@ -86,7 +86,7 @@ describe("readChurchRequests", () => {
   });
 
   it("marks only the kind that failed, with its reference, so the others still show", async () => {
-    const { client } = recordingClient(answer({ group_requests: failed() }));
+    const { client } = pagingClient(answer({ group_requests: failed() }));
     const read = await readChurchRequests(client, viewer);
     expect(read.group).toBeNull();
     expect(read.access).toHaveLength(1);
@@ -94,7 +94,7 @@ describe("readChurchRequests", () => {
   });
 
   it("fails the join requests whole when one group's read fails", async () => {
-    const { client } = recordingClient(answer({ pending_group_join_requests: failed() }));
+    const { client } = pagingClient(answer({ pending_group_join_requests: failed() }));
     const read = await readChurchRequests(client, viewer);
     expect(read.join).toBeNull();
     expect(read.failed.join).toEqual(expect.any(String));
@@ -144,7 +144,7 @@ describe("declining a request", () => {
     ["declineAccessRequest", "access_requests", "denied"],
     ["declineGroupRequest", "group_requests", "declined"],
   ] as const)("%s marks only a pending request in the church as reviewed by the viewer", async (method, table, status) => {
-    const { client, statements } = recordingClient(() => ok([{ id: "r1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "r1" }]));
     expect(await createSupabaseChurchAdmin(client)[method](viewer, "r1")).toEqual({ ok: true });
     const [s] = statements;
     expect(s.table).toBe(table);
@@ -157,7 +157,7 @@ describe("declining a request", () => {
   });
 
   it("treats a decline that changed no row as already reviewed, a failure", async () => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     expect(await createSupabaseChurchAdmin(client).declineAccessRequest(viewer, "r1")).toEqual({
       ok: false,
       message: "This request was already reviewed.",
@@ -166,7 +166,7 @@ describe("declining a request", () => {
   });
 
   it("says so when the write fails", async () => {
-    const { client } = recordingClient(() => failed());
+    const { client } = pagingClient(() => failed());
     expect(await createSupabaseChurchAdmin(client).declineGroupRequest(viewer, "r1")).toEqual({
       ok: false,
       message: "Couldn't decline the request. Try again.",
@@ -177,20 +177,20 @@ describe("declining a request", () => {
 
 describe("approveGroupRequest", () => {
   it("approves through the web's RPC", async () => {
-    const { client, statements } = recordingClient(() => ok(null));
+    const { client, statements } = pagingClient(() => ok(null));
     expect(await approveGroupRequest(client, "r1")).toEqual({ ok: true });
     expect(statements[0]).toEqual(expect.objectContaining({ table: "group_request_approve", op: "rpc", values: { _request_id: "r1" } }));
   });
 
   it("takes a request decided elsewhere out of the list with the web's words", async () => {
-    const { client } = recordingClient(() => failed("GC004"));
+    const { client } = pagingClient(() => failed("GC004"));
     expect(await approveGroupRequest(client, "r1")).toEqual({ ok: false, message: "That request is no longer waiting for approval.", gone: true });
   });
 });
 
 describe("readChurchPeople", () => {
   it("reads named profile columns and the addresses a church admin may read, never profiles.email", async () => {
-    const { client, statements } = recordingClient((s) => {
+    const { client, statements } = pagingClient((s) => {
       if (s.table === "profiles") return ok([{ id: "p1", first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null, role: "content_editor", has_login: true }]);
       if (s.table === "admin_member_emails") return ok([{ profile_id: "p1", email: "Ann@Example.test" }]);
       return ok([
@@ -212,9 +212,8 @@ describe("readChurchPeople", () => {
   });
 
   it("reads every page of members, addresses and households", async () => {
-    const { client, statements } = recordingClient((s) => {
-      const page = s.filters.length && has(s, "range", 0, 999);
-      const rows = (make: (i: number) => object) => ok(Array.from({ length: page ? 1000 : 1 }, (_, i) => make(page ? i : 1000)));
+    const { client, statements } = pagingClient((s) => {
+      const rows = (make: (i: number) => object) => ok(Array.from({ length: 1001 }, (_, i) => make(i)));
       if (s.table === "profiles") return rows((i) => ({ id: `p${i}`, first_name: "A", last_name: "B", role: "member", has_login: true }));
       if (s.table === "admin_member_emails") return rows((i) => ({ profile_id: `p${i}`, email: `p${i}@example.test` }));
       if (s.table === "family_units") return rows((i) => ({ id: `f${i}`, family_name: "A" }));
@@ -224,11 +223,12 @@ describe("readChurchPeople", () => {
     expect(read.members).toHaveLength(1001);
     expect(read.members[1000].email).toBe("p1000@example.test");
     expect(await readChurchHouseholds(client, viewer)).toHaveLength(1001);
-    expect(statements.filter((s) => s.table === "profiles")).toHaveLength(2);
+    // Two pages of rows, then the empty page that ends the read.
+    expect(statements.filter((s) => s.table === "profiles")).toHaveLength(3);
   });
 
   it("fails whole when any of its reads fails", async () => {
-    const { client } = recordingClient((s) => (s.table === "admin_member_emails" ? failed() : ok([])));
+    const { client } = pagingClient((s) => (s.table === "admin_member_emails" ? failed() : ok([])));
     await expect(readChurchPeople(client, viewer)).rejects.toBeInstanceOf(ReadError);
   });
 });
@@ -237,7 +237,7 @@ describe("readChurchMember", () => {
   const person = { id: "p1", first_name: "Ann", last_name: "Lee", role: "pending", has_login: true, family_id: "f1" };
 
   it("reads the person, their address, the church admin count and their household's address", async () => {
-    const { client, statements } = recordingClient((s) => {
+    const { client, statements } = pagingClient((s) => {
       if (s.table === "profiles" && s.columns === "id") return counted(2);
       if (s.table === "profiles") return ok(person);
       if (s.table === "admin_member_emails") return ok({ email: "ann@example.test" });
@@ -253,7 +253,7 @@ describe("readChurchMember", () => {
   });
 
   it("reads an unknown church admin count as one, the stricter lock", async () => {
-    const { client } = recordingClient((s) => {
+    const { client } = pagingClient((s) => {
       if (s.table === "profiles" && s.columns === "id") return counted(null);
       if (s.table === "profiles") return ok({ ...person, family_id: null });
       return ok(null);
@@ -262,14 +262,14 @@ describe("readChurchMember", () => {
   });
 
   it("is null for someone not in the church, and fails when the person can't be read", async () => {
-    expect(await readChurchMember(recordingClient((s) => (s.columns === "id" ? counted(1) : ok(null))).client, viewer, "p9")).toBeNull();
-    await expect(readChurchMember(recordingClient(() => failed()).client, viewer, "p1")).rejects.toBeInstanceOf(ReadError);
+    expect(await readChurchMember(pagingClient((s) => (s.columns === "id" ? counted(1) : ok(null))).client, viewer, "p9")).toBeNull();
+    await expect(readChurchMember(pagingClient(() => failed()).client, viewer, "p1")).rejects.toBeInstanceOf(ReadError);
   });
 });
 
 describe("readChurchHouseholds", () => {
   it("lists the church's households by name", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "f1", family_name: "Sampleton" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "f1", family_name: "Sampleton" }]));
     expect(await readChurchHouseholds(client, viewer)).toEqual([{ id: "f1", family_name: "Sampleton" }]);
     expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
   });
@@ -277,19 +277,19 @@ describe("readChurchHouseholds", () => {
 
 describe("setChurchRole", () => {
   it("writes the role in the church and checks it landed", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "p1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "p1" }]));
     expect(await setChurchRole(client, viewer, "p1", "admin")).toEqual({ ok: true });
     expect(statements[0]).toEqual(expect.objectContaining({ table: "profiles", op: "update", values: { role: "admin" }, columns: "id" }));
     expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
   });
 
   it("fails a change that touched no row", async () => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     expect(await setChurchRole(client, viewer, "p1", "member")).toEqual({ ok: false, message: "Couldn't change this role. Try again." });
   });
 
   it("explains the last church admin and asks for a reread", async () => {
-    const { client } = recordingClient(() => failed("CA001"));
+    const { client } = pagingClient(() => failed("CA001"));
     expect(await setChurchRole(client, viewer, "p1", "member")).toEqual({
       ok: false,
       message: "Couldn't change this role. A church needs at least one church admin.",
@@ -300,14 +300,14 @@ describe("setChurchRole", () => {
 
 describe("saveChurchMember", () => {
   it("writes the changes, email and household included, and checks they landed", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "p1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "p1" }]));
     expect(await saveChurchMember(client, viewer, "p1", { first_name: "Ann", email: "ann@example.test", family_id: null })).toEqual({ ok: true });
     expect(statements[0].values).toEqual({ first_name: "Ann", email: "ann@example.test", family_id: null });
     expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
   });
 
   it("puts an address someone else uses under the Email field", async () => {
-    const { client } = recordingClient(() => failed("NA003"));
+    const { client } = pagingClient(() => failed("NA003"));
     expect(await saveChurchMember(client, viewer, "p1", { email: "x@example.test" })).toEqual({
       ok: false,
       message: "Someone in this church already uses that email.",
@@ -316,7 +316,7 @@ describe("saveChurchMember", () => {
   });
 
   it("fails a save that touched no row", async () => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     expect(await saveChurchMember(client, viewer, "p1", { first_name: "Ann" })).toEqual({ ok: false, message: "Couldn't save the profile. Try again." });
   });
 });

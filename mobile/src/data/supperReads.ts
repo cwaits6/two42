@@ -112,7 +112,13 @@ export async function loadRotationData(client: SupabaseClient, viewer: Viewer, r
   const [dates, parties, members, addresses, notes, unavailable, seats, suppers] = await Promise.all([
     table("supper_rotation_dates", "id, starts_at").order("starts_at"),
     table("supper_parties", PARTY_COLUMNS).order("created_at"),
-    table("supper_party_members", "party_id, profile_id").order("created_at"),
+    fetchAll((from, to) =>
+      table("supper_party_members", "party_id, profile_id")
+        .order("created_at")
+        .order("party_id")
+        .order("profile_id")
+        .range(from, to),
+    ),
     table("supper_party_addresses", ADDRESS_COLUMNS),
     table("supper_party_notes", "party_id, food_notes"),
     // Unavailable dates, seats, suppers, replies and contributions grow with parties times dates, so they page.
@@ -185,15 +191,27 @@ export function personOf(p: NameRow): Person {
   };
 }
 
+// The ids go in the request's address, which has a length limit well below
+// what a large group's list needs; each read also stays under the row limit.
+const IDS_PER_READ = 100;
+
+/** The rows for these ids, read a part of the list at a time. */
+export async function byIdChunks<T>(ids: string[], read: (chunk: string[]) => PromiseLike<Result<unknown>>): Promise<T[]> {
+  const unique = [...new Set(ids)];
+  const found: T[] = [];
+  for (let i = 0; i < unique.length; i += IDS_PER_READ) {
+    found.push(...rows<T>(await read(unique.slice(i, i + IDS_PER_READ)), "profiles"));
+  }
+  return found;
+}
+
 export async function loadPeople(client: SupabaseClient, viewer: Viewer, ids: string[]): Promise<Person[]> {
-  if (ids.length === 0) return [];
-  const read = rows<NameRow>(
-    await client
+  const read = await byIdChunks<NameRow>(ids, (chunk) =>
+    client
       .from("profiles")
       .select("id, first_name, last_name, preferred_name, suffix, family_id, role")
       .eq("org_id", viewer.orgId)
-      .in("id", [...new Set(ids)]),
-    "profiles",
+      .in("id", chunk),
   );
   return read
     .filter((p) => p.role !== "pending")
@@ -203,7 +221,15 @@ export async function loadPeople(client: SupabaseClient, viewer: Viewer, ids: st
 
 async function loadGroupPeople(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<Person[]> {
   const members = rows<{ profile_id: string }>(
-    await client.from("group_members").select("profile_id").eq("org_id", viewer.orgId).eq("group_id", groupId),
+    await fetchAll((from, to) =>
+      client
+        .from("group_members")
+        .select("profile_id")
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .order("profile_id")
+        .range(from, to),
+    ),
     "group_members",
   );
   return loadPeople(
