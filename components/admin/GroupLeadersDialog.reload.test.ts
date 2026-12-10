@@ -31,8 +31,11 @@ function stubClient(memberReads: (Result | Promise<Result>)[], writes: (Result |
       eq: () => chain,
       in: () => chain,
       order: () => chain,
-      range: async () =>
-        table === "profiles" ? { data: people, error: null } : (memberReads.shift() ?? failed),
+      // Each queued answer is a whole list, so anything past its first row is the empty page that ends a read.
+      range: async (start: number) => {
+        if (start > 0) return { data: [], error: null };
+        return table === "profiles" ? { data: people, error: null } : (memberReads.shift() ?? failed);
+      },
     };
     return chain;
   };

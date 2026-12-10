@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import { fetchAll } from "@/shared/fetchAll";
 import { ENDED_GRACE_MS } from "@/shared/meetings";
 import type { ReplyRow } from "@/shared/replies";
 import { dayKey } from "@/shared/zone";
@@ -210,13 +211,18 @@ export async function readGroupHome(
     }),
     rows<ServingSignupRow>(
       "signups",
-      client
-        .from("serving_signups")
-        .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
-        .eq("org_id", viewer.orgId)
-        .eq("teams.group_id", groupId)
-        .gte("service_date", today)
-        .lte("service_date", lastServingDate),
+      fetchAll((from, to) =>
+        client
+          .from("serving_signups")
+          .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
+          .eq("org_id", viewer.orgId)
+          .eq("teams.group_id", groupId)
+          .gte("service_date", today)
+          .lte("service_date", lastServingDate)
+          .order("service_date")
+          .order("id")
+          .range(from, to),
+      ),
     ),
     rows<LessonRow>(
       "lessons",

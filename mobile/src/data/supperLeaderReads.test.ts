@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
+import { has, ok, pagingClient } from "./recordingClient";
 import { readRotationForm, readSupperRotation, readSupperTables } from "./supperLeaderReads";
 import type { GroupMembership, Viewer } from "./types";
 
@@ -48,10 +49,15 @@ function fake(tables: Record<string, unknown[] | Error>) {
           return builder;
         };
       }
-      for (const passthrough of ["order", "range", "limit"]) builder[passthrough] = () => builder;
+      let window: [number, number?] = [0];
+      for (const passthrough of ["order", "limit"]) builder[passthrough] = () => builder;
+      builder.range = (from: number, to: number) => {
+        window = [from, to + 1];
+        return builder;
+      };
       builder.then = (resolve: (answer: unknown) => unknown) => {
         const answer = tables[table] ?? [];
-        return resolve(answer instanceof Error ? { data: null, error: answer } : { data: answer, error: null });
+        return resolve(answer instanceof Error ? { data: null, error: answer } : { data: answer.slice(...window), error: null });
       };
       return builder;
     },
@@ -120,5 +126,30 @@ describe("the leader's rotation reads", () => {
     const { client, reads } = fake({ supper_rotations: new Error("down") });
     await expect(readRotationForm(client, viewer, group, {})).resolves.toEqual({ rotation: null, takenTitles: [] });
     expect(reads).toHaveLength(1);
+  });
+});
+
+describe("long lists", () => {
+  it("reads every party member and offers every member of the group past one page, a part of the names at a time", async () => {
+    const ids = Array.from({ length: 1001 }, (_, i) => `p${i}`);
+    const { client, statements } = pagingClient((s) => {
+      if (s.table === "supper_rotations") return ok([rotation]);
+      if (s.table === "group_members") return ok(ids.map((profile_id) => ({ profile_id })));
+      if (s.table === "supper_party_members") return ok(ids.map((profile_id) => ({ party_id: profile_id, profile_id })));
+      if (s.table !== "profiles") return ok([]);
+      const asked = s.filters.find(([method]) => method === "in")![2] as string[];
+      return ok(asked.map((id) => ({ id, first_name: "Ava", last_name: id, preferred_name: null, suffix: null, family_id: null, role: "member", has_login: true })));
+    });
+    const read = await readSupperRotation(client, viewer, group, "r1");
+    expect(read.data?.members).toHaveLength(1001);
+    expect(read.groupPeople).toHaveLength(1001);
+    expect(read.partyPeople).toHaveLength(1001);
+    const orderOf = (table: string) =>
+      statements.find((s) => s.table === table)!.filters.filter(([method]) => method === "order").map(([, column]) => column);
+    expect(orderOf("group_members")).toEqual(["profile_id"]);
+    expect(orderOf("supper_party_members")).toEqual(["created_at", "party_id", "profile_id"]);
+    const names = statements.filter((s) => s.table === "profiles");
+    expect(Math.max(...names.map((s) => (s.filters.find(([method]) => method === "in")![2] as string[]).length))).toBe(100);
+    for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
   });
 });

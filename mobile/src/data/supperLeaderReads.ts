@@ -5,7 +5,7 @@ import { fetchAll } from "@/shared/fetchAll";
 import { isRotationStatus, isSupperFormat } from "@/shared/supperLabels";
 
 import { ReadError } from "./backend";
-import { loadPeople, loadRotationData, personOf } from "./supperReads";
+import { byIdChunks, loadPeople, loadRotationData, personOf } from "./supperReads";
 import {
   LEADER_ROTATION_COLUMNS,
   type LeaderRotation,
@@ -77,17 +77,25 @@ type NameRow = Parameters<typeof personOf>[0] & { has_login: boolean | null };
 /** The group's approved members who can sign in: signing up, replying and hosting all take a sign-in. */
 async function loadGroupPeople(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<Person[]> {
   const members = rows<{ profile_id: string }>(
-    await client.from("group_members").select("profile_id").eq("org_id", viewer.orgId).eq("group_id", groupId),
+    await fetchAll((from, to) =>
+      client
+        .from("group_members")
+        .select("profile_id")
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .order("profile_id")
+        .range(from, to),
+    ),
     "group_members",
   );
-  if (members.length === 0) return [];
-  const read = rows<NameRow>(
-    await client
-      .from("profiles")
-      .select("id, first_name, last_name, preferred_name, suffix, family_id, role, has_login")
-      .eq("org_id", viewer.orgId)
-      .in("id", [...new Set(members.map((m) => m.profile_id))]),
-    "profiles",
+  const read = await byIdChunks<NameRow>(
+    members.map((m) => m.profile_id),
+    (chunk) =>
+      client
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name, suffix, family_id, role, has_login")
+        .eq("org_id", viewer.orgId)
+        .in("id", chunk),
   );
   return read
     .filter((p) => p.role !== "pending" && p.has_login !== false)

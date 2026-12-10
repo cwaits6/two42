@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { InvitePersonForm } from "./InvitePersonForm";
@@ -9,10 +10,14 @@ export const generateMetadata = () => pageTitle("Invite member");
 
 export default async function InvitePersonPage() {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("family_units")
-    .select("id, family_name")
-    .order("family_name", { ascending: true });
+  const { data, error } = await fetchAll((from, to) =>
+    supabase
+      .from("family_units")
+      .select("id, family_name")
+      .order("family_name", { ascending: true })
+      .order("id")
+      .range(from, to),
+  );
   if (error) {
     logError("Invite person: failed to load households", error, { route: "/admin/members/invite" });
   }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { displayName } from "@/lib/names";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { getServingLinkMode } from "@/lib/serving/config";
@@ -130,12 +131,16 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  const { data: signups, error: signupsError } = await supabase
-    .from("serving_signups")
-    .select("service_date")
-    .eq("team_id", groupId)
-    .gte("service_date", dates[0])
-    .lte("service_date", dates[dates.length - 1]);
+  const { data: signups, error: signupsError } = await fetchAll((from, to) =>
+    supabase
+      .from("serving_signups")
+      .select("service_date")
+      .eq("team_id", groupId)
+      .gte("service_date", dates[0])
+      .lte("service_date", dates[dates.length - 1])
+      .order("service_date")
+      .range(from, to)
+  );
 
   // A failed read here would render every date as open and broadcast
   // signup links for dates that are already covered — fail the send instead.
@@ -172,13 +177,17 @@ export async function POST(request: Request) {
 
   // org_id filter is required: the recipient list is the email fan-out
   // surface, so an unscoped service-role read here mails another org's members.
-  const { data: memberRows, error: memberRowsError } = await service
-    .from("team_members")
-    .select(
-      "profiles(id, first_name, last_name, preferred_name, suffix, email, role, email_announcements, has_login)"
-    )
-    .eq("team_id", groupId)
-    .eq("org_id", group.org_id);
+  const { data: memberRows, error: memberRowsError } = await fetchAll((from, to) =>
+    service
+      .from("team_members")
+      .select(
+        "profiles(id, first_name, last_name, preferred_name, suffix, email, role, email_announcements, has_login)"
+      )
+      .eq("team_id", groupId)
+      .eq("org_id", group.org_id)
+      .order("profile_id")
+      .range(from, to)
+  );
 
   // A failed read here would silently report the team as having no emails on
   // file — fail the send instead of blaming the team's data.

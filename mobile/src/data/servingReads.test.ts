@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { teamServiceDates, todayIn } from "@/shared/servingDates";
+
 import { ReadError } from "./backend";
+import { has, ok as rows, pagingClient, type Statement } from "./recordingClient";
 import { findSpouse, isCoupleMember, readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
 import type { GroupMembership, Viewer } from "./types";
 
@@ -260,5 +263,69 @@ describe("readServingHome", () => {
   it("fails when a read fails", async () => {
     const { client } = stubClient({ serving_team_settings: [failed], team_members: [ok([])], serving_signups: [ok([])] });
     await expect(readServingHome(client, viewer, group())).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("long lists", () => {
+  const many = <T,>(make: (i: number) => T) => Array.from({ length: 1001 }, (_, i) => make(i));
+  const orderOf = (statement: Statement) => statement.filters.filter(([method]) => method === "order").map(([, column]) => column);
+  const inOrg = (statements: Statement[]) =>
+    statements.filter((s) => s.table !== "profiles").every((s) => has(s, "eq", "org_id", "o1"));
+
+  it("reads every team member and covered date of the group's teams past one page", async () => {
+    const { client, statements } = pagingClient((s) => {
+      if (s.table === "teams") return rows([TEAM]);
+      if (s.table === "serving_team_settings") return rows([{ team_id: "t1", ...SETTINGS }]);
+      if (s.table === "team_members") {
+        return rows(
+          has(s, "eq", "profile_id", "u1")
+            ? []
+            : many((i) => ({ team_id: "t1", is_leader: false, profiles: { ...person(`p${i}`, "Sam"), role: "member", avatar_url: null } })),
+        );
+      }
+      return rows(many((i) => ({ team_id: "t1", service_date: `date-${i}` })));
+    });
+    const read = await readServingTeams(client, viewer, group());
+    expect(read.rosters.t1).toHaveLength(1001);
+    expect(read.covered.t1).toHaveLength(1001);
+    expect(read.covered.t1[1000]).toBe("date-1000");
+    expect(orderOf(statements.find((s) => s.table === "team_members" && !has(s, "eq", "profile_id", "u1"))!)).toEqual(["team_id", "profile_id"]);
+    expect(orderOf(statements.find((s) => s.table === "serving_signups")!)).toEqual(["team_id", "service_date"]);
+    expect(inOrg(statements)).toBe(true);
+  });
+
+  it("reads a team's upcoming and past dates past one page", async () => {
+    const signup = (id: string) => ({ id, service_date: id, created_by: "u1", serving_signup_attendees: [] });
+    const { client, statements } = pagingClient((s) => {
+      if (s.table === "profiles") return rows({ id: "u1", family_id: null, relationship: null });
+      if (s.table === "teams") return rows(TEAM);
+      if (s.table === "serving_team_settings") return rows(SETTINGS);
+      if (s.table === "team_members") return rows({ is_leader: false });
+      return rows(many((i) => signup(`${s.filters.some(([method]) => method === "lt") ? "past" : "next"}-${i}`)));
+    });
+    const read = await readServingTeam(client, viewer, group(), "t1");
+    expect(read?.signups).toHaveLength(1001);
+    expect(read?.signups[1000].id).toBe("next-1000");
+    expect(read?.past).toHaveLength(1001);
+    expect(read?.past[1000].id).toBe("past-1000");
+    for (const s of statements.filter((x) => x.table === "serving_signups")) expect(orderOf(s)).toEqual(["service_date"]);
+    expect(inOrg(statements)).toBe(true);
+  });
+
+  it("makes no Home card for a team whose last open date is covered past one page", async () => {
+    const dates = teamServiceDates({ schedule: "rolling", window_weeks: 2, date_from: null, date_to: null }, todayIn(viewer.timeZone));
+    const { client, statements } = pagingClient((s) => {
+      if (s.table === "serving_team_settings") {
+        return rows([{ team_id: "t1", schedule: "rolling", window_weeks: 2, date_from: null, date_to: null, teams: { name: "Serving Team" } }]);
+      }
+      if (s.table === "team_members") return rows([{ team_id: "t1" }]);
+      return rows([
+        ...Array.from({ length: 1000 }, () => ({ team_id: "t2", service_date: dates[0], serving_signup_attendees: [] })),
+        ...dates.map((service_date) => ({ team_id: "t1", service_date, serving_signup_attendees: [{ profile_id: "u2" }] })),
+      ]);
+    });
+    await expect(readServingHome(client, viewer, group())).resolves.toEqual([]);
+    expect(orderOf(statements.find((s) => s.table === "serving_signups")!)).toEqual(["service_date", "id"]);
+    expect(inOrg(statements)).toBe(true);
   });
 });

@@ -17,10 +17,11 @@ let zone: string;
 let prayerKeys: PrayerKeys | null;
 const KEYS = testKeys();
 
-/** A query builder whose every call chains, resolving to the table's canned read; `eq` and `gte` arguments are recorded per chain. */
+/** A query builder whose every call chains, resolving to the table's canned read, cut to a `range` window; `eq` and `gte` arguments are recorded per chain. */
 function query(table: string) {
   const filters: Record<string, unknown> = {};
   (filtersByTable[table] ??= []).push(filters);
+  let window: [number, number] | null = null;
   const builder: Record<string, unknown> = new Proxy(
     {},
     {
@@ -28,7 +29,18 @@ function query(table: string) {
         if (prop === "then") {
           const read = reads[table] ?? { data: [], error: null };
           const result = typeof read === "function" ? read(filters) : read;
-          return (resolve: (r: Read) => unknown) => Promise.resolve(result).then(resolve);
+          // A function read answers page by page itself.
+          const page =
+            window && typeof read !== "function" && Array.isArray(result.data)
+              ? { ...result, data: result.data.slice(window[0], window[1] + 1) }
+              : result;
+          return (resolve: (r: Read) => unknown) => Promise.resolve(page).then(resolve);
+        }
+        if (prop === "range") {
+          return (from: number, to: number) => {
+            window = [from, to];
+            return builder;
+          };
         }
         if (prop === "eq" || prop === "gte") {
           return (column: string, value: unknown) => {

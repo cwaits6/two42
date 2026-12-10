@@ -225,6 +225,7 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc: async () => org.answer,
     from: (table: string) => {
       const result = { data: tables.data[table], error: null };
+      let window: [number, number] | null = null;
       const chain = {
         select: (columns: string) => {
           tables.selects[table] = columns;
@@ -232,9 +233,17 @@ vi.mock("@/lib/supabase/server", () => ({
         },
         eq: () => chain,
         order: () => chain,
-        range: () => chain,
+        range: (from: number, to: number) => {
+          window = [from, to];
+          return chain;
+        },
         maybeSingle: async () => result,
-        then: (resolve: (value: unknown) => void) => resolve(result),
+        then: (resolve: (value: unknown) => void) =>
+          resolve(
+            window && Array.isArray(result.data)
+              ? { ...result, data: result.data.slice(window[0], window[1] + 1) }
+              : result,
+          ),
       };
       return chain;
     },
