@@ -8408,6 +8408,7 @@ CREATE TABLE IF NOT EXISTS "public"."family_members" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "graduation_year" smallint,
+    "setup_key" "uuid",
     CONSTRAINT "family_members_birth_day_check" CHECK ((("birth_day" >= 1) AND ("birth_day" <= 31))),
     CONSTRAINT "family_members_birth_month_check" CHECK ((("birth_month" >= 1) AND ("birth_month" <= 12))),
     CONSTRAINT "family_members_birth_year_check" CHECK ((("birth_year" >= 1900) AND ("birth_year" <= 2100))),
@@ -8420,6 +8421,10 @@ ALTER TABLE "public"."family_members" OWNER TO "postgres";
 
 
 COMMENT ON COLUMN "public"."family_members"."graduation_year" IS 'Expected high-school graduation year; the grade shown is worked out from it on each school year''s 1 August. No rule ties it to relationship, so relabelling a graded person never fails; the app shows it for a child only.';
+
+
+
+COMMENT ON COLUMN "public"."family_members"."setup_key" IS 'Client-made key, set only for people added in first-time setup. Unique per household, so a repeated save adds each person once.';
 
 
 
@@ -10826,6 +10831,10 @@ CREATE INDEX "family_members_family_id_idx" ON "public"."family_members" USING "
 
 
 CREATE INDEX "family_members_org_id_idx" ON "public"."family_members" USING "btree" ("org_id");
+
+
+
+CREATE UNIQUE INDEX "family_members_setup_key_unique" ON "public"."family_members" USING "btree" ("org_id", "family_id", "setup_key");
 
 
 
