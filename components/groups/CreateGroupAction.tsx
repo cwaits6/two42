@@ -53,7 +53,11 @@ export function CreateGroupAction({ className }: { className?: string }) {
     };
   }, [isOrgAdmin, supabase]);
 
-  if (!action && pending.length === 0) return null;
+  // A church admin's requests are on Requests. Client state survives a
+  // refresh after a promotion, so the list is hidden here, not only unloaded.
+  const waiting = isOrgAdmin ? [] : pending;
+
+  if (!action && waiting.length === 0) return null;
 
   function handleCreated({ id, viewerIsLeader }: CreatedGroup) {
     if (viewerIsLeader) router.push(groupPath(id, "/dashboard"));
@@ -75,9 +79,9 @@ export function CreateGroupAction({ className }: { className?: string }) {
           {action.label}
         </Button>
       )}
-      {pending.length > 0 && (
+      {waiting.length > 0 && (
         <ul className="space-y-1 text-base text-muted-foreground">
-          {pending.map((request) => (
+          {waiting.map((request) => (
             <li key={request.id}>Waiting for approval: {request.name}</li>
           ))}
         </ul>

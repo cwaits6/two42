@@ -68,6 +68,14 @@ describe("CreateGroupAction", () => {
     expect(mocks.eq).toHaveBeenCalledWith("status", "pending");
   });
 
+  it("stops listing pending requests once the viewer is a church admin", async () => {
+    mocks.rows = [BREAKFAST];
+    await render("approval");
+    expect(document.body.textContent).toContain(WAITING);
+    await render("approval", true);
+    expect(document.body.textContent).not.toContain(WAITING);
+  });
+
   it("keeps a pending request listed, with no button, once only church admins add groups", async () => {
     mocks.rows = [BREAKFAST];
     await render("admins");
