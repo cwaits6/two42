@@ -1,0 +1,4 @@
+# Group settings › Teams, a team's roster, Team settings and Email the team.
+full|teams-member|teams.yaml|member
+pr|teams-leader|teams.yaml|leader
+full|teams-church-admin|teams.yaml|admin

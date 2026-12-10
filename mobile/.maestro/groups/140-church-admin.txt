@@ -1,0 +1,5 @@
+# Church admin's pages as the church admin, whose run is the one a pull request
+# needs, and their absence for a leader and a member.
+pr|church-admin-pages|church-admin.yaml|admin
+pr|church-admin-pages-leader|church-admin.yaml|leader
+full|church-admin-pages-member|church-admin.yaml|member

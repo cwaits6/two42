@@ -1,0 +1,5 @@
+# The invite and account setup links, signed out and then signed in.
+full|links-member|links.yaml|member
+pr|links-leader|links.yaml|leader
+full|links-church-admin|links.yaml|admin
+helper|open-link.yaml

@@ -1,0 +1,5 @@
+# Calendar's add button and an event's actions: the member sees neither, and a
+# leader and the church admin add an event, edit it and delete it.
+full|events-member|events.yaml|member
+pr|events-leader|events.yaml|leader
+full|events-church-admin|events.yaml|admin

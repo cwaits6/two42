@@ -1,0 +1,5 @@
+# Settings, Notifications' email switches, Send feedback, the data download and
+# the Delete my account review.
+full|account-member|settings.yaml|member
+pr|account-leader|settings.yaml|leader
+full|account-church-admin|settings.yaml|admin

@@ -1,0 +1,6 @@
+# About, Edit About for the two who lead, Find a group and the Add or Request a
+# group form.
+full|groups-member|groups.yaml|member
+pr|groups-leader|groups.yaml|leader
+full|groups-church-admin|groups.yaml|admin
+dark

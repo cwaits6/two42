@@ -81,12 +81,17 @@ describe("demo fixtures", () => {
   });
 
   it("hold the leader the roles flow signs in as, and the seed holds its church admin", () => {
-    const devices = readFileSync(new URL("../../.maestro/run-devices.sh", `file://${__filename}`), "utf8");
-    const emails = [...devices.matchAll(/roles\.yaml ROLE=\w+ EMAIL=(\S+)/g)].map(([, email]) => email);
+    const maestro = (path: string) => readFileSync(new URL(`../../.maestro/${path}`, `file://${__filename}`), "utf8");
+    // The runner maps each role a group file names to the account it signs in as.
+    const accounts = new Map(
+      [...maestro("run-devices.sh").matchAll(/^\s*(\w+)\) set -- ROLE=\1 EMAIL=(\S+) ;;$/gm)].map(([, role, email]) => [role, email]),
+    );
+    const roles = [...maestro("groups/020-roles.txt").matchAll(/\|roles\.yaml\|(\w+)$/gm)].map(([, role]) => role);
+    const emails = roles.map((role) => accounts.get(role));
     expect(emails).toEqual(["zoe.dummyfield@example.test", "admin@local.dev"]);
     // Every other flow signs in as one of those two or as a member the demo holds.
-    const every = new Set([...devices.matchAll(/EMAIL=(\S+)/g)].map(([, email]) => email));
-    for (const email of every) expect(email === emails[1] || DEMO_PEOPLE.some((p) => p.email === email)).toBe(true);
+    expect(accounts.size).toBe(3);
+    for (const email of accounts.values()) expect(email === emails[1] || DEMO_PEOPLE.some((p) => p.email === email)).toBe(true);
     const leader = DEMO_PEOPLE.find((p) => p.email === emails[0])!;
     expect(leader.groups.some((g) => g.leader)).toBe(true);
     expect(SEED).toContain(`'${emails[1]}'`);

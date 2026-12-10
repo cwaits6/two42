@@ -1,0 +1,4 @@
+# Details, Privacy and joining and Permissions under Group settings.
+full|group-settings-member|group-settings.yaml|member
+pr|group-settings-leader|group-settings.yaml|leader
+full|group-settings-church-admin|group-settings.yaml|admin

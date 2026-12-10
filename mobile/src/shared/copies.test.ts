@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "fs";
 import { pathToFileURL } from "url";
 
+import { unwatched, watchedPathLists } from "../workflowPaths";
+
 const SRC = new URL("../", pathToFileURL(`${__dirname}/`));
 const REPO = new URL("../../", SRC);
 
@@ -127,13 +129,10 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/usageKinds.ts": "lib/analytics/recordUsage.ts",
 };
 
-// Member copies whose owner the workflow's path filter does not list yet: they are compared on every
-// mobile run, but a change to the owner alone does not start one. Move a row up to MEMBER_COPIES
-// when its owner is added to .github/workflows/mobile.yml, which the test below then requires.
-const UNWATCHED_COPIES: Record<string, string> = {};
-
-/** The owner as the workflow's path filter lists it: a [groupId] folder there is a set of characters, so it is written as *. */
-const filterPath = (owner: string) => owner.replace(/\[[^\]/]+\]/g, "*");
+// A new copy needs a row in one of the two lists above and nothing else: the mobile workflow watches
+// app/, components/, lib/ and supabase/functions/_shared/ whole, so a change to an owner under them
+// starts these checks. An owner anywhere else needs its folder added to both of the workflow's
+// `paths:` lists, which the tests below require.
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
 
@@ -183,30 +182,29 @@ describe("copies of web-app modules", () => {
     expect(declared).toEqual({
       ...COPIES,
       ...MEMBER_COPIES,
-      ...UNWATCHED_COPIES,
       "data/profileColumns.ts": "lib/profileColumns.ts",
     });
   });
 
-  it("runs the mobile checks when an owner changes", () => {
-    const workflow = read(".github/workflows/mobile.yml", REPO);
-    for (const owner of [...Object.values(COPIES), ...Object.values(MEMBER_COPIES), "lib/profileColumns.ts"]) {
-      expect([owner, workflow.split(`- "${filterPath(owner)}"`).length]).toEqual([owner, 3]);
-    }
+  it("watches the same paths on a pull request and on a push to main", () => {
+    const lists = watchedPathLists();
+    expect(lists).toHaveLength(2);
+    expect(lists[0]).toEqual(lists[1]);
+    expect(lists[0]).toEqual(expect.arrayContaining(["mobile/**", "app/**", "components/**", "lib/**"]));
   });
 
-  it("keeps a copy out of the unwatched list once the workflow lists its owner", () => {
-    const workflow = read(".github/workflows/mobile.yml", REPO);
-    for (const owner of Object.values(UNWATCHED_COPIES)) {
-      expect([owner, workflow.split(`- "${filterPath(owner)}"`).length]).toEqual([owner, 1]);
-    }
+  it("runs the mobile checks when an owner changes, with no line of its own in the workflow", () => {
+    const owners = [...Object.values(COPIES), ...Object.values(MEMBER_COPIES), "lib/profileColumns.ts"];
+    expect(unwatched(owners)).toEqual([]);
+    expect(unwatched(["app/a/new/owner.ts", "components/new/Owner.tsx", "lib/newOwner.ts"])).toEqual([]);
+    expect(unwatched(["scripts/elsewhere.ts", "library/notLib.ts"])).toEqual(["scripts/elsewhere.ts", "library/notLib.ts"]);
   });
 
   it.each(Object.entries(COPIES))("%s matches %s", (copy, owner) => {
     expect(normalised(read(copy, SRC))).toBe(normalised(read(owner, REPO)));
   });
 
-  it.each(Object.entries({ ...MEMBER_COPIES, ...UNWATCHED_COPIES }))("every member of %s matches %s", (copy, owner) => {
+  it.each(Object.entries(MEMBER_COPIES))("every member of %s matches %s", (copy, owner) => {
     const web = members(read(owner, REPO));
     const app = members(read(copy, SRC));
     expect(app.size).toBeGreaterThan(0);

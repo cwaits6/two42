@@ -1,0 +1,6 @@
+# Home, Give and Lessons as a leader and as the church admin.
+pr|leader|roles.yaml|leader
+full|church-admin|roles.yaml|admin
+dark
+helper|give.yaml
+helper|lessons.yaml
