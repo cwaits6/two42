@@ -20,6 +20,8 @@ export type HouseholdAdded = { ok: true; id: string } | { ok: false; message: st
 
 /** Someone the member lists in their household during setup, checked and ready to store. */
 export type SetupPerson = {
+  /** A UUID made when the person is listed. The database stores each key once per household. */
+  key: string;
   first_name: string;
   last_name: string | null;
   birth_month: number | null;
@@ -58,7 +60,8 @@ export type SetupSave = {
 
 /**
  * `birthdayKept` says the household record still lists a birthday the member removed.
- * `peopleSaved` on a failure says the people were stored before it, so a retry must not send them again.
+ * `peopleSaved` on a failure says the people were stored before it, so a retry need not send them again.
+ * Sending them again is safe all the same: a person whose key is already stored is skipped.
  */
 export type SetupFinished =
   | { ok: true; birthdayKept: boolean }
@@ -177,7 +180,8 @@ export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: 
   }
 
   if (save.people.length > 0) {
-    const { error } = await client.from("family_members").insert(
+    // The response can be lost after the rows are stored, and the retry sends the same people.
+    const { error } = await client.from("family_members").upsert(
       save.people.map((person) => ({
         family_id: save.profile.family_id,
         first_name: person.first_name,
@@ -187,7 +191,9 @@ export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: 
         birth_year: person.birth_year,
         relationship: person.relationship,
         is_class_member: false,
+        setup_key: person.key,
       })),
+      { onConflict: "org_id,family_id,setup_key", ignoreDuplicates: true },
     );
     if (error) return failed("family_members", error);
     peopleSaved = true;

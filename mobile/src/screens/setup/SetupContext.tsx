@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { createContext, useContext, useState, type ReactNode } from "react";
 
 import type { HouseholdMatch } from "@/data/setupWrites";
@@ -73,7 +74,6 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
   );
   const [found, setFound] = useState<{ surname: string; matches: HouseholdMatch[] } | null>(null);
   const [people, setPeople] = useState<PendingPerson[]>([]);
-  const [added, setAdded] = useState(0);
   const [stored, setStored] = useState<ReadonlySet<string>>(new Set());
   const [anniversary, setAnniversary] = useState<DateParts>({ month: "", day: "", year: "" });
 
@@ -94,8 +94,9 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
     setMatches: (surname, matches) => setFound({ surname, matches }),
     people,
     addPerson: (draft, relationship) => {
-      setPeople((current) => [...current, pendingPerson(draft, relationship, `person-${added}`)]);
-      setAdded(added + 1);
+      // Made once per listed person and sent with every save, so a repeated save can't add them twice.
+      const key = randomUUID();
+      setPeople((current) => [...current, pendingPerson(draft, relationship, key)]);
     },
     removePerson: (key) => setPeople((current) => current.filter((person) => person.key !== key)),
     stored,

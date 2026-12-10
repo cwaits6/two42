@@ -152,7 +152,7 @@ export const newHouseholdName = (surname: string): string => `${surname} Family`
  * What Finish setup stores, built the way the web wizard builds it: names
  * title-cased, phones as E.164, and a detail the church's records lock left
  * out. `stored` holds the keys of the people an earlier attempt already
- * stored, which a retry must not insert again.
+ * stored, which a retry need not send again.
  */
 export function setupSave(
   fields: SetupFields,
@@ -191,6 +191,7 @@ export function setupSave(
     people: people
       .filter((person) => !stored.has(person.key))
       .map((person) => ({
+        key: person.key,
         first_name: person.first_name,
         last_name: person.last_name || null,
         ...birthdayColumns(parts(person.birth_month, person.birth_day, person.birth_year)),

@@ -9,7 +9,8 @@ import type { ProfileRecords } from "@/lib/integrations/records/labels";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const writes: { table: string; values: Record<string, unknown>; column: string; id: string }[] = [];
-const failing: { table?: string } = {};
+const failing: { table?: string; times: number } = { times: Infinity };
+const upserts: { table: string; rows: Record<string, unknown>[]; options: Record<string, unknown> }[] = [];
 // What the claimed household record still holds after the clear.
 const claimed: { kept: { id: string }[] } = { kept: [] };
 const rpc = vi.fn(async () => ({ data: "f-new", error: null }));
@@ -33,7 +34,10 @@ vi.mock("@/lib/supabase/client", () => ({
           }),
         }),
       }),
-      insert: async () => ({ error: null }),
+      upsert: async (rows: Record<string, unknown>[], options: Record<string, unknown>) => {
+        upserts.push({ table, rows, options });
+        return { error: table === failing.table && failing.times-- > 0 ? { code: "XX000" } : null };
+      },
     }),
   }),
 }));
@@ -96,6 +100,8 @@ async function type(id: string, value: string) {
 beforeEach(() => {
   writes.length = 0;
   failing.table = undefined;
+  failing.times = Infinity;
+  upserts.length = 0;
   claimed.kept = [];
   vi.clearAllMocks();
   vi.stubGlobal("scrollTo", () => {});
@@ -121,6 +127,34 @@ describe("finishing the setup wizard", () => {
     const profileWrite = writes.find((w) => w.table === "profiles")!;
     expect(profileWrite.values).toMatchObject({ phone_mobile: "+15125550199", occupation: "Teacher" });
     expect(Object.keys(profileWrite.values).filter((k) => k.startsWith("hide_"))).toEqual(["hide_email"]);
+  });
+});
+
+describe("saving the listed household people again", () => {
+  it("sends each person under the same key, for the database to skip one it already holds", async () => {
+    failing.table = "family_members";
+    failing.times = 1;
+    await mount({ ...PROFILE, birth_month: null, birth_day: null, birth_year: null });
+    await click("Continue");
+    await click("Continue");
+    await click("Continue");
+    await click("Add child");
+    await type("add_first_name", "lily");
+    await click("Continue");
+    await click("Finish setup");
+    expect(toast.error).toHaveBeenCalled();
+    await click("Finish setup");
+
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+    expect(upserts).toHaveLength(2);
+    const [first, second] = upserts;
+    expect(first.rows).toHaveLength(1);
+    expect(first.rows[0]).toMatchObject({ family_id: "f1", first_name: "Lily", relationship: "child" });
+    expect(first.rows[0].setup_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(second.rows).toEqual(first.rows);
+    for (const sent of upserts) {
+      expect(sent.options).toEqual({ onConflict: "org_id,family_id,setup_key", ignoreDuplicates: true });
+    }
   });
 });
 

@@ -109,7 +109,7 @@ describe("addOwnHousehold", () => {
   });
 });
 
-type Call = { table: string; op: string; payload?: unknown; filters: [string, ...unknown[]][] };
+type Call = { table: string; op: string; payload?: unknown; options?: unknown; filters: [string, ...unknown[]][] };
 
 /**
  * A client that records every statement and answers each from `answers`, keyed
@@ -118,8 +118,8 @@ type Call = { table: string; op: string; payload?: unknown; filters: [string, ..
 function recordingClient(answers: Record<string, { data?: unknown; error?: unknown }> = {}) {
   const calls: Call[] = [];
   const from = (table: string) => {
-    const start = (op: string, payload?: unknown) => {
-      const call: Call = { table, op, payload, filters: [] };
+    const start = (op: string, payload?: unknown, options?: unknown) => {
+      const call: Call = { table, op, payload, options, filters: [] };
       calls.push(call);
       const key =
         table === "profiles" && op === "update" && payload && "setup_completed" in (payload as object)
@@ -139,7 +139,7 @@ function recordingClient(answers: Record<string, { data?: unknown; error?: unkno
     };
     return {
       update: (payload: unknown) => start("update", payload),
-      insert: (payload: unknown) => start("insert", payload),
+      upsert: (payload: unknown, options: unknown) => start("upsert", payload, options),
       select: (columns: string) => start("select", columns),
     };
   };
@@ -168,7 +168,8 @@ const save: SetupSave = {
   people: [],
 };
 
-const spouse = { first_name: "Sam", last_name: null, birth_month: null, birth_day: null, birth_year: null, relationship: "spouse" as const };
+const SPOUSE_KEY = "5f0c2f6e-3a44-4a6e-9a51-0d6c1b7e8f90";
+const spouse = { key: SPOUSE_KEY, first_name: "Sam", last_name: null, birth_month: null, birth_day: null, birth_year: null, relationship: "spouse" as const };
 
 const steps = (calls: Call[]) => calls.map((call) => `${call.table}.${call.op}`);
 
@@ -186,14 +187,15 @@ describe("finishSetup", () => {
     const { client, calls } = recordingClient();
     const anniversary = { anniversary_month: 6, anniversary_day: 12, anniversary_year: null };
     await finishSetup(client, viewer, { ...save, anniversary, people: [spouse] });
-    expect(steps(calls)).toEqual(["profiles.update", "family_units.update", "family_members.insert", "profiles.update"]);
+    expect(steps(calls)).toEqual(["profiles.update", "family_units.update", "family_members.upsert", "profiles.update"]);
     expect(calls[1].payload).toEqual(anniversary);
     expect(calls[1].filters).toEqual([
       ["eq", "org_id", viewer.orgId],
       ["eq", "id", HOUSEHOLD],
       ["select", "id"],
     ]);
-    expect(calls[2].payload).toEqual([{ ...spouse, family_id: HOUSEHOLD, is_class_member: false }]);
+    const { key, ...columns } = spouse;
+    expect(calls[2].payload).toEqual([{ ...columns, family_id: HOUSEHOLD, is_class_member: false, setup_key: key }]);
   });
 
   it("clears the claimed household record's birthday first and says when the record kept it", async () => {
@@ -233,12 +235,36 @@ describe("finishSetup", () => {
     ["the profile save matches no row", { "profiles.update": { data: [] } }],
     ["the anniversary save errors", { "family_units.update": { error: { code: "42501" } } }],
     ["the anniversary save matches no row", { "family_units.update": { data: [] } }],
-    ["the people insert errors", { "family_members.insert": { error: { code: "42501" } } }],
+    ["the people save errors", { "family_members.upsert": { error: { code: "42501" } } }],
   ])("never marks setup finished when %s", async (_name, answers) => {
     const { client, calls } = recordingClient(answers);
     const anniversary = { anniversary_month: 6, anniversary_day: 12, anniversary_year: null };
     await expect(finishSetup(client, viewer, { ...save, anniversary, people: [spouse] })).resolves.toEqual(failed(false));
     expect(calls.some((call) => call.payload && "setup_completed" in (call.payload as object))).toBe(false);
+  });
+
+  it("sends each listed person with their key, and has the database skip a key the household already holds", async () => {
+    const { client, calls } = recordingClient();
+    await finishSetup(client, viewer, { ...save, people: [spouse] });
+    await finishSetup(client, viewer, { ...save, people: [spouse] });
+    const sent = calls.filter((call) => call.table === "family_members" && call.op === "upsert");
+    expect(sent).toHaveLength(2);
+    for (const call of sent) {
+      expect(call.payload).toEqual([
+        {
+          family_id: HOUSEHOLD,
+          first_name: "Sam",
+          last_name: null,
+          birth_month: null,
+          birth_day: null,
+          birth_year: null,
+          relationship: "spouse",
+          is_class_member: false,
+          setup_key: SPOUSE_KEY,
+        },
+      ]);
+      expect(call.options).toEqual({ onConflict: "org_id,family_id,setup_key", ignoreDuplicates: true });
+    }
   });
 
   it("stops before the profile when the claimed birthday can't be cleared", async () => {

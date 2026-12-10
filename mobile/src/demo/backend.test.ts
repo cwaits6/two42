@@ -306,6 +306,32 @@ describe("demo first-time setup", () => {
     expect((await backend.memberships(after)).map((group) => group.name)).toEqual(["Group A"]);
   });
 
+  it("adds each listed person once when setup is saved twice with the same list", async () => {
+    const { backend, viewer } = await signIn(DEMO_SETUP_MEMBER.email);
+    const householdId = "f0000000-0000-0000-0000-000000000001";
+    const listed = (key: string, first_name: string) => ({
+      key,
+      first_name,
+      last_name: null,
+      birth_month: null,
+      birth_day: null,
+      birth_year: null,
+      relationship: "child" as const,
+    });
+    const save = {
+      profile: profileOf(householdId),
+      removesBirthday: false,
+      anniversary: null,
+      people: [listed("k1", "Mia"), listed("k2", "Leo")],
+    };
+    await backend.finishSetup(viewer, save);
+    await backend.finishSetup(viewer, { ...save, people: [...save.people, listed("k3", "Zoe")] });
+    const after = (await backend.viewer())!;
+    const own = (await backend.ownProfile(after))!;
+    const names = (await backend.ownHousehold(after, own.profile))!.people.map((person) => person.first_name);
+    expect(names.filter((name) => name !== null && ["Mia", "Leo", "Zoe"].includes(name)).sort()).toEqual(["Leo", "Mia", "Zoe"]);
+  });
+
   it("shows the anniversary setup stored on the household", async () => {
     const { backend, viewer } = await signIn(DEMO_SETUP_MEMBER.email);
     const householdId = "f0000000-0000-0000-0000-000000000001";

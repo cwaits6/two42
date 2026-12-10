@@ -18,6 +18,8 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
+// The native module's stand-in answers every call with one fixed value.
+jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ reload: mockReload }) }));
 jest.mock("@/services", () => ({
   backend: { findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn() },
@@ -248,6 +250,44 @@ describe("Work step", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("sends a listed person under the same key when a save that failed is tried again", async () => {
+    mocked.finishSetup.mockResolvedValueOnce({
+      ok: false,
+      message: "Couldn't finish setting up your profile. Try again.",
+      peopleSaved: false,
+    });
+    const List = () => {
+      const { addPerson } = useSetup();
+      return (
+        <>
+          <Pressable onPress={() => addPerson({ ...EMPTY_PERSON, first_name: "Ava" }, "child")}>
+            <Text>List Ava</Text>
+          </Pressable>
+          <Pressable onPress={() => addPerson({ ...EMPTY_PERSON, first_name: "Ben" }, "child")}>
+            <Text>List Ben</Text>
+          </Pressable>
+          <Work />
+        </>
+      );
+    };
+    await render(
+      <SetupProvider start={start("h1", "Sampleton Family")}>
+        <List />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("List Ava"));
+    await fireEvent.press(screen.getByText("List Ben"));
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(await screen.findByText("Couldn't finish setting up your profile. Try again.")).toBeTruthy();
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
+    const keys = (attempt: number) => mocked.finishSetup.mock.calls[attempt][1].people.map((person) => person.key);
+    expect(keys(1)).toEqual(keys(0));
+    expect(new Set(keys(0)).size).toBe(2);
+    for (const key of keys(0)) expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
   it("doesn't send the listed people again when the step is opened again after a save that landed", async () => {
