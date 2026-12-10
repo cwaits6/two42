@@ -184,7 +184,7 @@ describe("readServingTeam", () => {
     id: "s1",
     service_date: "2099-01-04",
     created_by: "u1",
-    serving_signup_attendees: [{ profiles: person("u1", "Henry") }, { profiles: null }],
+    serving_signup_attendees: [{ profiles: { ...person("u1", "Henry"), family_id: "f1", relationship: "primary" } }, { profiles: null }],
   };
   const answers = (settings: unknown, membership: unknown, team: unknown = TEAM) => ({
     profiles: [ok({ id: "u1", family_id: "f1", relationship: "primary" })],
@@ -199,7 +199,17 @@ describe("readServingTeam", () => {
     const read = await readServingTeam(client, viewer, group(), "t1");
     expect(read?.dates).toHaveLength(4);
     expect(read?.membership).toEqual({ is_leader: false });
-    expect(read?.signups).toEqual([{ id: "s1", service_date: "2099-01-04", created_by: "u1", attendees: [person("u1", "Henry")] }]);
+    expect(read?.signups).toEqual([
+      {
+        id: "s1",
+        service_date: "2099-01-04",
+        created_by: "u1",
+        attendees: [{ ...person("u1", "Henry"), family_id: "f1", relationship: "primary" }],
+        hidden: 1,
+      },
+    ]);
+    expect(read?.self).toEqual({ family_id: "f1", relationship: "primary" });
+    expect(calls.find((c) => c.table === "serving_signups")!.select).toContain("family_id, relationship");
     expect(read?.spouse).toEqual({ id: "u2", name: "Chloe" });
     expect(scopedToOrg(calls)).toBe(true);
     const own = calls.find((c) => c.table === "profiles")!;

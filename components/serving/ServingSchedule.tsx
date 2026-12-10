@@ -17,6 +17,7 @@ import { failureMessage } from "@/lib/errorCopy";
 import { CheckCircle2, X } from "lucide-react";
 import { bookingMessage, type BookingOutcome } from "@/lib/serving/bookingOutcome";
 import { formatMonth, formatMonthDay, formatServingDate, openDatesAfter } from "@/lib/serving/dates";
+import { staysLine } from "@/lib/serving/ownPart";
 import type {
   WithoutAccountDraft,
   WithoutAccountErrors,
@@ -36,6 +37,33 @@ export interface ScheduleEntry {
   ownLabel: string;
   /** The leader or team lead who filled the date; null when the person signed up themselves. */
   assignedBy?: string | null;
+  /**
+   * The names of the people on the date who are not the viewer or the viewer's
+   * spouse. They stay when the viewer cancels, so the date is the viewer's
+   * only as far as their own place on it.
+   */
+  stays?: string[];
+}
+
+/**
+ * What the viewer does with a taken date: nothing when it is not theirs,
+ * Change when it is theirs and their spouse's to share, else Cancel. A date
+ * someone else stays on is never changed, only left.
+ */
+export function ownDateAction(entry: ScheduleEntry, userId: string, hasSpouse: boolean): "change" | "cancel" | null {
+  const onIt = entry.attendeeIds.includes(userId);
+  const shared = (entry.stays ?? []).length > 0;
+  if (shared) return onIt ? "cancel" : null;
+  if (!onIt && entry.createdBy !== userId) return null;
+  return hasSpouse ? "change" : "cancel";
+}
+
+/** The confirm and the toast for cancelling the viewer's own date. */
+export function ownCancelCopy(entry: ScheduleEntry): { description: string; done: string } {
+  const stays = entry.stays ?? [];
+  return stays.length > 0
+    ? { description: staysLine(stays), done: "You're off this date." }
+    : { description: "That date will open back up for someone else.", done: "Serving cancelled." };
 }
 
 interface ServingScheduleProps {
@@ -99,8 +127,7 @@ export function ServingSchedule({
   const router = useRouter();
 
   const isOpen = (date: string) => !entries[date];
-  const isMine = (entry: ScheduleEntry) =>
-    entry.attendeeIds.includes(userId) || entry.createdBy === userId;
+  const isMine = (entry: ScheduleEntry) => ownDateAction(entry, userId, !!spouse) !== null;
   const short = (date: string) => formatMonthDay(date, today);
 
   async function signUp(date: string, choice: SignupChoice) {
@@ -228,7 +255,7 @@ export function ServingSchedule({
       if (res.ok) {
         setCancelling(null);
         setChanging(null);
-        toast.success("Serving cancelled.");
+        toast.success(isMine(entry) ? ownCancelCopy(entry).done : "Serving cancelled.");
       } else {
         toast.error(failureMessage("cancel this serving", res.status));
       }
@@ -308,7 +335,7 @@ export function ServingSchedule({
                           <CheckCircle2 className="h-5 w-5 shrink-0 text-brand-success" aria-hidden="true" />
                           {entry.ownLabel}
                         </p>
-                        {spouse ? (
+                        {ownDateAction(entry, userId, !!spouse) === "change" ? (
                           <Button
                             variant="outline"
                             disabled={busy}
@@ -435,7 +462,7 @@ export function ServingSchedule({
               ? `Cancel your serving for ${formatServingDate(cancelling.date, today)}?`
               : `Remove ${cancelling.label} from ${formatServingDate(cancelling.date, today)}?`
         }
-        description={cancellingMine ? "That date will open back up for someone else." : undefined}
+        description={cancellingMine ? ownCancelCopy(cancelling).description : undefined}
         confirmLabel={cancellingMine ? "Cancel serving" : "Remove from date"}
         pendingLabel="Cancelling…"
         cancelLabel="Keep serving"

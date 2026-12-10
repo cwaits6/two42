@@ -292,6 +292,7 @@ describe("Email the team", () => {
     dates: ["2026-11-08", "2026-11-15"],
     signups,
     past: [],
+    self: { family_id: null, relationship: null },
     spouse: null,
   });
 

@@ -1,6 +1,8 @@
 import type { ServingSignup, ServingTeamRead } from "@/data/servingBackend";
 import { formatMonth, formatServingDate, openDatesLine, pastServiceDates } from "@/shared/servingDates";
-import { ownSignupLabel, signupDisplayName } from "@/shared/servingDisplay";
+import { ownSignupLabel, personName, signupDisplayName } from "@/shared/servingDisplay";
+
+import { othersWhoStay, ownDateAction, staysLine } from "./signupChoices";
 
 export type ScheduleEntry = {
   id: string;
@@ -11,6 +13,8 @@ export type ScheduleEntry = {
   label: string;
   /** What the viewer sees on their own date: "You", "You & Ben". */
   ownLabel: string;
+  /** The names of the people on the date who stay when the viewer cancels: anyone but the viewer and their spouse. */
+  stays: string[];
 };
 
 export type ScheduleRow = {
@@ -18,7 +22,7 @@ export type ScheduleRow = {
   /** "Sun, Nov 8" */
   label: string;
   entry: ScheduleEntry | null;
-  /** The viewer signed up for the date or is on it. */
+  /** The viewer is on the date, or signed up for it and nobody but their spouse is on it. */
   mine: boolean;
 };
 
@@ -40,7 +44,7 @@ export type TeamPage = {
 export const SIGN_UPS_OFF = "Signing up is off for this team. Turn it on in Team settings.";
 export const NOT_ON_TEAM = "Only people on this team can sign up. Ask a leader or the team lead to add you.";
 
-function toEntry(signup: ServingSignup, userId: string): ScheduleEntry {
+function toEntry(signup: ServingSignup, userId: string, self: ServingTeamRead["self"]): ScheduleEntry {
   // Whoever tapped Sign up comes first in a couple's name.
   const attendees = [...signup.attendees].sort((a, b) =>
     a.id === signup.created_by ? -1 : b.id === signup.created_by ? 1 : 0,
@@ -52,11 +56,15 @@ function toEntry(signup: ServingSignup, userId: string): ScheduleEntry {
     attendeeIds: attendees.map((a) => a.id),
     label: signupDisplayName(attendees),
     ownLabel: ownSignupLabel(attendees, userId),
+    stays: [
+      ...othersWhoStay({ id: userId, ...self }, attendees).map(personName),
+      ...Array.from({ length: signup.hidden ?? 0 }, () => "Someone"),
+    ],
   };
 }
 
 export function isMine(entry: ScheduleEntry, userId: string): boolean {
-  return entry.attendeeIds.includes(userId) || entry.createdBy === userId;
+  return ownDateAction(entry, userId, false) !== null;
 }
 
 /** The team page as the viewer gets it. `manages` is the group's Teams permission. */
@@ -65,7 +73,7 @@ export function teamPage(read: ServingTeamRead, userId: string, manages: boolean
   const isTeamLead = read.membership?.is_leader === true;
   const canManage = manages || isTeamLead;
   const signUpsOn = read.settings?.enabled === true;
-  const entries = new Map(read.signups.map((s) => [s.service_date, toEntry(s, userId)]));
+  const entries = new Map(read.signups.map((s) => [s.service_date, toEntry(s, userId, read.self)]));
 
   const months = new Map<string, ScheduleRow[]>();
   for (const date of dates) {
@@ -77,7 +85,7 @@ export function teamPage(read: ServingTeamRead, userId: string, manages: boolean
     ]);
   }
 
-  const past = new Map(read.past.map((s) => [s.service_date, toEntry(s, userId)]));
+  const past = new Map(read.past.map((s) => [s.service_date, toEntry(s, userId, read.self)]));
   const earliest = read.past.at(-1)?.service_date ?? null;
 
   return {
@@ -103,7 +111,7 @@ export function cancelPrompt(row: ScheduleRow): { title: string; message?: strin
   if (row.mine) {
     return {
       title: `Cancel your serving for ${row.label}?`,
-      message: "That date will open back up for someone else.",
+      message: row.entry?.stays.length ? staysLine(row.entry.stays) : "That date will open back up for someone else.",
       confirm: "Cancel serving",
     };
   }

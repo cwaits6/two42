@@ -2,13 +2,15 @@ import { NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { bookDates, sendBookingConfirmations } from "@/lib/serving/booking";
 import { SIGNUP_SETTINGS_SELECT, isUpcomingServiceDate, teamServiceDates, todayIn } from "@/lib/serving/dates";
-import { signupDisplayName } from "@/lib/serving/display";
+import { personName, signupDisplayName } from "@/lib/serving/display";
 import { getOrgTimeZone } from "@/lib/time/orgZone";
 import {
   isCoupleMember,
   notifyLeadersOfCancel,
+  removeOwnPart,
   type NamedProfile,
 } from "@/lib/serving/server";
+import { othersWhoStay, peopleOn, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
 import { withAddresses } from "@/lib/serving/addresses";
 import { logError } from "@/lib/log";
 
@@ -19,6 +21,8 @@ const failed = () =>
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string"))] : [];
 }
+
+const DATE_CHANGED = "This date just changed. Reload the page and try again.";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -217,17 +221,44 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });
   }
 
-  const { data: signup, error: signupError } = await supabase
-    .from("serving_signups")
-    .select("id, org_id, team_id, service_date, teams(name, group_id), serving_signup_attendees(profile_id)")
-    .eq("id", signupId)
-    .maybeSingle();
-  if (signupError) {
-    logError("Serving change lookup failed", signupError, { route: "/api/serving/signups", ids: { signup: signupId } });
+  const [{ data: signup, error: signupError }, { data: caller, error: callerError }] = await Promise.all([
+    supabase
+      .from("serving_signups")
+      .select(
+        "id, org_id, team_id, service_date, teams(name, group_id), serving_signup_attendees(profile_id, profiles(id, family_id, relationship))"
+      )
+      .eq("id", signupId)
+      .maybeSingle(),
+    supabase.from("profiles").select("id, family_id, relationship").eq("id", user.id).maybeSingle(),
+  ]);
+  if (signupError || callerError || !caller) {
+    logError("Serving change lookup failed", signupError ?? callerError, {
+      route: "/api/serving/signups",
+      step: signupError ? "signup" : "caller",
+      ids: { signup: signupId },
+    });
     return failed();
   }
   if (!signup) {
     return NextResponse.json({ error: "Signup not found" }, { status: 404 });
+  }
+
+  // The change function replaces everyone on the date with the list it is
+  // given and accepts only the caller's household, so it cannot keep someone
+  // who is no longer the caller's spouse. On such a date it is never called:
+  // the caller's own part is all they may change, and that is a cancel.
+  const on = signup.serving_signup_attendees as unknown as AttendeeRow<DatePerson>[] | null;
+  if (othersWhoStay(caller, peopleOn(on)).length > 0) {
+    if (!(on ?? []).some((a) => a.profile_id === user.id)) {
+      return NextResponse.json({ error: "You're not on this date" }, { status: 403 });
+    }
+    if (attendeeIds.length === 1 && attendeeIds[0] === user.id) {
+      return NextResponse.json({ added: 0, removed: 0 });
+    }
+    return NextResponse.json(
+      { error: "Someone else is on this date with you. Cancel to take yourself off it; they stay on it." },
+      { status: 409 }
+    );
   }
 
   // The function re-checks who may change the date and whom they may add,
@@ -252,7 +283,7 @@ export async function PATCH(request: Request) {
 
   // Whoever was just put on the date gets the confirmation and the calendar
   // invite, the same as at a sign-up, naming everyone now on the date.
-  const before = new Set((signup.serving_signup_attendees ?? []).map((a) => a.profile_id));
+  const before = new Set((on ?? []).map((a) => a.profile_id));
   const team = signup.teams as unknown as { name: string; group_id: string } | null;
   const { data: people } = await supabase
     .from("profiles")
@@ -294,28 +325,80 @@ export async function DELETE(request: Request) {
   }
 
   // Capture details before deleting so leaders can be told who freed the slot
-  const { data: signup, error: signupError } = await supabase
-    .from("serving_signups")
-    .select(
-      "id, org_id, team_id, service_date, created_by, teams(name, group_id), serving_signup_attendees(profiles(id, first_name, last_name, preferred_name, suffix))"
-    )
-    .eq("id", signupId)
-    .maybeSingle();
+  const [{ data: signup, error: signupError }, { data: caller, error: callerError }] = await Promise.all([
+    supabase
+      .from("serving_signups")
+      .select(
+        "id, org_id, team_id, service_date, created_by, teams(name, group_id), serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix, family_id, relationship))"
+      )
+      .eq("id", signupId)
+      .maybeSingle(),
+    supabase.from("profiles").select("id, family_id, relationship").eq("id", user.id).maybeSingle(),
+  ]);
 
   // A failed read must surface as a 500, not masquerade as "Signup not
   // found" — the signup may still exist and the member would believe it
   // was cancelled.
-  if (signupError) {
-    logError("Serving signup lookup failed", signupError, { route: "/api/serving/signups", ids: { signup: signupId } });
+  if (signupError || callerError || !caller) {
+    logError("Serving signup lookup failed", signupError ?? callerError, {
+      route: "/api/serving/signups",
+      step: signupError ? "signup" : "caller",
+      ids: { signup: signupId },
+    });
     return failed();
   }
   if (!signup) {
     return NextResponse.json({ error: "Signup not found" }, { status: 404 });
   }
 
+  // Someone on the date who is not the caller's spouse stays on it: a member
+  // cancels their own part and nothing else. Only a team lead or someone who
+  // manages teams removes a date other people are on.
+  const on = signup.serving_signup_attendees as unknown as
+    | AttendeeRow<NamedProfile & DatePerson>[]
+    | null;
+  const stay = othersWhoStay(caller, peopleOn(on));
+  if (stay.length > 0) {
+    if ((on ?? []).some((a) => a.profile_id === user.id)) {
+      const outcome = await removeOwnPart(await createServiceClient(), {
+        signupId: signup.id,
+        // The org of the sign-up row this caller just read through RLS.
+        orgId: signup.org_id,
+        profileId: user.id,
+      });
+      if (outcome === "failed") return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+      if (outcome === "gone") return NextResponse.json({ error: DATE_CHANGED }, { status: 409 });
+      // No notice to the leads: the date is still covered.
+      return NextResponse.json({
+        success: true,
+        stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
+      });
+    }
+    if (signup.created_by === user.id) {
+      const team = signup.teams as unknown as { name: string; group_id: string } | null;
+      const [{ data: lead, error: leadError }, { data: manages, error: managesError }] = await Promise.all([
+        supabase.rpc("is_team_lead", { _team_id: signup.team_id }),
+        team
+          ? supabase.rpc("has_group_permission", { _group_id: team.group_id, _permission: "teams" })
+          : Promise.resolve({ data: false, error: null }),
+      ]);
+      if (leadError || managesError) {
+        logError("Serving cancel permission lookup failed", leadError ?? managesError, {
+          route: "/api/serving/signups",
+          ids: { signup: signupId },
+        });
+        return failed();
+      }
+      if (lead !== true && manages !== true) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+  }
+
   // RLS allows deletes only by whoever signed up, anyone listed on the date, the
   // team's lead, or anyone who manages the group's teams — an empty result means the caller is
-  // none of those. The delete cancels the date for everyone on it.
+  // none of those. The delete cancels the date for everyone on it: by here that is the caller,
+  // their spouse, or people a team lead or manager is removing.
   const { data: deleted, error } = await supabase
     .from("serving_signups")
     .delete()
@@ -340,9 +423,7 @@ export async function DELETE(request: Request) {
 
   try {
     const service = await createServiceClient();
-    const attendeeProfiles = (signup.serving_signup_attendees ?? [])
-      .map((a: { profiles: unknown }) => a.profiles)
-      .filter(Boolean) as NamedProfile[];
+    const attendeeProfiles = (on ?? []).map((a) => a.profiles).filter(Boolean) as NamedProfile[];
 
     // The deleted signup's own org_id scopes the notification lookups — it is
     // the row this route just authorised via the RLS-checked delete above.

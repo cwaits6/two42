@@ -4,13 +4,15 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { verifyServingToken } from "@/lib/serving/links";
 import { bookDates, sendBookingConfirmations } from "@/lib/serving/booking";
 import { SIGNUP_SETTINGS_SELECT, isUpcomingServiceDate, teamServiceDates, todayIn } from "@/lib/serving/dates";
-import { signupDisplayName } from "@/lib/serving/display";
+import { personName, signupDisplayName } from "@/lib/serving/display";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import {
   findSpouse,
   notifyLeadersOfCancel,
+  removeOwnPart,
   type NamedProfile,
 } from "@/lib/serving/server";
+import { othersWhoStay, peopleOn, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
 import { logError } from "@/lib/log";
 
 function stringList(value: unknown): string[] {
@@ -266,7 +268,7 @@ export async function POST(request: Request) {
   const { data: signup, error: cancelLookupError } = await service
     .from("serving_signups")
     .select(
-      "id, family_id, created_by, serving_signup_attendees(profiles(id, first_name, last_name, preferred_name, suffix))"
+      "id, family_id, created_by, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix, family_id, relationship))"
     )
     .eq("team_id", payload.g)
     .eq("service_date", payload.d)
@@ -294,17 +296,41 @@ export async function POST(request: Request) {
     );
   }
 
-  const attendeeProfiles = (signup.serving_signup_attendees ?? [])
-    .map((a: { profiles: unknown }) => a.profiles)
-    .filter(Boolean) as NamedProfile[];
-  const involved =
-    signup.created_by === profile.id ||
-    attendeeProfiles.some((a) => a.id === profile.id);
-  if (!involved) {
+  const on = signup.serving_signup_attendees as unknown as AttendeeRow<NamedProfile & DatePerson>[] | null;
+  const attendeeProfiles = (on ?? []).map((a) => a.profiles).filter(Boolean) as NamedProfile[];
+  const listed = (on ?? []).some((a) => a.profile_id === profile.id);
+  if (!listed && signup.created_by !== profile.id) {
     return NextResponse.json(
       { error: "This date is covered by someone else now" },
       { status: 403 }
     );
+  }
+
+  // Someone on the date who is not this member's spouse stays on it: the link
+  // cancels the member's own part and nothing else.
+  const stay = othersWhoStay(profile, peopleOn(on));
+  if (stay.length > 0) {
+    if (!listed) {
+      return NextResponse.json(
+        { error: "This date is covered by someone else now" },
+        { status: 403 }
+      );
+    }
+    const outcome = await removeOwnPart(service, {
+      signupId: signup.id,
+      orgId: group.org_id,
+      profileId: profile.id,
+    });
+    if (outcome === "failed") return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    if (outcome === "gone") {
+      return NextResponse.json({ error: "That signup was already cancelled" }, { status: 404 });
+    }
+    // No notice to the leads: the date is still covered.
+    return NextResponse.json({
+      success: true,
+      action: "cancel",
+      stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
+    });
   }
 
   const { error: deleteError } = await service

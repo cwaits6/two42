@@ -217,6 +217,46 @@ export async function notifyAssigned(
   }
 }
 
+/**
+ * Takes one person off a date other people stay on, leaving the sign-up and
+ * everyone else as they are. On the service client: the attendee delete
+ * policy admits only whoever made the sign-up, and the person leaving may not
+ * be them. The caller has already established that `profileId` is the
+ * requester and that `orgId` is the sign-up's own. A write that matches no
+ * row answers "gone", never "done".
+ */
+export async function removeOwnPart(
+  service: SupabaseClient,
+  opts: { signupId: string; orgId: string; profileId: string }
+): Promise<"done" | "gone" | "failed"> {
+  // The household label first: the people left are not one household, so a
+  // cleared label is right whether or not the delete below lands.
+  const { data: relabelled, error: labelError } = await service
+    .from("serving_signups")
+    .update({ family_id: null })
+    .eq("id", opts.signupId)
+    .eq("org_id", opts.orgId)
+    .select("id");
+  if (labelError) {
+    logError("Serving own-part label update failed", labelError, { ids: { signup: opts.signupId } });
+    return "failed";
+  }
+  if (!relabelled || relabelled.length === 0) return "gone";
+
+  const { data: removed, error } = await service
+    .from("serving_signup_attendees")
+    .delete()
+    .eq("signup_id", opts.signupId)
+    .eq("profile_id", opts.profileId)
+    .eq("org_id", opts.orgId)
+    .select("profile_id");
+  if (error) {
+    logError("Serving own-part removal failed", error, { ids: { signup: opts.signupId } });
+    return "failed";
+  }
+  return removed && removed.length > 0 ? "done" : "gone";
+}
+
 /** Quietly tell the team's leaders Sundays opened back up, reading them once and sending one notice per date. */
 export async function notifyLeadersOfCancel(
   service: SupabaseClient,
