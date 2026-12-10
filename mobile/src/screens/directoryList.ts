@@ -42,9 +42,7 @@ export function householdsList(households: readonly DirectoryHouseholdFull[], qu
   const matches = (household: DirectoryHouseholdFull) =>
     !q ||
     household.family_name.toLowerCase().includes(q) ||
-    searchablePeople(household).some((person) =>
-      [person.first_name, person.last_name, person.preferred_name].filter(Boolean).join(" ").toLowerCase().includes(q),
-    );
+    searchablePeople(household).some((person) => matchesQuery(person, q));
   return households.filter(matches).sort((a, b) => a.family_name.localeCompare(b.family_name));
 }
 

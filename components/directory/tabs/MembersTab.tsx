@@ -16,6 +16,7 @@ import { DirRow, DirSection, PhoneText } from "@/components/directory/DirRow";
 import { DirectoryLoadState } from "@/components/directory/DirectoryLoadState";
 import { useDirectory } from "@/components/directory/DirectoryContext";
 import { GroupChips } from "@/components/directory/GroupChips";
+import { matchesQuery, sortKey } from "@/components/directory/memberSearch";
 import { PersonCard } from "@/components/directory/PersonCard";
 import { TwoPane, scrollToPanel } from "@/components/directory/TwoPane";
 import { EmptyState } from "@/components/states/EmptyState";
@@ -58,17 +59,7 @@ import { logError } from "@/lib/log";
 // lets only a church admin, or someone who manages each of those groups, start one.
 const OTHER_GROUPS = "Only a church admin can do this for someone in more than one group.";
 
-function sortKey(m: DirectoryProfile): string {
-  return `${m.last_name ?? ""} ${m.preferred_name ?? m.first_name ?? ""}`.trim().toLowerCase();
-}
 
-function matchesQuery(m: DirectoryProfile, q: string): boolean {
-  return [m.first_name, m.last_name, m.preferred_name]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
-    .includes(q);
-}
 
 // One mode at a time, so Label members leaves Edit members. Edit only shows
 // the row controls; RLS on the writes behind them decides who may change a member.

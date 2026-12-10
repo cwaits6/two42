@@ -48,7 +48,7 @@ export const FIELD_LABELS: Record<LabelField, string> = {
  * detail's anchor is on the Household tab. A linked person's grade is on no
  * form a member can edit, so it has no anchor.
  */
-export const NOTICE_FIELDS: Record<ValueField, { anchor: string } | null> = {
+export const NOTICE_FIELDS: Record<LabelField, { anchor: string } | null> = {
   name: { anchor: "#first_name" },
   preferred_name: { anchor: "#preferred_name" },
   title: { anchor: "#title" },
@@ -60,7 +60,14 @@ export const NOTICE_FIELDS: Record<ValueField, { anchor: string } | null> = {
   photo: { anchor: "#profile-photo" },
   anniversary: { anchor: "#anniversary_month" },
   grade: null,
+  address: { anchor: "#address_line1" },
+  phone_home: { anchor: "#phone_home" },
 };
+
+/** Whether a detail is the household's, kept on the Household tab, rather than a person's own. */
+export function onHousehold(field: LabelField): boolean {
+  return !(field in FIELD_TABLE) || FIELD_TABLE[field as ValueField] === "household";
+}
 
 /**
  * The filled details the member may change, for the one-time notice. A
@@ -70,11 +77,11 @@ export const NOTICE_FIELDS: Record<ValueField, { anchor: string } | null> = {
 export function changeableFilled(
   records: ProfileRecords | null | undefined,
   household?: { records: ProfileRecords | null; canEdit: boolean },
-): { field: ValueField; label: string; href: string }[] {
-  return (Object.entries(NOTICE_FIELDS) as [ValueField, (typeof NOTICE_FIELDS)[ValueField]][]).flatMap(
+): { field: LabelField; label: string; href: string }[] {
+  return (Object.entries(NOTICE_FIELDS) as [LabelField, (typeof NOTICE_FIELDS)[LabelField]][]).flatMap(
     ([field, link]) => {
       if (!link) return [];
-      const isHousehold = FIELD_TABLE[field] === "household";
+      const isHousehold = onHousehold(field);
       const source = isHousehold ? (household?.canEdit ? household.records : null) : records;
       if (recordsLabel(source, field)?.kind !== "records") return [];
       const href = isHousehold ? `?tab=${HOUSEHOLD_TAB}${link.anchor}` : link.anchor;
