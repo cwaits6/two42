@@ -3,19 +3,22 @@
 -- an auth user whose id is that row; and
 -- group_member_without_account_update() is the one way a leader edits them.
 -- Every refusal is proved by its SQLSTATE or by the rows it left untouched.
+-- The last section proves what member_without_account_link_confirm() moves to
+-- the account for Supper club and class teaching.
 --
 -- Lena leads group one, Mona holds Manage members in it and Pat is a plain
 -- member. Otto leads group two. Org B has its own owner. Nora is the member
 -- without an account, made for group one.
 --
--- Run locally through the shared stack's container (never `supabase test db`):
+-- Run locally through the container of a stack built from these migrations
+-- (never `supabase test db`):
 --
 --   docker exec -i supabase_db_small-group-hub \
 --     psql -U postgres -d postgres -f - < supabase/tests/members_without_account_suite.sql
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(72);
+select plan(89);
 
 do $$
 declare
@@ -424,6 +427,193 @@ begin
 end $$;
 select ok(pg_temp.holds_email_lock(pg_temp.id('org_d')),
   'a household invite holds its church''s address lock until it commits');
+
+-- ── What a confirmed link moves for Supper club and class teaching ──────────
+-- Nell is a second member without an account, in both groups, and Pat is the
+-- account she is linked to. In group one only Nell has a Supper club sign-up, a
+-- reply and a class teacher entry; in group two both do, each their own.
+create function pg_temp.hash(_token text) returns text language sql immutable as $$
+  select encode(extensions.digest(_token, 'sha256'), 'hex');
+$$;
+
+create function pg_temp.link_sql(_group text, _who text, _account text, _token text) returns text language sql stable as $$
+  select format('select * from public.member_without_account_link_request(%L, %L, %L, %L)',
+    pg_temp.id(_group), pg_temp.id(_who), pg_temp.id(_account), pg_temp.hash(_token));
+$$;
+
+-- A link request made answerable, as the route does once its email has left.
+create function pg_temp.link_arm_sql(_token text) returns text language sql stable as $$
+  select format('select public.member_account_link_arm(%L)',
+    (select id from public.member_account_requests where token_hash = pg_temp.hash(_token)));
+$$;
+
+create function pg_temp.confirm_sql(_token text) returns text language sql stable as $$
+  select format('select * from public.member_without_account_link_confirm(%L)', pg_temp.hash(_token));
+$$;
+
+-- A published rotation in _group with one table and one supper, and _who alone
+-- in a party seated at it. The ids are published as na.<_tag>_rotation,
+-- na.<_tag>_party and na.<_tag>_supper.
+create function pg_temp.seat(_tag text, _org text, _group text, _who text) returns void language plpgsql as $$
+declare
+  _rotation uuid;
+  _date uuid;
+  _party uuid;
+  _table uuid;
+  _supper uuid;
+begin
+  select id into _rotation from public.supper_rotations where group_id = pg_temp.id(_group);
+  if _rotation is null then
+    insert into public.supper_rotations (org_id, group_id, title, format, status, starts_on, ends_on,
+        repeat_kind, repeat_weeks, weekday, signup_closes_on)
+      values (pg_temp.id(_org), pg_temp.id(_group), 'Rotation', 'same_table_one_host', 'published',
+        current_date, current_date + 60, 'weeks', 4, 6, current_date)
+      returning id into _rotation;
+    insert into public.supper_rotation_dates (org_id, rotation_id, group_id, starts_at)
+      values (pg_temp.id(_org), _rotation, pg_temp.id(_group), now() + interval '7 days');
+    insert into public.supper_tables (org_id, rotation_id, group_id, position)
+      values (pg_temp.id(_org), _rotation, pg_temp.id(_group), 1);
+  end if;
+  select id into _date from public.supper_rotation_dates where rotation_id = _rotation;
+  select id into _table from public.supper_tables where rotation_id = _rotation;
+
+  insert into public.supper_parties (org_id, rotation_id, group_id, can_host, seats)
+    values (pg_temp.id(_org), _rotation, pg_temp.id(_group), true, 6) returning id into _party;
+  insert into public.supper_party_members (org_id, party_id, profile_id, rotation_id, group_id)
+    values (pg_temp.id(_org), _party, pg_temp.id(_who), _rotation, pg_temp.id(_group));
+  insert into public.supper_seats (org_id, table_id, party_id, rotation_id, group_id)
+    values (pg_temp.id(_org), _table, _party, _rotation, pg_temp.id(_group));
+  select id into _supper from public.suppers where table_id = _table;
+  if _supper is null then
+    insert into public.suppers (org_id, rotation_id, group_id, table_id, rotation_date_id, starts_at, host_party_id)
+      values (pg_temp.id(_org), _rotation, pg_temp.id(_group), _table, _date, now() + interval '7 days', _party)
+      returning id into _supper;
+  end if;
+
+  perform set_config('na.' || _tag || '_rotation', _rotation::text, true);
+  perform set_config('na.' || _tag || '_party', _party::text, true);
+  perform set_config('na.' || _tag || '_supper', _supper::text, true);
+end $$;
+
+do $$
+declare
+  nell uuid := gen_random_uuid();
+  g_b uuid;
+begin
+  -- supper_replies_guard() stamps replied_by with auth.uid() for every role,
+  -- and the last person entered above is not in the other church.
+  perform set_config('request.jwt.claims', '{}', true);
+
+  insert into public.member_without_account_adds (id, org_id, group_id, first_name, last_name, created_by)
+    values (nell, pg_temp.id('org_a'), pg_temp.id('g1'), 'Nell', 'Nash', pg_temp.id('lena'));
+  insert into auth.users (id, email) values (nell, 'no-login-' || gen_random_uuid() || '@no-login.invalid');
+  perform set_config('na.nell', nell::text, true);
+
+  insert into public.group_members (org_id, group_id, profile_id, role) values
+    (pg_temp.id('org_a'), pg_temp.id('g2'), nell, 'member'),
+    (pg_temp.id('org_a'), pg_temp.id('g2'), pg_temp.id('pat'), 'member');
+
+  perform pg_temp.seat('nell_one', 'org_a', 'g1', 'nell');
+  perform pg_temp.seat('nell_two', 'org_a', 'g2', 'nell');
+  perform pg_temp.seat('pat_two', 'org_a', 'g2', 'pat');
+  insert into public.supper_replies (org_id, supper_id, profile_id, status) values
+    (pg_temp.id('org_a'), pg_temp.id('nell_one_supper'), nell, 'going'),
+    (pg_temp.id('org_a'), pg_temp.id('nell_two_supper'), nell, 'going'),
+    (pg_temp.id('org_a'), pg_temp.id('pat_two_supper'), pg_temp.id('pat'), 'not_going');
+
+  insert into public.class_teachers (org_id, group_id, profile_id, title, bio, sort_order) values
+    (pg_temp.id('org_a'), pg_temp.id('g1'), nell, 'Guest', 'Hebrews', 3),
+    (pg_temp.id('org_a'), pg_temp.id('g2'), nell, 'Helper', '', 1),
+    (pg_temp.id('org_a'), pg_temp.id('g2'), pg_temp.id('pat'), 'Teacher', '', 0);
+
+  -- Another church with a sign-up, a reply and a class teacher entry of its own.
+  insert into public.groups (org_id, name) values (pg_temp.id('org_b'), 'group b') returning id into g_b;
+  perform set_config('na.g_b', g_b::text, true);
+  insert into public.group_members (org_id, group_id, profile_id, role)
+    values (pg_temp.id('org_b'), g_b, pg_temp.id('owner_b'), 'leader');
+  perform pg_temp.seat('b', 'org_b', 'g_b', 'owner_b');
+  insert into public.supper_replies (org_id, supper_id, profile_id, status)
+    values (pg_temp.id('org_b'), pg_temp.id('b_supper'), pg_temp.id('owner_b'), 'going');
+  insert into public.class_teachers (org_id, group_id, profile_id, title)
+    values (pg_temp.id('org_b'), g_b, pg_temp.id('owner_b'), 'Teacher');
+end $$;
+
+-- A person's Supper club sign-ups, replies and class teacher entries, counted.
+create function pg_temp.held(_who text) returns text language sql stable as $$
+  select concat_ws(' ',
+    'sign-ups:' || (select count(*) from public.supper_party_members where profile_id = pg_temp.id(_who)),
+    'replies:' || (select count(*) from public.supper_replies where profile_id = pg_temp.id(_who)),
+    'teaching:' || (select count(*) from public.class_teachers where profile_id = pg_temp.id(_who)));
+$$;
+
+-- The same three tables for a whole church, row by row.
+create function pg_temp.church_rows(_org text) returns text language sql stable as $$
+  select concat_ws(' | ',
+    (select string_agg(m::text, ';' order by m::text) from public.supper_party_members m where m.org_id = pg_temp.id(_org)),
+    (select string_agg(r::text, ';' order by r::text) from public.supper_replies r where r.org_id = pg_temp.id(_org)),
+    (select string_agg(t::text, ';' order by t::text) from public.class_teachers t where t.org_id = pg_temp.id(_org)));
+$$;
+
+select is(pg_temp.held('nell'), 'sign-ups:2 replies:2 teaching:2',
+  'before the link the member has a sign-up, a reply and a class teacher entry in each group');
+select is(pg_temp.held('pat'), 'sign-ups:1 replies:1 teaching:1',
+  'and the account has its own of each in group two only');
+select is(
+  (select count(*) from public.supper_party_members where org_id = pg_temp.id('org_b'))
+    + (select count(*) from public.supper_replies where org_id = pg_temp.id('org_b'))
+    + (select count(*) from public.class_teachers where org_id = pg_temp.id('org_b')),
+  3::bigint, 'another church has one row in each of the three tables');
+select set_config('na.org_b_rows', pg_temp.church_rows('org_b'), true);
+
+select is(pg_temp.try('owner_a', pg_temp.link_sql('g1', 'nell', 'pat', 'moves'), true), 'rows:1',
+  'a church admin asks for the link');
+select is(pg_temp.try('owner_a', pg_temp.link_arm_sql('moves'), true), 'rows:1', 'its email leaves');
+select is(pg_temp.try('pat', pg_temp.confirm_sql('moves'), true), 'rows:1', 'the account holder confirms it');
+
+select is(
+  (select row(party_id, group_id, org_id)::text from public.supper_party_members
+    where profile_id = pg_temp.id('pat') and rotation_id = pg_temp.id('nell_one_rotation')),
+  format('(%s,%s,%s)', pg_temp.id('nell_one_party'), pg_temp.id('g1'), pg_temp.id('org_a')),
+  'the member''s Supper club sign-up is the account''s, in the same party, group and church');
+select is(
+  (select array_agg(party_id) from public.supper_party_members
+    where profile_id = pg_temp.id('pat') and rotation_id = pg_temp.id('pat_two_rotation')),
+  array[pg_temp.id('pat_two_party')],
+  'in a rotation the account had signed up for, its own sign-up is the only one it has');
+select is(
+  (select row(status, org_id)::text from public.supper_replies
+    where profile_id = pg_temp.id('pat') and supper_id = pg_temp.id('nell_one_supper')),
+  format('(going,%s)', pg_temp.id('org_a')),
+  'the member''s reply is the account''s, in the same church');
+select is(
+  (select array_agg(status) from public.supper_replies
+    where profile_id = pg_temp.id('pat') and supper_id = pg_temp.id('pat_two_supper')),
+  array['not_going'],
+  'for a supper the account had replied to, its own reply is the only one it has');
+select is(
+  (select row(title, bio, sort_order, org_id)::text from public.class_teachers
+    where profile_id = pg_temp.id('pat') and group_id = pg_temp.id('g1')),
+  format('(Guest,Hebrews,3,%s)', pg_temp.id('org_a')),
+  'the member''s class teacher entry is the account''s, with its title, bio, order and church');
+select is(
+  (select array_agg(title) from public.class_teachers
+    where profile_id = pg_temp.id('pat') and group_id = pg_temp.id('g2')),
+  array['Teacher'],
+  'for a class both taught, the account has one entry and it is its own');
+select is(pg_temp.held('pat'), 'sign-ups:2 replies:2 teaching:2',
+  'the account holds two of each: nothing was moved twice or dropped');
+select is(pg_temp.held('nell'), 'sign-ups:0 replies:0 teaching:0', 'the member holds none');
+select is(
+  (select count(*) from public.profiles where id = pg_temp.id('nell'))
+    + (select count(*) from auth.users where id = pg_temp.id('nell')),
+  0::bigint, 'and is gone');
+select is(
+  (select count(*) from public.supper_party_members where profile_id = pg_temp.id('pat') and org_id <> pg_temp.id('org_a'))
+    + (select count(*) from public.supper_replies where profile_id = pg_temp.id('pat') and org_id <> pg_temp.id('org_a'))
+    + (select count(*) from public.class_teachers where profile_id = pg_temp.id('pat') and org_id <> pg_temp.id('org_a')),
+  0::bigint, 'none of the account''s rows is in another church');
+select is(pg_temp.church_rows('org_b'), current_setting('na.org_b_rows'),
+  'another church''s sign-ups, replies and class teacher entries are as they were');
 
 select * from finish();
 rollback;
