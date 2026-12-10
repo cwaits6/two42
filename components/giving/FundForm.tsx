@@ -57,6 +57,9 @@ export interface MemberOption {
   avatarUrl: string | null;
 }
 
+const RETIRE_HINT =
+  "Retire fund hides it from members. You can reopen it from Hidden from members on the Give page.";
+
 interface FundFormProps {
   /** null = create */
   fund: (GivingFund & { methods: GivingFundMethod[] }) | null;
@@ -553,11 +556,20 @@ export function FundForm({
           </Button>
         </div>
 
+        {fund && !retired && (
+          <p id="fund-retire-hint" className="text-base text-muted-foreground">
+            {RETIRE_HINT}
+          </p>
+        )}
         {fund && (
           <div className="flex flex-wrap gap-3">
             {/* Reopening waits for the confirmation, which keeps a retired fund retired. */}
             {!(paused && retired) && (
-              <Button variant="outline" onClick={() => setLive(retired)}>
+              <Button
+                variant="outline"
+                onClick={() => setLive(retired)}
+                aria-describedby={retired ? undefined : "fund-retire-hint"}
+              >
                 {retired ? "Reopen fund" : "Retire fund"}
               </Button>
             )}

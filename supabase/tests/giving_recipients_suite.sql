@@ -484,6 +484,33 @@ select is(pg_temp.attempt('leader', pg_temp.set_flag_sql('read_review')), 'rows:
 select is(pg_temp.visible('member', pg_temp.fund_sql('read_review')), 1::bigint, 'and members read the fund again');
 select is(pg_temp.visible('member', pg_temp.methods_sql('read_review')), 1::bigint, 'and its payment methods');
 
+-- ── A member finds and reopens the fund they retired ────────────────────────
+insert into fx values ('own_retired', pg_temp.new_fund('OwnRetired', 'member')),
+                      ('their_retired', pg_temp.new_fund('TheirRetired', 'second', null, false));
+create function pg_temp.live_sql(_fund text, _live boolean) returns text language sql stable as $$
+  select format('update public.giving_funds set is_active = %L where id = %L', _live, pg_temp.fx(_fund));
+$$;
+
+select is(pg_temp.attempt('member', pg_temp.live_sql('own_retired', false)), 'rows:1', 'a member retires the fund they receive');
+select is(pg_temp.state(pg_temp.fx('own_retired')), 'member|none|Treasurer|clear|retired', 'non-vacuity: it is retired');
+select is(pg_temp.visible('member', pg_temp.fund_sql('own_retired')), 1::bigint, 'they still read it');
+select is(pg_temp.visible('member', pg_temp.methods_sql('own_retired')), 1::bigint, 'and its payment methods');
+select is(pg_temp.attempt('member', pg_temp.live_sql('their_retired', true)), 'rows:0',
+  'they can''t reopen a fund another member retired');
+select is(pg_temp.state(pg_temp.fx('their_retired')), 'second|none|Treasurer|clear|retired', 'which stays retired');
+select is(pg_temp.attempt('second', pg_temp.live_sql('own_retired', true)), 'rows:0',
+  'and another member can''t reopen theirs');
+select is(pg_temp.state(pg_temp.fx('own_retired')), 'member|none|Treasurer|clear|retired', 'which stays retired');
+select is(pg_temp.attempt('member', pg_temp.live_sql('own_retired', true)), 'rows:1', 'the member reopens their own');
+select is(pg_temp.state(pg_temp.fx('own_retired')), 'member|none|Treasurer|clear|active', 'and it is live again');
+
+select pg_temp.set_mode('admins');
+select is(pg_temp.attempt('member', pg_temp.live_sql('own_retired', false)), 'rows:0',
+  'admins mode: a member can''t retire the fund they receive');
+select is(pg_temp.attempt('second', pg_temp.live_sql('their_retired', true)), 'rows:0',
+  'admins mode: or reopen one');
+select pg_temp.set_mode('stewards');
+
 -- ── The backfill ────────────────────────────────────────────────────────────
 -- A stale row can't be written with the guard on, which is the point of it.
 alter table public.giving_funds disable trigger giving_funds_keep_recipients_in_group;

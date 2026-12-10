@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   inserted: vi.fn(),
   updated: vi.fn(),
   methodError: null as { message: string } | null,
+  matched: [{ id: "fund-1" }] as { id: string }[],
   router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() },
 }));
 
@@ -34,7 +35,7 @@ vi.mock("@/lib/supabase/client", () => ({
         eq: () => chain,
         in: () => Promise.resolve({ error: null }),
         then: (resolve: (r: unknown) => unknown) =>
-          Promise.resolve(resolve({ data: [{ id: "fund-1" }], error: null })),
+          Promise.resolve(resolve({ data: db.matched, error: null })),
       };
       return chain;
     },
@@ -113,6 +114,7 @@ function type(id: string, value: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   db.methodError = null;
+  db.matched = [{ id: "fund-1" }];
 });
 
 afterEach(async () => {
@@ -244,6 +246,35 @@ describe("FundForm", () => {
     expect(db.updated).toHaveBeenCalledWith(
       expect.objectContaining({ is_active: true, retire_on: "2027-01-01" })
     );
+  });
+
+  const HINT = "You can reopen it from Hidden from members on the Give page.";
+
+  it("says where to reopen a fund before it is retired, and ties the sentence to Retire fund", async () => {
+    await mount({ canManageGiving: false, fund: storedFund({ is_active: true, retire_on: null }) });
+    const hint = document.getElementById(button("Retire fund").getAttribute("aria-describedby")!);
+    expect(hint?.textContent).toContain(HINT);
+  });
+
+  it("leaves that sentence off a retired fund and off a new one", async () => {
+    await mount({ fund: storedFund({ is_active: false, retire_on: null }) });
+    expect(document.body.textContent).not.toContain(HINT);
+    expect(button("Reopen fund").hasAttribute("aria-describedby")).toBe(false);
+    await act(async () => root?.unmount());
+    await mount();
+    expect(document.body.textContent).not.toContain(HINT);
+  });
+
+  it.each([
+    ["Reopen fund", false, "reopen the fund"],
+    ["Retire fund", true, "retire the fund"],
+  ])("reports a failure and stays on the form when %s changes no row", async (label, is_active, action) => {
+    db.matched = [];
+    await mount({ canManageGiving: false, fund: storedFund({ is_active, retire_on: null }) });
+    await act(async () => button(label).click());
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(action));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(db.router.push).not.toHaveBeenCalled();
   });
 
   describe("a fund waiting on a leader", () => {
