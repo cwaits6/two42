@@ -411,12 +411,18 @@ describe("DELETE /api/serving/signups", () => {
   function cancelAs(
     deleted: unknown[],
     row: Record<string, unknown> = signupRow,
-    can: { lead?: boolean; manages?: boolean; error?: boolean } = {},
+    can: { lead?: boolean; manages?: boolean; error?: boolean; offTeam?: boolean; teamError?: boolean } = {},
   ) {
+    const read = (table: string) => {
+      if (table === "profiles") return { data: me, error: null };
+      if (table !== "team_members") return { data: row, error: null };
+      if (can.teamError) return { data: null, error: { code: "XX000" } };
+      return { data: can.offTeam ? null : { profile_id: "user-1" }, error: null };
+    };
     createClient.mockResolvedValue({
       auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
       from: (table: string) => ({
-        ...chain({ data: table === "profiles" ? me : row, error: null }),
+        ...chain(read(table)),
         delete: () => {
           wholeDelete(table);
           return { eq: () => ({ select: async () => ({ data: deleted, error: null }) }) };
@@ -524,6 +530,40 @@ describe("DELETE /api/serving/signups", () => {
       ]);
       expect(wholeDelete).not.toHaveBeenCalled();
       expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers 403, removes nothing and tells nobody for someone off the team who did not make it", async () => {
+      const writes = ownPartClient({ left: [] });
+
+      const res = await cancelAs([], signupRow, { offTeam: true });
+
+      expect(res.status).toBe(403);
+      expect(writes).toEqual([]);
+      expect(wholeDelete).not.toHaveBeenCalled();
+      expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["whoever made it", { ...signupRow, created_by: "user-1" }, { offTeam: true }],
+      ["the team's lead", signupRow, { offTeam: true, lead: true }],
+      ["someone who manages teams", signupRow, { offTeam: true, manages: true }],
+    ])("removes it for %s, on the team or not", async (_who, row, can) => {
+      const writes = ownPartClient({ left: [] });
+
+      const res = await cancelAs([], row, can);
+
+      expect(res.status).toBe(200);
+      expect(writes).toHaveLength(1);
+    });
+
+    it.each([
+      ["the team", { teamError: true }],
+      ["the caller's permissions", { error: true }],
+    ])("answers 500 and removes nothing when it can't read %s", async (_what, can) => {
+      const writes = ownPartClient({ left: [] });
+
+      expect((await cancelAs([], signupRow, can)).status).toBe(500);
+      expect(writes).toEqual([]);
     });
 
     it("removes nothing when someone turns out to be on it", async () => {

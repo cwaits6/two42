@@ -352,6 +352,25 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Signup not found" }, { status: 404 });
   }
 
+  /** Whether the caller leads the team or manages the group's teams: the two who remove a date for other people. */
+  async function removesForOthers(): Promise<boolean | "failed"> {
+    const team = signup!.teams as unknown as { name: string; group_id: string } | null;
+    const [{ data: lead, error: leadError }, { data: manages, error: managesError }] = await Promise.all([
+      supabase.rpc("is_team_lead", { _team_id: signup!.team_id }),
+      team
+        ? supabase.rpc("has_group_permission", { _group_id: team.group_id, _permission: "teams" })
+        : Promise.resolve({ data: false, error: null }),
+    ]);
+    if (leadError || managesError) {
+      logError("Serving cancel permission lookup failed", leadError ?? managesError, {
+        route: "/api/serving/signups",
+        ids: { signup: signupId },
+      });
+      return "failed";
+    }
+    return lead === true || manages === true;
+  }
+
   // Someone on the date who is not the caller's spouse stays on it: a member
   // cancels their own part and nothing else. Only a team lead or someone who
   // manages teams removes a date other people are on.
@@ -363,8 +382,33 @@ export async function DELETE(request: Request) {
   let emptied = false;
   if ((on ?? []).length === 0) {
     // A sign-up with nobody on it is what an own-part cancel leaves when its
-    // cleanup fails. The delete policy would refuse whoever tries again, so
-    // it is cleared here, after a fresh read confirms nobody is on it.
+    // cleanup fails. The delete policy would refuse whoever tries again unless
+    // they made the sign-up, so it is cleared here, after a fresh read confirms
+    // nobody is on it. Whoever tries again was on the date, so is on the team:
+    // nobody outside the team and the delete policy clears one.
+    if (signup.created_by !== user.id) {
+      const [removes, { data: onTeam, error: onTeamError }] = await Promise.all([
+        removesForOthers(),
+        supabase
+          .from("team_members")
+          .select("profile_id")
+          .eq("team_id", signup.team_id)
+          .eq("org_id", signup.org_id)
+          .eq("profile_id", user.id)
+          .maybeSingle(),
+      ]);
+      if (removes === "failed") return failed();
+      if (onTeamError) {
+        logError("Serving cancel team lookup failed", onTeamError, {
+          route: "/api/serving/signups",
+          ids: { signup: signupId },
+        });
+        return failed();
+      }
+      if (!removes && !onTeam) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
     const cleared = await clearEmptySignup(await createServiceClient(), {
       signupId: signup.id,
       // The org of the sign-up row this caller just read through RLS.
@@ -392,21 +436,9 @@ export async function DELETE(request: Request) {
       }
       emptied = true;
     } else if (signup.created_by === user.id) {
-      const team = signup.teams as unknown as { name: string; group_id: string } | null;
-      const [{ data: lead, error: leadError }, { data: manages, error: managesError }] = await Promise.all([
-        supabase.rpc("is_team_lead", { _team_id: signup.team_id }),
-        team
-          ? supabase.rpc("has_group_permission", { _group_id: team.group_id, _permission: "teams" })
-          : Promise.resolve({ data: false, error: null }),
-      ]);
-      if (leadError || managesError) {
-        logError("Serving cancel permission lookup failed", leadError ?? managesError, {
-          route: "/api/serving/signups",
-          ids: { signup: signupId },
-        });
-        return failed();
-      }
-      if (lead !== true && manages !== true) {
+      const removes = await removesForOthers();
+      if (removes === "failed") return failed();
+      if (!removes) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
     }
