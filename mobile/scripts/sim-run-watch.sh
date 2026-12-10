@@ -109,7 +109,7 @@ GitHub had no Mac to give it. Cancel the run and start it again by hand later, o
 
 $failed
 
-The run's log names the flows that failed, and its \`mobile-screenshots\` artifact has the screens."
+The run's log names the flows that failed, and its \`mobile-screenshots\` artifact, or \`mobile-screenshots-N\` for a part, has the screens."
   found=$((found + 1))
 done <<<"$runs"
 

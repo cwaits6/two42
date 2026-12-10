@@ -1,272 +1,41 @@
 name: Mobile
 
 # The phone app in mobile/ is its own Expo project; nothing in it reaches the
-# web app's build, so its checks run only when it changes, or when a web-app
-# module it copies does (mobile/src/shared/copies.test.ts lists them, and
-# mobile/src/data/types.test.ts pins the row shapes to lib/types.ts, the
-# files it imports and the prayer routes' types), or when the push sender
-# does (mobile/src/push/payloads.test.ts compares its payload type with the
-# app's).
+# web app's build. Its checks run when it changes, and when anything changes
+# under a folder it copies from or compares itself with: the web-app modules
+# mobile/src/shared/copies.test.ts lists, the row shapes
+# mobile/src/data/types.test.ts pins, the push sender
+# mobile/src/push/payloads.test.ts reads, and the seed the demo data follows.
+# The folders are listed whole, so a new copy needs no line here; a change
+# under them alone starts only the Linux checks, never a simulator.
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]
-    # "[groupId]" in a path filter is a set of characters, not a folder name, so that folder is written as *.
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
-      - "app/(auth)/_components/passwordRules.ts"
-      - "app/admin/families/householdForm.ts"
-      - "app/admin/invite/csv.ts"
-      - "app/admin/members/memberRoles.ts"
-      - "app/admin/members/memberRows.ts"
-      - "app/api/groups/*/members/without-account/response.ts"
-      - "app/api/household/householdUpdates.ts"
-      - "app/g/*/about/edit/aboutChanges.ts"
-      - "app/g/*/calendar/*/edit/DeleteEventDialog.tsx"
-      - "app/g/*/lectures/lessonDraft.ts"
-      - "app/g/*/prayer/requests/route.ts"
-      - "app/g/*/settings/details/CalendarSubscriptionCard.tsx"
-      - "app/g/*/settings/details/detailsChanges.ts"
-      - "app/g/*/settings/invites/InviteLinksManager.tsx"
-      - "app/g/*/settings/labels/LabelsManager.tsx"
-      - "app/g/*/settings/labels/labelForm.ts"
-      - "app/g/*/settings/teams/DeleteTeamDialog.tsx"
-      - "app/g/*/settings/teams/IconPicker.tsx"
-      - "app/g/*/settings/teams/ServingStats.tsx"
-      - "app/g/*/settings/teams/TeamsManager.tsx"
-      - "app/join/family/*/joinVerdict.ts"
-      - "components/admin/OrgGroupControls.tsx"
-      - "components/admin/TimezoneSettings.tsx"
-      - "components/admin/adminSearch.ts"
-      - "components/admin/groupLeaders.ts"
-      - "components/directory/celebrations.ts"
-      - "components/directory/genderFilter.ts"
-      - "components/directory/householdPeople.ts"
-      - "components/directory/liveDetails.ts"
-      - "components/directory/ownEntry.ts"
-      - "components/directory/roster/MemberWithoutAccountFields.tsx"
-      - "components/directory/rosterFilter.ts"
-      - "components/directory/scope.ts"
-      - "components/directory/tabs/MembersTab.tsx"
-      - "components/directory/utils.ts"
-      - "components/events/MeetingFieldsSection.tsx"
-      - "components/events/calendarViewState.ts"
-      - "components/events/eventTimes.ts"
-      - "components/events/weekGrid.ts"
-      - "components/household/SuggestedChildren.tsx"
-      - "components/prayer/PrayerThread.tsx"
-      - "components/profile/ProfileForm.tsx"
-      - "components/profile/birthday.ts"
-      - "components/serving/EmailTeamButton.tsx"
-      - "components/serving/ServingSettingsDialog.tsx"
-      - "components/serving/TeamRoster.tsx"
-      - "components/supperClub/HostingFields.tsx"
-      - "components/supperClub/TablesEditor.tsx"
-      - "lib/account/deletionCopy.ts"
-      - "lib/admin/requestsWaiting.ts"
-      - "lib/analytics/recordUsage.ts"
-      - "lib/analytics/usage.ts"
-      - "lib/announcements.ts"
-      - "lib/auth/signOutOtherSessions.ts"
-      - "lib/avatarCrop.ts"
-      - "lib/branding.ts"
-      - "lib/calendar/sharing.ts"
-      - "lib/contrast.ts"
-      - "lib/email/address.ts"
-      - "lib/errorCopy.ts"
-      - "lib/events/reminders.ts"
-      - "lib/events/replies.ts"
-      - "lib/giving/funds.ts"
-      - "lib/giving/methods.ts"
-      - "lib/grade.ts"
-      - "lib/groups/active.ts"
-      - "lib/groups/creation.ts"
-      - "lib/groups/groupHome.ts"
-      - "lib/groups/invites.ts"
-      - "lib/groups/joining.ts"
-      - "lib/groups/lastLeader.ts"
-      - "lib/groups/permissions.ts"
-      - "lib/groups/roleShortcuts.ts"
-      - "lib/groups/settings.ts"
-      - "lib/household.ts"
-      - "lib/integrations/records/labels.ts"
-      - "lib/integrations/records/livePlan.ts"
-      - "lib/lessons.ts"
-      - "lib/log/core.ts"
-      - "lib/meetings.ts"
-      - "lib/members/invite-form.ts"
-      - "lib/members/inviteLimits.ts"
-      - "lib/nameField.ts"
-      - "lib/names.ts"
-      - "lib/prayer/board.ts"
-      - "lib/prayer/comments.ts"
-      - "lib/prayer/requests.ts"
-      - "lib/prayer/retention.ts"
-      - "lib/prayer/wallRow.ts"
-      - "lib/profileColumns.ts"
-      - "lib/recurrence.ts"
-      - "lib/roles.ts"
-      - "lib/sanitize.ts"
-      - "lib/serving/bookingOutcome.ts"
-      - "lib/serving/dates.ts"
-      - "lib/serving/display.ts"
-      - "lib/serving/reminders.ts"
-      - "lib/storage/paths.ts"
-      - "lib/supabase/database.types.ts"
-      - "lib/supabase/fetchAll.ts"
-      - "lib/supperClub/attention.ts"
-      - "lib/supperClub/bringList.ts"
-      - "lib/supperClub/dates.ts"
-      - "lib/supperClub/emailOutcome.ts"
-      - "lib/supperClub/history.ts"
-      - "lib/supperClub/labels.ts"
-      - "lib/supperClub/rotationTitle.ts"
-      - "lib/supperClub/rotationValues.ts"
-      - "lib/supperClub/shuffle.ts"
-      - "lib/time/datetimeLocal.ts"
-      - "lib/time/zone.ts"
-      - "lib/types.ts"
-      - "supabase/functions/_shared/address-case.ts"
-      - "supabase/functions/_shared/event-reminder-schedule.ts"
-      - "supabase/functions/_shared/expo-push.ts"
-      - "supabase/functions/_shared/name-case.ts"
-      - "supabase/functions/_shared/records-copy.ts"
-      - "supabase/functions/_shared/records-households.ts"
-      - "supabase/functions/_shared/relationships.ts"
-      - "supabase/functions/_shared/supper-labels.ts"
+      - "app/**"
+      - "components/**"
+      - "lib/**"
+      - "supabase/functions/_shared/**"
       - "supabase/seed.sql"
   push:
     branches: [main]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
-      - "app/(auth)/_components/passwordRules.ts"
-      - "app/admin/families/householdForm.ts"
-      - "app/admin/invite/csv.ts"
-      - "app/admin/members/memberRoles.ts"
-      - "app/admin/members/memberRows.ts"
-      - "app/api/groups/*/members/without-account/response.ts"
-      - "app/api/household/householdUpdates.ts"
-      - "app/g/*/about/edit/aboutChanges.ts"
-      - "app/g/*/calendar/*/edit/DeleteEventDialog.tsx"
-      - "app/g/*/lectures/lessonDraft.ts"
-      - "app/g/*/prayer/requests/route.ts"
-      - "app/g/*/settings/details/CalendarSubscriptionCard.tsx"
-      - "app/g/*/settings/details/detailsChanges.ts"
-      - "app/g/*/settings/invites/InviteLinksManager.tsx"
-      - "app/g/*/settings/labels/LabelsManager.tsx"
-      - "app/g/*/settings/labels/labelForm.ts"
-      - "app/g/*/settings/teams/DeleteTeamDialog.tsx"
-      - "app/g/*/settings/teams/IconPicker.tsx"
-      - "app/g/*/settings/teams/ServingStats.tsx"
-      - "app/g/*/settings/teams/TeamsManager.tsx"
-      - "app/join/family/*/joinVerdict.ts"
-      - "components/admin/OrgGroupControls.tsx"
-      - "components/admin/TimezoneSettings.tsx"
-      - "components/admin/adminSearch.ts"
-      - "components/admin/groupLeaders.ts"
-      - "components/directory/celebrations.ts"
-      - "components/directory/genderFilter.ts"
-      - "components/directory/householdPeople.ts"
-      - "components/directory/liveDetails.ts"
-      - "components/directory/ownEntry.ts"
-      - "components/directory/roster/MemberWithoutAccountFields.tsx"
-      - "components/directory/rosterFilter.ts"
-      - "components/directory/scope.ts"
-      - "components/directory/tabs/MembersTab.tsx"
-      - "components/directory/utils.ts"
-      - "components/events/MeetingFieldsSection.tsx"
-      - "components/events/calendarViewState.ts"
-      - "components/events/eventTimes.ts"
-      - "components/events/weekGrid.ts"
-      - "components/household/SuggestedChildren.tsx"
-      - "components/prayer/PrayerThread.tsx"
-      - "components/profile/ProfileForm.tsx"
-      - "components/profile/birthday.ts"
-      - "components/serving/EmailTeamButton.tsx"
-      - "components/serving/ServingSettingsDialog.tsx"
-      - "components/serving/TeamRoster.tsx"
-      - "components/supperClub/HostingFields.tsx"
-      - "components/supperClub/TablesEditor.tsx"
-      - "lib/account/deletionCopy.ts"
-      - "lib/admin/requestsWaiting.ts"
-      - "lib/analytics/recordUsage.ts"
-      - "lib/analytics/usage.ts"
-      - "lib/announcements.ts"
-      - "lib/auth/signOutOtherSessions.ts"
-      - "lib/avatarCrop.ts"
-      - "lib/branding.ts"
-      - "lib/calendar/sharing.ts"
-      - "lib/contrast.ts"
-      - "lib/email/address.ts"
-      - "lib/errorCopy.ts"
-      - "lib/events/reminders.ts"
-      - "lib/events/replies.ts"
-      - "lib/giving/funds.ts"
-      - "lib/giving/methods.ts"
-      - "lib/grade.ts"
-      - "lib/groups/active.ts"
-      - "lib/groups/creation.ts"
-      - "lib/groups/groupHome.ts"
-      - "lib/groups/invites.ts"
-      - "lib/groups/joining.ts"
-      - "lib/groups/lastLeader.ts"
-      - "lib/groups/permissions.ts"
-      - "lib/groups/roleShortcuts.ts"
-      - "lib/groups/settings.ts"
-      - "lib/household.ts"
-      - "lib/integrations/records/labels.ts"
-      - "lib/integrations/records/livePlan.ts"
-      - "lib/lessons.ts"
-      - "lib/log/core.ts"
-      - "lib/meetings.ts"
-      - "lib/members/invite-form.ts"
-      - "lib/members/inviteLimits.ts"
-      - "lib/nameField.ts"
-      - "lib/names.ts"
-      - "lib/prayer/board.ts"
-      - "lib/prayer/comments.ts"
-      - "lib/prayer/requests.ts"
-      - "lib/prayer/retention.ts"
-      - "lib/prayer/wallRow.ts"
-      - "lib/profileColumns.ts"
-      - "lib/recurrence.ts"
-      - "lib/roles.ts"
-      - "lib/sanitize.ts"
-      - "lib/serving/bookingOutcome.ts"
-      - "lib/serving/dates.ts"
-      - "lib/serving/display.ts"
-      - "lib/serving/reminders.ts"
-      - "lib/storage/paths.ts"
-      - "lib/supabase/database.types.ts"
-      - "lib/supabase/fetchAll.ts"
-      - "lib/supperClub/attention.ts"
-      - "lib/supperClub/bringList.ts"
-      - "lib/supperClub/dates.ts"
-      - "lib/supperClub/emailOutcome.ts"
-      - "lib/supperClub/history.ts"
-      - "lib/supperClub/labels.ts"
-      - "lib/supperClub/rotationTitle.ts"
-      - "lib/supperClub/rotationValues.ts"
-      - "lib/supperClub/shuffle.ts"
-      - "lib/time/datetimeLocal.ts"
-      - "lib/time/zone.ts"
-      - "lib/types.ts"
-      - "supabase/functions/_shared/address-case.ts"
-      - "supabase/functions/_shared/event-reminder-schedule.ts"
-      - "supabase/functions/_shared/expo-push.ts"
-      - "supabase/functions/_shared/name-case.ts"
-      - "supabase/functions/_shared/records-copy.ts"
-      - "supabase/functions/_shared/records-households.ts"
-      - "supabase/functions/_shared/relationships.ts"
-      - "supabase/functions/_shared/supper-labels.ts"
+      - "app/**"
+      - "components/**"
+      - "lib/**"
+      - "supabase/functions/_shared/**"
       - "supabase/seed.sql"
   # A pull request that changes the app runs a short simulator check on every
-  # push; adding the ios-screenshots label starts one too. The full set of
-  # screen shapes, every role, and the dark-mode and largest-text repeats run
-  # nightly on main, on request, and before each TestFlight build (called
-  # from mobile-testflight.yml), split across five simulator jobs.
+  # push, in one job or three; adding the ios-screenshots label starts one
+  # too. The full set of screen shapes, every role, and the dark-mode and
+  # largest-text repeats run nightly on main, on request, and before each
+  # TestFlight build (called from mobile-testflight.yml), split across five
+  # simulator jobs.
   # The second schedule runs only the watch job. GitHub starts this
   # repository's scheduled runs hours late, so the watch runs often.
   schedule:
@@ -357,12 +126,15 @@ jobs:
           EXPO_PUBLIC_API_URL: https://two42.io
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
-  # Whether a pull request changes the app itself. The web-app modules the
-  # path filter lists keep the Linux checks above honest, but the app never
-  # imports them, so a pull request touching only those skips the macOS run.
+  # Whether a pull request changes the app itself, and how many simulator jobs
+  # its flows are worth. The web folders the path filter lists keep the Linux
+  # checks above honest, but the app never imports them, so a pull request
+  # touching only those skips the macOS run.
   app-changes:
     name: Mobile app changes
-    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -370,13 +142,16 @@ jobs:
         working-directory: .
     outputs:
       app: ${{ steps.diff.outputs.app }}
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            mobile/.maestro
 
       - name: List the app paths the pull request changes
         id: diff
@@ -388,13 +163,32 @@ jobs:
           if [ -n "$paths" ]; then app=true; else app=false; fi
           echo "app=$app" >>"$GITHUB_OUTPUT"
 
+      # The same lists the simulator job makes, so the count here is of the
+      # flows it will run. [0] is one job with no part.
+      - name: Count the simulator jobs the changed paths are worth
+        id: parts
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths" ||
+            rm -f "$RUNNER_TEMP/changed-paths"
+          git diff --name-only --no-renames --diff-filter=A "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/added-paths" ||
+            rm -f "$RUNNER_TEMP/added-paths"
+          count=$(mobile/.maestro/run-devices.sh --changed "$RUNNER_TEMP/changed-paths" \
+            --added "$RUNNER_TEMP/added-paths" --parts 3) || count=1
+          echo "simulator jobs: $count"
+          if [ "$count" = 3 ]; then parts="[1, 2, 3]"; else parts="[0]"; fi
+          echo "parts=$parts" >>"$GITHUB_OUTPUT"
+
   # Three kinds of run share this job, so the build is written once:
   # - A pull request that changes the app, on every push, or one given the
   #   ios-screenshots label: one standard iPhone and only the flows the
   #   changed paths call for (the table in mobile/.maestro/run-devices.sh and
   #   the rows in mobile/.maestro/paths/),
   #   each once, the multi-role groups as a leader only, at the default text
-  #   size in light mode.
+  #   size in light mode. More than six flow runs split into three jobs that
+  #   run at once (run-devices.sh --shard K/3); fewer run as one. The
+  #   simulator-result job below is the one result for the pull request.
   # - A push to main: the build alone, no flows, to save the caches where
   #   every pull request can restore them. It ends early when the .app for
   #   this native code is already saved.
@@ -403,8 +197,8 @@ jobs:
   #   largest-text repeats, split into five parts (run-devices.sh --shard).
   #   A failure opens or updates one issue; only a TestFlight build waits on
   #   it.
-  # A pull request and each nightly part restore the .app main built from the
-  # same native code and replace only its JavaScript; with none saved, each
+  # Each of a pull request's jobs and each nightly part restore the .app main
+  # built from the same native code and replace only its JavaScript; with none saved, each
   # builds the app. A pull request restores caches saved on its own branch or
   # on main, and nothing else, so what main saves is what a new pull request
   # starts from.
@@ -417,7 +211,7 @@ jobs:
   # shape gets 120 and a part 150. Time spent waiting for a runner does not
   # count.
   simulator:
-    name: ${{ matrix.shard != 0 && format('Mobile iOS screenshots on every screen shape, part {0} of 5', matrix.shard) || github.event_name == 'pull_request' && 'Mobile iOS simulator smoke test' || 'Mobile iOS simulator build for the caches' }}
+    name: ${{ matrix.shard != 0 && (inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('Mobile iOS screenshots on every screen shape, part {0} of 5', matrix.shard) || matrix.shard != 0 && format('Mobile iOS simulator flows, part {0} of 3', matrix.shard) || github.event_name == 'pull_request' && 'Mobile iOS simulator flows' || 'Mobile iOS simulator build for the caches' }}
     needs: app-changes
     if: >-
       !cancelled() && github.event.schedule != '41 */4 * * *' && !inputs.watch && (
@@ -434,9 +228,14 @@ jobs:
         # 0 is one job with no part; the full run splits in five. Changing
         # the 5 here, in SHAPES and in the name is all another count takes.
         # A run called from TestFlight has the caller's event name.
-        shard: ${{ fromJSON((inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3, 4, 5]' || '[0]') }}
+        # A pull request's parts come from app-changes: [0], or three parts,
+        # whose 3 is also in PART, in the name and in app-changes.
+        shard: ${{ fromJSON((inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3, 4, 5]' || needs.app-changes.outputs.parts || '[0]') }}
     env:
-      SHAPES: ${{ matrix.shard != 0 && format('--shard {0}/5', matrix.shard) || '' }}
+      # The full run's part, which also picks the shapes; empty otherwise.
+      SHAPES: ${{ matrix.shard != 0 && (inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('--all --shard {0}/5', matrix.shard) || '' }}
+      # A pull request's part of the flows its changed paths choose.
+      PART: ${{ matrix.shard != 0 && !(inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('--shard {0}/3', matrix.shard) || '' }}
       # The fixture backend: a simulator build with no database to sign in to.
       # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
       EXPO_PUBLIC_DEMO_MODE: "1"
@@ -459,11 +258,12 @@ jobs:
           fetch-depth: 0
 
       # The first boot of a new simulator takes about ten minutes; started
-      # here, it overlaps everything up to the flows.
+      # here, it overlaps everything up to the flows. PART is left out: every
+      # part of a pull request runs on the one standard iPhone.
       - name: Start the first simulator
         if: github.event_name != 'push'
         run: |
-          # shellcheck disable=SC2086 # SHAPES is empty or one flag
+          # shellcheck disable=SC2086 # SHAPES is empty or flags
           .maestro/run-devices.sh $SHAPES --boot "$RUNNER_TEMP/prebooted"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -687,8 +487,8 @@ jobs:
       - name: Run the simulator flows
         if: github.event_name != 'push'
         run: |
-          # shellcheck disable=SC2086 # SHAPES is empty or one flag
-          .maestro/run-devices.sh $SHAPES --changed "$RUNNER_TEMP/changed-paths" \
+          # shellcheck disable=SC2086 # SHAPES and PART are empty or flags
+          .maestro/run-devices.sh $SHAPES $PART --changed "$RUNNER_TEMP/changed-paths" \
             --added "$RUNNER_TEMP/added-paths" \
             --prebooted "$RUNNER_TEMP/prebooted" \
             "$RUNNER_TEMP/sim-app/two42.app" \
@@ -702,6 +502,26 @@ jobs:
           path: ${{ runner.temp }}/screens
           if-no-files-found: warn
           retention-days: 30
+
+  # The one result for a pull request's simulator check, whether it ran as one
+  # job or three: it fails unless every one passed. Skipped when no simulator
+  # job ran.
+  simulator-result:
+    name: Mobile iOS simulator smoke test
+    needs: [app-changes, simulator]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.simulator.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Report whether every simulator job passed
+        env:
+          RESULT: ${{ needs.simulator.result }}
+        run: |
+          echo "simulator jobs: $RESULT"
+          [ "$RESULT" = success ]
 
   # A full run that fails, times out or is cancelled is reported, not
   # blocking: one open issue collects them. It runs once after every part has

@@ -2,6 +2,8 @@ import { join, relative } from "path";
 import { readFileSync } from "fs";
 import ts from "typescript";
 
+import { unwatched } from "../workflowPaths";
+
 const MOBILE = join(__dirname, "types.ts");
 const REPO = join(__dirname, "..", "..", "..");
 const WEB = join(REPO, "lib", "types.ts");
@@ -91,9 +93,6 @@ function mismatches(mine: ts.Type, theirs: ts.Type, appFields: string[] = []): s
 const mobile = exportsOf(MOBILE);
 const web = exportsOf(WEB);
 
-/** The path a workflow's `paths:` filter lists for a file: a "[param]" folder would read as a set of characters, so it is "*". */
-const workflowPath = (owner: string) => owner.replace(/\[[^\]/]+\]/g, "*");
-
 function sourceOf(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2022, true);
 }
@@ -166,13 +165,12 @@ describe("row shapes copied from the web app's lib/types.ts", () => {
   );
 
   it("runs the mobile checks when any file the web types load changes", () => {
-    const workflow = readFileSync(join(REPO, ".github/workflows/mobile.yml"), "utf8");
     const owners = program
       .getSourceFiles()
       .map((file) => relative(REPO, file.fileName))
       .filter((path) => !path.startsWith("..") && !path.startsWith("mobile/") && !path.includes("node_modules"));
     expect(owners).toEqual(expect.arrayContaining(["lib/types.ts", "lib/prayer/requests.ts", "lib/prayer/comments.ts"]));
-    expect(owners.filter((owner) => workflow.split(`- "${owner}"`).length !== 3)).toEqual([]);
+    expect(unwatched(owners)).toEqual([]);
   });
 
   it("PrayerBoard matches the prayer route's PrayerWall", () => {
@@ -193,9 +191,6 @@ describe("row shapes copied from the web app's lib/types.ts", () => {
   });
 
   it("runs the mobile checks when the prayer route's types change", () => {
-    const workflow = readFileSync(join(REPO, ".github/workflows/mobile.yml"), "utf8");
-    for (const owner of [PRAYER_WALL.route, PRAYER_WALL.board]) {
-      expect([owner, workflow.split(`- "${workflowPath(owner)}"`).length]).toEqual([owner, 3]);
-    }
+    expect(unwatched([PRAYER_WALL.route, PRAYER_WALL.board])).toEqual([]);
   });
 });
