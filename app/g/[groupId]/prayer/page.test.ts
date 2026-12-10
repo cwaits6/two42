@@ -13,8 +13,11 @@ let prayerTeam: { id: string; name: string } | null | "fails";
 
 function query(table: string) {
   const record = (method: string, args: unknown[] = []) => calls.push({ table, method, args });
+  let window: [number, number] | null = null;
+  const page = (read: Read): Read =>
+    window && read.data ? { ...read, data: read.data.slice(window[0], window[1] + 1) } : read;
   const chain: Record<string, unknown> = {
-    then: (resolve: (r: Read) => unknown) => Promise.resolve(resolve(reads[table])),
+    then: (resolve: (r: Read) => unknown) => Promise.resolve(resolve(page(reads[table]))),
     single: () => {
       record("single");
       return Promise.resolve({ data: { org_id: ORG, role: "member", first_name: "Ada" }, error: null });
@@ -23,6 +26,7 @@ function query(table: string) {
   for (const method of ["select", "eq", "in", "or", "is", "order", "range", "returns", "insert", "update", "upsert", "delete"]) {
     chain[method] = (...args: unknown[]) => {
       record(method, args);
+      if (method === "range") window = [args[0] as number, args[1] as number];
       return chain;
     };
   }

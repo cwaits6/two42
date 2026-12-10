@@ -115,7 +115,16 @@ export async function loadRotationData(supabase: Client, rotationId: string): Pr
   const [dates, parties, members, addresses, notes, tables, unavailable, seats, suppers] = await Promise.all([
     supabase.from("supper_rotation_dates").select("id, starts_at").eq("rotation_id", rotationId).order("starts_at"),
     supabase.from("supper_parties").select("*").eq("rotation_id", rotationId).order("created_at"),
-    supabase.from("supper_party_members").select("party_id, profile_id").eq("rotation_id", rotationId).order("created_at"),
+    fetchAll((from, to) =>
+      supabase
+        .from("supper_party_members")
+        .select("party_id, profile_id")
+        .eq("rotation_id", rotationId)
+        .order("created_at")
+        .order("party_id")
+        .order("profile_id")
+        .range(from, to)
+    ),
     supabase
       .from("supper_party_addresses")
       .select("party_id, address_line1, address_line2, city, state, postal_code")
@@ -205,7 +214,9 @@ export async function loadRotationData(supabase: Client, rotationId: string): Pr
  */
 export async function loadGroupPeople(supabase: Client, groupId: string): Promise<Person[] | null> {
   const members = readList(
-    await supabase.from("group_members").select("profile_id").eq("group_id", groupId),
+    await fetchAll((from, to) =>
+      supabase.from("group_members").select("profile_id").eq("group_id", groupId).order("profile_id").range(from, to)
+    ),
     "Supper club group members"
   );
   if (!members) return null;
@@ -216,20 +227,33 @@ export async function loadGroupPeople(supabase: Client, groupId: string): Promis
   );
 }
 
+// The ids go in the request's address, which has a length limit well below
+// what a large group's list needs; each read also stays under the row limit.
+const IDS_PER_READ = 100;
+
+type PersonRow = Pick<
+  Tables<"profiles">,
+  "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "family_id" | "role" | "has_login"
+>;
+
 export async function loadPeople(
   supabase: Client,
   ids: string[],
   { withSignInOnly = false }: { withSignInOnly?: boolean } = {}
 ): Promise<Person[] | null> {
-  if (ids.length === 0) return [];
-  const rows = readList(
-    await supabase
-      .from("profiles")
-      .select("id, first_name, last_name, preferred_name, suffix, family_id, role, has_login")
-      .in("id", [...new Set(ids)]),
-    "Supper club names"
-  );
-  if (!rows) return null;
+  const unique = [...new Set(ids)];
+  const rows: PersonRow[] = [];
+  for (let i = 0; i < unique.length; i += IDS_PER_READ) {
+    const chunk = readList(
+      await supabase
+        .from("profiles")
+        .select("id, first_name, last_name, preferred_name, suffix, family_id, role, has_login")
+        .in("id", unique.slice(i, i + IDS_PER_READ)),
+      "Supper club names"
+    );
+    if (!chunk) return null;
+    rows.push(...chunk);
+  }
   return rows
     .filter((p) => p.role !== "pending" && (!withSignInOnly || p.has_login !== false))
     .map((p) => ({

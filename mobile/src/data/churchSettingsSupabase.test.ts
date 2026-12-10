@@ -17,7 +17,7 @@ import {
   saveStewardsCanManage,
   saveTimeZone,
 } from "./churchSettingsSupabase";
-import { failed, has, ok, recordingClient, type Statement } from "./recordingClient";
+import { failed, has, ok, pagingClient, type Statement } from "./recordingClient";
 import type { Viewer } from "./types";
 
 jest.mock("@/config", () => ({ webUrl: (p: string) => `https://two42.io${p}` }));
@@ -48,7 +48,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe("readChurchSettings", () => {
   it("reads the church's own row and its giving setting, as the web's page shows them", async () => {
-    const { client, statements } = recordingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : ok({ value: "admins" })));
+    const { client, statements } = pagingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : ok({ value: "admins" })));
     await expect(readChurchSettings(client, viewer)).resolves.toEqual({
       directoryOrgWide: true,
       groups: { discoveryOn: true, policy: "admins" },
@@ -64,7 +64,7 @@ describe("readChurchSettings", () => {
   });
 
   it("reads no period as keeping prayer requests, and no giving row as members managing funds", async () => {
-    const { client } = recordingClient((s) =>
+    const { client } = pagingClient((s) =>
       s.table === "organizations" ? ok({ ...ORG_ROW, directory_visibility: "shared_groups", prayer_request_retention_months: null }) : ok(null),
     );
     const read = await readChurchSettings(client, viewer);
@@ -74,19 +74,19 @@ describe("readChurchSettings", () => {
   });
 
   it("fails each section on its own read, never guessing a value", async () => {
-    const { client } = recordingClient((s) => (s.table === "organizations" ? failed() : ok({ value: "stewards" })));
+    const { client } = pagingClient((s) => (s.table === "organizations" ? failed() : ok({ value: "stewards" })));
     const read = await readChurchSettings(client, viewer);
     expect(read).toMatchObject({ directoryOrgWide: null, groups: null, timeZone: null, prayerRetention: null, stewardsCanManage: true });
     expect(Object.keys(read.failed).sort()).toEqual(["directory", "groups", "prayer", "timeZone"]);
 
-    const giving = recordingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : failed()));
+    const giving = pagingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : failed()));
     const second = await readChurchSettings(giving.client, viewer);
     expect(second.stewardsCanManage).toBeNull();
     expect(Object.keys(second.failed)).toEqual(["giving"]);
   });
 
   it("shows an unknown prayer period as a failure rather than as off", async () => {
-    const { client } = recordingClient((s) => (s.table === "organizations" ? ok({ ...ORG_ROW, prayer_request_retention_months: 3 }) : ok(null)));
+    const { client } = pagingClient((s) => (s.table === "organizations" ? ok({ ...ORG_ROW, prayer_request_retention_months: 3 }) : ok(null)));
     const read = await readChurchSettings(client, viewer);
     expect(read.prayerRetention).toBeNull();
     expect(read.failed.prayer).toBeDefined();
@@ -106,7 +106,7 @@ describe("saving a setting", () => {
   ];
 
   it.each(saves)("writes the web's column for %s on the church's own row, and reads it back", async (_name, save, table, values) => {
-    const { client, statements } = recordingClient(() => ok([{ id: "o1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "o1" }]));
     await expect(save(client)).resolves.toEqual({ ok: true });
     expect(statements).toHaveLength(1);
     const [s] = statements as [Statement];
@@ -116,17 +116,17 @@ describe("saving a setting", () => {
   });
 
   it.each(saves)("treats a %s write that matched no row as refused, in the web's words", async (_name, save, _table, _values, message) => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     await expect(save(client)).resolves.toEqual({ ok: false, message });
   });
 
   it.each(saves)("treats a %s write the database refused as refused", async (_name, save, _table, _values, message) => {
-    const { client } = recordingClient(() => failed("42501"));
+    const { client } = pagingClient(() => failed("42501"));
     await expect(save(client)).resolves.toEqual({ ok: false, message });
   });
 
   it("updates the giving row, never inserting one, and reads it back", async () => {
-    const { client, statements } = recordingClient(() => ok([{ key: "giving_manage_mode" }]));
+    const { client, statements } = pagingClient(() => ok([{ key: "giving_manage_mode" }]));
     await expect(saveStewardsCanManage(client, viewer, false)).resolves.toEqual({ ok: true });
     const [s] = statements as [Statement];
     expect([s.table, s.op, (s.values as { value: string }).value, s.columns]).toEqual(["site_settings", "update", "admins", "key"]);
@@ -134,33 +134,33 @@ describe("saving a setting", () => {
     expect(has(s, "eq", "org_id", "o1")).toBe(true);
     expect(has(s, "eq", "key", "giving_manage_mode")).toBe(true);
 
-    const none = recordingClient(() => ok([]));
+    const none = pagingClient(() => ok([]));
     await expect(saveStewardsCanManage(none.client, viewer, true)).resolves.toEqual({ ok: false, message: "Couldn't update the setting. Try again." });
   });
 });
 
 describe("readChurchUsage", () => {
   it("reads the church's totals for the chosen period", async () => {
-    const { client, statements } = recordingClient(() => ok([{ kind: "view", pattern: "/directory", total: "12" }]));
+    const { client, statements } = pagingClient(() => ok([{ kind: "view", pattern: "/directory", total: "12" }]));
     await expect(readChurchUsage(client, viewer, 7)).resolves.toEqual([{ kind: "view", pattern: "/directory", total: 12 }]);
     expect(statements[0]).toMatchObject({ table: "usage_count_totals", op: "rpc", values: { _org_id: "o1", _days: 7 } });
   });
 
   it("fails rather than show no usage", async () => {
-    const { client } = recordingClient(() => failed());
+    const { client } = pagingClient(() => failed());
     await expect(readChurchUsage(client, viewer, 30)).rejects.toBeInstanceOf(ReadError);
   });
 });
 
 describe("readChurchMemberEmails", () => {
   it("reads every account's address, lowercased", async () => {
-    const { client, statements } = recordingClient(() => ok([{ profile_id: "p1", email: "Ana@Example.com" }, { profile_id: "p2", email: null }]));
+    const { client, statements } = pagingClient(() => ok([{ profile_id: "p1", email: "Ana@Example.com" }, { profile_id: "p2", email: null }]));
     await expect(readChurchMemberEmails(client)).resolves.toEqual(new Set(["ana@example.com"]));
     expect(statements[0].table).toBe("admin_member_emails");
   });
 
   it("fails rather than mark nobody as joined", async () => {
-    const { client } = recordingClient(() => failed());
+    const { client } = pagingClient(() => failed());
     await expect(readChurchMemberEmails(client)).rejects.toBeInstanceOf(ReadError);
   });
 });

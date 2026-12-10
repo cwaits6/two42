@@ -11,7 +11,7 @@ import {
   saveListedPerson,
 } from "./churchAdminHouseholds";
 import type { HouseholdPayload, ListedPersonInput } from "./churchHouseholdsBackend";
-import { failed, has, ok, recordingClient } from "./recordingClient";
+import { failed, has, ok, pagingClient } from "./recordingClient";
 import type { Viewer } from "./types";
 
 jest.mock("@/config", () => ({ webUrl: (p: string) => `https://two42.io${p}` }));
@@ -70,7 +70,7 @@ function respond(status: number, body: unknown) {
 
 describe("readAdminHouseholds", () => {
   it("reads the church's households with the members whose profile names each, never an address", async () => {
-    const { client, statements } = recordingClient((s) =>
+    const { client, statements } = pagingClient((s) =>
       s.table === "family_units"
         ? ok([row("h1", "Lee"), row("h2", "Okafor")])
         : ok([{ id: "p1", first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null, family_id: "h1" }]),
@@ -87,14 +87,14 @@ describe("readAdminHouseholds", () => {
   });
 
   it("throws a failed read instead of showing a short list", async () => {
-    const { client } = recordingClient((s) => (s.table === "profiles" ? failed() : ok([])));
+    const { client } = pagingClient((s) => (s.table === "profiles" ? failed() : ok([])));
     await expect(readAdminHouseholds(client, viewer)).rejects.toBeInstanceOf(ReadError);
   });
 });
 
 describe("readAdminHousehold", () => {
   it("reads one household, its members and the people listed without an account", async () => {
-    const { client, statements } = recordingClient((s) =>
+    const { client, statements } = pagingClient((s) =>
       s.table === "family_units"
         ? ok(row("h1", "Lee"))
         : s.table === "profiles"
@@ -108,25 +108,25 @@ describe("readAdminHousehold", () => {
   });
 
   it("is null for a household the church doesn't have", async () => {
-    const { client } = recordingClient((s) => (s.table === "family_units" ? ok(null) : ok([])));
+    const { client } = pagingClient((s) => (s.table === "family_units" ? ok(null) : ok([])));
     expect(await readAdminHousehold(client, viewer, "h9")).toBeNull();
   });
 
   it("throws when the people listed without an account can't be read", async () => {
-    const { client } = recordingClient((s) => (s.table === "family_members" ? failed() : s.table === "family_units" ? ok(row("h1", "Lee")) : ok([])));
+    const { client } = pagingClient((s) => (s.table === "family_members" ? failed() : s.table === "family_units" ? ok(row("h1", "Lee")) : ok([])));
     await expect(readAdminHousehold(client, viewer, "h1")).rejects.toBeInstanceOf(ReadError);
   });
 });
 
 describe("saveAdminHousehold", () => {
   it("adds a household in the church and returns its id", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "h3" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "h3" }]));
     expect(await saveAdminHousehold(client, viewer, null, payload)).toEqual({ ok: true, id: "h3" });
     expect(statements[0]).toEqual(expect.objectContaining({ table: "family_units", op: "insert", values: { ...payload, org_id: "o1" }, columns: "id" }));
   });
 
   it("saves an existing household and checks it landed", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "h1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "h1" }]));
     expect(await saveAdminHousehold(client, viewer, "h1", payload)).toEqual({ ok: true, id: "h1" });
     expect(statements[0].op).toBe("update");
     expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
@@ -134,21 +134,21 @@ describe("saveAdminHousehold", () => {
   });
 
   it("fails a save that touched no row, as the web says it", async () => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     expect(await saveAdminHousehold(client, viewer, "h1", payload)).toEqual({ ok: false, message: "Couldn't save the household. Try again." });
   });
 });
 
 describe("deleteAdminHousehold", () => {
   it("deletes the household in the church", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "h1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "h1" }]));
     expect(await deleteAdminHousehold(client, viewer, "h1")).toEqual({ ok: true });
     expect(statements[0]).toEqual(expect.objectContaining({ table: "family_units", op: "delete", columns: "id" }));
     expect(has(statements[0], "eq", "org_id", "o1")).toBe(true);
   });
 
   it("never reads a delete that matched nothing as success", async () => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     expect(await deleteAdminHousehold(client, viewer, "h1")).toEqual({ ok: false, message: "Couldn't delete the household. Try again." });
   });
 });

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
+import { fetchAll } from "@/shared/fetchAll";
 import { servingCards, teamCoverage, type ServingCard, type ServingSignupRow, type ServingTeamRow } from "@/shared/servingCards";
 import { DEFAULT_TEAM_DATES, SIGNUP_SETTINGS_SELECT, teamServiceDates, todayIn } from "@/shared/servingDates";
 import { spouseFirstName } from "@/shared/servingDisplay";
@@ -103,23 +104,33 @@ export async function readServingTeams(client: SupabaseClient, viewer: Viewer, g
 
   const [settings, roster, memberships, signups] = await Promise.all([
     client.from("serving_team_settings").select(`team_id, ${SIGNUP_SETTINGS_SELECT}`).eq("org_id", viewer.orgId).in("team_id", teamIds),
-    client
-      .from("team_members")
-      .select(`team_id, is_leader, profiles(${PERSON_COLUMNS}, role, avatar_url)`)
-      .eq("org_id", viewer.orgId)
-      .in("team_id", teamIds),
+    fetchAll((from, to) =>
+      client
+        .from("team_members")
+        .select(`team_id, is_leader, profiles(${PERSON_COLUMNS}, role, avatar_url)`)
+        .eq("org_id", viewer.orgId)
+        .in("team_id", teamIds)
+        .order("team_id")
+        .order("profile_id")
+        .range(from, to),
+    ),
     client
       .from("team_members")
       .select("team_id, is_leader")
       .eq("org_id", viewer.orgId)
       .eq("profile_id", viewer.userId)
       .in("team_id", teamIds),
-    client
-      .from("serving_signups")
-      .select("team_id, service_date")
-      .eq("org_id", viewer.orgId)
-      .in("team_id", teamIds)
-      .gte("service_date", today),
+    fetchAll((from, to) =>
+      client
+        .from("serving_signups")
+        .select("team_id, service_date")
+        .eq("org_id", viewer.orgId)
+        .in("team_id", teamIds)
+        .gte("service_date", today)
+        .order("team_id")
+        .order("service_date")
+        .range(from, to),
+    ),
   ]);
   if (settings.error) fail("Serving settings read failed", settings.error, LIST_ROUTE, "serving_team_settings");
   if (roster.error) fail("Team rosters read failed", roster.error, LIST_ROUTE, "team_members");
@@ -226,21 +237,29 @@ export async function readServingTeam(
   };
   const [signups, past, spouse] = await Promise.all([
     dates.length > 0
-      ? client
-          .from("serving_signups")
-          .select(SIGNUP_SELECT)
-          .eq("org_id", viewer.orgId)
-          .eq("team_id", teamId)
-          .gte("service_date", dates[0])
-          .lte("service_date", dates[dates.length - 1])
+      ? fetchAll((from, to) =>
+          client
+            .from("serving_signups")
+            .select(SIGNUP_SELECT)
+            .eq("org_id", viewer.orgId)
+            .eq("team_id", teamId)
+            .gte("service_date", dates[0])
+            .lte("service_date", dates[dates.length - 1])
+            .order("service_date")
+            .range(from, to),
+        )
       : Promise.resolve({ data: [], error: null }),
-    client
-      .from("serving_signups")
-      .select(SIGNUP_SELECT)
-      .eq("org_id", viewer.orgId)
-      .eq("team_id", teamId)
-      .lt("service_date", dates[0] ?? today)
-      .order("service_date", { ascending: false }),
+    // A team has one signup per date, so the date alone is a unique order.
+    fetchAll((from, to) =>
+      client
+        .from("serving_signups")
+        .select(SIGNUP_SELECT)
+        .eq("org_id", viewer.orgId)
+        .eq("team_id", teamId)
+        .lt("service_date", dates[0] ?? today)
+        .order("service_date", { ascending: false })
+        .range(from, to),
+    ),
     findSpouse(client, viewer, ownHousehold, teamId),
   ]);
   if (signups.error) fail("Serving schedule read failed", signups.error, TEAM_ROUTE, "serving_signups");
@@ -272,13 +291,18 @@ export async function readServingHome(client: SupabaseClient, viewer: Viewer, gr
       .eq("enabled", true)
       .eq("teams.group_id", group.groupId),
     client.from("team_members").select("team_id").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId),
-    client
-      .from("serving_signups")
-      .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
-      .eq("org_id", viewer.orgId)
-      .eq("teams.group_id", group.groupId)
-      .gte("service_date", today)
-      .lte("service_date", lastDate),
+    fetchAll((from, to) =>
+      client
+        .from("serving_signups")
+        .select("team_id, service_date, teams!inner(name, group_id), serving_signup_attendees(profile_id)")
+        .eq("org_id", viewer.orgId)
+        .eq("teams.group_id", group.groupId)
+        .gte("service_date", today)
+        .lte("service_date", lastDate)
+        .order("service_date")
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   if (teams.error) fail("Home serving teams read failed", teams.error, HOME_ROUTE, "serving_team_settings");
   if (mine.error) fail("Home own teams read failed", mine.error, HOME_ROUTE, "team_members");

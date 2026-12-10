@@ -43,6 +43,11 @@ describe("membersList", () => {
     expect(membersList({ ...base, query: "zz" }).list).toEqual([]);
   });
 
+  it("finds a person by the name the list shows", () => {
+    expect(ids(membersList({ ...base, query: "Hank Mockingham" }).list)).toEqual(["henry"]);
+    expect(ids(membersList({ ...base, query: "henry mockingham" }).list)).toEqual(["henry"]);
+  });
+
   it("keeps only people on every chosen team and label, and counts genders from them", () => {
     const serving = membersList({ ...base, filter: { teamIds: new Set(["serving"]), labelIds: new Set() } });
     expect(ids(serving.list)).toEqual(["ana", "henry"]);
@@ -96,6 +101,12 @@ describe("householdsList", () => {
   it("finds a household by its name or by someone in it", () => {
     expect(ids(householdsList(households, "river"))).toEqual(["r"]);
     expect(ids(householdsList(households, "ben"))).toEqual(["m"]);
+  });
+
+  it("finds a household by the name the list shows for someone in it", () => {
+    const hanks = household("m", "Mockingham", ["Henry"]);
+    hanks.members[0].preferred_name = "Hank";
+    expect(ids(householdsList([households[0], hanks], "hank mockingham"))).toEqual(["m"]);
   });
 
   it("never finds a household by someone the member can't see", () => {

@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { currentRotation, managesSupperClub, readNextSupper, readSupperClub, supperClubEnabled } from "./supperReads";
+import { has, ok, pagingClient } from "./recordingClient";
+import { currentRotation, loadRotationData, managesSupperClub, readNextSupper, readSupperClub, supperClubEnabled } from "./supperReads";
 import type { RotationRow } from "./supperTypes";
 import type { Viewer } from "./types";
 
@@ -197,5 +198,41 @@ describe("readSupperClub", () => {
       supper_parties: [{ data: null, error: { code: "500" } }],
     });
     await expect(readSupperClub(client, member, group, NOW)).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("long lists", () => {
+  const ids = Array.from({ length: 1001 }, (_, i) => `p${i}`);
+  const orderOf = (statements: { table: string; filters: unknown[][] }[], table: string) =>
+    statements.find((s) => s.table === table)!.filters.filter(([method]) => method === "order").map(([, column]) => column);
+
+  it("reads every party member of a rotation past one page, in a unique order", async () => {
+    const { client, statements } = pagingClient((s) =>
+      ok(s.table === "supper_party_members" ? ids.map((profile_id) => ({ party_id: profile_id, profile_id })) : []),
+    );
+    const data = await loadRotationData(client, member, "r1");
+    expect(data.members).toHaveLength(1001);
+    expect(data.members[1000]).toEqual({ party_id: "p1000", profile_id: "p1000" });
+    expect(orderOf(statements, "supper_party_members")).toEqual(["created_at", "party_id", "profile_id"]);
+    for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+  });
+
+  it("offers every member of the group as a partner past one page, a part of the names at a time", async () => {
+    const group = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+    const { client, statements } = pagingClient((s) => {
+      if (s.table === "supper_rotations") {
+        return ok([{ id: "r1", title: "Winter suppers", status: "open", format: "same_table_rotating", signup_closes_on: "2099-01-01", previous_rotation_id: null, bring_list_enabled: false }]);
+      }
+      if (s.table === "group_members") return ok(ids.map((profile_id) => ({ profile_id })));
+      const asked = s.filters.find(([method]) => method === "in")?.[2] as string[] | undefined;
+      if (s.table !== "profiles" || !asked) return ok([]);
+      return ok(asked.map((id) => ({ id, first_name: "Ava", last_name: id, preferred_name: null, suffix: null, family_id: null, role: "member" })));
+    });
+    const read = await readSupperClub(client, member, group, NOW);
+    expect(read.groupPeople).toHaveLength(1001);
+    expect(orderOf(statements, "group_members")).toEqual(["profile_id"]);
+    const asked = statements.flatMap((s) => (s.table === "profiles" ? s.filters.filter(([method]) => method === "in") : []));
+    expect(Math.max(...asked.map(([, , chunk]) => (chunk as string[]).length))).toBe(100);
+    for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
   });
 });

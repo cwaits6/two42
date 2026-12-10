@@ -100,4 +100,41 @@ describe("changeableFilled", () => {
       "anniversary",
     );
   });
+
+  it("names the household's address and home phone the church filled in, linking to the Household tab", () => {
+    const householdRecords: ProfileRecords = {
+      settings: { address: "member", phone_home: "member" },
+      values: {
+        address: { state: "records", churchValue: { address_line1: "12 Oak St", city: "Austin" } },
+        phone_home: { state: "records", churchValue: { phone_home: "+15125550100" } },
+      },
+      noticeDue: false,
+    };
+    const listed = (canEdit: boolean, household: ProfileRecords | null = householdRecords) =>
+      changeableFilled(records, { records: household, canEdit }).filter(
+        (f) => f.field === "address" || f.field === "phone_home",
+      );
+    expect(listed(true)).toEqual([
+      { field: "address", label: "Address", href: "?tab=household#address_line1" },
+      { field: "phone_home", label: "Home phone", href: "?tab=household#phone_home" },
+    ]);
+    expect(listed(false)).toEqual([]);
+    expect(listed(true, null)).toEqual([]);
+    expect(changeableFilled(records).map((f) => f.label)).toEqual(["Preferred name", "Mobile phone"]);
+  });
+
+  it("never names a household address or home phone the household changed or cleared", () => {
+    const householdRecords: ProfileRecords = {
+      settings: { address: "member", phone_home: "member" },
+      values: {
+        address: { state: "changed", churchValue: { address_line1: "12 Oak St" } },
+        phone_home: { state: "cleared", churchValue: { phone_home: "+15125550100" } },
+      },
+      noticeDue: false,
+    };
+    expect(changeableFilled(records, { records: householdRecords, canEdit: true }).map((f) => f.label)).toEqual([
+      "Preferred name",
+      "Mobile phone",
+    ]);
+  });
 });

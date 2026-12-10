@@ -85,7 +85,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/liveDetails.ts": "components/directory/liveDetails.ts",
   "shared/livePlan.ts": "lib/integrations/records/livePlan.ts",
   "shared/meetingFields.ts": "components/events/MeetingFieldsSection.tsx",
-  "shared/memberSearch.ts": "components/directory/tabs/MembersTab.tsx",
+  "shared/memberSearch.ts": "components/directory/memberSearch.ts",
   "shared/memberWithoutAccount.ts": "components/directory/roster/MemberWithoutAccountFields.tsx",
   "shared/ownEntry.ts": "components/directory/ownEntry.ts",
   "shared/permissions.ts": "lib/groups/permissions.ts",

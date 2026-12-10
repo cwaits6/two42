@@ -194,11 +194,12 @@ describe("Who has served", () => {
     const page = Array.from({ length: 1000 }, () => ({ team_id: "t1", serving_signup_attendees: [attendee("p1", "Ava")] }));
     const { client, calls } = stubClient({
       serving_team_settings: [ok([{ team_id: "t1", teams: { name: "Serving Team" } }])],
-      serving_signups: [ok(page), ok([page[0]])],
+      serving_signups: [ok(page), ok([page[0]]), ok([])],
     });
     const read = await readServingStats(client, viewer, group, null, null);
     expect(read.rows).toEqual([{ profileId: "p1", name: "Ava Sampleton", counts: { t1: 1001 }, total: 1001 }]);
-    expect(calls.filter((c) => c.table === "serving_signups")).toHaveLength(2);
+    // Two pages of rows, then the empty page that ends the read.
+    expect(calls.filter((c) => c.table === "serving_signups")).toHaveLength(3);
   });
 });
 

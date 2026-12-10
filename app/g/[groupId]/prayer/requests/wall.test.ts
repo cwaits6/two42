@@ -31,6 +31,7 @@ let comments: Row[];
 /** A query over `rows` that applies the filters the code under test sends. */
 function query(rows: () => Row[], single?: (rows: Row[]) => unknown) {
   const predicates: ((row: Row) => boolean)[] = [];
+  let window: [number, number?] = [0];
   const chain: Record<string, unknown> = {
     eq: (column: string, value: unknown) => {
       predicates.push((row) => row[column] === value);
@@ -51,9 +52,15 @@ function query(rows: () => Row[], single?: (rows: Row[]) => unknown) {
     },
     maybeSingle: async () => ({ data: single?.(rows().filter((r) => predicates.every((p) => p(r)))) ?? null, error: null }),
     then: (resolve: (r: unknown) => unknown) =>
-      Promise.resolve(resolve({ data: rows().filter((r) => predicates.every((p) => p(r))), error: null })),
+      Promise.resolve(
+        resolve({ data: rows().filter((r) => predicates.every((p) => p(r))).slice(...window), error: null }),
+      ),
+    range: (from: number, to: number) => {
+      window = [from, to + 1];
+      return chain;
+    },
   };
-  for (const noop of ["select", "order", "range", "returns"]) chain[noop] = () => chain;
+  for (const noop of ["select", "order", "returns"]) chain[noop] = () => chain;
   return chain;
 }
 

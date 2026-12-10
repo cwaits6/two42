@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarCheck, HandHelping } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { LoadingState } from "@/components/states/LoadingState";
@@ -92,18 +93,20 @@ export function ServingStats({
       const { start, end } = statsRange(range, today);
       const teamIds = resolvedTeams.map((t) => t.team_id);
 
-      let query = supabase
-        .from("serving_signups")
-        .select(
-          "id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))"
-        )
-        .in("team_id", teamIds)
-        .order("service_date", { ascending: false });
+      const { data: signups, error: signupsError } = await fetchAll((from, to) => {
+        let query = supabase
+          .from("serving_signups")
+          .select(
+            "id, service_date, team_id, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix))"
+          )
+          .in("team_id", teamIds)
+          .order("service_date", { ascending: false })
+          .order("id");
 
-      if (start) query = query.gte("service_date", start);
-      if (end) query = query.lte("service_date", end);
-
-      const { data: signups, error: signupsError } = await query;
+        if (start) query = query.gte("service_date", start);
+        if (end) query = query.lte("service_date", end);
+        return query.range(from, to);
+      });
       if (cancelled) return;
       if (signupsError) {
         logError("Failed to load serving history", signupsError, { route: "/g/[groupId]/settings/teams" });

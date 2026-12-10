@@ -16,6 +16,27 @@ const state = vi.hoisted(() => ({
   emailsError: null as { code: string } | null,
   viewerError: null as { code: string } | null,
   updates: [] as { table: string; values: unknown }[],
+  orders: {} as Record<string, string[]>,
+  /** A list read: cut to its window, or to the API's row limit without one, with the columns it was ordered by kept. */
+  list(name: string, rows: unknown[], error: { code: string } | null) {
+    let window = [0, 999];
+    const order: string[] = [];
+    state.orders[name] = order;
+    const read = {
+      order: (column: string) => {
+        order.push(column);
+        return read;
+      },
+      range: (from: number, to: number) => {
+        window = [from, to];
+        return read;
+      },
+      returns: () => read,
+      then: (resolve: (value: unknown) => void) =>
+        resolve({ data: error ? null : rows.slice(window[0], window[1] + 1), error }),
+    };
+    return read;
+  },
   updateResult: { data: [{ id: "row" }], error: null } as {
     data: { id: string }[] | null;
     error: { code: string } | null;
@@ -31,17 +52,18 @@ vi.mock("@/lib/supabase/client", () => ({
           : { data: { user: { id: "me" } }, error: null },
     },
     // The address arrives by the church admin read, never on the profile rows.
-    rpc: async () => ({
-      data: state.profiles.map((p) => ({ profile_id: p.id, email: p.email })),
-      error: state.emailsError,
-    }),
+    rpc: (fn: string) =>
+      state.list(
+        fn,
+        state.profiles.map((p) => ({ profile_id: p.id, email: p.email })),
+        state.emailsError,
+      ),
     from: (table: string) => {
       const rows =
         table === "profiles" ? state.profiles.map((p) => ({ ...p, email: undefined })) : state.requests;
       const chain = {
+        ...state.list(table, rows, state.loadError),
         select: () => chain,
-        order: () => chain,
-        returns: () => chain,
         eq: () => chain,
         update: (values: unknown) => {
           state.updates.push({ table, values });
@@ -52,7 +74,6 @@ vi.mock("@/lib/supabase/client", () => ({
             }),
           };
         },
-        then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: state.loadError }),
       };
       return chain;
     },
@@ -154,6 +175,24 @@ describe("MembersList", () => {
     expect(host.textContent).toContain("Church admin");
     expect(host.textContent).not.toMatch(/(?<!church )\badmin\b/i);
   });
+
+  it("lists every member and invite past one page, each member with their email", async () => {
+    state.profiles = Array.from({ length: 1001 }, (_, i) => profile(`p${i}`, `Member${i}`, "member"));
+    state.requests = Array.from({ length: 1001 }, (_, i) => ({ ...INVITE, id: `r${i}`, email: `invite${i}@example.test` }));
+    await mount();
+
+    expect(tab(/^All/).textContent).toBe("All (2002)");
+    expect(state.orders).toEqual({
+      access_requests: ["created_at", "id"],
+      profiles: ["last_name", "first_name", "id"],
+      admin_member_emails: ["profile_id"],
+    });
+    await search("member1000@example.test");
+    expect(bodyRows().map((row) => row.textContent)).toEqual([expect.stringContaining("Member1000 Test")]);
+    await search("invite1000@example.test");
+    expect(bodyRows()).toHaveLength(1);
+    // Two thousand rows render slowly when the whole suite runs at once.
+  }, 30_000);
 
   it("shows nothing destructive until a row's menu is opened", async () => {
     await mount();

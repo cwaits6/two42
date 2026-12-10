@@ -1,14 +1,13 @@
-// Copied from components/directory/tabs/MembersTab.tsx in the web app; keep the two in step.
-import type { DirectoryPerson as DirectoryProfile } from "@/data/types";
+// Copied from components/directory/memberSearch.ts in the web app; keep the two in step.
+import { displayName, hasName, type NameParts } from "@/shared/names";
 
-export function sortKey(m: DirectoryProfile): string {
+export function sortKey(m: NameParts): string {
   return `${m.last_name ?? ""} ${m.preferred_name ?? m.first_name ?? ""}`.trim().toLowerCase();
 }
 
-export function matchesQuery(m: DirectoryProfile, q: string): boolean {
-  return [m.first_name, m.last_name, m.preferred_name]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
-    .includes(q);
+/** Whether a trimmed, lower-cased query is in the person's names as stored or in the name lists show. */
+export function matchesQuery(m: NameParts, q: string): boolean {
+  const stored = [m.first_name, m.last_name, m.preferred_name].filter(Boolean).join(" ");
+  const shown = hasName(m) ? displayName(m) : "";
+  return [stored, shown].some((name) => name.toLowerCase().includes(q));
 }

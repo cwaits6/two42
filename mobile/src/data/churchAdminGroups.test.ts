@@ -3,7 +3,7 @@ import { STORED_MEMBER_ROLES } from "@/shared/roles";
 
 import { ReadError } from "./backend";
 import { addGroupLeader, readChurchGroup, readChurchGroups, readLeaderRoster, removeGroupLeader } from "./churchAdminGroups";
-import { failed, has, ok, recordingClient } from "./recordingClient";
+import { failed, has, ok, pagingClient } from "./recordingClient";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "me", orgId: "o1", role: "admin", timeZone: "America/New_York" } as Viewer;
@@ -11,7 +11,7 @@ const name = (first: string, last: string) => ({ first_name: first, last_name: l
 
 describe("readChurchGroups", () => {
   it("reads every group in the viewer's church with its count and leaders, as the web's list does", async () => {
-    const { client, statements } = recordingClient(() =>
+    const { client, statements } = pagingClient(() =>
       ok([
         { id: "g1", name: "Group A", description: "Tuesdays", members: [{ count: 3 }], leaders: [{ profiles: name("Zoe", "West") }, { profiles: [name("Ann", "Lee")] }] },
         { id: "g2", name: "Group B", description: null, members: [], leaders: [] },
@@ -34,14 +34,14 @@ describe("readChurchGroups", () => {
   });
 
   it("throws a logged read error rather than show an empty church", async () => {
-    const { client } = recordingClient(() => failed());
+    const { client } = pagingClient(() => failed());
     await expect(readChurchGroups(client, viewer)).rejects.toBeInstanceOf(ReadError);
   });
 });
 
 describe("readChurchGroup", () => {
   it("lists the group's people, leaders first, then by name", async () => {
-    const { client, statements } = recordingClient((s) =>
+    const { client, statements } = pagingClient((s) =>
       s.table === "groups"
         ? ok({ id: "g1", name: "Group A", description: null })
         : ok([
@@ -66,14 +66,14 @@ describe("readChurchGroup", () => {
   });
 
   it("is null for a group the church doesn't have", async () => {
-    const { client } = recordingClient((s) => (s.table === "groups" ? ok(null) : ok([])));
+    const { client } = pagingClient((s) => (s.table === "groups" ? ok(null) : ok([])));
     expect(await readChurchGroup(client, viewer, "g9")).toBeNull();
   });
 });
 
 describe("readLeaderRoster", () => {
   it("reads the group's roles and the approved people with a sign-in, in the viewer's church", async () => {
-    const { client, statements } = recordingClient((s) =>
+    const { client, statements } = pagingClient((s) =>
       s.table === "group_members"
         ? ok([{ profile_id: "p1", role: "leader" }, { profile_id: "p2", role: "member" }])
         : ok([{ id: "p2", ...name("Bea", "Cole") }, { id: "p1", ...name("Zoe", "West") }]),
@@ -90,7 +90,7 @@ describe("readLeaderRoster", () => {
   });
 
   it("keeps a current leader who no longer qualifies, so they can be replaced, but offers no one else", async () => {
-    const { client } = recordingClient((s) =>
+    const { client } = pagingClient((s) =>
       s.table === "group_members"
         ? ok([
             { profile_id: "p1", role: "leader", profiles: { id: "p1", ...name("Zoe", "West") } },
@@ -106,14 +106,14 @@ describe("readLeaderRoster", () => {
   });
 
   it("fails as a whole when either read fails", async () => {
-    const { client } = recordingClient((s) => (s.table === "profiles" ? failed() : ok([])));
+    const { client } = pagingClient((s) => (s.table === "profiles" ? failed() : ok([])));
     await expect(readLeaderRoster(client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
   });
 });
 
 describe("addGroupLeader", () => {
   it("promotes a member in place and checks a row changed", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "m1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "m1" }]));
     expect(await addGroupLeader(client, viewer, "g1", "p2", true)).toEqual({ ok: true });
     const [write] = statements;
     expect(write.op).toBe("update");
@@ -125,7 +125,7 @@ describe("addGroupLeader", () => {
   });
 
   it("treats a promotion that matched no row as a refusal", async () => {
-    const { client } = recordingClient(() => ok([]));
+    const { client } = pagingClient(() => ok([]));
     expect(await addGroupLeader(client, viewer, "g1", "p2", true)).toEqual({
       ok: false,
       message: "Couldn't make them a leader. Reload the page and try again.",
@@ -133,19 +133,19 @@ describe("addGroupLeader", () => {
   });
 
   it("adds someone outside the group as a leader, in the viewer's church", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "m2" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "m2" }]));
     expect(await addGroupLeader(client, viewer, "g1", "p3", false)).toEqual({ ok: true });
     expect(statements[0].op).toBe("insert");
     expect(statements[0].values).toEqual({ org_id: "o1", group_id: "g1", profile_id: "p3", role: "leader", added_by: "me" });
   });
 
   it("says when they joined a moment ago, and fails an insert that returned nothing", async () => {
-    const taken = recordingClient(() => failed("23505"));
+    const taken = pagingClient(() => failed("23505"));
     expect(await addGroupLeader(taken.client, viewer, "g1", "p3", false)).toEqual({
       ok: false,
       message: "They joined this group a moment ago. Reload the page and try again.",
     });
-    const empty = recordingClient(() => ok([]));
+    const empty = pagingClient(() => ok([]));
     expect(await addGroupLeader(empty.client, viewer, "g1", "p3", false)).toEqual({
       ok: false,
       message: "Couldn't add them as a leader. Reload the page and try again.",
@@ -155,7 +155,7 @@ describe("addGroupLeader", () => {
 
 describe("removeGroupLeader", () => {
   it("steps a leader down to member and checks a row changed", async () => {
-    const { client, statements } = recordingClient(() => ok([{ id: "m1" }]));
+    const { client, statements } = pagingClient(() => ok([{ id: "m1" }]));
     expect(await removeGroupLeader(client, viewer, "g1", "p1")).toEqual({ ok: true });
     expect(statements[0].values).toEqual({ role: "member" });
     expect(has(statements[0], "eq", "role", "leader")).toBe(true);
@@ -163,9 +163,9 @@ describe("removeGroupLeader", () => {
   });
 
   it("gives the web's message when the group would have no leader, and fails a write that matched nothing", async () => {
-    const last = recordingClient(() => failed("GL001"));
+    const last = pagingClient(() => failed("GL001"));
     expect(await removeGroupLeader(last.client, viewer, "g1", "p1")).toEqual({ ok: false, message: "A group needs at least one leader." });
-    const none = recordingClient(() => ok([]));
+    const none = pagingClient(() => ok([]));
     expect(await removeGroupLeader(none.client, viewer, "g1", "p1")).toEqual({
       ok: false,
       message: "Couldn't remove them as a leader. Reload the page and try again.",
