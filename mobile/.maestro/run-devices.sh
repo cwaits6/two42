@@ -34,7 +34,8 @@
 #   a first boot as three runs; the last part takes the rest, dark mode
 #   included. Together the N parts make exactly the run, each flow run once.
 # With --parts N, it prints how many simulator jobs the chosen flows are worth:
-#   N, or 1 when they are too few to split. It touches no simulator.
+#   N, or 1 when they are too few to split, and never more than the flow runs
+#   there are. It touches no simulator.
 # With --dry-run, it prints one line per flow run it would make (label, text
 # size, flow, then each KEY=VALUE) and touches no simulator.
 # With --boot, it only creates and starts booting the first shape's simulator
@@ -467,7 +468,8 @@ split_above=6
 if [ -n "$parts" ]; then
   count=$("$SELF" ${selection[@]+"${selection[@]}"} --dry-run 2>/dev/null | grep -c . || true)
   if [ "$count" -gt "$split_above" ]; then
-    echo "$parts"
+    # A part with no run would boot a simulator for nothing.
+    echo $((parts < count ? parts : count))
   else
     echo 1
   fi
@@ -503,7 +505,8 @@ shard_labels() {
       pos = 0
       for (s = 1; s < n; s++) {
         x = target - w[s] - boot
-        if (x > nstd - pos - 1) x = nstd - pos - 1
+        # Leave a run for each later part.
+        if (x > nstd - pos - (n - s)) x = nstd - pos - (n - s)
         if (x < 0) x = 0
         for (i = 1; i <= x; i++) std_part[std_line[pos + i]] = s
         pos += x

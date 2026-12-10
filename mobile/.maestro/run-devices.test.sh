@@ -596,6 +596,8 @@ check "one area is one job" 1 "$(parts_for --groups prayer)"
 check "the tab flow alone is one job" 1 "$(parts_for --groups tabs)"
 check "six flow runs are one job" 1 "$(parts_for --groups "setup roles directory groups areas")"
 check "seven flow runs are worth three jobs" 3 "$(parts_for --groups "setup roles directory groups areas account")"
+check "seven flow runs are never worth more than seven jobs" 7 \
+  "$("$PIN/run-devices.sh" --groups "setup roles directory groups areas account" --parts 9 2>/dev/null)"
 printf '%s\n' mobile/src/theme/palette.ts >"$tmp/paths"
 check "a shared path is worth three jobs" 3 "$(parts_for --changed "$tmp/paths")"
 check "a missing list is worth three jobs" 3 "$(parts_for --changed "$tmp/missing")"
@@ -605,6 +607,7 @@ check "--parts prints nothing else" 1 "$("$PIN/run-devices.sh" --groups prayer -
 
 split_check "every group" "$PIN" 3 --groups all
 split_check "seven flow runs" "$PIN" 3 --groups "setup roles directory groups areas account"
+split_check "seven flow runs in five parts" "$PIN" 5 --groups "setup roles directory groups areas account"
 printf '%s\n' mobile/src/theme/palette.ts >"$tmp/paths"
 split_check "a shared path" "$PIN" 3 --changed "$tmp/paths"
 split_check "a missing list" "$PIN" 3 --changed "$tmp/missing"
