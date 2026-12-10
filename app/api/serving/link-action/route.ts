@@ -299,7 +299,10 @@ export async function POST(request: Request) {
   const on = signup.serving_signup_attendees as unknown as AttendeeRow<NamedProfile & DatePerson>[] | null;
   const attendeeProfiles = (on ?? []).map((a) => a.profiles).filter(Boolean) as NamedProfile[];
   const listed = (on ?? []).some((a) => a.profile_id === profile.id);
-  if (!listed && signup.created_by !== profile.id) {
+  // A sign-up with nobody on it is what an own-part cancel leaves when its
+  // cleanup fails; the member trying again is no longer listed on it.
+  const empty = (on ?? []).length === 0;
+  if (!empty && !listed && signup.created_by !== profile.id) {
     return NextResponse.json(
       { error: "This date is covered by someone else now" },
       { status: 403 }

@@ -440,7 +440,7 @@ describe("DELETE /api/serving/signups", () => {
   // with its filters, and answers with the rows it is told to.
   type Write = { table: string; verb: string; values?: unknown; filters: [string, unknown][] };
   function ownPartClient(
-    rows: { label?: unknown[]; removed?: unknown[]; left?: unknown[]; error?: "label" | "removed" } = {},
+    rows: { label?: unknown[]; removed?: unknown[]; left?: unknown[]; error?: "label" | "removed" | "left" } = {},
   ) {
     const writes: Write[] = [];
     const write = (table: string, verb: string, values?: unknown) => {
@@ -462,7 +462,9 @@ describe("DELETE /api/serving/signups", () => {
       return builder;
     };
     // Who is still on the date once the member is off it.
-    const remaining = { eq: () => remaining, limit: async () => ({ data: rows.left ?? [{}], error: null }) };
+    const remaining = { eq: () => remaining, limit: async () =>
+        rows.error === "left" ? { data: null, error: { code: "XX000" } } : { data: rows.left ?? [{}], error: null },
+    };
     createServiceClient.mockResolvedValue({
       from: (table: string) => ({
         select: () => remaining,
@@ -481,7 +483,7 @@ describe("DELETE /api/serving/signups", () => {
   });
 
   it("gives leaders the usual notice when someone who did not sign up cancels", async () => {
-    const res = await cancelAs([{ id: "signup-1" }]);
+    const res = await cancelAs([{ id: "signup-1" }], { ...signupRow, serving_signup_attendees: [mine] });
 
     expect(res.status).toBe(200);
     expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
@@ -490,16 +492,57 @@ describe("DELETE /api/serving/signups", () => {
       teamId: "team-1",
       orgId: "org-1",
       serviceDates: ["2026-11-08"],
-      memberLabel: "Someone",
+      memberLabel: "David Reyes",
       excludeProfileId: "user-1",
     });
   });
 
   it("answers 403 and tells nobody when the delete removes 0 rows", async () => {
-    const res = await cancelAs([]);
+    const res = await cancelAs([], { ...signupRow, serving_signup_attendees: [mine] });
 
     expect(res.status).toBe(403);
     expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
+  });
+
+  describe("on a sign-up nobody is on", () => {
+    it("removes it in the sign-up's org and tells the leads the date opened", async () => {
+      const writes = ownPartClient({ left: [] });
+
+      const res = await cancelAs([]);
+
+      expect(res.status).toBe(200);
+      expect(writes).toEqual([
+        {
+          table: "serving_signups",
+          verb: "delete",
+          values: undefined,
+          filters: [
+            ["id", "signup-1"],
+            ["org_id", "org-1"],
+          ],
+        },
+      ]);
+      expect(wholeDelete).not.toHaveBeenCalled();
+      expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes nothing when someone turns out to be on it", async () => {
+      const writes = ownPartClient();
+
+      const res = await cancelAs([]);
+
+      expect(res.status).toBe(409);
+      expect(writes).toEqual([]);
+      expect(wholeDelete).not.toHaveBeenCalled();
+      expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
+    });
+
+    it("answers 500 when it can't tell whether anyone is on it", async () => {
+      const writes = ownPartClient({ error: "left" });
+
+      expect((await cancelAs([])).status).toBe(500);
+      expect(writes).toEqual([]);
+    });
   });
 
   it("cancels a couple's date for both of them", async () => {
@@ -602,6 +645,15 @@ describe("DELETE /api/serving/signups", () => {
       const writes = ownPartClient({ error: "label" });
       expect((await cancelAs([{ id: "signup-1" }], shared)).status).toBe(500);
       expect(writes.map((w) => w.verb)).toEqual(["update"]);
+    });
+
+    it("answers 500, so the member tries again, when it can't tell whether the date emptied", async () => {
+      ownPartClient({ error: "left" });
+
+      const res = await cancelAs([{ id: "signup-1" }], shared);
+
+      expect(res.status).toBe(500);
+      expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
     });
 
     it("refuses the member who signed up but is no longer on the date", async () => {

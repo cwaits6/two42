@@ -259,8 +259,22 @@ export async function removeOwnPart(
   }
   if (!removed || removed.length === 0) return "gone";
 
-  // The member is off the date either way, so a failure from here on is
-  // logged and the removal still stands.
+  // The member is off the date by here. A sign-up left with nobody on it
+  // still holds the date, so a cleanup that fails answers "failed": the
+  // member tries again and the caller clears the empty sign-up then.
+  const cleared = await clearEmptySignup(service, opts);
+  if (cleared === "failed") return "failed";
+  return cleared === "emptied" ? "emptied" : "done";
+}
+
+/**
+ * Removes a sign-up nobody is on, so the date opens. Answers "left" when
+ * someone is still on it and nothing was removed.
+ */
+export async function clearEmptySignup(
+  service: SupabaseClient,
+  opts: { signupId: string; orgId: string }
+): Promise<"left" | "emptied" | "failed"> {
   const { data: left, error: leftError } = await service
     .from("serving_signup_attendees")
     .select("profile_id")
@@ -268,10 +282,10 @@ export async function removeOwnPart(
     .eq("org_id", opts.orgId)
     .limit(1);
   if (leftError) {
-    logError("Serving own-part remaining read failed", leftError, { ids: { signup: opts.signupId } });
-    return "done";
+    logError("Serving remaining attendees read failed", leftError, { ids: { signup: opts.signupId } });
+    return "failed";
   }
-  if (left && left.length > 0) return "done";
+  if (left && left.length > 0) return "left";
 
   const { error: emptyError } = await service
     .from("serving_signups")
@@ -280,7 +294,7 @@ export async function removeOwnPart(
     .eq("org_id", opts.orgId);
   if (emptyError) {
     logError("Serving emptied sign-up delete failed", emptyError, { ids: { signup: opts.signupId } });
-    return "done";
+    return "failed";
   }
   return "emptied";
 }

@@ -273,6 +273,25 @@ describe("POST /api/serving/link-action cancel", () => {
     expect((await res.json()).success).toBeUndefined();
   });
 
+  it("removes a sign-up nobody is on for a member who did not make it, and tells the leads", async () => {
+    const writes = cancelClient([], "lena");
+
+    const res = await followLink();
+
+    expect(res.status).toBe(200);
+    expect(writes).toEqual([
+      {
+        table: "serving_signups",
+        verb: "delete",
+        filters: [
+          ["id", "signup-1"],
+          ["org_id", "org-1"],
+        ],
+      },
+    ]);
+    expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses the member who signed up but is no longer on the date", async () => {
     const writes = cancelClient([formerSpouse], "user-1");
 

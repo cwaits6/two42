@@ -7,6 +7,7 @@ import { getOrgTimeZone } from "@/lib/time/orgZone";
 import {
   isCoupleMember,
   notifyLeadersOfCancel,
+  clearEmptySignup,
   removeOwnPart,
   type NamedProfile,
 } from "@/lib/serving/server";
@@ -360,7 +361,19 @@ export async function DELETE(request: Request) {
   const stay = othersWhoStay(caller, peopleOn(on));
   // Set when everyone else left the date while this cancel ran, and the sign-up went with it.
   let emptied = false;
-  if (stay.length > 0) {
+  if ((on ?? []).length === 0) {
+    // A sign-up with nobody on it is what an own-part cancel leaves when its
+    // cleanup fails. The delete policy would refuse whoever tries again, so
+    // it is cleared here, after a fresh read confirms nobody is on it.
+    const cleared = await clearEmptySignup(await createServiceClient(), {
+      signupId: signup.id,
+      // The org of the sign-up row this caller just read through RLS.
+      orgId: signup.org_id,
+    });
+    if (cleared === "failed") return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    if (cleared === "left") return NextResponse.json({ error: DATE_CHANGED }, { status: 409 });
+    emptied = true;
+  } else if (stay.length > 0) {
     if ((on ?? []).some((a) => a.profile_id === user.id)) {
       const outcome = await removeOwnPart(await createServiceClient(), {
         signupId: signup.id,
