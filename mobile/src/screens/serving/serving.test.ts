@@ -2,7 +2,7 @@ import type { ServingIndexRead, ServingSignup, ServingTeamRead } from "@/data/se
 
 import { coverageLine, servingList, sortRoster } from "./servingList";
 import { cancelPrompt, teamPage } from "./servingTeam";
-import { allWeeksLabel, alsoServe, attendeesFor, signupTitle, whoIsOn } from "./signupChoices";
+import { allWeeksLabel, alsoServe, attendeesFor, othersWhoStay, ownDateAction, signupTitle, staysLine, whoIsOn } from "./signupChoices";
 
 // A Wednesday; the Sundays after it are Nov 8, 15, 22 and 29.
 const TODAY = "2026-11-04";
@@ -99,11 +99,14 @@ describe("servingList", () => {
 });
 
 describe("teamPage", () => {
+  // Henry and Chloe are one household's couple; everyone else has no household.
+  const household = (id: string) =>
+    id === "u1" ? { family_id: "f1", relationship: "primary" } : id === "u2" ? { family_id: "f1", relationship: "spouse" } : { family_id: null, relationship: null };
   const signup = (id: string, date: string, createdBy: string, ...attendees: ReturnType<typeof person>[]): ServingSignup => ({
     id,
     service_date: date,
     created_by: createdBy,
-    attendees,
+    attendees: attendees.map((a) => ({ ...a, ...household(a.id) })),
   });
   const read = (over: Partial<ServingTeamRead> = {}): ServingTeamRead => ({
     today: TODAY,
@@ -116,6 +119,7 @@ describe("teamPage", () => {
       signup("b", "2026-11-22", "u9", person("u9", "Ava", "Sampleton")),
     ],
     past: [signup("p2", "2026-11-01", "u9", person("u9", "Ava", "Sampleton")), signup("p1", "2026-10-18", "u1", person("u1", "Henry"))],
+    self: household("u1"),
     spouse: null,
     ...over,
   });
@@ -137,6 +141,41 @@ describe("teamPage", () => {
   it("counts a date the viewer signed someone else up for as theirs", () => {
     const page = teamPage(read({ signups: [signup("a", "2026-11-08", "u1", person("u2", "Chloe"))] }), "u1", false);
     expect(page.months[0].rows[0].mine).toBe(true);
+  });
+
+  it("keeps a date with a former spouse on it the viewer's own, and names who stays", () => {
+    const row = teamPage(read({ self: { family_id: "f2", relationship: "primary" } }), "u1", false).months[0].rows[0];
+    expect(row.mine).toBe(true);
+    expect(row.entry?.stays).toEqual(["Chloe Mockingham"]);
+    expect(cancelPrompt(row)).toEqual({
+      title: "Cancel your serving for Sun, Nov 8?",
+      message: "Chloe Mockingham stays on this date.",
+      confirm: "Cancel serving",
+    });
+  });
+
+  it("does not count a date as the viewer's when they only signed a former spouse up for it", () => {
+    const signups = [signup("a", "2026-11-08", "u1", person("u2", "Chloe"))];
+    const row = teamPage(read({ signups, self: { family_id: null, relationship: null } }), "u1", false).months[0].rows[0];
+    expect(row.mine).toBe(false);
+  });
+
+  it("names the viewer's spouse among those who stay when someone else is on the date too", () => {
+    const signups = [signup("a", "2026-11-08", "u1", person("u1", "Henry"), person("u2", "Chloe"), person("u9", "Ava", "Sampleton"))];
+    expect(teamPage(read({ signups }), "u1", false).months[0].rows[0].entry?.stays).toEqual([
+      "Chloe Mockingham",
+      "Ava Sampleton",
+    ]);
+  });
+
+  it("names the viewer's spouse alongside someone whose profile the viewer can't read", () => {
+    const signups = [{ ...signup("a", "2026-11-08", "u1", person("u1", "Henry"), person("u2", "Chloe")), hidden: 1 }];
+    expect(teamPage(read({ signups }), "u1", false).months[0].rows[0].entry?.stays).toEqual(["Chloe Mockingham", "Someone"]);
+  });
+
+  it("counts someone whose profile the viewer can't read as staying", () => {
+    const signups = [{ ...signup("a", "2026-11-08", "u1", person("u1", "Henry")), hidden: 1 }];
+    expect(teamPage(read({ signups }), "u1", false).months[0].rows[0].entry?.stays).toEqual(["Someone"]);
   });
 
   it("says how many dates are open under the name", () => {
@@ -166,7 +205,7 @@ describe("teamPage", () => {
 });
 
 describe("cancelPrompt", () => {
-  const entry = { id: "a", date: "2026-11-08", createdBy: "u9", attendeeIds: ["u9"], label: "Ava Sampleton", ownLabel: "Ava Sampleton" };
+  const entry = { id: "a", date: "2026-11-08", createdBy: "u9", attendeeIds: ["u9"], label: "Ava Sampleton", ownLabel: "Ava Sampleton", stays: [] };
 
   it("asks the viewer about their own date", () => {
     expect(cancelPrompt({ date: "2026-11-08", label: "Sun, Nov 8", entry, mine: true })).toEqual({
@@ -208,5 +247,68 @@ describe("the sign-up choices", () => {
     expect(attendeesFor("both", "me", "sp")).toEqual(["me", "sp"]);
     expect(attendeesFor("spouse", "me", "sp")).toEqual(["sp"]);
     expect(attendeesFor("me", "me", "sp")).toEqual(["me"]);
+  });
+});
+
+describe("the people who stay on a date", () => {
+  const me = { id: "me", family_id: "fam-1", relationship: "primary" };
+  const ids = (people: { id: string }[]) => people.map((p) => p.id);
+
+  it("leaves nobody on a date that holds the member alone", () => {
+    expect(othersWhoStay(me, [me])).toEqual([]);
+  });
+
+  it("does not count the member's spouse, on the team or not", () => {
+    const spouse = { id: "sp", family_id: "fam-1", relationship: "spouse" };
+    expect(othersWhoStay(me, [me, spouse])).toEqual([]);
+    expect(othersWhoStay(me, [spouse])).toEqual([]);
+  });
+
+  it("counts someone who has moved to another household", () => {
+    expect(ids(othersWhoStay(me, [me, { id: "ex", family_id: "fam-2", relationship: "primary" }]))).toEqual(["ex"]);
+  });
+
+  it("counts someone in the household who is no longer the spouse", () => {
+    expect(ids(othersWhoStay(me, [me, { id: "ex", family_id: "fam-1", relationship: "other" }]))).toEqual(["ex"]);
+  });
+
+  it("counts someone with no household", () => {
+    expect(ids(othersWhoStay(me, [me, { id: "ex", family_id: null, relationship: null }]))).toEqual(["ex"]);
+  });
+
+  it("counts everyone else when the member is not one of a household's couple", () => {
+    const parent = { id: "p", family_id: "fam-1", relationship: "primary" };
+    const child = { id: "me", family_id: "fam-1", relationship: "child" };
+    expect(ids(othersWhoStay(child, [child, parent]))).toEqual(["p"]);
+    const alone = { id: "me", family_id: null, relationship: null };
+    expect(ids(othersWhoStay(alone, [alone, parent]))).toEqual(["p"]);
+  });
+
+  it("names them in a sentence", () => {
+    expect(staysLine(["Lena Reyes"])).toBe("Lena Reyes stays on this date.");
+    expect(staysLine(["Lena Reyes", "Someone"])).toBe("Lena Reyes and Someone stay on this date.");
+  });
+});
+
+describe("what a taken date offers the viewer", () => {
+  const entry = (attendeeIds: string[], createdBy: string, stays: string[] = []) => ({ attendeeIds, createdBy, stays });
+
+  it("offers Change with a spouse on the team and Cancel without", () => {
+    expect(ownDateAction(entry(["me"], "me"), "me", true)).toBe("change");
+    expect(ownDateAction(entry(["me"], "me"), "me", false)).toBe("cancel");
+    expect(ownDateAction(entry(["sp"], "me"), "me", true)).toBe("change");
+  });
+
+  it("offers only Cancel while someone else stays on the date", () => {
+    expect(ownDateAction(entry(["me", "ex"], "me", ["Lena Reyes"]), "me", true)).toBe("cancel");
+    expect(ownDateAction(entry(["me", "ex"], "ex", ["Lena Reyes"]), "me", false)).toBe("cancel");
+  });
+
+  it("offers nothing on a date the viewer only signed up for once someone else stays on it", () => {
+    expect(ownDateAction(entry(["ex"], "me", ["Lena Reyes"]), "me", true)).toBeNull();
+  });
+
+  it("offers nothing on someone else's date", () => {
+    expect(ownDateAction(entry(["u9"], "u9", ["Ava Sampleton"]), "me", false)).toBeNull();
   });
 });

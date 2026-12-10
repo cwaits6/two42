@@ -12,7 +12,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 const setGroupMembership = vi.fn();
 vi.mock("@/lib/groups/memberGroups", () => ({ setGroupMembership }));
 
-const { ServingSchedule } = await import("./ServingSchedule");
+const { ServingSchedule, ownCancelCopy, ownDateAction } = await import("./ServingSchedule");
 
 const TODAY = "2026-11-02";
 const OPEN = "2026-11-08";
@@ -55,7 +55,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(viewer: { userId: string; canAssign: boolean; canManage: boolean; canAddNew?: boolean }) {
+async function mount(viewer: {
+  userId: string;
+  canAssign: boolean;
+  canManage: boolean;
+  canAddNew?: boolean;
+  entries?: Record<string, ScheduleEntry>;
+  spouse?: { id: string; name: string };
+}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -66,9 +73,9 @@ async function mount(viewer: { userId: string; canAssign: boolean; canManage: bo
         teamName: "Greeters",
         dates: [OPEN, ASSIGNED, SELF],
         today: TODAY,
-        entries: ENTRIES,
+        entries: viewer.entries ?? ENTRIES,
         userId: viewer.userId,
-        spouse: null,
+        spouse: viewer.spouse ?? null,
         extraWeeks: 0,
         canSignUp: true,
         canManage: viewer.canManage,
@@ -187,6 +194,94 @@ describe("ServingSchedule for a member", () => {
     const cancel = buttons("Cancel");
     expect(cancel).toHaveLength(1);
     expect(cancel[0].getAttribute("aria-label")).toBe("Cancel serving for Sun, Nov 15");
+  });
+});
+
+describe("ServingSchedule on a date a former spouse is still on", () => {
+  // Chloe and Henry took the date together; Chloe now has a spouse, Nora, on the team.
+  const shared: ScheduleEntry = {
+    id: "s-shared",
+    date: SELF,
+    createdBy: "p-chloe",
+    attendeeIds: ["p-chloe", "p-henry"],
+    label: "Chloe & Henry Mockingham",
+    ownLabel: "You & Henry",
+    stays: ["Henry Mockingham"],
+  };
+  const CHLOE = { userId: "p-chloe", canAssign: false, canManage: false, spouse: { id: "p-nora", name: "Nora" } };
+
+  it("offers Cancel, never the Change choices", async () => {
+    await mount({ ...CHLOE, entries: { [SELF]: shared } });
+    expect(buttons("Change")).toHaveLength(0);
+    expect(buttons("Cancel")[0].getAttribute("aria-label")).toBe("Cancel serving for Sun, Nov 22");
+  });
+
+  it("says who stays before it cancels, sends the cancel, and says the member is off the date", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true, stays: ["Henry Mockingham"] }) });
+    await mount({ ...CHLOE, entries: { [SELF]: shared } });
+    await click(buttons("Cancel")[0]);
+    expect(document.body.textContent).toContain("Henry Mockingham stays on this date.");
+    expect(document.body.textContent).not.toContain("That date will open back up for someone else.");
+    await click(buttons("Cancel serving")[0]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/serving/signups");
+    expect(init.method).toBe("DELETE");
+    expect(JSON.parse(init.body)).toEqual({ signupId: "s-shared" });
+    expect(toast.success).toHaveBeenCalledWith("You're off this date.");
+  });
+
+  it("does not show the date as the member's own once they are off it", async () => {
+    await mount({ ...CHLOE, entries: { [SELF]: { ...shared, attendeeIds: ["p-henry"], label: "Henry Mockingham" } } });
+    expect(buttons("Cancel")).toHaveLength(0);
+    expect(buttons("Change")).toHaveLength(0);
+    expect(document.body.textContent).toContain("Henry Mockingham");
+  });
+
+  it("still lets a team lead remove that date", async () => {
+    await mount({ ...CHLOE, canManage: true, entries: { [SELF]: { ...shared, attendeeIds: ["p-henry"], label: "Henry Mockingham" } } });
+    expect(labelled("Remove Henry Mockingham")).toHaveLength(1);
+  });
+});
+
+describe("ownDateAction", () => {
+  const on = (attendeeIds: string[], createdBy: string, stays: string[] = []): ScheduleEntry => ({
+    id: "s",
+    date: SELF,
+    createdBy,
+    attendeeIds,
+    label: "",
+    ownLabel: "",
+    stays,
+  });
+
+  it("offers Change with a spouse on the team and Cancel without", () => {
+    expect(ownDateAction(on(["me"], "me"), "me", true)).toBe("change");
+    expect(ownDateAction(on(["me"], "me"), "me", false)).toBe("cancel");
+    expect(ownDateAction(on(["sp"], "me"), "me", true)).toBe("change");
+  });
+
+  it("offers only Cancel while someone else stays on the date", () => {
+    expect(ownDateAction(on(["me", "ex"], "me", ["Lena Reyes"]), "me", true)).toBe("cancel");
+    expect(ownDateAction(on(["me", "ex"], "ex", ["Lena Reyes"]), "me", false)).toBe("cancel");
+  });
+
+  it("offers nothing on a date the viewer only signed up for once someone else stays on it", () => {
+    expect(ownDateAction(on(["ex"], "me", ["Lena Reyes"]), "me", true)).toBeNull();
+  });
+
+  it("offers nothing on someone else's date", () => {
+    expect(ownDateAction(on(["u9"], "u9", ["Ava Sampleton"]), "me", false)).toBeNull();
+  });
+
+  it("words the confirm by whether anyone stays", () => {
+    expect(ownCancelCopy(on(["me", "ex"], "me", ["Lena Reyes"]))).toEqual({
+      description: "Lena Reyes stays on this date.",
+      done: "You're off this date.",
+    });
+    expect(ownCancelCopy(on(["me"], "me"))).toEqual({
+      description: "That date will open back up for someone else.",
+      done: "Serving cancelled.",
+    });
   });
 });
 

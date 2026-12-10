@@ -217,6 +217,88 @@ export async function notifyAssigned(
   }
 }
 
+/**
+ * Takes one person off a date other people stay on, leaving the sign-up and
+ * everyone else as they are. On the service client: the attendee delete
+ * policy admits only whoever made the sign-up, and the person leaving may not
+ * be them. The caller has already established that `profileId` is the
+ * requester and that `orgId` is the sign-up's own. A write that matches no
+ * row answers "gone", never "done". Two people leaving at once can each see
+ * the other still on the date, so the sign-up is read again after the
+ * removal: whichever removal lands last finds nobody left and takes the
+ * sign-up with it, answering "emptied" so the caller treats the date as open.
+ */
+export async function removeOwnPart(
+  service: SupabaseClient,
+  opts: { signupId: string; orgId: string; profileId: string }
+): Promise<"done" | "emptied" | "gone" | "failed"> {
+  // The household label first: the people left are not one household, so a
+  // cleared label is right whether or not the delete below lands.
+  const { data: relabelled, error: labelError } = await service
+    .from("serving_signups")
+    .update({ family_id: null })
+    .eq("id", opts.signupId)
+    .eq("org_id", opts.orgId)
+    .select("id");
+  if (labelError) {
+    logError("Serving own-part label update failed", labelError, { ids: { signup: opts.signupId } });
+    return "failed";
+  }
+  if (!relabelled || relabelled.length === 0) return "gone";
+
+  const { data: removed, error } = await service
+    .from("serving_signup_attendees")
+    .delete()
+    .eq("signup_id", opts.signupId)
+    .eq("profile_id", opts.profileId)
+    .eq("org_id", opts.orgId)
+    .select("profile_id");
+  if (error) {
+    logError("Serving own-part removal failed", error, { ids: { signup: opts.signupId } });
+    return "failed";
+  }
+  if (!removed || removed.length === 0) return "gone";
+
+  // The member is off the date by here. A sign-up left with nobody on it
+  // still holds the date, so a cleanup that fails answers "failed": the
+  // member tries again and the caller clears the empty sign-up then.
+  const cleared = await clearEmptySignup(service, opts);
+  if (cleared === "failed") return "failed";
+  return cleared === "emptied" ? "emptied" : "done";
+}
+
+/**
+ * Removes a sign-up nobody is on, so the date opens. Answers "left" when
+ * someone is still on it and nothing was removed.
+ */
+export async function clearEmptySignup(
+  service: SupabaseClient,
+  opts: { signupId: string; orgId: string }
+): Promise<"left" | "emptied" | "failed"> {
+  const { data: left, error: leftError } = await service
+    .from("serving_signup_attendees")
+    .select("profile_id")
+    .eq("signup_id", opts.signupId)
+    .eq("org_id", opts.orgId)
+    .limit(1);
+  if (leftError) {
+    logError("Serving remaining attendees read failed", leftError, { ids: { signup: opts.signupId } });
+    return "failed";
+  }
+  if (left && left.length > 0) return "left";
+
+  const { error: emptyError } = await service
+    .from("serving_signups")
+    .delete()
+    .eq("id", opts.signupId)
+    .eq("org_id", opts.orgId);
+  if (emptyError) {
+    logError("Serving emptied sign-up delete failed", emptyError, { ids: { signup: opts.signupId } });
+    return "failed";
+  }
+  return "emptied";
+}
+
 /** Quietly tell the team's leaders Sundays opened back up, reading them once and sending one notice per date. */
 export async function notifyLeadersOfCancel(
   service: SupabaseClient,

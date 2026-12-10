@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { failureMessage } from "@/lib/errorCopy";
 import { bookingMessage, type BookingOutcome } from "@/lib/serving/bookingOutcome";
 import { formatMonthDay, formatServingDate } from "@/lib/serving/dates";
+import { staysLine } from "@/lib/serving/ownPart";
 import { ServingNotice, ServingPageLink } from "./ServingNotice";
 import { SignupChoices, signupTitle, type SignupChoice } from "./SignupChoices";
 
@@ -49,11 +50,13 @@ export function LinkActionConfirm({
       });
 
       if (res.ok) {
-        const body = (await res.json()) as { outcome?: BookingOutcome };
+        const body = (await res.json()) as { outcome?: BookingOutcome; stays?: string[] };
         setDone(
           body.outcome
             ? bookingMessage(body.outcome, (d) => formatMonthDay(d, today))
-            : "That date is open again for someone else. Thank you for letting us know.",
+            : body.stays?.length
+              ? `${staysLine(body.stays)} Thank you for letting us know.`
+              : "That date is open again for someone else. Thank you for letting us know.",
         );
       } else {
         setError(

@@ -47,6 +47,11 @@ const group = (permissions: string[] = []): GroupMembership => ({
   color: "#B85C38",
 });
 const person = (id: string, first: string, last: string) => ({ id, first_name: first, last_name: last, preferred_name: null, suffix: null });
+const attendee = (id: string, first: string, last: string, family_id: string | null = null) => ({
+  ...person(id, first, last),
+  family_id,
+  relationship: family_id ? "primary" : null,
+});
 
 const rosterPerson = (id: string, first: string, last: string) => ({
   ...person(id, first, last),
@@ -63,10 +68,11 @@ const read = (over: Partial<ServingTeamRead> = {}): ServingTeamRead => ({
   membership: { is_leader: false },
   dates: ["2026-11-08", "2026-11-15", "2026-11-22"],
   signups: [
-    { id: "mine", service_date: "2026-11-08", created_by: "u1", attendees: [person("u1", "Henry", "Mockingham")] },
-    { id: "avas", service_date: "2026-11-15", created_by: "u9", attendees: [person("u9", "Ava", "Sampleton")] },
+    { id: "mine", service_date: "2026-11-08", created_by: "u1", attendees: [attendee("u1", "Henry", "Mockingham")] },
+    { id: "avas", service_date: "2026-11-15", created_by: "u9", attendees: [attendee("u9", "Ava", "Sampleton")] },
   ],
   past: [],
+  self: { family_id: null, relationship: null },
   spouse: null,
   ...over,
 });
@@ -169,6 +175,35 @@ describe("a team's schedule", () => {
     alert.mockRestore();
   });
 
+  it("offers Cancel, not Change, on a date a former spouse is still on, and says they stay", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    readTeam.mockResolvedValue(
+      read({
+        self: { family_id: "f2", relationship: "primary" },
+        spouse: { id: "u3", name: "Nora" },
+        signups: [
+          {
+            id: "shared",
+            service_date: "2026-11-08",
+            created_by: "u1",
+            attendees: [attendee("u1", "Henry", "Mockingham", "f2"), attendee("u2", "Chloe", "Mockingham", "f1")],
+          },
+        ],
+      }),
+    );
+    cancel.mockResolvedValueOnce({ ok: true, message: "You're off this date." });
+    await renderTeam();
+    expect(screen.queryByLabelText("Change Sun, Nov 8")).toBeNull();
+    await fireEvent.press(await screen.findByLabelText("Cancel serving for Sun, Nov 8"));
+    const [title, message, buttons] = alert.mock.calls[0];
+    expect(title).toBe("Cancel your serving for Sun, Nov 8?");
+    expect(message).toBe("Chloe Mockingham stays on this date.");
+    await act(async () => buttons?.[1].onPress?.());
+    expect(cancel).toHaveBeenCalledWith("shared");
+    expect(await screen.findByText("You're off this date.")).toBeTruthy();
+    alert.mockRestore();
+  });
+
   it("lets whoever manages teams take someone else off a date", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await renderTeam(["teams"]);
@@ -241,7 +276,7 @@ describe("a team's tools for whoever runs it", () => {
           id: d,
           service_date: d,
           created_by: "u9",
-          attendees: [person("u9", "Ava", "Sampleton")],
+          attendees: [attendee("u9", "Ava", "Sampleton")],
         })),
       }),
     );

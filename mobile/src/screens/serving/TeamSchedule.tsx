@@ -21,6 +21,7 @@ import { Text } from "@/ui/Text";
 import { Notice } from "./Notice";
 import { cancelPrompt, NOT_ON_TEAM, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
 import { sheetOutcome, sheetRequest } from "./sheet";
+import { ownDateAction } from "./signupChoices";
 import { teamPageTools } from "./teamManage";
 import { teamPageNotice } from "./teamNotices";
 import { TeamDot } from "./TeamList";
@@ -242,7 +243,7 @@ export function TeamSchedule({
             <SymbolView name="checkmark.circle.fill" size={20} tintColor={colors.success} />
             <Text variant="bodyStrong">{row.entry.ownLabel}</Text>
           </View>
-          {read.spouse ? (
+          {ownDateAction(row.entry, viewer.userId, !!read.spouse) === "change" ? (
             <Button
               kind="secondary"
               label="Change"

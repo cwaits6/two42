@@ -78,9 +78,23 @@ export function servingChange(client: SupabaseClient, signupId: string, attendee
   );
 }
 
-/** Cancels the date for everyone on it; the route tells the team's leads it opened back up. */
+/** What a cancel says once it lands: the viewer alone left a date other people stay on, or the date opened up. */
+export function cancelledMessage(stays: unknown): string {
+  return Array.isArray(stays) && stays.length > 0 ? "You're off this date." : "Serving cancelled.";
+}
+
+/**
+ * Cancels the date for the member and their spouse, and the route tells the
+ * team's leads it opened back up. When someone else is on the date the route
+ * takes only the member off it and answers with who stays.
+ */
 export function servingCancel(client: SupabaseClient, signupId: string): Promise<ServingWriteResult> {
-  return send(client, "DELETE", { signupId }, "cancel this serving", (body) =>
-    isRecord(body) && body.success === true ? "Serving cancelled." : null,
+  return send(
+    client,
+    "DELETE",
+    { signupId },
+    "cancel this serving",
+    (body) => (isRecord(body) && body.success === true ? cancelledMessage(body.stays) : null),
+    { 409: "This date just changed. Pull down to refresh, then try again." },
   );
 }

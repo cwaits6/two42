@@ -9,6 +9,7 @@ import { ReadError } from "./backend";
 import {
   managesTeams,
   type ServingIndexRead,
+  type ServingAttendee,
   type ServingPerson,
   type ServingRosterMember,
   type ServingSettings,
@@ -25,7 +26,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const TEAM_COLUMNS = "id, name, description, color, is_serving_role";
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, suffix";
-const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profiles(${PERSON_COLUMNS}))`;
+const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profiles(${PERSON_COLUMNS}, family_id, relationship))`;
 
 /** The two household roles that make a couple, as the sign-up route checks them. */
 const COUPLE_RELATIONSHIPS = ["primary", "spouse"];
@@ -51,15 +52,18 @@ type SignupRow = {
   id: string;
   service_date: string;
   created_by: string | null;
-  serving_signup_attendees: { profiles: ServingPerson | null }[] | null;
+  serving_signup_attendees: { profiles: ServingAttendee | null }[] | null;
 };
 
 function signup(row: SignupRow): ServingSignup {
+  const rows = row.serving_signup_attendees ?? [];
+  const attendees = rows.flatMap((a) => (a.profiles ? [a.profiles] : []));
   return {
     id: row.id,
     service_date: row.service_date,
     created_by: row.created_by,
-    attendees: (row.serving_signup_attendees ?? []).flatMap((a) => (a.profiles ? [a.profiles] : [])),
+    attendees,
+    hidden: rows.length - attendees.length,
   };
 }
 
@@ -216,6 +220,10 @@ export async function readServingTeam(
 
   const today = todayIn(viewer.timeZone);
   const dates = teamServiceDates(teamSettings ?? DEFAULT_TEAM_DATES, today);
+  const ownHousehold = {
+    family_id: self.data?.family_id ?? null,
+    relationship: self.data?.relationship ?? null,
+  };
   const [signups, past, spouse] = await Promise.all([
     dates.length > 0
       ? client
@@ -233,7 +241,7 @@ export async function readServingTeam(
       .eq("team_id", teamId)
       .lt("service_date", dates[0] ?? today)
       .order("service_date", { ascending: false }),
-    findSpouse(client, viewer, self.data ?? { family_id: null, relationship: null }, teamId),
+    findSpouse(client, viewer, ownHousehold, teamId),
   ]);
   if (signups.error) fail("Serving schedule read failed", signups.error, TEAM_ROUTE, "serving_signups");
   if (past.error) fail("Past serving dates read failed", past.error, TEAM_ROUTE, "past_serving_signups");
@@ -246,6 +254,7 @@ export async function readServingTeam(
     dates,
     signups: ((signups.data ?? []) as unknown as SignupRow[]).map(signup),
     past: ((past.data ?? []) as unknown as SignupRow[]).map(signup),
+    self: ownHousehold,
     spouse,
   };
 }

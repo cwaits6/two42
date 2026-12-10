@@ -4,13 +4,15 @@ import { getServingLinkMode } from "@/lib/serving/config";
 import { verifyServingToken } from "@/lib/serving/links";
 import { bookDates, sendBookingConfirmations } from "@/lib/serving/booking";
 import { SIGNUP_SETTINGS_SELECT, isUpcomingServiceDate, teamServiceDates, todayIn } from "@/lib/serving/dates";
-import { signupDisplayName } from "@/lib/serving/display";
+import { personName, signupDisplayName } from "@/lib/serving/display";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import {
   findSpouse,
   notifyLeadersOfCancel,
+  removeOwnPart,
   type NamedProfile,
 } from "@/lib/serving/server";
+import { othersWhoStay, peopleOn, whoStays, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
 import { logError } from "@/lib/log";
 
 function stringList(value: unknown): string[] {
@@ -130,28 +132,8 @@ export async function POST(request: Request) {
     );
   }
 
-  if (payload.a === "signup") {
-    const today = todayIn(await orgTimeZoneById(service, group.org_id));
-    if (!isUpcomingServiceDate(payload.d, today)) {
-      return NextResponse.json(
-        { error: "That date has already passed" },
-        { status: 400 }
-      );
-    }
-    // The team's dates bound the chosen date and the following weeks alike.
-    const teamDates = new Set(teamServiceDates(settings, today));
-    if (
-      !teamDates.has(payload.d) ||
-      !extraDates.every((d) => isUpcomingServiceDate(d, today) && teamDates.has(d) && d > payload.d) ||
-      extraDates.length > settings.extra_weeks
-    ) {
-      return NextResponse.json(
-        { error: "That date is not one of the team's dates" },
-        { status: 400 }
-      );
-    }
-
-    // The link acts for a specific member — they must be on the team
+  // A refusal when the member is not on the team today, or null when they are.
+  const refuseOffTeam = async () => {
     const { data: membership, error: membershipError } = await service
       .from("team_members")
       .select("profile_id")
@@ -175,6 +157,33 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+    return null;
+  };
+
+  if (payload.a === "signup") {
+    const today = todayIn(await orgTimeZoneById(service, group.org_id));
+    if (!isUpcomingServiceDate(payload.d, today)) {
+      return NextResponse.json(
+        { error: "That date has already passed" },
+        { status: 400 }
+      );
+    }
+    // The team's dates bound the chosen date and the following weeks alike.
+    const teamDates = new Set(teamServiceDates(settings, today));
+    if (
+      !teamDates.has(payload.d) ||
+      !extraDates.every((d) => isUpcomingServiceDate(d, today) && teamDates.has(d) && d > payload.d) ||
+      extraDates.length > settings.extra_weeks
+    ) {
+      return NextResponse.json(
+        { error: "That date is not one of the team's dates" },
+        { status: 400 }
+      );
+    }
+
+    // The link acts for a specific member — they must be on the team
+    const notOnTeam = await refuseOffTeam();
+    if (notOnTeam) return notOnTeam;
 
     const attendees: Array<NamedProfile & { email: string | null }> = [profile];
     if (includeSpouse) {
@@ -266,7 +275,7 @@ export async function POST(request: Request) {
   const { data: signup, error: cancelLookupError } = await service
     .from("serving_signups")
     .select(
-      "id, family_id, created_by, serving_signup_attendees(profiles(id, first_name, last_name, preferred_name, suffix))"
+      "id, family_id, created_by, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix, family_id, relationship))"
     )
     .eq("team_id", payload.g)
     .eq("service_date", payload.d)
@@ -294,27 +303,62 @@ export async function POST(request: Request) {
     );
   }
 
-  const attendeeProfiles = (signup.serving_signup_attendees ?? [])
-    .map((a: { profiles: unknown }) => a.profiles)
-    .filter(Boolean) as NamedProfile[];
-  const involved =
-    signup.created_by === profile.id ||
-    attendeeProfiles.some((a) => a.id === profile.id);
-  if (!involved) {
+  const on = signup.serving_signup_attendees as unknown as AttendeeRow<NamedProfile & DatePerson>[] | null;
+  const attendeeProfiles = (on ?? []).map((a) => a.profiles).filter(Boolean) as NamedProfile[];
+  const listed = (on ?? []).some((a) => a.profile_id === profile.id);
+  // A sign-up with nobody on it is what an own-part cancel leaves when its
+  // cleanup fails; the member trying again is no longer listed on it.
+  const empty = (on ?? []).length === 0;
+  if (!empty && !listed && signup.created_by !== profile.id) {
     return NextResponse.json(
       { error: "This date is covered by someone else now" },
       { status: 403 }
     );
   }
+  // An empty sign-up names nobody to check the link against, so only someone
+  // still on the team clears it: a link outlives a member leaving the team.
+  if (empty) {
+    const notOnTeam = await refuseOffTeam();
+    if (notOnTeam) return notOnTeam;
+  }
 
-  const { error: deleteError } = await service
-    .from("serving_signups")
-    .delete()
-    .eq("id", signup.id)
-    .eq("org_id", group.org_id);
-  if (deleteError) {
-    logError("Signed-link cancel failed", deleteError, { route: "/api/serving/link-action" });
-    return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+  // Someone on the date who is not this member's spouse stays on it: the link
+  // cancels the member's own part and nothing else.
+  const stay = othersWhoStay(profile, peopleOn(on));
+  if (stay.length > 0) {
+    if (!listed) {
+      return NextResponse.json(
+        { error: "This date is covered by someone else now" },
+        { status: 403 }
+      );
+    }
+    const outcome = await removeOwnPart(service, {
+      signupId: signup.id,
+      orgId: group.org_id,
+      profileId: profile.id,
+    });
+    if (outcome === "failed") return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    if (outcome === "gone") {
+      return NextResponse.json({ error: "That signup was already cancelled" }, { status: 404 });
+    }
+    // No notice to the leads while the date is still covered.
+    if (outcome === "done") {
+      return NextResponse.json({
+        success: true,
+        action: "cancel",
+        stays: whoStays(profile, peopleOn(on)).map((p) => ("first_name" in p ? personName(p) : "Someone")),
+      });
+    }
+  } else {
+    const { error: deleteError } = await service
+      .from("serving_signups")
+      .delete()
+      .eq("id", signup.id)
+      .eq("org_id", group.org_id);
+    if (deleteError) {
+      logError("Signed-link cancel failed", deleteError, { route: "/api/serving/link-action" });
+      return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    }
   }
 
   try {

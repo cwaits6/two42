@@ -38,11 +38,16 @@ export type ServingIndexRead = {
   covered: Record<string, string[]>;
 };
 
+/** Someone on a date, with the household facts that say whether they are the viewer's spouse. */
+export type ServingAttendee = ServingPerson & { family_id: string | null; relationship: string | null };
+
 export type ServingSignup = {
   id: string;
   service_date: string;
   created_by: string | null;
-  attendees: (ServingPerson & { id: string })[];
+  attendees: ServingAttendee[];
+  /** People on the date whose profiles the viewer can't read. */
+  hidden?: number;
 };
 
 export type ServingTeamRead = {
@@ -57,6 +62,8 @@ export type ServingTeamRead = {
   signups: ServingSignup[];
   /** Sign-ups before the first date shown, newest first. */
   past: ServingSignup[];
+  /** The viewer's own household facts, for telling a spouse from anyone else on a date. */
+  self: { family_id: string | null; relationship: string | null };
   /** The viewer's spouse when they are on the team and the viewer may read them. */
   spouse: { id: string; name: string } | null;
 };

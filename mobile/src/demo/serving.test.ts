@@ -8,6 +8,9 @@ const id = (first: string, last: string) => DEMO_PEOPLE.find((p) => p.first_name
 const HENRY = id("Henry", "Mockingham");
 const CHLOE = id("Chloe", "Mockingham");
 const GRACE = id("Grace", "Testwell");
+// Ava leads the serving team; Noah is on it.
+const AVA = id("Ava", "Sampleton");
+const NOAH = id("Noah", "Sampleton");
 
 const viewer = (userId: string) => ({ userId, timeZone: "America/New_York" }) as Viewer;
 const group = (isLeader = false, groupId = DEMO_GROUPS[0].id): GroupMembership => ({
@@ -74,6 +77,51 @@ describe("the demo church's serving", () => {
     await expect(serving.servingCancel(mine.id)).resolves.toEqual({ ok: true, message: "Serving cancelled." });
     await expect(serving.servingCancel(mine.id)).resolves.toMatchObject({ ok: false });
     expect((await serving.servingHome(me, group()))[0].signedUp).toBe(false);
+  });
+
+  it("takes only the member off a date a former spouse is still on", async () => {
+    const seeded = (profileId: string) => DEMO_PEOPLE.find((p) => p.id === profileId);
+    // Henry has moved to a household of his own since he and Chloe took the date.
+    const serving = createDemoServing(() => HENRY, {
+      name: (profileId) => ({
+        first_name: seeded(profileId)?.first_name ?? null,
+        last_name: seeded(profileId)?.last_name ?? null,
+        preferred_name: null,
+        suffix: null,
+      }),
+      household: (profileId) =>
+        profileId === HENRY
+          ? { family_id: "f-henry", relationship: "primary" }
+          : { family_id: seeded(profileId)?.family_id ?? null, relationship: seeded(profileId)?.relationship ?? "" },
+    });
+    const me = viewer(HENRY);
+    const read = (await serving.servingTeam(me, group(), DEMO_SERVING_TEAM))!;
+    expect(read.spouse).toBeNull();
+    const open = read.dates.find((d) => !read.signups.some((s) => s.service_date === d))!;
+    await serving.servingSignUp({ teamId: DEMO_SERVING_TEAM, date: open, attendeeIds: [HENRY, CHLOE], extraDates: [], today: read.today });
+    const shared = (await serving.servingTeam(me, group(), DEMO_SERVING_TEAM))!.signups.find((s) => s.service_date === open)!;
+
+    await expect(serving.servingChange(shared.id, [HENRY])).resolves.toMatchObject({ ok: false });
+    await expect(serving.servingCancel(shared.id)).resolves.toEqual({ ok: true, message: "You're off this date." });
+    const left = (await serving.servingTeam(me, group(), DEMO_SERVING_TEAM))!.signups.find((s) => s.id === shared.id)!;
+    expect(left.attendees.map((p) => p.id)).toEqual([CHLOE]);
+    await expect(serving.servingCancel(shared.id)).resolves.toMatchObject({ ok: false });
+    expect((await serving.servingTeam(me, group(), DEMO_SERVING_TEAM))!.signups.some((s) => s.id === shared.id)).toBe(true);
+  });
+
+  it("lets the team's lead, and nobody else who is off the date, remove a date other people are on", async () => {
+    let who = HENRY;
+    const serving = createDemoServing(() => who);
+    const read = (await serving.servingTeam(viewer(HENRY), group(), DEMO_SERVING_TEAM))!;
+    const open = read.dates.find((d) => !read.signups.some((s) => s.service_date === d))!;
+    await serving.servingSignUp({ teamId: DEMO_SERVING_TEAM, date: open, attendeeIds: [HENRY, CHLOE], extraDates: [], today: read.today });
+    const shared = (await serving.servingTeam(viewer(HENRY), group(), DEMO_SERVING_TEAM))!.signups.find((s) => s.service_date === open)!;
+
+    who = NOAH;
+    await expect(serving.servingCancel(shared.id)).resolves.toMatchObject({ ok: false });
+    who = AVA;
+    await expect(serving.servingCancel(shared.id)).resolves.toEqual({ ok: true, message: "Serving cancelled." });
+    expect((await serving.servingTeam(viewer(AVA), group(), DEMO_SERVING_TEAM))!.signups.some((s) => s.id === shared.id)).toBe(false);
   });
 
   it("gives a leader no Home card", async () => {

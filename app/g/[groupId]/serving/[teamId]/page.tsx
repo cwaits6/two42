@@ -15,6 +15,7 @@ import {
   teamServiceDates,
   todayIn,
 } from "@/lib/serving/dates";
+import { peopleOn, whoStays, type AttendeeRow } from "@/lib/serving/ownPart";
 import { findSpouse } from "@/lib/serving/server";
 import {
   ServingSchedule,
@@ -43,6 +44,8 @@ interface AttendeeProfile {
   first_name: string | null;
   last_name: string | null;
   preferred_name: string | null;
+  family_id: string | null;
+  relationship: string | null;
 }
 
 type RosterProfile = TeamRosterPerson & { role: string };
@@ -51,7 +54,7 @@ const byName = (a: TeamRosterPerson, b: TeamRosterPerson) =>
   personName(a).localeCompare(personName(b));
 
 const SIGNUP_SELECT =
-  "id, service_date, created_by, assigned_by, serving_signup_attendees(profiles(id, first_name, last_name, preferred_name, suffix))";
+  "id, service_date, created_by, assigned_by, serving_signup_attendees(profile_id, profiles(id, first_name, last_name, preferred_name, suffix, family_id, relationship))";
 
 const ROSTER_PROFILE =
   "profiles(id, role, first_name, last_name, preferred_name, suffix, avatar_url, family_id, relationship, has_login)";
@@ -242,9 +245,10 @@ export default async function ServingSchedulePage({
   const scheduleUnavailable = !signups || !pastSignupRows;
 
   const toEntry = (s: NonNullable<typeof signups>[number]): ScheduleEntry => {
-    const attendees = (s.serving_signup_attendees ?? [])
-      .map((a) => a.profiles as unknown as AttendeeProfile)
-      .filter(Boolean)
+    const rows = s.serving_signup_attendees as unknown as AttendeeRow<AttendeeProfile>[] | null;
+    const attendees = (rows ?? [])
+      .map((a) => a.profiles)
+      .filter((a): a is AttendeeProfile => a !== null)
       // Whoever tapped Sign up comes first in a couple's name.
       .sort((a, b) => (a.id === s.created_by ? -1 : b.id === s.created_by ? 1 : 0));
     return {
@@ -255,6 +259,7 @@ export default async function ServingSchedulePage({
       label: signupDisplayName(attendees),
       ownLabel: ownSignupLabel(attendees, user.id),
       assignedBy: s.assigned_by,
+      stays: whoStays(profile, peopleOn(rows)).map((p) => ("first_name" in p ? personName(p) : "Someone")),
     };
   };
 

@@ -123,6 +123,19 @@ describe("servingCancel", () => {
     expect(JSON.parse(init?.body as string)).toEqual({ signupId: "s1" });
   });
 
+  it("says the member is off the date when the route answers that someone stays on it", async () => {
+    respond(200, { success: true, stays: ["Chloe Mockingham"] });
+    await expect(servingCancel(clientWith("token"), "s1")).resolves.toEqual({ ok: true, message: "You're off this date." });
+  });
+
+  it("asks for a fresh read when the date changed under the cancel", async () => {
+    respond(409, { error: "This date just changed. Reload the page and try again." });
+    await expect(servingCancel(clientWith("token"), "s1")).resolves.toEqual({
+      ok: false,
+      message: "This date just changed. Pull down to refresh, then try again.",
+    });
+  });
+
   it("does not take another 200 as a cancel", async () => {
     respond(200, {});
     await expect(servingCancel(clientWith("token"), "s1")).resolves.toEqual({

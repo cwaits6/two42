@@ -196,8 +196,19 @@ export function createDemoServing(
     id: s.id,
     service_date: s.service_date,
     created_by: s.created_by,
-    attendees: s.attendeeIds.map(named),
+    attendees: s.attendeeIds.map((profileId) => ({ ...named(profileId), ...people.household(profileId) })),
   });
+  // As the web app's route decides it: whoever is on a date and is not me or my spouse stays on it.
+  const staying = (s: Stored) => {
+    const self = people.household(me());
+    const couple = (p: { family_id: string | null; relationship: string }) =>
+      p.family_id !== null && (p.relationship === "primary" || p.relationship === "spouse");
+    return s.attendeeIds.filter((profileId) => {
+      if (profileId === me()) return false;
+      const other = people.household(profileId);
+      return !(couple(self) && couple(other) && other.family_id === self.family_id);
+    });
+  };
   const membership = (teamId: string) => rosters[teamId]?.find((m) => m.profile_id === me()) ?? null;
   const teamOf = (team: ServingTeamRow & { group_id: string }): ServingTeam => ({
     id: team.id,
@@ -258,6 +269,7 @@ export function createDemoServing(
           .filter((s) => s.service_date < (dates[0] ?? today()))
           .sort((a, b) => b.service_date.localeCompare(a.service_date))
           .map(signup),
+        self,
         spouse: spouse ? { id: spouse.id, name: spouseFirstName(named(spouse.id)) } : null,
       };
     },
@@ -285,12 +297,22 @@ export function createDemoServing(
     async servingChange(signupId, attendeeIds) {
       const row = signups.find((s) => s.id === signupId);
       if (!row) return { ok: false, message: failureMessage("change who's serving", 404) };
+      if (staying(row).length > 0) return { ok: false, message: failureMessage("change who's serving", 409) };
       row.attendeeIds = attendeeIds;
       return { ok: true, message: "Saved." };
     },
 
     async servingCancel(signupId) {
-      if (!signups.some((s) => s.id === signupId)) return { ok: false, message: failureMessage("cancel this serving", 404) };
+      const row = signups.find((s) => s.id === signupId);
+      if (!row) return { ok: false, message: failureMessage("cancel this serving", 404) };
+      if (staying(row).length > 0) {
+        if (row.attendeeIds.includes(me())) {
+          row.attendeeIds = row.attendeeIds.filter((profileId) => profileId !== me());
+          return { ok: true, message: "You're off this date." };
+        }
+        // Only the team's lead removes a date they are not on.
+        if (!membership(row.team_id)?.is_leader) return { ok: false, message: failureMessage("cancel this serving", 403) };
+      }
       signups = signups.filter((s) => s.id !== signupId);
       return { ok: true, message: "Serving cancelled." };
     },
