@@ -1,7 +1,7 @@
 "use client"
 
-import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { useScheme } from "@/components/ui/useAppearance"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 // Errors are mostly shown only as toasts, so every toast stays long enough to
@@ -13,11 +13,11 @@ const TOAST_DURATION_MS = 10_000
 const BELOW_HEADER = { top: 80 }
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  const theme = useScheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={theme}
       className="toaster group"
       position="top-center"
       offset={BELOW_HEADER}

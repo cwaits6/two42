@@ -552,8 +552,13 @@ development build made before it was added needs rebuilding.
 
 ## Colors, light and dark
 
-The app follows the phone's Light / Dark setting and has no setting of its own
-(`userInterfaceStyle: "automatic"` in `app.config.ts`). `src/theme/palette.ts`
+**Settings** has **Appearance**: **System** (the default) follows the phone's
+Light / Dark setting, and **Light** or **Dark** overrides it for the whole app.
+`src/theme/appearance.ts` keeps the choice in the phone's secure store and
+applies it with `Appearance.setColorScheme` before the splash screen hides;
+`"unspecified"` hands the app back to the phone. `userInterfaceStyle` in
+`app.config.ts` stays `"automatic"`: a fixed value there would pin the app to
+one mode. `src/theme/palette.ts`
 holds every color's light and dark value; `src/theme/tokens.ts` turns each into
 an iOS dynamic color, so a view that reads `colors.<token>` switches while the
 app is open, with no render. The palette and its contrast table are in

@@ -28,7 +28,7 @@ const TONES = {
     error: "text-destructive",
   },
   primary: {
-    chosen: "border-brand-accent bg-brand-accent text-foreground",
+    chosen: "border-brand-accent bg-brand-accent text-accent-foreground",
     open: "border-white/60 bg-transparent text-white hover:bg-primary-foreground/15",
     error: "font-semibold text-white",
   },

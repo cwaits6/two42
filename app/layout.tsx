@@ -16,6 +16,8 @@ import { getOptionalUser } from "@/lib/supabase/current-user";
 import { siteConfig } from "@/lib/config";
 import { linkPreviewMetadata } from "@/lib/linkPreview";
 import { getRequestBranding } from "@/lib/branding";
+import { DISPLAY_PREFS_SCRIPT } from "@/lib/appearance";
+import { HEX, accentOnDark } from "@/lib/contrast";
 import { getDiscoveryOn } from "@/lib/groups/discovery";
 import { getGroupCreationPolicy } from "@/lib/groups/creationPolicy";
 import { getGroupMemberships } from "@/lib/groups/server";
@@ -176,14 +178,19 @@ export default async function RootLayout({
   // authenticated (lib/branding.ts).
   const b = await getRequestBranding();
 
+  // Interpolated into the <style> block below, so it is held to the same hex
+  // shape as the accent it is derived from.
+  const lifted = accentOnDark(b.accent);
+  const darkAccent = HEX.test(lifted) ? lifted : b.accent;
+
   const account = user
     ? buildAccount({ profile, email: user.email ?? null, isOperator: isPlatformAdmin, photoUrl })
     : null;
 
   return (
-    // suppressHydrationWarning: the head script sets data-textsize on <html>
-    // before React hydrates, and browsers mask script nonces so the client
-    // always reads them as "" — both are expected mismatches.
+    // suppressHydrationWarning: the head script sets data-textsize and the
+    // dark class on <html> before React hydrates, and browsers mask script
+    // nonces so the client always reads them as "" — expected mismatches.
     <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         {/* Apply saved display preferences before first paint */}
@@ -191,23 +198,28 @@ export default async function RootLayout({
           nonce={nonce}
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem("pref-textsize");if(t==="large"||t==="larger")document.documentElement.dataset.textsize=t}catch(e){}`,
+            __html: DISPLAY_PREFS_SCRIPT,
           }}
         />
         <style
           dangerouslySetInnerHTML={{
             __html: `
               :root {
-                --color-brand-primary: ${b.accent};
-                --color-brand-primary-light: ${siteConfig.colors.primaryLight};
-                --color-brand-accent: ${siteConfig.colors.accent};
-                --color-brand-warm: ${siteConfig.colors.warm};
-                --color-brand-bg-light: ${siteConfig.colors.backgroundLight};
-                --color-brand-bg-muted: ${siteConfig.colors.backgroundMuted};
+                --brand-primary-light: ${siteConfig.colors.primaryLight};
+                --brand-accent: ${siteConfig.colors.accent};
+                --brand-warm: ${siteConfig.colors.warm};
+                --brand-bg-light: ${siteConfig.colors.backgroundLight};
+                --brand-bg-muted: ${siteConfig.colors.backgroundMuted};
                 --primary: ${b.accent};
                 --ring: ${b.accent};
                 --sidebar-primary: ${b.accent};
                 --sidebar-ring: ${b.accent};
+              }
+              html.dark {
+                --primary: ${darkAccent};
+                --ring: ${darkAccent};
+                --sidebar-primary: ${darkAccent};
+                --sidebar-ring: ${darkAccent};
               }
             `,
           }}

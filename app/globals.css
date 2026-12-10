@@ -43,17 +43,24 @@
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
-  --color-brand-primary: #B85C38;
-  --color-brand-primary-light: #C97A54;
-  --color-brand-primary-text: #8A4227;
-  --color-brand-accent: #E8A33D;
-  --color-brand-accent-text: #7A5411;
-  --color-brand-warm: #F3E7D9;
-  --color-brand-bg-light: #FAEBC2;
-  --color-brand-bg-muted: #E8DECF;
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-scrim: var(--scrim);
+  --color-brand-primary: var(--primary);
+  --color-brand-primary-light: var(--brand-primary-light);
+  --color-brand-primary-text: var(--brand-primary-text);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-accent-text: var(--brand-accent-text);
+  --color-brand-warm: var(--brand-warm);
+  --color-brand-bg-light: var(--brand-bg-light);
+  --color-brand-bg-muted: var(--brand-bg-muted);
+  /* Espresso ground and its text, the same in both modes: a band that is dark
+     on a light page stays dark on a dark one. */
   --color-brand-navy: #2A211A;
+  /* Deep clay as a fill under white text, the same in both modes. */
+  --color-brand-clay-deep: #8A4227;
+  --color-brand-on-navy: #F4EEE2;
   --color-brand-neutral: #6E6357;
-  --color-brand-success: #3E8E5A;
+  --color-brand-success: var(--brand-success);
   --color-avatar-rust: #C4704A;
   --color-avatar-sage: #7BA68A;
   --color-avatar-tan: #B58A6B;
@@ -84,6 +91,7 @@
   /* Red that holds 4.5:1 as text on Warm Paper, card, and the destructive
      10% tint over brand-warm. */
   --destructive: #B42318;
+  --destructive-foreground: #FFFFFF;
   --border: #DED3C3;
   --input: #DED3C3;
   --ring: #B85C38;
@@ -96,7 +104,58 @@
   --sidebar-accent-foreground: #2A211A;
   --sidebar-border: #DED3C3;
   --sidebar-ring: #B85C38;
+  --scrim: rgba(42, 33, 26, 0.25);
+  --hero-glow: #F9DFB4;
+  /* Brand tokens are runtime variables, not @theme literals: a literal is
+     compiled into each utility, where neither dark mode nor app/layout.tsx
+     could reach it. */
+  --brand-primary-light: #C97A54;
+  --brand-primary-text: #8A4227;
+  --brand-accent: #E8A33D;
+  --brand-accent-text: #7A5411;
+  --brand-warm: #F3E7D9;
+  --brand-bg-light: #FAEBC2;
+  --brand-bg-muted: #E8DECF;
+  --brand-success: #3E8E5A;
+}
 
+/* ============================================================
+   Dark mode (Settings → Display → Appearance)
+   The inline script in app/layout.tsx sets `dark` on <html> before
+   first paint. Values are the iPhone app's dark palette
+   (mobile/src/theme/palette.ts, docs/design/DESIGN.md); the pairs
+   drawn from them are measured in app/darkTokens.test.ts.
+   html.dark outranks the :root block app/layout.tsx writes, so the
+   per-org accent has its own html.dark rule there.
+   ============================================================ */
+html.dark {
+  color-scheme: dark;
+  --background: #1C1611;
+  --foreground: #F4EEE2;
+  --card: #261E18;
+  --card-foreground: #F4EEE2;
+  --popover: #261E18;
+  --popover-foreground: #F4EEE2;
+  --secondary: #4A2A1C;
+  --secondary-foreground: #F6D9C9;
+  --muted: #2E251D;
+  --muted-foreground: #B9AC9C;
+  --destructive: #FF9A8D;
+  --destructive-foreground: #1C1611;
+  /* Dividers stay quiet; --input is the edge of a control and holds 3:1. */
+  --border: #4A3D32;
+  --input: #857564;
+  --sidebar: #1C1611;
+  --sidebar-foreground: #F4EEE2;
+  --sidebar-border: #4A3D32;
+  --scrim: rgba(0, 0, 0, 0.5);
+  --hero-glow: #3A2C12;
+  --brand-primary-text: #E9A483;
+  --brand-accent-text: #EDB45C;
+  --brand-warm: #2E251D;
+  --brand-bg-light: #3A2C12;
+  --brand-bg-muted: #2E251D;
+  --brand-success: #8FCFA3;
 }
 
 /* ============================================================

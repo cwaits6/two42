@@ -40,7 +40,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
   };
 
   return (
-    <div className="flex flex-1 min-w-0 items-center gap-2 rounded-[10px] border border-primary-foreground/25 bg-foreground/20 py-2 pl-3 pr-2">
+    <div className="flex flex-1 min-w-0 items-center gap-2 rounded-[10px] border border-primary-foreground/25 bg-brand-navy/20 py-2 pl-3 pr-2">
       <div className="flex-1 min-w-0">
         <div className="font-sans text-base font-bold text-primary-foreground">{label}</div>
         <div className="font-mono text-xl text-primary-foreground mt-0.5 tracking-[0.4px] whitespace-nowrap overflow-hidden text-ellipsis">
@@ -51,7 +51,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
         type="button"
         onClick={handleCopy}
         aria-label={`Copy ${label.toLowerCase()}`}
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-primary-foreground/25 bg-foreground/10 text-primary-foreground transition-colors hover:bg-foreground/30"
+        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-primary-foreground/25 bg-brand-navy/10 text-primary-foreground transition-colors hover:bg-brand-navy/30"
       >
         {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
@@ -92,14 +92,14 @@ export function JoinMeetingBlock({
   // the 4.5:1 the panel's own color is held to.
   const blockClass = "rounded-[14px] border border-primary-foreground/25 p-4";
   const outlineButtonClass =
-    "flex w-full items-center justify-center gap-2 mt-3 rounded-xl border border-primary-foreground/40 bg-foreground/10 py-3 font-sans text-base font-semibold text-primary-foreground transition-colors hover:bg-foreground/25";
+    "flex w-full items-center justify-center gap-2 mt-3 rounded-xl border border-primary-foreground/40 bg-brand-navy/10 py-3 font-sans text-base font-semibold text-primary-foreground transition-colors hover:bg-brand-navy/25";
 
   const statusRowClass = "flex items-center gap-2 font-sans text-lg font-bold";
 
   // ── ENDED ──────────────────────────────────────────────
   if (state === "ended") {
     return (
-      <div className={`${blockClass} bg-foreground/10`}>
+      <div className={`${blockClass} bg-brand-navy/10`}>
         <div className={statusRowClass}>
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary-foreground/80" />
           <span className="text-primary-foreground">This event has ended</span>
@@ -121,7 +121,7 @@ export function JoinMeetingBlock({
   // ── UPCOMING ───────────────────────────────────────────
   if (state === "upcoming") {
     return (
-      <div className={`${blockClass} bg-foreground/10`}>
+      <div className={`${blockClass} bg-brand-navy/10`}>
         <div className={statusRowClass}>
           <Video className="h-4 w-4 text-brand-accent" />
           <span className="text-primary-foreground">
@@ -168,7 +168,7 @@ export function JoinMeetingBlock({
           href={meetingUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex w-full items-center justify-center gap-2.5 mt-3 rounded-xl bg-brand-accent py-[15px] font-sans text-base font-bold text-foreground shadow-lg transition-opacity hover:opacity-85"
+          className="flex w-full items-center justify-center gap-2.5 mt-3 rounded-xl bg-brand-accent py-[15px] font-sans text-base font-bold text-accent-foreground shadow-lg transition-opacity hover:opacity-85"
         >
           <Video className="h-5 w-5" /> {buttonLabel}
         </a>

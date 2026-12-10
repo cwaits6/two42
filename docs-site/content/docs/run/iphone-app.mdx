@@ -62,6 +62,7 @@ sources:
   - "mobile/src/app/(member)/profile/my-profile.tsx"
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/app/(member)/profile/settings.tsx"
+  - "mobile/src/theme/appearance.ts"
   - "mobile/src/app/(member)/profile/feedback.tsx"
   - "mobile/src/app/(member)/profile/delete-account.tsx"
   - "mobile/src/app/(member)/profile/preview.tsx"
@@ -329,6 +330,7 @@ The email sending domain and church records stay on the web.
 **Settings** opens from the profile menu and from **My profile**. It has:
 
 - **Sign-in and security**, with **Change password** and **Change email**.
+- **Appearance**, with **System**, **Light** and **Dark**. See [Light and dark](#light-and-dark).
 - **Feedback**. **Send feedback** opens a form: choose **An idea** or **Something's broken**, write up to 2,000 characters, and tap **Send**. Settings then says "Feedback sent." It reaches your church admins the same way feedback from the web does.
 - **Your data**. **Download my data** builds the file `my-two42-data.json` and opens the iPhone's share sheet, where you can save it to Files or send it on. Once the sheet closes, the app deletes its own copy of the file. If that fails, the copy stays in the app's temporary storage, which the iPhone clears when it needs space.
 - **Delete my account** opens a page titled **Delete your account?** with the same **What goes** and **What stays** lists as the web. **Delete my account** at the end asks once more, "You can't undo this.", and then deletes the account and signs the app out. If the delete fails, the app says why and you stay signed in. A church's only church admin sees "A church needs at least one church admin, so add another before deleting your account." and no delete button. See [Delete your account](/docs/use/delete-account) for what is removed.
@@ -375,7 +377,12 @@ A church that has turned off finding groups shows no list. The button still show
 
 ### Light and dark
 
-The app follows the iPhone's **Light** or **Dark** setting (**Settings** › **Display & Brightness**), and changes with it while it is open. There is no setting for it in the app.
+In the app, **Settings** › **Appearance** has three choices, and marks the one in use:
+
+- **System** follows the iPhone's **Light** or **Dark** setting (**Settings** › **Display & Brightness**), and changes with it while the app is open. This is what the app does until you choose otherwise.
+- **Light** and **Dark** keep the app in that mode whatever the iPhone is set to. The whole app changes at once, including headers, the tab bar, sheets and alerts.
+
+The choice is kept on the phone, so it is still in place after the app is closed and opened again, and it stays when you sign out. It is separate from the website's own **Appearance** setting.
 
 ## When a new build is made
 
