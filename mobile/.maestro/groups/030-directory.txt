@@ -1,0 +1,2 @@
+# The Directory as a member.
+pr|directory|directory.yaml|

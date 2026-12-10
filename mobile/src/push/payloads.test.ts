@@ -3,6 +3,7 @@ import { pathToFileURL } from "url";
 
 import payloads from "./payloads.json";
 import { pushTarget } from "./routing";
+import { unwatched } from "../workflowPaths";
 
 const REPO = new URL("../../../", pathToFileURL(`${__dirname}/`));
 const SENDER = "supabase/functions/_shared/expo-push.ts";
@@ -62,6 +63,6 @@ describe("the push payloads the sender writes", () => {
   });
 
   it("runs the app's checks when the sender changes", () => {
-    expect(read(".github/workflows/mobile.yml").split(`- "${SENDER}"`)).toHaveLength(3);
+    expect(unwatched([SENDER])).toEqual([]);
   });
 });

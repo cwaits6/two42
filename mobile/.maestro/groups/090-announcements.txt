@@ -1,0 +1,5 @@
+# Announcements, and for a leader and the church admin Drafts and scheduled and
+# the add, edit and delete forms.
+full|announcements-member|announcements.yaml|member
+pr|announcements-leader|announcements.yaml|leader
+full|announcements-church-admin|announcements.yaml|admin
