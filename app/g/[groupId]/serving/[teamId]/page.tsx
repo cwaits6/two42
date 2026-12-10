@@ -15,7 +15,7 @@ import {
   teamServiceDates,
   todayIn,
 } from "@/lib/serving/dates";
-import { othersWhoStay, peopleOn, type AttendeeRow } from "@/lib/serving/ownPart";
+import { peopleOn, whoStays, type AttendeeRow } from "@/lib/serving/ownPart";
 import { findSpouse } from "@/lib/serving/server";
 import {
   ServingSchedule,
@@ -259,7 +259,7 @@ export default async function ServingSchedulePage({
       label: signupDisplayName(attendees),
       ownLabel: ownSignupLabel(attendees, user.id),
       assignedBy: s.assigned_by,
-      stays: othersWhoStay(profile, peopleOn(rows)).map((p) => ("first_name" in p ? personName(p) : "Someone")),
+      stays: whoStays(profile, peopleOn(rows)).map((p) => ("first_name" in p ? personName(p) : "Someone")),
     };
   };
 

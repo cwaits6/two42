@@ -11,7 +11,7 @@ import {
   removeOwnPart,
   type NamedProfile,
 } from "@/lib/serving/server";
-import { othersWhoStay, peopleOn, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
+import { othersWhoStay, peopleOn, whoStays, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
 import { withAddresses } from "@/lib/serving/addresses";
 import { logError } from "@/lib/log";
 
@@ -431,7 +431,7 @@ export async function DELETE(request: Request) {
       if (outcome === "done") {
         return NextResponse.json({
           success: true,
-          stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
+          stays: whoStays(caller, peopleOn(on)).map((p) => ("first_name" in p ? personName(p) : "Someone")),
         });
       }
       emptied = true;

@@ -50,6 +50,15 @@ export function othersWhoStay<T extends DatePerson>(viewer: DatePerson, attendee
   );
 }
 
+/**
+ * Everyone the viewer's own-part cancel leaves on a date, as the web app's route
+ * answers it: nobody when only the viewer and their spouse are on it, and
+ * otherwise everyone but the viewer, their spouse included.
+ */
+export function whoStays<T extends DatePerson>(viewer: DatePerson, attendees: T[], hidden = 0): T[] {
+  return othersWhoStay(viewer, attendees).length > 0 || hidden > 0 ? attendees.filter((a) => a.id !== viewer.id) : [];
+}
+
 /** "Lena Reyes stays on this date." for the names of the people a cancel leaves on it. */
 export function staysLine(names: string[]): string {
   if (names.length === 0) return "";

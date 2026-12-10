@@ -160,6 +160,19 @@ describe("teamPage", () => {
     expect(row.mine).toBe(false);
   });
 
+  it("names the viewer's spouse among those who stay when someone else is on the date too", () => {
+    const signups = [signup("a", "2026-11-08", "u1", person("u1", "Henry"), person("u2", "Chloe"), person("u9", "Ava", "Sampleton"))];
+    expect(teamPage(read({ signups }), "u1", false).months[0].rows[0].entry?.stays).toEqual([
+      "Chloe Mockingham",
+      "Ava Sampleton",
+    ]);
+  });
+
+  it("names the viewer's spouse alongside someone whose profile the viewer can't read", () => {
+    const signups = [{ ...signup("a", "2026-11-08", "u1", person("u1", "Henry"), person("u2", "Chloe")), hidden: 1 }];
+    expect(teamPage(read({ signups }), "u1", false).months[0].rows[0].entry?.stays).toEqual(["Chloe Mockingham", "Someone"]);
+  });
+
   it("counts someone whose profile the viewer can't read as staying", () => {
     const signups = [{ ...signup("a", "2026-11-08", "u1", person("u1", "Henry")), hidden: 1 }];
     expect(teamPage(read({ signups }), "u1", false).months[0].rows[0].entry?.stays).toEqual(["Someone"]);

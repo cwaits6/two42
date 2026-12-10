@@ -12,7 +12,7 @@ import {
   removeOwnPart,
   type NamedProfile,
 } from "@/lib/serving/server";
-import { othersWhoStay, peopleOn, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
+import { othersWhoStay, peopleOn, whoStays, type AttendeeRow, type DatePerson } from "@/lib/serving/ownPart";
 import { logError } from "@/lib/log";
 
 function stringList(value: unknown): string[] {
@@ -132,28 +132,8 @@ export async function POST(request: Request) {
     );
   }
 
-  if (payload.a === "signup") {
-    const today = todayIn(await orgTimeZoneById(service, group.org_id));
-    if (!isUpcomingServiceDate(payload.d, today)) {
-      return NextResponse.json(
-        { error: "That date has already passed" },
-        { status: 400 }
-      );
-    }
-    // The team's dates bound the chosen date and the following weeks alike.
-    const teamDates = new Set(teamServiceDates(settings, today));
-    if (
-      !teamDates.has(payload.d) ||
-      !extraDates.every((d) => isUpcomingServiceDate(d, today) && teamDates.has(d) && d > payload.d) ||
-      extraDates.length > settings.extra_weeks
-    ) {
-      return NextResponse.json(
-        { error: "That date is not one of the team's dates" },
-        { status: 400 }
-      );
-    }
-
-    // The link acts for a specific member — they must be on the team
+  // A refusal when the member is not on the team today, or null when they are.
+  const refuseOffTeam = async () => {
     const { data: membership, error: membershipError } = await service
       .from("team_members")
       .select("profile_id")
@@ -177,6 +157,33 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+    return null;
+  };
+
+  if (payload.a === "signup") {
+    const today = todayIn(await orgTimeZoneById(service, group.org_id));
+    if (!isUpcomingServiceDate(payload.d, today)) {
+      return NextResponse.json(
+        { error: "That date has already passed" },
+        { status: 400 }
+      );
+    }
+    // The team's dates bound the chosen date and the following weeks alike.
+    const teamDates = new Set(teamServiceDates(settings, today));
+    if (
+      !teamDates.has(payload.d) ||
+      !extraDates.every((d) => isUpcomingServiceDate(d, today) && teamDates.has(d) && d > payload.d) ||
+      extraDates.length > settings.extra_weeks
+    ) {
+      return NextResponse.json(
+        { error: "That date is not one of the team's dates" },
+        { status: 400 }
+      );
+    }
+
+    // The link acts for a specific member — they must be on the team
+    const notOnTeam = await refuseOffTeam();
+    if (notOnTeam) return notOnTeam;
 
     const attendees: Array<NamedProfile & { email: string | null }> = [profile];
     if (includeSpouse) {
@@ -308,6 +315,12 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+  // An empty sign-up names nobody to check the link against, so only someone
+  // still on the team clears it: a link outlives a member leaving the team.
+  if (empty) {
+    const notOnTeam = await refuseOffTeam();
+    if (notOnTeam) return notOnTeam;
+  }
 
   // Someone on the date who is not this member's spouse stays on it: the link
   // cancels the member's own part and nothing else.
@@ -333,7 +346,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         action: "cancel",
-        stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
+        stays: whoStays(profile, peopleOn(on)).map((p) => ("first_name" in p ? personName(p) : "Someone")),
       });
     }
   } else {

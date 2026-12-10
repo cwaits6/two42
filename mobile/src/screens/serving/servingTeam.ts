@@ -2,7 +2,7 @@ import type { ServingSignup, ServingTeamRead } from "@/data/servingBackend";
 import { formatMonth, formatServingDate, openDatesLine, pastServiceDates } from "@/shared/servingDates";
 import { ownSignupLabel, personName, signupDisplayName } from "@/shared/servingDisplay";
 
-import { othersWhoStay, ownDateAction, staysLine } from "./signupChoices";
+import { ownDateAction, staysLine, whoStays } from "./signupChoices";
 
 export type ScheduleEntry = {
   id: string;
@@ -57,7 +57,7 @@ function toEntry(signup: ServingSignup, userId: string, self: ServingTeamRead["s
     label: signupDisplayName(attendees),
     ownLabel: ownSignupLabel(attendees, userId),
     stays: [
-      ...othersWhoStay({ id: userId, ...self }, attendees).map(personName),
+      ...whoStays({ id: userId, ...self }, attendees, signup.hidden ?? 0).map(personName),
       ...Array.from({ length: signup.hidden ?? 0 }, () => "Someone"),
     ],
   };

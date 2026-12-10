@@ -171,13 +171,20 @@ describe("POST /api/serving/link-action cancel", () => {
 
   type Write = { table: string; verb: string; filters: [string, unknown][] };
 
-  function cancelClient(attendees: unknown[], createdBy: string, removed: unknown[] = [{}], left: unknown[] = [{}]) {
+  function cancelClient(
+    attendees: unknown[],
+    createdBy: string,
+    removed: unknown[] = [{}],
+    left: unknown[] = [{}],
+    onTeam = true,
+  ) {
     const writes: Write[] = [];
     const tables: Record<string, unknown> = {
       teams: { id: "team-1", name: "Greeters", org_id: "org-1", group_id: "grp-1" },
       profiles: { id: "user-1", org_id: "org-1", role: "member", family_id: "fam-1", relationship: "primary" },
       serving_team_settings: ROLLING,
       serving_signups: { id: "signup-1", family_id: "fam-1", created_by: createdBy, serving_signup_attendees: attendees },
+      team_members: onTeam ? { profile_id: "user-1" } : null,
     };
     const write = (table: string, verb: string) => {
       const call: Write = { table, verb, filters: [] };
@@ -290,6 +297,25 @@ describe("POST /api/serving/link-action cancel", () => {
       },
     ]);
     expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to clear a sign-up nobody is on for someone no longer on the team", async () => {
+    const writes = cancelClient([], "user-1", [{}], [{}], false);
+
+    const res = await followLink();
+
+    expect(res.status).toBe(403);
+    expect(writes).toEqual([]);
+    expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
+  });
+
+  it("names everyone left on the date, the member's spouse included", async () => {
+    const other = on("sam", "Sam", null, null);
+    cancelClient([me, spouse, other], "user-1");
+
+    const res = await followLink();
+
+    expect(await res.json()).toEqual({ success: true, action: "cancel", stays: ["Lena Reyes", "Sam Reyes"] });
   });
 
   it("refuses the member who signed up but is no longer on the date", async () => {

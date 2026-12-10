@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { othersWhoStay, peopleOn, staysLine } from "./ownPart";
+import { othersWhoStay, peopleOn, staysLine, whoStays } from "./ownPart";
 
 const me = { id: "me", family_id: "fam-1", relationship: "primary" };
 const ids = (people: { id: string }[]) => people.map((p) => p.id);
@@ -41,6 +41,19 @@ describe("othersWhoStay", () => {
   it("counts the former spouse on a date the member only signed up for", () => {
     const former = { id: "ex", family_id: "fam-2", relationship: "primary" };
     expect(ids(othersWhoStay(me, [former]))).toEqual(["ex"]);
+  });
+});
+
+describe("whoStays", () => {
+  const spouse = { id: "sp", family_id: "fam-1", relationship: "spouse" };
+  const other = { id: "o", family_id: null, relationship: null };
+
+  it("leaves nobody when only the member and their spouse are on the date", () => {
+    expect(whoStays(me, [me, spouse])).toEqual([]);
+  });
+
+  it("names the spouse with everyone else once someone else is on the date", () => {
+    expect(ids(whoStays(me, [me, spouse, other]))).toEqual(["sp", "o"]);
   });
 });
 

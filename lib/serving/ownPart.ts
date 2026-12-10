@@ -26,6 +26,15 @@ export function othersWhoStay<T extends DatePerson>(viewer: DatePerson, attendee
   );
 }
 
+/**
+ * Everyone a member's own-part cancel leaves on a date: nobody when only the
+ * member and their spouse are on it, since that cancel clears the date, and
+ * otherwise everyone but the member, their spouse included.
+ */
+export function whoStays<T extends DatePerson>(viewer: DatePerson, attendees: T[]): T[] {
+  return othersWhoStay(viewer, attendees).length > 0 ? attendees.filter((a) => a.id !== viewer.id) : [];
+}
+
 export type AttendeeRow<P extends DatePerson> = { profile_id: string; profiles: P | null };
 
 /**
