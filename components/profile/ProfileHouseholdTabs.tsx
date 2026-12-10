@@ -8,8 +8,7 @@ import { HouseholdClient } from "@/components/household/HouseholdClient";
 import { HOUSEHOLD_TAB } from "@/lib/profileTabs";
 import type { HouseholdSummary } from "@/lib/household";
 import type { FamilyMember, FamilyUnit, Profile } from "@/lib/types";
-import { NOTICE_FIELDS, type ProfileRecords } from "@/lib/integrations/records/labels";
-import { FIELD_TABLE, type ValueField } from "@/supabase/functions/_shared/records-copy";
+import { NOTICE_FIELDS, onHousehold, type LabelField, type ProfileRecords } from "@/lib/integrations/records/labels";
 import type { SuggestedChild } from "@/lib/integrations/records/profileRecords";
 
 interface ProfileHouseholdTabsProps {
@@ -50,10 +49,10 @@ function ProfileHouseholdTabsInner({
   useEffect(() => {
     const follow = () => {
       const id = decodeURIComponent(window.location.hash.slice(1));
-      const target = (Object.keys(NOTICE_FIELDS) as ValueField[]).find((f) => NOTICE_FIELDS[f]?.anchor === `#${id}`);
+      const target = (Object.keys(NOTICE_FIELDS) as LabelField[]).find((f) => NOTICE_FIELDS[f]?.anchor === `#${id}`);
       if (!id || !target) return;
       focusAfterSwitch.current = id;
-      setActiveTab(FIELD_TABLE[target] === "household" ? HOUSEHOLD_TAB : "me");
+      setActiveTab(onHousehold(target) ? HOUSEHOLD_TAB : "me");
     };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);

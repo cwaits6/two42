@@ -12,6 +12,7 @@ import { DirectoryLoadState } from "@/components/directory/DirectoryLoadState";
 import { useDirectory } from "@/components/directory/DirectoryContext";
 import { celebrationBackHref } from "@/components/directory/celebrations";
 import { FamilyCard } from "@/components/directory/FamilyCard";
+import { matchesQuery } from "@/components/directory/memberSearch";
 import { hasPeopleToShow, nameableSpouse, searchablePeople } from "@/components/directory/householdPeople";
 import { PersonCard } from "@/components/directory/PersonCard";
 import { TwoPane, scrollToPanel } from "@/components/directory/TwoPane";
@@ -87,21 +88,12 @@ function FamiliesTabInner() {
   const entries = useMemo<ListEntry[]>(() => {
     const q = query.trim().toLowerCase();
 
-    const matchesProfile = (m: DirectoryProfile) =>
-      [m.first_name, m.last_name, m.preferred_name]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
-
     const matchesFamily = (f: FamilyDirectoryFull) =>
       !q ||
       f.family_name.toLowerCase().includes(q) ||
-      searchablePeople(f).some((p) =>
-        [p.first_name, p.last_name, p.preferred_name].filter(Boolean).join(" ").toLowerCase().includes(q),
-      );
+      searchablePeople(f).some((p) => matchesQuery(p, q));
 
-    const solos = members.filter((m) => !m.family_id && (!q || matchesProfile(m)));
+    const solos = members.filter((m) => !m.family_id && (!q || matchesQuery(m, q)));
 
     const result: ListEntry[] = [
       ...families.filter((f) => hasPeopleToShow(f) && matchesFamily(f)).map((f) => ({ kind: "family" as const, family: f })),
