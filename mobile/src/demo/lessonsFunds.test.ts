@@ -90,4 +90,22 @@ describe("demo funds", () => {
     expect(await backend.deleteFund(viewer, groupB.groupId, "91000000-0000-0000-0000-000000000005")).toMatchObject({ ok: false });
     if (added.ok) expect(await backend.deleteFund(viewer, groupB.groupId, added.id)).toEqual({ ok: true });
   });
+
+  it("keeps a fund a member retired under their hidden funds, where they reopen it, and shows them no one else's", async () => {
+    const { backend, viewer, groupB } = await signIn(HENRY);
+    const before = await backend.give(viewer, groupB);
+    const coffee = before.funds.find((f) => f.name === "Class Coffee Fund")!;
+    expect(await backend.setFundLive(viewer, groupB.groupId, { id: coffee.id, retire_on: null }, false, before.today)).toEqual({ ok: true });
+
+    const retired = await backend.give(viewer, groupB);
+    expect(retired.funds.map((f) => f.name)).not.toContain("Class Coffee Fund");
+    // Christmas Baskets is retired too, and goes to someone else.
+    expect(retired.hidden?.map((f) => f.name).sort()).toEqual(["Class Coffee Fund", "Retreat Scholarships"]);
+
+    const mine = retired.hidden!.find((f) => f.id === coffee.id)!;
+    expect(await backend.setFundLive(viewer, groupB.groupId, mine, true, retired.today)).toEqual({ ok: true });
+    const after = await backend.give(viewer, groupB);
+    expect(after.funds.map((f) => f.name)).toContain("Class Coffee Fund");
+    expect(after.hidden?.map((f) => f.name)).toEqual(["Retreat Scholarships"]);
+  });
 });

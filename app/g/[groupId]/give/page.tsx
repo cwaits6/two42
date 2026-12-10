@@ -138,7 +138,7 @@ export default async function GivePage({
   });
 
   // Retired and paused funds never reach the list above, and this is the one way
-  // a leader can get back to them, or a recipient to a fund waiting on review.
+  // back to them: every one for whoever manages giving, a recipient's own otherwise.
   const shownIds = new Set(views.map((v) => v.id));
   const [allFunds, allMethods] = canManageGiving || stewardsCanManage
     ? await Promise.all([
@@ -161,7 +161,7 @@ export default async function GivePage({
       ])
     : [[], []];
   const hiddenFunds = allFunds?.filter(
-    (f) => !shownIds.has(f.id) && (canManageGiving || (f.steward_id === user.id && fundPaused(f)))
+    (f) => !shownIds.has(f.id) && (canManageGiving || f.steward_id === user.id)
   );
 
   const addFund = canCreate && (
