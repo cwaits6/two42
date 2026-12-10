@@ -223,12 +223,15 @@ export async function notifyAssigned(
  * policy admits only whoever made the sign-up, and the person leaving may not
  * be them. The caller has already established that `profileId` is the
  * requester and that `orgId` is the sign-up's own. A write that matches no
- * row answers "gone", never "done".
+ * row answers "gone", never "done". Two people leaving at once can each see
+ * the other still on the date, so the sign-up is read again after the
+ * removal: whichever removal lands last finds nobody left and takes the
+ * sign-up with it, answering "emptied" so the caller treats the date as open.
  */
 export async function removeOwnPart(
   service: SupabaseClient,
   opts: { signupId: string; orgId: string; profileId: string }
-): Promise<"done" | "gone" | "failed"> {
+): Promise<"done" | "emptied" | "gone" | "failed"> {
   // The household label first: the people left are not one household, so a
   // cleared label is right whether or not the delete below lands.
   const { data: relabelled, error: labelError } = await service
@@ -254,7 +257,32 @@ export async function removeOwnPart(
     logError("Serving own-part removal failed", error, { ids: { signup: opts.signupId } });
     return "failed";
   }
-  return removed && removed.length > 0 ? "done" : "gone";
+  if (!removed || removed.length === 0) return "gone";
+
+  // The member is off the date either way, so a failure from here on is
+  // logged and the removal still stands.
+  const { data: left, error: leftError } = await service
+    .from("serving_signup_attendees")
+    .select("profile_id")
+    .eq("signup_id", opts.signupId)
+    .eq("org_id", opts.orgId)
+    .limit(1);
+  if (leftError) {
+    logError("Serving own-part remaining read failed", leftError, { ids: { signup: opts.signupId } });
+    return "done";
+  }
+  if (left && left.length > 0) return "done";
+
+  const { error: emptyError } = await service
+    .from("serving_signups")
+    .delete()
+    .eq("id", opts.signupId)
+    .eq("org_id", opts.orgId);
+  if (emptyError) {
+    logError("Serving emptied sign-up delete failed", emptyError, { ids: { signup: opts.signupId } });
+    return "done";
+  }
+  return "emptied";
 }
 
 /** Quietly tell the team's leaders Sundays opened back up, reading them once and sending one notice per date. */

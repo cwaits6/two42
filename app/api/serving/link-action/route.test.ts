@@ -23,11 +23,12 @@ vi.mock("@/lib/serving/config", () => ({ getServingLinkMode: async () => "signed
 
 const { POST } = await import("@/app/api/serving/link-action/route");
 
-function chain(terminal: { data: unknown; error: unknown }) {
+function chain(terminal: { data: unknown; error: unknown }, list: unknown[] = []) {
   const obj = {
     select: () => obj,
     eq: () => obj,
     maybeSingle: async () => terminal,
+    limit: async () => ({ data: list, error: null }),
   };
   return obj;
 }
@@ -170,7 +171,7 @@ describe("POST /api/serving/link-action cancel", () => {
 
   type Write = { table: string; verb: string; filters: [string, unknown][] };
 
-  function cancelClient(attendees: unknown[], createdBy: string, removed: unknown[] = [{}]) {
+  function cancelClient(attendees: unknown[], createdBy: string, removed: unknown[] = [{}], left: unknown[] = [{}]) {
     const writes: Write[] = [];
     const tables: Record<string, unknown> = {
       teams: { id: "team-1", name: "Greeters", org_id: "org-1", group_id: "grp-1" },
@@ -195,7 +196,7 @@ describe("POST /api/serving/link-action cancel", () => {
     };
     createServiceClient.mockResolvedValue({
       from: (table: string) => ({
-        ...chain({ data: tables[table], error: null }),
+        ...chain({ data: tables[table], error: null }, left),
         update: () => write(table, "update"),
         delete: () => write(table, "delete"),
       }),
@@ -246,6 +247,21 @@ describe("POST /api/serving/link-action cancel", () => {
       },
     ]);
     expect(notifyLeadersOfCancel).not.toHaveBeenCalled();
+  });
+
+  it("removes the sign-up and tells the leads when the other person left at the same moment", async () => {
+    const writes = cancelClient([me, formerSpouse], "lena", [{}], []);
+
+    const res = await followLink();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, action: "cancel" });
+    expect(writes.map((w) => [w.table, w.verb])).toEqual([
+      ["serving_signups", "update"],
+      ["serving_signup_attendees", "delete"],
+      ["serving_signups", "delete"],
+    ]);
+    expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
   });
 
   it("does not call it a cancel when the removal matches no row", async () => {

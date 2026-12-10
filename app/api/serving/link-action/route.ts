@@ -325,22 +325,24 @@ export async function POST(request: Request) {
     if (outcome === "gone") {
       return NextResponse.json({ error: "That signup was already cancelled" }, { status: 404 });
     }
-    // No notice to the leads: the date is still covered.
-    return NextResponse.json({
-      success: true,
-      action: "cancel",
-      stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
-    });
-  }
-
-  const { error: deleteError } = await service
-    .from("serving_signups")
-    .delete()
-    .eq("id", signup.id)
-    .eq("org_id", group.org_id);
-  if (deleteError) {
-    logError("Signed-link cancel failed", deleteError, { route: "/api/serving/link-action" });
-    return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    // No notice to the leads while the date is still covered.
+    if (outcome === "done") {
+      return NextResponse.json({
+        success: true,
+        action: "cancel",
+        stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
+      });
+    }
+  } else {
+    const { error: deleteError } = await service
+      .from("serving_signups")
+      .delete()
+      .eq("id", signup.id)
+      .eq("org_id", group.org_id);
+    if (deleteError) {
+      logError("Signed-link cancel failed", deleteError, { route: "/api/serving/link-action" });
+      return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    }
   }
 
   try {

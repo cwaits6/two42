@@ -306,9 +306,12 @@ export function createDemoServing(
       const row = signups.find((s) => s.id === signupId);
       if (!row) return { ok: false, message: failureMessage("cancel this serving", 404) };
       if (staying(row).length > 0) {
-        if (!row.attendeeIds.includes(me())) return { ok: false, message: failureMessage("cancel this serving", 403) };
-        row.attendeeIds = row.attendeeIds.filter((profileId) => profileId !== me());
-        return { ok: true, message: "You're off this date." };
+        if (row.attendeeIds.includes(me())) {
+          row.attendeeIds = row.attendeeIds.filter((profileId) => profileId !== me());
+          return { ok: true, message: "You're off this date." };
+        }
+        // Only the team's lead removes a date they are not on.
+        if (!membership(row.team_id)?.is_leader) return { ok: false, message: failureMessage("cancel this serving", 403) };
       }
       signups = signups.filter((s) => s.id !== signupId);
       return { ok: true, message: "Serving cancelled." };

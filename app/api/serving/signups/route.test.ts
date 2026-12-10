@@ -439,7 +439,9 @@ describe("DELETE /api/serving/signups", () => {
   // The service client the own-part removal runs on: every write is recorded
   // with its filters, and answers with the rows it is told to.
   type Write = { table: string; verb: string; values?: unknown; filters: [string, unknown][] };
-  function ownPartClient(rows: { label?: unknown[]; removed?: unknown[]; error?: "label" | "removed" } = {}) {
+  function ownPartClient(
+    rows: { label?: unknown[]; removed?: unknown[]; left?: unknown[]; error?: "label" | "removed" } = {},
+  ) {
     const writes: Write[] = [];
     const write = (table: string, verb: string, values?: unknown) => {
       const call: Write = { table, verb, values, filters: [] };
@@ -454,11 +456,16 @@ describe("DELETE /api/serving/signups", () => {
           rows.error === kind
             ? { data: null, error: { code: "XX000" } }
             : { data: (kind === "label" ? rows.label : rows.removed) ?? [{}], error: null },
+        // The delete of an emptied sign-up is awaited without a select.
+        then: (resolve: (value: { error: null }) => unknown) => resolve({ error: null }),
       };
       return builder;
     };
+    // Who is still on the date once the member is off it.
+    const remaining = { eq: () => remaining, limit: async () => ({ data: rows.left ?? [{}], error: null }) };
     createServiceClient.mockResolvedValue({
       from: (table: string) => ({
+        select: () => remaining,
         update: (values: unknown) => write(table, "update", values),
         delete: () => write(table, "delete"),
       }),
@@ -547,6 +554,26 @@ describe("DELETE /api/serving/signups", () => {
       expect(res.status).toBe(200);
       expect(writes.map((w) => w.verb)).toEqual(["update", "delete"]);
       expect(wholeDelete).not.toHaveBeenCalled();
+    });
+
+    it("removes the sign-up and tells the leads when the other person left at the same moment", async () => {
+      const writes = ownPartClient({ left: [] });
+
+      const res = await cancelAs([{ id: "signup-1" }], shared);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true });
+      expect(writes.map((w) => [w.table, w.verb])).toEqual([
+        ["serving_signups", "update"],
+        ["serving_signup_attendees", "delete"],
+        ["serving_signups", "delete"],
+      ]);
+      expect(writes[2].filters).toEqual([
+        ["id", "signup-1"],
+        ["org_id", "org-1"],
+      ]);
+      expect(wholeDelete).not.toHaveBeenCalled();
+      expect(notifyLeadersOfCancel).toHaveBeenCalledTimes(1);
     });
 
     it("does not call it a cancel when the removal matches no row", async () => {

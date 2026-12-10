@@ -358,6 +358,8 @@ export async function DELETE(request: Request) {
     | AttendeeRow<NamedProfile & DatePerson>[]
     | null;
   const stay = othersWhoStay(caller, peopleOn(on));
+  // Set when everyone else left the date while this cancel ran, and the sign-up went with it.
+  let emptied = false;
   if (stay.length > 0) {
     if ((on ?? []).some((a) => a.profile_id === user.id)) {
       const outcome = await removeOwnPart(await createServiceClient(), {
@@ -368,13 +370,15 @@ export async function DELETE(request: Request) {
       });
       if (outcome === "failed") return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
       if (outcome === "gone") return NextResponse.json({ error: DATE_CHANGED }, { status: 409 });
-      // No notice to the leads: the date is still covered.
-      return NextResponse.json({
-        success: true,
-        stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
-      });
-    }
-    if (signup.created_by === user.id) {
+      // No notice to the leads while the date is still covered.
+      if (outcome === "done") {
+        return NextResponse.json({
+          success: true,
+          stays: stay.map((p) => ("first_name" in p ? personName(p) : "Someone")),
+        });
+      }
+      emptied = true;
+    } else if (signup.created_by === user.id) {
       const team = signup.teams as unknown as { name: string; group_id: string } | null;
       const [{ data: lead, error: leadError }, { data: manages, error: managesError }] = await Promise.all([
         supabase.rpc("is_team_lead", { _team_id: signup.team_id }),
@@ -399,18 +403,20 @@ export async function DELETE(request: Request) {
   // team's lead, or anyone who manages the group's teams — an empty result means the caller is
   // none of those. The delete cancels the date for everyone on it: by here that is the caller,
   // their spouse, or people a team lead or manager is removing.
-  const { data: deleted, error } = await supabase
-    .from("serving_signups")
-    .delete()
-    .eq("id", signupId)
-    .select();
+  if (!emptied) {
+    const { data: deleted, error } = await supabase
+      .from("serving_signups")
+      .delete()
+      .eq("id", signupId)
+      .select();
 
-  if (error) {
-    logError("Serving signup delete failed", error, { route: "/api/serving/signups" });
-    return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
-  }
-  if (!deleted || deleted.length === 0) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (error) {
+      logError("Serving signup delete failed", error, { route: "/api/serving/signups" });
+      return NextResponse.json({ error: "Failed to cancel" }, { status: 500 });
+    }
+    if (!deleted || deleted.length === 0) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
   }
 
   // The leader notice links into the team's group page, so without the
