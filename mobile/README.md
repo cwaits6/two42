@@ -74,18 +74,34 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
   npx jest -c jest.local.config.js
 ```
 
-`.github/workflows/mobile.yml` runs the same checks on Linux. On every push
-to a pull request that changes something under `mobile/` (or the workflow
-itself), it also runs a short simulator smoke test on a macOS runner: a
-Release build of the app for the iOS Simulator (see "Which build a pull
-request gets") and the Maestro flows from `.maestro/` the change calls for, on
-a standard iPhone (iPhone 17, or the closest the runner has). The screenshots
-are the run's `mobile-screenshots` artifact. Each flow is stopped after ten
-minutes and counted as failed. A newer push cancels the run still going for
-the push before it. Adding the `ios-screenshots` label starts a run too, even
-when the pull request changes only a web module the app copies. A push to such
-a pull request starts none until the label is added again; one that changes the
-app needs no label. It is not a required check.
+`.github/workflows/mobile.yml` runs the same checks on Linux, for a change
+under `mobile/`, to the workflow itself, or anywhere under the folders the app
+copies from or compares itself with: `app/`, `components/`, `lib/` and
+`supabase/functions/_shared/`, and `supabase/seed.sql`. The folders are listed
+whole, so a new copy of a web file needs no line in the workflow. A change
+under those folders alone starts only the Linux checks.
+
+On every push to a pull request that changes something under `mobile/` (or
+the workflow itself), it also runs a short simulator smoke test on macOS
+runners: a Release build of the app for the iOS Simulator (see "Which build a
+pull request gets") and the Maestro flows from `.maestro/` the change calls
+for, on a standard iPhone (iPhone 17, or the closest the runner has).
+
+- **One job or three.** Up to six flow runs go in one job, "Mobile iOS
+  simulator flows". More than six are split into three jobs that run at once,
+  "Mobile iOS simulator flows, part K of 3"; each restores the same saved app
+  and runs its own share of the flows (see "Which flows run when").
+- **One result.** "Mobile iOS simulator smoke test" is the check to read: it
+  passes only when every simulator job passed, and is skipped when none ran.
+- **Screenshots.** One job uploads the `mobile-screenshots` artifact, and each
+  of three its own `mobile-screenshots-K`.
+
+Each flow is stopped after ten minutes and counted as failed. A newer push
+cancels the run still going for the push before it. Adding the
+`ios-screenshots` label starts a run too, even when the pull request changes
+only web files. A push to such a pull request starts none until the label is
+added again; one that changes the app needs no label. It is not a required
+check.
 
 ### Which build a pull request gets
 
@@ -132,19 +148,55 @@ job builds the app (the `xcodebuild` arguments in the workflow), raise
 
 ### Which flows run when
 
-The flows, in groups:
+The flows run in groups. Three are built into `.maestro/run-devices.sh`:
 
 | Group | Flow | Signed in as |
 | --- | --- | --- |
 | tabs | `tabs.yaml`: every tab, one event and the profile menu | a member |
 | setup | `setup.yaml`: first-time setup | the member with setup still to do |
-| roles | `roles.yaml`: Home, Calendar, the Group tab, Give, Lessons, the profile menu, the Directory and the Household page | a leader, then the church admin |
-| directory | `directory.yaml`: the Directory's filters and entries and the household pages | a member |
-| groups | `groups.yaml`: About, Edit About, Find a group and the Add or Request a group form | a member, a leader, then the church admin |
-| areas | `serving-supper.yaml`: Serving and Supper club | a member, a leader, then the church admin |
-| account | `settings.yaml`: Settings, the email switches, Send feedback, Download my data and the Delete my account review | a member, a leader, then the church admin |
-| church-admin | `church-admin.yaml`: Home's church requests, Requests, Members, a member's role, Edit member, Invite member, Import members, Export members, the Delete account review, Groups, a group, Manage leaders, Add leader, Add group, Households, a household, Edit household, Usage and Church settings | the church admin and a leader, then a member |
 | reduce-transparency | `tabs.yaml` with Reduce Transparency on (nightly, or when named) | a member |
+
+Every other group is a file in `.maestro/groups/`, named `NN-<group>.txt`:
+`120-prayer.txt` is the prayer group. The number only sets the order the
+groups run in. The comment at the top of each file says what the group
+covers, and `ls .maestro/groups` lists them all. Each remaining line is one
+of:
+
+| Line | Meaning |
+| --- | --- |
+| `pr\|LABEL\|FLOW\|ROLE` | A run every kind of run makes |
+| `full\|LABEL\|FLOW\|ROLE` | A run left to the full run |
+| `dark` | The full run repeats the group in dark mode |
+| `helper\|FLOW` | A flow this group's flows run, which never runs alone |
+
+`LABEL` names the run's screenshots after the screen shape, `FLOW` is a file
+in `.maestro/`, and `ROLE` is `member`, `leader`, `admin` (the church admin),
+or empty for a flow that needs no sign-in of its own.
+
+#### Adding a flow group
+
+A new group is new files only, so two branches that each add one do not
+conflict; `run-devices.sh` and its test stay as they are.
+
+1. The flow: `.maestro/<group>.yaml`.
+2. The group: `.maestro/groups/NN-<group>.txt`, with a comment saying what it
+   covers and one line per run. Mark the leader's run `pr` and the others
+   `full`, unless only another role can see the screens. Take the next free
+   ten for `NN`; two branches that pick the same number still merge, and
+   those two groups then run in name order.
+3. The paths that select it: `.maestro/paths/<group>.txt`, one
+   `groups|pattern` line for each of the area's screens, routes, and data and
+   demo files (see below).
+
+```
+# Share a request, search, Mark answered, and deleting a comment and a request.
+full|prayer-member|prayer.yaml|member
+pr|prayer-leader|prayer.yaml|leader
+full|prayer-church-admin|prayer.yaml|admin
+```
+
+Check it with `.maestro/run-devices.sh --groups <group> --dry-run` and
+`.maestro/run-devices.test.sh`, then run it: `npm run ios:check -- <group>`.
 
 **On a pull request**, the job runs only the groups the changed paths call
 for, each once, at the default text size, in light mode. A group that runs as
@@ -170,7 +222,8 @@ nightly run too:
   writes, account, links, announcements, Give and Lessons each have rows.
 - The files every feature adds a member to — `src/data/backend.ts`,
   `src/data/supabaseBackend.ts`, `src/data/types.ts`, `src/demo/backend.ts`,
-  `src/demo/types.ts`, `.maestro/run-devices.sh` and `.maestro/paths/` —
+  `src/demo/types.ts`, `.maestro/run-devices.sh`, `.maestro/groups/` and
+  `.maestro/paths/` —
   add whatever the rest of the change calls for, and every group when it calls
   for none. Type check, lint and the unit tests cover their other members on
   every push, and the screens that use a new member change in the same pull
@@ -200,13 +253,30 @@ printf '%s\n' mobile/src/screens/serving/ServingView.tsx > /tmp/paths
 
 `.maestro/run-devices.test.sh` pins the choices and runs with the other
 checks on every pull request; `.maestro/test-changes/` holds the changed
-paths of real feature pull requests it checks. When you add a flow file, add
-it to a group in `run-devices.sh`: the flow file then selects that group with
-no row. Until then the new file still runs, by itself as a member, whenever
-every group runs, and the test fails. Give the new screens and the area's
-data and demo files rows, either in `path_table` or, simplest, in a file of
-your area's own under `.maestro/paths/`, one `groups|pattern` line each, in
-the table's form; blank lines and lines starting with `#` are skipped.
+paths of real feature pull requests it checks. It pins them against a copy
+of the folder holding a fixed set of groups, so a new group changes none of
+its lists. When you add a flow file, name it in a group file (see "Adding a
+flow group"): the flow file then selects that group with no row. Until then
+the new file still runs, by itself as a member, whenever every group runs,
+and the test fails. Give the new screens and the area's data and demo files
+rows in a file of your area's own under `.maestro/paths/`, one
+`groups|pattern` line each, in the table's form; blank lines and lines
+starting with `#` are skipped.
+
+**A pull request's flows in three jobs.** A change to shared controls, the
+theme or navigation selects every group: 16 flow runs today, more than an
+hour one after another on one simulator. The workflow asks
+`run-devices.sh --parts 3` how many jobs the selection is worth: more than
+six flow runs are worth three, and six or fewer run as one job, since each
+job spends about ten minutes getting ready before its first flow. Each of the
+three then runs `--shard K/3` with the same changed paths. The parts are cut
+in order and are about the same size, and together they are exactly the
+selected flows, each run once; `run-devices.test.sh` checks that. To see one:
+
+```sh
+.maestro/run-devices.sh --changed /tmp/paths --parts 3
+.maestro/run-devices.sh --changed /tmp/paths --shard 2/3 --dry-run
+```
 
 **The full run**, nightly on `main`, when run by hand from the Actions tab,
 and before each TestFlight build, covers every screen shape, in five parts
@@ -215,14 +285,14 @@ iPhone SE (or the smallest current iPhone), a standard
 iPhone, a Pro Max, the widest iPhone the runner offers, and a 13-inch iPad.
 Every shape runs the tabs and setup groups at the default and the largest
 accessibility text size. The standard iPhone also runs every other group,
-and then the tabs, roles, groups and areas groups again in dark mode (their
-screenshots end in `-dark`). Every group runs as each of its roles. Dark mode, the largest text size and
+and then the tabs group and each group whose file says `dark` again in dark
+mode (their screenshots end in `-dark`). Every group runs as each of its roles. Dark mode, the largest text size and
 the member and church admin runs of the multi-role groups are checked only on
 these runs, so run the
 job by hand for a change that could differ in any of them.
 
-`run-devices.sh --shard K/N` picks part K of N, so the five parts together
-are exactly the full run: the iPhone SE, Pro Max, widest iPhone and iPad go
+`run-devices.sh --all --shard K/N` picks part K of N, so the five parts
+together are exactly the full run: the iPhone SE, Pro Max, widest iPhone and iPad go
 whole to parts 1 to 4 in turn, and the standard iPhone's runs are cut in
 order so each part takes about as long, counting a simulator's first boot as
 three flow runs. Part 5 takes the rest of them, dark mode and Reduce
@@ -238,7 +308,7 @@ about 14 flow runs and a limit of 150 minutes, and uploads its own
 
 | Run | When | What it does |
 | --- | --- | --- |
-| Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone; not required to merge, and it keeps going after the pull request merges |
+| Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone, in one job or three at once; not required to merge, and it keeps going after the pull request merges |
 | Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows |
 | Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Tabs and setup on every shape, every flow on the standard iPhone, in five parts |
 | Watch | Every four hours (`41 */4 * * *` UTC) | Looks over recent runs and reports the ones below |
@@ -275,12 +345,14 @@ build appears.
 What to do:
 
 1. Open the run from the issue. Each part's log names the flows that failed
-   and why; its `mobile-screenshots-K` artifact has the screens, and the
-   smoke test's is `mobile-screenshots`.
+   and why; its `mobile-screenshots-K` artifact has the screens. A pull
+   request's smoke test names its artifacts the same way when it ran in three
+   jobs, and `mobile-screenshots` when it ran in one.
 2. A flow that failed on a real change: fix it in a pull request, and run
    `npm run ios:check -- <groups>` on a Mac first.
 3. A part that timed out or was cancelled: **Re-run failed jobs** on the run
-   page runs only those parts again. A part still waiting for a Mac has not
+   page runs only those parts again, and on a pull request the smoke test's
+   one result with them. A part still waiting for a Mac has not
    failed, and its time limit has not started, so let it wait; to give up on
    it, cancel the run, then use **Re-run failed jobs** once it has ended,
    which runs the cancelled parts again. A run with no jobs at
@@ -313,7 +385,8 @@ npm run ios:check -- all              # every group, as a pull request runs them
 npm run ios:check                     # the groups this branch's changes call for
 ```
 
-The group names are the ones in the table above; an unknown name stops it
+The group names are `setup`, `reduce-transparency` and the files in
+`.maestro/groups/` (see "Which flows run when"); an unknown name stops it
 before anything is built. With no name, it lists the paths this branch changes
 against `origin/main`, committed or not, and lets `run-devices.sh` choose from
 them as it does on a pull request, so fetch `origin/main` first.
