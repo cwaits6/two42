@@ -113,6 +113,26 @@ Deno.test("the serving reminder drops the article before the team name", () => {
   assertEquals(subject, "Reminder: you're serving with Hospitality on Monday, November 9, 2026");
 });
 
+Deno.test("the serving emails carry the link that stops them only when given one", () => {
+  const reminder = { ...BASE, teamName: "Hospitality", dateLabel: "Monday", cancelUrl: "https://x" };
+  const open = { ...BASE, teamName: "Hospitality", dates: [], scheduleUrl: "https://x" };
+  const unsubscribeUrl = "https://two42.example/serving/go?token=a&x=1";
+  for (const html of [
+    servingReminderEmail({ ...reminder, unsubscribeUrl }).html,
+    openDatesEmail({ ...open, unsubscribeUrl }).html,
+  ]) {
+    assertStringIncludes(html, 'href="https://two42.example/serving/go?token=a&amp;x=1"');
+    assertStringIncludes(html, ">Stop these emails</a>");
+  }
+  for (const html of [
+    servingReminderEmail(reminder).html,
+    servingReminderEmail({ ...reminder, unsubscribeUrl: null }).html,
+    openDatesEmail(open).html,
+  ]) {
+    assert(!html.includes("Stop these emails"));
+  }
+});
+
 Deno.test("the event reminder leaves out the place when the event has none", () => {
   const { html } = eventReminderEmail({
     ...BASE,

@@ -14,8 +14,12 @@ vi.mock("resend", () => ({
   }),
 }));
 
-const { sendServingConfirmationEmail, sendServingCancelNoticeEmail, sendServingBroadcastEmail } =
-  await import("@/lib/email/serving");
+const {
+  sendServingAssignedEmail,
+  sendServingConfirmationEmail,
+  sendServingCancelNoticeEmail,
+  sendServingBroadcastEmail,
+} = await import("@/lib/email/serving");
 
 const BRANDING = {
   orgName: "Grace Fellowship",
@@ -101,6 +105,77 @@ describe("sendServingBroadcastEmail links to the team's schedule", () => {
     });
     const { html } = send.mock.calls[0][0];
     expect(html).toMatch(/href="https:\/\/grace\.church\/g\/g1\/serving\/t1"[^>]*>View schedule<\/a>/);
+  });
+});
+
+// ── A member without an account can stop the emails from the email itself ────
+
+describe("the way to stop serving emails", () => {
+  const unsubscribe = {
+    url: "https://two42.io/serving/go?token=t&x=1",
+    headers: {
+      "List-Unsubscribe": "<https://two42.io/api/serving/unsubscribe?token=t>",
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+  };
+  const assigned = {
+    to: "a@b.org",
+    name: "Jane",
+    teamName: "Welcome Team",
+    serviceDate: "2026-09-06",
+    assignedByName: "Pat",
+    cancelUrl: null,
+    icsContent: "BEGIN:VCALENDAR\nEND:VCALENDAR",
+    branding: BRANDING,
+  };
+  const broadcast = {
+    to: "a@b.org",
+    name: "Jane",
+    teamName: "Welcome Team",
+    fromName: "Pat",
+    openDates: [{ date: "2026-09-06", url: "https://x/signup" }],
+    scheduleUrl: "https://grace.church/g/g1/serving/t1",
+    branding: BRANDING,
+  };
+
+  beforeEach(() => {
+    send.mockClear();
+  });
+
+  it.each([
+    ["You're serving", () => sendServingAssignedEmail({ ...assigned, unsubscribe })],
+    ["the open-dates email", () => sendServingBroadcastEmail({ ...broadcast, unsubscribe })],
+  ])("%s carries the link and both one-click headers when given them", async (_which, sendIt) => {
+    await sendIt();
+    const { html, headers } = send.mock.calls[0][0];
+    expect(headers).toEqual(unsubscribe.headers);
+    expect(html).toMatch(/href="https:\/\/two42\.io\/serving\/go\?token=t&amp;x=1"[^>]*>Stop these emails<\/a>/);
+  });
+
+  it.each([
+    ["You're serving", () => sendServingAssignedEmail(assigned)],
+    ["the open-dates email", () => sendServingBroadcastEmail({ ...broadcast, unsubscribe: null })],
+  ])("%s carries neither otherwise", async (_which, sendIt) => {
+    await sendIt();
+    const payload = send.mock.calls[0][0];
+    expect(payload).not.toHaveProperty("headers");
+    expect(payload.html).not.toContain("Stop these emails");
+  });
+
+  it("the sign-up confirmation never carries them: no switch governs it", async () => {
+    await sendServingConfirmationEmail({
+      to: "a@b.org",
+      name: "Jane",
+      teamName: "Welcome Team",
+      serviceDate: "2026-09-06",
+      attendeesLabel: "Jane",
+      cancelUrl: "https://x/cancel",
+      icsContent: "BEGIN:VCALENDAR\nEND:VCALENDAR",
+      branding: BRANDING,
+    });
+    const payload = send.mock.calls[0][0];
+    expect(payload).not.toHaveProperty("headers");
+    expect(payload.html).not.toContain("Stop these emails");
   });
 });
 

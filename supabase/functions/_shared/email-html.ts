@@ -137,6 +137,11 @@ export function viewSchedule(scheduleUrl: string): string {
   return smallPrint(`See who is serving on each date: ${link(scheduleUrl, "View schedule")}`);
 }
 
+/** For a member without an account, who cannot reach the Settings switch. */
+export function stopServingEmails(unsubscribeUrl: string): string {
+  return smallPrint(`To stop serving emails: ${link(unsubscribeUrl, "Stop these emails")}`);
+}
+
 export interface RenderedEmail {
   subject: string;
   html: string;
@@ -149,6 +154,7 @@ export function servingReminderEmail(opts: {
   teamName: string;
   dateLabel: string;
   cancelUrl: string;
+  unsubscribeUrl?: string | null;
 }): RenderedEmail {
   return {
     subject: `Reminder: you're serving with ${opts.teamName} on ${opts.dateLabel}`,
@@ -157,7 +163,7 @@ export function servingReminderEmail(opts: {
       `${heading("Serving reminder")}
 ${paragraph(`${greeting(opts.name)} you&#39;re signed up to serve with ${strong(opts.teamName)}.`)}
 ${panel(factLines([["When", opts.dateLabel]]))}
-${cancelTurn(opts.cancelUrl, opts.accent)}`,
+${cancelTurn(opts.cancelUrl, opts.accent)}${opts.unsubscribeUrl ? `\n${stopServingEmails(opts.unsubscribeUrl)}` : ""}`,
     ),
   };
 }
@@ -169,6 +175,7 @@ export function openDatesEmail(opts: {
   teamName: string;
   dates: { dateLabel: string; url: string }[];
   scheduleUrl: string;
+  unsubscribeUrl?: string | null;
 }): RenderedEmail {
   return {
     subject: `${opts.teamName}: dates that still need someone`,
@@ -177,7 +184,7 @@ export function openDatesEmail(opts: {
       `${heading("Can you take one of these dates?")}
 ${paragraph(`${greeting(opts.name)} these dates for ${strong(opts.teamName)} still need someone. Choose a date to sign up.`)}
 ${openDateRows(opts.dates, opts.accent)}
-${viewSchedule(opts.scheduleUrl)}`,
+${viewSchedule(opts.scheduleUrl)}${opts.unsubscribeUrl ? `\n${stopServingEmails(opts.unsubscribeUrl)}` : ""}`,
     ),
   };
 }

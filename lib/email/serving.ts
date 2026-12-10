@@ -19,9 +19,11 @@ import {
   openDateRows,
   panel,
   paragraph,
+  stopServingEmails,
   strong,
   viewSchedule,
 } from "@/supabase/functions/_shared/email-html";
+import type { ServingUnsubscribe } from "@/supabase/functions/_shared/serving-unsubscribe";
 import { logError } from "@/lib/log";
 import { queueUnder, sendEmail } from "@/lib/email/send";
 import type { CreateEmailOptions } from "resend";
@@ -76,6 +78,8 @@ export async function sendServingAssignedEmail(opts: {
   /** Null for someone who could not open it: they are told who to ask instead. */
   cancelUrl: string | null;
   icsContent: string;
+  /** For a member without an account: the link and headers that stop serving emails. */
+  unsubscribe?: ServingUnsubscribe | null;
   branding?: EmailBranding;
 }) {
   const b = opts.branding ?? (await resolveRequestEmailBranding());
@@ -86,6 +90,7 @@ export async function sendServingAssignedEmail(opts: {
     to: opts.to,
     ...(b.replyTo ? { replyTo: b.replyTo } : {}),
     subject: `You're serving: ${opts.teamName}, ${dateLabel}`,
+    ...(opts.unsubscribe ? { headers: opts.unsubscribe.headers } : {}),
     html: emailLayout(
       b.orgName,
       `${heading("You're serving")}
@@ -96,7 +101,7 @@ ${
   opts.cancelUrl
     ? cancelTurn(opts.cancelUrl, b.accent)
     : paragraph(`If you can't serve that day, tell ${by}.`)
-}`,
+}${opts.unsubscribe ? `\n${stopServingEmails(opts.unsubscribe.url)}` : ""}`,
     ),
     attachments: [
       {
@@ -153,6 +158,8 @@ export interface ServingBroadcastEmail {
   message?: string;
   openDates: { date: string; url: string }[];
   scheduleUrl: string;
+  /** For a member without an account: the link and headers that stop serving emails. */
+  unsubscribe?: ServingUnsubscribe | null;
   branding?: EmailBranding;
 }
 
@@ -164,6 +171,7 @@ export async function servingBroadcastPayload(opts: ServingBroadcastEmail): Prom
     to: opts.to,
     ...(b.replyTo ? { replyTo: b.replyTo } : {}),
     subject: `${opts.teamName}: dates that still need someone`,
+    ...(opts.unsubscribe ? { headers: opts.unsubscribe.headers } : {}),
     html: emailLayout(
       b.orgName,
       `${heading("Can you take one of these dates?")}
@@ -173,7 +181,7 @@ ${openDateRows(
   opts.openDates.map(({ date, url }) => ({ dateLabel: formatServiceDateWithYear(date), url })),
   b.accent
 )}
-${viewSchedule(opts.scheduleUrl)}`,
+${viewSchedule(opts.scheduleUrl)}${opts.unsubscribe ? `\n${stopServingEmails(opts.unsubscribe.url)}` : ""}`,
     ),
   };
 }

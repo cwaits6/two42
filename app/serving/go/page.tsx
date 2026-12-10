@@ -16,6 +16,8 @@ import { LinkActionConfirm } from "@/components/serving/LinkActionConfirm";
 import { ServingNotice } from "@/components/serving/ServingNotice";
 import { pageTitle } from "@/lib/pageTitle";
 import { logError } from "@/lib/log";
+import { verifyUnsubscribeToken } from "@/lib/serving/unsubscribe";
+import { unsubscribeLanding } from "./unsubscribe";
 
 export const generateMetadata = () => pageTitle("Serving");
 
@@ -51,6 +53,15 @@ export default async function ServingLinkPage({
   searchParams: Promise<{ token?: string }>;
 }) {
   const { token } = await searchParams;
+
+  // The link that stops serving emails lands here too: this is the one
+  // serving address that opens without a sign-in. Its token is a kind of its
+  // own, and verifyServingToken() below refuses it.
+  const unsubscribe = token ? verifyUnsubscribeToken(token) : null;
+  if (token && unsubscribe) {
+    return (await unsubscribeLanding(token, unsubscribe)) ?? INVALID_LINK;
+  }
+
   const payload = token ? verifyServingToken(token) : null;
 
   if (!token || !payload) {

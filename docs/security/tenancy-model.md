@@ -40,6 +40,9 @@ Rules that make these safe:
   row) each read their row on the service client under an `// org-anchor:`
   marker, fail closed on a lookup error and on no row, and scope everything
   after it to that row's `org_id`.
+  The link that stops serving emails for a member without an account also
+  lands on `/serving/go`: its HMAC-validated token names the profile and its
+  org, and the read and the write each filter `profiles` on both.
 - **Deliberately no GUC override.** Any role can `set_config()` an
   arbitrary GUC; a trusted service-role override, if ever needed, belongs
   to Phase 3 and must be gated on `auth.role() = 'service_role'`.
@@ -1333,5 +1336,5 @@ table's own FK.
   the app, the `SITE_URL` function secret in the cron edge functions — so no
   admin-supplied value reaches a link origin. Each target route resolves its
   org without the host: `/setup-account`, `/join/family/[token]` and
-  `/join/[token]` from the token's row, `/serving/go` from the HMAC-validated
-  token, `/serving/**` and `/events` from the signed-in session.
+  `/join/[token]` from the token's row, `/serving/go` and
+  `/api/serving/unsubscribe` from the HMAC-validated token, `/serving/**` and `/events` from the signed-in session.

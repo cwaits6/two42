@@ -4,6 +4,7 @@ import { displayName } from "@/lib/names";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { getServingLinkMode } from "@/lib/serving/config";
 import { createServingToken } from "@/lib/serving/links";
+import { servingUnsubscribe } from "@/lib/serving/unsubscribe";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import { zoned } from "@/lib/time/zone";
@@ -174,7 +175,7 @@ export async function POST(request: Request) {
   const { data: memberRows, error: memberRowsError } = await service
     .from("team_members")
     .select(
-      "profiles(id, first_name, last_name, preferred_name, suffix, email, role, email_announcements)"
+      "profiles(id, first_name, last_name, preferred_name, suffix, email, role, email_announcements, has_login)"
     )
     .eq("team_id", groupId)
     .eq("org_id", group.org_id);
@@ -195,10 +196,10 @@ export async function POST(request: Request) {
   const members = (memberRows ?? [])
     .map(
       (r) =>
-        r.profiles as unknown as Pick<
+        r.profiles as unknown as (Pick<
           Profile,
           "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "email" | "role" | "email_announcements"
-        > | null
+        > & { has_login: boolean | null }) | null
     )
     .filter(
       (p): p is NonNullable<typeof p> =>
@@ -246,6 +247,7 @@ export async function POST(request: Request) {
       branding,
     };
     try {
+      email.unsubscribe = await servingUnsubscribe(member, group.org_id);
       if (await sendServingBroadcastEmail(email, { profileId: member.id, expiresAt })) queued++;
       else sent++;
     } catch (err) {

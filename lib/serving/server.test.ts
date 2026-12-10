@@ -323,6 +323,34 @@ describe("notifyAssigned", () => {
     );
   });
 
+  it("gives a member without an account the way to stop serving emails, whatever the link mode", async () => {
+    vi.stubEnv("SERVING_LINK_SECRET", "test-secret");
+    try {
+      for (const mode of ["signed", "login"]) {
+        sendServingAssignedEmail.mockClear();
+        getServingLinkMode.mockResolvedValue(mode);
+        await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, has_login: false } });
+        const { unsubscribe } = sendServingAssignedEmail.mock.calls[0][0];
+        expect(unsubscribe.url).toMatch(/^https:\/\/two42\.io\/serving\/go\?token=/);
+        expect(unsubscribe.headers["List-Unsubscribe"]).toMatch(/^<https:\/\/two42\.io\/api\/serving\/unsubscribe\?token=.+>$/);
+        expect(unsubscribe.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("gives someone with an account no such link: they have Settings", async () => {
+    vi.stubEnv("SERVING_LINK_SECRET", "test-secret");
+    try {
+      getServingLinkMode.mockResolvedValue("signed");
+      await notifyAssigned(stubClient() as never, { ...opts, recipient: { ...person, has_login: true } });
+      expect(sendServingAssignedEmail.mock.calls[0][0].unsubscribe).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     ["has no email, as a member without an account does until a leader enters one", { email: null }],
     ["turned serving email off", { email_announcements: false }],
