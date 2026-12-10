@@ -158,7 +158,7 @@ export type HiddenFundRow = Omit<HiddenFund, "stewardName" | "methods"> & {
 
 /**
  * The web's Hidden from members list: every fund Give leaves out, for whoever
- * manages giving, and otherwise only the viewer's own funds waiting on a leader.
+ * manages giving, and otherwise only the funds the viewer receives.
  */
 export function hiddenFunds(
   rows: HiddenFundRow[],
@@ -168,7 +168,7 @@ export function hiddenFunds(
   canManageGiving: boolean,
 ): HiddenFund[] {
   return rows
-    .filter((f) => !shownIds.has(f.id) && (canManageGiving || (f.steward_id === viewerId && fundPaused(f))))
+    .filter((f) => !shownIds.has(f.id) && (canManageGiving || f.steward_id === viewerId))
     .map(({ steward, ...fund }) => ({
       ...fund,
       stewardName: steward ? displayName(steward) : null,

@@ -218,7 +218,28 @@ describe("GivePage", () => {
     expect(await render()).not.toContain("In review");
   });
 
-  it("shows a member no hidden funds", async () => {
+  const MY_RETIRED = { ...RETIRED, id: "f5", name: "My old fund", steward_id: "me" };
+
+  it("gives a member a way back to a fund they retired, and to no one else's hidden fund", async () => {
+    state.funds = [MY_RETIRED, RETIRED, IN_REVIEW];
+    const html = await render();
+    expect(html).toContain("Hidden from members");
+    expect(html).toContain("My old fund");
+    expect(html).toContain("Retired");
+    expect(html).toContain('aria-label="Edit My old fund"');
+    expect(html).toContain('href="/g/g1/give/f5/edit"');
+    expect(html).not.toContain("Old roof");
+    expect(html).not.toContain('href="/g/g1/give/f1/edit"');
+    expect(html).not.toContain('href="/g/g1/give/f3/edit"');
+  });
+
+  it("gives a member no way to a fund they retired when only leaders can manage funds", async () => {
+    state.manageMode = "admins";
+    state.funds = [MY_RETIRED];
+    expect(await render()).not.toContain("Hidden from members");
+  });
+
+  it("shows a member no hidden funds that go to someone else", async () => {
     state.funds = [RETIRED];
     const html = await render();
     expect(html).not.toContain("Hidden from members");

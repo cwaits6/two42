@@ -237,9 +237,16 @@ describe("hiddenFunds", () => {
     ]);
   });
 
-  it("lists only the member's own funds waiting on a leader for anyone else", () => {
-    const rows = [row(), row({ id: "h2", needs_review: false, is_active: false }), row({ id: "h3", steward_id: "p2" })];
-    expect(hiddenFunds(rows, [], new Set(), "u1", false).map((f) => f.id)).toEqual(["h1"]);
+  it("lists only the funds the member receives for anyone else: waiting on a leader, retired, or past their last day", () => {
+    const rows = [
+      row(),
+      row({ id: "h2", needs_review: false, is_active: false }),
+      row({ id: "h3", needs_review: false, retire_on: "2020-01-01" }),
+      row({ id: "h4", steward_id: "p2" }),
+      row({ id: "h5", steward_id: "p2", needs_review: false, is_active: false }),
+      row({ id: "f1", needs_review: false }),
+    ];
+    expect(hiddenFunds(rows, [], new Set(["f1"]), "u1", false).map((f) => f.id)).toEqual(["h1", "h2", "h3"]);
   });
 });
 
