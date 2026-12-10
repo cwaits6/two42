@@ -63,6 +63,9 @@ sources:
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/app/(member)/profile/settings.tsx"
   - "mobile/src/theme/appearance.ts"
+  - "mobile/src/theme/appearanceChoice.ts"
+  - "mobile/src/ui/stackOptions.ts"
+  - "mobile/src/app/_layout.tsx"
   - "mobile/src/app/(member)/profile/feedback.tsx"
   - "mobile/src/app/(member)/profile/delete-account.tsx"
   - "mobile/src/app/(member)/profile/preview.tsx"
@@ -382,7 +385,7 @@ In the app, **Settings** › **Appearance** has three choices, and marks the one
 - **System** follows the iPhone's **Light** or **Dark** setting (**Settings** › **Display & Brightness**), and changes with it while the app is open. This is what the app does until you choose otherwise.
 - **Light** and **Dark** keep the app in that mode whatever the iPhone is set to. The whole app changes at once, including headers, the tab bar, sheets and alerts.
 
-The choice is kept on the phone, so it is still in place after the app is closed and opened again, and it stays when you sign out. It is separate from the website's own **Appearance** setting.
+The choice is saved on the phone, so it is still in place after the app is closed and opened again, and it stays when you sign out. If the phone can't save a change, the app keeps it until it closes, then goes back to the last choice that was saved, or **System** if none was. It is separate from the website's own **Appearance** setting.
 
 ## When a new build is made
 
