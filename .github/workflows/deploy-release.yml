@@ -182,9 +182,9 @@ jobs:
       - name: Check the build shows its version
         if: hashFiles('lib/version.ts') != ''
         run: |
-          expected="v$(node -p "require('./package.json').version")"
+          expected="$(node -p "require('./package.json').version")"
           # The quotes match the inlined string, not a package that shares the number.
-          if ! grep -rqF -- "\"$expected\"" .vercel/output; then
+          if ! grep -rqF -e "\"$expected\"" -e "\"v$expected\"" .vercel/output; then
             echo "::error::The build does not show its version, $expected."
             exit 1
           fi
@@ -266,9 +266,9 @@ jobs:
       - name: Check the build shows its version
         if: hashFiles('docs-site/components/site-footer.tsx') != ''
         run: |
-          expected="v$(node -p "require('./package.json').version")"
+          expected="$(node -p "require('./package.json').version")"
           # The brackets match the footer's text, not a page that quotes a version.
-          if ! grep -rqsF -- ">$expected<" .vercel/output docs-site/.vercel/output; then
+          if ! grep -rqsF -e ">$expected<" -e ">v$expected<" .vercel/output docs-site/.vercel/output; then
             echo "::error::The docs build does not show its version, $expected."
             exit 1
           fi

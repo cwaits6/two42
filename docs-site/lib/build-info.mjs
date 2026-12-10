@@ -10,7 +10,7 @@ export const PRODUCTION_DOCS_URL = 'https://docs.two42.io';
  * @returns {string}
  */
 export function formatVersion(version, channel) {
-  return channel === 'production' ? `v${version}` : 'dev';
+  return channel === 'production' ? version : 'dev';
 }
 
 /**

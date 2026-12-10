@@ -135,7 +135,7 @@ This repository deploys only from GitHub Actions. Pull requests get no deploymen
 Every push to `main` runs **Deploy staging** ([`.github/workflows/deploy-staging.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-staging.yml)). Two jobs start together:
 
 - `supabase db push` to the staging Supabase project, then `supabase functions deploy` to the same project.
-- `vercel pull --environment=preview`, `vercel build` and `vercel deploy --prebuilt` for the app. The new deployment takes no traffic yet. The build is given `BUILD_CHANNEL=staging` and the commit as `BUILD_COMMIT`, so the app shows its version as `v<version>+<commit>`, such as `v0.34.0+abc1234`, at the foot of signed-out pages and under **Sign out** in the account menu. The run stops before deploying if that value is missing from the build.
+- `vercel pull --environment=preview`, `vercel build` and `vercel deploy --prebuilt` for the app. The new deployment takes no traffic yet. The build is given `BUILD_CHANNEL=staging` and the commit as `BUILD_COMMIT`, so the app shows its version as `<version>+<commit>`, such as `0.34.0+abc1234`, at the foot of signed-out pages and under **Sign out** in the account menu. The run stops before deploying if that value is missing from the build.
 
 When both succeed:
 
@@ -153,7 +153,7 @@ Run it by hand from `main` (Actions → Deploy staging → Run workflow) to depl
 Merging the release pull request is the only step. release-please tags `v<version>` and publishes the release, and **Deploy release** ([`.github/workflows/deploy-release.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/deploy-release.yml)) builds from that tag. Two jobs start together:
 
 - `supabase db push` to the production Supabase project, then `supabase functions deploy` to the same project.
-- `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod --skip-domain` for the app, which keeps the new deployment off the production domains. The build is given `BUILD_CHANNEL=production`, so the app shows its version as `v<version>`, such as `v0.34.0`.
+- `vercel pull --environment=production`, `vercel build --prod` and `vercel deploy --prebuilt --prod --skip-domain` for the app, which keeps the new deployment off the production domains. The build is given `BUILD_CHANNEL=production`, so the app shows its version as `<version>`, such as `0.34.0`.
 
 When both succeed, `vercel promote` puts the new app on the production domains, then the docs site deploys with `vercel deploy --prebuilt --prod`. The docs build fetches every release tag and adds the docs of each older release ([Docs for older releases](#docs-for-older-releases)), and its footer shows the same version as the app. Each build stops before deploying if its version is missing from the build.
 

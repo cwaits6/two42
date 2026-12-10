@@ -4,7 +4,7 @@ import { docsUrl, formatVersion, releaseMinor, robotsFor, sitemapFor } from '../
 
 describe('formatVersion', () => {
   it('shows the release on a production build', () => {
-    assert.equal(formatVersion('0.34.0', 'production'), 'v0.34.0');
+    assert.equal(formatVersion('0.34.0', 'production'), '0.34.0');
   });
 
   it('shows dev on any other build', () => {

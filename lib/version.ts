@@ -11,8 +11,8 @@ export function formatVersion({
   channel?: string;
   commit?: string;
 }): string {
-  if (channel === "production") return `v${version}`;
-  if (channel === "staging") return commit ? `v${version}+${commit.slice(0, 7)}` : `v${version}`;
+  if (channel === "production") return version;
+  if (channel === "staging") return commit ? `${version}+${commit.slice(0, 7)}` : version;
   return "dev";
 }
 

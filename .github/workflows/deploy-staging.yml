@@ -169,7 +169,7 @@ jobs:
 
       - name: Check the build shows its version
         run: |
-          expected="v$(node -p "require('./package.json').version")+${GITHUB_SHA::7}"
+          expected="$(node -p "require('./package.json').version")+${GITHUB_SHA::7}"
           # The quotes match the inlined string, not a package that shares the number.
           if ! grep -rqF -- "\"$expected\"" .vercel/output; then
             echo "::error::The build does not show its version, $expected."
