@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(101);
+select plan(102);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -236,6 +236,14 @@ select ok(
   and has_function_privilege('authenticated', 'public.can_change_team_members(uuid, boolean)', 'execute')
   and not has_function_privilege('authenticated', 'public.teams_permission_team_guard()', 'execute'),
   'replacing the two helpers kept their grants, and no client can execute the delete guard');
+select ok(
+  (select provolatile = 'v' from pg_proc where oid = 'public.can_change_team_members(uuid, boolean)'::regprocedure)
+  and exists (
+    select 1 from pg_trigger
+    where tgrelid = 'public.team_permissions'::regclass and tgname = 'team_permissions_hold_team'
+      and tgtype & 2 = 2 and tgtype & 4 = 4)
+  and not has_function_privilege('authenticated', 'public.team_permissions_hold_team()', 'execute'),
+  'the roster check reads committed rows and a permission being given takes the team lock first, so a seat cannot slip in beside it');
 
 -- ── 2. Another church ───────────────────────────────────────────────────────
 select is(pg_temp.give(pg_temp.fx('lead'), 'events', 'g1', 'calendar'), 'rows:1',

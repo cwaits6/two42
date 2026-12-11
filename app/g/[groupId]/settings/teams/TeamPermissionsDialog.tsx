@@ -46,7 +46,7 @@ export function TeamPermissionsDialog({ groupId, team, permissions, onClose, onC
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-display text-xl leading-tight">Permissions for {teamLabel(team.name)}</DialogTitle>

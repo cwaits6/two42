@@ -112,6 +112,11 @@ begin
   if _group is null then
     return new;
   end if;
+  -- Shared with other seats, exclusive against a permission being given to
+  -- the team: the insert policy runs after this, so it sees a permission
+  -- committed while this waited.
+  perform pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('public.team_permissions:team:' || new.team_id::text, 0));
   perform 1 from public.group_members gm
   where gm.group_id = _group
     and gm.org_id = new.org_id
@@ -130,8 +135,11 @@ revoke execute on function public.team_member_requires_group_membership() from p
 comment on table public.group_member_permissions is
   'A permission a leader gave one member of their group. Leaving the group removes it. Leaders hold every permission without a row here, and a team can carry permissions for its members (team_permissions). Decide access only through has_group_permission().';
 
+-- Volatile so it reads what is committed when it runs, not when the statement
+-- began: a seat waits out a permission being given to its team, and must then
+-- be judged against that permission.
 create or replace function public.can_change_team_members(_team_id uuid, _row_is_lead boolean) returns boolean
-  language sql stable security definer
+  language sql volatile security definer
   set search_path = ''
 as $$
   select exists (
@@ -155,6 +163,29 @@ $$;
 
 comment on function public.can_change_team_members(uuid, boolean) is
   'True when the caller may add, change or remove a team_members row on the team (_row_is_lead: the row is or becomes a lead). The roster of a team that carries permissions is the group leader''s only: no Manage teams, team lead or church admin arm, since a seat on it hands out its permissions. The prayer team''s roster is the group leader''s and, for non-leads, the team lead''s only. Org resolved from auth.uid().';
+
+-- Giving a team a permission waits for any seat being written on it, and holds
+-- off new ones until it commits, so no seat is allowed under the rules of a
+-- team without permissions and then lands on one that has them.
+create function public.team_permissions_hold_team() returns trigger
+  language plpgsql
+  set search_path = ''
+as $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.team_permissions:team:' || new.team_id::text, 0));
+  return new;
+end;
+$$;
+
+comment on function public.team_permissions_hold_team() is
+  'Trigger on team_permissions: takes the team''s advisory lock before a permission is given, the lock team_member_requires_group_membership() takes shared for a seat. Reads and writes no table.';
+
+revoke execute on function public.team_permissions_hold_team() from public, anon, authenticated;
+
+create trigger team_permissions_hold_team
+  before insert on public.team_permissions
+  for each row execute function public.team_permissions_hold_team();
 
 -- The teams delete policy lets Manage teams delete a team. Deleting one that
 -- carries permissions takes them from its members, so that is refused here

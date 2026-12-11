@@ -888,6 +888,15 @@ and adds one trigger function:
   seat on such a team hands out its permissions. Every `team_members` write
   policy and the serving definer paths ask this function, so the rule holds on
   each of them.
+  It is `VOLATILE` so it reads what is committed when it runs: a seat insert
+  takes the team's advisory lock shared in
+  `team_member_requires_group_membership()`, before the insert policy runs,
+  and giving a team a permission takes it exclusively
+  (`team_permissions_hold_team()`, `BEFORE INSERT` on `team_permissions`,
+  revoked from every client role, touches no table). A seat written beside a
+  team's first permission therefore either commits before the permission is
+  given or is judged against it; without the lock a Manage teams seat could
+  pass the no-permissions rule and land on a team that carries them.
 - `teams_permission_team_guard()` — `BEFORE DELETE` trigger on `teams`,
   revoked from every client role. The `teams` delete policy lets the `teams`
   permission delete a team; this refuses (`TP001`) deleting one that carries
