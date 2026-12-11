@@ -145,6 +145,7 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
   const sentTo = sent?.email ?? null;
   const [held, setHeld] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [joining, setJoining] = useState<string | null>(groupName);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +166,7 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
       return false;
     }
     if (result.pending) return "waiting";
+    if (result.groupName !== undefined) setJoining(result.groupName);
     return result.emailSent ? "sent" : "held";
   }
 
@@ -214,7 +216,7 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
     return (
       <Notice>
         <Text variant="heading">Check your email</Text>
-        <Text variant="body">{`We sent a link to ${sentTo} to set up your account. Open it to finish joining ${groupName}.`}</Text>
+        <Text variant="body">{`We sent a link to ${sentTo} to set up your account.${joining ? ` Open it to finish joining ${joining}.` : ""}`}</Text>
         <Text variant="callout">{"Didn't get it? Check your spam folder, or send it again."}</Text>
         <FormError message={error} />
         <Button kind="secondary" label={sending ? "Sending…" : "Send again"} busy={sending} onPress={sendAgain} />

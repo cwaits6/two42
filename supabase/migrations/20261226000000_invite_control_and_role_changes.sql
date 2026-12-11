@@ -125,6 +125,11 @@ begin
   limit 1
   for update;
 
+  -- A denial can land between the check above and this lock.
+  if _status = 'denied' then
+    raise exception 'invite redeem rejected: address was denied by an admin' using errcode = 'GI004';
+  end if;
+
   if _policy = 'ask_admin' then
     if _request is null then
       insert into public.access_requests (org_id, name, email, status, group_id, group_invite_id)
@@ -158,6 +163,12 @@ begin
         set signup_token = _signup_token,
             token_expires_at = _token_expires_at
         where ar.id = _request and ar.org_id = _org;
+      -- The caller's email and page name the group the approval is for,
+      -- which may be another group or none.
+      select ar.group_id, g.name into _group, _gname
+      from public.access_requests ar
+      left join public.groups g on g.id = ar.group_id and g.org_id = ar.org_id
+      where ar.id = _request and ar.org_id = _org;
       _outcome := 'signup_sent';
     end if;
   else
@@ -189,7 +200,7 @@ begin
   -- A link spends a use only on a request that names it.
   if not _counted and _request_invite = _inv.id then
     insert into public.group_invite_uses (org_id, invite_id, group_id, email, outcome, access_request_id)
-    values (_org, _inv.id, _group, _email_norm, _outcome, _request);
+    values (_org, _inv.id, _inv.group_id, _email_norm, _outcome, _request);
   end if;
 
   return query select _org, _group, _gname, _request, _outcome;
@@ -202,7 +213,7 @@ grant execute on function public.group_invite_redeem(uuid, text, text, text, tim
   to service_role;
 
 comment on function public.group_invite_redeem(uuid, text, text, text, timestamptz) is
-  'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent, unless the link it was approved through is revoked, when it waits again as requested. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
+  'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent with that group''s id and name (both null when the approval names no group), unless the link it was approved through is revoked, when it waits again as requested. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
 
 -- ── 2. The role-change record ─────────────────────────────────────────────
 create table public.role_changes (
@@ -362,10 +373,10 @@ create trigger group_member_permissions_role_change
   for each row execute function public.role_change_on_permission();
 
 -- A team is a prayer team only while its group's settings name it, so four
--- writes change who is on one: a team_members row, the setting, and deleting
--- the team. Deleting the team is recorded before the row goes (the two
--- triggers after it find no team and record nothing), so each person gets
--- exactly one row whichever order the cascades run in.
+-- writes change who is on one: a team_members row, the setting, deleting the
+-- settings row, and deleting the team. Deleting the team is recorded before
+-- the row goes (the two triggers after it find no team and record nothing),
+-- so each person gets exactly one row whichever order the cascades run in.
 create function public.role_change_on_team_member() returns trigger
   language plpgsql security definer
   set search_path = ''
@@ -418,12 +429,18 @@ create function public.role_change_on_prayer_team_setting() returns trigger
   set search_path = ''
 as $$
 declare
-  _old uuid := case when tg_op = 'UPDATE' then old.prayer_team_id end;
+  _org uuid := case when tg_op = 'DELETE' then old.org_id else new.org_id end;
+  _group uuid := case when tg_op = 'DELETE' then old.group_id else new.group_id end;
+  _old uuid := case when tg_op <> 'INSERT' then old.prayer_team_id end;
+  _new uuid := case when tg_op <> 'DELETE' then new.prayer_team_id end;
   -- updated_by names this write only when this write set it.
-  _recorded uuid := case when tg_op = 'INSERT' or new.updated_by is distinct from old.updated_by then new.updated_by end;
+  _recorded uuid := case
+    when tg_op = 'INSERT' then new.updated_by
+    when tg_op = 'UPDATE' and new.updated_by is distinct from old.updated_by then new.updated_by
+  end;
   _member record;
 begin
-  if _old is not distinct from new.prayer_team_id then
+  if _old is not distinct from _new then
     return null;
   end if;
   -- Someone on both teams neither left nor joined.
@@ -431,38 +448,38 @@ begin
     select tm.profile_id
     from public.team_members tm
     join public.teams t on t.id = tm.team_id and t.org_id = tm.org_id
-    where tm.team_id = _old and tm.org_id = new.org_id and t.group_id = new.group_id
+    where tm.team_id = _old and tm.org_id = _org and t.group_id = _group
       and not exists (
         select 1 from public.team_members kept
-        where kept.team_id = new.prayer_team_id and kept.org_id = new.org_id
+        where kept.team_id = _new and kept.org_id = _org
           and kept.profile_id = tm.profile_id)
   loop
-    perform public.role_change_record(new.org_id, new.group_id, _member.profile_id, 'prayer_team_left', null, _recorded);
+    perform public.role_change_record(_org, _group, _member.profile_id, 'prayer_team_left', null, _recorded);
   end loop;
   for _member in
     select tm.profile_id
     from public.team_members tm
     join public.teams t on t.id = tm.team_id and t.org_id = tm.org_id
-    where tm.team_id = new.prayer_team_id and tm.org_id = new.org_id and t.group_id = new.group_id
+    where tm.team_id = _new and tm.org_id = _org and t.group_id = _group
       and not exists (
         select 1 from public.team_members was
         join public.teams wt on wt.id = was.team_id and wt.org_id = was.org_id
-        where was.team_id = _old and was.org_id = new.org_id
+        where was.team_id = _old and was.org_id = _org
           and was.profile_id = tm.profile_id)
   loop
-    perform public.role_change_record(new.org_id, new.group_id, _member.profile_id, 'prayer_team_joined', null, _recorded);
+    perform public.role_change_record(_org, _group, _member.profile_id, 'prayer_team_joined', null, _recorded);
   end loop;
   return null;
 end;
 $$;
 
 comment on function public.role_change_on_prayer_team_setting() is
-  'Trigger on group_settings: when a group names, switches or turns off its prayer team, records each person who joined or left it in role_changes. Tenant anchor: the changed row''s own org_id; both teams are read within that org and group.';
+  'Trigger on group_settings: when a group names, switches or turns off its prayer team, or its settings row is deleted while the group remains, records each person who joined or left it in role_changes. Tenant anchor: the changed row''s own org_id; both teams are read within that org and group.';
 
 revoke execute on function public.role_change_on_prayer_team_setting() from public, anon, authenticated;
 
 create trigger group_settings_role_change
-  after insert or update of prayer_team_id on public.group_settings
+  after insert or delete or update of prayer_team_id on public.group_settings
   for each row execute function public.role_change_on_prayer_team_setting();
 
 create function public.role_change_on_team_delete() returns trigger

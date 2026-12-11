@@ -13,7 +13,15 @@ import type { OwnProfile, ProfileUpdate, UserRole, Viewer } from "./types";
 export type Profile = NameParts & { id: string; email: string | null; role: UserRole };
 
 /** An access request as Requests and the Members list read it; never its signup token. */
-export type AccessRequest = { id: string; name: string; email: string; message: string | null; created_at: string };
+/** `group_id` is set on a request made through a group's invite link. */
+export type AccessRequest = {
+  id: string;
+  name: string;
+  email: string;
+  message: string | null;
+  created_at: string;
+  group_id?: string | null;
+};
 
 export type ChurchGroupRequest = {
   id: string;

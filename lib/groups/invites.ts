@@ -129,9 +129,13 @@ export function parseInviteLinkPolicy(raw: unknown): InviteLinkPolicy {
  * for their approval and no email was sent. Otherwise `emailSent: false`
  * means the person was added but the setup email was not sent because the
  * daily-limit reservation was refused: the limit was used up or the check
- * failed.
+ * failed. `groupName` is the group the setup link is for: someone already
+ * approved keeps that approval's group, which can be another than the
+ * link's, or null when the approval names none.
  */
-export type JoinReply = { success: true; emailSent: boolean; pending?: true } | { error: string };
+export type JoinReply =
+  | { success: true; emailSent: boolean; pending?: true; groupName?: string | null }
+  | { error: string };
 
 export const JOIN_PENDING_TITLE = "Request sent";
 

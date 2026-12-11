@@ -7,6 +7,7 @@ const db = vi.hoisted(() => ({
   ranges: [] as [number, number][],
   selects: {} as Record<string, string>,
   ids: {} as Record<string, string[]>,
+  idBatches: {} as Record<string, number[]>,
 }));
 
 const PROFILES = [
@@ -32,6 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
         },
         in: (_column: string, ids: string[]) => {
           db.ids[table] = ids;
+          (db.idBatches[table] ??= []).push(ids.length);
           rows = rows.filter((row) => ids.includes(row.id as string));
           return chain;
         },
@@ -81,6 +83,7 @@ beforeEach(() => {
   db.ranges = [];
   db.selects = {};
   db.ids = {};
+  db.idBatches = {};
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -122,6 +125,25 @@ describe("RoleChangesList", () => {
     expect((await render()).hrefs).toEqual([]);
   });
 
+  it("reads a list longer than one read in windows and still offers the next page", async () => {
+    db.changes = Array.from({ length: 1051 }, (_, n) => change(n));
+
+    const { texts, hrefs } = await render(1050);
+
+    expect(db.ranges).toEqual([[0, 999], [1000, 1050]]);
+    expect(texts.filter((text) => text.startsWith("Sam Ortiz"))).toHaveLength(1050);
+    expect(hrefs).toEqual(["/admin/settings/role-changes?shown=1100"]);
+  });
+
+  it("reads names a batch of ids at a time", async () => {
+    db.changes = Array.from({ length: 250 }, (_, n) => change(n, { profile_id: `p${n}` }));
+
+    await render(250);
+
+    expect(db.idBatches.profiles).toEqual([200, 51]);
+    expect(db.idBatches.groups).toEqual([1]);
+  });
+
   it("says there are none yet when the church has no role changes", async () => {
     const { messages, things } = await render();
 
@@ -151,7 +173,7 @@ describe("shownCount", () => {
     ["100", 100],
     ["120", 150],
     [["100", "200"], 50],
-    ["999999", 950],
+    ["999999", 1000000],
   ])("reads %s as %i", (raw, shown) => {
     expect(shownCount(raw)).toBe(shown);
   });

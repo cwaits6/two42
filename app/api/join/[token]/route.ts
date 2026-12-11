@@ -4,7 +4,7 @@ import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/branding";
 import { siteConfig } from "@/lib/config";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { sendGroupInviteEmail } from "@/lib/email/resend";
+import { sendGroupInviteEmail, sendInviteEmail } from "@/lib/email/resend";
 import { isUuid } from "@/lib/groups/active";
 import {
   INVITE_INVALID_TEXT,
@@ -142,14 +142,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     }
   }
 
+  // Someone already approved keeps that approval, so the group the RPC
+  // returns can be another than this link's, or none.
+  const groupName: string | null = row.group_name ?? null;
+  const setupLink = `${siteConfig.url}/setup-account?token=${signupToken}`;
   try {
-    await sendGroupInviteEmail(
-      email,
-      name,
-      row.group_name,
-      `${siteConfig.url}/setup-account?token=${signupToken}`,
-      await resolveEmailBranding(row.org_id),
-    );
+    const branding = await resolveEmailBranding(row.org_id);
+    if (groupName) await sendGroupInviteEmail(email, name, groupName, setupLink, branding);
+    else await sendInviteEmail(email, name, setupLink, branding);
   } catch (sendError) {
     logError("Join route: setup email failed for access_requests row", sendError, { route: "/api/join/[token]", ids: { accessRequest: row.access_request_id } });
     await clearToken();
@@ -159,7 +159,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     );
   }
 
-  return NextResponse.json<JoinReply>({ success: true, emailSent: true });
+  return NextResponse.json<JoinReply>({ success: true, emailSent: true, groupName });
 }
 
 /** What GET /api/join/[token] answers the phone app, which shows the same steps as the join page. */

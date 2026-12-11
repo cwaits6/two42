@@ -1054,7 +1054,9 @@ assertions in their bodies are the tenant boundary; no lint sees them**.
     under RLS), and `handle_new_user()` enrols the group at signup as it does
     for any approved request that names one. An address the church already
     approved keeps the group it was approved for and gets `signup_sent` with a
-    fresh token; the link spends no use on it. The exception is an approval
+    fresh token; the link spends no use on it. The row returned names that
+    group, not the link's, and no group when the approval names none: the
+    route's email and reply name what the function returned. The exception is an approval
     whose link has since been revoked: signup refuses it, so the request goes
     back to `pending` on the link just used, with its token and reviewer
     cleared, and returns `requested`. So under `ask_admin` no link admits or

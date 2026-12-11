@@ -37,6 +37,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [joining, setJoining] = useState<string | null>(groupName);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +56,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
       if (res.ok) {
         const data: JoinReply | null = await res.json().catch(() => null);
         if (data && "pending" in data && data.pending) return "waiting";
+        if (data && "groupName" in data && data.groupName !== undefined) setJoining(data.groupName);
         return data && "emailSent" in data && !data.emailSent ? "held" : "sent";
       }
       setError(MESSAGES[res.status] ?? SEND_FAILED);
@@ -119,7 +121,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
           <p className="text-xl font-semibold text-foreground">Check your email</p>
           <p className="text-lg text-muted-foreground">
             We sent a link to <span className="font-medium text-foreground">{sentTo}</span> to set
-            up your account. Open it to finish joining {groupName}.
+            up your account.{joining ? ` Open it to finish joining ${joining}.` : null}
           </p>
           <p className="text-base text-muted-foreground">
             Didn&apos;t get it? Check your spam folder, or send it again.

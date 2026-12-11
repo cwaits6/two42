@@ -14,8 +14,10 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const sendGroupInviteEmail = vi.fn();
+const sendInviteEmail = vi.fn();
 vi.mock("@/lib/email/resend", () => ({
   sendGroupInviteEmail: (...args: unknown[]) => sendGroupInviteEmail(...args),
+  sendInviteEmail: (...args: unknown[]) => sendInviteEmail(...args),
 }));
 
 const resolveEmailBranding = vi.fn();
@@ -77,6 +79,7 @@ function post(body: unknown, token = TOKEN, address = `10.0.0.${++nextAddress}`)
 beforeEach(() => {
   createServiceClient.mockReset();
   sendGroupInviteEmail.mockReset().mockResolvedValue(undefined);
+  sendInviteEmail.mockReset().mockResolvedValue(undefined);
   resolveEmailBranding.mockReset().mockResolvedValue({
     orgName: "Grace Fellowship",
     fromAddress: "noreply@grace.church",
@@ -118,7 +121,7 @@ describe("POST /api/join/[token]", () => {
     const res = await post({ name: "Ada", email: "ada@example.test" });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ success: true, emailSent: true });
+    expect(await res.json()).toEqual({ success: true, emailSent: true, groupName: "Tuesday Table" });
     const args = rpc.mock.calls[0] as unknown as [string, Record<string, string>];
     expect(args[0]).toBe("group_invite_redeem");
     expect(args[1]._token).toBe(TOKEN);
@@ -129,6 +132,23 @@ describe("POST /api/join/[token]", () => {
     expect(to).toBe("ada@example.test");
     expect(name).toBe("Ada");
     expect(groupName).toBe("Tuesday Table");
+    expect(link).toContain(`/setup-account?token=${args[1]._signup_token}`);
+  });
+
+  it("names the group the redeem returns, and none when an earlier approval names none", async () => {
+    const { client, rpc } = makeClient({
+      rpc: { data: [{ ...ROW, group_id: null, group_name: null }], error: null },
+    });
+    createServiceClient.mockResolvedValue(client);
+
+    const res = await post({ name: "Ada", email: "ada@example.test" });
+
+    expect(await res.json()).toEqual({ success: true, emailSent: true, groupName: null });
+    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    const args = rpc.mock.calls[0] as unknown as [string, Record<string, string>];
+    const [to, name, link] = sendInviteEmail.mock.calls[0];
+    expect(to).toBe("ada@example.test");
+    expect(name).toBe("Ada");
     expect(link).toContain(`/setup-account?token=${args[1]._signup_token}`);
   });
 

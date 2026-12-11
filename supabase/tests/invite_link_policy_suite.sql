@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(47);
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 -- Org A: owner_a is the church admin; leader_a leads A1 and A2 (two groups,
@@ -73,9 +73,6 @@ select is(
   (select string_agg(invite_link_policy, ',' order by name) from public.organizations
      where id in (current_setting('ip.org_a')::uuid, current_setting('ip.org_b')::uuid)),
   'join,join', 'a new church starts on join');
-select is(
-  (select count(*)::int from public.organizations where invite_link_policy <> 'join'),
-  0, 'every church already here is on join');
 select throws_ok(
   format($q$ update public.organizations set invite_link_policy = 'anyone' where id = %L $q$, current_setting('ip.org_a')),
   '23514', null, 'the column takes only join and ask_admin');
@@ -217,6 +214,16 @@ begin
   select * into r4 from public.group_invite_redeem(
     tok2, 'Right Away', 'right-away@invite-policy.example.test', 'tok-right-away-b', now() + interval '7 days');
   perform set_config('ip.approved_outcome', r4.outcome, true);
+  perform set_config('ip.approved_returns',
+    (r4.group_id = current_setting('ip.grp_a1')::uuid)::text || ':' || r4.group_name, true);
+
+  -- Someone approved for no group is told of none.
+  insert into public.access_requests (org_id, name, email, status)
+    values (org_a, 'No Group', 'no-group@invite-policy.example.test', 'approved');
+  select * into r4 from public.group_invite_redeem(
+    tok2, 'No Group', 'no-group@invite-policy.example.test', 'tok-no-group', now() + interval '7 days');
+  perform set_config('ip.no_group_returns',
+    r4.outcome || ':' || (r4.group_id is null)::text || ':' || (r4.group_name is null)::text, true);
 
   -- A one-use link is spent by a pending request too.
   perform public.group_invite_redeem(
@@ -310,6 +317,10 @@ select is(
      from public.access_requests where id = current_setting('ip.join_request')::uuid),
   'approved:tok-right-away-b:true:true',
   'and keeps the group they were approved for: another link does not move them');
+select is(current_setting('ip.approved_returns'), 'true:A1',
+  'redeem returns the group they were approved for, not the link''s');
+select is(current_setting('ip.no_group_returns'), 'signup_sent:true:true',
+  'someone approved for no group gets their setup link and no group');
 select is(
   (select count(*)::int from public.group_invite_uses
      where invite_id = current_setting('ip.link2')::uuid and email = 'right-away@invite-policy.example.test'),

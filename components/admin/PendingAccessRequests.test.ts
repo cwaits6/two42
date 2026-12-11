@@ -176,11 +176,21 @@ describe("PendingAccessRequests", () => {
     logged.mockRestore();
   });
 
+  it("says a declined invite link request can't sign up through a link again", async () => {
+    await mount({ ...REQUEST, groupName: "Tuesday Table" });
+    await click("Decline");
+    expect(document.body.textContent).toContain(
+      "They won't get an invite, and their email address can't sign up through an invite link afterwards.",
+    );
+    expect(document.body.textContent).not.toContain("They can ask again later.");
+  });
+
   it("asks before declining, and does not report a decline that matched no row", async () => {
     declined.rows = [];
     await mount();
     await click("Decline");
     expect(document.body.textContent).toContain("Decline Cy Park's request?");
+    expect(document.body.textContent).toContain("They won't get an invite. They can ask again later.");
     expect(onRemove).not.toHaveBeenCalled();
 
     await click("Decline request");

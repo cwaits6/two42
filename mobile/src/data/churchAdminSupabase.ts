@@ -105,7 +105,7 @@ export async function readChurchRequests(client: SupabaseClient, viewer: Viewer)
   const [access, group, groups, waiting] = await Promise.all([
     client
       .from("access_requests")
-      .select("id, name, email, message, created_at")
+      .select("id, name, email, message, created_at, group_id")
       .eq("org_id", viewer.orgId)
       .eq("status", "pending")
       .order("created_at", { ascending: false }),

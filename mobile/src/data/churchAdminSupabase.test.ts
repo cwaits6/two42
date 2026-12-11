@@ -79,7 +79,7 @@ describe("readChurchRequests", () => {
     expect(read.join).toEqual([expect.objectContaining({ id: "j1", group: { id: "g1", name: "Group A" } })]);
     expect(read.failed).toEqual({});
     const access = statements.find((s) => s.table === "access_requests" && s.columns !== "id")!;
-    expect(access.columns).toBe("id, name, email, message, created_at");
+    expect(access.columns).toBe("id, name, email, message, created_at, group_id");
     expect(has(access, "eq", "org_id", "o1")).toBe(true);
     expect(has(access, "eq", "status", "pending")).toBe(true);
     for (const s of statements.filter((s) => s.op !== "rpc")) expect(has(s, "eq", "org_id", "o1")).toBe(true);

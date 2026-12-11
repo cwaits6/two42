@@ -117,7 +117,11 @@ export function PendingAccessRequests({
         open={declining !== null}
         onOpenChange={(open) => !open && setDeclining(null)}
         title={`Decline ${declining?.name ?? ""}'s request?`}
-        description="They won't get an invite. They can ask again later."
+        description={
+          declining?.groupName
+            ? "They won't get an invite, and their email address can't sign up through an invite link afterwards."
+            : "They won't get an invite. They can ask again later."
+        }
         confirmLabel="Decline request"
         pendingLabel="Declining…"
         onConfirm={async () => {

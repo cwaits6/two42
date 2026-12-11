@@ -14,7 +14,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(50);
+select plan(52);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -326,6 +326,16 @@ insert into public.team_members (org_id, team_id, profile_id)
 update public.group_settings set prayer_team_id = pg_temp.fx('t2') where group_id = pg_temp.fx('g1');
 select is(pg_temp.take(), 'prayer_team_joined:pat>-@g1 prayer_team_joined:sam>-@g1',
   'naming the prayer team again records both members');
+-- Deleting the settings row ends the prayer team as turning it off does.
+select pg_temp.claims(pg_temp.fx('lead'));
+delete from public.group_settings where group_id = pg_temp.fx('g1');
+select pg_temp.claims(null);
+select is(pg_temp.take(), 'prayer_team_left:pat>lead@g1 prayer_team_left:sam>lead@g1',
+  'deleting a group''s settings records each prayer team member leaving');
+insert into public.group_settings (org_id, group_id, prayer_team_id)
+  values (pg_temp.fx('org_a'), pg_temp.fx('g1'), pg_temp.fx('t2'));
+select is(pg_temp.take(), 'prayer_team_joined:pat>-@g1 prayer_team_joined:sam>-@g1',
+  'and adding them back records both joining');
 select pg_temp.claims(pg_temp.fx('lead'));
 delete from public.teams where id = pg_temp.fx('t2');
 select pg_temp.claims(null);

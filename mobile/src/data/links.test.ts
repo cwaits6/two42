@@ -91,6 +91,21 @@ describe("requestGroupInvite", () => {
     expect(headersOf(fetchMock).Authorization).toBeUndefined();
   });
 
+  it("passes on the group the setup link is for, or that it is for none", async () => {
+    respond(200, { success: true, emailSent: true, groupName: "Tuesday Table" });
+    await expect(requestGroupInvite(signedOut(), TOKEN, "Riley", "r@example.test")).resolves.toEqual({
+      ok: true,
+      emailSent: true,
+      groupName: "Tuesday Table",
+    });
+    respond(200, { success: true, emailSent: true, groupName: null });
+    await expect(requestGroupInvite(signedOut(), TOKEN, "Riley", "r@example.test")).resolves.toEqual({
+      ok: true,
+      emailSent: true,
+      groupName: null,
+    });
+  });
+
   it("says the email is held when the church's limit is used up", async () => {
     respond(200, { success: true, emailSent: false });
     await expect(requestGroupInvite(signedOut(), TOKEN, "Riley", "r@example.test")).resolves.toEqual({ ok: true, emailSent: false });

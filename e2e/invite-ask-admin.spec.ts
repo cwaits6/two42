@@ -21,15 +21,21 @@ const SAVED_TOAST: Record<PolicyLabel, string> = {
   "Ask a church admin first": "People who open an invite link now wait for a church admin.",
 };
 
+// A minute's margin for a database clock that runs behind this one.
+const STARTED = new Date(Date.now() - 60_000).toISOString();
+
 // Scoped to the admin's own church and to the visitor's address: the stack
-// is shared, and other specs hold links and requests of their own.
+// is shared, and other specs hold links and requests of their own. The link
+// is found by who added it and when, so it is revoked even when the test
+// stopped before reading its address.
 const RESTORE_SQL = `
   update public.organizations o set invite_link_policy = 'join'
     from public.profiles p
     where p.org_id = o.id and p.email = '${PERSONAS.admin.email}';
   update public.group_invites i set revoked_at = now()
-    from public.group_invite_uses u
-    where u.invite_id = i.id and u.email = '${VISITOR.email}' and i.revoked_at is null;
+    from public.profiles p
+    where p.id = i.created_by and p.email = '${PERSONAS.admin.email}'
+      and i.created_at >= '${STARTED}' and i.revoked_at is null;
   delete from public.group_invite_uses where email = '${VISITOR.email}';
   delete from public.access_requests where email = '${VISITOR.email}';
 `;
@@ -45,7 +51,6 @@ function restoreSeed() {
 
 let admin: { context: BrowserContext; page: Page };
 let groupAId: string;
-let inviteUrl: string | null = null;
 
 async function setPolicy(page: Page, label: PolicyLabel) {
   await page.goto("/admin/settings");
@@ -56,21 +61,6 @@ async function setPolicy(page: Page, label: PolicyLabel) {
   await page.getByRole("option", { name: label }).click();
   await expect(page.getByText(SAVED_TOAST[label])).toBeVisible();
   await expect(control).toContainText(label);
-}
-
-// A link nobody redeemed has no use row for the restore to find it by.
-async function revokeCreatedLink() {
-  if (!inviteUrl) return;
-  await admin.page.goto(`/g/${groupAId}/settings/invites`);
-  await expect(admin.page.getByText("Loading invite links")).toHaveCount(0);
-  const revokeButton = admin.page
-    .getByRole("listitem")
-    .filter({ hasText: inviteUrl })
-    .getByRole("button", { name: "Revoke link" });
-  if ((await revokeButton.count()) === 0) return;
-  await revokeButton.click();
-  await admin.page.getByRole("dialog").getByRole("button", { name: "Revoke link" }).click();
-  await expect(admin.page.getByText("Link revoked.")).toBeVisible();
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -90,9 +80,8 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   try {
-    if (admin) await revokeCreatedLink();
-  } finally {
     restoreSeed();
+  } finally {
     await admin?.context.close();
   }
 });
@@ -109,7 +98,7 @@ test("with Ask a church admin first, someone who opens an invite link waits in R
   await admin.page.getByRole("dialog").getByRole("button", { name: "Add link" }).click();
   await expect(admin.page.getByText("Link added.")).toBeVisible();
   const firstLink = admin.page.locator("section", { hasText: "Active links" }).getByRole("listitem").first();
-  inviteUrl = (await firstLink.locator("p.font-mono").innerText()).trim();
+  const inviteUrl = (await firstLink.locator("p.font-mono").innerText()).trim();
   expect(inviteUrl).toMatch(/\/join\/[0-9a-f-]{36}$/);
 
   // The visitor is told the request waits, not that an email is on its way.
