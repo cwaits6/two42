@@ -1,7 +1,8 @@
 import { Stack, useNavigation, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
 import { useEffect, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import type { LeaderEntry } from "@/shared/aboutChanges";
@@ -71,7 +72,7 @@ export function EditAbout() {
 
   function openMenu(leader: LeaderEntry, index: number) {
     const actions = leaderActions(index, draft.leaders.length);
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: nameOf(leader),
         options: [...actions.map((action) => action.label), "Cancel"],

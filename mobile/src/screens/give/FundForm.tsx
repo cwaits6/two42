@@ -1,4 +1,3 @@
-import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
@@ -28,6 +27,7 @@ import { useLoad } from "@/shared/useLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";

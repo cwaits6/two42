@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet } from "react-native";
+import { Alert, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
@@ -77,7 +78,7 @@ export async function confirmDelete(
     deleteAll();
     return;
   }
-  ActionSheetIOS.showActionSheetWithOptions(
+  showActionSheet(
     {
       title: "Delete which dates?",
       message: `This event repeats. Delete only the ${formatEventDate(date, viewer.timeZone)} date, or every date?`,
@@ -136,7 +137,7 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
       accessibilityRole="button"
       accessibilityLabel="Event actions"
       onPress={() =>
-        ActionSheetIOS.showActionSheetWithOptions(
+        showActionSheet(
           { options: ["Edit event", "Delete event", "Cancel"], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
           (index) => {
             if (index === 0) edit();

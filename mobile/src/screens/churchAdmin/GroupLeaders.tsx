@@ -1,7 +1,8 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { useMember, useViewer } from "@/member/MemberContext";
@@ -114,7 +115,7 @@ function Leaders({ groupId }: { groupId: string }) {
 
   function openMenu(person: LeaderPerson) {
     if (busy) return;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: displayName(person),
         options: ["Replace", "Remove as leader", "Cancel"],

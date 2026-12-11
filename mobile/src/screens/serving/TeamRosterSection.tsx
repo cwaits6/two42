@@ -1,7 +1,8 @@
 import { useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { ServingWriteResult, TeamRosterMember } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -105,7 +106,7 @@ export function TeamRosterSection({
     }
     if (actions.remove) options.push({ label: "Remove from team", run: () => remove(member), destructive: true });
     const destructive = options.findIndex((o) => o.destructive);
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: name,
         options: [...options.map((o) => o.label), "Cancel"],

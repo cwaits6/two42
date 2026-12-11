@@ -1,6 +1,5 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActionSheetIOS } from "react-native";
 
 import type { ServingWriteResult, TeamRosterPerson } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -9,6 +8,7 @@ import { backend } from "@/services";
 import { personInitials, personName, spouseFirstName } from "@/shared/servingDisplay";
 import { spouseAmong } from "@/shared/teamRoster";
 import { useLoad } from "@/shared/useLoad";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
@@ -80,7 +80,7 @@ export function RosterAdd() {
       void add(person);
       return;
     }
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: `Also add ${personName(spouse)}?`,
         options: ["Add both", `Just ${spouseFirstName(person)}`, "Cancel"],

@@ -1,7 +1,8 @@
 import { useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
 import { useEffect, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import { managesMembers } from "@/data/peopleBackend";
 import type { DirectoryPerson, GroupMembership } from "@/data/types";
@@ -101,7 +102,7 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
     busy,
     notice,
     open() {
-      ActionSheetIOS.showActionSheetWithOptions(
+      showActionSheet(
         {
           title: name,
           message: actions.selfNote ?? undefined,

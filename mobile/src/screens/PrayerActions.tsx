@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { ActionSheetIOS, Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 
 import type { PrayerWallRow } from "@/data/types";
 import { colors, MIN_TARGET } from "@/theme/tokens";
@@ -55,7 +56,7 @@ export function PrayerActions({
       accessibilityRole="button"
       accessibilityLabel="Request actions"
       onPress={() =>
-        ActionSheetIOS.showActionSheetWithOptions(
+        showActionSheet(
           { options, destructiveButtonIndex: deletes ? options.length - 2 : undefined, cancelButtonIndex: options.length - 1 },
           (index) => {
             if (options[index] === "Delete request") onDelete();

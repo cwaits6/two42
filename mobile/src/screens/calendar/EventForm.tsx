@@ -1,7 +1,6 @@
-import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActionSheetIOS, Alert, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
 import type { EventFormSettings } from "@/data/eventWrites";
@@ -17,9 +16,11 @@ import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
+import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -59,7 +60,7 @@ const SHARING_ROWS: { key: keyof CalendarSharing; label: string; description: st
 /** Asks for one of `labels` in a native action sheet. */
 function choose<T extends string>(title: string, labels: Record<T, string>, onChosen: (value: T) => void) {
   const values = Object.keys(labels) as T[];
-  ActionSheetIOS.showActionSheetWithOptions(
+  showActionSheet(
     { title, options: [...values.map((v) => labels[v]), "Cancel"], cancelButtonIndex: values.length },
     (index) => {
       if (index < values.length) onChosen(values[index]);
@@ -250,7 +251,7 @@ function EventFormBody({
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched)
       ? " Changes to the time, online meeting, reminder or calendar subscriptions are saved only for every date."
       : "";
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: "Repeating event",
         message: `You’re editing the date ${formatEventDate(occurrence, zone)}. Save your changes for this date only, or for every date.${left}`,
