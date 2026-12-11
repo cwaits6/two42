@@ -1,8 +1,10 @@
 name: Watch Rock releases
 
-# Opens an issue when Rock publishes a release newer than the version the test
-# Rock installs (e2e/records-providers/rock/rock-version.txt), so the test Rock
-# moves before a church upgrades and a changed reply reaches two42 first.
+# Opens an issue when Rock publishes a release every church can install that
+# is newer than the version the test Rock installs
+# (e2e/records-providers/rock/rock-version.txt), so the test Rock moves before
+# a church upgrades and a changed reply reaches two42 first. Releases that
+# need Rock's Early Access program are ignored until Rock opens them to all.
 
 on:
   schedule:
@@ -35,13 +37,15 @@ jobs:
 
           pinned="$(tr -d '[:space:]' < e2e/records-providers/rock/rock-version.txt)"
 
-          # Rock publishes versions as tags, not GitHub releases, and the API
-          # does not return them in version order, so every page is read.
-          tags="$(gh api --paginate repos/SparkDevNetwork/Rock/tags --jq '.[].name')"
-          latest="$(node scripts/rock-release-watch.mjs e2e/records-providers/rock/rock-version.txt <<< "$tags")"
+          # What a Rock asks for its own updates page. The list needs both
+          # parameters and takes any instance id; it marks each release that
+          # needs Early Access, which Rock's git tags do not.
+          releases="$(curl --fail --silent --show-error --retry 3 \
+            'https://www.rockrms.com/api/RockUpdate/GetReleasesList?rockInstanceId=00000000-0000-0000-0000-000000000000&releaseProgram=Production')"
+          latest="$(node scripts/rock-release-watch.mjs e2e/records-providers/rock/rock-version.txt <<< "$releases")"
 
           if [ -z "$latest" ]; then
-            echo "The test Rock is on the latest release, $pinned."
+            echo "The test Rock is on the latest release every church can install, $pinned."
             exit 0
           fi
           echo "Rock $latest is out; the test Rock installs $pinned."
@@ -57,6 +61,6 @@ jobs:
           title="$prefix Rock $latest (installs $pinned)"
           # The backticks are Markdown code spans, not command substitution.
           # shellcheck disable=SC2016
-          body="$(printf 'Rock %s is out. The test Rock installs %s, set in `e2e/records-providers/rock/rock-version.txt`.\n\nChurches upgrade Rock on their own schedule, so the test Rock should move first:\n\n1. Change `e2e/records-providers/rock/rock-version.txt` to `%s`.\n2. Run the nightly real-Rock run against it.\n3. Record again any replies that drifted, and fix what reads them.\n\nRock publishes versions as tags on [SparkDevNetwork/Rock](https://github.com/SparkDevNetwork/Rock/tags). Suffixed tags (`-alpha`, `-beta`, `-pre`, `-ns`) are pre-releases and are ignored.\n\n_Opened automatically by the rock-release-watch workflow._' "$latest" "$pinned" "$latest")"
+          body="$(printf 'Rock %s is out. The test Rock installs %s, set in `e2e/records-providers/rock/rock-version.txt`.\n\nChurches upgrade Rock on their own schedule, so the test Rock should move first. Rock'"'"'s installer ships one version and cannot be told which, so changing `rock-version.txt` alone fails the build:\n\n1. Check what the installer ships now: dispatch `rock-runner-proof.yml` and read "Rock version installed" in its summary.\n2. If that is still older than %s, the build needs a step that applies Rock'"'"'s update package after the install.\n3. Set `rock-version.txt` to the version installed, record again with `e2e/records-providers/rock/record.sh`, and fix what reads any reply that changed.\n\nVersions come from [Rock'"'"'s release list](https://www.rockrms.com/api/RockUpdate/GetReleasesList?rockInstanceId=00000000-0000-0000-0000-000000000000&releaseProgram=Production). Releases marked `RequiresEarlyAccess` are ignored.\n\n_Opened automatically by the rock-release-watch workflow._' "$latest" "$pinned" "$latest")"
 
           gh issue create --title "$title" --body "$body" --assignee cwaits6

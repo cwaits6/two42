@@ -1,12 +1,36 @@
 import { describe, expect, it } from "vitest";
 import {
   compareVersions,
+  generalReleases,
   latestRelease,
   newerRelease,
   parseRelease,
 } from "./rock-release-watch.mjs";
 
-// Shapes taken from the SparkDevNetwork/Rock tag list, in its non-version order.
+// Entries as Rock's release list returns them, cut to the fields read. Rock 16
+// and earlier are numbered 1.N there.
+const entry = (SemanticVersion, RequiresEarlyAccess, more = {}) => ({
+  SemanticVersion,
+  Version: `v${SemanticVersion}`,
+  ReleaseDate: "2026-11-30T00:00:00",
+  RequiresEarlyAccess,
+  RequiresVersion: "17.6.0",
+  IsProduction: true,
+  IsBeta: false,
+  IsAlpha: false,
+  IsTest: false,
+  ...more,
+});
+const RELEASES = [
+  entry("1.16.13", false),
+  entry("18.4.0", false),
+  entry("19.9.0", true),
+  entry("18.9.0", false),
+  entry("19.1.0", true),
+  entry("18.8.0", false),
+];
+
+// Version names in no order, some of them not releases.
 const TAGS = [
   "rr-v1.0",
   "19.3.4",
@@ -76,5 +100,44 @@ describe("newerRelease", () => {
 
   it("refuses a tag list with no release", () => {
     expect(() => newerRelease("19.3.4", ["rr-v1.0"])).toThrow();
+  });
+});
+
+describe("generalReleases", () => {
+  it("keeps the releases every church can install and skips Early Access", () => {
+    expect(generalReleases(RELEASES)).toEqual(["1.16.13", "18.4.0", "18.9.0", "18.8.0"]);
+  });
+
+  it("does not count an entry that doesn't say whether it needs Early Access", () => {
+    const unmarked = entry("20.1.0", false);
+    delete unmarked.RequiresEarlyAccess;
+    expect(generalReleases([unmarked, entry("20.2.0", null), entry("20.3.0", "false")])).toEqual([]);
+  });
+
+  it("skips entries that are not production releases or carry no version", () => {
+    expect(generalReleases([entry("20.1.0", false, { IsProduction: false }), entry("", false), entry("20.1.0-beta", false), null])).toEqual([]);
+  });
+
+  it("refuses a reply that is not a list", () => {
+    expect(() => generalReleases({ Message: "No HTTP resource was found" })).toThrow();
+  });
+});
+
+describe("newerRelease over Rock's release list", () => {
+  it("names the newest general release, not a newer Early Access one", () => {
+    expect(newerRelease("18.4.1", generalReleases(RELEASES))).toBe("18.9.0");
+  });
+
+  it("returns null on the newest general release while only Early Access is newer", () => {
+    expect(newerRelease("18.9.0", generalReleases(RELEASES))).toBeNull();
+  });
+
+  it("does not take the list's 18.4.0 as newer than an installed 18.4.1", () => {
+    expect(newerRelease("18.4.1", generalReleases([entry("18.4.0", false), entry("19.9.0", true)]))).toBeNull();
+  });
+
+  it("refuses a list with no general release", () => {
+    expect(() => newerRelease("18.4.1", generalReleases([]))).toThrow();
+    expect(() => newerRelease("18.4.1", generalReleases([entry("19.9.0", true)]))).toThrow();
   });
 });

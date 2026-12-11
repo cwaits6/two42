@@ -9,8 +9,8 @@ writes people and security rules, so `rock-rest.mjs` refuses any address that
 is not the machine itself (`127.0.0.1`, `localhost`, `::1`). Never point them
 at Rock's public demo or at a church's Rock.
 
-They run from `.github/workflows/rock-runner-proof.yml`, which is dispatched by
-hand and needs no secrets:
+They run from `.github/workflows/rock-runner-proof.yml`, which runs nightly
+and when dispatched, never on a pull request, and needs no secrets:
 
 ```bash
 gh workflow run rock-runner-proof.yml --ref <branch>
@@ -22,7 +22,7 @@ gh workflow run rock-runner-proof.yml --ref <branch>
 |---|---|---|
 | 1 | `enable-iis.ps1` | IIS with ASP.NET 4.8 and an empty site |
 | 2 | `install-sql-server.ps1` | SQL Server Developer |
-| 3 | `install-rock.ps1`, `install-rock.mjs` | Rock, through its own web installer. `rock-version.txt` is the version expected; the installer ships its own and a mismatch is a warning |
+| 3 | `install-rock.ps1`, `install-rock.mjs` | Rock, through its own web installer. `rock-version.txt` is the version expected. The installer ships one version and can't be told which, so the file says what it ships (18.4.1) and a mismatch fails the build |
 | 4 | `create-api-key.ps1`, `create-api-key.sql` | Three REST keys, written into Rock's database before it first starts, each in one security role |
 | 5 | `call-rock-api.ps1` | Starts Rock and waits for `api/People` to answer |
 | 6 | `load-sample-data.mjs` | Rock's own sample data, as Power Tools › Sample Data loads it, for background |
@@ -30,6 +30,7 @@ gh workflow run rock-runner-proof.yml --ref <branch>
 | 8 | `recycle-rock.ps1` | Restarts Rock so it reads the new permissions |
 | 9 | `check-rock.mjs` | Reads every fixture back with the read key, probes both keys, writes the output |
 | 10 | `record-rock.mjs` | Makes every call in `scenario.mjs` with two42's own Rock code and keeps what Rock answered about the fixtures |
+| 11 | `compare-recordings.mjs` | Compares the shape of what was just recorded with `recordings/` and fails on a difference. Makes no request |
 
 `show-diagnostics.ps1` and `write-summary.ps1` run at the end whatever
 happened. `RockProof.psm1` holds what the PowerShell steps share.
@@ -149,7 +150,8 @@ e2e/records-providers/rock/record.sh
 
 It dispatches the workflow on the branch, waits about a quarter of an hour,
 replaces `recordings/` with the run's `rock-recordings` artifact and runs the
-check below. Review the diff and commit it. Record again after changing
+check below. Its run skips step 11, so it ends green and can be downloaded
+when Rock's replies have changed. Review the diff and commit it. Record again after changing
 `scenario.mjs`, `fixtures.mjs`, a request two42 makes of Rock, or
 `rock-version.txt`.
 
@@ -157,6 +159,69 @@ Rock's ids differ from one install to the next, so a new recording changes
 every id; the specs read ids from `rock-fixtures.json` and never write one
 down. Children's birth and graduation years are counted from the year of the
 recording.
+
+## Drift check
+
+Every pull request is tested against `recordings/`, so a reply Rock has
+changed would go unnoticed until a church's Rock sent it. Step 11 catches
+that: each nightly run, and each dispatched one unless `compare` is turned
+off, compares what it just recorded with the committed recordings.
+
+It compares shape, and a difference in any of these fails the run:
+
+- a recording file or a request that is new or gone, which is also how a
+  list walked in more or fewer pages shows up;
+- a reply's status, content type or kind of body (JSON, text, a JPEG);
+- in a JSON reply, each field's name and type, at any depth, whether a field
+  is on every row or only some, and how many rows a list has;
+- the request itself: the key's role, the method, the path with its ids
+  masked, the query's parameter names, and what `$select`, `$expand`,
+  `$orderby`, `$top` and `$skip` say.
+
+It never compares a value. Rock hands out new ids, guids and times on every
+install, so those, names, the count of dropped rows and `$filter` can't fail
+it. The types are null, boolean, number, string, date-time, guid, object and
+list; a date-time is one type however many fraction digits it has, and null
+agrees with any type, since Rock sends null for an empty field. A different
+Rock version is stated in the report and is not a difference by itself. A
+different test church (`fingerprint`) is reported alone, since nothing else
+would mean anything.
+
+Each difference is one line that names the recording, the request and the
+field, in the run's log, its summary and the `rock-drift` artifact:
+
+```text
+locations.json refresh-first-10: field removed: Street2 (the recording has it, Rock no longer sends it)
+people.json suggest-2 (2): field added: Gender (Rock sends it, the recording doesn't have it)
+people.json refresh-first-3: field changed: BirthYear: number -> string
+workflow-types.json destinations-2: the request added (this run made it, no recording has it)
+groups.json refresh-first-7: the request changed: $top: 4 -> 5
+```
+
+`(2)` is the second request of that name in the file.
+
+The nightly run keeps one issue, "Rock's replies drifted from the
+recordings". The first run that finds a difference opens it, each later one
+rewrites it with that night's list, and the first run that finds none closes
+it. A run that breaks before the comparison is red and leaves the issue
+alone. A dispatched run touches the issue only with `-f report_issue=true`.
+
+When it fails:
+
+1. Read the list. "The request changed" or a request added or removed with
+   no change in Rock means two42 asks differently and the recordings were
+   not made again; the rest is Rock.
+2. Record again with `record.sh` and review the diff.
+3. Fix what reads a reply that changed, under `supabase/functions/_shared/`
+   and `lib/integrations/rock/`, until the church records specs pass on the
+   new recordings, and commit both together.
+
+A newer Rock from the installer stops the build earlier, at step 3, with
+"Expected Rock 18.4.1; the installer installed Rock …", before anything is
+compared and without touching the issue. Set `rock-version.txt` to the
+version installed on a branch and dispatch the workflow there: that run
+compares the new Rock's replies with the recordings and lists what changed.
+Then follow the steps above on the same branch.
 
 ## Checking a change without Windows
 
@@ -168,6 +233,10 @@ node --test "e2e/records-providers/rock/*.check.mjs"
 Rock: every request must find its recording, and the files written must equal
 the ones committed. It fails when two42 starts asking Rock for something that
 was never recorded.
+
+`compare-recordings.check.mjs` holds the drift check to the rules above on
+the committed recordings: other ids, guids, times and names are no
+difference, and a field taken out is named with its recording.
 
 `seed.check.mjs` runs the seed and the check against a stand-in for Rock held
 in memory (`rock-stand-in.mjs`). That proves the scripts' own logic and nothing about Rock: a change

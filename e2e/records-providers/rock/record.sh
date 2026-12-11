@@ -2,7 +2,8 @@
 # Records again: builds the seeded Rock on a GitHub runner from the branch
 # given (the one checked out by default), waits for it, and replaces
 # recordings/ with what that Rock answered. The branch must be on GitHub.
-# Review the diff and commit it.
+# Review the diff and commit it. The run skips its comparison with the
+# committed recordings, which a reply that has changed would fail.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -10,7 +11,7 @@ branch="${1:-$(git rev-parse --abbrev-ref HEAD)}"
 workflow="rock-runner-proof.yml"
 
 before="$(gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
-gh workflow run "$workflow" --ref "$branch"
+gh workflow run "$workflow" --ref "$branch" -f compare=false
 run="$before"
 for _ in $(seq 1 30); do
   sleep 4

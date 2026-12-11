@@ -163,6 +163,17 @@ recordings.
   runs the fake's matching rules and replays the whole scenario
   (`records-providers/rock/scenario.mjs`) against the recordings with two42's
   own Rock code. The `e2e` job runs it first.
+- **The nightly drift check.** The fake is only as true as its recordings, so
+  the Rock runner workflow builds a Rock every night, records again and
+  compares the shape of each reply with the committed recording: the requests
+  made, the status, and every field's name and type, never a value. A
+  difference fails that run and lists each recording and field; the issue
+  "Rock's replies drifted from the recordings" holds the latest list until
+  the shapes agree again. To record again, run
+  `e2e/records-providers/rock/record.sh` from a branch that is on GitHub,
+  review the diff and commit it. It never runs on a pull request:
+  [`records-providers/rock/README.md`](records-providers/rock/README.md),
+  "Drift check".
 
 ## Personas
 

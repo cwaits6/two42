@@ -5,16 +5,35 @@ name: Rock runner proof
 # church the church records tests read: Rock's sample data as background, the
 # named fixtures in e2e/records-providers/rock/fixtures.mjs, a read key and a
 # write key. It then records what that Rock answers two42, for the fake records
-# server the pull request tests read. The job summary records each step's duration, the versions
-# installed, the fixtures read back and what each key was allowed. Every
-# credential is generated inside the run and dies with the runner, so the
-# workflow needs no secrets. The seed refuses any Rock that is not on the
-# runner itself. Never add a pull_request or pull_request_target trigger: it
-# runs only when dispatched.
+# server the pull request tests read, and compares the shape of those answers
+# with the committed recordings: a difference fails the run and names each
+# recording and field. The job summary records each step's duration, the
+# versions installed, the fixtures read back, what each key was allowed and
+# the comparison. Every credential is generated inside the run and dies with
+# the runner, so the workflow needs no secrets. The seed refuses any Rock that
+# is not on the runner itself. Never add a pull_request or pull_request_target
+# trigger: it runs nightly and when dispatched, and nothing else.
+#
+# The nightly run keeps one issue, "Rock's replies drifted from the
+# recordings": opened on a difference, rewritten while it lasts, closed when
+# the shapes agree again. A run that breaks before the comparison is red and
+# touches no issue.
 
 on:
+  schedule:
+    - cron: '0 7 * * *' # nightly, 07:00 UTC
   workflow_dispatch:
     inputs:
+      compare:
+        description: "Fail the run when Rock's replies differ in shape from the committed recordings. Turn off to record again after a known change."
+        required: false
+        default: true
+        type: boolean
+      report_issue:
+        description: "Open, update or close the tracking issue from this run, as the nightly run does."
+        required: false
+        default: false
+        type: boolean
       rock_version:
         description: "Rock version to expect when e2e/records-providers/rock/rock-version.txt is absent. latest takes whatever Rock's installer ships."
         required: false
@@ -29,6 +48,9 @@ jobs:
     name: Install Rock and seed the test church
     runs-on: windows-latest
     timeout-minutes: 240
+    outputs:
+      compared: ${{ steps.compare.outputs.compared }}
+      drift: ${{ steps.compare.outputs.drift }}
     defaults:
       run:
         shell: powershell
@@ -218,6 +240,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # After the uploads, so a run that finds a difference still publishes
+      # what Rock answered. A scheduled run has no inputs and always compares.
+      - name: Compare with the committed recordings
+        id: compare
+        if: ${{ github.event_name == 'schedule' || inputs.compare }}
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Compare with the committed recordings' {
+            node "$env:ROCK_PROOF_SCRIPTS/compare-recordings.mjs"
+            Add-ProofFact -Name ROCK_PROOF_DRIFT -Value $(switch ($LASTEXITCODE) { 0 { 'same shape' } 1 { 'different, see below' } default { 'could not be compared' } })
+            Assert-NativeSuccess -What 'The comparison'
+          }
+
+      # Field names and types only; the report holds no value from a reply.
+      - name: Upload the drift report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rock-drift
+          path: ${{ runner.temp }}/rock-drift.md
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Show diagnostics
         if: ${{ failure() || cancelled() }}
         run: '& "./$env:ROCK_PROOF_SCRIPTS/show-diagnostics.ps1" -SitePath $env:ROCK_PROOF_SITE_PATH'
@@ -225,3 +270,64 @@ jobs:
       - name: Write the run summary
         if: always()
         run: '& "./$env:ROCK_PROOF_SCRIPTS/write-summary.ps1"'
+
+  # Only when the comparison finished: a build that broke says nothing about
+  # Rock's replies, so it must neither open the issue nor close it.
+  report:
+    name: Keep the drift issue
+    needs: proof
+    if: ${{ always() && needs.proof.outputs.compared == 'true' && (github.event_name == 'schedule' || inputs.report_issue) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+
+    steps:
+      - name: Download the drift report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rock-drift
+          path: ${{ runner.temp }}/rock-drift
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No checkout, so gh cannot infer the repository.
+          GH_REPO: ${{ github.repository }}
+          DRIFT: ${{ needs.proof.outputs.drift }}
+          REPORT: ${{ runner.temp }}/rock-drift/rock-drift.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          title="Rock's replies drifted from the recordings"
+          # A separate assignment, so a failed search stops the step under set -e.
+          open="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")"
+
+          if [ "$DRIFT" != "true" ]; then
+            if [ -z "$open" ]; then
+              echo "No drift and no open issue."
+              exit 0
+            fi
+            gh issue close "$open" --comment "The shapes agree again in $RUN_URL."
+            echo "Closed #$open."
+            exit 0
+          fi
+
+          body="$(mktemp)"
+          # The backticks are Markdown code spans, not command substitution.
+          # shellcheck disable=SC2016
+          {
+            printf 'The Rock that the workflow builds no longer answers two42 with the shape of the recordings in `e2e/records-providers/rock/recordings/`, which every pull request is tested against.\n'
+            # An issue body holds 65536 characters.
+            head -c 60000 "$REPORT"
+            printf '\n_Kept by the rock-runner-proof workflow: rewritten by each run that finds a difference, closed by the first that finds none._\n'
+          } > "$body"
+
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body-file "$body"
+            echo "Updated #$open."
+          else
+            gh issue create --title "$title" --body-file "$body" --assignee cwaits6
+          fi

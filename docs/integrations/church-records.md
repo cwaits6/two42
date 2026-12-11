@@ -1068,16 +1068,33 @@ request it has no recording for fails the test, naming the method and path.
 The recordings (`e2e/records-providers/rock/recordings/`) come from the Rock
 runner workflow, which installs Rock on a GitHub runner, seeds the test church
 in `e2e/records-providers/rock/fixtures.mjs`, makes the specs' calls and
-uploads the answers. It is dispatched by hand, needs no secrets, and never
-runs on a pull request. `e2e/records-providers/rock/record.sh` records again
-in one command; do it when a request two42 makes of Rock changes or
-`rock-version.txt` moves. The recordings hold no key, no header and no row
-that isn't a fixture's. Nothing automated touches Rock's public demo or a
-church's Rock.
+uploads the answers. It runs nightly and when dispatched, needs no secrets,
+and never runs on a pull request. `e2e/records-providers/rock/record.sh`
+records again in one command; do it when a request two42 makes of Rock
+changes or `rock-version.txt` moves. The recordings hold no key, no header
+and no row that isn't a fixture's. Nothing automated touches Rock's public
+demo or a church's Rock.
+
+The Rock it installs is 18.4.1, the version Rock's installer ships; the
+installer can't be told to install another. `rock-version.txt` says so, and
+the build fails if the installer ever ships something else. The checks on
+Rock 19.3.4 above were made by hand on the public demo: no automated run has
+used a Rock 19.x, which Rock offers only through its Early Access program.
 
 What this proves is that two42's requests and its reading of the replies
-agree with the Rock version recorded. It doesn't prove a newer Rock answers
-the same; that needs a new recording.
+agree with the Rock version recorded. The nightly run checks that the
+recordings still describe that Rock: after recording, it compares the shape
+of each new reply with the committed one (which requests were made, the
+status, and every field's name and type, never a value, so new ids and times
+don't count). A difference fails the run, lists each recording and field
+added, removed or changed, and is kept in one issue, "Rock's replies drifted
+from the recordings", which closes when the shapes agree again. When the
+installer ships a newer Rock the nightly build fails on the version first;
+with `rock-version.txt` moved to it, the next run lists every reply that
+changed. It doesn't prove a Rock newer than the one installed answers the
+same.
+`e2e/records-providers/rock/README.md`, "Drift check", says what to do when
+it fails.
 
 ### Still open
 
