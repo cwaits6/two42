@@ -43,6 +43,13 @@ test("the query's keys and the operands of and and or may come in any order", ()
   assert.equal(canonicalFilter(reordered), canonicalFilter(FILTER));
 });
 
+test("an or outside parentheses takes in the whole and beside it", () => {
+  const grouped = "IsDeceased eq false and (Id eq 1 or Id eq 2)";
+  const bare = "IsDeceased eq false and Id eq 1 or Id eq 2";
+  assert.notEqual(canonicalFilter(bare), canonicalFilter(grouped));
+  assert.equal(canonicalFilter(bare), canonicalFilter("Id eq 2 or (Id eq 1 and IsDeceased eq false)"));
+});
+
 test("a different value, clause, path or method is a different request, refused by method and path", () => {
   for (const overrides of [
     { query: { $filter: FILTER, $top: "6" } },

@@ -41,7 +41,8 @@ function wrapped(text) {
 export function canonicalFilter(filter) {
   let text = filter.trim();
   while (wrapped(text)) text = text.slice(1, -1).trim();
-  for (const word of ["and", "or"]) {
+  // `or` binds loosest, so it is split first: `a and b or c` is not `a and (b or c)`.
+  for (const word of ["or", "and"]) {
     const parts = splitTopLevel(text, word);
     if (parts.length > 1) return `(${parts.map(canonicalFilter).sort().join(` ${word} `)})`;
   }

@@ -6,6 +6,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+// Before the ports are read, so the Playwright config, the specs and the
+// servers it starts agree on a port set in .env.local. A variable already set wins.
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+
 /** A reserved name no public DNS answers; the app reaches it on loopback only in a test run. */
 export const FAKE_DOMAIN = "records-fake.test";
 export const FAKE_PORT = Number(process.env.E2E_RECORDS_PORT ?? 54390);

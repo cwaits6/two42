@@ -316,11 +316,17 @@ export async function refreshNow(admin: APIRequestContext) {
 /**
  * Runs the nightly refresh function, which the suite starts beside the stack,
  * with the stack's service key, and returns its summary. It refreshes every
- * connected church in the stack, which is this one.
+ * connected church in the stack, so it refuses to run when any church but
+ * this one is connected: that church's records server would be read and its
+ * people's details changed, and nothing here would put them back.
  */
 export async function runRefreshFunction() {
   const key = process.env.SUPABASE_SECRET_KEY;
   if (!key) throw new Error("Set SUPABASE_SECRET_KEY to the stack's service key to call the refresh function.");
+  const others = sql(`select count(*) from public.records_connections where org_id <> '${CHURCH_ORG}';`);
+  if (others !== "0") {
+    throw new Error(`${others} other connected church(es) in this stack would be refreshed too; disconnect them or use a stack of its own.`);
+  }
   const response = await fetch(`http://127.0.0.1:${REFRESH_PORT}/`, { method: "POST", headers: { Authorization: `Bearer ${key}` } });
   const summary = (await response.json()) as { connected?: number; copied?: number; failed?: string[]; copyFailed?: string[] };
   if (!response.ok) throw new Error(`The refresh function answered ${response.status}: ${JSON.stringify(summary)}`);

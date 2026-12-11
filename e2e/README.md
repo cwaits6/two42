@@ -21,6 +21,10 @@ which must be installed. Set `E2E_PORT` if 3142 is taken, `E2E_RECORDS_PORT` or
 already up; the church records specs then need all three started the way
 `playwright.config.ts` starts them. `npx playwright show-report` opens the last HTML report.
 
+The refresh function refreshes every connected church in the stack, so the two
+specs that call it fail before calling it when a church other than the fixture
+church has a records connection.
+
 In CI the `e2e` job in `.github/workflows/test.yml` stands up an ephemeral
 stack with `npx supabase start` (the pinned CLI, never the remote project),
 hands the build that stack's own service key (the token pages read their
