@@ -176,7 +176,15 @@ export function TeamsManager({
           .from("serving_team_settings")
           .select("team_id, enabled, reminder_days, schedule, window_weeks, date_from, date_to, extra_weeks, send_hour")
           .in("team_id", teamIds),
-        supabase.from("team_permissions").select("team_id, permission").eq("group_id", groupId),
+        fetchAll((from, to) =>
+          supabase
+            .from("team_permissions")
+            .select("team_id, permission")
+            .eq("group_id", groupId)
+            .order("team_id")
+            .order("permission")
+            .range(from, to),
+        ),
       ]);
     if (givenError) {
       toast.error(failureMessage("load team permissions"));

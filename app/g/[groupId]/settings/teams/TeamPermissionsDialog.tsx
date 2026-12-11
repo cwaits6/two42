@@ -57,7 +57,7 @@ export function TeamPermissionsDialog({ groupId, team, permissions, onClose, onC
         </DialogHeader>
 
         <div className="-mx-4 flex-1 space-y-6 overflow-y-auto px-4 py-1">
-          <PermissionTicks ticks={ticks} onChange={setTicks} />
+          <PermissionTicks ticks={ticks} onChange={setTicks} disabled={saving} />
         </div>
 
         <DialogFooter>

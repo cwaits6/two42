@@ -15,7 +15,18 @@ const TEAM_ID = "b0000000-0000-0000-0000-0000000000e9";
 const TEAM_NAME = "Welcome";
 const MEMBER = PERSONAS.oneGroup.name;
 
-const DROP_SQL = `delete from public.teams where id = '${TEAM_ID}';`;
+// Deleting the team leaves its role_changes rows behind with no team, so they
+// go too: the ones it still owns, then the ones the delete itself writes.
+const DROP_SQL = `
+  do $$
+  declare _from timestamptz := clock_timestamp();
+  begin
+    delete from public.role_changes where team_id = '${TEAM_ID}';
+    delete from public.teams where id = '${TEAM_ID}';
+    delete from public.role_changes
+      where group_id = '${GROUP_B}' and team_id is null and team_name = '${TEAM_NAME}' and created_at >= _from;
+  end $$;
+`;
 
 const SETUP_SQL = `
   ${DROP_SQL}

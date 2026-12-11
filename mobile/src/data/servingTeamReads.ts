@@ -65,11 +65,16 @@ export async function readPrayerTeamId(client: SupabaseClient, viewer: Viewer, g
 
 /** The group's teams that give their members permissions. Only a leader changes who is on one. */
 export async function readPermissionTeamIds(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string[]> {
-  const { data, error } = await client
-    .from("team_permissions")
-    .select("team_id")
-    .eq("org_id", viewer.orgId)
-    .eq("group_id", group.groupId);
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("team_permissions")
+      .select("team_id")
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", group.groupId)
+      .order("team_id")
+      .order("permission")
+      .range(from, to),
+  );
   if (error) fail("Team permissions read failed", error, TEAM_ROUTE, "team_permissions");
   return [...new Set(((data ?? []) as { team_id: string }[]).map((r) => r.team_id))];
 }

@@ -280,7 +280,16 @@ export type PermissionTeamRows = {
 };
 
 async function readPermissionTeams(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<PermissionTeamRows> {
-  const grants = await client.from("team_permissions").select("team_id, permission").eq("org_id", viewer.orgId).eq("group_id", groupId);
+  const grants = await fetchAll((from, to) =>
+    client
+      .from("team_permissions")
+      .select("team_id, permission")
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .order("team_id")
+      .order("permission")
+      .range(from, to),
+  );
   if (grants.error) fail("Team permissions read failed", grants.error, PERMISSIONS, "team_permissions");
   const rows = (grants.data ?? []) as { team_id: string; permission: string }[];
   const teamIds = [...new Set(rows.map((r) => r.team_id))];

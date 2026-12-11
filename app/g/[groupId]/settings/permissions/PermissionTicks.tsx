@@ -9,10 +9,11 @@ import { permissionSummary, matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/
 interface PermissionTicksProps {
   ticks: ReadonlySet<GroupPermission>;
   onChange: (next: Set<GroupPermission>) => void;
+  disabled?: boolean;
 }
 
 /** The role shortcuts and the permission ticks, for a person or for a team. */
-export function PermissionTicks({ ticks, onChange }: PermissionTicksProps) {
+export function PermissionTicks({ ticks, onChange, disabled = false }: PermissionTicksProps) {
   const matched = matchingRoles(ticks);
 
   function toggle(permission: GroupPermission, on: boolean) {
@@ -34,6 +35,7 @@ export function PermissionTicks({ ticks, onChange }: PermissionTicksProps) {
               className="text-base"
               variant={matched.includes(role.name) ? "default" : "outline"}
               aria-pressed={matched.includes(role.name)}
+              disabled={disabled}
               onClick={() => onChange(toggleRole(ticks, role.name))}
             >
               {role.name}
@@ -55,6 +57,7 @@ export function PermissionTicks({ ticks, onChange }: PermissionTicksProps) {
                 <Checkbox
                   id={id}
                   checked={ticks.has(permission)}
+                  disabled={disabled}
                   onCheckedChange={(on) => toggle(permission, on === true)}
                   aria-describedby={`${id}-description`}
                   className="mt-0.5"

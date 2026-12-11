@@ -178,7 +178,7 @@ function PermissionsDialog({
             </div>
           )}
 
-          <PermissionTicks ticks={ticks} onChange={setTicks} />
+          <PermissionTicks ticks={ticks} onChange={setTicks} disabled={saving} />
 
           {fromTeams.length > 0 && (
             <section aria-labelledby="permissions-from-teams">

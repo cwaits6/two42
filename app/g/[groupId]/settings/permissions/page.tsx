@@ -42,7 +42,15 @@ export default async function GroupPermissionsSettingsPage({
       .select("profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)")
       .eq("group_id", group.id),
     supabase.from("group_member_permissions").select("profile_id, permission").eq("group_id", group.id),
-    supabase.from("team_permissions").select("team_id, permission").eq("group_id", group.id),
+    fetchAll((from, to) =>
+      supabase
+        .from("team_permissions")
+        .select("team_id, permission")
+        .eq("group_id", group.id)
+        .order("team_id")
+        .order("permission")
+        .range(from, to),
+    ),
   ]);
   const teamIds = [...new Set((teamPermissions.data ?? []).map((row) => row.team_id))];
   const [teams, seats] =
