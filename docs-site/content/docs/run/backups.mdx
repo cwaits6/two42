@@ -30,7 +30,7 @@ Prayer request and comment text is stored sealed with `PRAYER_BODY_KEY`, and ano
 - Keep two copies of each key outside the host, for example in a password manager and an offline copy.
 - After rotating a key, keep the old one for as long as you keep backups taken before the rotation; they hold text sealed with it.
 
-Text sealed with a lost body key cannot be recovered from any backup. See [`docs/security/prayer-encryption.md`](https://github.com/cwaits6/two42/blob/main/docs/security/prayer-encryption.md).
+Text sealed with a lost body key cannot be recovered from any backup. With a lost author key the text stays readable, but anonymous requests and comments posted with a hidden name are no longer recognised as their authors', so their authors can't mark them answered or delete them. A leader or a member with **Moderate prayer** can still delete a whole-group request from the prayer page. See [`docs/security/prayer-encryption.md`](https://github.com/cwaits6/two42/blob/main/docs/security/prayer-encryption.md).
 
 ## What a restore brings back
 
