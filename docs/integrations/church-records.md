@@ -1116,3 +1116,695 @@ the same; that needs a new recording.
   `Rock.Rest/Filters/SecuredAttribute.cs` (Edit for a `POST`, checked on the
   action before it runs, 401 when refused) and `Rock/Model/ConnectionRequest.cs`
   (`PersonAliasId` required).
+
+## Planning Center
+
+Not built. This section records how two42 would read a church's
+[Planning Center](https://www.planningcenter.com/) People, so the second
+provider can be planned: connecting and linking is T42-330, copying is
+T42-331.
+
+Everything here was read from what Planning Center publishes, on 2026-12-11:
+its developer documentation, its People API reference for version
+`2026-10-05`, and its terms. No call was made with a church's account, because
+two42 has no Planning Center account yet. Each example reply is **from the
+documentation, not yet recorded**; [Still open](#still-open-for-planning-center)
+lists what to try once an account exists. Links are in
+[Sources](#planning-center-sources).
+
+### API facts
+
+- One fixed host for every church: `https://api.planningcenteronline.com`,
+  People under `/people/v2`. A church has no address of its own.
+- Replies follow JSON:API: `data`, `included` for anything asked for with
+  `include`, `links.next` and `meta.total_count` on a list
+  ([JSON-API](https://api.planningcenteronline.com/docs/overview/json-api)).
+- Every request is made as one Planning Center user and can see and do only
+  what that user can
+  ([Getting started](https://api.planningcenteronline.com/docs/overview/getting-started)).
+- Every request must carry a `User-Agent` naming the application and a way to
+  reach it, or it may be answered 403
+  ([Authentication](https://api.planningcenteronline.com/docs/overview/authentication)).
+- Versions are dates. Send `X-PCO-API-Version: 2026-10-05` on every request;
+  a date between two versions resolves to the earlier one
+  ([Versioning](https://api.planningcenteronline.com/docs/overview/versioning)).
+  The Developer Terms (section 12) ask for a pinned version in production.
+- Times are returned in UTC, `YYYY-MM-DDTHH:MM:SSZ`. A filter given a date
+  with no time is read in the church's own time zone; one given a full time is
+  taken as written
+  ([Dates & times](https://api.planningcenteronline.com/docs/overview/dates-times)).
+- A person's page in Planning Center is
+  `https://people.planningcenteronline.com/people/AC<id>`, the `links.html` of
+  the documented Person example
+  ([Webhooks](https://api.planningcenteronline.com/docs/overview/webhooks)).
+
+### 1. Connecting
+
+**Recommended: OAuth, with one two42 application.** The terms leave no other
+choice for an application more than one church uses.
+
+- **Personal access token.** An id and secret a user makes in their own
+  account, sent with HTTP Basic. It fits `RecordsCredentials` and
+  `RecordsConnectStep` as they are, and it is not allowed: "If more than one
+  Customer uses your app, you must use OAuth", and an application offered to
+  more than one church "must not ask for, receive, store, or use PATs from any
+  of those Customers"
+  ([Developer Terms](https://www.planningcenter.com/developer-terms), the
+  short version and section 4.A;
+  [Terms of Service](https://www.planningcenter.com/terms), section 1.E).
+- **OAuth 2.0, authorization code.** The church admin is sent to Planning
+  Center, approves, and comes back with a code two42 exchanges for tokens.
+  two42 never sees a password or a key, which section 5 of the Developer
+  Terms requires.
+
+How OAuth works here, from
+[Authentication](https://api.planningcenteronline.com/docs/overview/authentication):
+
+- **Registering.** The operator signs two42 up for its own Planning Center
+  organization and creates one OAuth application at
+  <https://api.planningcenteronline.com/oauth/applications>. Only an
+  Organization Administrator can create one. The one client id and secret
+  serve every church; a separate application per church is forbidden, and
+  separate ones for staging and development are allowed (Developer Terms 2.C
+  and 4.B). The registration's name, description, redirect addresses and a
+  monitored technical contact must be kept current (4.C).
+- **Scopes.** One scope per product. two42 asks for `people` and nothing
+  else. There is no read-only scope: what the token may do is whatever the
+  approving user may do in People.
+- **The least a church grants.** The church admin approves as a Planning
+  Center user whose People permission is **Viewer**, which can view
+  information and cannot add or edit people
+  ([Permissions in People](https://help.planningcenter.com/en/136861-permissions-in-people.html)).
+  The connect step should say so, the way Rock's says what its key's role may
+  view. Whether a Viewer is given every field two42 copies is
+  [still open](#still-open-for-planning-center).
+- **The steps.** Send the browser to
+  `https://api.planningcenteronline.com/oauth/authorize` with `client_id`,
+  `redirect_uri`, `response_type=code`, `scope=people`, a `state` tied to the
+  church admin's session and church, and a PKCE `code_challenge` (recommended
+  for an application that keeps a secret). Exchange the `code` at
+  `https://api.planningcenteronline.com/oauth/token` from the server.
+- **Tokens.** The access token lasts 2 hours and goes in
+  `Authorization: Bearer`. A refresh returns a new access token **and a new
+  refresh token**. A refresh token is honoured for 90 days after its access
+  token was issued, so a church whose connection is not used for 90 days has
+  to approve again; the nightly refresh keeps it alive.
+- **Ending it.** `POST /oauth/revoke` with the refresh token ends both
+  tokens. A church can also revoke two42 from its own side at any time
+  (Developer Terms 11.C); the next request is then refused, with the error
+  hint `CAPUCHIN` for a revoked token or `BABOON` for an expired one
+  ([Errors](https://api.planningcenteronline.com/docs/overview/errors)).
+- **Checking the connection.** `GET /people/v2/me` returns the approving
+  person, and `GET /people/v2` the church (`name`, `time_zone`). With no
+  address to tell churches apart, the church's Planning Center id is what a
+  connection is, and what decides whether reconnecting keeps the links.
+
+The token reply, from the documentation, not yet recorded:
+
+```json
+{
+  "access_token": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+  "token_type": "bearer",
+  "expires_in": 7200,
+  "refresh_token": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+  "scope": "people",
+  "created_at": 1469553476
+}
+```
+
+What `RecordsCredentials` and `RecordsConnectStep` need to become is under
+[Changes needed to the shared types](#changes-needed-to-the-shared-types).
+
+### 2. Terms
+
+**Recommended: go ahead. The terms allow it, with duties the build tickets
+have to carry.** The governing documents are the
+[Developer Terms](https://www.planningcenter.com/developer-terms) and the
+[Terms of Service](https://www.planningcenter.com/terms), both last updated
+2026-12-03.
+
+- **Allowed.** "You can build apps on the Planning Center API and charge for
+  them so long as you follow these Developer Terms" (the short version and
+  section 3.A). Access is free today, with 60 days' notice before any fee
+  (3.C).
+- **Reading and copying a church's people** is allowed "only as authorized by
+  the Customer, or by the user who connected your Application within that
+  user's permissions, and only to provide the features of your Application
+  that were requested" (8.A). Connecting, and choosing which fields are
+  copied, is that authorization. The same section forbids selling the data,
+  using it for advertising, profiling or building datasets, combining it
+  across churches, training a model on it, and moving a church's data away
+  from Planning Center without the church's direction. two42 does none of
+  these.
+- **No listing or review.** Neither document describes an approval step
+  before an application may be offered. The Terms of Service say "We do not
+  review or approve each use of Customer Data by an Application" (12.B).
+  Planning Center may name an application in its integrations directory
+  (10.D); nothing requires asking to be listed.
+
+Duties that change the design:
+
+- **Delete within 30 days of a connection ending** (11.C): when a church
+  disconnects, revokes two42, or the approving user loses access, two42 must
+  stop reading at once and delete what it received within 30 days, unless the
+  church approves again in that time or agrees in writing to two42 keeping
+  it. Today a value copied from the records stays as ordinary two42 data when
+  a link ends ([Links ending, and review](#links-ending-and-review)).
+  **Recommended:** for this provider, ending the connection clears every
+  value whose source is still the records, the links and the open
+  suggestions, the way switching Copy to Live already clears live-only
+  values; a value a member has since changed is the member's own and stays.
+  The other option is asking each church for written leave to keep copied
+  values, which is a step few would take and two42 would have to keep proof
+  of.
+- **A clear way to disconnect**, and stop reading when it is used (4.C).
+  Disconnect already exists; it must also revoke the tokens.
+- **Tokens encrypted at rest**, never in logs or addresses (6.A). The sealed
+  key column already does this for a key.
+- **Tell Planning Center within 48 hours** at `security@planningcenter.com`
+  if a token or the client secret is exposed (6.C). This belongs in the
+  operator's notes.
+- **Name the services that hold the data** to the church, and bind them to
+  the same limits (8.A), and keep a privacy policy that says what is read,
+  how long it is kept and how to ask for deletion (8.B).
+- **Rate limits** are to be read from the reply headers, never hard-coded,
+  and a 429 obeyed for as long as `Retry-After` says (7).
+- **The name.** two42 may say it "works with Planning Center". It may not
+  use the name or marks in its own name, logo or domain, imply endorsement,
+  or copy the look of Planning Center's screens (10.B, 10.C).
+- **Planning Center may end access** for any reason (11.A), so the provider
+  must fail the way an unreachable Rock does: nothing changes in two42 and
+  the church admin is told.
+
+One clause for the maintainer to read rather than this document to settle:
+10.A says the "Planning Center IP" may not be used "to create a product that
+competes with Planning Center". It is written about marks, text and designs,
+not about data read through the API.
+
+### 3. Finding and linking people
+
+- **By last name:** `GET /people/v2/people?where[last_name]=<name>`. A
+  `where` is an exact match that ignores case; a trailing `%25` matches the
+  start of a value. No way to ask for several last names in one request is
+  documented, so it is one request per name. `where[search_name]` exists and
+  its matching is not described.
+- **By id:** `GET /people/v2/people/<id>`. `where[id]` is listed as a filter
+  taking one value; whether it takes several is
+  [still open](#still-open-for-planning-center), and decides what `findByIds`
+  costs.
+- **Only what matching needs:** `fields[Person]` limits the attributes
+  returned. Without it a Person arrives with every attribute the user may
+  see, `medical_notes` among them, so every request two42 makes names its
+  fields. The email for matching is `primary_email_address`, which is only
+  returned when asked for this way, or the person's `emails` with `primary`.
+
+How Rock's linkable test maps:
+
+| two42 needs | Rock | Planning Center |
+|---|---|---|
+| Not inactive | Record status is not Inactive | `status` is `active`; `inactivated_at` is null |
+| Living | `IsDeceased` is false | No attribute on a Person. A household's people can be filtered `without_deceased`, so a deceased person is marked somewhere the reference doesn't show |
+| Not a business | Record type is Person | No record type. Every Person is a person |
+| Why inactive | Not read | `inactive_reason`, a church-defined text |
+| Membership | Connection status, not read | `membership`, a church-defined text. Not needed for linking and not read |
+
+**Recommended:** linkable is `status` equal to `active`, provided the first
+test with an account shows a person marked deceased is always inactive. If
+they are not, deceased has to be read another way before linking is built.
+
+Two things Rock doesn't have: `child` (true or false) on every Person, and
+merges. `GET /people/v2/person_mergers` lists `person_to_keep_id` and
+`person_to_remove_id`, so a link to a merged-away person could follow the
+person kept, where today a vanished id only ends the link.
+
+A Person, from the documentation's webhook example, not yet recorded, cut to
+the attributes two42 would ask for:
+
+```json
+{
+  "data": {
+    "type": "Person",
+    "id": "125587227",
+    "attributes": {
+      "anniversary": null,
+      "avatar": "https://avatars.planningcenteronline.com/uploads/initials/K.png",
+      "birthdate": null,
+      "child": false,
+      "first_name": "Kid",
+      "gender": null,
+      "graduation_year": null,
+      "inactivated_at": null,
+      "last_name": "222",
+      "nickname": null,
+      "status": "active",
+      "updated_at": "2023-06-19T14:50:30Z"
+    },
+    "links": {
+      "self": "https://api.planningcenteronline.com/people/v2/people/125587227",
+      "html": "https://people.planningcenteronline.com/people/AC125587227"
+    }
+  }
+}
+```
+
+Source: the
+[Person reference](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/person)
+and [JSON-API](https://api.planningcenteronline.com/docs/overview/json-api).
+
+### 4. Copying details
+
+One request returns people with their phones, title, suffix and households:
+`GET /people/v2/people?include=phone_numbers,name_prefix,name_suffix,households`.
+
+| `RecordsCopyPerson` | Planning Center | Notes |
+|---|---|---|
+| `id` | Person `id` | |
+| `firstName` | `first_name` | `given_name` is a separate legal first name, not read |
+| `lastName` | `last_name` | |
+| `nickName` | `nickname` | |
+| `title` | `name_prefix`, its `value` | Church-defined text |
+| `suffix` | `name_suffix`, its `value` | Church-defined text |
+| `gender` | `gender`, a text | Its values aren't listed. `Male` and `Female` map; anything else is null |
+| `mobile` | PhoneNumber with `location` `Mobile` | `country_code`, `national`, `e164` and `number` are all given; `primary` picks one of several |
+| `work` | PhoneNumber with `location` `Work` | The same. `Mobile` and `Home` appear in the documentation's examples; `Work` is assumed |
+| `birthday` | `birthdate`, `YYYY-MM-DD` | Whether a birthday can lack a year is still open |
+| `anniversary` | `anniversary`, `YYYY-MM-DD`, on the Person | The same |
+| `graduationYear` | `graduation_year` | `grade` and `school_type` are also given |
+| `photo` | `avatar`, an address on `avatars.planningcenteronline.com` | A person with no photo still has one, a picture of their initials under `/uploads/initials/` |
+
+Not held by Planning Center:
+
+- **An unlisted flag on a phone.** Every PhoneNumber is copyable or none is;
+  there is nothing to drop as it is read.
+- **A texting flag.** Nothing to leave out.
+- **A record type.** See [Finding and linking people](#3-finding-and-linking-people).
+- **A photo id or a resized photo.** The photo is an address on another
+  host. `photo()` would fetch that address, so the host has to be one two42
+  allows, and two42 has to tell the initials picture from a real photo and
+  resize the result itself.
+
+Still never copied: emails (matching only), `medical_notes`, `membership`,
+permissions, custom fields (`field_data`) and notes.
+
+Source: the references for
+[Person](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/person),
+[PhoneNumber](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/phone_number),
+[NamePrefix](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/name_prefix)
+and
+[NameSuffix](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/name_suffix).
+
+### 5. Changes since the last refresh
+
+**Recommended: filter on `updated_at` each night, as Rock's refresh does. No
+webhooks at first.**
+
+- `GET /people/v2/people?where[updated_at][gt]=<mark>&order=updated_at`
+  returns people changed since the mark, oldest first. The mark is the
+  latest `updated_at` read, a full UTC time, so the church's time zone never
+  enters into it and `RecordsChanges.cursor` holds it as it is.
+- Phone numbers have their own `updated_at` and their own list,
+  `GET /people/v2/phone_numbers?where[updated_at][gt]=<mark>`, as Rock's do.
+  Households can be filtered on `updated_at` too. Addresses cannot.
+- Whether changing a phone, a household or a title moves the person's own
+  `updated_at` isn't stated. Until it is tested, read phones as their own
+  list and households in full, as the Rock refresh does.
+- A deleted or merged-away person is in no list of changes. The pass that
+  checks every linked person still exists (`presence()`) finds them: read
+  everyone 100 at a time with `fields[Person]=status`.
+
+Webhooks: a subscription is one address for one event name, belongs to the
+user who made it, and delivers only what that user may see; an OAuth
+application can make one for the approving user, and no scope is needed. A
+delivery is signed with `X-PCO-Webhooks-Authenticity` (HMAC-SHA256 of the
+body), retried up to 16 times over about five days, and the subscription is
+turned off after that or on a 410. The one event name the documentation shows
+is `people.v2.events.person.updated`; the full list is
+`GET /webhooks/v2/available_events`, which needs an account.
+
+Why not yet: a delivery carries the whole Person, every attribute including
+`medical_notes`, where a request can name the few fields two42 copies. It
+needs a public address taking signed posts for every church, and a secret
+kept per subscription. The nightly pass over every linked person is needed
+with or without them. The Developer Terms ask for webhooks "instead of
+frequent polling" (7); one filtered request a night is not that. Revisit if
+churches ask for changes sooner than the next morning.
+
+Source: [Webhooks](https://api.planningcenteronline.com/docs/overview/webhooks),
+[Dates & times](https://api.planningcenteronline.com/docs/overview/dates-times),
+the
+[WebhookSubscription reference](https://api.planningcenteronline.com/webhooks/v2/documentation/2022-10-20/vertices/webhook_subscription).
+
+### 6. Households and children
+
+Planning Center has households, and they differ from Rock's families in ways
+`RecordsHouseholdSource` has to allow for:
+
+| `RecordsHouseholdSource` | Planning Center | Difference |
+|---|---|---|
+| `familyOf()`: one family id per person | `include=households` on people, or `GET /people/v2/people/<id>/households` | A person can be in **more than one** household |
+| `RecordsFamily.id` | Household `id` | |
+| `RecordsFamily.members` | `GET /people/v2/households/<id>/people?filter=without_deceased,non_pending`, or `include=people` | A membership can be `pending` (unverified) and is left out |
+| `RecordsFamilyMember.adult` | Person `child` is false | The membership's `household_role` is `adult`, `other_adult`, `parent_guardian` or `child_or_dependent` |
+| `RecordsFamilyMember.married` | The person's `marital_status`, a church-defined text | No fixed value means married |
+| `RecordsFamily.address` | None on a household | Addresses belong to people: `location` (`Home`), `primary` |
+| `RecordsFamily.homePhone` | None on a household | A person's PhoneNumber with `location` `Home` |
+| `RecordsChild` | A member whose `child` is true: `first_name`, `last_name`, `birthdate`, `graduation_year`, `avatar` | The birth year arrives with `birthdate` and is dropped as it is read |
+
+A household also names a `primary_contact_id`.
+
+**Recommended:**
+
+- **One household per person:** the household the person is the primary
+  contact of; otherwise their only household that isn't pending; otherwise
+  none, so a person in several households with no claim on one is left for
+  the church admin rather than guessed.
+- **A child** is a Person whose `child` is true. It is one flag kept by
+  Planning Center, where roles are set per household and a person can hold a
+  different one in each.
+- **The household's address** is the primary contact's `Home` address,
+  preferring the one marked `primary`; the home phone is the primary
+  contact's `Home` number.
+- **Married** is `marital_status` equal to `Married`, ignoring case, and
+  false for anything else, until a real church's values are seen.
+
+Households get their own ticket, after copy; the copy ticket already expects
+one.
+
+Source: the references for
+[Household](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/household),
+[HouseholdMembership](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/household_membership),
+[Address](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/address)
+and
+[MaritalStatus](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/marital_status).
+
+### 7. Live details
+
+**Recommended: copy only at first. Leave `live` off this provider until one
+test is run.**
+
+The limit is 100 requests per 20 seconds **per authenticated user**
+([Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting)).
+Under OAuth that user is the one who approved the connection, so each church
+has its own allowance, and it is shared between everything two42 does for
+that church: members opening the directory, the nightly refresh, a church
+admin linking people.
+
+A directory page asks for the birthdays of the people on it and the addresses
+of their households. That is workable only if a list of ids can be read in
+one request (`where[id]` with several ids, plus `include=addresses`). If it
+can, a page costs one or two requests. If it can't, a page of 50 people costs
+50 requests, half the allowance, and two members opening the directory in the
+same 20 seconds use all of it. Reading everyone and keeping the answer would
+fit the limit and is not live: live details are never stored.
+
+`live` is optional on `RecordsProvider`, and shared code offers nothing for a
+provider without it, so leaving it off needs no change.
+
+### 8. Sending new people
+
+Three things in Planning Center could receive a new person:
+
+- **Creating a Person**, `POST /people/v2/people`. Needs Editor or above. It
+  adds a profile at once with nobody reviewing it and nothing to find a
+  person already there, so it can make a duplicate.
+- **A workflow card**, `POST /people/v2/workflows/<id>/cards` with a
+  `person_id`. This is Planning Center's workflow, and it only takes a person
+  who already has a profile, so it would need the first option before it.
+- **A form submission**, `POST /people/v2/forms/<id>/form_submissions` with
+  `person_attributes` (`first_name`, `last_name` and at least one email).
+  Planning Center looks for a profile with that name and email and makes one
+  only when there is none. The form's own notifications go to the church's
+  staff, and a form can start a workflow card itself. A form cannot be made
+  through the API; the church makes it.
+
+**Recommended: a form submission to a form the church admin picks.** It is
+the church's own way of taking in a new person, it finds an existing profile
+instead of duplicating it, and its staff are told through the form they
+already watch. It maps onto `RecordsIntake`: `destinations()` is
+`GET /people/v2/forms`, `checkDestination()` is `GET /people/v2/forms/<id>`
+(`active`, not `archived`, `can_manage`), `submitNewPerson()` is the post.
+
+It differs from Rock's workflow in three ways the build has to state plainly:
+
+- **It can add a profile.** `RecordsIntake` says sending "never changes a
+  record". Here a person the church doesn't have gets a profile with their
+  name and email. Nothing on an existing profile changes when only a name and
+  an email are sent.
+- **The phone.** A phone number sent as an answer to a form's phone field is
+  added to a new profile at once; for an existing profile Planning Center
+  emails the person a link to confirm it first. Recommended: send the name
+  and email only, and leave the phone out until that email has been seen.
+- **There is no separate write key.** The approving user must have People
+  permission of Editor or above and manage the form, and the same `people`
+  scope covers reading and writing. Recommended: reading stays on the Viewer
+  who connected, and sending is a second approval by a user who is an Editor
+  and manages the form, kept as its own tokens. That keeps the rule that
+  reading can never write. Whether one application can hold two users'
+  approvals for one church at once is
+  [still open](#still-open-for-planning-center).
+
+Source: the references for
+[FormSubmission](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/form_submission),
+[Form](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/form)
+and
+[WorkflowCard](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/workflow_card),
+and
+[Permissions in People](https://help.planningcenter.com/en/136861-permissions-in-people.html).
+
+### 9. Limits and paging
+
+- **The limit:** 100 requests per 20 seconds per authenticated user by
+  default, 75 for a request whose `offset` is above 30,000. One endpoint may
+  set its own, and limits may change without notice.
+- **Every reply** carries `X-PCO-API-Request-Rate-Limit`,
+  `X-PCO-API-Request-Rate-Period` and `X-PCO-API-Request-Rate-Count`. two42
+  reads these and slows down before the limit; it never hard-codes the
+  numbers.
+- **A 429** carries `Retry-After` in seconds. two42 waits that long. Nothing
+  in the church records code reads `Retry-After` today, and `RecordsFailure`
+  has no kind for it: the one place a 429 is handled, a photo, reports the
+  records as unreachable.
+- **Paging:** `per_page` from 1 to 100, 25 when not given; `offset`;
+  `links.next` and `meta.total_count` on each page.
+
+A 429, from the documentation, not yet recorded:
+
+```text
+HTTP/2 429
+x-pco-api-request-rate-count: 118
+x-pco-api-request-rate-limit: 100
+x-pco-api-request-rate-period: 20 seconds
+retry-after: 19
+```
+
+```json
+{
+  "errors": [
+    {
+      "code": "429",
+      "detail": "Rate limit exceeded: 118 of 100 requests per 20 seconds"
+    }
+  ]
+}
+```
+
+What that means, at 100 people a page with their phones, titles, suffixes and
+households included:
+
+| | 2,000 people | 20,000 people |
+|---|---|---|
+| Reading everyone once | 20 requests, inside one allowance | 200 requests, two allowances, so at least 20 seconds |
+| Checking every linked person still exists | The same 20, with `fields[Person]=status` | The same 200 |
+| A nightly refresh with few changes | A page or two of changes | The same |
+| Photos | One request each to the photo host, whose limit isn't documented | The same |
+| Suggestions by last name | One request per last name | One request per last name |
+
+A full refresh of a large church fits, because the allowance is the
+church's own and everyone can be read 100 at a time. Two things to plan for:
+
+- **Suggestions.** At one request per last name, 1,000 last names take 1,000
+  requests, over three minutes at the limit. Reading everyone with only the
+  matching fields is 20 requests for a church of 2,000 and 200 for one of
+  20,000. Recommended: read by last name when there are fewer names than
+  pages, and read everyone otherwise, storing nothing either way.
+- **Above 30,000 people** the stricter limit applies to the later pages. Order
+  by `updated_at` and start again from the last time read with `offset` 0,
+  rather than counting past 30,000.
+
+Source: [Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting)
+and the
+[Person reference](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/person)
+(`per_page`).
+
+### 10. Testing
+
+What is published:
+
+- "You can access the full API on the free subscription tiers, and also add
+  sample data for you to work with"
+  ([Getting started](https://api.planningcenteronline.com/docs/overview/getting-started)).
+  The organization the operator makes to hold the OAuth application can be
+  the test church.
+- One organization may not keep more than one free account
+  ([Terms of Service](https://www.planningcenter.com/terms), section 3.F), so
+  there is one test church, not one per run.
+- The reference shows a create for everything a seed needs but a form:
+  people, emails, phone numbers, addresses, households and their
+  memberships, inactive reasons, titles and suffixes, marital statuses,
+  workflows and their cards. Forms have no create.
+- Only an Organization Administrator can delete a profile
+  ([Permissions in People](https://help.planningcenter.com/en/136861-permissions-in-people.html)).
+- Developer access carries no fee today (Developer Terms 3.C).
+
+**Recommended:** the same pattern as Rock's
+[fake built from recorded replies](#tested-on-every-pull-request): seed one
+test church in two42's own Planning Center organization, record the replies
+to two42's requests, and replay them on every pull request. Nothing automated
+calls Planning Center on a pull request. Two differences from Rock: the test
+church is one long-lived account rather than a fresh install, so the seed has
+to be safe to run again; and recording needs a secret, a token for that
+account.
+
+Whether this holds can only be settled with an account. What to try is the
+last part of the next list.
+
+### Changes needed to the shared types
+
+In `lib/integrations/records/types.ts` and
+`supabase/functions/_shared/records-types.ts`. Nothing here is changed yet.
+
+`RecordsCredentials` (`baseUrl` and `key`):
+
+- **Becomes one shape per provider.** Planning Center has no address to
+  store and no key: it has an access token, a refresh token and the time the
+  access token ends. `baseUrl` is documented as an origin accepted by
+  `parseRecordsAddress()`, which has nothing to accept here.
+- **Has to be writable.** The access token lasts 2 hours and each refresh
+  replaces the refresh token, so the stored secret changes during ordinary
+  use. Today every call takes credentials by value and only reads.
+  Recommended: shared code, not the provider, renews the tokens before a
+  call and saves them, under a lock per connection, in both the app and the
+  nightly function; providers go on taking credentials by value.
+- **Identity moves off the address.** `records_save_connection()` keeps a
+  church's links when the provider and address are unchanged. Here it would
+  compare the church's Planning Center id, read when connecting.
+
+`RecordsConnectStep` (`addressLabel`, `addressPlaceholder`, `keyLabel`,
+`keyHelp`):
+
+- **Gains a second kind:** send the church admin to the provider and take
+  them back, with wording for the button and for which Planning Center user
+  should approve. There is no address or key to type, and the terms forbid
+  asking for one.
+
+`RecordsProvider`:
+
+- **`RecordsProviderId`** gains `"planning_center"`. The check on
+  `records_connections.provider` widens with it, in the connect ticket's
+  migration.
+- **Approval steps**, for a provider that connects this way: the address to
+  send the church admin to, exchanging the code for tokens, renewing them,
+  and revoking them on disconnect. Disconnect makes no call to a provider
+  today.
+- **`checkConnection()`** is documented as proving "the address is this
+  provider and the key can read people". Here it proves the tokens work and
+  can read people, and it has to return which church they belong to.
+- **`personUrl(baseUrl, id)`** takes an address the connection doesn't have.
+  It should take the connection, or the provider should build the address
+  from the id alone.
+- **`findByLastNames()` and `findByIds()`** fit as they are;
+  `incompleteLastNames` already covers a name whose pages couldn't all be
+  read.
+
+Found on the way, outside the three the ticket names:
+
+- **`RecordsFailure`** has no kind for a 429 and `RecordsError` carries no
+  wait. A refresh that is told to wait should pause and go on, not report
+  the records as unreachable.
+- **`RecordsIntake` and `RecordsIntakeSetup`** assume a write key
+  (`keyLabel`, `keyHelp`, "a write key separate from the read key") and that
+  sending "never changes a record". See
+  [Sending new people](#8-sending-new-people).
+- **`RecordsHouseholdSource.familyOf()`** returns one family per person. It
+  can stay if the provider applies the rule in
+  [Households and children](#6-households-and-children).
+- **`RecordsCopySource.photo(creds, token, maxEdge)`** assumes the provider
+  resizes. Here the token is an address on another host and two42 resizes.
+- **`RecordsChanges`, `RecordsCopyPerson`, `RecordsPhone`, `RecordsDate` and
+  `RecordsPresence`** fit as they are.
+- **Requests** need a `User-Agent` and `X-PCO-API-Version` on every call,
+  and `safeFetch` has to allow the two fixed hosts in place of a church's
+  own address.
+
+### Still open for Planning Center
+
+Each needs a Planning Center account. In the order to try them:
+
+1. **Sign up** two42's own organization on the free tier, add the sample
+   data, and create the OAuth application, with separate ones for staging
+   and development. Note anything the sign-up asks that the documentation
+   doesn't mention.
+2. **Approve as a Viewer** and read a person with the fields in
+   [Copying details](#4-copying-details). Note which come back empty for a
+   Viewer and filled for an Editor.
+3. **Mark a person deceased** in Planning Center and read them: `status`,
+   `inactivated_at`, `inactive_reason`. Confirm a deceased person is always
+   inactive.
+4. **Ask for several ids at once:** `where[id]=1,2,3` and
+   `where[id][]=1&where[id][]=2`. This settles `findByIds` and live details.
+5. **Change a phone, an address, a title and a household membership** and
+   read the person's `updated_at` after each.
+6. **Enter a birthday and an anniversary with no year** in Planning Center
+   and read what the API returns.
+7. **Read `gender`, `marital_status` and phone and address `location`** on
+   the sample data, for the values a church actually has.
+8. **Fetch a real photo and an initials picture** from the photo host: with
+   and without the token, and whether a size can be asked for.
+9. **Refresh a token twice with the same refresh token**, to learn whether
+   the old one stops working at once. This decides how strict the lock
+   around renewing has to be.
+10. **Approve the same application as a second user** of the same church
+    and check the first user's tokens still work, for sending new people.
+11. **Submit a form** for a new person and for an existing one, with and
+    without a phone answer, and note every email Planning Center sends.
+12. **List `GET /webhooks/v2/available_events`** for the People events,
+    and check whether a deleted and a merged person each raise one.
+13. **Run past the limit** on purpose once, and record the 429.
+14. **Seed and clean up:** create each thing in
+    [Testing](#10-testing) through the API, delete it again, and note what
+    can't be deleted or needs an Organization Administrator. Confirm a form
+    made by hand survives.
+15. **Record** the replies to each request above in place of the documented
+    examples in this section.
+
+### Planning Center sources
+
+`https://developer.planning.center/docs/`, the address on the ticket, could
+not be reached from the machine this was written on. The same documentation
+is served at `https://api.planningcenteronline.com/docs`, which the Developer
+Terms name as the documentation, and that is what is linked here.
+
+- Documentation: <https://api.planningcenteronline.com/docs>, with
+  [Getting started](https://api.planningcenteronline.com/docs/overview/getting-started),
+  [Authentication](https://api.planningcenteronline.com/docs/overview/authentication),
+  [JSON-API](https://api.planningcenteronline.com/docs/overview/json-api),
+  [Dates & times](https://api.planningcenteronline.com/docs/overview/dates-times),
+  [Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting),
+  [Webhooks](https://api.planningcenteronline.com/docs/overview/webhooks),
+  [Versioning](https://api.planningcenteronline.com/docs/overview/versioning)
+  and [Errors](https://api.planningcenteronline.com/docs/overview/errors).
+- People API reference, version `2026-10-05`:
+  <https://api.planningcenteronline.com/people/v2/documentation/2026-10-05>,
+  one page per resource under `/vertices/<name>`, and the same as OpenAPI at
+  <https://api.planningcenteronline.com/people/v2/open_api/2026-10-05>
+  (filters, paging, the `people` scope and the OAuth addresses).
+- Webhooks API reference:
+  <https://api.planningcenteronline.com/webhooks/v2/documentation>.
+- Developer Terms, last updated 2026-12-03:
+  <https://www.planningcenter.com/developer-terms>.
+- Terms of Service, last updated 2026-12-03:
+  <https://www.planningcenter.com/terms>.
+- Permissions in People:
+  <https://help.planningcenter.com/en/136861-permissions-in-people.html>.
+- Planning Center's developer repository:
+  <https://github.com/planningcenter/developers>.
