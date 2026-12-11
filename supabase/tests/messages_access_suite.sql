@@ -14,7 +14,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(163);
+select plan(166);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -62,6 +62,22 @@ begin
   perform pg_temp.enter(_id);
   begin
     execute _sql into r;
+  exception when others then
+    r := sqlstate;
+  end;
+  set local role none;
+  return r;
+end $$;
+
+-- As the service role: rows:<n> on success, the SQLSTATE on failure.
+create function pg_temp.as_service(_sql text) returns text language plpgsql as $$
+declare n bigint; r text;
+begin
+  set local role service_role;
+  begin
+    execute _sql;
+    get diagnostics n = row_count;
+    r := 'rows:' || n;
   exception when others then
     r := sqlstate;
   end;
@@ -150,10 +166,10 @@ select is(pg_temp.reads('mem', 'conversations', 'gc'), '0', 'switch off: a membe
 select is(pg_temp.post('mem', 'gc', null), 'MS001', 'switch off: a member''s message is refused');
 select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.conversation_start_direct(%L)', pg_temp.fx('lee'))),
   'MS001', 'switch off: nobody starts a direct message');
-select throws_ok(
+select is(pg_temp.as_service(
   format('insert into public.messages (org_id, conversation_id, body) values (%L, %L, %L)',
-    pg_temp.fx('org'), pg_temp.fx('gc'), 'service'),
-  'MS001', null, 'switch off: the service role''s insert is refused too');
+    pg_temp.fx('org'), pg_temp.fx('gc'), 'service')),
+  'MS001', 'switch off: the service role''s insert is refused too');
 select is(pg_temp.attempt(pg_temp.fx('mem'), format(
   'update public.organizations set messages_enabled = true where id = %L', pg_temp.fx('org'))),
   'rows:0', 'a member can''t turn Messages on');
@@ -161,6 +177,10 @@ select is(pg_temp.attempt(pg_temp.fx('ann'), format(
   'update public.organizations set messages_enabled = true where id = %L', pg_temp.fx('org'))),
   'rows:1', 'a church admin turns Messages on');
 update public.organizations set messages_enabled = true where id = pg_temp.fx('other_org');
+select is(pg_temp.as_service(
+  format('insert into public.messages (org_id, conversation_id, body) values (%L, %L, %L)',
+    pg_temp.fx('other_org'), pg_temp.fx('bgc'), 'service')),
+  'rows:1', 'switch on: the service role''s insert goes through, so the refusal was the switch');
 
 -- ── Group chat ──────────────────────────────────────────────────────────────
 select is(pg_temp.reads('mem', 'conversations', 'gc'), '1', 'a group member sees the group''s chat');
@@ -332,8 +352,10 @@ select is(pg_temp.attempt(pg_temp.fx('lee'), format(
   'update public.conversation_members set last_read_at = now() where conversation_id = %L and profile_id = %L',
   pg_temp.fx('dm'), pg_temp.fx('lee'))),
   'rows:1', 'a person marks their direct message read');
-select isnt(pg_temp.ask(pg_temp.fx('mem'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
-  null, 'direct message: the other person can read that read point');
+select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
+  (select last_read_at::text from public.conversation_members
+    where conversation_id = pg_temp.fx('dm') and profile_id = pg_temp.fx('lee')),
+  'direct message: the other person can read that read point');
 select is(pg_temp.ask(pg_temp.fx('lee'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
   null, 'and gets nothing for someone who hasn''t read');
 select is(pg_temp.ask(pg_temp.fx('tom'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
@@ -383,9 +405,9 @@ select is(pg_temp.reads('mem', 'message_reactions', 'gc'), '2', 'people in the c
 select is(pg_temp.reads('out', 'message_reactions', 'gc'), '0', 'someone outside sees no reaction');
 select is(pg_temp.reads('bob', 'message_reactions', 'gc'), '0', 'another church''s member sees no reaction');
 select is(pg_temp.react('out', 'out', 'm1', 'gc', '👍'), '42501', 'someone outside can''t react to a message they can''t read');
-select is(pg_temp.react('bob', 'bob', 'm1', 'gc', '👍'), '42501', 'another church''s member can''t react');
+select is(pg_temp.react('bob', 'bob', 'm1', 'gc', '👍'), 'MS006', 'another church''s member finds no message to react to');
 select is(pg_temp.react('mem', 'lee', 'm1', 'gc', '🎉'), '42501', 'nobody reacts as someone else');
-select is(pg_temp.react('lee', 'lee', 'm1', 'dm', '🎉'), '23503', 'a reaction can''t name a conversation the message isn''t in');
+select is(pg_temp.react('lee', 'lee', 'm1', 'dm', '🎉'), 'MS006', 'a reaction can''t name a conversation the message isn''t in');
 select is(pg_temp.attempt(pg_temp.fx('mem'), format(
   'delete from public.message_reactions where message_id = %L', pg_temp.fx('m1'))),
   'rows:0', 'nobody removes someone else''s reaction');
@@ -475,6 +497,9 @@ select is(
   + (select count(*)::int from public.message_mentions where message_id = pg_temp.fx('m1')),
   0, 'its reactions and mentions go with it');
 select is((select resolution from public.reported_messages where id = pg_temp.fx('r1')), 'deleted', 'and its open report closes as deleted');
+select is(pg_temp.react('lee', 'lee', 'm1', 'gc', '👍'), 'MS006', 'nobody reacts to a deleted message');
+select is(pg_temp.ask(pg_temp.fx('lee'), format('select public.message_report(%L, null)', pg_temp.fx('m1'))),
+  'MS006', 'or reports one');
 select is(pg_temp.attempt(pg_temp.fx('lee'), format('select public.message_delete(%L)', pg_temp.fx('c1'))),
   'MS003', 'in a chat only the author deletes a message');
 select is(pg_temp.attempt(pg_temp.fx('tom'), format('select public.message_delete(%L)', pg_temp.fx('m2'))),

@@ -1922,6 +1922,7 @@ storage policies ask.
 | `messages_rate_limit()` | `messages` insert, per statement | refuses the insert taking a person past 30 messages in 60 seconds (`MS002`), for every role | the inserted rows' `org_id` and `author_id` |
 | `messages_broadcast()` | `messages` insert, and update of text or deletion | sets `conversations.last_message_at`; broadcasts the message's id, author and times to `conversation:<id>` | the row's `org_id` and `conversation_id` |
 | `message_reactions_broadcast()` | `message_reactions` insert, delete | broadcasts the message's id to `conversation:<id>` | the row's `org_id` and `conversation_id` |
+| `message_reactions_before_insert()` | `message_reactions` insert | refuses a message that is deleted or not in the row's conversation (`MS006`), under a lock that waits for a delete in progress | the new row's `org_id` |
 | `message_attachments_before_insert()` | `message_attachments` insert | requires the message, the key shape, a stored object the caller uploaded, and at most four photos | the new row's `org_id` |
 | `message_mentions_before_insert()` | `message_mentions` insert | refuses a person who can't read the conversation (`MS004`) | `conversation_reader()` |
 | `conversation_members_broadcast_seen()` | `conversation_members` update of `last_read_at` | in a direct message only, broadcasts the person's id and the time | the row's `org_id` |

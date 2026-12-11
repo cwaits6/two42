@@ -731,7 +731,7 @@ declare
 begin
   if tg_op = 'INSERT' then
     update public.conversations c
-       set last_message_at = new.created_at
+       set last_message_at = greatest(c.last_message_at, new.created_at)
      where c.id = new.conversation_id and c.org_id = new.org_id;
   else
     select old.id as id, old.conversation_id as conversation_id, old.author_id as author_id,
@@ -802,6 +802,33 @@ revoke execute on function public.message_reactions_broadcast() from public, ano
 create trigger message_reactions_broadcast
   after insert or delete on public.message_reactions
   for each row execute function public.message_reactions_broadcast();
+
+create function public.message_reactions_before_insert() returns trigger
+  language plpgsql security definer
+  set search_path = ''
+as $$
+begin
+  -- Locks the message against message_delete(), which clears its reactions:
+  -- one that lands after the delete would stay on the emptied row.
+  perform 1 from public.messages m
+  where m.id = new.message_id and m.conversation_id = new.conversation_id and m.org_id = new.org_id
+    and m.deleted_at is null
+  for key share;
+  if not found then
+    raise exception 'no such message to react to' using errcode = 'MS006';
+  end if;
+  return new;
+end;
+$$;
+
+comment on function public.message_reactions_before_insert() is
+  'Trigger on message_reactions: the message must exist in the row''s conversation and not be deleted (MS006). Tenant anchor: the new row''s own org_id.';
+
+revoke execute on function public.message_reactions_before_insert() from public, anon, authenticated;
+
+create trigger message_reactions_before_insert
+  before insert on public.message_reactions
+  for each row execute function public.message_reactions_before_insert();
 
 create function public.message_attachments_before_insert() returns trigger
   language plpgsql security definer
@@ -1344,9 +1371,12 @@ declare
   _clean text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
   _id uuid;
 begin
+  -- Locked against message_delete(), which closes the open reports: one filed
+  -- after the delete would stay open on the emptied row.
   select m.conversation_id, m.author_id into _conversation, _author
   from public.messages m
-  where m.id = _message_id and m.org_id = _org and m.deleted_at is null;
+  where m.id = _message_id and m.org_id = _org and m.deleted_at is null
+  for key share;
   if not found or not public.conversation_reader(_conversation, _me) then
     raise exception 'no such message' using errcode = 'MS006';
   end if;
@@ -1533,7 +1563,7 @@ create policy "People in a conversation can view its photos" on storage.objects
     and (storage.foldername(name))[1] = (select public.app_request_org_id())::text
     and (storage.foldername(name))[2] = 'messages'
     and array_length(storage.foldername(name), 1) = 3
-    and public.can_read_conversation(public.conversation_id_or_null((storage.foldername(name))[3]))
+    and (select public.can_read_conversation(public.conversation_id_or_null((storage.foldername(name))[3])))
     and (owner_id = (select auth.uid())::text
          or exists (select 1 from public.message_attachments a where a.storage_key = objects.name))
   );
@@ -1545,9 +1575,11 @@ create policy "People in a conversation can upload photos to it" on storage.obje
     and (storage.foldername(name))[1] = (select public.app_request_org_id())::text
     and (storage.foldername(name))[2] = 'messages'
     and array_length(storage.foldername(name), 1) = 3
-    and public.can_post_conversation(public.conversation_id_or_null((storage.foldername(name))[3]))
+    and (select public.can_post_conversation(public.conversation_id_or_null((storage.foldername(name))[3])))
   );
 
+-- Not while a message carries it, or the people reading that message would
+-- get a photo with no file. message_delete() drops the row first.
 create policy "People can delete photos they uploaded to a conversation" on storage.objects
   for delete to authenticated
   using (
@@ -1556,6 +1588,7 @@ create policy "People can delete photos they uploaded to a conversation" on stor
     and (storage.foldername(name))[2] = 'messages'
     and array_length(storage.foldername(name), 1) = 3
     and owner_id = (select auth.uid())::text
+    and not exists (select 1 from public.message_attachments a where a.storage_key = objects.name)
   );
 
 -- ── 9. Deleting a person ──────────────────────────────────────────────────

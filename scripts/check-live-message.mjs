@@ -5,11 +5,12 @@
 // group must be refused the channel; typing (presence) must pass between
 // members; and a broadcast a client sends itself must reach nobody.
 //
-//   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY=<key> \
+//   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY='YOUR_LOCAL_PUBLISHABLE_KEY' \
 //     node scripts/check-live-message.mjs
 //
-// Local stacks only. It turns the seeded church's Messages setting on for the
-// run and puts it back, and deletes the message it sent; the emptied row stays.
+// Local stacks only. If the seeded church's Messages setting is off it turns it
+// on for the run and puts it back, and it deletes the message it sent; the
+// emptied row stays.
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -65,13 +66,17 @@ const { data: org, error: orgError } = await admin.client
 if (orgError) throw new Error(`could not read the church: ${orgError.message}`);
 
 let messageId;
+let turnedOn = false;
 try {
-  const { data: switched, error: switchError } = await admin.client
-    .from("organizations")
-    .update({ messages_enabled: true })
-    .eq("id", org.id)
-    .select("id");
-  if (switchError || switched.length !== 1) throw new Error("could not turn Messages on");
+  if (!org.messages_enabled) {
+    const { data: switched, error: switchError } = await admin.client
+      .from("organizations")
+      .update({ messages_enabled: true })
+      .eq("id", org.id)
+      .select("id");
+    if (switchError || switched.length !== 1) throw new Error("could not turn Messages on");
+    turnedOn = true;
+  }
 
   const { data: conversation, error: conversationError } = await sender.client
     .from("conversations")
@@ -131,9 +136,13 @@ try {
   if (insertError) throw new Error(`the insert failed: ${insertError.message}`);
 
   for (let waited = 0; !receivedAt && waited < 5000; waited += 20) await wait(20);
-  const delay = Math.round(receivedAt - sentAt);
+  const delay = receivedAt - sentAt;
   check(Boolean(receivedAt), "the message reaches the other member's open channel");
-  check(receivedAt > 0 && delay <= LIMIT_MS, `it arrives within ${LIMIT_MS} ms`, receivedAt ? `${delay} ms` : "never");
+  check(
+    receivedAt > 0 && delay <= LIMIT_MS,
+    `it arrives within ${LIMIT_MS} ms`,
+    receivedAt ? `${Math.round(delay)} ms` : "never",
+  );
   check(received?.body === "live delivery check" && received?.author_id === sender.id, "with its text and author");
   check(!carriedText, "the broadcast itself carries no message text");
 
@@ -141,13 +150,19 @@ try {
   check(typingSeen, "typing passes between members as presence");
   check(!forged, "a broadcast a client sends itself reaches nobody");
 } finally {
-  if (messageId) await sender.client.rpc("message_delete", { _message_id: messageId });
-  const { data: restored } = await admin.client
-    .from("organizations")
-    .update({ messages_enabled: org.messages_enabled })
-    .eq("id", org.id)
-    .select("id");
-  if (restored?.length !== 1) console.error("Could not put the Messages setting back.");
+  if (messageId) {
+    const { error: deleteError } = await sender.client.rpc("message_delete", { _message_id: messageId });
+    check(!deleteError, "the test message is deleted");
+  }
+  // Only a setting this run changed is put back, so a change an admin makes meanwhile stands.
+  if (turnedOn) {
+    const { data: restored, error: restoreError } = await admin.client
+      .from("organizations")
+      .update({ messages_enabled: false })
+      .eq("id", org.id)
+      .select("id");
+    check(!restoreError && restored?.length === 1, "the Messages setting is put back");
+  }
   for (const { client } of [admin, sender, receiver, outsider]) await client.removeAllChannels();
 }
 

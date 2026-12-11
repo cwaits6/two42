@@ -13,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(45);
+select plan(46);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -163,6 +163,9 @@ select is(
   'message-photos is private, capped at 2 MB, and takes images only');
 
 -- ── Where a key can land ────────────────────────────────────────────────────
+-- A database that has been used already holds photos; only this run's count.
+create temp table objects_before on commit drop as
+  select id from storage.objects where bucket_id = 'message-photos';
 select is(pg_temp.upload('mem', 'message-photos', pg_temp.key('org', 'gc', 'a.jpg')), 'rows:1',
   'a person in the conversation uploads to <org_id>/messages/<conversation_id>/');
 select is(pg_temp.upload('mem', 'message-photos', pg_temp.fx('org') || '/profiles/' || pg_temp.fx('mem') || '/a.jpg'),
@@ -191,6 +194,7 @@ select is(pg_temp.upload('bob', 'message-photos', pg_temp.key('org', 'gc', 'b.jp
 select is(
   (select count(*)::int from storage.objects
     where bucket_id = 'message-photos'
+      and id not in (select id from objects_before)
       and name not like pg_temp.fx('org') || '/messages/' || pg_temp.fx('gc') || '/%'),
   0, 'after every attempt, no object in the bucket sits outside the conversation''s folder');
 
@@ -248,6 +252,9 @@ select is(pg_temp.attempt(pg_temp.fx('lee'), format(
 select is(pg_temp.attempt(pg_temp.fx('mem'), format(
   'delete from storage.objects where bucket_id = %L and name = %L', 'message-photos', pg_temp.key('org', 'gc', 'e.jpg'))),
   'rows:1', 'the uploader removes their own file');
+select is(pg_temp.attempt(pg_temp.fx('mem'), format(
+  'delete from storage.objects where bucket_id = %L and name = %L', 'message-photos', pg_temp.key('org', 'gc', 'a.jpg'))),
+  'rows:0', 'but not one a message still carries');
 
 -- ── A deleted message's photos ──────────────────────────────────────────────
 select is(

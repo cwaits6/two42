@@ -112,7 +112,12 @@ export async function ChurchSettings() {
       )}
       <h2 className="mb-3 mt-8 text-xl font-bold text-foreground">Messages</h2>
       {rules ? (
-        <MessagesSettings orgId={profile.org_id} messagesOn={rules.messages_enabled === true} />
+        <MessagesSettings
+          // Keyed by the saved value, so a refresh after another admin's change shows it.
+          key={`${profile.org_id}:${rules.messages_enabled === true}`}
+          orgId={profile.org_id}
+          messagesOn={rules.messages_enabled === true}
+        />
       ) : (
         <ErrorState thing="the messages setting" />
       )}

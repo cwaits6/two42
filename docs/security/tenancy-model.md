@@ -1027,14 +1027,16 @@ to be `messages` and exactly three folder segments:
 |---|---|
 | SELECT | someone who can read the conversation named by the third segment, and either uploaded the file or a `message_attachments` row carries its key |
 | INSERT | someone who can post in that conversation |
-| DELETE | the file's uploader |
+| DELETE | the file's uploader, while no `message_attachments` row carries its key |
 
 There is no UPDATE policy, so a file is never replaced in place. A trigger on
 `message_attachments` refuses a key of any other shape, a key with no stored
 object, an object the caller did not upload, and a fifth photo on a message.
 Deleting a message deletes its attachment rows, which makes its photos
-unreadable at once; `message_delete()` returns the keys so the caller can
-remove the files.
+unreadable at once to everyone but the person who uploaded them, who can read
+their own file for as long as they can read the conversation and the file
+exists; `message_delete()` returns the keys so the caller can remove the
+files.
 
 As with realtime, **nothing lints these**: `storage.objects` is outside
 `public`. `supabase/tests/messages_storage_suite.sql` proves that no key lands

@@ -37,13 +37,14 @@ that a broadcast a client sends itself reaches nobody, and that the broadcast
 carries no message text.
 
 ```bash
-SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY=<local publishable key> \
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY='YOUR_LOCAL_PUBLISHABLE_KEY' \
   node scripts/check-live-message.mjs
 ```
 
-It signs in as the seeded church admin to turn the **Messages** setting on for
-the run and puts it back afterwards, and deletes the message it sent (the
-emptied row stays). pgTAP cannot cover this: `messages_realtime_suite.sql`
+Replace the text inside the quotes with the local stack's publishable key. If
+the **Messages** setting is off, the script signs in as the seeded church admin
+to turn it on for the run and puts it back afterwards; it deletes the message
+it sent (the emptied row stays). pgTAP cannot cover this: `messages_realtime_suite.sql`
 proves the policies, and only a running Realtime service proves delivery.
 
 ## `rekey-storage-objects.mjs` — one-time legacy storage re-key
