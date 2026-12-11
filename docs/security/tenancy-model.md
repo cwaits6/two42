@@ -239,8 +239,8 @@ a leader of the group and for a member holding the permission, and every policy,
 definer function and app check that guards a part of the job asks it (the app
 through `my_group_permissions()`). A leader can also give a team permissions
 (`team_permissions`, `20261228000000_team_permissions.sql`): the same function
-counts them for everyone with a seat on the team, on top of their own, and no
-policy changed for it. Role names ("Event planner") are app
+counts them for every member with a seat on the team who is not pending, on top of
+their own, and no policy changed for it. Role names ("Event planner") are app
 shortcuts that tick permissions and are never stored or keyed on.
 
 Leader-only, through policies that still ask `is_group_leader()`: changing a
