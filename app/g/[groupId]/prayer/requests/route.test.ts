@@ -294,12 +294,30 @@ describe("editing", () => {
 });
 
 describe("deleting", () => {
-  it("lets the author delete their hashed request, and a moderator delete anyone's", async () => {
+  it("lets the author delete their hashed request", async () => {
     expect((await remove(R_HASHED)).status).toBe(200);
     expect(rows.some((r) => r.id === R_HASHED)).toBe(false);
+  });
+
+  it("lets a moderator delete anyone's whole-group request, anonymous ones included", async () => {
     user = { id: LEADER };
     moderates = true;
     expect((await remove(R_NAMED)).status).toBe(200);
+    expect((await remove(R_HASHED)).status).toBe(200);
+    expect(rows.some((r) => r.id === R_NAMED || r.id === R_HASHED)).toBe(false);
+  });
+
+  it("refuses the prayer team's lead a prayer-team request, which its author still deletes", async () => {
+    row(R_NAMED).audience = "prayer_team";
+    user = { id: LEADER };
+    moderates = true;
+    expect((await remove(R_NAMED)).status).toBe(404);
+    expect(writes).toEqual([]);
+    expect(rows.some((r) => r.id === R_NAMED)).toBe(true);
+    user = { id: ADA };
+    moderates = false;
+    expect((await remove(R_NAMED)).status).toBe(200);
+    expect(rows.some((r) => r.id === R_NAMED)).toBe(false);
   });
 });
 
