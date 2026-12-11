@@ -1283,7 +1283,11 @@ Duties that change the design:
   Unlinking one person has to clear that person's values the same way, or
   keep their sources until the connection ends: today the sources go with
   the link, so a person unlinked before the church disconnects would keep
-  copied values nothing could find later.
+  copied values nothing could find later. Turning a field off leaves the
+  same gap: it removes the field's `records` sources and keeps the values as
+  ordinary two42 data ([How it works](#how-it-works)), so for this provider
+  it has to clear those values too, or keep their sources until the
+  connection ends.
   The other option is asking each church for written leave to keep copied
   values, which is a step few would take and two42 would have to keep proof
   of.
@@ -1436,17 +1440,24 @@ webhooks at first.**
   enters into it and `RecordsChanges.cursor` holds it as it is.
 - Times are whole seconds, so several people can share the mark's own time,
   and `gt` would skip any of them not yet read. The next read has to take in
-  the mark's time again and drop what it has already seen, as Rock's does
-  with `ge` and the last id read. Whether the filter takes `gte`, and
-  whether `order` takes a second attribute to break ties on `id`, isn't in
-  the pages read; if there is no `gte`, filter `gt` one second before the
-  mark.
+  the mark's time again, as Rock's does with `ge`, and copy everyone at that
+  time again, already read or not: a person changed twice in one second
+  keeps the same id and the same time, so nothing tells the second change
+  from the first. Only a read that stopped partway through one time carries
+  on from the last id read, as Rock's does, and that needs `order` to take
+  `id` as a second attribute and a filter on `id`. Whether the filter takes
+  `gte`, and whether `order` takes a second attribute, isn't in the pages
+  read; if there is no `gte`, filter `gt` one second before the mark.
 - Phone numbers have their own `updated_at` and their own list,
   `GET /people/v2/phone_numbers?where[updated_at][gt]=<mark>`, as Rock's do.
   Households can be filtered on `updated_at` too. Addresses cannot.
 - Whether changing a phone, a household or a title moves the person's own
   `updated_at` isn't stated. Until it is tested, read phones as their own
-  list and households in full, as the Rock refresh does.
+  list and households in full, as the Rock refresh does, and read each
+  linked person's title and suffix in the nightly check that they exist,
+  which costs no more requests with `include=name_prefix,name_suffix`.
+  Renaming a title in the church's list is a change to the NamePrefix, not
+  the person, so it may need that pass whatever the test shows.
 - A deleted phone number is in no list of changed phones. If deleting it
   moves the person's `updated_at`, the person is copied again and the number
   goes; if it doesn't, the number stays until the person next changes, which
@@ -1660,7 +1671,11 @@ church's own and everyone can be read 100 at a time. Two things to plan for:
   rather than counting past 30,000. Starting again reads that last time
   over, as in
   [Changes since the last refresh](#5-changes-since-the-last-refresh), so
-  people who share it aren't skipped.
+  people who share it aren't skipped. If one time holds more people than
+  are left before 30,000, as after a bulk import, starting again returns the
+  same people: carry on from the last id read if `order` and the filter
+  allow it, and otherwise count on through that one time at the stricter
+  rate.
 
 Source: [Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting)
 and the
