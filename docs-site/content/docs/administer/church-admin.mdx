@@ -11,6 +11,8 @@ sources:
   - "components/admin/DirectoryVisibilitySettings.tsx"
   - "components/groups/GroupDiscoverySettings.tsx"
   - "components/admin/OrgGroupControls.tsx"
+  - "components/admin/InviteLinkSettings.tsx"
+  - "app/admin/settings/role-changes/**"
   - "components/giving/GivingSettings.tsx"
   - "components/admin/TimezoneSettings.tsx"
   - "components/admin/PrayerRetentionSettings.tsx"
@@ -60,7 +62,15 @@ The item shows only for church admins. Anyone else who opens a church admin addr
   - **Approval required**: a member asks for a group, and a church admin approves it on **Requests**. This is where it starts.
   - **Church admins only**: only church admins add groups.
 
-A church admin can always add a group from **Groups**. See [Groups](/docs/administer/groups#add-a-group).
+- **Invite links** chooses what a group's invite link does for someone who has no account:
+  - **Join right away**: someone new who opens an invite link gets an email to set up their account and joins the group. This is where it starts.
+  - **Ask a church admin first**: someone new who opens an invite link waits in **Requests** until a church admin approves them.
+
+A church admin can always add a group from **Groups**. See [Groups](/docs/administer/groups#add-a-group). For what each **Invite links** choice does, see [Invite links](/docs/administer/invite-links#choose-what-a-link-does-for-someone-new).
+
+### Roles
+
+**Role changes** opens the list of each time someone became or stopped being a leader, was given or lost a permission, or joined or left a prayer team, with who did it and when. Only church admins can open it. See [Roles](/docs/administer/roles#role-changes).
 
 ### Giving
 
@@ -101,6 +111,6 @@ Counts are per day for the whole church. They record the kind of page only, neve
 
 The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order. All six open in the app.
 
-**Church settings** in the app has the same settings, in the same order, and each saves as soon as you change it, the same as on the web: a change in the app shows on the web and the other way round. **Time zone** opens a list with a search bar, United States zones first; choosing one saves it and goes back. Choosing a prayer request period asks you to confirm first, in the same words as the web. A setting that can't be saved goes back to what it was, and the app says so. The email sending domain and church records stay on the web.
+**Church settings** in the app has the same settings, in the same order, and each saves as soon as you change it, the same as on the web: a change in the app shows on the web and the other way round. **Time zone** opens a list with a search bar, United States zones first; choosing one saves it and goes back. Choosing a prayer request period asks you to confirm first, in the same words as the web. A setting that can't be saved goes back to what it was, and the app says so. **Invite links**, **Role changes**, the email sending domain and church records stay on the web.
 
 **Usage** in the app shows the same two lists, with **Last 7 days**, **Last 30 days** and **Last 90 days** at the top. See [iPhone app](/docs/run/iphone-app#church-admin).
