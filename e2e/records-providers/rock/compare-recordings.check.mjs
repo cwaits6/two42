@@ -137,6 +137,16 @@ test("a status, a content type, a kind of body or a row count that changes is na
   ]);
 });
 
+test("a list inside a reply that holds more rows is named by its path", () => {
+  const fresh = copy();
+  const locations = exchange(fresh, "groups.json", "refresh-first-7").json.find((family) => family.GroupLocations?.length > 0).GroupLocations;
+  const before = exchange(committed, "groups.json", "refresh-first-7").json.reduce((sum, family) => sum + (family.GroupLocations?.length ?? 0), 0);
+  locations.push(structuredClone(locations[0]));
+  assert.deepEqual(lines(fresh), [
+    `groups.json refresh-first-7: field changed: rows in GroupLocations: ${before} -> ${before + 1}`,
+  ]);
+});
+
 test("a list walked in more or fewer pages, or a recording that is gone, is named", () => {
   const fresh = copy();
   const types = fresh["workflow-types.json"].exchanges;
@@ -184,10 +194,11 @@ test("another test church is the only difference reported", () => {
 
 test("another Rock version is stated and is not a difference", () => {
   const fresh = copy();
-  fresh["rock-fixtures.json"].rockVersion = "18.9";
+  const recorded = committed["rock-fixtures.json"].rockVersion;
+  fresh["rock-fixtures.json"].rockVersion = `${recorded}.9`;
   const result = compareRecordings(committed, fresh);
   assert.deepEqual(result.differences, []);
-  assert.match(report(result), /The recordings are of Rock 18\.4\.1; this run's Rock is 18\.9\./);
+  assert.ok(report(result).includes(`The recordings are of Rock ${recorded}; this run's Rock is ${recorded}.9.`));
 });
 
 test("the report lists each difference and the run, and no value from a reply", () => {

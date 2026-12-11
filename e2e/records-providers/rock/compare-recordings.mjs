@@ -81,7 +81,12 @@ function compareShapes(committed, fresh, path, out) {
       compareShapes(a, b, inner, out);
     }
   }
-  if (committed.rows && fresh.rows && committed.rows.seen > 0 && fresh.rows.seen > 0) compareShapes(committed.rows, fresh.rows, path, out);
+  if (!committed.rows || !fresh.rows) return;
+  // A reply's own row count is reported by compareExchange. The test church is the same on both sides, so a list inside it holds as many rows.
+  if (path && committed.rows.seen !== fresh.rows.seen) {
+    out.push({ kind: "changed", field: `rows in ${path}`, detail: `${committed.rows.seen} -> ${fresh.rows.seen}` });
+  }
+  if (committed.rows.seen > 0 && fresh.rows.seen > 0) compareShapes(committed.rows, fresh.rows, path, out);
 }
 
 const mediaType = (contentType) => String(contentType ?? "").split(";")[0].trim().toLowerCase() || "none";
