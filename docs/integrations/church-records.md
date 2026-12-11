@@ -1435,9 +1435,15 @@ and
 webhooks at first.**
 
 - `GET /people/v2/people?where[updated_at][gt]=<mark>&order=updated_at`
-  returns people changed since the mark, oldest first. The mark is the
-  latest `updated_at` read, a full UTC time, so the church's time zone never
-  enters into it and `RecordsChanges.cursor` holds it as it is.
+  returns people changed since the mark, oldest first. The mark is a full
+  UTC time, so the church's time zone never enters into it and
+  `RecordsChanges.cursor` holds it as it is.
+- People and phones share one mark, as in Rock's refresh: the latest
+  `updated_at` in either list, asked for before either is read
+  (`order=-updated_at&per_page=1` on each). Both lists are then read from
+  the previous mark in the same run. A mark taken from what a read returned
+  could pass a change the other list hasn't given up yet; a phone changed
+  without moving its person's `updated_at` is the case.
 - Times are whole seconds, so several people can share the mark's own time,
   and `gt` would skip any of them not yet read. The next read has to take in
   the mark's time again, as Rock's does with `ge`, and copy everyone at that
@@ -1448,8 +1454,24 @@ webhooks at first.**
   `id` as a second attribute and a filter on `id`. Whether the filter takes
   `gte`, and whether `order` takes a second attribute, isn't in the pages
   read; if there is no `gte`, filter `gt` one second before the mark.
+- Don't count through the changes with `offset`. The list is ordered by the
+  value that is changing and the paging promises no snapshot: a person
+  already read who changes during the run moves to the end, everyone not yet
+  read moves up one place, and the next `offset` skips one of them for good,
+  since their time is behind the new mark. A person deleted during the run
+  does the same. Ask for each page from the last time read with `offset` 0
+  instead, skipping those already read at that time; someone who changes
+  mid-run is then read twice and nobody is passed over. Only a single time
+  that fills more than a page is left: carry on from the last id read, or,
+  if `order` and the filter don't allow that, count through that one time
+  with `offset` and read it again if an id came up twice or
+  `meta.total_count` fell while counting. A run that stops early stores the
+  last time it finished, not the mark.
 - Phone numbers have their own `updated_at` and their own list,
   `GET /people/v2/phone_numbers?where[updated_at][gt]=<mark>`, as Rock's do.
+  It is read by the same rules as the people list: the mark's own second
+  over again, every phone at that time copied again, and pages asked for by
+  time.
   Households can be filtered on `updated_at` too. Addresses cannot.
 - Whether changing a phone, a household or a title moves the person's own
   `updated_at` isn't stated. Until it is tested, read phones as their own
@@ -1666,16 +1688,15 @@ church's own and everyone can be read 100 at a time. Two things to plan for:
   matching fields is 20 requests for a church of 2,000 and 200 for one of
   20,000. Recommended: read by last name when there are fewer names than
   pages, and read everyone otherwise, storing nothing either way.
-- **Above 30,000 people** the stricter limit applies to the later pages. Order
-  by `updated_at` and start again from the last time read with `offset` 0,
-  rather than counting past 30,000. Starting again reads that last time
-  over, as in
-  [Changes since the last refresh](#5-changes-since-the-last-refresh), so
-  people who share it aren't skipped. If one time holds more people than
-  are left before 30,000, as after a bulk import, starting again returns the
-  same people: carry on from the last id read if `order` and the filter
-  allow it, and otherwise count on through that one time at the stricter
-  rate.
+- **Above 30,000 people** the stricter limit applies to the later pages. A
+  refresh never gets there, because it asks for each page from the last time
+  read with `offset` 0, as in
+  [Changes since the last refresh](#5-changes-since-the-last-refresh). A
+  read of everyone does the same: order by `updated_at` rather than counting
+  past 30,000. If one time holds more than 30,000 people, as after a bulk
+  import, starting again returns the same people: carry on from the last id
+  read if `order` and the filter allow it, and otherwise count on through
+  that one time at the stricter rate.
 
 Source: [Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting)
 and the
@@ -1802,7 +1823,8 @@ Each needs a Planning Center account. In the order to try them:
    `where[id][]=1&where[id][]=2`. This settles `findByIds` and live details.
 5. **Change a phone, an address, a title and a household membership** and
    read the person's `updated_at` after each. Delete a phone and read it
-   again. Try `where[updated_at][gte]` and `order=updated_at,id`.
+   again. Try `where[updated_at][gte]` and `order=updated_at,id`, on
+   people and on phone numbers.
 6. **Enter a birthday and an anniversary with no year** in Planning Center
    and read what the API returns.
 7. **Read `gender`, `marital_status` and phone and address `location`** on
