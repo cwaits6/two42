@@ -18,11 +18,12 @@ import { Row } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/announcements";
 
 export default function Announcements() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesAnnouncements(group);

@@ -16,9 +16,10 @@ import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 export default function SeriesScreen() {
+  const toolbarIcon = useToolbarIcon();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { viewer, group } = useGroup();
   const { state, refresh, refreshing, reload } = useLoad(

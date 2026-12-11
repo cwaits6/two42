@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { Icon, toolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -23,6 +23,7 @@ const ROUTE = "/g/[groupId]/settings/labels";
 
 /** The group's labels, each with Edit and Delete in its menu, and Add label. */
 export function LabelsList() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);

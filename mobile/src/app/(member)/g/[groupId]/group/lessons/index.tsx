@@ -22,7 +22,7 @@ import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 type Shown = "series" | "all" | "needs-summary";
 
@@ -93,6 +93,7 @@ function MostRecent({
 }
 
 export default function Lessons() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = `/g/${group.groupId}/group/lessons`;

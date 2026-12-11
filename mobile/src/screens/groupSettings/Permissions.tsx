@@ -16,12 +16,13 @@ import { permissionsChanges, permissionsSaved } from "./peopleChanges";
 import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
 import { sourcesDetail, splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const NEW = "new";
 
 /** Permissions: who holds which, each opening the editor, and Give permissions for anyone without. */
 export function Permissions() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");
   const { state, reload, refresh, refreshing } = useLoad(

@@ -9,7 +9,7 @@ import { Avatar } from "@/ui/Avatar";
 
 import { GroupChip } from "./GroupChip";
 import { chipMaxWidth } from "./tabHeaderLayout";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 /** The member's photo, or their initials; it opens the profile menu. */
 function ProfileButton() {
@@ -50,6 +50,7 @@ export function TabHeader({
   all?: boolean;
   add?: { label: string; onPress: () => void };
 }) {
+  const toolbarIcon = useToolbarIcon();
   const { width } = useWindowDimensions();
   return (
     <>

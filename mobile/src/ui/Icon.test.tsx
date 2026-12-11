@@ -1,8 +1,8 @@
-import { render } from "@testing-library/react-native";
+import { render, renderHook } from "@testing-library/react-native";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Icon, ICONS, tabIcon, toolbarIcon, toolbarIcons } from "./Icon";
+import { Icon, ICONS, tabIcon, toolbarIcons, useToolbarIcon } from "./Icon";
 
 const mockSymbolView = jest.fn((_props: unknown) => null);
 const mockMaterialImage = jest.fn(async (symbol: string, size: number, _color: string) => ({ uri: `material:${symbol}:${size}` }));
@@ -60,10 +60,11 @@ describe("Icon", () => {
   });
 });
 
-describe("toolbarIcon", () => {
-  it("is the SF Symbol on iPhone", () => {
-    expect(toolbarIcon("add")).toBe("plus");
-    expect(toolbarIcon("more")).toBe("ellipsis");
+describe("toolbar icons", () => {
+  it("is the SF Symbol on iPhone", async () => {
+    const { result } = await renderHook(() => useToolbarIcon());
+    expect(result.current("add")).toBe("plus");
+    expect(result.current("more")).toBe("ellipsis");
   });
 
   // The build writes the platform into the code, so a test can't switch it; each platform's icons are asked for by name.
@@ -114,6 +115,38 @@ describe("toolbarIcon", () => {
     expect(mockMaterialImage.mock.calls.map(([symbol]) => symbol)).toEqual(["add"]);
     await android.load();
     expect(mockMaterialImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the screens that already rendered when a later load draws a missing icon", async () => {
+    mockMaterialImage.mockImplementation(async (symbol, size) => {
+      if (symbol === "add") throw new Error("no font");
+      return { uri: `material:${symbol}:${size}` };
+    });
+    const android = toolbarIcons("android");
+    await android.load();
+    const rendered = android.lookup();
+    const listener = jest.fn();
+    android.subscribe(listener);
+    mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
+    await android.load();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(android.lookup()).not.toBe(rendered);
+    expect(rendered("add")).toBeUndefined();
+    expect(android.lookup()("add")).toEqual({ uri: "material:add:24" });
+  });
+
+  it("tells no screen when a load draws nothing new", async () => {
+    mockMaterialImage.mockImplementation(async (symbol, size) => {
+      if (symbol === "add") throw new Error("no font");
+      return { uri: `material:${symbol}:${size}` };
+    });
+    const android = toolbarIcons("android");
+    await android.load();
+    const listener = jest.fn();
+    android.subscribe(listener);
+    await android.load();
+    mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it("draws nothing ahead of time on iPhone", async () => {

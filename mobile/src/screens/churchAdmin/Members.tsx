@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { Icon, toolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
@@ -111,6 +111,7 @@ function MemberLine({
 }
 
 function List() {
+  const toolbarIcon = useToolbarIcon();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchPeople(viewer), [viewer.userId], ROUTE);

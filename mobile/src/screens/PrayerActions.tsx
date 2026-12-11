@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { Icon, toolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { ActionSheetIOS, Pressable, StyleSheet } from "react-native";
 
 import type { PrayerWallRow } from "@/data/types";
@@ -25,6 +25,7 @@ export function PrayerActions({
   onToggleAnswered: () => void;
   onDelete: () => void;
 }) {
+  const toolbarIcon = useToolbarIcon();
   const answers = canMarkAnswered(request);
   const deletes = canDeleteRequest(request);
   if (!answers && !deletes) return null;

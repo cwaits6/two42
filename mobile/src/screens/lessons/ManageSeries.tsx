@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { Icon, toolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { ActionSheetIOS, Pressable, StyleSheet } from "react-native";
 
 import type { ManagedSeries } from "@/data/lessonWrites";
@@ -24,6 +24,7 @@ export function seriesMeta(series: ManagedSeries): string {
 
 /** The web's Series page: every series in the group, each with Add lesson and Edit, for whoever manages lessons. */
 export function ManageSeries() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesLessons(group);

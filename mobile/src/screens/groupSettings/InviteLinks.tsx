@@ -21,12 +21,13 @@ import { Text } from "@/ui/Text";
 import { inviteMeta, linkFor, splitInvites } from "./inviteRows";
 import { Notice, type NoticeMessage } from "./Notice";
 import { inviteAdded } from "./peopleChanges";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/settings/invites";
 
 /** The group's invite links: share an active one through the share sheet, revoke it, or add one. */
 export function InviteLinks() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);

@@ -589,7 +589,7 @@ the app runs, so the table needs no other package and no rebuild.
 | Where | Use |
 | --- | --- |
 | On a screen, and `Row`'s `icon` | `<Icon name="add" size={22} tintColor={colors.clayText} />`, `<Row icon="add" />` |
-| A `Stack.Toolbar` button, menu or menu action | `icon={toolbarIcon("add")}` |
+| A `Stack.Toolbar` button, menu or menu action | `const toolbarIcon = useToolbarIcon();` at the top of the component, then `icon={toolbarIcon("add")}` |
 | A tab | `<NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />` |
 
 To add an icon:

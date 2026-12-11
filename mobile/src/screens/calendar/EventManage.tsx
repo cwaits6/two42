@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
-import { Icon, toolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -97,6 +97,7 @@ export async function confirmDelete(
  * header on the event's own page, or a `…` button beside the event shown next to the calendar.
  */
 export function EventManage({ event, occurrence, placement }: { event: Event; occurrence: string | null; placement: "header" | "inline" }) {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const navigation = useNavigation();

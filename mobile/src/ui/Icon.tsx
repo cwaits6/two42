@@ -5,7 +5,7 @@ import {
   type SFSymbol,
   type SymbolViewProps,
 } from "expo-symbols";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Platform, type ImageSourcePropType } from "react-native";
 
 import { logWarn } from "@/log";
@@ -105,6 +105,10 @@ export function Icon({ name, ...rest }: { name: IconName } & Pick<SymbolViewProp
 
 const TOOLBAR_ICON_SIZE = 24;
 const TOOLBAR_DRAW_ATTEMPTS = 3;
+// Loads that leave icons out are tried again after these waits, and after that each time the app comes back to the front.
+const TOOLBAR_RETRY_DELAYS_MS = [10_000, 60_000, 300_000];
+
+export type ToolbarIcon = (name: IconName) => SFSymbol | ImageSourcePropType | undefined;
 
 /**
  * The toolbar icons of one platform. The router's toolbar takes a symbol name on iPhone but only an
@@ -113,7 +117,10 @@ const TOOLBAR_DRAW_ATTEMPTS = 3;
  */
 export function toolbarIcons(os: typeof Platform.OS) {
   const images = new Map<IconName, ImageSourcePropType>();
+  const listeners = new Set<() => void>();
   let loading: Promise<boolean> | undefined;
+  // A new lookup each time an image is drawn, so a screen that rendered before it renders again.
+  let lookup: ToolbarIcon = os === "android" ? () => undefined : (name) => ICONS[name].ios;
   const missing = () => (Object.keys(ICONS) as IconName[]).filter((name) => !images.has(name));
   const draw = async (names: IconName[]): Promise<unknown> => {
     let failure: unknown;
@@ -136,9 +143,15 @@ export function toolbarIcons(os: typeof Platform.OS) {
     load(): Promise<boolean> {
       if (os !== "android") return Promise.resolve(true);
       loading ??= (async () => {
+        const before = images.size;
         // The toolbar leaves out a button that has no image, so a failed draw is tried again.
         let failure: unknown;
         for (let attempt = 0; attempt < TOOLBAR_DRAW_ATTEMPTS && missing().length > 0; attempt++) failure = await draw(missing());
+        if (images.size > before) {
+          const drawn = new Map(images);
+          lookup = (name) => drawn.get(name);
+          for (const listener of listeners) listener();
+        }
         const left = missing().length;
         if (left > 0) {
           logWarn("Toolbar icons could not be drawn", failure, { step: "draw_toolbar_icons", ids: { missing: left } });
@@ -148,38 +161,58 @@ export function toolbarIcons(os: typeof Platform.OS) {
       })();
       return loading;
     },
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    lookup(): ToolbarIcon {
+      return lookup;
+    },
     icon(name: IconName): SFSymbol | ImageSourcePropType | undefined {
-      return os === "android" ? images.get(name) : ICONS[name].ios;
+      return lookup(name);
     },
   };
 }
 
 const toolbar = toolbarIcons(Platform.OS);
 
-/** True once `toolbarIcon` can answer: at once on iPhone, after the images are drawn on Android. */
+/** True once `useToolbarIcon` can answer: at once on iPhone, after the first load on Android. */
 export function useToolbarIconsLoaded(): boolean {
   const [loaded, setLoaded] = useState(!toolbar.needsLoad);
   useEffect(() => {
     if (!toolbar.needsLoad) return;
     let complete = false;
+    let retries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = () =>
       void toolbar.load().then((all) => {
         complete = all;
         setLoaded(true);
+        if (!all && timer === undefined && retries < TOOLBAR_RETRY_DELAYS_MS.length) {
+          timer = setTimeout(() => {
+            timer = undefined;
+            load();
+          }, TOOLBAR_RETRY_DELAYS_MS[retries++]);
+        }
       });
     load();
-    // Icons that could not be drawn are tried again each time the app comes back to the front.
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active" && !complete) load();
     });
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      clearTimeout(timer);
+    };
   }, []);
   return loaded;
 }
 
-/** The `icon` of a `Stack.Toolbar` button, menu or menu action. */
-export function toolbarIcon(name: IconName): SFSymbol | ImageSourcePropType | undefined {
-  return toolbar.icon(name);
+/**
+ * The `icon` of a `Stack.Toolbar` button, menu or menu action, read through a hook so a screen
+ * renders again when an Android image is drawn after it first rendered.
+ */
+export function useToolbarIcon(): ToolbarIcon {
+  return useSyncExternalStore(toolbar.subscribe, toolbar.lookup);
 }
 
 /** The props of a `NativeTabs.Trigger.Icon`; `selected` is the icon the chosen tab shows instead. */

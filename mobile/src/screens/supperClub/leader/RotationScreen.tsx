@@ -23,7 +23,7 @@ import { Notice } from "../Notice";
 import { supperSession, type PageNotice } from "../supperSession";
 import { MoreButton, openMenu, Warning } from "./parts";
 import { removePartyCopy, rotationPage, type RotationPageView } from "./rotationPage";
-import { toolbarIcon } from "@/ui/Icon";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/group/supper-club/rotation/[rotationId]";
 
@@ -293,6 +293,7 @@ function RotationMenu({
   go: (path: string) => void;
   run: (write: () => Promise<WriteResult>, success: string | null) => Promise<boolean>;
 }) {
+  const toolbarIcon = useToolbarIcon();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const { edit, end } = page.actions;

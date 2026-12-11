@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { Icon, toolbarIcon } from "@/ui/Icon";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 
@@ -39,6 +39,7 @@ function Badge({ label }: { label: string }) {
 
 /** Group settings › Teams: the group's teams, their rosters and settings, Serving emails and Who has served. */
 export function TeamsAdmin() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesTeams(group);
