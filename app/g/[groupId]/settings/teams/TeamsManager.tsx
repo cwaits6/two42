@@ -510,7 +510,7 @@ export function TeamsManager({
           key={permissionsTeam.id}
           groupId={groupId}
           team={permissionsTeam}
-          permissions={permissionsByTeam?.[permissionsTeam.id] ?? []}
+          permissions={permissionsByTeam === undefined ? undefined : (permissionsByTeam[permissionsTeam.id] ?? [])}
           onClose={() => setPermissionsTeam(null)}
           onChanged={loadTeams}
         />
@@ -519,7 +519,7 @@ export function TeamsManager({
       <DeleteTeamDialog
         team={deleting}
         memberCount={deleting ? memberCounts[deleting.id] || 0 : 0}
-        givesPermissions={givesPermissions(deleting) === true}
+        givesPermissions={givesPermissions(deleting)}
         onCancel={cancelDelete}
         onConfirm={handleDelete}
       />

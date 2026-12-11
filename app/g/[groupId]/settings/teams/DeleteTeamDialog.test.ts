@@ -38,11 +38,16 @@ const greeters = {
   display_order: 0,
 } as MemberGroup;
 
-function render(team: MemberGroup | null, memberCount: number) {
+function render(
+  team: MemberGroup | null,
+  memberCount: number,
+  { givesPermissions }: { givesPermissions: boolean | undefined } = { givesPermissions: false },
+) {
   return renderToStaticMarkup(
     createElement(DeleteTeamDialog, {
       team,
       memberCount,
+      givesPermissions,
       onCancel: () => {},
       onConfirm: async () => {},
     }),
@@ -72,6 +77,12 @@ describe("DeleteTeamDialog", () => {
     expect(render(greeters, 3)).toContain("3 members will be taken off this team.");
     expect(render(greeters, 1)).toContain("1 member will be taken off this team.");
     expect(render(greeters, 0)).toContain("No one is on this team yet.");
+  });
+
+  it("warns about permissions when the team gives them, and when that couldn't be read", () => {
+    expect(render(greeters, 3)).not.toContain("permissions");
+    expect(render(greeters, 3, { givesPermissions: true })).toContain("Its members will no longer get the permissions it gives.");
+    expect(render(greeters, 3, { givesPermissions: undefined })).toContain("If it gives permissions, its members will no longer get them.");
   });
 
   it("renders nothing until a team is chosen", () => {
