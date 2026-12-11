@@ -139,7 +139,7 @@ export async function checkConnection(creds: RecordsCredentials, fetcher: FetchL
   let status: number | undefined;
   for (const path of ROCK_REST_PATHS) {
     try {
-      const body = await getJson(creds, path, { $top: "1", $select: "Id,Guid" }, fetcher);
+      const body = await getJson(creds, path, { $top: "1", $select: "Id" }, fetcher);
       if (!Array.isArray(body)) throw new RecordsError("not_provider");
     } catch (err) {
       if (!(err instanceof RecordsError) || err.kind !== "unauthorized") throw err;
