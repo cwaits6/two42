@@ -11,11 +11,15 @@ the same rules and nothing else.
 npm run test:e2e
 ```
 
-The config builds the app (`next build && next start`) on port 3142 and runs
-against whatever Supabase the build's env points at — locally, the shared
-stack on `:54321`, whose seed is already applied. Nothing is reset. Set
-`E2E_PORT` if 3142 is taken, or `E2E_BASE_URL` to use a server that is
-already up. `npx playwright show-report` opens the last HTML report.
+The config builds the app (`next build`, then `next start` with `NODE_ENV=test`)
+on port 3142 and runs against whatever Supabase the build's env points at —
+locally, the shared stack on `:54321`, whose seed is already applied. Nothing
+is reset. Before the app it starts the fake church records server on `:54390`
+and the church records refresh function on `:54392`, the latter under Deno,
+which must be installed. Set `E2E_PORT` if 3142 is taken, `E2E_RECORDS_PORT` or
+`E2E_REFRESH_PORT` for the other two, or `E2E_BASE_URL` to use a server that is
+already up; the church records specs then need all three started the way
+`playwright.config.ts` starts them. `npx playwright show-report` opens the last HTML report.
 
 In CI the `e2e` job in `.github/workflows/test.yml` stands up an ephemeral
 stack with `npx supabase start` (the pinned CLI, never the remote project),
@@ -25,7 +29,8 @@ suite there. It runs when a change
 touches `app/`, `components/`, `lib/`, `supabase/migrations/`,
 `supabase/seed.sql`, `e2e/`, `playwright.config.ts`, `package.json`,
 `package-lock.json`, `next.config.ts`, `proxy.ts`, `instrumentation.ts`,
-`supabase/config.toml`, `scripts/start-supabase-stack.sh`, or the workflow file
+`supabase/config.toml`, `scripts/start-supabase-stack.sh`, `supabase/functions/_shared/`,
+`supabase/functions/refresh-church-records/`, `deno.lock`, or the workflow file
 itself. The job reserves the stack's ports as its first step, and that script
 retries the start once if it fails on a port bind. The browser cache also carries
 the .deb files of Chromium's system packages, so a cache hit installs them from
@@ -106,40 +111,53 @@ prayer team, through the same container in `beforeAll`; Chloe posts one request
 to the prayer team through the page. `afterAll` deletes Group B's prayer-team
 requests, turns the prayer team off, deletes the team and removes the two
 people's permissions.
-`church-records-copy.spec.ts` makes no call to any church's records: it writes a
-fixture connection (`https://records.example.test`, a dummy sealed key), Isaac's and
-Chloe's links, the church's settings (name locked, mobile phone and anniversary
-member-changeable), where Isaac's name and mobile number and Chloe's name and household
-anniversary came from, and his one-time notice through the same container in
-`beforeAll`; `afterAll` deletes the connection, which takes the rest, and the
-settings, and puts his seeded mobile number back. It needs `RECORDS_KEY_SECRET` for
-the app under test (from the environment or `.env.local`), which the CI job generates.
+The four `church-records-*.spec.ts` specs write no connection, link, setting or
+copied value themselves. Each builds a church of its own through the same
+container in `beforeAll` (`fixtures/recordsChurch.ts`: Fixture Records Church,
+seven people named for the Rock fixtures, their households and one group) and
+deletes it in `afterAll`; no seeded person or church is touched. Everything
+else happens through the app, which reads the fake church records server
+described under "The fake church records server" below. They need
+`RECORDS_KEY_SECRET` for the app under test (from the environment or
+`.env.local`), which the CI job generates. `church-records-intake.spec.ts` also
+creates a newcomer who hasn't finished setup (Ottoline Pennywhistle) and
+removes them with the church.
 
-`church-records-households.spec.ts` makes no call to any church's records either: it
-writes a fixture connection, the Mockingham household's link to a records family, the
-children switch turned on, two suggested children with fixture names (Lily and Max
-Mockingham) and two household suggestions naming seeded accounts, through the same
-container in `beforeAll`; `afterAll` deletes the child Henry adds, then the connection,
-which takes the rest, and the switch. It needs `RECORDS_KEY_SECRET` the same way.
+## The fake church records server
 
-`church-records-live.spec.ts` makes no call to any church's records either: it writes
-a fixture connection whose sealed key can't be opened, links for Isaac, Chloe and
-Henry, the birthday setting and live mode, and clears Isaac's seeded birthday, through
-the same container in `beforeAll`. Its first test answers `/api/directory/live` itself
-with a fixture birthday; the second lets the real route run, which can't open the key
-and so answers that the records aren't available; the third answers the live request
-with a 500; the fourth puts the church back in
-copy mode with two birthdays from the records and one Henry changed. `afterAll`
-deletes the connection, which takes the rest, the settings and the mode, and puts the
-three seeded birthdays back. It needs `RECORDS_KEY_SECRET` the same way.
+`records-providers/server.mjs` answers the app's requests to a church's records
+with what a real, seeded Rock answered to the same request. The recordings are
+in `records-providers/rock/recordings/`, made by the Rock runner workflow
+([`records-providers/rock/README.md`](records-providers/rock/README.md)); the
+fake holds no logic about Rock. The provider is the first label of the host
+name (`rock.records-fake.test`), so another provider is another folder of
+recordings.
 
-`church-records-intake.spec.ts` makes no call to any church's records either: it
-writes a fixture connection and the church's setting for sending new people (a
-dummy sealed write key and a fixture workflow type id), and a newcomer who hasn't
-finished setup (Owen Sharewell), through the same container in `beforeAll`. It
-never ticks the box or finishes setup, so nothing is sent. `afterAll` deletes the
-connection, which takes the setting, and the newcomer. It needs
-`RECORDS_KEY_SECRET` the same way.
+- **Matching.** A request matches a recording by method, path and query. The
+  query's keys may come in any order, and so may the operands of an OData
+  `and` or `or`; everything else is compared exactly. A reply recorded for the
+  read key is not given to the write key, and a key the fake doesn't know gets
+  what Rock answered a wrong key.
+- **An unrecorded request fails the test.** The fake answers it 501, logs
+  `records-fake UNMATCHED rock GET /api/…`, and every test in the four specs
+  fails afterwards with the method and path. If the request is right, record
+  again; if not, the app changed what it asks Rock for.
+- **The log.** Each request the fake answers is one line of the run's output,
+  `records-fake rock GET /api/People?… -> people/connect-1 (200)`, naming the
+  recording that answered. No key is logged.
+- **How the app reaches it.** Church records requests only go to public
+  addresses. The guard makes one exception, for a process whose `NODE_ENV` is
+  `test`, that has none of the hosting platforms' variables set, and only for
+  the one `.test` host named in `RECORDS_TEST_PROVIDER_HOST`, which it then
+  connects to on this machine. `playwright.config.ts` sets both for the app
+  and the refresh function it starts. The request still goes over TLS, to a
+  certificate made for the run (`e2e/.auth/records-fake/`). Never set
+  `RECORDS_TEST_PROVIDER_HOST` on a deployment; it would be ignored there, and
+  `lib/integrations/records/safeFetch.test.ts` proves that.
+- **Checks without a browser.** `node --test "e2e/records-providers/**/*.check.mjs"`
+  runs the fake's matching rules and replays the whole scenario
+  (`records-providers/rock/scenario.mjs`) against the recordings with two42's
+  own Rock code. The `e2e` job runs it first.
 
 ## Personas
 
@@ -207,10 +225,10 @@ not covered here.
 | `profile-setup.spec.ts`             | A member who hasn't finished setup is sent from sign-in and from Home, the directory, a group page and My profile to profile setup; the Gender step offers Male and Female and they skip it; with no household under their last name they add one, finish, land on Home and are no longer sent back, and their household is listed under Households with their name; they are removed in afterAll |
 | `directory-gender-filter.spec.ts`   | In `/directory` and Group B's directory, a one-group member's Male, Female and All options each show as many people as their count; Male lists only the seeded men in the group and Female only the women, someone with no gender is under All alone, and someone in another group is under none; nothing is written |
 | `supper-club.spec.ts`               | A guest at a published table sees their own host's address and not another table's; on Home they see their next supper, with their host's address and what they bring and nothing of another table's, while a member of the group at no table and a member of a group with the Supper club off see no supper on Home, nor does anyone once it is turned off; the group calendar shows no supper; their calendar link carries their own supper's address and not another table's, privately, and once reset the old link returns nothing; a guest sees what their own party brings and not another table's; a member of the group at no table sees no address; a waitlisted party sees no table, no address and no list; someone outside the group gets a 404; Supper club is in the menu only of the group that turned it on, and turned off the page is a 404 while the rotation is kept |
-| `church-records-copy.spec.ts`       | A member whose church copied their details sees the one-time notice until Got it, and never again after a reload; a locked name shows as text with "Managed by your church" and no First name or Last name field; a mobile number they changed shows "Changed in two42" and Use your church's value puts the church's number back, labelled "From your church's records"; a household's primary sees their linked spouse's locked name as "Managed by your church" with no First name field on the edit sheet, and "From your church's records" under the household's anniversary |
-| `church-records-households.spec.ts` | At 390 and 1280 wide, a household's primary and spouse each see the children the church's records suggest for their household, with the birthday and no year, while someone in another household sees none; the primary's Add to household puts the child among the household's people with no birth year stored, and after a reload they aren't suggested again; the spouse's Dismiss leaves the child dismissed and gone after a reload; with the children switch off, a suggestion still stored shows to nobody; the church admin sees the household suggestions under Ready to confirm and Check first, named from two42 only, and the switch on |
-| `church-records-live.spec.ts`       | In a church that shows details live, a member's card shows their birthday from the church's records with Don't show, and Birthdays lists them under that month, from one live request; with the records unreachable the directory still loads, their card shows "Birthday — Not available right now", Birthdays says "Birthdays from your church's records: Not available right now" and still lists a birthday the member entered in two42; when the live request itself fails, the card says "Details from your church's records: Not available right now" and Birthdays says it too, rather than showing no details; a church admin choosing Live is told "This removes 2 details copied from your church's records.", and after confirming the two are gone and the one a member changed stays |
-| `church-records-intake.spec.ts`     | With sending new people on, profile setup's Contact step offers Share my details with the church's office unticked, under the church's name; with it off, there is no box |
+| `church-records-copy.spec.ts`       | A church admin connects Rock, sees six people ready to link and one to check first with two possible matches, links the six, locks the name, lets members change mobile phone and anniversary, and refreshes; the refresh function then reads the same Rock with nothing new to copy. A linked member sees the one-time notice until Got it, and never again after a reload; a locked name shows as text with "Managed by your church" and no First name or Last name field; a mobile number they changed shows "Changed in two42" and Use your church's value puts the church's number back, labelled "From your church's records"; a household's primary sees their linked spouse's locked name as "Managed by your church" with no First name field on the edit sheet, and "From your church's records" under the household's anniversary. The fake records server answered every request |
+| `church-records-households.spec.ts` | At 390 and 1280 wide the church admin sees the household suggestions under Ready to confirm and Check first, named from two42 only; they confirm the ready ones and turn on suggested children, which the next refresh reads from Rock. A household's primary and spouse each see the children the church's records suggest for their household, with the birthday and no year, while someone in another household sees none; with the children switch off, a suggestion still stored shows to nobody; the primary's Add to household puts the child among the household's people with no birth year stored, they aren't suggested again after a reload, and the refresh function then fetches the child's photo from Rock; the spouse's Dismiss leaves the child dismissed and gone after a reload |
+| `church-records-live.spec.ts`       | A church admin choosing Live is told how many details copied from the church's records it removes, and after confirming they are gone and the one a member changed stays. In a church that shows details live, a member's card shows their birthday from the church's records with Don't show, and Birthdays lists them under that month, read from the fake Rock at that moment; with the records unreachable the directory still loads, their card shows "Birthday — Not available right now" and Birthdays says so too; when the live request itself fails, the card says "Details from your church's records: Not available right now" rather than showing no details |
+| `church-records-intake.spec.ts`     | While the church sends nobody, profile setup's Contact step has no consent box; the church admin turns on sending new people with a write key and a workflow type the fake Rock lists; a person joining then sees Share my details with the church's office unticked, under the church's name, ticks it and finishes setup, and the fake Rock receives one workflow entry; the church admin sees one person sent |
 
 ## Adding a spec
 

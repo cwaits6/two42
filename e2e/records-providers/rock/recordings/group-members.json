@@ -1,7 +1,7 @@
 {
   "provider": "rock",
-  "rockVersion": "stand-in",
-  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
   "exchanges": [
     {
       "name": "connect-5",
@@ -23,7 +23,7 @@
       "method": "GET",
       "path": "/api/GroupMembers",
       "query": {
-        "$filter": "(GroupId eq 327 or GroupId eq 351 or GroupId eq 354 or GroupId eq 359) and IsArchived eq false",
+        "$filter": "(GroupId eq 143 or GroupId eq 155 or GroupId eq 157 or GroupId eq 159) and IsArchived eq false",
         "$select": "GroupId,PersonId,GroupMemberStatus",
         "$orderby": "Id",
         "$top": "500",
@@ -33,44 +33,44 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "GroupId": 327,
-          "PersonId": 326,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 63,
+          "GroupId": 143
         },
         {
-          "GroupId": 327,
-          "PersonId": 329,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 64,
+          "GroupId": 143
         },
         {
-          "GroupId": 327,
-          "PersonId": 331,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 65,
+          "GroupId": 143
         },
         {
-          "GroupId": 327,
-          "PersonId": 333,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 66,
+          "GroupId": 143
         },
         {
-          "GroupId": 351,
-          "PersonId": 350,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 72,
+          "GroupId": 155
         },
         {
-          "GroupId": 354,
-          "PersonId": 353,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 73,
+          "GroupId": 157
         },
         {
-          "GroupId": 359,
-          "PersonId": 358,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 75,
+          "GroupId": 159
         },
         {
-          "GroupId": 359,
-          "PersonId": 356,
-          "GroupMemberStatus": 1
+          "GroupMemberStatus": 1,
+          "PersonId": 74,
+          "GroupId": 159
         }
       ],
       "dropped": 0

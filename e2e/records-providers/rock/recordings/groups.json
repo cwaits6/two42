@@ -1,7 +1,7 @@
 {
   "provider": "rock",
-  "rockVersion": "stand-in",
-  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
   "exchanges": [
     {
       "name": "connect-4",
@@ -24,7 +24,7 @@
       "path": "/api/Groups",
       "query": {
         "$expand": "GroupLocations",
-        "$filter": "Id eq 327 or Id eq 351 or Id eq 354 or Id eq 359",
+        "$filter": "Id eq 143 or Id eq 155 or Id eq 157 or Id eq 159",
         "$select": "Id,GroupLocations/LocationId,GroupLocations/GroupLocationTypeValueId,GroupLocations/IsMailingLocation",
         "$top": "4"
       },
@@ -32,30 +32,30 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "Id": 327,
+          "Id": 143,
           "GroupLocations": []
         },
         {
-          "Id": 351,
+          "Id": 155,
           "GroupLocations": [
             {
-              "LocationId": 382,
-              "GroupLocationTypeValueId": 308,
-              "IsMailingLocation": false
+              "IsMailingLocation": false,
+              "GroupLocationTypeValueId": 19,
+              "LocationId": 50
             },
             {
-              "LocationId": 384,
-              "GroupLocationTypeValueId": 308,
-              "IsMailingLocation": true
+              "IsMailingLocation": true,
+              "GroupLocationTypeValueId": 19,
+              "LocationId": 51
             }
           ]
         },
         {
-          "Id": 354,
+          "Id": 157,
           "GroupLocations": []
         },
         {
-          "Id": 359,
+          "Id": 159,
           "GroupLocations": []
         }
       ],

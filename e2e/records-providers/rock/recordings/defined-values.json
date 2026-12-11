@@ -1,7 +1,7 @@
 {
   "provider": "rock",
-  "rockVersion": "stand-in",
-  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
   "exchanges": [
     {
       "name": "connect-3",
@@ -16,7 +16,7 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "Id": 300
+          "Id": 1
         }
       ],
       "dropped": 0
@@ -34,12 +34,12 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "Id": 300,
-          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e"
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e",
+          "Id": 1
         },
         {
-          "Id": 302,
-          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4"
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4",
+          "Id": 4
         }
       ],
       "dropped": 0
@@ -57,16 +57,20 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "Id": 300,
-          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e"
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e",
+          "Id": 1
         },
         {
-          "Id": 302,
-          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4"
+          "Guid": "2cc66d5a-f61c-4b74-9af9-590a9847c13c",
+          "Id": 136
         },
         {
-          "Id": 306,
-          "Guid": "407e7e45-7b2e-4fcd-9605-ecb1339f2453"
+          "Guid": "407e7e45-7b2e-4fcd-9605-ecb1339f2453",
+          "Id": 12
+        },
+        {
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4",
+          "Id": 4
         }
       ],
       "dropped": 0
@@ -84,24 +88,24 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "Id": 300,
-          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e"
+          "Guid": "5fe5a540-7d9f-433e-b47e-4229d1472248",
+          "Id": 143
         },
         {
-          "Id": 302,
-          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4"
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e",
+          "Id": 1
         },
         {
-          "Id": 305,
-          "Guid": "5fe5a540-7d9f-433e-b47e-4229d1472248"
+          "Guid": "8c52e53c-2a66-435a-ae6e-5ee307d9a0dc",
+          "Id": 19
         },
         {
-          "Id": 307,
-          "Guid": "aa8732fb-2cea-4c76-8d6d-6aaa2c6a4303"
+          "Guid": "aa8732fb-2cea-4c76-8d6d-6aaa2c6a4303",
+          "Id": 13
         },
         {
-          "Id": 308,
-          "Guid": "8c52e53c-2a66-435a-ae6e-5ee307d9a0dc"
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4",
+          "Id": 4
         }
       ],
       "dropped": 0

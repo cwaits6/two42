@@ -1,7 +1,7 @@
 {
   "provider": "rock",
-  "rockVersion": "stand-in",
-  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
   "exchanges": [
     {
       "name": "connect-6",
@@ -14,12 +14,8 @@
       },
       "status": 200,
       "contentType": "application/json; charset=utf-8",
-      "json": [
-        {
-          "Id": 382
-        }
-      ],
-      "dropped": 0
+      "json": [],
+      "dropped": 1
     },
     {
       "name": "refresh-first-10",
@@ -27,7 +23,7 @@
       "method": "GET",
       "path": "/api/Locations",
       "query": {
-        "$filter": "Id eq 384",
+        "$filter": "Id eq 51",
         "$select": "Id,Street1,Street2,City,State,PostalCode,Country",
         "$top": "1"
       },
@@ -35,13 +31,13 @@
       "contentType": "application/json; charset=utf-8",
       "json": [
         {
-          "Id": 384,
-          "Street1": "400 Example Avenue Unit 7",
-          "Street2": null,
-          "City": "Sampleton",
-          "State": "AZ",
+          "Country": "US",
           "PostalCode": "85002",
-          "Country": "US"
+          "State": "AZ",
+          "City": "Sampleton",
+          "Street2": null,
+          "Street1": "400 Example Avenue Unit 7",
+          "Id": 51
         }
       ],
       "dropped": 0

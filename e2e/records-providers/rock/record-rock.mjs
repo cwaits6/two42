@@ -114,6 +114,9 @@ function recordingFetch({ baseUrl, keys, ids, fetcher }) {
       contentType,
     };
     const file = fileOf(path);
+    // What two42 is handed: the reply as it is kept, so a list Rock pages
+    // through its sample data is walked here exactly as the replay walks it.
+    let kept = bytes;
     if (contentType.startsWith("image/")) exchange.base64 = Buffer.from(bytes).toString("base64");
     else {
       const text = new TextDecoder().decode(bytes);
@@ -122,12 +125,13 @@ function recordingFetch({ baseUrl, keys, ids, fetcher }) {
       else if (Array.isArray(parsed.value)) {
         exchange.json = parsed.value.filter((row) => isFixtureRow(path, row, ids));
         exchange.dropped = parsed.value.length - exchange.json.length;
+        kept = new TextEncoder().encode(JSON.stringify(exchange.json));
       } else exchange.json = parsed.value;
     }
     // The first reply to a request is the one kept: the same request is the same recording.
     const id = `${exchange.key} ${method} ${path} ${JSON.stringify(Object.entries(exchange.query).sort())}`;
     if (!exchanges.has(id)) exchanges.set(id, { file, exchange });
-    return new Response(response.status === 204 || response.status === 304 ? null : bytes, {
+    return new Response(response.status === 204 || response.status === 304 ? null : kept, {
       status: response.status,
       headers: contentType ? { "content-type": contentType } : {},
     });
