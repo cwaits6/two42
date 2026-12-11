@@ -16,6 +16,7 @@ import { permissionsChanges, permissionsSaved } from "./peopleChanges";
 import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
 import { sourcesDetail, splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
+import { toolbarIcon } from "@/ui/Icon";
 
 const NEW = "new";
 
@@ -75,7 +76,7 @@ export function Permissions() {
     <>
       <Stack.Screen options={{ title: "Permissions" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
       </Stack.Toolbar>
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>

@@ -13,6 +13,7 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import {  } from "@/ui/Icon";
 
 export default function Profile() {
   const router = useRouter();
@@ -91,7 +92,7 @@ export default function Profile() {
                 onPress={() => router.push("/profile/preview" as Href)}
               />
               <Row
-                icon="house"
+                icon="home"
                 label="Household"
                 detail={data.household?.family_name ?? null}
                 onPress={() => router.push("/profile/household" as Href)}

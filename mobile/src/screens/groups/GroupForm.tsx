@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useState } from "react";
 
 import { useMember, useViewer } from "@/member/MemberContext";
@@ -34,7 +34,7 @@ function LeaderPicker({ leaderId, onChoose }: { leaderId: string; onChoose: (id:
   const viewer = useViewer();
   const { state, reload } = useLoad(() => backend.leaderChoices(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
-  const check = <SymbolView name="checkmark" size={18} tintColor={colors.clayText} />;
+  const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
   const own = displayName({ first_name: viewer.firstName, preferred_name: viewer.preferredName, last_name: viewer.lastName, suffix: viewer.suffix });
   const choices = state.status === "ready" ? state.data : [];
   const chosen = choices.find((choice) => choice.id === leaderId)?.name ?? own;

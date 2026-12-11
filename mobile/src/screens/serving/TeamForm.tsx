@@ -1,6 +1,6 @@
 import { ColorPicker, Host } from "@expo/ui/swift-ui";
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 
@@ -224,7 +224,7 @@ function TeamFields({
           <View style={styles.iconHead}>
             <Text variant="bodyStrong">Icon</Text>
             <Text variant="callout" color={colors.muted}>
-              {icon.symbol ? icon.label : `${icon.label}, chosen on the web`}
+              {icon.icon ? icon.label : `${icon.label}, chosen on the web`}
             </Text>
           </View>
           <View style={styles.icons}>
@@ -242,7 +242,7 @@ function TeamFields({
                   style={[styles.icon, chosen && styles.iconChosen]}
                   testID={`team-icon-${choice.name}`}
                 >
-                  <SymbolView name={choice.symbol} size={22} tintColor={chosen ? colors.onEspresso : colors.clayText} />
+                  <Icon name={choice.icon} size={22} tintColor={chosen ? colors.onEspresso : colors.clayText} />
                 </Pressable>
               );
             })}

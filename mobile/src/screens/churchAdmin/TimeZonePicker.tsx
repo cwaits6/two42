@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
@@ -29,7 +29,7 @@ function ZoneRow({ option, chosen, disabled, onPress }: { option: TimeZoneOption
       <Text variant="body" style={styles.label}>
         {option.label}
       </Text>
-      {chosen ? <SymbolView name="checkmark" size={18} tintColor={colors.clayText} /> : null}
+      {chosen ? <Icon name="check" size={18} tintColor={colors.clayText} /> : null}
     </Pressable>
   );
 }

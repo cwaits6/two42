@@ -10,6 +10,7 @@ import { openWeb } from "@/shared/openWeb";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
 import { appearance } from "@/theme/appearanceChoice";
+import { useToolbarIconsLoaded } from "@/ui/Icon";
 import { useStackOptions } from "@/ui/stackOptions";
 
 void SplashScreen.preventAutoHideAsync();
@@ -19,6 +20,7 @@ export default function RootLayout() {
   const state = useStore(session);
   const options = useStackOptions();
   const [appearanceRead, setAppearanceRead] = useState(false);
+  const toolbarIconsLoaded = useToolbarIconsLoaded();
 
   // The splash stays up until the saved choice is applied, so the app never opens in the other mode.
   useEffect(() => {
@@ -34,7 +36,7 @@ export default function RootLayout() {
   }, []);
 
   // Text falls back to the system font when a bundled font fails to load.
-  const ready = (fontsLoaded || fontError !== null) && state.status !== "loading" && appearanceRead;
+  const ready = (fontsLoaded || fontError !== null) && state.status !== "loading" && appearanceRead && toolbarIconsLoaded;
   useEffect(() => {
     if (!ready) return;
     void SplashScreen.hideAsync();

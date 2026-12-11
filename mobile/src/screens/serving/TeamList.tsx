@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 
 import type { ServingRosterMember } from "@/data/servingBackend";
@@ -77,7 +77,7 @@ function Team({ card, selected, onOpen }: { card: TeamCard; selected: boolean; o
             </Text>
           ))}
         </View>
-        {card.opens ? <SymbolView name="chevron.right" size={14} tintColor={colors.muted} /> : null}
+        {card.opens ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
       </AdaptiveRow>
       {card.members.length > 0 || card.showEmptyRoster ? <Roster members={card.members} /> : null}
     </>

@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -19,8 +19,8 @@ export function NoticeCard({ notice, onOpen }: { notice: HomeNotice; onOpen: (op
       style={({ pressed }) => [styles.card, adaptiveRowStyle(stacked), pressed && styles.pressed]}
       testID={`home-notice-${notice.kind}`}
     >
-      <SymbolView
-        name={notice.kind === "skipped" ? "calendar.badge.minus" : "mappin.and.ellipse"}
+      <Icon
+        name={notice.kind === "skipped" ? "calendarSkipped" : "location"}
         size={24}
         tintColor={colors.marigoldText}
       />

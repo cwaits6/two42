@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 
 import { requestsWaiting } from "@/shared/requestsWaiting";
 import { colors } from "@/theme/tokens";
@@ -12,7 +12,7 @@ export function ChurchToDoRow({ waiting, onOpen }: { waiting: number; onOpen: (t
     <Row
       label="Church requests"
       detail={requestsWaiting(waiting)}
-      leading={<SymbolView name="building.columns" size={22} tintColor={colors.clayText} />}
+      leading={<Icon name="church" size={22} tintColor={colors.clayText} />}
       onPress={() => onOpen({ app: REQUESTS_ROUTE, anchored: true })}
       testID="todo-church-requests"
     />

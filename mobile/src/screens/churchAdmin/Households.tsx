@@ -19,6 +19,7 @@ import { AdminOnly } from "./AdminOnly";
 import { HouseholdDetail } from "./HouseholdDetail";
 import { householdNotice } from "./householdNotice";
 import { addressLine, searchHouseholds } from "./householdRules";
+import { toolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/profile/admin/households";
 
@@ -119,7 +120,7 @@ function List() {
         }}
       />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add household" onPress={add} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add household" onPress={add} />
       </Stack.Toolbar>
       <Screen
         onRefresh={() => {

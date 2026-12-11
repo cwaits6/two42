@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -22,7 +22,7 @@ function Ask({ card, onOpen }: { card: ServingCard; onOpen: () => void }) {
         <Text variant="heading">{card.title}</Text>
         <AdaptiveRow style={styles.signedUp}>
           <View style={styles.status}>
-            <SymbolView name="checkmark.circle.fill" size={20} tintColor={colors.success} />
+            <Icon name="checkCircleFilled" size={20} tintColor={colors.success} />
             <Text variant="bodyStrong">You’re signed up</Text>
           </View>
           <Button kind="plain" label="See open dates" onPress={onOpen} />

@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 
@@ -72,7 +72,7 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
             key={row.key}
             label={row.title}
             detail={row.detail}
-            leading={<SymbolView name={TODO_ICONS[row.kind]} size={22} tintColor={colors.clayText} />}
+            leading={<Icon name={TODO_ICONS[row.kind]} size={22} tintColor={colors.clayText} />}
             onPress={() => openRow(toDoTarget(row, group.groupId))}
             testID={`todo-${row.key}`}
           />

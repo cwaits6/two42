@@ -23,6 +23,7 @@ import { Notice } from "../Notice";
 import { supperSession, type PageNotice } from "../supperSession";
 import { MoreButton, openMenu, Warning } from "./parts";
 import { removePartyCopy, rotationPage, type RotationPageView } from "./rotationPage";
+import { toolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/group/supper-club/rotation/[rotationId]";
 
@@ -298,15 +299,15 @@ function RotationMenu({
   if (!edit && !end && !page.actions.delete) return null;
   return (
     <Stack.Toolbar placement="right">
-      <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Rotation actions" disabled={busy}>
+      <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Rotation actions" disabled={busy}>
         {edit ? (
-          <Stack.Toolbar.MenuAction icon="pencil" onPress={() => go(`rotation-form?rotationId=${rotationId}`)}>
+          <Stack.Toolbar.MenuAction icon={toolbarIcon("edit")} onPress={() => go(`rotation-form?rotationId=${rotationId}`)}>
             Edit rotation
           </Stack.Toolbar.MenuAction>
         ) : null}
         {end ? (
           <Stack.Toolbar.MenuAction
-            icon="flag.checkered"
+            icon={toolbarIcon("finish")}
             onPress={() =>
               confirm(
                 "End this rotation?",
@@ -322,7 +323,7 @@ function RotationMenu({
         ) : null}
         {page.actions.delete ? (
           <Stack.Toolbar.MenuAction
-            icon="trash"
+            icon={toolbarIcon("delete")}
             destructive
             onPress={() =>
               confirm("Delete this rotation?", "Its dates go with it. This can't be undone.", "Delete rotation", true, async () => {

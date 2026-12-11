@@ -18,6 +18,7 @@ import { Row } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { toolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/announcements";
 
@@ -64,7 +65,7 @@ export default function Announcements() {
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           hidden={!manages}
-          icon="plus"
+          icon={toolbarIcon("add")}
           accessibilityLabel="Add announcement"
           onPress={() => router.push(`${base}/new` as Href)}
         />
@@ -77,7 +78,7 @@ export default function Announcements() {
         {manages ? (
           <Card>
             <Row
-              icon="doc.text"
+              icon="document"
               label="Drafts and scheduled"
               detail={drafts ? (drafts.length === 1 ? "1 announcement" : `${drafts.length} announcements`) : null}
               onPress={() => router.push(`${base}/drafts` as Href)}

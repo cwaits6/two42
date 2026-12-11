@@ -9,6 +9,7 @@ import { Text } from "@/ui/Text";
 
 import type { CelebrationRow, HomeOpen, WeekReply, WeekRow } from "./groupHome";
 import { ReplyButtons } from "./ReplyButtons";
+import {  } from "@/ui/Icon";
 
 /** The key a row's reply is saved and matched under. */
 export const replyId = (reply: Pick<WeekReply, "eventId" | "date">) => `${reply.eventId}|${reply.date}`;
@@ -103,7 +104,7 @@ export function WeekRows({
           {celebrations.map((row) => (
             <Row
               key={row.kind}
-              icon={row.kind === "birthday" ? "birthday.cake" : "heart"}
+              icon={row.kind === "birthday" ? "birthday" : "heart"}
               label={row.title}
               detail={row.names}
               accessibilityHint="Opens the Directory"

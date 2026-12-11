@@ -1,0 +1,106 @@
+import { render } from "@testing-library/react-native";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { Icon, ICONS, tabIcon, toolbarIcon, toolbarIcons } from "./Icon";
+
+const mockSymbolView = jest.fn((_props: unknown) => null);
+const mockMaterialImage = jest.fn(async (symbol: string, size: number, _color: string) => ({ uri: `material:${symbol}:${size}` }));
+jest.mock("expo-symbols", () => ({
+  SymbolView: (props: unknown) => mockSymbolView(props),
+  unstable_getMaterialSymbolSourceAsync: (symbol: string, size: number, color: string) => mockMaterialImage(symbol, size, color),
+}));
+
+// The package's `exports` hides the table, so it is read by path.
+const MATERIAL_SYMBOLS = new Set(
+  Object.keys(
+    JSON.parse(readFileSync(join(dirname(require.resolve("expo-symbols/package.json")), "build/android/symbols.json"), "utf8")) as Record<string, number>,
+  ),
+);
+
+type Row = { ios?: string; android?: string };
+
+/** The icon names the app can't draw on one of its platforms. */
+function incomplete(table: Record<string, Row>): string[] {
+  return Object.entries(table).flatMap(([name, row]) => [
+    ...(row.ios ? [] : [`${name}: no iPhone symbol`]),
+    ...(row.android && MATERIAL_SYMBOLS.has(row.android) ? [] : [`${name}: no Android symbol`]),
+  ]);
+}
+
+describe("the icon table", () => {
+  it("gives every name an iPhone symbol and an Android symbol that exists", () => {
+    expect(incomplete(ICONS)).toEqual([]);
+  });
+
+  it("fails a name missing either symbol, or naming an Android symbol that doesn't exist", () => {
+    expect(
+      incomplete({
+        add: ICONS.add,
+        noAndroid: { ios: "plus" },
+        noIphone: { android: "add" },
+        emptyIphone: { ios: "", android: "add" },
+        unknownAndroid: { ios: "plus", android: "not_a_symbol" },
+      }),
+    ).toEqual(["noAndroid: no Android symbol", "noIphone: no iPhone symbol", "emptyIphone: no iPhone symbol", "unknownAndroid: no Android symbol"]);
+  });
+
+  it("names each icon for what it shows, not for a platform's symbol", () => {
+    expect(Object.keys(ICONS).filter((name) => !/^[a-z][A-Za-z]*$/.test(name))).toEqual([]);
+  });
+});
+
+describe("Icon", () => {
+  it("draws the name's symbols at the size and tint it is given", async () => {
+    await render(<Icon name="add" size={22} tintColor="red" />);
+    expect(mockSymbolView).toHaveBeenLastCalledWith({ name: { ios: "plus", android: "add" }, size: 22, tintColor: "red" });
+  });
+});
+
+describe("toolbarIcon", () => {
+  it("is the SF Symbol on iPhone", () => {
+    expect(toolbarIcon("add")).toBe("plus");
+    expect(toolbarIcon("more")).toBe("ellipsis");
+  });
+
+  // The build writes the platform into the code, so a test can't switch it; each platform's icons are asked for by name.
+  it("is a drawn Material Symbol on Android, once the images are loaded", async () => {
+    const android = toolbarIcons("android");
+    expect(android.needsLoad).toBe(true);
+    expect(android.icon("add")).toBeUndefined();
+    await android.load();
+    expect(android.icon("add")).toEqual({ uri: "material:add:24" });
+    expect(android.icon("more")).toEqual({ uri: "material:more_horiz:24" });
+    expect(mockMaterialImage).toHaveBeenCalledTimes(Object.keys(ICONS).length);
+  });
+
+  it("leaves out an Android icon that can't be drawn", async () => {
+    mockMaterialImage.mockRejectedValueOnce(new Error("no font"));
+    const android = toolbarIcons("android");
+    await android.load();
+    expect(android.icon("add")).toBeUndefined();
+    expect(android.icon("bell")).toEqual({ uri: "material:notifications:24" });
+  });
+
+  it("draws nothing ahead of time on iPhone", async () => {
+    mockMaterialImage.mockClear();
+    const iphone = toolbarIcons("ios");
+    expect(iphone.needsLoad).toBe(false);
+    await iphone.load();
+    expect(mockMaterialImage).not.toHaveBeenCalled();
+    expect(iphone.icon("delete")).toBe("trash");
+  });
+});
+
+describe("tabIcon", () => {
+  it("names both platforms' symbols", () => {
+    expect(tabIcon("calendar")).toEqual({ sf: "calendar", md: "calendar_today" });
+  });
+
+  it("names the chosen tab's symbols when it has its own icon", () => {
+    expect(tabIcon("home", "homeFilled")).toEqual({
+      sf: { default: "house", selected: "house.fill" },
+      md: { default: "home", selected: "home" },
+    });
+  });
+});

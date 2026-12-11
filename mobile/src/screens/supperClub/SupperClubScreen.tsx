@@ -21,6 +21,7 @@ import { SupperCard } from "./SupperCard";
 import { supperPage, type SupperPage, type WithdrawCopy } from "./supperPage";
 import { supperSession } from "./supperSession";
 import { formTitle, signUpSetup } from "./supperSignUp";
+import {  } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/group/supper-club";
 
@@ -196,7 +197,7 @@ export function SupperClubScreen() {
             <RowGroup>
               {page.kind !== "none" ? (
                 <Row
-                  icon="gearshape"
+                  icon="settings"
                   label="Manage rotation"
                   onPress={() => router.push(`${base}/rotation/${page.header.rotationId}` as Href)}
                   testID="supper-manage"
@@ -204,14 +205,14 @@ export function SupperClubScreen() {
               ) : null}
               {read.rotation?.status === "ended" ? (
                 <Row
-                  icon="arrow.forward.circle"
+                  icon="next"
                   label="Start next rotation"
                   onPress={() => router.push(`${base}/rotation-form?from=${read.rotation!.id}` as Href)}
                 />
               ) : null}
               {!read.rotation || read.rotation.status === "ended" ? (
                 <Row
-                  icon="plus"
+                  icon="add"
                   label="Add rotation"
                   onPress={() => router.push(`${base}/rotation-form` as Href)}
                   testID="supper-add-rotation"

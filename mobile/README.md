@@ -578,6 +578,38 @@ app is open, with no render. The palette and its contrast table are in
 - `white` is for text on a Clay fill or a group's color; text on an `espresso`
   fill uses `onEspresso`, and a text field's ground is `field`.
 
+## Icons
+
+Every icon is drawn through `src/ui/Icon.tsx`, with one plain name per icon
+(`add`, `edit`, `calendar`, `people`). Its `ICONS` table gives each name the SF
+Symbol an iPhone shows and the Material Symbol an Android phone shows. Android
+draws the Material Symbols font that `expo-symbols` already ships, loaded when
+the app runs, so the table needs no other package and no rebuild.
+
+| Where | Use |
+| --- | --- |
+| On a screen, and `Row`'s `icon` | `<Icon name="add" size={22} tintColor={colors.clayText} />`, `<Row icon="add" />` |
+| A `Stack.Toolbar` button, menu or menu action | `icon={toolbarIcon("add")}` |
+| A tab | `<NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />` |
+
+To add an icon:
+
+1. Pick a plain name for what the icon shows or does, never a platform's
+   symbol name. A filled version is its own name (`home`, `homeFilled`).
+2. Find the SF Symbol in Apple's SF Symbols app and the Material Symbol at
+   [fonts.google.com/icons](https://fonts.google.com/icons). Material Symbols
+   come in one outlined style here, so a filled name takes its outline's symbol.
+3. Add the row to `ICONS`, in alphabetical order:
+   `inbox: { ios: "tray", android: "inbox" }`.
+
+`npm run typecheck` refuses a symbol name either platform doesn't have, and
+`src/ui/Icon.test.tsx` fails a name missing either symbol. Lint refuses an
+`expo-symbols` import anywhere but `src/ui/Icon.tsx`, and
+`src/ui/iconUse.test.ts` fails a toolbar or tab that names a symbol itself,
+which lint can't see because the router takes those names with no import.
+
+The Prayer tab's icon is a drawn image (below), the same on both platforms.
+
 ## Drawn images
 
 `scripts/app-images.swift` draws the images no SF Symbol gives as is: the

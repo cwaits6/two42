@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, toolbarIcon } from "@/ui/Icon";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -119,11 +119,11 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
   if (placement === "header") {
     return (
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Event actions">
-          <Stack.Toolbar.MenuAction icon="pencil" onPress={edit}>
+        <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Event actions">
+          <Stack.Toolbar.MenuAction icon={toolbarIcon("edit")} onPress={edit}>
             Edit event
           </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction icon="trash" destructive onPress={remove}>
+          <Stack.Toolbar.MenuAction icon={toolbarIcon("delete")} destructive onPress={remove}>
             Delete event
           </Stack.Toolbar.MenuAction>
         </Stack.Toolbar.Menu>
@@ -146,7 +146,7 @@ export function EventManage({ event, occurrence, placement }: { event: Event; oc
       style={({ pressed }) => [styles.more, pressed && styles.pressed]}
       testID="event-actions"
     >
-      <SymbolView name="ellipsis.circle" size={24} tintColor={colors.clayText} />
+      <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
     </Pressable>
   );
 }

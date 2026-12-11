@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView, type SFSymbol } from "expo-symbols";
+import { Icon, type IconName } from "./Icon";
 
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 
@@ -24,7 +24,7 @@ export function Row({
 }: {
   label: string;
   detail?: string | null;
-  icon?: SFSymbol;
+  icon?: IconName;
   leading?: ReactNode;
   trailing?: ReactNode;
   onPress?: () => void;
@@ -41,7 +41,7 @@ export function Row({
     <>
       <AdaptiveRow style={styles.main}>
         {leading}
-        {icon ? <SymbolView name={icon} size={22} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
+        {icon ? <Icon name={icon} size={22} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
         <View style={styles.text}>
           <Text variant="body" color={destructive ? colors.danger : colors.espresso}>
             {label}
@@ -54,7 +54,7 @@ export function Row({
         </View>
       </AdaptiveRow>
       {trailing}
-      {onPress && !trailing ? <SymbolView name="chevron.right" size={14} tintColor={colors.muted} /> : null}
+      {onPress && !trailing ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
     </>
   );
   if (!onPress)

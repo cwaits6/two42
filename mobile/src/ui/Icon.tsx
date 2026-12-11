@@ -1,0 +1,156 @@
+import {
+  SymbolView,
+  unstable_getMaterialSymbolSourceAsync,
+  type AndroidSymbol,
+  type SFSymbol,
+  type SymbolViewProps,
+} from "expo-symbols";
+import { useEffect, useState } from "react";
+import { Platform, type ImageSourcePropType } from "react-native";
+
+type Symbols = { ios: SFSymbol; android: AndroidSymbol };
+
+/**
+ * Every icon the app draws: the SF Symbol an iPhone shows and the Material Symbol an Android phone
+ * shows. Material Symbols come in one outlined style, so a filled name shares its outline's symbol.
+ */
+export const ICONS = {
+  add: { ios: "plus", android: "add" },
+  bell: { ios: "bell", android: "notifications" },
+  bellBadge: { ios: "bell.badge", android: "notifications_unread" },
+  birthday: { ios: "birthday.cake", android: "cake" },
+  book: { ios: "book", android: "menu_book" },
+  calendar: { ios: "calendar", android: "calendar_today" },
+  calendarAdd: { ios: "calendar.badge.plus", android: "calendar_add_on" },
+  calendarSkipped: { ios: "calendar.badge.minus", android: "event_busy" },
+  car: { ios: "car", android: "directions_car" },
+  chart: { ios: "chart.bar", android: "bar_chart" },
+  check: { ios: "checkmark", android: "check" },
+  checkbox: { ios: "square", android: "check_box_outline_blank" },
+  checkboxChecked: { ios: "checkmark.square.fill", android: "check_box" },
+  checkCircle: { ios: "checkmark.circle", android: "check_circle" },
+  checkCircleFilled: { ios: "checkmark.circle.fill", android: "check_circle" },
+  chevronDown: { ios: "chevron.down", android: "keyboard_arrow_down" },
+  chevronLeft: { ios: "chevron.left", android: "chevron_left" },
+  chevronRight: { ios: "chevron.right", android: "chevron_right" },
+  chevronUp: { ios: "chevron.up", android: "keyboard_arrow_up" },
+  child: { ios: "figure.and.child.holdinghands", android: "child_care" },
+  church: { ios: "building.columns", android: "church" },
+  circle: { ios: "circle", android: "radio_button_unchecked" },
+  close: { ios: "xmark", android: "close" },
+  coffee: { ios: "cup.and.saucer", android: "coffee" },
+  cross: { ios: "cross", android: "health_cross" },
+  delete: { ios: "trash", android: "delete" },
+  dining: { ios: "fork.knife", android: "restaurant" },
+  document: { ios: "doc.text", android: "description" },
+  edit: { ios: "pencil", android: "edit" },
+  email: { ios: "envelope", android: "mail" },
+  eye: { ios: "eye", android: "visibility" },
+  finish: { ios: "flag.checkered", android: "sports_score" },
+  flag: { ios: "flag", android: "flag" },
+  gift: { ios: "gift", android: "redeem" },
+  globe: { ios: "globe", android: "language" },
+  graduation: { ios: "graduationcap", android: "school" },
+  grid: { ios: "square.grid.2x2", android: "grid_view" },
+  gridFilled: { ios: "square.grid.2x2.fill", android: "grid_view" },
+  handRaised: { ios: "hand.raised", android: "front_hand" },
+  handshake: { ios: "hands.clap", android: "handshake" },
+  heart: { ios: "heart", android: "favorite" },
+  help: { ios: "questionmark.circle", android: "help" },
+  home: { ios: "house", android: "home" },
+  homeFilled: { ios: "house.fill", android: "home" },
+  inbox: { ios: "tray", android: "inbox" },
+  info: { ios: "info.circle", android: "info" },
+  key: { ios: "key", android: "key" },
+  leaders: { ios: "person.badge.key", android: "manage_accounts" },
+  link: { ios: "link", android: "link" },
+  location: { ios: "mappin.and.ellipse", android: "location_on" },
+  lock: { ios: "lock", android: "lock" },
+  megaphone: { ios: "megaphone", android: "campaign" },
+  more: { ios: "ellipsis", android: "more_horiz" },
+  moreCircle: { ios: "ellipsis.circle", android: "pending" },
+  music: { ios: "music.note", android: "music_note" },
+  next: { ios: "arrow.forward.circle", android: "arrow_circle_right" },
+  people: { ios: "person.2", android: "group" },
+  peopleFilled: { ios: "person.2.fill", android: "group" },
+  peopleThree: { ios: "person.3", android: "groups" },
+  person: { ios: "person.crop.circle", android: "account_circle" },
+  personAdd: { ios: "person.badge.plus", android: "person_add" },
+  personCircleAdd: { ios: "person.crop.circle.badge.plus", android: "group_add" },
+  phone: { ios: "phone", android: "call" },
+  photo: { ios: "photo", android: "image" },
+  play: { ios: "play.fill", android: "play_arrow" },
+  playCircle: { ios: "play.circle", android: "play_circle" },
+  search: { ios: "magnifyingglass", android: "search" },
+  series: { ios: "square.stack", android: "stacks" },
+  settings: { ios: "gearshape", android: "settings" },
+  share: { ios: "square.and.arrow.up", android: "share" },
+  shield: { ios: "shield", android: "shield" },
+  signOut: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
+  sprout: { ios: "leaf", android: "eco" },
+  star: { ios: "star", android: "star" },
+  sun: { ios: "sun.max", android: "sunny" },
+  tag: { ios: "tag", android: "label" },
+  video: { ios: "play.rectangle", android: "smart_display" },
+} as const satisfies Record<string, Symbols>;
+
+export type IconName = keyof typeof ICONS;
+
+/** One of the app's icons, drawn with the phone's own symbol set. */
+export function Icon({ name, ...rest }: { name: IconName } & Pick<SymbolViewProps, "size" | "tintColor" | "style">) {
+  return <SymbolView name={ICONS[name]} {...rest} />;
+}
+
+const TOOLBAR_ICON_SIZE = 24;
+
+/**
+ * The toolbar icons of one platform. The router's toolbar takes a symbol name on iPhone but only an
+ * image on Android, and a screen asks for its icon while it renders, so Android's images are drawn
+ * before the first screen is.
+ */
+export function toolbarIcons(os: typeof Platform.OS) {
+  const images = new Map<IconName, ImageSourcePropType>();
+  let loading: Promise<void> | undefined;
+  return {
+    needsLoad: os === "android",
+    load(): Promise<void> {
+      if (os !== "android") return Promise.resolve();
+      loading ??= Promise.all(
+        (Object.keys(ICONS) as IconName[]).map(async (name) => {
+          // The toolbar tints its images, so the color drawn here is never seen.
+          const image = await unstable_getMaterialSymbolSourceAsync(ICONS[name].android, TOOLBAR_ICON_SIZE, "black").catch(() => null);
+          if (image) images.set(name, image);
+        }),
+      ).then(() => undefined);
+      return loading;
+    },
+    icon(name: IconName): SFSymbol | ImageSourcePropType | undefined {
+      return os === "android" ? images.get(name) : ICONS[name].ios;
+    },
+  };
+}
+
+const toolbar = toolbarIcons(Platform.OS);
+
+/** True once `toolbarIcon` can answer: at once on iPhone, after the images are drawn on Android. */
+export function useToolbarIconsLoaded(): boolean {
+  const [loaded, setLoaded] = useState(!toolbar.needsLoad);
+  useEffect(() => {
+    if (!loaded) void toolbar.load().then(() => setLoaded(true));
+  }, [loaded]);
+  return loaded;
+}
+
+/** The `icon` of a `Stack.Toolbar` button, menu or menu action. */
+export function toolbarIcon(name: IconName): SFSymbol | ImageSourcePropType | undefined {
+  return toolbar.icon(name);
+}
+
+/** The props of a `NativeTabs.Trigger.Icon`; `selected` is the icon the chosen tab shows instead. */
+export function tabIcon(name: IconName, selected?: IconName) {
+  if (!selected) return { sf: ICONS[name].ios, md: ICONS[name].android };
+  return {
+    sf: { default: ICONS[name].ios, selected: ICONS[selected].ios },
+    md: { default: ICONS[name].android, selected: ICONS[selected].android },
+  };
+}

@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
@@ -263,7 +263,7 @@ function EditFields({
           <RowGroup title="two42 account">
             <Row label={accountHelp} />
             <Row
-              icon="person.crop.circle.badge.plus"
+              icon="personCircleAdd"
               label={group.isLeader ? "Invite to two42 or Link to account" : "Invite to two42"}
               detail="On the web"
               onPress={() => void openWeb(`/g/${group.groupId}/directory?person=${person.id}`)}
@@ -292,7 +292,7 @@ function EditFields({
                   selected={on}
                   disabled={busy}
                   onPress={() => toggle(label.id)}
-                  trailing={on ? <SymbolView name="checkmark" size={18} tintColor={colors.clayText} /> : <></>}
+                  trailing={on ? <Icon name="check" size={18} tintColor={colors.clayText} /> : <></>}
                   testID={`member-label-${label.id}`}
                 />
               );

@@ -22,6 +22,7 @@ import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { toolbarIcon } from "@/ui/Icon";
 
 type Shown = "series" | "all" | "needs-summary";
 
@@ -125,11 +126,11 @@ export default function Lessons() {
       <Stack.Screen options={{ title: "Lessons" }} />
       {manages ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Menu icon="plus" accessibilityLabel="Add">
-            <Stack.Toolbar.MenuAction icon="play.rectangle" onPress={addLesson}>
+          <Stack.Toolbar.Menu icon={toolbarIcon("add")} accessibilityLabel="Add">
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("video")} onPress={addLesson}>
               Add lesson
             </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction icon="square.stack" onPress={addSeries}>
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("series")} onPress={addSeries}>
               Add series
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
@@ -143,7 +144,7 @@ export default function Lessons() {
         {manages ? (
           <RowGroup>
             <Row
-              icon="square.stack"
+              icon="series"
               label="Series"
               detail="Lessons grouped under one title and teacher."
               onPress={() => router.push(`${base}/series` as Href)}

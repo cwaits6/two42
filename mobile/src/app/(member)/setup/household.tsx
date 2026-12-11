@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -87,7 +87,7 @@ export default function Household() {
       {household ? (
         <Card>
           <AdaptiveRow style={styles.resolved}>
-            <SymbolView name="checkmark.circle.fill" size={24} tintColor={colors.clayText} />
+            <Icon name="checkCircleFilled" size={24} tintColor={colors.clayText} />
             <View style={styles.text}>
               <Text variant="bodyStrong">{household.name ?? "Your household"}</Text>
               <Text variant="callout" color={colors.muted}>

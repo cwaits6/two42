@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 
 import { colors, radius, space } from "@/theme/tokens";
@@ -29,7 +29,7 @@ function Tile({ tile, zone, now, onOpen }: { tile: NewTile; zone: string; now: D
         <PressableCard onPress={open} accessibilityHint="Opens the lesson on the web" testID={testID}>
           <AdaptiveRow style={styles.lesson}>
             <View style={styles.play}>
-              <SymbolView name="play.fill" size={24} tintColor={colors.clayText} />
+              <Icon name="play" size={24} tintColor={colors.clayText} />
             </View>
             <View style={styles.text}>
               <Eyebrow text="Lesson" />
@@ -60,7 +60,7 @@ function Tile({ tile, zone, now, onOpen }: { tile: NewTile; zone: string; now: D
       return (
         <PressableCard onPress={open} accessibilityHint="Opens Prayer" testID={testID}>
           <AdaptiveRow style={styles.answered}>
-            <SymbolView name="checkmark.circle.fill" size={16} tintColor={colors.success} />
+            <Icon name="checkCircleFilled" size={16} tintColor={colors.success} />
             <Eyebrow text={`Prayer answered · ${age}`} />
           </AdaptiveRow>
           <Text variant="heading" numberOfLines={2}>

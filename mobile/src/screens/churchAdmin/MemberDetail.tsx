@@ -21,6 +21,7 @@ import { Text } from "@/ui/Text";
 
 import { deleteMemberHref } from "./DeleteAccountReview";
 import { chooseRole, confirmRoleChange } from "./memberActions";
+import {  } from "@/ui/Icon";
 
 export const MEMBER_ROUTE = "/profile/admin/members/[id]";
 
@@ -129,7 +130,7 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
           </Text>
           <RowGroup>
             <Row
-              icon="person.badge.plus"
+              icon="personAdd"
               label="Invite to two42 or link an account"
               detail="On the web"
               onPress={() => void openWeb(`/admin/members/${memberId}`).then(() => refresh())}

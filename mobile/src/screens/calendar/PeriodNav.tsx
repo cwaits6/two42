@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -16,8 +16,8 @@ function Arrow({ direction, unit, onPress }: { direction: "previous" | "next"; u
       onPress={onPress}
       style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}
     >
-      <SymbolView
-        name={direction === "previous" ? "chevron.left" : "chevron.right"}
+      <Icon
+        name={direction === "previous" ? "chevronLeft" : "chevronRight"}
         size={18}
         tintColor={colors.clayText}
       />

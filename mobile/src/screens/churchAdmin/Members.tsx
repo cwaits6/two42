@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, toolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
@@ -103,7 +103,7 @@ function MemberLine({
           style={({ pressed }) => [styles.more, pressed && styles.pressed]}
           testID={`member-menu-${row.key}`}
         >
-          <SymbolView name="ellipsis.circle" size={24} tintColor={colors.clayText} />
+          <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
         </Pressable>
       ) : null}
     </AdaptiveRow>
@@ -287,16 +287,16 @@ function List() {
       />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
-          icon="square.and.arrow.up"
+          icon={toolbarIcon("share")}
           accessibilityLabel="Export members"
           disabled={exporting}
           onPress={() => void exportMembers()}
         />
-        <Stack.Toolbar.Menu icon="plus" accessibilityLabel="Add">
-          <Stack.Toolbar.MenuAction icon="envelope" onPress={() => router.push("/profile/admin/invite" as Href)}>
+        <Stack.Toolbar.Menu icon={toolbarIcon("add")} accessibilityLabel="Add">
+          <Stack.Toolbar.MenuAction icon={toolbarIcon("email")} onPress={() => router.push("/profile/admin/invite" as Href)}>
             Invite member
           </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction icon="doc.text" onPress={() => router.push("/profile/admin/import" as Href)}>
+          <Stack.Toolbar.MenuAction icon={toolbarIcon("document")} onPress={() => router.push("/profile/admin/import" as Href)}>
             Import members
           </Stack.Toolbar.MenuAction>
         </Stack.Toolbar.Menu>
