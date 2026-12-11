@@ -1280,6 +1280,10 @@ Duties that change the design:
   value whose source is still the records, the links and the open
   suggestions, the way switching Copy to Live already clears live-only
   values; a value a member has since changed is the member's own and stays.
+  Unlinking one person has to clear that person's values the same way, or
+  keep their sources until the connection ends: today the sources go with
+  the link, so a person unlinked before the church disconnects would keep
+  copied values nothing could find later.
   The other option is asking each church for written leave to keep copied
   values, which is a step few would take and two42 would have to keep proof
   of.
@@ -1430,12 +1434,26 @@ webhooks at first.**
   returns people changed since the mark, oldest first. The mark is the
   latest `updated_at` read, a full UTC time, so the church's time zone never
   enters into it and `RecordsChanges.cursor` holds it as it is.
+- Times are whole seconds, so several people can share the mark's own time,
+  and `gt` would skip any of them not yet read. The next read has to take in
+  the mark's time again and drop what it has already seen, as Rock's does
+  with `ge` and the last id read. Whether the filter takes `gte`, and
+  whether `order` takes a second attribute to break ties on `id`, isn't in
+  the pages read; if there is no `gte`, filter `gt` one second before the
+  mark.
 - Phone numbers have their own `updated_at` and their own list,
   `GET /people/v2/phone_numbers?where[updated_at][gt]=<mark>`, as Rock's do.
   Households can be filtered on `updated_at` too. Addresses cannot.
 - Whether changing a phone, a household or a title moves the person's own
   `updated_at` isn't stated. Until it is tested, read phones as their own
   list and households in full, as the Rock refresh does.
+- A deleted phone number is in no list of changed phones. If deleting it
+  moves the person's `updated_at`, the person is copied again and the number
+  goes; if it doesn't, the number stays until the person next changes, which
+  is where Rock's refresh stands today
+  ([Still open](#still-open)). In that case read the phones of everyone
+  linked alongside the nightly check that they exist. Whichever it is, test
+  that deleting a linked person's only phone removes the copied number.
 - A deleted or merged-away person is in no list of changes. The pass that
   checks every linked person still exists (`presence()`) finds them: read
   everyone 100 at a time with `fields[Person]=status`.
@@ -1639,7 +1657,10 @@ church's own and everyone can be read 100 at a time. Two things to plan for:
   pages, and read everyone otherwise, storing nothing either way.
 - **Above 30,000 people** the stricter limit applies to the later pages. Order
   by `updated_at` and start again from the last time read with `offset` 0,
-  rather than counting past 30,000.
+  rather than counting past 30,000. Starting again reads that last time
+  over, as in
+  [Changes since the last refresh](#5-changes-since-the-last-refresh), so
+  people who share it aren't skipped.
 
 Source: [Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting)
 and the
@@ -1765,7 +1786,8 @@ Each needs a Planning Center account. In the order to try them:
 4. **Ask for several ids at once:** `where[id]=1,2,3` and
    `where[id][]=1&where[id][]=2`. This settles `findByIds` and live details.
 5. **Change a phone, an address, a title and a household membership** and
-   read the person's `updated_at` after each.
+   read the person's `updated_at` after each. Delete a phone and read it
+   again. Try `where[updated_at][gte]` and `order=updated_at,id`.
 6. **Enter a birthday and an anniversary with no year** in Planning Center
    and read what the API returns.
 7. **Read `gender`, `marital_status` and phone and address `location`** on
