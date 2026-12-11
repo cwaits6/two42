@@ -299,7 +299,16 @@ async function readPermissionTeams(client: SupabaseClient, viewer: Viewer, group
   const teamIds = [...new Set(rows.map((r) => r.team_id))];
   if (teamIds.length === 0) return { names: [], grants: [], seats: [] };
   const [names, seats] = await Promise.all([
-    client.from("teams").select("id, name").eq("org_id", viewer.orgId).eq("group_id", groupId).in("id", teamIds),
+    fetchAll((from, to) =>
+      client
+        .from("teams")
+        .select("id, name")
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .in("id", teamIds)
+        .order("id")
+        .range(from, to),
+    ),
     fetchAll((from, to) =>
       client
         .from("team_members")

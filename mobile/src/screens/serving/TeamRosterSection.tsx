@@ -151,12 +151,12 @@ export function TeamRosterSection({
           {PERMISSION_TEAM_UNREAD}
         </Text>
       ) : null}
-      {!canChange && isPrayerTeam === undefined ? (
+      {!canChange && isPrayerTeam === undefined && carriesPermissions === false ? (
         <Text variant="callout" color={colors.muted}>
           Couldn’t check which team is the prayer team. Reload the page to change who is on this team.
         </Text>
       ) : null}
-      {!canChange && isPrayerTeam === true ? (
+      {!canChange && isPrayerTeam === true && carriesPermissions === false ? (
         <Text variant="callout" color={colors.muted}>
           Only a leader or the team’s lead changes who is on the prayer team.
         </Text>
