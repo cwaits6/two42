@@ -1192,12 +1192,18 @@ How OAuth works here, from
   else. There is no read-only scope: what the token may do is whatever the
   approving user may do in People.
 - **The least a church grants.** The church admin approves as a Planning
-  Center user whose People permission is **Viewer**, which can view
-  information and cannot add or edit people
+  Center user whose People permission is **Viewer**, the lowest of the
+  three. A Viewer can view information and cannot add people; editing people
+  is marked "Available depending on settings" for a Viewer, so a church may
+  have allowed it
   ([Permissions in People](https://help.planningcenter.com/en/136861-permissions-in-people.html)).
-  The connect step should say so, the way Rock's says what its key's role may
-  view. Whether a Viewer is given every field two42 copies is
-  [still open](#still-open-for-planning-center).
+  With no read-only scope, a Viewer's token may therefore be able to change
+  a person. That two42 never writes rests on two42 sending only `GET`
+  requests with these tokens, not on the permission; the permission only
+  limits what a mistake or a stolen token could do. The connect step should
+  name the Viewer permission, the way Rock's says what its key's role may
+  view. Which setting lets a Viewer edit, and whether a Viewer is given every
+  field two42 copies, are [still open](#still-open-for-planning-center).
 - **The steps.** Send the browser to
   `https://api.planningcenteronline.com/oauth/authorize` with `client_id`,
   `redirect_uri`, `response_type=code`, `scope=people`, a `state` tied to the
@@ -1368,8 +1374,10 @@ the attributes two42 would ask for:
 ```
 
 Source: the
-[Person reference](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/person)
-and [JSON-API](https://api.planningcenteronline.com/docs/overview/json-api).
+[Person reference](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/person),
+[JSON-API](https://api.planningcenteronline.com/docs/overview/json-api), and
+for `person_mergers` the
+[OpenAPI document](https://api.planningcenteronline.com/people/v2/open_api/2026-10-05).
 
 ### 4. Copying details
 
@@ -1558,8 +1566,10 @@ It differs from Rock's workflow in three ways the build has to state plainly:
   permission of Editor or above and manage the form, and the same `people`
   scope covers reading and writing. Recommended: reading stays on the Viewer
   who connected, and sending is a second approval by a user who is an Editor
-  and manages the form, kept as its own tokens. That keeps the rule that
-  reading can never write. Whether one application can hold two users'
+  and manages the form, kept as its own tokens. That keeps the reading
+  tokens as weak as the church can make them. It does not by itself stop
+  them writing, since a church may let a Viewer edit people: two42 sends
+  only `GET` requests with them. Whether one application can hold two users'
   approvals for one church at once is
   [still open](#still-open-for-planning-center).
 
@@ -1633,8 +1643,8 @@ church's own and everyone can be read 100 at a time. Two things to plan for:
 
 Source: [Rate limiting](https://api.planningcenteronline.com/docs/overview/rate-limiting)
 and the
-[Person reference](https://api.planningcenteronline.com/people/v2/documentation/2026-10-05/vertices/person)
-(`per_page`).
+[OpenAPI document](https://api.planningcenteronline.com/people/v2/open_api/2026-10-05)
+(`per_page`, 1 to 100, 25 by default).
 
 ### 10. Testing
 
@@ -1746,7 +1756,9 @@ Each needs a Planning Center account. In the order to try them:
    doesn't mention.
 2. **Approve as a Viewer** and read a person with the fields in
    [Copying details](#4-copying-details). Note which come back empty for a
-   Viewer and filled for an Editor.
+   Viewer and filled for an Editor. Find the setting that lets a Viewer
+   edit people, try a `PATCH` on a person with it on and with it off, and
+   decide whether the connect step should ask for it to be off.
 3. **Mark a person deceased** in Planning Center and read them: `status`,
    `inactivated_at`, `inactive_reason`. Confirm a deceased person is always
    inactive.
