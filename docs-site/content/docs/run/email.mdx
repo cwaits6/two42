@@ -25,6 +25,8 @@ Two senders are involved.
 - **Resend**, from the app and the edge functions: invites, setup links, approvals, announcements, serving emails, Supper club emails, and event and serving reminders.
 - **Supabase Auth**, through the SMTP sender configured in the Supabase dashboard: password-reset and email-change emails, in the templates from `supabase/templates/`. See [Configure Supabase Auth](/docs/run/deploy#configure-supabase-auth).
 
+Neither sender uses `SUPPORT_EMAIL`. It is only the address the **Help** and **Contact** links open a new email to, so it needs a mailbox someone reads and no verified domain; see [Environment variables](/docs/run/environment#site).
+
 ## Set up Resend
 
 1. Create a [Resend](https://resend.com) account and verify your sending domain there.

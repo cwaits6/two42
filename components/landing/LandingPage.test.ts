@@ -1,18 +1,34 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LandingPage } from "./LandingPage";
-import { CONTACT_EMAIL, GITHUB_URL } from "./sections";
+import { DEFAULT_SUPPORT_EMAIL } from "@/lib/config";
+import { GITHUB_URL } from "./sections";
 
+// The default fixture must not pick up an address from the machine running the tests.
+vi.stubEnv("SUPPORT_EMAIL", "");
 const html = renderToStaticMarkup(createElement(LandingPage));
+vi.unstubAllEnvs();
 const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1]);
 
 describe("LandingPage", () => {
   it("navigates only to the contact address and GitHub", () => {
-    expect(hrefs).toContain(`mailto:${CONTACT_EMAIL}`);
+    expect(hrefs).toContain(`mailto:${DEFAULT_SUPPORT_EMAIL}`);
     for (const href of hrefs) {
-      const allowed = href === `mailto:${CONTACT_EMAIL}` || href.startsWith(`${GITHUB_URL}`);
+      const allowed = href === `mailto:${DEFAULT_SUPPORT_EMAIL}` || href.startsWith(`${GITHUB_URL}`);
       expect(allowed, `unexpected link ${href}`).toBe(true);
+    }
+  });
+
+  it("uses the install's own Help address when one is set", () => {
+    vi.stubEnv("SUPPORT_EMAIL", "help@example.org");
+    try {
+      const own = renderToStaticMarkup(createElement(LandingPage));
+      expect(own).toContain('href="mailto:help@example.org"');
+      expect(own).toContain(">help@example.org<");
+      expect(own).not.toContain(DEFAULT_SUPPORT_EMAIL);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

@@ -20,6 +20,7 @@ sources:
   - "components/analytics/PageMeasurement.tsx"
   - "supabase/functions/_shared/service-key.ts"
   - "next.config.ts"
+  - "lib/versionId.ts"
   - "docs-site/next.config.mjs"
   - "docs-site/lib/build-info.mjs"
 ---
@@ -48,6 +49,7 @@ Set them in `.env.local` locally and in the host's environment in production. Th
 | `NEXT_PUBLIC_LANDING_URL` | public | no | A second origin that serves only the landing page, Privacy and Terms. Every other path there answers a 308 redirect to the same path and query on `NEXT_PUBLIC_SITE_URL`. Unset, one host serves everything. See [One host or two](/docs/run/deploy#one-host-or-two). |
 | `NEXT_PUBLIC_STAGING` | public | no | `1` marks a staging deployment: every page shows a "Staging" banner and every response sends `X-Robots-Tag: noindex`. Set it only in the staging environment. |
 | `NEXT_PUBLIC_TIME_ZONE` | public | no | The IANA time zone used when a church's own time zone cannot be read. Default `America/New_York`. |
+| `SUPPORT_EMAIL` | server | no | Where people's mail goes from **Help** in the account menu and on Settings, and from **Contact** in the footer and the email buttons on the landing page. Default `hello@two42.io`. A plain address only, such as `help@your.domain`: a value with a display name, a second address or anything after the address is ignored and the default is used. Read when a page is served, so a change needs a restart or redeploy but no new build. It is not a secret; every signed-out visitor can see it. The Terms page keeps its own contact address in `components/legal/terms.ts`. |
 
 ### Email
 
@@ -123,12 +125,13 @@ Spans hold timings, route patterns and status codes, never a real page address, 
 
 ## Build values
 
-The deploy workflows set these on the build itself. They are not host variables: `vercel deploy --prebuilt` deploys what the build produced, so set them in the shell that runs the build.
+The deploy workflows set `BUILD_CHANNEL` and `BUILD_COMMIT` on the build itself; `APP_VERSION_ID` and `DOCS_MAX_VERSIONS` are optional. They are not host variables: `vercel deploy --prebuilt` deploys what the build produced, so set them in the shell that runs the build.
 
 | Variable | Read by | What it does |
 |---|---|---|
 | `BUILD_CHANNEL` | the app and the docs site | `production` shows the version as `<version>`, from `package.json`. `staging` adds the commit, as `<version>+<commit>` (the app only). Unset, or any other value, shows `dev`. The app shows it at the foot of signed-out pages and in the account menu, and the docs site in its footer. |
 | `BUILD_COMMIT` | the app | The commit being built. With `BUILD_CHANNEL=staging`, its first 7 characters follow the version. |
+| `APP_VERSION_ID` | the app | Optional. Names the build, so a tab left open on an older build can tell that a new one is live and offer **Refresh** ([After a deploy](/docs/run/deploy#after-a-deploy)). Up to 128 letters, digits, `.`, `_` or `-`; any other value is skipped. Unset, the build uses the first of `VERCEL_DEPLOYMENT_ID`, `VERCEL_GIT_COMMIT_SHA`, `BUILD_COMMIT` and the checkout's git commit, and outside a git checkout Next.js's own build id, which is new on every build. Set it when you build without git and want the same id on every server behind one address, or to prompt open tabs after a rebuild of the same commit. `npm run dev` uses it only when it is set. |
 | `NEXT_PUBLIC_DOCS_URL` | the docs site | The docs site's origin, for canonical addresses and the sitemap. Default `https://docs.two42.io`. Any other value makes `robots.txt` block crawling of every page. A blocked page can still be listed in search if another site links to it. |
 | `DOCS_MAX_VERSIONS` | the docs site | How many older releases' docs to build, newest first. Unset keeps the newest 25; anything but a whole number fails the build. See [Docs for older releases](/docs/run/deploy#docs-for-older-releases). |
 

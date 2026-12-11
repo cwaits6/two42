@@ -25,6 +25,13 @@ describe("isPublicPagePath", () => {
     }
   });
 
+  it("includes the version check the public pages make, and no other route", () => {
+    expect(isPublicPagePath("/api/version")).toBe(true);
+    for (const p of ["/api/version/", "/api/version/x", "/api/versions", "/api"]) {
+      expect(isPublicPagePath(p), p).toBe(false);
+    }
+  });
+
   it("leaves out every app page and route, feeds included", () => {
     for (const p of [
       "/login",

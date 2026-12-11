@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildAccount } from "./account";
 
 const isaac = { first_name: "Isaac", last_name: "Seedly", preferred_name: null };
@@ -22,6 +22,19 @@ describe("buildAccount", () => {
       "/privacy",
       "/terms",
     ]);
+  });
+
+  it("sends Help to the install's own address when one is set", async () => {
+    vi.stubEnv("SUPPORT_EMAIL", "help@example.org");
+    vi.resetModules();
+    try {
+      const fresh = await import("./account");
+      const a = fresh.buildAccount({ profile: { ...isaac, role: "member" }, email: null, isOperator: false, photoUrl: null });
+      expect(a.rows.find((r) => r.label === "Help")?.href).toBe("mailto:help@example.org");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("adds Church admin for a church admin only", () => {
