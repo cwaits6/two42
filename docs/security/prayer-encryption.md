@@ -91,7 +91,7 @@ two parts, merged by id:
 Who moderates is the database's call: `can_moderate_prayer_request()` is true
 for the prayer permission (leaders hold it) on a whole-group request and for the
 prayer team's lead on a prayer-team request, and `prayer_wall.can_moderate`
-carries it to the routes. A moderator deletes; only the author edits a request. The comment routes read the request with the request
+carries it to the routes. The comment routes read the request with the request
 client first and answer 404 when it returns nothing, so nobody outside a
 request's audience can add or delete a comment on it. The delete route reads
 no comment: it deletes by id with the writer's `writer_id` or one of their
@@ -100,6 +100,25 @@ posted or moderates the request.
 
 A comment's text that fails to open fails the prayer page, as request text
 does. Deleting a request deletes its comments; deleting a person is below.
+
+## Who can change or delete a request
+
+The routes under `app/g/[groupId]/prayer/requests/[requestId]/` decide, on the
+row the request client returned:
+
+- **Marking answered** is the author's alone, anonymous requests included: the
+  server recognises them by the hash. A moderator gets the same 404 as a
+  request that does not exist.
+- **The text and the name on a request are not changed after posting.** No
+  screen on the web or in the iPhone app offers it; to fix a request, its
+  author deletes it and posts it again. The `PATCH` route still accepts new
+  text and a switch between by-name and anonymous from the author, and from no
+  one else.
+- **Deleting** is the author's, and on a whole-group request also whoever
+  moderates it, anonymous requests included; deleting one tells them nothing
+  about who posted it. On a prayer-team request `can_moderate` is true for the
+  team's lead, who deletes its comments but not the request: the route answers
+  404, and neither the web nor the iPhone app offers Delete there.
 
 ## The keys
 
@@ -144,8 +163,9 @@ check the prayer page after setting one.
   hidden-name comments until the right key is back. Under it, account
   download leaves the person's anonymous requests and hidden-name comments
   out, and account deletion goes ahead without them: they stay,
-  nobody's, until the church's retention period removes them or an operator
-  deletes them (see "Deleting an orphaned request").
+  nobody's, until whoever moderates the group's prayer deletes them, the
+  church's retention period removes them or an operator deletes them (see
+  "Deleting an orphaned request").
 
 **Production** must have both keys. **Preview deployments** carry no service
 secrets by design, the prayer keys included, so on a preview the prayer page
@@ -265,7 +285,8 @@ request holds a hash under it, every `rehash` is held. A hash carries only its k
 anonymous request's author by trying every person in the church under the
 previous key, and rehashes under the new one. A request whose author is no
 longer in the church reports as `unmatched`; it stays anonymous and nobody's
-until retention removes it or an operator deletes it. The script reports it as `unmatched` on
+until whoever moderates the group's prayer deletes it, retention removes it or
+an operator deletes it. The script reports it as `unmatched` on
 every run from then on, and it no longer stops a body-key rotation.
 Hidden-name comments are rehashed and reported the same way: one whose writer
 is no longer in the church is `unmatched`, and stays, nobody's, until its
@@ -278,8 +299,9 @@ request or the writer of any hidden-name comment: those requests lose "You"
 and My requests, and their authors can no longer mark them answered or delete
 them; those comments lose "You" and their writers can no longer delete them.
 The text stays readable. Account deletion can no longer find them, so the
-requests stay until the church's retention period removes them or an operator
-deletes them (see "Deleting an orphaned request"), and the comments stay until
+requests stay until whoever moderates the group's prayer deletes them, the
+church's retention period removes them or an operator deletes them (see
+"Deleting an orphaned request"), and the comments stay until
 their request goes or the person who asked or whoever moderates the request deletes them.
 Set a new key; new anonymous requests work normally, and the script reports
 the old requests and hidden-name comments as `unmatched` on every run from
@@ -306,16 +328,26 @@ comments go with the profile, and comments on the person's requests with
 those requests. A request or comment the person posts between that read and
 the commit stays; their login is gone by then, so it cannot happen twice. A login deleted outside the
 app, for example from the Supabase dashboard, leaves that person's hashed
-anonymous requests and hidden-name comments behind, unnamed, until retention
-removes the requests or an operator deletes them; a comment goes with its
-request, or sooner if the person who asked or whoever moderates the request deletes it.
+anonymous requests and hidden-name comments behind, unnamed, until whoever
+moderates the group's prayer deletes the requests, retention removes them or
+an operator deletes them; a comment goes with its request, or sooner if the
+person who asked or whoever moderates the request deletes it.
+
+"I'm praying" taps (`prayer_responses`) need no key and no code:
+`delete_person()` never names the table. The person's own taps go with their
+profile, and the taps other people left on their requests go with those
+requests, both by `on delete cascade` foreign keys, so the count on every
+other request they prayed for drops by one. Other people's taps on other
+requests stay. `supabase/tests/prayer_taps_deletion_suite.sql` proves it.
 
 ## Deleting an orphaned request
 
-No screen offers Delete on a request to anyone but its recognised author, so a
-request nobody is recognised on stays until the church's retention period
-removes it; a church with retention off keeps it. To remove one sooner, find
-its id from what the card shows. The group's id is in the prayer page's
+A whole-group request nobody is recognised on can be deleted from the prayer
+page by a leader or a member with Moderate prayer. A prayer-team request is
+always by name and goes with its author's profile, so it is never orphaned.
+What nobody deletes stays until the church's retention period removes it; a church with
+retention off keeps it. To remove one with SQL instead, find its id from what
+the card shows. The group's id is in the prayer page's
 address (`/g/<group uuid>/prayer`), and
 `select org_id from public.groups where id = '<group uuid>';` gives its
 church. List that group's anonymous requests with the fields a card shows:

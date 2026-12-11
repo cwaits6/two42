@@ -52,7 +52,7 @@ Prayer requests posted before the release that seals prayer text stay in plainte
 4. Run `scripts/encrypt-prayer-requests.mjs` as described in "Converting existing rows" in [`docs/security/prayer-encryption.md`](https://github.com/cwaits6/two42/blob/main/docs/security/prayer-encryption.md).
 
 <Callout type="warn">
-Once that release's migration is applied, do not roll the app back to a build from before it. Posting, editing, marking answered and deleting prayer requests would fail. See "Rolling back" in the same document.
+Once that release's migration is applied, do not roll the app back to a build from before it. Posting, marking answered and deleting prayer requests would fail. See "Rolling back" in the same document.
 </Callout>
 
 Rolling the app back to a build from before group permissions and the prayer team keeps both in the database, which still enforces them, but the older screens show neither: a member a leader gave a permission loses its pages, and nobody can share a request with the prayer team. Requests already shared with it stay readable only by their posters and the team.
