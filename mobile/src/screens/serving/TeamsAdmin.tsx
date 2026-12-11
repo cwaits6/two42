@@ -189,9 +189,10 @@ export function TeamsAdmin() {
                     key={selected.id}
                     teamId={selected.id}
                     teamName={selected.name}
-                    access={teamsPageAccess({ isLeader: group.isLeader, managesTeams: allowed, ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId }, selected.id)}
+                    access={teamsPageAccess({ isLeader: group.isLeader, managesTeams: allowed, ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId, permissionTeamIds: read.permissionTeamIds }, selected.id)}
                     leadToggles
                     isPrayerTeam={read.prayerTeamId === undefined ? undefined : read.prayerTeamId === selected.id}
+                    carriesPermissions={read.permissionTeamIds?.includes(selected.id)}
                     reread={pulls}
                     onCountChange={refresh}
                   />

@@ -25,6 +25,7 @@ jest.mock("@/services", () => ({
     servingSignUp: jest.fn(),
     servingCancel: jest.fn(),
     servingPrayerTeam: jest.fn(),
+    servingPermissionTeams: jest.fn(),
     servingTeamRoster: jest.fn(),
     servingSetMember: jest.fn(),
   },
@@ -34,6 +35,7 @@ const readTeam = jest.mocked(backend.servingTeam);
 const signUp = jest.mocked(backend.servingSignUp);
 const cancel = jest.mocked(backend.servingCancel);
 const prayerTeam = jest.mocked(backend.servingPrayerTeam);
+const permissionTeams = jest.mocked(backend.servingPermissionTeams);
 const roster = jest.mocked(backend.servingTeamRoster);
 const setMember = jest.mocked(backend.servingSetMember);
 
@@ -92,6 +94,7 @@ beforeEach(() => {
   signUp.mockResolvedValue({ ok: true, message: "You're signed up for Nov 22." });
   cancel.mockResolvedValue({ ok: true, message: "Serving cancelled." });
   prayerTeam.mockResolvedValue(null);
+  permissionTeams.mockResolvedValue([]);
   roster.mockResolvedValue({
     members: [
       { ...rosterPerson("u9", "Ava", "Sampleton"), is_leader: true },
@@ -298,6 +301,22 @@ describe("a team's tools for whoever runs it", () => {
     prayerTeam.mockResolvedValue("t1");
     await renderTeam(["teams"]);
     expect(await screen.findByText("Only a leader or the team's lead changes who is on the prayer team.")).toBeTruthy();
+    expect(screen.queryByText("Team members")).toBeNull();
+  });
+
+  it("leaves the roster of a team that gives permissions to a leader", async () => {
+    permissionTeams.mockResolvedValue(["t1"]);
+    await renderTeam(["teams"]);
+    expect(await screen.findByText("Only a leader changes who is on a team that gives permissions.")).toBeTruthy();
+    expect(screen.queryByText("Team members")).toBeNull();
+  });
+
+  it("treats the team as one that gives permissions when that can't be read", async () => {
+    permissionTeams.mockRejectedValue(new Error("down"));
+    await renderTeam(["teams"]);
+    expect(
+      await screen.findByText("Couldn't check whether this team gives permissions. Reload the page to change who is on this team."),
+    ).toBeTruthy();
     expect(screen.queryByText("Team members")).toBeNull();
   });
 

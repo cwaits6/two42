@@ -63,6 +63,17 @@ export async function readPrayerTeamId(client: SupabaseClient, viewer: Viewer, g
   return (team.data as { id: string } | null)?.id ?? null;
 }
 
+/** The group's teams that give their members permissions. Only a leader changes who is on one. */
+export async function readPermissionTeamIds(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string[]> {
+  const { data, error } = await client
+    .from("team_permissions")
+    .select("team_id")
+    .eq("org_id", viewer.orgId)
+    .eq("group_id", group.groupId);
+  if (error) fail("Team permissions read failed", error, TEAM_ROUTE, "team_permissions");
+  return [...new Set(((data ?? []) as { team_id: string }[]).map((r) => r.team_id))];
+}
+
 /**
  * Who is on the team and who in the group could be added, as the team page's
  * roster lists them. Pending profiles never signed in and are left out; a
@@ -156,7 +167,7 @@ export async function readEmailReach(client: SupabaseClient, teamId: string): Pr
 
 /** Everything the Teams page shows, read as the web's Teams page reads it. */
 export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ServingTeamsAdminRead> {
-  const [teamRead, prayer, led, linkMode] = await Promise.all([
+  const [teamRead, prayer, permissionTeams, led, linkMode] = await Promise.all([
     client
       .from("teams")
       .select(TEAM_ROW_COLUMNS)
@@ -165,6 +176,7 @@ export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, gro
       .order("display_order"),
     // Undefined keeps every roster leader-only, as on the web.
     readPrayerTeamId(client, viewer, group).catch(() => undefined),
+    readPermissionTeamIds(client, viewer, group).catch(() => undefined),
     client.from("team_members").select("team_id").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId).eq("is_leader", true),
     client.from("group_settings").select("serving_link_mode").eq("org_id", viewer.orgId).eq("group_id", group.groupId).maybeSingle(),
   ]);
@@ -181,6 +193,7 @@ export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, gro
     settings: {},
     prayerTeamId: prayer,
     ledTeamIds: ((led.data ?? []) as { team_id: string }[]).map((r) => r.team_id),
+    permissionTeamIds: permissionTeams,
     // An unset group takes the default the web app is deployed with, which is signed links.
     linkMode: linkMode.error ? null : stored === "login" ? "login" : "signed",
   };

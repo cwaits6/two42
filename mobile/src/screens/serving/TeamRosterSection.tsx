@@ -17,7 +17,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { Notice } from "./Notice";
-import { hiddenLine, rosterRowActions, type RosterAccess } from "./teamManage";
+import { hiddenLine, PERMISSION_TEAM_LINE, PERMISSION_TEAM_UNREAD, rosterRowActions, type RosterAccess } from "./teamManage";
 
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
@@ -32,6 +32,7 @@ export function TeamRosterSection({
   access,
   leadToggles = false,
   isPrayerTeam,
+  carriesPermissions,
   askSpouse = false,
   reread = 0,
   onCountChange,
@@ -43,6 +44,8 @@ export function TeamRosterSection({
   leadToggles?: boolean;
   /** Whether this is the group's prayer team; undefined when that couldn't be read. */
   isPrayerTeam: boolean | undefined;
+  /** Whether the team gives its members permissions; undefined when that couldn't be read. */
+  carriesPermissions: boolean | undefined;
   /** Whether Add person asks about a spouse, as the team page does. */
   askSpouse?: boolean;
   reread?: number;
@@ -136,6 +139,16 @@ export function TeamRosterSection({
       {canChange && isPrayerTeam === true ? (
         <Text variant="callout" color={colors.muted}>
           People on this team read requests shared with the prayer team.
+        </Text>
+      ) : null}
+      {carriesPermissions === true ? (
+        <Text variant="callout" color={colors.muted}>
+          {PERMISSION_TEAM_LINE}
+        </Text>
+      ) : null}
+      {!canChange && carriesPermissions === undefined ? (
+        <Text variant="callout" color={colors.muted}>
+          {PERMISSION_TEAM_UNREAD}
         </Text>
       ) : null}
       {!canChange && isPrayerTeam === undefined ? (

@@ -11,7 +11,7 @@ import {
   setJoinPolicy,
   setPrayerTeam,
 } from "./groupSettingsSupabase";
-import { failed, has, ok, recordingClient, type Result, type Statement } from "./recordingClient";
+import { failed, has, ok, pagingClient, recordingClient, type Result, type Statement } from "./recordingClient";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1" } as Viewer;
@@ -254,20 +254,94 @@ describe("permissions", () => {
         ],
       ),
     ).toEqual([
-      { id: "p4", name: "Ann Lee", permissions: [] },
-      { id: "p1", name: "Zed Lee", permissions: ["teams"] },
+      { id: "p4", name: "Ann Lee", permissions: [], teams: [] },
+      { id: "p1", name: "Zed Lee", permissions: ["teams"], teams: [] },
+    ]);
+  });
+
+  it("lists the teams each member is on that give permissions, by name, with what they give", () => {
+    expect(
+      permissionPeople(
+        [
+          { profile_id: "p1", role: "member", profiles: profile("Zed") },
+          { profile_id: "p4", role: "member", profiles: profile("Ann") },
+        ],
+        [],
+        {
+          names: [
+            { id: "t2", name: "Setup" },
+            { id: "t1", name: "Events" },
+            { id: "t3", name: "Greeters" },
+          ],
+          grants: [
+            { team_id: "t1", permission: "calendar" },
+            { team_id: "t1", permission: "announcements" },
+            { team_id: "t2", permission: "calendar" },
+            { team_id: "t2", permission: "not-a-permission" },
+            { team_id: "t9", permission: "giving" },
+          ],
+          seats: [
+            { team_id: "t1", profile_id: "p1" },
+            { team_id: "t2", profile_id: "p1" },
+            { team_id: "t3", profile_id: "p4" },
+            { team_id: "t9", profile_id: "p4" },
+          ],
+        },
+      ),
+    ).toEqual([
+      { id: "p4", name: "Ann Lee", permissions: [], teams: [] },
+      {
+        id: "p1",
+        name: "Zed Lee",
+        permissions: [],
+        teams: [
+          { name: "Events", permissions: ["calendar", "announcements"] },
+          { name: "Setup", permissions: ["calendar"] },
+        ],
+      },
     ]);
   });
 
   it("reads the roster's names without reading an address", async () => {
     const { client, statements } = recordingClient((s) => ok(s.table === "group_members" ? [{ profile_id: "p1", role: "member", profiles: profile("Ann") }] : []));
-    await expect(readGroupPermissions(client, viewer, "g1")).resolves.toEqual([{ id: "p1", name: "Ann Lee", permissions: [] }]);
-    expect(statements[0].columns).toBe("profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)");
+    await expect(readGroupPermissions(client, viewer, "g1")).resolves.toEqual([{ id: "p1", name: "Ann Lee", permissions: [], teams: [] }]);
+    expect(statements.find((s) => s.table === "group_members")?.columns).toBe(
+      "profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)",
+    );
     for (const s of statements) expect(has(s, "eq", "org_id", "o1") && has(s, "eq", "group_id", "g1")).toBe(true);
+    expect(statements.map((s) => s.table).sort()).toEqual(["group_member_permissions", "group_members", "team_permissions"]);
+  });
+
+  it("reads the teams that give permissions and who is on them, each scoped to the church", async () => {
+    const { client, statements } = pagingClient((s) => {
+      if (s.table === "group_members") return ok([{ profile_id: "p1", role: "member", profiles: profile("Ann") }]);
+      if (s.table === "team_permissions") return ok([{ team_id: "t1", permission: "calendar" }]);
+      if (s.table === "teams") return ok([{ id: "t1", name: "Events" }]);
+      if (s.table === "team_members") return ok([{ team_id: "t1", profile_id: "p1" }]);
+      return ok([]);
+    });
+    await expect(readGroupPermissions(client, viewer, "g1")).resolves.toEqual([
+      { id: "p1", name: "Ann Lee", permissions: [], teams: [{ name: "Events", permissions: ["calendar"] }] },
+    ]);
+    for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
+    const seats = statements.find((s) => s.table === "team_members")!;
+    expect(seats.columns).toBe("team_id, profile_id");
+    expect(has(seats, "in", "team_id", ["t1"])).toBe(true);
+  });
+
+  it("fails rather than show a team's permission as none when the team reads fail", async () => {
+    for (const broken of ["team_permissions", "teams", "team_members"]) {
+      const { client } = pagingClient((s) => {
+        if (s.table === broken) return failed();
+        if (s.table === "team_permissions") return ok([{ team_id: "t1", permission: "calendar" }]);
+        return ok([]);
+      });
+      await expect(readGroupPermissions(client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
+    }
   });
 
   it("fails rather than show no one when a read fails", async () => {
-    const { client } = recordingClient((s) => (s.table === "group_member_permissions" ? failed() : ok([])));
+    const { client } = pagingClient((s) => (s.table === "group_member_permissions" ? failed() : ok([])));
     await expect(readGroupPermissions(client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
   });
 

@@ -39,11 +39,12 @@ export function TeamMembers() {
             teamId={team.id}
             teamName={team.name}
             access={teamsPageAccess(
-              { isLeader: group.isLeader, managesTeams: managesTeams(group), ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId },
+              { isLeader: group.isLeader, managesTeams: managesTeams(group), ledTeamIds: read.ledTeamIds, prayerTeamId: read.prayerTeamId, permissionTeamIds: read.permissionTeamIds },
               team.id,
             )}
             leadToggles
             isPrayerTeam={read.prayerTeamId === undefined ? undefined : read.prayerTeamId === team.id}
+            carriesPermissions={read.permissionTeamIds?.includes(team.id)}
             reread={pulls}
           />
         ) : null}

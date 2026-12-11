@@ -95,6 +95,7 @@ const admin = (over: Partial<ServingTeamsAdminRead> = {}): ServingTeamsAdminRead
   settings: {},
   prayerTeamId: "t2",
   ledTeamIds: [],
+  permissionTeamIds: [],
   linkMode: "signed",
   ...over,
 });

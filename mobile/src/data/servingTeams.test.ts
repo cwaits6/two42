@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { readEmailReach, readPrayerTeamId, readServingStats, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
+import { readEmailReach, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamRoster, readTeamsAdmin, servingTally } from "./servingTeamReads";
 import { deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import type { GroupMembership, Viewer } from "./types";
 
@@ -114,6 +114,21 @@ describe("readPrayerTeamId", () => {
   });
 });
 
+describe("readPermissionTeamIds", () => {
+  it("lists each team of the group that gives permissions once, scoped to the church and the group", async () => {
+    const { client, calls } = stubClient({
+      team_permissions: [ok([{ team_id: "t1" }, { team_id: "t1" }, { team_id: "t2" }])],
+    });
+    expect(await readPermissionTeamIds(client, viewer, group)).toEqual(["t1", "t2"]);
+    expect(scopedToOrg(calls)).toBe(true);
+    expect(calls[0].filters).toContainEqual(["eq", "group_id", "g1"]);
+  });
+
+  it("fails rather than answer that no team gives permissions", async () => {
+    await expect(readPermissionTeamIds(stubClient({ team_permissions: [failed] }).client, viewer, group)).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
 describe("readTeamsAdmin", () => {
   const team = (id: string, order: number) => ({ id, name: id, description: null, color: null, icon: null, is_serving_role: true, display_order: order });
 
@@ -122,21 +137,24 @@ describe("readTeamsAdmin", () => {
       teams: [ok([team("t1", 0), team("t2", 1)])],
       group_settings: [ok({ prayer_team_id: null }), ok({ serving_link_mode: "login" })],
       team_members: [ok([{ team_id: "t2" }]), ok([{ team_id: "t1" }, { team_id: "t1" }, { team_id: "t2" }])],
+      team_permissions: [ok([{ team_id: "t2" }])],
       serving_team_settings: [ok([{ team_id: "t1", enabled: true, reminder_days: null, schedule: "rolling", window_weeks: 8, date_from: null, date_to: null, extra_weeks: null, send_hour: null }])],
     });
     const read = await readTeamsAdmin(client, viewer, group);
     expect(read.counts).toEqual({ t1: 2, t2: 1 });
     expect(read.ledTeamIds).toEqual(["t2"]);
     expect(read.prayerTeamId).toBeNull();
+    expect(read.permissionTeamIds).toEqual(["t2"]);
     expect(read.linkMode).toBe("login");
     expect(read.settings.t1).toMatchObject({ reminder_days: [4, 5], extra_weeks: 0, send_hour: null });
     expect(scopedToOrg(calls)).toBe(true);
   });
 
   it("keeps the prayer team unknown and the email setting unread when their reads fail", async () => {
-    const { client } = stubClient({ teams: [ok([])], group_settings: [failed, failed], team_members: [ok([])] });
+    const { client } = stubClient({ teams: [ok([])], group_settings: [failed, failed], team_members: [ok([])], team_permissions: [failed] });
     const read = await readTeamsAdmin(client, viewer, group);
     expect(read.prayerTeamId).toBeUndefined();
+    expect(read.permissionTeamIds).toBeUndefined();
     expect(read.linkMode).toBeNull();
   });
 
