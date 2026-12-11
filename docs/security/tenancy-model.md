@@ -907,6 +907,152 @@ functions iterate org → group (→ team) with an explicit `group_id` /
 `team_id` on every query; the recipient resolver drops an RSVP from someone
 who has since left the group.
 
+## Messages
+
+Conversations, messages and everything hanging off them
+(`20261229000000_messages_foundation.sql`) are org-owned tables like any
+other: each has `org_id` with the fail-closed default, the restrictive
+isolation policy, and composite foreign keys. What is particular to them is
+the within-org boundary, and that two of the three surfaces enforcing it sit
+outside `public`.
+
+### Who can read a conversation
+
+One function decides: `conversation_reader(_conversation_id, _profile_id)`.
+Clients ask it through `can_read_conversation(_conversation_id)`, which passes
+`auth.uid()`. It is true when the church's **Messages** setting is on, the
+person is not pending, their profile is in the conversation's org, and:
+
+| Kind | Who |
+|---|---|
+| `direct`, `chat` | a `conversation_members` row with no `left_at` |
+| `group` | a current `group_members` row, and the group's chat switch on |
+| `team` | a current `team_members` row, and the team's chat switch on |
+
+Group and team access is **computed, not copied**. A group chat has no member
+list of its own: the check reads `group_members` every time, so removing a
+person from the group ends their reading and posting in the same transaction.
+A `conversation_members` row in a group or team chat holds only that person's
+read point and mute and grants nothing.
+
+`can_post_conversation()` adds one rule: in a direct message, neither person
+has blocked the other.
+
+A direct message or chat is only ever created by `conversation_start_direct()`
+and `conversation_start_chat()`, and people are only added by
+`conversation_add_members()`. All three require the caller and every other
+person to be approved members with an account who share at least one group,
+with no block either way. A refusal gives one error for every reason, so it
+does not say which.
+
+A church admin has no standing access to a conversation they are not in. They
+see reports (`reported_messages`), and through `reported_message_context()` the
+reported message with the three before and after it. A leader of a group sees
+reports on that group's chat only.
+
+A person reads only their own `conversation_members` row. In a direct message
+the other person gets the read point, and nothing else, from
+`conversation_seen_at()`; in every other kind it returns null.
+
+With **Messages** off (`organizations.messages_enabled`, the default) every
+conversation is hidden, and a trigger on `messages` refuses inserts for every
+role, the service key included.
+
+### Realtime: policies no lint reads
+
+New messages reach open screens over Supabase Realtime, on the private topic
+`conversation:<conversation_id>`. The Realtime service decides who may join a
+private topic by asking row security on `realtime.messages`: it sets
+`realtime.topic` to the topic and tries a read and a write of a broadcast row
+and of a presence row as the client.
+
+`realtime.messages` is in the `realtime` schema. `schema_tenancy_lint.sql` is
+scoped to `public` and the service-role guard reads TypeScript, so **neither
+sees these policies**. `supabase/tests/messages_realtime_suite.sql` is their
+only proof; a change to either policy needs a matching change there.
+
+```sql
+-- Receive: broadcast (messages, reactions, Seen) and presence (typing).
+create policy "People in a conversation can receive on its topic" on realtime.messages
+  for select to authenticated
+  using (
+    extension in ('broadcast', 'presence')
+    and topic = (select realtime.topic())
+    and (select public.can_read_conversation(public.conversation_topic_id((select realtime.topic()))))
+  );
+
+-- Send: presence only.
+create policy "People in a conversation can send presence on its topic" on realtime.messages
+  for insert to authenticated
+  with check (
+    extension = 'presence'
+    and topic = (select realtime.topic())
+    and (select public.can_read_conversation(public.conversation_topic_id((select realtime.topic()))))
+  );
+```
+
+- There is **no insert policy for broadcast**, so no client can send a
+  broadcast on any topic. A message goes through the `messages` table, where
+  the policies, the church switch and the rate limit apply, and a definer
+  trigger broadcasts it.
+- There is no policy for `anon`.
+- `conversation_topic_id()` returns null for anything that is not
+  `conversation:<uuid>`, so a malformed topic joins nothing and raises nothing.
+- Screens must subscribe with `config: { private: true }`. A public channel of
+  the same name is not checked against these policies, and nothing from the
+  database is sent to it: the triggers send private broadcasts only.
+
+**What is broadcast.** The service checks a client when it joins and not on
+every message, so a channel that was open before a person left a group keeps
+receiving until it reconnects. For that reason the triggers broadcast which
+message changed and never what it says: the message's id, conversation, author
+and times, or for a reaction the message's id. Screens read the text from the
+table, where row security decides on every read. **Seen** is broadcast in
+direct messages only, as the person's id and the time. Never add a column
+holding content to these payloads.
+
+### Photos: storage policies no lint reads
+
+Message photos are in their own private bucket, `message-photos`, at
+`<org_id>/messages/<conversation_id>/<file>`. They cannot share the `avatars`
+bucket: its read policy lets every member of a church read any key under the
+church's prefix, and permissive policies add up.
+
+The restrictive "org isolation" policy on `storage.objects` already pins the
+first segment for every bucket. Three policies scoped to
+`bucket_id = 'message-photos'` add the rest, each requiring the second segment
+to be `messages` and exactly three folder segments:
+
+| Command | Who |
+|---|---|
+| SELECT | someone who can read the conversation named by the third segment, and either uploaded the file or a `message_attachments` row carries its key |
+| INSERT | someone who can post in that conversation |
+| DELETE | the file's uploader |
+
+There is no UPDATE policy, so a file is never replaced in place. A trigger on
+`message_attachments` refuses a key of any other shape, a key with no stored
+object, an object the caller did not upload, and a fifth photo on a message.
+Deleting a message deletes its attachment rows, which makes its photos
+unreadable at once; `message_delete()` returns the keys so the caller can
+remove the files.
+
+As with realtime, **nothing lints these**: `storage.objects` is outside
+`public`. `supabase/tests/messages_storage_suite.sql` proves that no key lands
+outside `<org_id>/messages/<conversation_id>/` and that nobody outside a
+conversation reads its files or their rows. A signed URL minted while a person
+could read a photo stays valid until it expires (`SIGNED_URL_TTL_SECONDS`, one
+hour).
+
+### Deleting a person
+
+`delete_person()` keeps the person's messages: the foreign key clears
+`author_id`, and screens show them as from a deleted member. It removes their
+photos' rows and returns the keys as `message_photo_keys`, which
+`deletePerson()` removes from `message-photos` through
+`removeMessagePhotoObjects()`. Their mentions, reactions, conversation rows and
+blocks go. A report they filed stays with no reporter.
+`supabase/tests/messages_deletion_suite.sql` pins each of these.
+
 ## Storage tenancy
 
 `storage.objects` has no `org_id` column, so the first path segment of the
@@ -919,6 +1065,7 @@ avatars/       <org_id>/profiles/<profile_id>/avatar.jpg
                <org_id>/family-members/<family_member_id>/avatar.jpg
                <org_id>/families/<family_id>/photo.jpg
 event-images/  <org_id>/events/<event_id>/<name>.jpg
+message-photos/ <org_id>/messages/<conversation_id>/<file>
 ```
 
 `storage.foldername(name)` returns the folder segments excluding the
@@ -1200,7 +1347,20 @@ table exemptions (`organizations`, `platform_admins`) are structural, not
 data, and the composite-FK check names no exemption beyond that stray
 table's own FK.
 
+The lint reads the `public` schema only. Policies on `realtime.messages` and
+`storage.objects` are outside it, and no other check reads them: see
+"Messages" and "Storage tenancy" above for the pgTAP suites that stand in.
+
 ## Known limits (accepted, tracked)
+
+- A realtime channel is checked when it is joined. A person removed from a
+  group stops reading its chat from the tables at once, but a channel they
+  already had open keeps receiving broadcasts until it reconnects. The
+  broadcasts carry ids and times, never message text, so what reaches them
+  is that something was posted and by whom.
+- Deleting a group or a team deletes its chat and its messages. The photo
+  files of those messages stay in storage, unreadable to everyone, until they
+  are removed by hand: nothing collects their keys yet.
 
 - `feedback` and the giving key in `site_settings` stay org-level by
   decision: product feedback is about the app and read by org admins, and

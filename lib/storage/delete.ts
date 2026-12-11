@@ -8,7 +8,7 @@
 // check against orgId here is what stands in for the isolation policy.
 
 import { createServiceClient } from "@/lib/supabase/server";
-import { keyIsInAnotherOrg, STORAGE_KINDS } from "@/lib/storage/paths";
+import { keyIsInAnotherOrg, STORAGE_KINDS, type StorageBucket } from "@/lib/storage/paths";
 import { logError, type LogContext, stepOf } from "@/lib/log";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +27,43 @@ function keyContext(orgId: string, key: string): LogContext {
   };
 }
 
+type Refuses = (key: string, orgId: string) => boolean;
+
+async function removeObjects(
+  bucket: StorageBucket,
+  refuses: Refuses,
+  orgId: string,
+  keys: string[],
+): Promise<string[]> {
+  const allowed = keys.filter((key) => !refuses(key, orgId));
+  const refused = keys.filter((key) => refuses(key, orgId));
+  for (const key of refused) {
+    logError("removeStoredObjects: refused a key outside org", undefined, keyContext(orgId, key));
+  }
+  if (allowed.length === 0) return refused;
+
+  let removed = new Set<string>();
+  try {
+    const service = await createServiceClient();
+    // org-anchor: storage.objects has no org_id; the keys were checked against orgId above
+    const { data, error } = await service.storage.from(bucket).remove(allowed);
+    if (error) {
+      logError("removeStoredObjects: remove failed", error, {
+        step: stepOf(bucket),
+        ids: { org: orgId, keys: allowed.length },
+      });
+    } else removed = new Set((data ?? []).map((object) => object.name));
+  } catch (err) {
+    logError("removeStoredObjects", err, { step: stepOf(bucket) });
+  }
+
+  const left = allowed.filter((key) => !removed.has(key));
+  for (const key of left) {
+    logError("removeStoredObjects: still stored in org", undefined, keyContext(orgId, key));
+  }
+  return [...refused, ...left];
+}
+
 /**
  * Removes objects from the avatars bucket. `orgId` must come from a validated
  * anchor. A key from before org partitioning names no org, so it's accepted as
@@ -35,28 +72,17 @@ function keyContext(orgId: string, key: string): LogContext {
  * @returns the keys still stored. Never throws, because the caller has already
  *   committed the deletion these belong to and has to report this as it is.
  */
-export async function removeAvatarObjects(orgId: string, keys: string[]): Promise<string[]> {
-  const allowed = keys.filter((key) => !keyIsInAnotherOrg(key, orgId));
-  const refused = keys.filter((key) => keyIsInAnotherOrg(key, orgId));
-  for (const key of refused) {
-    logError("removeAvatarObjects: refused a key outside org", undefined, keyContext(orgId, key));
-  }
-  if (allowed.length === 0) return refused;
+export function removeAvatarObjects(orgId: string, keys: string[]): Promise<string[]> {
+  return removeObjects("avatars", keyIsInAnotherOrg, orgId, keys);
+}
 
-  let removed = new Set<string>();
-  try {
-    const service = await createServiceClient();
-    // org-anchor: storage.objects has no org_id; the keys were checked against orgId above
-    const { data, error } = await service.storage.from("avatars").remove(allowed);
-    if (error) logError("removeAvatarObjects: remove failed", error, { ids: { org: orgId, keys: allowed.length } });
-    else removed = new Set((data ?? []).map((object) => object.name));
-  } catch (err) {
-    logError("removeAvatarObjects", err);
-  }
-
-  const left = allowed.filter((key) => !removed.has(key));
-  for (const key of left) {
-    logError("removeAvatarObjects: still stored in org", undefined, keyContext(orgId, key));
-  }
-  return [...refused, ...left];
+/**
+ * Removes message photos from the message-photos bucket. `orgId` must come from
+ * a validated anchor. Every key there is `<org_id>/messages/…`, so anything
+ * else is refused: no key predates org partitioning in this bucket.
+ *
+ * @returns the keys still stored. Never throws, for the reason above.
+ */
+export function removeMessagePhotoObjects(orgId: string, keys: string[]): Promise<string[]> {
+  return removeObjects("message-photos", (key, org) => !key.startsWith(`${org}/messages/`), orgId, keys);
 }

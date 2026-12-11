@@ -10,6 +10,13 @@ it("keeps each setting it saves, for the page to read back", async () => {
   await expect(demo.churchSettings(viewer)).resolves.toMatchObject({ directoryOrgWide: true, timeZone: "Europe/London", prayerRetention: 24 });
 });
 
+it("starts with Messages off, and keeps it once turned on", async () => {
+  const demo = createDemoChurchSettings({ memberEmails: () => [] });
+  await expect(demo.churchSettings(viewer)).resolves.toMatchObject({ messagesOn: false });
+  await demo.saveMessages(viewer, true);
+  await expect(demo.churchSettings(viewer)).resolves.toMatchObject({ messagesOn: true });
+});
+
 it("skips members and anyone already invited, as the web's route does", async () => {
   const demo = createDemoChurchSettings({ memberEmails: () => ["Joined@example.com", null] });
   await expect(demo.churchMemberEmails()).resolves.toEqual(new Set(["joined@example.com"]));

@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 
-const { removeAvatarObjects } = await import("./delete");
+const { removeAvatarObjects, removeMessagePhotoObjects } = await import("./delete");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const ORG = "a0000000-0000-4000-8000-000000000001";
@@ -40,7 +40,7 @@ describe("removeAvatarObjects", () => {
     expect(remove).toHaveBeenCalledWith([ours]);
     expect(loggedLines(logged)).toEqual([
       expect.objectContaining({
-        what: "removeAvatarObjects: refused a key outside org",
+        what: "removeStoredObjects: refused a key outside org",
         step: "profiles",
         ids: { org: ORG, keyOrg: OTHER, entity: PERSON },
       }),
@@ -51,8 +51,8 @@ describe("removeAvatarObjects", () => {
     remove.mockResolvedValue({ data: null, error: { message: "down", status: 503 } });
     expect(await removeAvatarObjects(ORG, [`${PERSON}/avatar.jpg`])).toEqual([`${PERSON}/avatar.jpg`]);
     expect(loggedLines(logged).map(({ what, code }) => ({ what, code }))).toEqual([
-      { what: "removeAvatarObjects: remove failed", code: "503" },
-      { what: "removeAvatarObjects: still stored in org", code: undefined },
+      { what: "removeStoredObjects: remove failed", code: "503" },
+      { what: "removeStoredObjects: still stored in org", code: undefined },
     ]);
   });
 
@@ -76,5 +76,34 @@ describe("removeAvatarObjects", () => {
   it("calls storage for nothing when there is nothing to remove", async () => {
     expect(await removeAvatarObjects(ORG, [])).toEqual([]);
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("removeMessagePhotoObjects", () => {
+  const CONVERSATION = "d0000000-0000-4000-8000-000000000004";
+
+  it("removes this org's message photos from the message-photos bucket", async () => {
+    const keys = [`${ORG}/messages/${CONVERSATION}/a.jpg`, `${ORG}/messages/${CONVERSATION}/b.jpg`];
+    expect(await removeMessagePhotoObjects(ORG, keys)).toEqual([]);
+    expect(from).toHaveBeenCalledWith("message-photos");
+    expect(remove).toHaveBeenCalledWith(keys);
+  });
+
+  it("refuses a key under another org, of another kind, or with no org", async () => {
+    const ours = `${ORG}/messages/${CONVERSATION}/a.jpg`;
+    const refused = [
+      `${OTHER}/messages/${CONVERSATION}/a.jpg`,
+      `${ORG}/profiles/${PERSON}/avatar.jpg`,
+      `messages/${CONVERSATION}/a.jpg`,
+      `${PERSON}/avatar.jpg`,
+    ];
+    expect(await removeMessagePhotoObjects(ORG, [...refused, ours])).toEqual(refused);
+    expect(remove).toHaveBeenCalledWith([ours]);
+  });
+
+  it("reports every key still stored when storage fails, without throwing", async () => {
+    remove.mockResolvedValue({ data: null, error: { message: "down", code: "503" } });
+    const key = `${ORG}/messages/${CONVERSATION}/a.jpg`;
+    expect(await removeMessagePhotoObjects(ORG, [key])).toEqual([key]);
   });
 });

@@ -131,6 +131,28 @@ function GivingSetting({ viewer, onNotice, reads, on }: NoticeProps & { on: bool
   );
 }
 
+function MessagesSetting({ viewer, onNotice, reads, on }: NoticeProps & { on: boolean }) {
+  const { value, saving, save } = useSettingSave(on, {
+    write: (next) => backend.saveMessages(viewer, next),
+    saved: (next) => (next ? "Messages are now on." : "Messages are now off."),
+    action: "update the setting",
+    onNotice,
+    reads,
+  });
+  return (
+    <Card>
+      <SwitchRow
+        label="Messages"
+        detail="Lets members send direct messages and use chats. When off, nobody can send a message."
+        value={value}
+        disabled={saving}
+        onChange={(next) => void save(next)}
+        testID="settings-messages"
+      />
+    </Card>
+  );
+}
+
 function PrayerSetting({ viewer, onNotice, reads, retention }: NoticeProps & { retention: PrayerRetention }) {
   const { value, saving, save } = useSettingSave<PrayerRetention>(retention, {
     write: (next) => backend.savePrayerRetention(viewer, next),
@@ -238,6 +260,13 @@ function Settings({
           failed("prayer", "the prayer request setting")
         ) : (
           <PrayerSetting viewer={viewer} onNotice={onNotice} reads={reads} retention={data.prayerRetention} />
+        )}
+      </Section>
+      <Section title="Messages">
+        {data.messagesOn === null ? (
+          failed("messages", "the messages setting")
+        ) : (
+          <MessagesSetting viewer={viewer} onNotice={onNotice} reads={reads} on={data.messagesOn} />
         )}
       </Section>
     </>

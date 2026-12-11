@@ -21,6 +21,7 @@ type Held = {
   stewardsCanManage: boolean;
   timeZone: string;
   prayerRetention: PrayerRetention;
+  messagesOn: boolean;
 };
 
 /** Page counts over 90 days; shorter periods take a share, so each period reads differently. */
@@ -45,6 +46,7 @@ export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): Church
     stewardsCanManage: true,
     timeZone: "America/Chicago",
     prayerRetention: "off",
+    messagesOn: false,
   };
   const invited = new Set<string>();
   const emails = (list: (string | null)[]) => list.map((e) => normalizeEmail(e)).filter((e): e is string => !!e);
@@ -63,6 +65,7 @@ export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): Church
         stewardsCanManage: held.stewardsCanManage,
         timeZone: held.timeZone,
         prayerRetention: held.prayerRetention,
+        messagesOn: held.messagesOn,
         failed: {},
       };
     },
@@ -72,6 +75,7 @@ export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): Church
     saveStewardsCanManage: set("stewardsCanManage"),
     saveTimeZone: set("timeZone"),
     savePrayerRetention: set("prayerRetention"),
+    saveMessages: set("messagesOn"),
     async churchUsage(_viewer, days: UsagePeriod) {
       return USAGE_90.map((row) => ({ ...row, total: Math.round((row.total * days) / 90) }));
     },

@@ -55,7 +55,7 @@ export async function readChurchSettings(client: SupabaseClient, viewer: Viewer)
   const [org, giving] = await Promise.all([
     client
       .from("organizations")
-      .select("directory_visibility, group_discovery, group_creation_policy, timezone, prayer_request_retention_months")
+      .select("directory_visibility, group_discovery, group_creation_policy, timezone, prayer_request_retention_months, messages_enabled")
       .eq("id", viewer.orgId)
       .maybeSingle(),
     client.from("site_settings").select("value").eq("org_id", viewer.orgId).eq("key", "giving_manage_mode").maybeSingle(),
@@ -67,6 +67,7 @@ export async function readChurchSettings(client: SupabaseClient, viewer: Viewer)
     stewardsCanManage: null,
     timeZone: null,
     prayerRetention: null,
+    messagesOn: null,
     failed,
   };
 
@@ -76,14 +77,16 @@ export async function readChurchSettings(client: SupabaseClient, viewer: Viewer)
     group_creation_policy: string | null;
     timezone: string;
     prayer_request_retention_months: number | null;
+    messages_enabled: boolean | null;
   } | null;
   if (org.error || !row) {
     const reference = logError("Church settings read failed", org.error ?? undefined, { route: SETTINGS, step: "organizations" });
-    failed.directory = failed.groups = failed.timeZone = failed.prayer = reference;
+    failed.directory = failed.groups = failed.timeZone = failed.prayer = failed.messages = reference;
   } else {
     settings.directoryOrgWide = row.directory_visibility === "org";
     settings.groups = { discoveryOn: row.group_discovery === true, policy: parseGroupCreationPolicy(row.group_creation_policy) };
     settings.timeZone = row.timezone;
+    settings.messagesOn = row.messages_enabled === true;
     const months = row.prayer_request_retention_months;
     if (months === null) settings.prayerRetention = "off";
     else if (isPrayerRetentionMonths(months)) settings.prayerRetention = months;
@@ -141,6 +144,9 @@ export const savePrayerRetention = (client: SupabaseClient, viewer: Viewer, rete
     retention === "off" ? null : retention,
     "save the prayer request setting",
   );
+
+export const saveMessages = (client: SupabaseClient, viewer: Viewer, on: boolean) =>
+  saveOrganization(client, viewer, "messages_enabled", on, "update the setting");
 
 /** An update, not an upsert: every church has this row, and site_settings has no insert policy. */
 export async function saveStewardsCanManage(client: SupabaseClient, viewer: Viewer, on: boolean): Promise<WriteResult> {
@@ -236,6 +242,7 @@ export function createSupabaseChurchSettings(client: SupabaseClient): ChurchSett
     saveStewardsCanManage: (viewer, on) => saveStewardsCanManage(client, viewer, on),
     saveTimeZone: (viewer, zone) => saveTimeZone(client, viewer, zone),
     savePrayerRetention: (viewer, retention) => savePrayerRetention(client, viewer, retention),
+    saveMessages: (viewer, on) => saveMessages(client, viewer, on),
     churchUsage: (viewer, days) => readChurchUsage(client, viewer, days),
     churchMemberEmails: () => readChurchMemberEmails(client),
     inviteBulk: (emails) => inviteBulk(client, emails),

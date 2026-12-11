@@ -602,7 +602,10 @@ select is(
      -- access_requests.group_id is the group an invite link enrols a signup
      -- into; an admin-approved request names none, and the table is scoped
      -- by org_id alone.
-     and c.table_name not in ('group_requests', 'access_requests')),
+     -- conversations.group_id names the group whose chat a row is, and is
+     -- set only on that kind: a direct message, a chat and a team chat have
+     -- no group, and every kind is scoped by conversation_reader().
+     and c.table_name not in ('group_requests', 'access_requests', 'conversations')),
   0, 'no public base table allows a NULL group_id');
 
 select is(

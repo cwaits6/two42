@@ -56,6 +56,7 @@ jest.mock("@/services", () => ({
     saveStewardsCanManage: jest.fn(),
     saveTimeZone: jest.fn(),
     savePrayerRetention: jest.fn(),
+    saveMessages: jest.fn(),
     churchUsage: jest.fn(),
     churchMemberEmails: jest.fn(),
     inviteBulk: jest.fn(),
@@ -74,6 +75,7 @@ const settings = (over: Partial<ChurchSettings> = {}): ChurchSettings => ({
   stewardsCanManage: true,
   timeZone: "America/Chicago",
   prayerRetention: "off",
+  messagesOn: false,
   failed: {},
   ...over,
 });
@@ -123,6 +125,7 @@ describe("Church settings", () => {
     await render(<ChurchSettingsScreen />);
     expect(await screen.findByText("Directory")).toBeTruthy();
     for (const heading of ["Groups", "Giving", "Events", "Prayer requests"]) expect(screen.getByText(heading)).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Messages" })).toBeTruthy();
     expect(screen.getByLabelText("Time zone, Central Time (Chicago)")).toBeTruthy();
     expect(screen.getByText("A member asks for a group. A church admin approves it.")).toBeTruthy();
     expect(screen.getByLabelText("Delete after 1 year").props.accessibilityState.selected).toBe(true);
@@ -146,6 +149,44 @@ describe("Church settings", () => {
     await fireEvent(giving, "valueChange", false);
     await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn't update the setting. Try again."));
     expect(screen.getByLabelText("Members can add their own funds").props.value).toBe(true);
+  });
+
+  it("shows Messages off until a church admin turns it on, and says so once saved", async () => {
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValue(settings({ messagesOn: true }));
+    b.saveMessages.mockResolvedValue({ ok: true });
+    await render(<ChurchSettingsScreen />);
+    const messages = await screen.findByTestId("settings-messages");
+    expect(messages.props.value).toBe(false);
+    expect(screen.getByText("Lets members send direct messages and use chats. When off, nobody can send a message.")).toBeTruthy();
+    await fireEvent(messages, "valueChange", true);
+    expect(b.saveMessages).toHaveBeenCalledWith(admin, true);
+    expect(await screen.findByText("Messages are now on.")).toBeTruthy();
+  });
+
+  it("says Messages are off once turned off", async () => {
+    b.churchSettings.mockResolvedValueOnce(settings({ messagesOn: true })).mockResolvedValue(settings());
+    b.saveMessages.mockResolvedValue({ ok: true });
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByTestId("settings-messages"), "valueChange", false);
+    expect(b.saveMessages).toHaveBeenCalledWith(admin, false);
+    expect(await screen.findByText("Messages are now off.")).toBeTruthy();
+  });
+
+  it("puts the Messages switch back when the save matched no row", async () => {
+    b.churchSettings.mockResolvedValue(settings());
+    b.saveMessages.mockResolvedValue({ ok: false, message: "Couldn't update the setting. Try again." });
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByTestId("settings-messages"), "valueChange", true);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn't update the setting. Try again."));
+    expect(screen.getByTestId("settings-messages").props.value).toBe(false);
+    expect(screen.queryByText("Messages are now on.")).toBeNull();
+  });
+
+  it("shows Messages as failed, not as off, when the setting couldn't be read", async () => {
+    b.churchSettings.mockResolvedValue(settings({ messagesOn: null, failed: { messages: "ref-2" } }));
+    await render(<ChurchSettingsScreen />);
+    expect(await screen.findByText(/load the messages setting/)).toBeTruthy();
+    expect(screen.queryByTestId("settings-messages")).toBeNull();
   });
 
   it("saves who can add groups and shows that choice's description", async () => {

@@ -133,6 +133,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"blocked_people": {
+                  Row: {
+                    "blocked_id": string,"blocker_id": string,"created_at": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "blocked_id": string,"blocker_id": string,"created_at"?: string,"org_id"?: string
+                  }
+                  Update: {
+                    "blocked_id"?: string,"blocker_id"?: string,"created_at"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "blocked_people_blocked_fkey"
+      columns: ["blocked_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "blocked_people_blocked_fkey"
+      columns: ["blocked_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "blocked_people_blocker_fkey"
+      columns: ["blocker_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "blocked_people_blocker_fkey"
+      columns: ["blocker_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "blocked_people_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"calendar_subscription_tokens": {
                   Row: {
                     "created_at": string,"expires_at": string,"id": string,"org_id": string,"token_hash": string,"user_id": string
@@ -200,6 +244,100 @@ isOneToOne: false
       columns: ["profile_id","org_id"]
 isOneToOne: false
       referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"conversation_members": {
+                  Row: {
+                    "added_by": string | null,"conversation_id": string,"joined_at": string,"last_read_at": string | null,"left_at": string | null,"muted": boolean,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"conversation_id": string,"joined_at"?: string,"last_read_at"?: string | null,"left_at"?: string | null,"muted"?: boolean,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"conversation_id"?: string,"joined_at"?: string,"last_read_at"?: string | null,"left_at"?: string | null,"muted"?: boolean,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conversation_members_added_by_fkey"
+      columns: ["added_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversation_members_added_by_fkey"
+      columns: ["added_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversation_members_conversation_fkey"
+      columns: ["conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "conversations"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversation_members_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversation_members_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversation_members_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"conversations": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"direct_key": string | null,"group_id": string | null,"id": string,"kind": string,"last_message_at": string | null,"name": string | null,"org_id": string,"team_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"direct_key"?: string | null,"group_id"?: string | null,"id"?: string,"kind": string,"last_message_at"?: string | null,"name"?: string | null,"org_id"?: string,"team_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"direct_key"?: string | null,"group_id"?: string | null,"id"?: string,"kind"?: string,"last_message_at"?: string | null,"name"?: string | null,"org_id"?: string,"team_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conversations_created_by_fkey"
+      columns: ["created_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversations_created_by_fkey"
+      columns: ["created_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversations_group_fkey"
+      columns: ["group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "groups"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "conversations_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversations_team_fkey"
+      columns: ["team_id","org_id"]
+isOneToOne: false
+      referencedRelation: "teams"
       referencedColumns: ["id","org_id"]
     }
                   ]
@@ -865,14 +1003,14 @@ isOneToOne: false
                   ]
                 },"group_settings": {
                   Row: {
-                    "calendar_event_location": boolean,"calendar_event_notes": boolean,"calendar_meeting_details": boolean,"event_reminder_default_days": number,"event_reminders_enabled": boolean,"group_id": string,"org_id": string,"prayer_team_id": string | null,"serving_link_mode": string | null,"supper_club_enabled": boolean,"updated_at": string,"updated_by": string | null
+                    "calendar_event_location": boolean,"calendar_event_notes": boolean,"calendar_meeting_details": boolean,"chat_enabled": boolean,"event_reminder_default_days": number,"event_reminders_enabled": boolean,"group_id": string,"org_id": string,"prayer_team_id": string | null,"serving_link_mode": string | null,"supper_club_enabled": boolean,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id": string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id": string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id"?: string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                    "calendar_event_location"?: boolean,"calendar_event_notes"?: boolean,"calendar_meeting_details"?: boolean,"chat_enabled"?: boolean,"event_reminder_default_days"?: number,"event_reminders_enabled"?: boolean,"group_id"?: string,"org_id"?: string,"prayer_team_id"?: string | null,"serving_link_mode"?: string | null,"supper_club_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1085,6 +1223,164 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"message_attachments": {
+                  Row: {
+                    "conversation_id": string,"created_at": string,"height": number | null,"id": string,"message_id": string,"org_id": string,"storage_key": string,"width": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"created_at"?: string,"height"?: number | null,"id"?: string,"message_id": string,"org_id"?: string,"storage_key": string,"width"?: number | null
+                  }
+                  Update: {
+                    "conversation_id"?: string,"created_at"?: string,"height"?: number | null,"id"?: string,"message_id"?: string,"org_id"?: string,"storage_key"?: string,"width"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "message_attachments_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "message_attachments_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"message_mentions": {
+                  Row: {
+                    "conversation_id": string,"created_at": string,"message_id": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"created_at"?: string,"message_id": string,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "conversation_id"?: string,"created_at"?: string,"message_id"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "message_mentions_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "message_mentions_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "message_mentions_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "message_mentions_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"message_reactions": {
+                  Row: {
+                    "conversation_id": string,"created_at": string,"emoji": string,"message_id": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"created_at"?: string,"emoji": string,"message_id": string,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "conversation_id"?: string,"created_at"?: string,"emoji"?: string,"message_id"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "message_reactions_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "message_reactions_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "message_reactions_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "message_reactions_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"messages": {
+                  Row: {
+                    "author_id": string | null,"body": string,"conversation_id": string,"created_at": string,"deleted_as": string | null,"deleted_at": string | null,"deleted_by": string | null,"edited_at": string | null,"id": string,"org_id": string,"reply_to_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id"?: string | null,"body"?: string,"conversation_id": string,"created_at"?: string,"deleted_as"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"edited_at"?: string | null,"id"?: string,"org_id"?: string,"reply_to_id"?: string | null
+                  }
+                  Update: {
+                    "author_id"?: string | null,"body"?: string,"conversation_id"?: string,"created_at"?: string,"deleted_as"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"edited_at"?: string | null,"id"?: string,"org_id"?: string,"reply_to_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "messages_author_fkey"
+      columns: ["author_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_author_fkey"
+      columns: ["author_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_conversation_fkey"
+      columns: ["conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "conversations"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_deleted_by_fkey"
+      columns: ["deleted_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_deleted_by_fkey"
+      columns: ["deleted_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "messages_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "messages_reply_to_fkey"
+      columns: ["reply_to_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    }
+                  ]
                 },"org_domain_worker_events": {
                   Row: {
                     "acknowledged_at": string | null,"created_at": string,"detail": string | null,"domain": string,"event": string,"id": string,"org_id": string
@@ -1187,14 +1483,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "branding": NonNullable<Json>,"created_at": string,"custom_email_domain_enabled": boolean,"directory_visibility": string,"group_creation_policy": string,"group_discovery": boolean,"id": string,"invite_link_policy": string,"name": string,"prayer_request_retention_months": number | null,"status": Database["public"]['Enums']["org_status"],"timezone": string
+                    "branding": NonNullable<Json>,"created_at": string,"custom_email_domain_enabled": boolean,"directory_visibility": string,"group_creation_policy": string,"group_discovery": boolean,"id": string,"invite_link_policy": string,"messages_enabled": boolean,"name": string,"prayer_request_retention_months": number | null,"status": Database["public"]['Enums']["org_status"],"timezone": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"invite_link_policy"?: string,"name": string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
+                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"invite_link_policy"?: string,"messages_enabled"?: boolean,"name": string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
                   }
                   Update: {
-                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"invite_link_policy"?: string,"name"?: string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
+                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"invite_link_policy"?: string,"messages_enabled"?: boolean,"name"?: string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
                   }
                   Relationships: [
                     
@@ -1391,14 +1687,14 @@ isOneToOne: false
                   ]
                 },"push_devices": {
                   Row: {
-                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"last_seen_at": string,"org_id": string,"platform": string,"profile_id": string
+                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"last_seen_at": string,"messages": boolean,"org_id": string,"platform": string,"profile_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"last_seen_at"?: string,"org_id"?: string,"platform": string,"profile_id": string
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform": string,"profile_id": string
                   }
                   Update: {
-                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"last_seen_at"?: string,"org_id"?: string,"platform"?: string,"profile_id"?: string
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform"?: string,"profile_id"?: string
                   }
                   Relationships: [
                     {
@@ -1975,6 +2271,56 @@ isOneToOne: false
 isOneToOne: true
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"reported_messages": {
+                  Row: {
+                    "conversation_id": string,"created_at": string,"id": string,"message_id": string,"note": string | null,"org_id": string,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"created_at"?: string,"id"?: string,"message_id": string,"note"?: string | null,"org_id"?: string,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null
+                  }
+                  Update: {
+                    "conversation_id"?: string,"created_at"?: string,"id"?: string,"message_id"?: string,"note"?: string | null,"org_id"?: string,"reporter_id"?: string | null,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "reported_messages_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "reported_messages_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reported_messages_reporter_fkey"
+      columns: ["reporter_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "reported_messages_reporter_fkey"
+      columns: ["reporter_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "reported_messages_resolved_by_fkey"
+      columns: ["resolved_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "reported_messages_resolved_by_fkey"
+      columns: ["resolved_by","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
     }
                   ]
                 },"role_changes": {
@@ -2963,14 +3309,14 @@ isOneToOne: false
                   ]
                 },"teams": {
                   Row: {
-                    "color": string | null,"created_at": string,"created_by": string | null,"description": string | null,"display_order": number,"group_id": string,"icon": string | null,"id": string,"is_serving_role": boolean,"name": string,"org_id": string,"updated_at": string
+                    "chat_enabled": boolean,"color": string | null,"created_at": string,"created_by": string | null,"description": string | null,"display_order": number,"group_id": string,"icon": string | null,"id": string,"is_serving_role": boolean,"name": string,"org_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"display_order"?: number,"group_id": string,"icon"?: string | null,"id"?: string,"is_serving_role"?: boolean,"name": string,"org_id"?: string,"updated_at"?: string
+                    "chat_enabled"?: boolean,"color"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"display_order"?: number,"group_id": string,"icon"?: string | null,"id"?: string,"is_serving_role"?: boolean,"name": string,"org_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "color"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"display_order"?: number,"group_id"?: string,"icon"?: string | null,"id"?: string,"is_serving_role"?: boolean,"name"?: string,"org_id"?: string,"updated_at"?: string
+                    "chat_enabled"?: boolean,"color"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"display_order"?: number,"group_id"?: string,"icon"?: string | null,"id"?: string,"is_serving_role"?: boolean,"name"?: string,"org_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -3139,6 +3485,47 @@ isOneToOne: false
                            },
 "can_moderate_prayer_request":
 { Args: { "_request_id": string }; Returns: boolean
+                           },
+"can_post_conversation":
+{ Args: { "_conversation_id": string }; Returns: boolean
+                           },
+"can_read_conversation":
+{ Args: { "_conversation_id": string }; Returns: boolean
+                           },
+"can_review_reports":
+{ Args: { "_conversation_id": string }; Returns: boolean
+                           },
+"conversation_add_members":
+{ Args: { "_conversation_id": string,"_member_ids": (string)[] }; Returns: undefined
+                           },
+"conversation_id_or_null":
+{ Args: { "_text": string }; Returns: string
+                           },
+"conversation_leave":
+{ Args: { "_conversation_id": string }; Returns: undefined
+                           },
+"conversation_list":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "conversation_id": string,"group_id": string,"kind": string,"last_message_at": string,"last_read_at": string,"muted": boolean,"name": string,"other_profile_id": string,"team_id": string,"unread_count": number
+            }[]
+                           },
+"conversation_people":
+{ Args: { "_conversation_id": string }; Returns: string[]
+                           },
+"conversation_reader":
+{ Args: { "_conversation_id": string,"_profile_id": string }; Returns: boolean
+                           },
+"conversation_seen_at":
+{ Args: { "_conversation_id": string }; Returns: string
+                           },
+"conversation_start_chat":
+{ Args: { "_member_ids": (string)[],"_name": string }; Returns: string
+                           },
+"conversation_start_direct":
+{ Args: { "_other": string }; Returns: string
+                           },
+"conversation_topic_id":
+{ Args: { "_topic": string }; Returns: string
                            },
 "create_own_household":
 { Args: { "_family_name": string }; Returns: string
@@ -3333,6 +3720,21 @@ isOneToOne: false
               "group_name": string,"member_name": string,"request_id": string,"request_org_id": string,"requester_name": string
             }[]
                            },
+"message_delete":
+{ Args: { "_message_id": string }; Returns: (string)[]
+                           },
+"message_edit":
+{ Args: { "_body": string,"_message_id": string }; Returns: undefined
+                           },
+"message_report":
+{ Args: { "_message_id": string,"_note": string }; Returns: string
+                           },
+"messageable_people":
+{ Args: { "_ids": (string)[],"_me": string,"_org": string }; Returns: boolean
+                           },
+"messages_caller_org":
+{ Args: { "_require_on"?: boolean }; Returns: string
+                           },
 "my_group_permissions":
 { Args: { "_org_id": string }; Returns: {
               "group_id": string,"permission": Database["public"]['Enums']["group_permission"]
@@ -3463,6 +3865,14 @@ isOneToOne: false
 "register_push_device":
 { Args: { "p_platform": string,"p_token": string }; Returns: undefined
                            },
+"report_dismiss":
+{ Args: { "_report_id": string }; Returns: undefined
+                           },
+"reported_message_context":
+{ Args: { "_report_id": string }; Returns: {
+              "author_id": string,"body": string,"created_at": string,"deleted_at": string,"message_id": string,"reported": boolean
+            }[]
+                           },
 "review_group_join_request":
 { Args: { "_approve": boolean,"_request_id": string }; Returns: string
                            },
@@ -3565,6 +3975,9 @@ isOneToOne: false
 { Args: { "_draft"?: Json,"_rotation_id": string }; Returns: {
               "profile_id": string
             }[]
+                           },
+"team_chat_set":
+{ Args: { "_on": boolean,"_team_id": string }; Returns: undefined
                            },
 "unlisted_household_ids":
 { Args: Record<PropertyKey, never>; Returns: (string)[]

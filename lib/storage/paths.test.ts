@@ -52,6 +52,12 @@ describe("orgObjectPath", () => {
     expect(full.split("/")[0]).toBe(ORG);
   });
 
+  it("builds a message photo's key under its conversation", () => {
+    expect(orgObjectPath(ORG, relObjectPath("messages", ENTITY, "photo.jpg"))).toBe(
+      `${ORG}/messages/${ENTITY}/photo.jpg`,
+    );
+  });
+
   it("builds the full key for each of the four kinds", () => {
     expect(orgObjectPath(ORG, relObjectPath("families", ENTITY, "photo"))).toBe(
       `${ORG}/families/${ENTITY}/photo`,

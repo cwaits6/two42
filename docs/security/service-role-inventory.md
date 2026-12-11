@@ -587,7 +587,7 @@ own `org_id`. No client or job can call it.
 
 `delete_person(_person_id, _org_id, _anonymous_request_ids, _hidden_comment_ids)`
 (first `20261113000000_delete_person.sql`; the current body is in
-`20261129000000_prayer_comments.sql`) runs every database step of deleting a
+`20261229000000_messages_foundation.sql`) runs every database step of deleting a
 person in one transaction: refusing a platform operator and the last church
 admin, serving dates, sign-up records, household entries, and the
 `auth.users` row, which cascades to the profile, through it to the person's
@@ -632,6 +632,17 @@ compared with it, and a mismatch gets the same `AD001` as nobody at all. Every
 statement filters on that org, except the writes to `auth.users` and the read of
 `storage.objects`, which have no `org_id` and are keyed on the target's own id
 and on row ids already scoped to the org.
+
+The person's messages stay: the `messages.author_id` foreign key clears when
+the profile goes. The function deletes the `message_attachments` rows of their
+messages and returns the keys as `message_photo_keys`, together with any object
+in `message-photos` they uploaded under the org's `messages/` prefix that no
+message carries; `deletePerson()` removes those files through
+`removeMessagePhotoObjects()`. `photo_keys` stay the `avatars` bucket's. Their
+`message_mentions`, `message_reactions`, `conversation_members` and
+`blocked_people` rows are deleted, each filtered on the org. A report they filed
+stays with `reporter_id` cleared. Pinned by
+`supabase/tests/messages_deletion_suite.sql`.
 
 **Its owner needs `DELETE` on `auth.users`.** `postgres` holds it through a grant
 in Supabase's own database image
@@ -1447,8 +1458,8 @@ pinned by `supabase/tests/create_own_household_suite.sql`.
 (`supabase/migrations/20261218000000_push_devices.sql`) are how the phone app
 records and forgets a phone's Expo push token on `push_devices`. Members have
 no INSERT or DELETE grant on the table, only SELECT of their own rows and
-UPDATE of the `event_reminders` and `announcements` columns on them, so every
-other write goes through these two.
+UPDATE of the `event_reminders`, `announcements` and `messages` columns on
+them, so every other write goes through these two.
 
 Tenant anchor: the caller's own `profiles` row (`auth.uid()`), which resolves
 the org and the person; no parameter names either, and the only
@@ -1456,7 +1467,9 @@ caller-supplied values are the token and the platform, both checked by the
 table (`23514`). A caller with no profile is refused (`42501`).
 `register_push_device` upserts on the token, which is unique: a token already
 on file is one phone that someone else signed in on, so it moves to the
-caller's person and org and both switches go back on. `unregister_push_device`
+caller's person and org and every switch goes back on (the current body, with
+the `messages` switch, is in `20261229000000_messages_foundation.sql`).
+`unregister_push_device`
 deletes only a row carrying the caller's own `profile_id` and org.
 `search_path = ''`; EXECUTE revoked from `public, anon` and granted to
 `authenticated` only. Neither is called from the web app, so the guard has
@@ -1875,6 +1888,81 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 `supabase/tests/church_records_household_anniversary_suite.sql` and
 `tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
+## Messages — definer-function bypass surfaces
+
+Every `SECURITY DEFINER` function in
+`supabase/migrations/20261229000000_messages_foundation.sql`. None is called
+from the web app yet, so the guard has nothing to check; each has
+`search_path = ''` and schema-qualifies everything. The boundary they share:
+the org is never a parameter. It comes from the conversation's own row, a
+changed row's own `org_id`, or `auth.uid()`'s own profile, and every other row
+is matched to it before a write.
+
+**Access helpers.** `conversation_reader(_conversation_id, _profile_id)` is the
+one decision of who can read a conversation (rules in
+[`tenancy-model.md`](tenancy-model.md), "Messages"). Tenant anchor: the
+`conversations` row's `org_id`, which the person's profile must share. It
+answers for any person, so EXECUTE is revoked from `public, anon,
+authenticated`: it runs only inside the functions below.
+`can_read_conversation(_conversation_id)` and
+`can_post_conversation(_conversation_id)` call it with `auth.uid()`; the second
+also refuses a direct message where either person has blocked the other.
+`can_review_reports(_conversation_id)` is true for a church admin, or a leader
+of the group for a group chat, with the conversation required to be in the
+caller's org. These three are granted to `authenticated` only and are what the
+table policies, the `realtime.messages` policies and the `message-photos`
+storage policies ask.
+
+**Triggers** (EXECUTE revoked from every client role):
+
+| Function | On | Does | Tenant anchor |
+|---|---|---|---|
+| `conversation_for_group_or_team()` | `groups`, `teams` insert | makes the group's or team's chat | the new row's `org_id` |
+| `messages_before_insert()` | `messages` insert | refuses while Messages is off (`MS001`), for every role; stamps `created_at` | the new row's `org_id` |
+| `messages_rate_limit()` | `messages` insert, per statement | refuses the insert taking a person past 30 messages in 60 seconds (`MS002`), for every role | the inserted rows' `org_id` and `author_id` |
+| `messages_broadcast()` | `messages` insert, and update of text or deletion | sets `conversations.last_message_at`; broadcasts the message's id, author and times to `conversation:<id>` | the row's `org_id` and `conversation_id` |
+| `message_reactions_broadcast()` | `message_reactions` insert, delete | broadcasts the message's id to `conversation:<id>` | the row's `org_id` and `conversation_id` |
+| `message_attachments_before_insert()` | `message_attachments` insert | requires the message, the key shape, a stored object the caller uploaded, and at most four photos | the new row's `org_id` |
+| `message_mentions_before_insert()` | `message_mentions` insert | refuses a person who can't read the conversation (`MS004`) | `conversation_reader()` |
+| `conversation_members_broadcast_seen()` | `conversation_members` update of `last_read_at` | in a direct message only, broadcasts the person's id and the time | the row's `org_id` |
+
+The three broadcasting triggers are definer because no client role has an
+INSERT policy for broadcast on `realtime.messages`, and `realtime.send()`
+turns a refused insert into a warning: as invoker they would deliver nothing
+and fail nothing. They never put message text, an emoji or a mute in a
+payload, because an open channel keeps receiving after its owner loses access.
+
+**Functions the screens call** (EXECUTE revoked from `public, anon`, granted
+to `authenticated`). Each starts from `messages_caller_org()`: the caller's
+own profile, refused when missing or pending (`MS003`), and when Messages is
+off for the calls marked † (`MS001`).
+
+| Function | Who | Checks before writing |
+|---|---|---|
+| `conversation_start_direct(_other)` † | an approved member | the other person is an approved member with an account in the caller's org, shares a group with them, no block either way (`MS004`); one direct message per pair, under an advisory lock |
+| `conversation_start_chat(_name, _member_ids)` † | an approved member | every listed person passes the same check; 1 to 49 others; name at most 80 characters |
+| `conversation_add_members(_conversation_id, _member_ids)` † | someone in the chat | the conversation is a chat in the caller's org; every listed person passes the same check; at most 50 people |
+| `conversation_leave(_conversation_id)` | the caller, for their own row | a chat in the caller's org |
+| `conversation_people(_conversation_id)` | someone in a direct message or chat | returns profile ids only |
+| `conversation_seen_at(_conversation_id)` | someone in a direct message | returns the other person's read point only; null for every other kind |
+| `message_edit(_message_id, _body)` † | the author | the message is theirs, in their org, not deleted; they can still post there |
+| `message_delete(_message_id)` | the author; a leader of the group in a group chat; a team lead in a team chat; a church admin when the message has been reported | the message is in the caller's org; returns the photos' keys |
+| `message_report(_message_id, _note)` † | someone who can read the message and didn't write it | the message is in the caller's org and readable by them |
+| `report_dismiss(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org |
+| `reported_message_context(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org; returns the reported message and three either side |
+| `team_chat_set(_team_id, _on)` | a team lead, someone with the teams permission in the team's group, or a church admin | the team is in the caller's org |
+
+`conversation_list()` is `SECURITY INVOKER`: it reads `conversations`,
+`conversation_members` and `messages` through their policies.
+`messages_caller_org()` and `messageable_people()` are not definer and
+executable by no client role; they run only inside the functions above.
+
+Proof: `supabase/tests/messages_access_suite.sql` (access by kind, the switch,
+starting and adding, blocks, reports, the rate limit),
+`messages_realtime_suite.sql` (the `realtime.messages` policies and what is
+broadcast), `messages_storage_suite.sql` (the storage policies and attachment
+rows) and `messages_deletion_suite.sql` (`delete_person()`).
+
 ## App routes and pages (36 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |
@@ -1928,7 +2016,7 @@ column below describes what a regression would cost, not a pending work item.
 | `lib/account/deletion.ts` | `deletePerson(orgId, personId, actorId?)` and `loadDeletionSummary(orgId, personId, viewer)` — the one path that deletes a person, from `DELETE /api/account` (themself) and `DELETE /api/admin/members/[id]` (a church admin). `delete_person()` is granted only to `service_role`. After it commits, and after the response, the team-lead notices read other people's rows. The confirmation reads a person's leaders and refusal flags, and their fund and household outcomes from `person_deletion_outcomes()` (granted only to `service_role`), which RLS would refuse a church admin or a member. Before the RPC it reads the church's hashed anonymous prayer requests and passes the ids whose author hash matches the person, since no foreign key reaches them, plus the ids of the person's anonymous requests not yet hashed, which the backfill could hash between that read and the profile cascade. It reads the church's hidden-name prayer comments the same way and passes the ids whose writer hash matches. Without the prayer keys, or on a failed read, the deletion fails rather than leave them | A wrong org would delete a person in another church, or show a church admin group content from it; a wrong id list would delete someone else's anonymous request or comment | `orgId` comes from the caller's own RLS-scoped profile (`currentPerson()` or `requireOrgAdmin()`), never the request, and `delete_person()` compares it with the target's own row. A self-delete's `personId` is the session's user id. Every read filters `org_id` except `platform_admins`, which has none and is keyed on a target already read inside the org. A church admin's summary carries counts, not fund or group names |
 | `lib/account/export.ts` | `buildAccountExport(orgId, personId)` — a person's own download. An anonymous prayer request stores no author, only a hash, so it is matched to the person here by recomputing the hash over the church's hashed rows, and its text opened with the prayer key; a hidden-name prayer comment the same way, by its writer hash; memberships and RSVPs in groups the person has left aren't RLS-readable either | A dropped filter would put another person's data in the file | `orgId` and `personId` come from `currentPerson()`, the session and its RLS-scoped profile, never the request. Every chain filters `org_id` and this person, the household id read off their own profile row, or, for `access_requests`, the address on that row, matched exactly and case-insensitively. Unclaimed household entries are the one place other people appear, with their names and birth dates, because nothing records who typed them; entries claimed by someone else are excluded, and no other selected column names anyone else |
 | `lib/prayer/board.ts` | `readPrayerBoard({ orgId, groupId, viewerId, keys })` — the group's prayer wall and its comments, opened, for the web prayer page (`app/g/[groupId]/prayer/page.tsx`) and the phone app's `GET /g/[groupId]/prayer/requests`. Reads the private comments the database can't judge. Comment text is sealed, and every comment the database can judge is read on the request client, under the `prayer_comments` read policy that also applies the request's audience. Whether a private comment written under a hidden name, or posted on an anonymous request, reaches the viewer depends on hashes only the server can compute, so those alone are read here; `openComments()` in `lib/prayer/commentThread.ts` drops every comment the viewer may not read before its text is opened, and writer ids never leave the server | Caller's own RLS-scoped profile (`profiles.org_id`), and a group the page (`requireActiveGroup()`) or the route (`prayerWriter()`, which 404s a non-member) checked the caller belongs to; the request ids are the wall rows the request client returned in the same render, so the database already decided the viewer can read each request | `prayer_comments` via `readHashOnlyPrivateComments(service, profile.org_id, …)`: `.eq("org_id")`, `.eq("only_asker", true)` and `.in("request_id", <the wall's ids>)`, with `writer_id is null` or the request anonymous; nothing is read when the wall is empty. Writer names are then read on the request client, so the profiles read policy decides which names show |
-| `lib/storage/delete.ts` | `removeAvatarObjects(orgId, keys)` — removes a deleted person's photos after `delete_person()` commits. There is no browser session by then, and a key from before org partitioning is unreachable by every RLS-constrained client | The client ignores the org partition on `storage.objects`, so a wrong key would remove another church's object. The guard flags this chain, since it is rooted at a service client, but its marker only records the reason and no check can see the key's value | The module owns its client and accepts none. `orgId` comes from the caller's validated anchor, and a key under another org is refused and reported as still stored. The keys come from `delete_person()`, which finds them from row ids it has already scoped to the org, never from a stored URL column the row's owner can write. This and the operator script are the only service-role `.storage.from(` call sites |
+| `lib/storage/delete.ts` | `removeAvatarObjects(orgId, keys)` and `removeMessagePhotoObjects(orgId, keys)`, one client call between them — remove a deleted person's photos from `avatars` and their message photos from `message-photos` after `delete_person()` commits. There is no browser session by then, and a key from before org partitioning is unreachable by every RLS-constrained client | The client ignores the org partition on `storage.objects`, so a wrong key would remove another church's object. The guard flags this chain, since it is rooted at a service client, but its marker only records the reason and no check can see the key's value | The module owns its client and accepts none. `orgId` comes from the caller's validated anchor, and a key under another org is refused and reported as still stored; in `message-photos` any key not under `<orgId>/messages/` is refused. The keys come from `delete_person()`, which finds them from row ids it has already scoped to the org, never from a stored URL column the row's owner can write. This and the operator script are the only service-role `.storage.from(` call sites |
 | `lib/email/identity.ts` | `resolveEmailBranding(orgId)` — `orgId` is **required** — reads `organizations.branding` for callers that hold an explicit org id but no request-scoped session (e.g. `lib/serving/server.ts`, invoked from HMAC-signed link flows), and a second, org-scoped read of `org_email_domains` to resolve the per-org `From:` address. The link origin (`EmailBranding.baseUrl`) is the app's one canonical host, `siteConfig.url`, and needs no read. The genuinely request-scoped case is the separately named `resolveRequestEmailBranding()`: it resolves the org id via `resolveRequestOrgId()` on the cookie-bound request client, then runs the same service-role `org_email_domains` read for it — it has no live caller today and exists so that path must be typed out, never reached by omitting an argument | A missing filter on either table would leak another org's branding or sending domain into an email | The `organizations` read's `.eq("id", orgId)` and the `org_email_domains` read's `.eq("org_id", orgId)` are the only tenant boundaries, both mandatory; `orgId` is always either the caller's already-authorized id or the value `resolveRequestOrgId()` resolves for the current request — never a header, never a body field. `SENDING_DOMAIN` additionally gates the stored domain value itself (with `status = 'verified'`) before it can reach a `From:` header — see AGENTS.md's injection-boundary list. Branding on the request-scoped path still comes from the request-scoped client, so RLS applies — but that resolves to the *request* org, which can differ from the row's org, so any caller holding an authorized `org_id` must pass it. |
 | `lib/groups/inviteLookup.ts` | `loadGroupInvite(token, route)` — the group invite link's row, read before login by the join page (`app/join/[token]/page.tsx`) and by the phone app's preview (`GET /api/join/[token]`); no session exists, and a signed-in member's group policies cannot see the invite before they join | The `group_invites` row looked up by `token` alone (unscoped — the row is what resolves the org, `// org-anchor:` on the chain), only for a well-formed uuid. A regression that read any other org-owned table here without the row's `org_id` would cross tenants for anyone holding a link | `group_invite_uses` count `.eq("invite_id", id).eq("org_id", org_id)`; the `groups` / `organizations` embeds ride the row's own FKs. Fails closed: a lookup error is `error` ("Couldn't load this invite."), no row or a dead link is `invalid` (the one invalid message). `groupInviteViewer()` decides the signed-in step from rows the caller read on its request client and takes no client |
 | `lib/households/inviteLookup.ts` | `loadHouseholdInvite(token, route)` — the household invite link's row, read before login by the household join page (`app/join/family/[token]/page.tsx`) and by the phone app's preview (`POST /api/family-invites/preview`); no session exists | The `family_invites` row looked up by `token` alone (unscoped — the row is what resolves the org, `// org-anchor:` on the chain), only for a well-formed uuid. A regression that read any other org-owned table here without the row's `org_id` would cross tenants for anyone holding a link | The `family_members` / `family_units` embeds ride the row's own composite FKs. Fails closed: a lookup error is `error`, no row and an accepted invite are both `invalid`. Each caller reads the viewer's own `profiles` row on its request client and decides with `householdInviteVerdict()` |

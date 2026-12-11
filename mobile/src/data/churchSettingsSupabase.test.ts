@@ -13,6 +13,7 @@ import {
   saveDirectoryVisibility,
   saveGroupCreationPolicy,
   saveGroupDiscovery,
+  saveMessages,
   savePrayerRetention,
   saveStewardsCanManage,
   saveTimeZone,
@@ -30,6 +31,7 @@ const ORG_ROW = {
   group_creation_policy: "admins",
   timezone: "America/Chicago",
   prayer_request_retention_months: 12,
+  messages_enabled: true,
 };
 
 function webClient(token: string | null) {
@@ -55,9 +57,11 @@ describe("readChurchSettings", () => {
       stewardsCanManage: false,
       timeZone: "America/Chicago",
       prayerRetention: 12,
+      messagesOn: true,
       failed: {},
     });
     const [org, giving] = statements;
+    expect(org.columns).toContain("messages_enabled");
     expect(has(org, "eq", "id", "o1")).toBe(true);
     expect(has(giving, "eq", "org_id", "o1")).toBe(true);
     expect(has(giving, "eq", "key", "giving_manage_mode")).toBe(true);
@@ -73,11 +77,16 @@ describe("readChurchSettings", () => {
     expect(read.stewardsCanManage).toBe(true);
   });
 
+  it.each([false, null])("reads Messages as off when the church's row says %s", async (stored) => {
+    const { client } = pagingClient((s) => (s.table === "organizations" ? ok({ ...ORG_ROW, messages_enabled: stored }) : ok(null)));
+    await expect(readChurchSettings(client, viewer)).resolves.toMatchObject({ messagesOn: false, failed: {} });
+  });
+
   it("fails each section on its own read, never guessing a value", async () => {
     const { client } = pagingClient((s) => (s.table === "organizations" ? failed() : ok({ value: "stewards" })));
     const read = await readChurchSettings(client, viewer);
-    expect(read).toMatchObject({ directoryOrgWide: null, groups: null, timeZone: null, prayerRetention: null, stewardsCanManage: true });
-    expect(Object.keys(read.failed).sort()).toEqual(["directory", "groups", "prayer", "timeZone"]);
+    expect(read).toMatchObject({ directoryOrgWide: null, groups: null, timeZone: null, prayerRetention: null, messagesOn: null, stewardsCanManage: true });
+    expect(Object.keys(read.failed).sort()).toEqual(["directory", "groups", "messages", "prayer", "timeZone"]);
 
     const giving = pagingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : failed()));
     const second = await readChurchSettings(giving.client, viewer);
@@ -102,6 +111,8 @@ describe("saving a setting", () => {
     ["who adds groups", (c) => saveGroupCreationPolicy(c, viewer, "open"), "organizations", { group_creation_policy: "open" }, "Couldn't save who can add groups. Try again."],
     ["time zone", (c) => saveTimeZone(c, viewer, "Europe/London"), "organizations", { timezone: "Europe/London" }, "Couldn't save the time zone. Try again."],
     ["prayer period", (c) => savePrayerRetention(c, viewer, 6), "organizations", { prayer_request_retention_months: 6 }, "Couldn't save the prayer request setting. Try again."],
+    ["messages on", (c) => saveMessages(c, viewer, true), "organizations", { messages_enabled: true }, "Couldn't update the setting. Try again."],
+    ["messages off", (c) => saveMessages(c, viewer, false), "organizations", { messages_enabled: false }, "Couldn't update the setting. Try again."],
     ["prayer kept", (c) => savePrayerRetention(c, viewer, "off"), "organizations", { prayer_request_retention_months: null }, "Couldn't save the prayer request setting. Try again."],
   ];
 

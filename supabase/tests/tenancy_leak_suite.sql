@@ -49,6 +49,9 @@ declare
   _supper_table uuid;
   _supper uuid;
   _announcement uuid;
+  _conversation uuid;
+  _message uuid;
+  _second uuid := gen_random_uuid();
 begin
   -- provisioning already seeded: organizations, site_settings,
   -- access_requests (owner), and the owner's profiles row via signup.
@@ -261,6 +264,31 @@ begin
     values (_org, (select connection_id from public.records_connections where org_id = _org), 'k1.k.c.d', 'efgh', '42', _tag || ' intake', _owner);
   insert into public.records_intake_requests (org_id, profile_id, state, finished_at)
     values (_org, _owner, 'sent', now());
+
+  -- Messages. The group's chat was made with the group. A block needs a
+  -- second person, and a photo row needs its stored object.
+  update public.organizations set messages_enabled = true where id = _org;
+  select c.id into _conversation from public.conversations c where c.org_id = _org and c.group_id = _group;
+  insert into public.access_requests (org_id, name, email, status, approved_role, reviewed_at)
+    values (_org, _tag || ' second', _tag || '-second@leak.example.test', 'approved', 'member', now());
+  insert into auth.users (id, email, raw_app_meta_data)
+    values (_second, _tag || '-second@leak.example.test', jsonb_build_object('org_id', _org));
+  insert into public.conversation_members (org_id, conversation_id, profile_id, last_read_at)
+    values (_org, _conversation, _owner, now());
+  insert into public.messages (org_id, conversation_id, author_id, body)
+    values (_org, _conversation, _owner, _tag || ' message') returning id into _message;
+  insert into public.message_reactions (org_id, message_id, conversation_id, profile_id, emoji)
+    values (_org, _message, _conversation, _owner, '👍');
+  insert into public.message_mentions (org_id, message_id, conversation_id, profile_id)
+    values (_org, _message, _conversation, _owner);
+  insert into storage.objects (bucket_id, name)
+    values ('message-photos', _org || '/messages/' || _conversation || '/leak.jpg');
+  insert into public.message_attachments (org_id, message_id, conversation_id, storage_key)
+    values (_org, _message, _conversation, _org || '/messages/' || _conversation || '/leak.jpg');
+  insert into public.reported_messages (org_id, message_id, conversation_id, reporter_id)
+    values (_org, _message, _conversation, _second);
+  insert into public.blocked_people (org_id, blocker_id, blocked_id)
+    values (_org, _owner, _second);
 end;
 $$;
 
