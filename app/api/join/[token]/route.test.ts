@@ -101,6 +101,7 @@ describe("POST /api/join/[token]", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, emailSent: false, pending: true });
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    expect(sendInviteEmail).not.toHaveBeenCalled();
     expect(updateEqSpy).not.toHaveBeenCalled();
   });
 
@@ -112,6 +113,7 @@ describe("POST /api/join/[token]", () => {
 
     expect(res.status).toBe(500);
     expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    expect(sendInviteEmail).not.toHaveBeenCalled();
   });
 
   it("redeems and mails the minted token", async () => {

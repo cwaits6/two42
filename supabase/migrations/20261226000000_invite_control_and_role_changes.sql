@@ -118,6 +118,12 @@ begin
 
   select o.invite_link_policy into _policy from public.organizations o where o.id = _org;
 
+  -- Two first submissions of one address through different links lock
+  -- different invite rows and find no request to lock, so both would insert.
+  -- Keyed on the church and the address, the second waits and finds the first.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.access_requests:redeem:' || _org::text || ':' || _email_norm, 0));
+
   select ar.id, ar.status, ar.group_invite_id into _request, _status, _request_invite
   from public.access_requests ar
   where ar.org_id = _org and lower(ar.email) = _email_norm

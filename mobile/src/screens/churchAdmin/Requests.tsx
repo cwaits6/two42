@@ -127,6 +127,8 @@ function Board() {
       setDecided((ids) => new Set(ids).add(id));
       // Reads the count again, which the menu and To do show too.
       refresh();
+    } else if (result.changed) {
+      refresh();
     }
     setNotice(result.ok ? { ok: true, message: success } : { ok: false, message: result.message });
   }

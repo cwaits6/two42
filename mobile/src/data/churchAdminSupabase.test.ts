@@ -110,13 +110,24 @@ describe("approveAccessRequest", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://two42.io/api/admin/approve");
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({ email: "nora@example.test", name: "Nora Testwell" });
+    expect(JSON.parse(init?.body as string)).toEqual({ email: "nora@example.test", name: "Nora Testwell", id: "a1", groupId: null });
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token");
   });
 
   it("takes a request already reviewed out of the list", async () => {
     respond(404, JSON.stringify({ error: "No pending request found for this email" }));
     expect(await approveAccessRequest(webClient("token"), request)).toEqual({ ok: false, message: "This request was already reviewed.", gone: true });
+  });
+
+  it("keeps a request that moved to another group, and has the list read again", async () => {
+    const fetchMock = respond(409, JSON.stringify({ error: "changed" }));
+    expect(await approveAccessRequest(webClient("token"), { ...request, group_id: "g1" })).toEqual({
+      ok: false,
+      message: "This request changed since the list loaded. Check it again, then approve.",
+      gone: false,
+      changed: true,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual(expect.objectContaining({ id: "a1", groupId: "g1" }));
   });
 
   it("fails on the sign-in page a refused request is redirected to, and on a refusal", async () => {

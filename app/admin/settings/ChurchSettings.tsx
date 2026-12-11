@@ -71,7 +71,12 @@ export async function ChurchSettings() {
             orgId={profile.org_id}
             policy={parseGroupCreationPolicy(rules.group_creation_policy)}
           />
-          <InviteLinkSettings orgId={profile.org_id} policy={parseInviteLinkPolicy(rules.invite_link_policy)} />
+          {/* Keyed by the saved value, so a refresh after another admin's change shows it. */}
+          <InviteLinkSettings
+            key={`${profile.org_id}:${rules.invite_link_policy}`}
+            orgId={profile.org_id}
+            policy={parseInviteLinkPolicy(rules.invite_link_policy)}
+          />
         </div>
       ) : (
         <ErrorState thing="the group settings" />

@@ -10,11 +10,14 @@ import { requestedOn } from "@/lib/groups/joinQueue";
 import { createClient } from "@/lib/supabase/client";
 import type { AccessRequest } from "@/lib/types";
 import { logError } from "@/lib/log";
+import { REQUEST_CHANGED } from "@/lib/admin/requestChanged";
 
 const ALREADY_REVIEWED = "This request was already reviewed.";
 
 export type PendingAccessRequest = Pick<AccessRequest, "id" | "name" | "email" | "message" | "created_at"> & {
   /** The group an invite link admits them into, when the request came through one. */
+  group_id?: string | null;
+  /** That group's name; null when the groups could not be read. */
   groupName?: string | null;
 };
 
@@ -25,10 +28,13 @@ export type PendingAccessRequest = Pick<AccessRequest, "id" | "name" | "email" |
 export function PendingAccessRequests({
   requests,
   onRemove,
+  onChanged,
   timeZone,
 }: {
   requests: PendingAccessRequest[];
   onRemove: (id: string) => void;
+  /** Reads the requests again, when one changed after the list loaded. */
+  onChanged?: () => void;
   timeZone: string;
 }) {
   const supabase = useMemo(() => createClient(), []);
@@ -41,11 +47,17 @@ export function PendingAccessRequests({
       const res = await fetch("/api/admin/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: request.email, name: request.name }),
+        body: JSON.stringify({
+          email: request.email,
+          name: request.name,
+          id: request.id,
+          groupId: request.group_id ?? null,
+        }),
       });
       if (!res.ok) {
-        toast.error(failureMessage("approve the request", res.status, { 404: ALREADY_REVIEWED }));
+        toast.error(failureMessage("approve the request", res.status, { 404: ALREADY_REVIEWED, 409: REQUEST_CHANGED }));
         if (res.status === 404) onRemove(request.id);
+        if (res.status === 409) onChanged?.();
         return;
       }
       toast.success("Request approved.");
@@ -101,7 +113,9 @@ export function PendingAccessRequests({
           id: req.id,
           title: req.name,
           subtitle: req.email,
-          note: req.groupName ? `Asked to join ${req.groupName} through an invite link.` : undefined,
+          note: req.group_id
+            ? `Asked to join ${req.groupName ?? "a group"} through an invite link.`
+            : undefined,
           quote: req.message ?? undefined,
           meta: `Requested ${requestedOn(req.created_at, timeZone)}`,
         }))}
@@ -118,7 +132,7 @@ export function PendingAccessRequests({
         onOpenChange={(open) => !open && setDeclining(null)}
         title={`Decline ${declining?.name ?? ""}'s request?`}
         description={
-          declining?.groupName
+          declining?.group_id
             ? "They won't get an invite, and their email address can't sign up through an invite link afterwards."
             : "They won't get an invite. They can ask again later."
         }

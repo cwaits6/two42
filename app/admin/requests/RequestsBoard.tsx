@@ -47,7 +47,12 @@ export function RequestsBoard({ access, group, join, waiting, timeZone }: Reques
       about: "People asking to join the church.",
       thing: "the access requests",
       count: accessRows?.length ?? null,
-      queue: accessRows && <PendingAccessRequests requests={accessRows} onRemove={remove} timeZone={timeZone} />,
+      queue: accessRows && <PendingAccessRequests
+          requests={accessRows}
+          onRemove={remove}
+          onChanged={() => router.refresh()}
+          timeZone={timeZone}
+        />,
     },
     {
       key: "group",
