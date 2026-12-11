@@ -105,10 +105,12 @@ declare
   _group uuid;
 begin
   -- A missing team is the FK's to refuse; a team with no group predates the
-  -- group model and has nothing to check against.
+  -- group model and has nothing to check against. The lock waits out a move to
+  -- another group, whose prune cannot see this seat, and reads where it landed.
   select t.group_id into _group
   from public.teams t
-  where t.id = new.team_id and t.org_id = new.org_id;
+  where t.id = new.team_id and t.org_id = new.org_id
+  for share of t;
   if _group is null then
     return new;
   end if;
@@ -224,7 +226,15 @@ create trigger teams_permission_team_guard
   for each row execute function public.teams_permission_team_guard();
 
 -- ── 3. The role-change record learns teams ────────────────────────────────
+-- The record keeps the team's name, so a blank one would read as no team.
+update public.teams set name = 'Team' where btrim(name) = '';
+alter table public.teams
+  add constraint teams_name_not_blank check (btrim(name) <> '');
+
 alter table public.role_changes
+  -- History, not a reference: no FK, because the audit insert of a seat
+  -- removal would wait on the team row a team deletion holds while it waits on
+  -- that seat.
   add column team_id uuid,
   -- The name at the time, so the record still reads after the team is deleted.
   add column team_name text,
@@ -246,12 +256,7 @@ alter table public.role_changes
     check ((profile_id is null) = (change in ('team_permission_added', 'team_permission_removed'))),
   add constraint role_changes_team_name_check
     check ((team_name is not null) = (change in (
-      'team_permission_added', 'team_permission_removed', 'team_joined', 'team_left'))),
-  add constraint role_changes_team_id_fkey
-    foreign key (team_id, org_id) references public.teams (id, org_id)
-    on delete set null (team_id);
-
-create index role_changes_team_id_idx on public.role_changes (team_id);
+      'team_permission_added', 'team_permission_removed', 'team_joined', 'team_left')));
 
 comment on table public.role_changes is
   'One row each time someone becomes or stops being a group leader, gains or loses a permission, joins or leaves a group''s prayer team, or starts or stops getting permissions from a team (team_joined, team_left), and each time a team is given or loses a permission (team_permission_added, team_permission_removed: no person, the team''s name kept). Written only by the role_change triggers on group_members, group_member_permissions, team_permissions, team_members, teams and group_settings; no client can write it. Church admins read it. Deleting the person or the group deletes its rows.';

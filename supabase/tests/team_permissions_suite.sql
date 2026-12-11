@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(102);
+select plan(103);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -513,6 +513,9 @@ select throws_ok(
   format($q$ insert into public.role_changes (org_id, group_id, profile_id, change) values (%L, %L, %L, 'team_joined') $q$,
     pg_temp.fx('org_a'), pg_temp.fx('g1'), pg_temp.fx('sam')),
   '23514', null, 'and a row about a team names the team');
+select throws_ok(
+  format($q$ update public.teams set name = '  ' where id = %L $q$, pg_temp.fx('rec')),
+  '23514', null, 'a team cannot be given a blank name, which the record would show as no team');
 
 -- Deleting the team: one row a person and one a permission, whichever cascade runs first.
 insert into public.group_members (org_id, group_id, profile_id, role)
@@ -524,8 +527,8 @@ select is(
   pg_temp.run(pg_temp.fx('lead'), format($q$ delete from public.teams where id = %L $q$, pg_temp.fx('rec'))),
   'rows:1', 'the leader deletes the team');
 select is(
-  (select count(*)::int from public.role_changes where org_id = pg_temp.fx('org_a') and team_id is not null),
-  0, 'the rows outlive the team, without pointing at it');
+  (select count(*)::int from public.role_changes where org_id = pg_temp.fx('org_a') and team_id = pg_temp.fx('rec')),
+  5, 'the rows outlive the team and keep its id: history, not a reference');
 select is(pg_temp.take(),
   'team_left:pat>lead@g1#Welcome team_left:sam>lead@g1#Welcome'
   || ' team_permission_removed/calendar:->lead@g1#Welcome team_permission_removed/giving:->lead@g1#Welcome'

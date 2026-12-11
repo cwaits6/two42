@@ -2025,12 +2025,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles_directory"
       referencedColumns: ["id","org_id"]
-    },{
-      foreignKeyName: "role_changes_team_id_fkey"
-      columns: ["team_id","org_id"]
-isOneToOne: false
-      referencedRelation: "teams"
-      referencedColumns: ["id","org_id"]
     }
                   ]
                 },"rsvps": {
