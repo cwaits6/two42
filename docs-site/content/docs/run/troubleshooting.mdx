@@ -30,7 +30,7 @@ Build once and run that build on every server, or set the same `APP_VERSION_ID` 
 
 ## Nobody is told about a new version after a deploy
 
-The id did not change. A build of the same commit has the same id as the last one, as when only a host variable changed. Set a different `APP_VERSION_ID` for the build. A tab also has to be able to reach `/api/version`: open it in a browser, and expect `{"id":"…"}` with the new build's id.
+The id did not change. A build of the same commit has the same id as the last one, as when only a host variable changed, unless Vercel ran the build and gave it a deployment id. So has a build with the same `APP_VERSION_ID` as the last one. Set a different `APP_VERSION_ID` for the build. A tab also has to be able to reach `/api/version`: open it in a browser, and expect `{"id":"…"}` with the new build's id.
 
 ## Help opens an email to the wrong address
 

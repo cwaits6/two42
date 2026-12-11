@@ -67,6 +67,8 @@ export function VersionCheck({ versionId }: { versionId: string | null }) {
 
     // Capture phase, so the full load is chosen before the router handles the
     // click; the router leaves a click alone once its default is prevented.
+    // On the root element, not the document: a form's unsaved-changes question
+    // captures on the document and has to stop the click before this runs.
     const onClick = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
       if (!(anchor instanceof HTMLAnchorElement)) return;
@@ -79,8 +81,9 @@ export function VersionCheck({ versionId }: { versionId: string | null }) {
       event.preventDefault();
       window.location.assign(href);
     };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
+    const root = document.documentElement;
+    root.addEventListener("click", onClick, true);
+    return () => root.removeEventListener("click", onClick, true);
   }, [found]);
 
   // The sticky header and sidebar sit below the bar by its measured height,

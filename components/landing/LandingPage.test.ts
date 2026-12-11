@@ -5,7 +5,10 @@ import { LandingPage } from "./LandingPage";
 import { DEFAULT_SUPPORT_EMAIL } from "@/lib/config";
 import { GITHUB_URL } from "./sections";
 
+// The default fixture must not pick up an address from the machine running the tests.
+vi.stubEnv("SUPPORT_EMAIL", "");
 const html = renderToStaticMarkup(createElement(LandingPage));
+vi.unstubAllEnvs();
 const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1]);
 
 describe("LandingPage", () => {

@@ -88,9 +88,9 @@ A tab left open keeps running the build it loaded. Each open tab asks `/api/vers
 
 The page never reloads by itself, so nobody loses a form they are part-way through. A check that fails, as when the person is offline, shows nothing.
 
-This works on any host. Each build carries an id: `APP_VERSION_ID` when you set it for the build, else the commit it was built from, else Next.js's own build id ([Build values](/docs/run/environment#build-values)). `/api/version` returns only that id, to anyone, and reads no database. Two things follow:
+This works on any host. Each build carries an id: `APP_VERSION_ID` when you set it for the build, else the deployment id when Vercel runs the build, else the commit it was built from, else Next.js's own build id ([Build values](/docs/run/environment#build-values)). `/api/version` returns only that id, to anyone, and reads no database. Two things follow:
 
-- Deploying the same commit again, for example after changing only a host variable, gives the same id, so no tab is prompted. Set a different `APP_VERSION_ID` for that build if it should be.
+- Building the same commit again, for example after changing only a host variable, gives the same id, so no tab is prompted. Set a different `APP_VERSION_ID` for that build if it should be. A build Vercel runs itself is the exception: every deployment there has its own id, so each one prompts open tabs unless the builds share an `APP_VERSION_ID`.
 - With more than one server behind one address, build once and run that build on all of them. Servers built separately from a folder with no git checkout and no `APP_VERSION_ID` each get their own id, and tabs would be prompted as requests move between them.
 
 ### One host or two

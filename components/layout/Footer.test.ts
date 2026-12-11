@@ -5,7 +5,10 @@ import { GITHUB_URL, SELF_HOST_URL } from "@/components/landing/sections";
 import { DEFAULT_SUPPORT_EMAIL } from "@/lib/config";
 import { Footer } from "./Footer";
 
+// The default fixture must not pick up an address from the machine running the tests.
+vi.stubEnv("SUPPORT_EMAIL", "");
 const html = renderToStaticMarkup(createElement(Footer));
+vi.unstubAllEnvs();
 const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
 
 describe("Footer", () => {
