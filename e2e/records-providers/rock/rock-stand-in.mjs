@@ -49,10 +49,11 @@ function literal(text) {
 // The few OData shapes the scripts and two42 send: comparisons joined by
 // and/or, with parentheses.
 function matches(row, filter) {
-  const all = splitTopLevel(filter, "and");
-  if (all.length > 1) return all.every((part) => matches(row, part));
+  // `or` binds loosest, so it is split first: `a or b and c` is not `(a or b) and c`.
   const any = splitTopLevel(filter, "or");
   if (any.length > 1) return any.some((part) => matches(row, part));
+  const all = splitTopLevel(filter, "and");
+  if (all.length > 1) return all.every((part) => matches(row, part));
   if (filter.startsWith("(") && filter.endsWith(")")) return matches(row, filter.slice(1, -1));
   const [, field, op, value] = /^(\w+) (eq|ne|ge|gt) (.+)$/.exec(filter) ?? [];
   if (!field) throw new Error(`The stand-in cannot read the filter ${filter}`);

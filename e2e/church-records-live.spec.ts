@@ -33,13 +33,16 @@ const birthdayOf = (id: string) =>
 test.beforeAll(async ({ browser, baseURL }) => {
   await createRecordsChurch();
   const { context } = await openAsChurch(browser, baseURL!, "admin");
-  await connectRock(context.request);
-  await linkSuggested(context.request);
-  // Once linked, Henrietta's birthday in two42 differs from Rock's, so it is hers and not the church's.
-  sql(`update public.profiles set birth_month = 1, birth_day = 1, birth_year = null where id = '${HENRIETTA.id}';`);
-  await saveFields(context.request, { birthday: "member" });
-  await refreshNow(context.request);
-  await context.close();
+  try {
+    await connectRock(context.request);
+    await linkSuggested(context.request);
+    // Once linked, Henrietta's birthday in two42 differs from Rock's, so it is hers and not the church's.
+    sql(`update public.profiles set birth_month = 1, birth_day = 1, birth_year = null where id = '${HENRIETTA.id}';`);
+    await saveFields(context.request, { birthday: "member" });
+    await refreshNow(context.request);
+  } finally {
+    await context.close();
+  }
 });
 
 test.afterAll(() => removeRecordsChurch());

@@ -36,10 +36,13 @@ const MARIGOLD = rockId("coupleChildB");
 test.beforeAll(async ({ browser, baseURL }) => {
   await createRecordsChurch();
   const { context } = await openAsChurch(browser, baseURL!, "admin");
-  await connectRock(context.request);
-  await linkSuggested(context.request);
-  await refreshNow(context.request);
-  await context.close();
+  try {
+    await connectRock(context.request);
+    await linkSuggested(context.request);
+    await refreshNow(context.request);
+  } finally {
+    await context.close();
+  }
 });
 
 test.afterAll(() => removeRecordsChurch());
