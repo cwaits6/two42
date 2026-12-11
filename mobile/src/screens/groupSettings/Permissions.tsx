@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { permissionSummary } from "@/shared/roleShortcuts";
 import { useLoad } from "@/shared/useLoad";
 import { colors } from "@/theme/tokens";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -15,7 +14,7 @@ import { Text } from "@/ui/Text";
 import { Notice, type NoticeMessage } from "./Notice";
 import { permissionsChanges, permissionsSaved } from "./peopleChanges";
 import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
-import { splitPeople } from "./permissionsList";
+import { sourcesDetail, splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
 
 const NEW = "new";
@@ -101,7 +100,7 @@ export function Permissions() {
                     <Row
                       key={person.id}
                       label={person.name}
-                      detail={permissionSummary(person.permissions)}
+                      detail={sourcesDetail(person)}
                       selected={selection.selected === person.id}
                       onPress={() => open(person.id)}
                       accessibilityHint="Opens their permissions"

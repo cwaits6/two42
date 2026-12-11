@@ -89,6 +89,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/memberWithoutAccount.ts": "components/directory/roster/MemberWithoutAccountFields.tsx",
   "shared/ownEntry.ts": "components/directory/ownEntry.ts",
   "shared/permissions.ts": "lib/groups/permissions.ts",
+  "shared/permissionSources.ts": "lib/groups/permissionSources.ts",
   "shared/rotationTitle.ts": "lib/supperClub/rotationTitle.ts",
   "shared/rotationValues.ts": "lib/supperClub/rotationValues.ts",
   "shared/roles.ts": "lib/roles.ts",

@@ -160,7 +160,7 @@ select is(
 select is(
   (select count(*)::int from pg_catalog.pg_proc p
      where p.pronamespace = 'public'::regnamespace and p.proname like 'role\_change\_on\_%' and p.prosecdef),
-  5, 'the five trigger functions are SECURITY DEFINER');
+  6, 'the six trigger functions are SECURITY DEFINER');
 select throws_ok(
   format($q$ insert into public.role_changes (org_id, group_id, profile_id, change) values (%L, %L, %L, 'permission_added') $q$,
     pg_temp.fx('org_a'), pg_temp.fx('g1'), pg_temp.fx('sam')),

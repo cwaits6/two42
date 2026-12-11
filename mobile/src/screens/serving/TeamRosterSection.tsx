@@ -17,7 +17,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { Notice } from "./Notice";
-import { hiddenLine, rosterRowActions, type RosterAccess } from "./teamManage";
+import { hiddenLine, PERMISSION_TEAM_LINE, PERMISSION_TEAM_UNREAD, rosterRowActions, type RosterAccess } from "./teamManage";
 
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
@@ -32,6 +32,7 @@ export function TeamRosterSection({
   access,
   leadToggles = false,
   isPrayerTeam,
+  carriesPermissions,
   askSpouse = false,
   reread = 0,
   onCountChange,
@@ -43,6 +44,8 @@ export function TeamRosterSection({
   leadToggles?: boolean;
   /** Whether this is the group's prayer team; undefined when that couldn't be read. */
   isPrayerTeam: boolean | undefined;
+  /** Whether the team gives its members permissions; undefined when that couldn't be read. */
+  carriesPermissions: boolean | undefined;
   /** Whether Add person asks about a spouse, as the team page does. */
   askSpouse?: boolean;
   reread?: number;
@@ -138,12 +141,22 @@ export function TeamRosterSection({
           People on this team read requests shared with the prayer team.
         </Text>
       ) : null}
-      {!canChange && isPrayerTeam === undefined ? (
+      {carriesPermissions === true ? (
+        <Text variant="callout" color={colors.muted}>
+          {PERMISSION_TEAM_LINE}
+        </Text>
+      ) : null}
+      {!canChange && carriesPermissions === undefined ? (
+        <Text variant="callout" color={colors.muted}>
+          {PERMISSION_TEAM_UNREAD}
+        </Text>
+      ) : null}
+      {!canChange && isPrayerTeam === undefined && carriesPermissions === false ? (
         <Text variant="callout" color={colors.muted}>
           Couldn’t check which team is the prayer team. Reload the page to change who is on this team.
         </Text>
       ) : null}
-      {!canChange && isPrayerTeam === true ? (
+      {!canChange && isPrayerTeam === true && carriesPermissions === false ? (
         <Text variant="callout" color={colors.muted}>
           Only a leader or the team’s lead changes who is on the prayer team.
         </Text>

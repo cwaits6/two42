@@ -50,7 +50,7 @@ export async function RoleChangesList({ shown }: { shown: number }) {
     const last = rows.at(-1);
     const all = supabase
       .from("role_changes")
-      .select("id, change, permission, profile_id, actor_id, group_id, created_at");
+      .select("id, change, permission, profile_id, team_name, actor_id, group_id, created_at");
     const batch: RoleChangeRow[] | null = readList(
       await (last ? all.or(olderThan(last)) : all)
         .order("created_at", { ascending: false })
@@ -65,7 +65,7 @@ export async function RoleChangesList({ shown }: { shown: number }) {
   if (rows.length === 0) return <EmptyState icon={History} message="No role changes yet." />;
 
   const listed = rows.slice(0, shown);
-  const personIds = [...new Set(listed.flatMap((row) => (row.actor_id ? [row.profile_id, row.actor_id] : [row.profile_id])))];
+  const personIds = [...new Set(listed.flatMap((row) => [row.profile_id, row.actor_id].filter((id) => id !== null)))];
   const groupIds = [...new Set(listed.map((row) => row.group_id))];
   const [peopleReads, groupsReads, timeZone] = await Promise.all([
     Promise.all(

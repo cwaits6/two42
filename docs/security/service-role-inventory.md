@@ -817,10 +817,12 @@ sees them.**
 
 - `has_group_permission(_group_id, _permission)` — true for a non-pending leader of
   the group (`is_group_leader()`) or a non-pending member holding the permission
-  in a `group_member_permissions` row of the caller's org. The only reader of
-  that table that decides access: every policy, definer function and app check
-  for a part of a leader's job asks it, so permissions a team carries for its
-  members are added here alone. Granted to `authenticated` and `service_role`.
+  in a `group_member_permissions` row of the caller's org, or a non-pending
+  person with a `team_members` seat on a team of that group that carries the
+  permission in a `team_permissions` row of the caller's org (see "Team
+  permissions" below). The only reader of those two tables that decides access:
+  every policy, definer function and app check for a part of a leader's job
+  asks it. Granted to `authenticated` and `service_role`.
 - `is_prayer_team(_team_id)` — the team is some group's `prayer_team_id` in
   the caller's org.
 - `is_prayer_team_member(_group_id, _team_id)` — `_team_id` is the group's
@@ -835,7 +837,8 @@ sees them.**
   to the prayer routes, which write on the service key only for a row the
   request client returned.
 - `can_change_team_members(_team_id, _row_is_lead)` — the `team_members`
-  write policies' arm: on the group's prayer team, a group leader, or its lead
+  write policies' arm: on a team with any `team_permissions` row, a group
+  leader only; on the group's prayer team, a group leader, or its lead
   for a non-lead row; on any other team, a church admin, the `teams` permission or
   the team's lead for a non-lead row.
 - `group_members_keep_a_leader()` — `BEFORE UPDATE OR DELETE` trigger on
@@ -856,6 +859,60 @@ lets its holder grant a permission or leadership. Pinned by
 `supabase/tests/group_permissions_suite.sql` and
 `supabase/tests/prayer_team_suite.sql`.
 
+## Team permissions — definer-function bypass surfaces
+
+`20261228000000_team_permissions.sql` adds `team_permissions`: a permission a
+leader gave a team of their group, held by everyone on the team while they are
+on it. The table is org-owned (`org_id` defaults to `app_current_org_id()`,
+restrictive isolation floor) and its foreign key to `teams` is composite on
+`(team_id, group_id, org_id)`, so a row cannot name another church's team or a
+group the team is not in, and `teams.group_id` cannot change while a row points
+at it. Group members and church admins of the org read it; inserting and
+deleting ask `is_group_leader(group_id)`, the insert also `granted_by =
+auth.uid()`; `anon` holds nothing and `authenticated` holds no UPDATE.
+
+It rewrites no policy. It replaces two `SECURITY DEFINER` helpers from "Group
+permissions" above, keeping their signatures, `search_path = ''` and grants,
+and adds one trigger function:
+
+- `has_group_permission()` gains the team arm: `team_permissions` joined to
+  the caller's own `team_members` seat and non-pending profile, filtered on
+  `group_id`, the permission and `org_id = app_current_org_id()`. Caller and
+  org still come from `auth.uid()` alone. A seat requires membership of the
+  team's group (`team_members_require_group_membership`) and leaving the group
+  removes it, so the arm has no separate `group_members` join. Purely
+  additive: no arm takes a permission away.
+- `can_change_team_members()` checks first whether the team, in the caller's
+  org, has any `team_permissions` row; if so only `is_group_leader()` of its
+  group passes. No `teams` permission, team lead or church admin arm, since a
+  seat on such a team hands out its permissions. Every `team_members` write
+  policy and the serving definer paths ask this function, so the rule holds on
+  each of them.
+  It is `VOLATILE` so it reads what is committed when it runs: a seat insert
+  takes the team's advisory lock shared in
+  `team_member_requires_group_membership()`, before the insert policy runs,
+  and giving a team a permission takes it exclusively
+  (`team_permissions_hold_team()`, `BEFORE INSERT` on `team_permissions`,
+  revoked from every client role, touches no table). A seat written beside a
+  team's first permission therefore either commits before the permission is
+  given or is judged against it; without the lock a Manage teams seat could
+  pass the no-permissions rule and land on a team that carries them.
+- `teams_permission_team_guard()` — `BEFORE DELETE` trigger on `teams`,
+  revoked from every client role. The `teams` delete policy lets the `teams`
+  permission delete a team; this refuses (`TP001`) deleting one that carries
+  permissions unless the caller leads its group or is a church admin.
+  **Tenant anchor: the deleted row's own `org_id`**, which must equal the
+  caller's `app_current_org_id()`. It passes the service role (`auth.uid()`
+  null) and a cascade from deleting the group or the church, whose parent row
+  is already gone. Its name sorts before `teams_role_change`, so a refused
+  delete records nothing.
+
+So the `teams` permission cannot give a team permissions, seat anyone
+(its holder included) on a team that carries them, remove such a team, or move
+it to another group. Pinned by `supabase/tests/team_permissions_suite.sql`:
+cross-org isolation, inherited permissions and losing them, each refused
+back-door write by row count or SQLSTATE, and the rows recorded.
+
 ## Role-change record — definer-function bypass surfaces
 
 `20261226000000_invite_control_and_role_changes.sql` adds `role_changes`: one
@@ -865,7 +922,7 @@ permission, or joins or leaves a group's prayer team, with who did it
 one permissive policy, SELECT for church admins of the org; `anon` holds
 nothing on it and `authenticated` holds SELECT alone, so no client writes it.
 
-Its only writers are five `SECURITY DEFINER` trigger functions, each with
+Its only writers are six `SECURITY DEFINER` trigger functions, each with
 `search_path = ''`, schema-qualified, taking no argument and revoked from
 `public`, `anon` and `authenticated`. They sit on the tables that hold the
 grants, so the app, the service key, definer functions and cascades all pass
@@ -879,31 +936,57 @@ that org.
   including the permissions a member loses by leaving the group. An update
   that changes only `granted_by` (the giver's account being deleted) is not a
   change.
-- `role_change_on_team_member()` — on `team_members`, only for a team its
-  group's `group_settings.prayer_team_id` names.
+- `role_change_on_team_member()` — on `team_members`: for a team its
+  group's `group_settings.prayer_team_id` names, and (replaced in
+  `20261228000000_team_permissions.sql`) for a team that carries permissions,
+  `team_joined` or `team_left`.
+- `role_change_on_team_permission()` — three `AFTER … FOR EACH STATEMENT`
+  triggers on `team_permissions` (insert, delete, update, each with its
+  transition table): one `team_permission_added` or `team_permission_removed`
+  row per permission, with no person, and, when the statement gives the team
+  its first permission or takes its last, `team_joined` or `team_left` for
+  each current member. Statement-level because first and last can only be
+  told once every row of the statement is in place. An update that changes
+  only `granted_by` is not a change. Members are read within the changed
+  rows' org and team.
 - `role_change_on_prayer_team_setting()` — `AFTER INSERT OR UPDATE OF
   prayer_team_id` on `group_settings`: naming, switching or turning off the
   prayer team records each person whose place changed, since that changes who
   reads its requests without touching `team_members`.
 - `role_change_on_team_delete()` — `BEFORE DELETE` on `teams`: deleting the
   prayer team records its members leaving before the cascades run, so each
-  person gets one row whichever cascade fires first.
+  person gets one row whichever cascade fires first. Replaced in
+  `20261228000000_team_permissions.sql` to do the same for a team that carries
+  permissions: `team_left` for each member and `team_permission_removed` for
+  each permission; the cascade triggers that follow find no team and record
+  nothing.
 
-The `team_members`, `group_settings` and `teams` triggers first take a
+`20261228000000_team_permissions.sql` widens the table for the team rows:
+`team_id` (composite to `teams`, `on delete set null (team_id)`), `team_name`
+(kept so a row still reads after the team is deleted), a nullable `profile_id`
+(null exactly for `team_permission_added` and `team_permission_removed`), and
+checks tying `permission`, `profile_id` and `team_name` to the change.
+
+The `team_members`, `team_permissions`, `group_settings` and `teams` triggers first take a
 transaction-scoped advisory lock keyed on the group. A seat and a prayer team
 setting written in two open transactions cannot see each other, so without it
 each would record nothing, and a team deleted beside either would record a
 departure twice; with it the later one waits and reads the earlier one's
 write. Each takes the lock while holding the rows it changes, and the `teams`
-trigger locks the team's seats and the group's settings row before it, so all
-three take their locks in one order. A transaction that changes a seat and
+trigger locks the team's seats, the group's settings row and the team's
+`team_permissions` rows before it, so all of them take row locks first and the
+group lock last. A seat written beside a team's first permission is recorded
+by whichever of the two comes second. A transaction that changes a seat and
 then the setting of the same group (deleting the group does) can still
 deadlock with a concurrent setting write; Postgres ends one of the two with
 `40P01` and the record stays correct.
 
-They write through `role_change_record(_org_id, …)`, which is `SECURITY
-INVOKER` and executable by no client role: it runs only inside those triggers,
-with the org they hand it. It skips a change whose church, group or person is
+They write through `role_change_record(_org_id, …)` and, for rows about a
+team, `role_change_record_team(_org_id, …)`, which are `SECURITY
+INVOKER` and executable by no client role: they run only inside those triggers,
+with the org they hand them. `role_change_record_team()` reads the team's name
+by `(_team_id, _org_id, _group_id)` and also skips a change whose team is
+already gone. It skips a change whose church, group or person is
 already deleted (a cascade is not a role change), and resolves the actor as
 `auth.uid()` when that is a profile of the org, else the giver the changed row
 itself names on insert (`added_by`, `granted_by`, `assigned_by`,
@@ -914,7 +997,8 @@ actor is cleared (`on delete set null (actor_id)`).
 Not recorded: church admin (`profiles.role`) and team lead
 (`team_members.is_leader`) changes. `app/admin/settings/role-changes/` reads
 the table on the request client under the policy above; no service client is
-involved. Pinned by `supabase/tests/role_changes_suite.sql`.
+involved. Pinned by `supabase/tests/role_changes_suite.sql` and, for the team
+rows, `supabase/tests/team_permissions_suite.sql`.
 
 ## Group creation RPCs — a definer-function bypass surface
 

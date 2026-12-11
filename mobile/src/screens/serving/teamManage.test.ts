@@ -8,7 +8,7 @@ import { dateKey, keyDate, settingsDraft, settingsErrors, settingsInput, toggleD
 const REPO = new URL("../../../../", pathToFileURL(`${__dirname}/`));
 
 describe("a team page's tools", () => {
-  const base = { isLeader: false, managesTeams: false, isTeamLead: false, prayerTeamId: null, teamId: "t1", signUpsOn: true };
+  const base = { isLeader: false, managesTeams: false, isTeamLead: false, prayerTeamId: null, permissionTeamIds: [] as string[] | undefined, teamId: "t1", signUpsOn: true };
 
   it.each([
     ["a member", {}, { canManage: false, canManageRoster: false, canAssign: false, noRosterLine: null }],
@@ -32,6 +32,31 @@ describe("a team page's tools", () => {
     ],
     ["a leader on the prayer team", { isLeader: true, managesTeams: true, prayerTeamId: "t1" }, { canManageRoster: true, noRosterLine: null }],
     ["the prayer team's lead", { isTeamLead: true, prayerTeamId: "t1" }, { canManageRoster: true }],
+    [
+      "Manage teams on a team that gives permissions",
+      { managesTeams: true, permissionTeamIds: ["t1"] },
+      { canManage: true, canManageRoster: false, canAssign: false, noRosterLine: "Only a leader changes who is on a team that gives permissions." },
+    ],
+    [
+      "the lead of a team that gives permissions",
+      { isTeamLead: true, permissionTeamIds: ["t1"] },
+      { canManage: true, canManageRoster: false, noRosterLine: "Only a leader changes who is on a team that gives permissions." },
+    ],
+    [
+      "a member of a team that gives permissions",
+      { permissionTeamIds: ["t1"] },
+      { canManage: false, canManageRoster: false, noRosterLine: null },
+    ],
+    ["a leader on a team that gives permissions", { isLeader: true, managesTeams: true, permissionTeamIds: ["t1"] }, { canManageRoster: true, noRosterLine: null }],
+    ["Manage teams while another team gives permissions", { managesTeams: true, permissionTeamIds: ["t2"] }, { canManageRoster: true, noRosterLine: null }],
+    [
+      "Manage teams when team permissions couldn't be read",
+      { managesTeams: true, permissionTeamIds: undefined },
+      {
+        canManageRoster: false,
+        noRosterLine: "Couldn't check whether this team gives permissions. Reload the page to change who is on this team.",
+      },
+    ],
     ["a team lead while sign-ups are off", { isTeamLead: true, signUpsOn: false }, { canManage: true, canAssign: false }],
   ])("gives %s what the web's team page does", (_, over, expected) => {
     expect(teamPageTools({ ...base, ...over })).toMatchObject(expected);
@@ -40,7 +65,7 @@ describe("a team page's tools", () => {
 
 describe("the Teams page's rights", () => {
   it("gives Manage teams the full roster except the prayer team's, which is a leader's or its lead's", () => {
-    const viewer = { isLeader: false, managesTeams: true, ledTeamIds: ["t2"], prayerTeamId: "t2" };
+    const viewer = { isLeader: false, managesTeams: true, ledTeamIds: ["t2"], prayerTeamId: "t2", permissionTeamIds: [] as string[] | undefined };
     expect(teamsPageAccess(viewer, "t1")).toBe("full");
     expect(teamsPageAccess(viewer, "t2")).toBe("non-leads");
     expect(teamsPageAccess({ ...viewer, ledTeamIds: [] }, "t2")).toBeNull();
@@ -50,12 +75,24 @@ describe("the Teams page's rights", () => {
     expect(teamsPageAccess({ ...viewer, managesTeams: false }, "t2")).toBe("non-leads");
   });
 
+  it("leaves a team that gives permissions to a leader, its lead and Manage teams included", () => {
+    const viewer = { isLeader: false, managesTeams: true, ledTeamIds: ["t1"], prayerTeamId: null, permissionTeamIds: ["t1"] as string[] | undefined };
+    expect(teamsPageAccess(viewer, "t1")).toBeNull();
+    expect(teamsPageAccess(viewer, "t2")).toBe("full");
+    expect(teamsPageAccess({ ...viewer, isLeader: true }, "t1")).toBe("full");
+    expect(teamsPageAccess({ ...viewer, permissionTeamIds: undefined }, "t2")).toBeNull();
+  });
+
   it("lets only a leader delete the prayer team, or any team while it can't be read", () => {
-    expect(canDeleteTeam({ isLeader: false, prayerTeamId: "t2" }, "t1")).toBe(true);
-    expect(canDeleteTeam({ isLeader: false, prayerTeamId: "t2" }, "t2")).toBe(false);
-    expect(canDeleteTeam({ isLeader: false, prayerTeamId: undefined }, "t1")).toBe(false);
-    expect(canDeleteTeam({ isLeader: true, prayerTeamId: undefined }, "t2")).toBe(true);
-    expect(canDeleteTeam({ isLeader: false, prayerTeamId: null }, "t1")).toBe(true);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: "t2", permissionTeamIds: [] }, "t1")).toBe(true);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: "t2", permissionTeamIds: [] }, "t2")).toBe(false);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: undefined, permissionTeamIds: [] }, "t1")).toBe(false);
+    expect(canDeleteTeam({ isLeader: true, prayerTeamId: undefined, permissionTeamIds: [] }, "t2")).toBe(true);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: null, permissionTeamIds: [] }, "t1")).toBe(true);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: null, permissionTeamIds: ["t1"] }, "t1")).toBe(false);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: null, permissionTeamIds: ["t1"] }, "t2")).toBe(true);
+    expect(canDeleteTeam({ isLeader: false, prayerTeamId: null, permissionTeamIds: undefined }, "t2")).toBe(false);
+    expect(canDeleteTeam({ isLeader: true, prayerTeamId: null, permissionTeamIds: ["t1"] }, "t1")).toBe(true);
   });
 
   it("puts a new team after the last", () => {

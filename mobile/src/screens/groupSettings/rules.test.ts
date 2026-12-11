@@ -7,7 +7,7 @@ import { editChanges, hasChanges } from "./editChanges";
 import { inviteMeta, linkFor, splitInvites } from "./inviteRows";
 import { pickedColor } from "./labelColor";
 import { changesRole, memberActions } from "./memberActions";
-import { canSave, splitPeople, tickedLine } from "./permissionsList";
+import { canSave, sourcesDetail, splitPeople, teamLines, tickedLine } from "./permissionsList";
 import { settingsSections } from "./sections";
 
 jest.mock("@/config", () => ({ API_URL: "https://two42.io" }));
@@ -246,11 +246,31 @@ describe("Details' draft", () => {
 });
 
 describe("Permissions' list", () => {
-  const ann = { id: "a", name: "Ann", permissions: ["teams" as const] };
-  const bo = { id: "b", name: "Bo", permissions: [] };
+  const ann = { id: "a", name: "Ann", permissions: ["teams" as const], teams: [] };
+  const bo = { id: "b", name: "Bo", permissions: [], teams: [] };
+  const events = { name: "Events", permissions: ["calendar" as const, "announcements" as const] };
+  const cy = { id: "c", name: "Cy", permissions: [], teams: [events] };
 
   it("lists holders and offers everyone else as a new grant", () => {
     expect(splitPeople([ann, bo])).toEqual({ holders: [ann], candidates: [bo] });
+  });
+
+  it("lists someone a team gives permissions, and still offers them their first of their own", () => {
+    expect(splitPeople([ann, bo, cy])).toEqual({ holders: [ann, cy], candidates: [bo, cy] });
+    expect(splitPeople([{ ...bo, teams: [{ name: "Greeters", permissions: [] }] }]).holders).toEqual([]);
+  });
+
+  it("says where each permission comes from, one to a line", () => {
+    expect(sourcesDetail(ann)).toBe("Teams (given directly)");
+    expect(sourcesDetail(cy)).toBe("Calendar (from Events team)\nAnnouncements (from Events team)");
+    expect(sourcesDetail({ permissions: ["calendar"], teams: [events] })).toBe(
+      "Calendar (given directly, from Events team)\nAnnouncements (from Events team)",
+    );
+  });
+
+  it("lists for the editor only what teams give", () => {
+    expect(teamLines({ teams: [events] })).toEqual(["Calendar (from Events team)", "Announcements (from Events team)"]);
+    expect(teamLines(ann)).toEqual([]);
   });
 
   it("saves a new grant only once something is ticked, and any edit", () => {

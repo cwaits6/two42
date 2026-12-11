@@ -339,6 +339,10 @@ export function createDemoServing(
       return null;
     },
 
+    async servingPermissionTeams() {
+      return [];
+    },
+
     async servingTeamRoster(_viewer, group, teamId) {
       const rows = rosters[teamId] ?? [];
       const onTeam = new Set(rows.map((r) => r.profile_id));
@@ -410,7 +414,7 @@ export function createDemoServing(
       const ledTeamIds = Object.entries(rosters)
         .filter(([, rows]) => rows.some((r) => r.profile_id === me() && r.is_leader))
         .map(([teamId]) => teamId);
-      return { teams, counts, settings, prayerTeamId: null, ledTeamIds, linkMode: linkModes[group.groupId] ?? "signed" };
+      return { teams, counts, settings, prayerTeamId: null, ledTeamIds, permissionTeamIds: [], linkMode: linkModes[group.groupId] ?? "signed" };
     },
 
     async servingSaveTeam(groupId, teamId, form, nextOrder) {

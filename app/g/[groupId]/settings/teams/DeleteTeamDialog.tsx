@@ -6,6 +6,8 @@ import type { MemberGroup } from "@/lib/types";
 interface DeleteTeamDialogProps {
   team: MemberGroup | null;
   memberCount: number;
+  /** The team gives its members permissions, which deleting it ends; undefined when that couldn't be read. */
+  givesPermissions: boolean | undefined;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }
@@ -18,6 +20,7 @@ function membersText(n: number): string {
 export function DeleteTeamDialog({
   team,
   memberCount,
+  givesPermissions,
   onCancel,
   onConfirm,
 }: DeleteTeamDialogProps) {
@@ -26,7 +29,13 @@ export function DeleteTeamDialog({
       open={team !== null}
       onOpenChange={(open) => !open && onCancel()}
       title={team === null ? "" : `Delete ${team.name}?`}
-      description={membersText(memberCount)}
+      description={
+        givesPermissions === true
+          ? `${membersText(memberCount)} Its members will no longer get the permissions it gives.`
+          : givesPermissions === undefined
+            ? `${membersText(memberCount)} If it gives permissions, its members will no longer get them.`
+            : membersText(memberCount)
+      }
       confirmLabel="Delete team"
       pendingLabel="Deleting…"
       onConfirm={onConfirm}

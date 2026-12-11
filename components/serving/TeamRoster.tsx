@@ -56,6 +56,8 @@ interface TeamRosterProps {
   /** Members of the team's group who are not on the team. */
   candidates: TeamRosterPerson[];
   isPrayerTeam?: boolean;
+  /** The team gives its members permissions. */
+  givesPermissions?: boolean;
   /** People on the team whose profiles the viewer can't see, so not in `members`. */
   hiddenCount?: number;
 }
@@ -73,6 +75,7 @@ export function TeamRoster({
   members,
   candidates,
   isPrayerTeam = false,
+  givesPermissions = false,
   hiddenCount = 0,
 }: TeamRosterProps) {
   const router = useRouter();
@@ -160,6 +163,12 @@ export function TeamRoster({
       </div>
       {isPrayerTeam && (
         <p className="mb-4 text-base text-muted-foreground">People on this team read requests shared with the prayer team.</p>
+      )}
+
+      {givesPermissions && (
+        <p className="mb-4 text-base text-muted-foreground">
+          People on this team get the permissions it gives while they are on it.
+        </p>
       )}
 
       {mode === "roster" && hiddenCount > 0 && (

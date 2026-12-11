@@ -59,7 +59,7 @@ export function TeamForm() {
           title={title}
           team={team}
           members={team ? (state.data.counts[team.id] ?? 0) : 0}
-          deletable={!!team && canDeleteTeam({ isLeader: group.isLeader, prayerTeamId: state.data.prayerTeamId }, team.id)}
+          deletable={!!team && canDeleteTeam({ isLeader: group.isLeader, prayerTeamId: state.data.prayerTeamId, permissionTeamIds: state.data.permissionTeamIds }, team.id)}
           nextOrder={nextTeamOrder(state.data.teams)}
         />
       );

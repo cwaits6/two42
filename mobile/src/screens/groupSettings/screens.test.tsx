@@ -507,14 +507,15 @@ describe("Privacy and joining", () => {
 });
 
 describe("Permissions", () => {
-  const ann = { id: "p1", name: "Ann Lee", permissions: ["calendar", "announcements"] as ("calendar" | "announcements")[] };
-  const bo = { id: "p2", name: "Bo Fake", permissions: [] };
+  const ann = { id: "p1", name: "Ann Lee", permissions: ["calendar", "announcements"] as ("calendar" | "announcements")[], teams: [] };
+  const bo = { id: "p2", name: "Bo Fake", permissions: [], teams: [] };
+  const annRow = "Ann Lee, Calendar (given directly)\nAnnouncements (given directly)";
 
-  it("lists who holds permissions by role and pushes the editor on a narrow window", async () => {
+  it("lists who holds permissions with where each comes from, and pushes the editor on a narrow window", async () => {
     mockWidth = 390;
     b.groupPermissions.mockResolvedValue([ann, bo]);
     await withGroup(<Permissions />);
-    await fireEvent.press(await screen.findByLabelText("Ann Lee, Event planner"));
+    await fireEvent.press(await screen.findByLabelText(annRow));
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/g1/group/settings/permission", params: { id: "p1" } });
     await fireEvent.press(screen.getByLabelText("Give permissions"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/permission");
@@ -526,7 +527,7 @@ describe("Permissions", () => {
     b.groupPermissions.mockResolvedValue([ann, bo]);
     b.savePermissions.mockResolvedValue({ ok: true });
     await withGroup(<Permissions />);
-    await fireEvent.press(await screen.findByLabelText("Ann Lee, Event planner"));
+    await fireEvent.press(await screen.findByLabelText(annRow));
     expect(mockPush).not.toHaveBeenCalled();
     expect(screen.getByText("Permissions for Ann Lee")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("permission-giving"));
@@ -534,6 +535,19 @@ describe("Permissions", () => {
     expect(b.savePermissions).toHaveBeenCalledWith(viewer, "g1", "p1", ["calendar", "announcements"], new Set(["calendar", "announcements", "giving"]));
     expect(await screen.findByText("Permissions saved.")).toBeTruthy();
     expect(screen.queryByText("Permissions for Ann Lee")).toBeNull();
+  });
+
+  it("lists someone whose permissions come only from a team, naming the team", async () => {
+    mockWidth = 390;
+    const cy = { id: "p3", name: "Cy Mock", permissions: [], teams: [{ name: "Events", permissions: ["calendar" as const] }] };
+    const both = { ...ann, teams: [{ name: "Events", permissions: ["calendar" as const] }] };
+    b.groupPermissions.mockResolvedValue([both, bo, cy]);
+    await withGroup(<Permissions />);
+    expect(await screen.findByLabelText("Cy Mock, Calendar (from Events team)")).toBeTruthy();
+    expect(
+      screen.getByLabelText("Ann Lee, Calendar (given directly, from Events team)\nAnnouncements (given directly)"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Bo Fake")).toBeNull();
   });
 
   it("says when no one has permissions, and offers no grant when there is no one to give one to", async () => {
@@ -546,8 +560,37 @@ describe("Permissions", () => {
 
 describe("Permissions editor", () => {
   const { PermissionEditorScreen } = jest.requireActual("./PermissionsEditor");
-  const ann = { id: "p1", name: "Ann Lee", permissions: ["teams" as const] };
-  const bo = { id: "p2", name: "Bo Fake", permissions: [] };
+  const ann = { id: "p1", name: "Ann Lee", permissions: ["teams" as const], teams: [] };
+  const bo = { id: "p2", name: "Bo Fake", permissions: [], teams: [] };
+
+  it("shows what a member gets from teams, which the editor does not change", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValue([{ ...ann, teams: [{ name: "Events", permissions: ["calendar" as const, "announcements" as const] }] }, bo]);
+    await withGroup(<PermissionEditorScreen />);
+    expect(await screen.findByText("From teams")).toBeTruthy();
+    expect(screen.getByText("Calendar (from Events team)")).toBeTruthy();
+    expect(screen.getByText("Announcements (from Events team)")).toBeTruthy();
+    expect(screen.getByText("Only a leader changes who is on a team that gives permissions.")).toBeTruthy();
+    expect(screen.getByLabelText("Manage calendar").props.accessibilityState.checked).toBe(false);
+    expect(screen.getByLabelText("Manage teams").props.accessibilityState.checked).toBe(true);
+  });
+
+  it("opens the editor for someone whose permissions come only from a team", async () => {
+    mockParams = { id: "p2" };
+    b.groupPermissions.mockResolvedValue([ann, { ...bo, teams: [{ name: "Events", permissions: ["calendar" as const] }] }]);
+    await withGroup(<PermissionEditorScreen />);
+    expect(await screen.findByText("Permissions for Bo Fake")).toBeTruthy();
+    expect(screen.getByText("Calendar (from Events team)")).toBeTruthy();
+    expect(screen.queryByText("From teams")).toBeTruthy();
+  });
+
+  it("shows no team section for someone no team gives anything", async () => {
+    mockParams = { id: "p1" };
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    await withGroup(<PermissionEditorScreen />);
+    expect(await screen.findByText("Permissions for Ann Lee")).toBeTruthy();
+    expect(screen.queryByText("From teams")).toBeNull();
+  });
 
   it("gives a member their first permissions from a role", async () => {
     b.groupPermissions.mockResolvedValue([ann, bo]);
