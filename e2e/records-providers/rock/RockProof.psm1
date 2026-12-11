@@ -37,6 +37,7 @@ $script:ProofFacts = [ordered] @{
     ROCK_PROOF_SAMPLE_DATA      = 'Rock''s sample data'
     ROCK_PROOF_SEED             = 'Fixtures seeded'
     ROCK_PROOF_CHECK            = 'Fixtures and keys checked'
+    ROCK_PROOF_RECORDINGS       = 'Rock''s answers to two42'
 }
 
 function Get-ProofFacts {

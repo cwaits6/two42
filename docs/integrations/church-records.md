@@ -445,6 +445,21 @@ the integration keeps `name-case.ts`.
   socket to a checked address and does TLS under the name: the Supabase Edge
   Runtime doesn't implement `lookup` on `node:https`. It also refuses
   redirects, gives up after 10 seconds and stops reading past 5 MB.
+- **The one exception is the test run.** The Playwright suite reads a fake
+  church records server on the machine it runs on. The guard connects to
+  `127.0.0.1` instead of resolving the name only when all of these hold, read
+  when the request is made, not when the app was built: `NODE_ENV` is `test`;
+  none of `VERCEL`, `VERCEL_ENV`, `VERCEL_URL`, `DENO_DEPLOYMENT_ID`,
+  `SB_EXECUTION_ID` or `SB_REGION` is set; `RECORDS_TEST_PROVIDER_HOST` names a
+  host under `.test`, a top-level domain reserved for testing that no public
+  DNS answers; and the request is to exactly that host. A deployment runs with
+  `NODE_ENV=production` and its platform's variables, so setting
+  `RECORDS_TEST_PROVIDER_HOST` there changes nothing. Everything else is
+  unchanged for that host: `https` only, no redirects, the same time and size
+  limits, and a literal local address is still refused, so the start-up check
+  in the refresh function still passes. `safeFetch.test.ts` and
+  `records-fetch_test.ts` hold a production process to refusing, on both
+  transports.
 - **A connection has an id that changes with the records it points at.**
   Saving runs in one transaction (`records_save_connection()`): a new key for
   the same records keeps the id and the links; another provider or address
@@ -1039,6 +1054,30 @@ removing each permission in turn, clearing Rock's cache after each change:
 The demo resets nightly and its admin login is shared, so it is for manual
 checks only, never for automated tests. Before turning this on for a church,
 connect it to that church's Rock and check a suggestion end to end.
+
+### Tested on every pull request
+
+The Playwright suite connects a church to a fake Rock and runs the whole
+feature through two42's own Rock code: connecting, suggestions and linking,
+choosing what is copied, Refresh now and the nightly refresh function,
+household and child suggestions, a child's photo, live directory details and
+sending a new person. The fake (`e2e/records-providers/server.mjs`) replays
+what a real Rock answered to each of those requests and nothing else; a
+request it has no recording for fails the test, naming the method and path.
+
+The recordings (`e2e/records-providers/rock/recordings/`) come from the Rock
+runner workflow, which installs Rock on a GitHub runner, seeds the test church
+in `e2e/records-providers/rock/fixtures.mjs`, makes the specs' calls and
+uploads the answers. It is dispatched by hand, needs no secrets, and never
+runs on a pull request. `e2e/records-providers/rock/record.sh` records again
+in one command; do it when a request two42 makes of Rock changes or
+`rock-version.txt` moves. The recordings hold no key, no header and no row
+that isn't a fixture's. Nothing automated touches Rock's public demo or a
+church's Rock.
+
+What this proves is that two42's requests and its reading of the replies
+agree with the Rock version recorded. It doesn't prove a newer Rock answers
+the same; that needs a new recording.
 
 ### Still open
 

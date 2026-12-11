@@ -1,0 +1,92 @@
+{
+  "provider": "rock",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
+  "exchanges": [
+    {
+      "name": "connect-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 1
+    },
+    {
+      "name": "refresh-first-4",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$select": "ModifiedDateTime",
+        "$orderby": "ModifiedDateTime desc",
+        "$top": "1"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "ModifiedDateTime": "2026-12-10T13:19:19.28"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-11",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$filter": "PersonId eq 63 or PersonId eq 64 or PersonId eq 72 or PersonId eq 73 or PersonId eq 74 or PersonId eq 75",
+        "$select": "PersonId,Number,CountryCode,IsUnlisted,NumberTypeValueId",
+        "$top": "60"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "NumberTypeValueId": 12,
+          "IsUnlisted": false,
+          "CountryCode": "1",
+          "Number": "6025550143",
+          "PersonId": 63
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-again-6",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$filter": "ModifiedDateTime ge datetime'2026-12-10T13:19:19.517'",
+        "$select": "PersonId,Id,ModifiedDateTime",
+        "$orderby": "ModifiedDateTime,Id",
+        "$top": "500"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-2",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

@@ -29,6 +29,7 @@ gh workflow run rock-runner-proof.yml --ref <branch>
 | 7 | `seed-rock.mjs` | The fixtures, the test workflow type and the write role's permissions, through Rock's REST API |
 | 8 | `recycle-rock.ps1` | Restarts Rock so it reads the new permissions |
 | 9 | `check-rock.mjs` | Reads every fixture back with the read key, probes both keys, writes the output |
+| 10 | `record-rock.mjs` | Makes every call in `scenario.mjs` with two42's own Rock code and keeps what Rock answered about the fixtures |
 
 `show-diagnostics.ps1` and `write-summary.ps1` run at the end whatever
 happened. `RockProof.psm1` holds what the PowerShell steps share.
@@ -65,6 +66,7 @@ name and what makes it the case it is. Tests find a fixture by its key.
 | A deceased person | `deceasedPerson` |
 | Two people with the same name | `sameNameA`, `sameNameB` |
 | An unlisted phone number | `unlistedMobile`, beside `listedHome`, both on `unlistedPhonePerson` |
+| A listed mobile number | `listedMobile`, on `coupleSpouseA` |
 | A mailing location that differs from the home location | `homeAddress`, `mailingAddress`, both on `twoAddressFamily` |
 | A person who moves between families | `movedPerson`, from `movedFromFamily` to `movedToFamily` |
 | A household split across two families | `splitHouseholdChild`, in `splitFamilyA` and `splitFamilyB` |
@@ -107,7 +109,8 @@ log, where both keys appear masked, and is never uploaded:
 ```
 
 `rock-fixtures.json` is the same without `keys`. It is uploaded as the run's
-`rock-fixtures` artifact and shown in the job summary.
+`rock-fixtures` artifact and shown in the job summary; the recorder writes it
+again, without `baseUrl`, beside the recordings.
 
 `fingerprint` is a hash of every fixture's key, kind, name and the facts read
 back from Rock, leaving out Rock's ids. Two fresh installs that hold the same
@@ -116,12 +119,56 @@ test church have the same fingerprint, whatever ids Rock handed out.
 `problems` lists each fixture or probe that was not as expected; the step
 fails when it is not empty.
 
+## The recordings
+
+`recordings/` is what the Playwright suite's fake church records server
+(`../server.mjs`) replays on every pull request. It is the output of step 10
+from one run of the workflow, committed as it was written.
+
+`scenario.mjs` lists what the church records specs do: the church they build
+in two42, named from the fixtures, and each call their flows cause. The
+recorder makes those calls against the run's Rock through
+`supabase/functions/_shared/rock-client.ts` and the code built on it, so a
+recording is of a request two42 really makes.
+
+What is kept from each exchange: the method, the path, the decoded query, which
+key was used (`read`, `write`, `none` or `wrong`, never the key), the status,
+the content type and the body. What is not: every header, the address, and any
+row of a reply that isn't a fixture's, which drops Rock's sample data and its
+built-in people. Rock's defined values are its own lookup lists and are kept.
+The recorder refuses to write a file in which either key, the run's address or
+the runner's name appears. `rock-fixtures.json` sits beside the recordings and
+gives the specs each fixture's Rock id; every recording carries its
+`fingerprint`.
+
+To record again, from a branch that is on GitHub:
+
+```bash
+e2e/records-providers/rock/record.sh
+```
+
+It dispatches the workflow on the branch, waits about a quarter of an hour,
+replaces `recordings/` with the run's `rock-recordings` artifact and runs the
+check below. Review the diff and commit it. Record again after changing
+`scenario.mjs`, `fixtures.mjs`, a request two42 makes of Rock, or
+`rock-version.txt`.
+
+Rock's ids differ from one install to the next, so a new recording changes
+every id; the specs read ids from `rock-fixtures.json` and never write one
+down. Children's birth and graduation years are counted from the year of the
+recording.
+
 ## Checking a change without Windows
 
 ```bash
 node --test "e2e/records-providers/rock/*.check.mjs"
 ```
 
+`recordings.check.mjs` makes the scenario's calls again with the recordings as
+Rock: every request must find its recording, and the files written must equal
+the ones committed. It fails when two42 starts asking Rock for something that
+was never recorded.
+
 `seed.check.mjs` runs the seed and the check against a stand-in for Rock held
-in memory. That proves the scripts' own logic and nothing about Rock: a change
+in memory (`rock-stand-in.mjs`). That proves the scripts' own logic and nothing about Rock: a change
 to a request is only proven by dispatching the workflow.

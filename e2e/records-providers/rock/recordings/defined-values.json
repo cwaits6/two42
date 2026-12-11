@@ -1,0 +1,127 @@
+{
+  "provider": "rock",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
+  "exchanges": [
+    {
+      "name": "connect-3",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 1
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "suggest-1",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$filter": "Guid eq guid'36cf10d6-c695-413d-8e7c-4546efef385e' or Guid eq guid'1dad99d5-41a9-4865-8366-f269902b80a4'",
+        "$select": "Id,Guid"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e",
+          "Id": 1
+        },
+        {
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4",
+          "Id": 4
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-1",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$filter": "Guid eq guid'36cf10d6-c695-413d-8e7c-4546efef385e' or Guid eq guid'1dad99d5-41a9-4865-8366-f269902b80a4' or Guid eq guid'407e7e45-7b2e-4fcd-9605-ecb1339f2453' or Guid eq guid'2cc66d5a-f61c-4b74-9af9-590a9847c13c'",
+        "$select": "Id,Guid"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e",
+          "Id": 1
+        },
+        {
+          "Guid": "2cc66d5a-f61c-4b74-9af9-590a9847c13c",
+          "Id": 136
+        },
+        {
+          "Guid": "407e7e45-7b2e-4fcd-9605-ecb1339f2453",
+          "Id": 12
+        },
+        {
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4",
+          "Id": 4
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-6",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$filter": "Guid eq guid'36cf10d6-c695-413d-8e7c-4546efef385e' or Guid eq guid'1dad99d5-41a9-4865-8366-f269902b80a4' or Guid eq guid'5fe5a540-7d9f-433e-b47e-4229d1472248' or Guid eq guid'8c52e53c-2a66-435a-ae6e-5ee307d9a0dc' or Guid eq guid'aa8732fb-2cea-4c76-8d6d-6aaa2c6a4303'",
+        "$select": "Id,Guid"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Guid": "5fe5a540-7d9f-433e-b47e-4229d1472248",
+          "Id": 143
+        },
+        {
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e",
+          "Id": 1
+        },
+        {
+          "Guid": "8c52e53c-2a66-435a-ae6e-5ee307d9a0dc",
+          "Id": 19
+        },
+        {
+          "Guid": "aa8732fb-2cea-4c76-8d6d-6aaa2c6a4303",
+          "Id": 13
+        },
+        {
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4",
+          "Id": 4
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-3",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

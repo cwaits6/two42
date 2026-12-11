@@ -370,3 +370,82 @@ Deno.test("the address check fails when a loopback request isn't refused", async
   await assertRejects(() => assertAddressGuard(socketFetch(fakeSockets(PUBLIC, OK).sockets)));
   await assertRejects(() => assertAddressGuard(() => Promise.reject(new Error("Not implemented: lookup"))));
 });
+
+const TEST_HOST = "rock.records-fake.test";
+const PLATFORM_ENV = ["VERCEL", "VERCEL_ENV", "VERCEL_URL", "DENO_DEPLOYMENT_ID", "SB_EXECUTION_ID", "SB_REGION"];
+
+/** Runs `body` in a process with these variables and none of the hosting platforms', then puts every one back. */
+async function withEnv(values: Record<string, string>, body: () => Promise<void>) {
+  const names = ["NODE_ENV", "RECORDS_TEST_PROVIDER_HOST", ...PLATFORM_ENV];
+  const before = names.map((name) => [name, Deno.env.get(name)] as const);
+  for (const name of names) Deno.env.delete(name);
+  for (const [name, value] of Object.entries(values)) Deno.env.set(name, value);
+  try {
+    await body();
+  } finally {
+    for (const [name, value] of before) {
+      if (value === undefined) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
+}
+
+Deno.test("a production process refuses the test run's named host when it resolves to loopback", async () => {
+  await withEnv({ NODE_ENV: "production", RECORDS_TEST_PROVIDER_HOST: TEST_HOST }, async () => {
+    const fake = fakeSockets([{ address: "127.0.0.1", family: 4 }], OK);
+    await assertRejects(() => socketFetch(fake.sockets)(`https://${TEST_HOST}/api/People`), RefusedAddressError);
+    assertEquals(fake.connected, []);
+  });
+});
+
+Deno.test("a test process on a hosting platform, or one that names no host or another host, refuses", async () => {
+  for (const name of PLATFORM_ENV) {
+    await withEnv({ NODE_ENV: "test", RECORDS_TEST_PROVIDER_HOST: TEST_HOST, [name]: "1" }, async () => {
+      const fake = fakeSockets([{ address: "127.0.0.1", family: 4 }], OK);
+      await assertRejects(() => socketFetch(fake.sockets)(`https://${TEST_HOST}/api/People`), RefusedAddressError);
+      assertEquals(fake.connected, []);
+    });
+  }
+  for (const named of [undefined, "localhost", "rock.example.org", "other.records-fake.test"]) {
+    await withEnv({ NODE_ENV: "test", ...(named ? { RECORDS_TEST_PROVIDER_HOST: named } : {}) }, async () => {
+      const fake = fakeSockets([{ address: "127.0.0.1", family: 4 }], OK);
+      await assertRejects(() => socketFetch(fake.sockets)(`https://${TEST_HOST}/api/People`), RefusedAddressError);
+      await assertRejects(() => socketFetch(fake.sockets)("https://localhost/"), RefusedAddressError);
+      assertEquals(fake.connected, []);
+    });
+  }
+});
+
+Deno.test("a test process that can't read a hosting platform's variable refuses the named host", async () => {
+  await withEnv({ NODE_ENV: "test", RECORDS_TEST_PROVIDER_HOST: TEST_HOST }, async () => {
+    const get = Deno.env.get;
+    Deno.env.get = (name: string) => {
+      if (name === "SB_REGION") throw new Deno.errors.NotCapable("env access denied");
+      return get.call(Deno.env, name);
+    };
+    try {
+      const fake = fakeSockets([{ address: "127.0.0.1", family: 4 }], OK);
+      await assertRejects(() => socketFetch(fake.sockets)(`https://${TEST_HOST}/api/People`), RefusedAddressError);
+      assertEquals(fake.connected, []);
+    } finally {
+      Deno.env.get = get;
+    }
+  });
+});
+
+Deno.test("a test process reaches the host it names on loopback over TLS, and nothing else local", async () => {
+  await withEnv({ NODE_ENV: "test", RECORDS_TEST_PROVIDER_HOST: TEST_HOST }, async () => {
+    const fake = fakeSockets([{ address: "10.0.0.5", family: 4 }], OK);
+    const response = await socketFetch(fake.sockets)(`https://${TEST_HOST}:54390/api/People`);
+    assertEquals(response.status, 200);
+    assertEquals(fake.resolved, []);
+    assertEquals(fake.connected, [["127.0.0.1", 54390]]);
+    assertEquals(fake.tlsNames, [TEST_HOST]);
+
+    const local = fakeSockets([{ address: "127.0.0.1", family: 4 }], OK);
+    await assertRejects(() => socketFetch(local.sockets)(`http://${TEST_HOST}/`), TypeError);
+    await assertRejects(() => socketFetch(local.sockets)("https://127.0.0.1/"), RefusedAddressError);
+    await assertAddressGuard(socketFetch(local.sockets));
+    assertEquals(local.connected, []);
+  });
+});

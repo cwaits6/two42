@@ -1,0 +1,902 @@
+{
+  "provider": "rock",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
+  "exchanges": [
+    {
+      "name": "connect-1",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 1
+    },
+    {
+      "name": "suggest-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "(LastName eq 'Fennimoor' or LastName eq 'Quillfeather' or LastName eq 'Wrenfield' or LastName eq 'Larkspire' or LastName eq 'Marrowby') and IsDeceased eq false and RecordTypeValueId eq 1 and RecordStatusValueId ne 4",
+        "$select": "Id,FirstName,NickName,LastName,Email,BirthMonth,BirthDay,BirthYear,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$orderby": "Id",
+        "$top": "500",
+        "$skip": "0"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1981,
+          "BirthDay": 14,
+          "BirthMonth": 3,
+          "Email": "osric.quillfeather.couplespousea@example.com",
+          "LastName": "Quillfeather",
+          "NickName": "Osric",
+          "FirstName": "Osric",
+          "Id": 63
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1983,
+          "BirthDay": 2,
+          "BirthMonth": 11,
+          "Email": "wilhelmina.quillfeather.couplespouseb@example.com",
+          "LastName": "Quillfeather",
+          "NickName": "Wilhelmina",
+          "FirstName": "Wilhelmina",
+          "Id": 64
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 2016,
+          "BirthDay": 9,
+          "BirthMonth": 5,
+          "Email": null,
+          "LastName": "Quillfeather",
+          "NickName": "Tobin",
+          "FirstName": "Tobin",
+          "Id": 65
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 2019,
+          "BirthDay": 27,
+          "BirthMonth": 9,
+          "Email": null,
+          "LastName": "Quillfeather",
+          "NickName": "Marigold",
+          "FirstName": "Marigold",
+          "Id": 66
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1979,
+          "BirthDay": 11,
+          "BirthMonth": 2,
+          "Email": "rowan.marrowby.samenamea@example.com",
+          "LastName": "Marrowby",
+          "NickName": "Rowan",
+          "FirstName": "Rowan",
+          "Id": 69
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1992,
+          "BirthDay": 30,
+          "BirthMonth": 10,
+          "Email": "rowan.marrowby.samenameb@example.com",
+          "LastName": "Marrowby",
+          "NickName": "Rowan",
+          "FirstName": "Rowan",
+          "Id": 70
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1970,
+          "BirthDay": 5,
+          "BirthMonth": 12,
+          "Email": "barnaby.fennimoor.twoaddressperson@example.com",
+          "LastName": "Fennimoor",
+          "NickName": "Barnaby",
+          "FirstName": "Barnaby",
+          "Id": 72
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1962,
+          "BirthDay": 1,
+          "BirthMonth": 4,
+          "Email": "henrietta.wrenfield.movedfromanchor@example.com",
+          "LastName": "Wrenfield",
+          "NickName": "Henrietta",
+          "FirstName": "Henrietta",
+          "Id": 73
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1990,
+          "BirthDay": 16,
+          "BirthMonth": 8,
+          "Email": "percival.wrenfield.movedperson@example.com",
+          "LastName": "Wrenfield",
+          "NickName": "Percival",
+          "FirstName": "Percival",
+          "Id": 74
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1989,
+          "BirthDay": 3,
+          "BirthMonth": 3,
+          "Email": "ignatius.larkspire.movedtoanchor@example.com",
+          "LastName": "Larkspire",
+          "NickName": "Ignatius",
+          "FirstName": "Ignatius",
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "suggest-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "(LastName eq 'Fennimoor' or LastName eq 'Quillfeather' or LastName eq 'Wrenfield' or LastName eq 'Larkspire') and IsDeceased eq false and RecordTypeValueId eq 1 and RecordStatusValueId ne 4",
+        "$select": "Id,FirstName,NickName,LastName,Email,BirthMonth,BirthDay,BirthYear,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$orderby": "Id",
+        "$top": "500",
+        "$skip": "0"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1981,
+          "BirthDay": 14,
+          "BirthMonth": 3,
+          "Email": "osric.quillfeather.couplespousea@example.com",
+          "LastName": "Quillfeather",
+          "NickName": "Osric",
+          "FirstName": "Osric",
+          "Id": 63
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1983,
+          "BirthDay": 2,
+          "BirthMonth": 11,
+          "Email": "wilhelmina.quillfeather.couplespouseb@example.com",
+          "LastName": "Quillfeather",
+          "NickName": "Wilhelmina",
+          "FirstName": "Wilhelmina",
+          "Id": 64
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 2016,
+          "BirthDay": 9,
+          "BirthMonth": 5,
+          "Email": null,
+          "LastName": "Quillfeather",
+          "NickName": "Tobin",
+          "FirstName": "Tobin",
+          "Id": 65
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 2019,
+          "BirthDay": 27,
+          "BirthMonth": 9,
+          "Email": null,
+          "LastName": "Quillfeather",
+          "NickName": "Marigold",
+          "FirstName": "Marigold",
+          "Id": 66
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1970,
+          "BirthDay": 5,
+          "BirthMonth": 12,
+          "Email": "barnaby.fennimoor.twoaddressperson@example.com",
+          "LastName": "Fennimoor",
+          "NickName": "Barnaby",
+          "FirstName": "Barnaby",
+          "Id": 72
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1962,
+          "BirthDay": 1,
+          "BirthMonth": 4,
+          "Email": "henrietta.wrenfield.movedfromanchor@example.com",
+          "LastName": "Wrenfield",
+          "NickName": "Henrietta",
+          "FirstName": "Henrietta",
+          "Id": 73
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1990,
+          "BirthDay": 16,
+          "BirthMonth": 8,
+          "Email": "percival.wrenfield.movedperson@example.com",
+          "LastName": "Wrenfield",
+          "NickName": "Percival",
+          "FirstName": "Percival",
+          "Id": 74
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1989,
+          "BirthDay": 3,
+          "BirthMonth": 3,
+          "Email": "ignatius.larkspire.movedtoanchor@example.com",
+          "LastName": "Larkspire",
+          "NickName": "Ignatius",
+          "FirstName": "Ignatius",
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "suggest-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "(LastName eq 'Marrowby') and IsDeceased eq false and RecordTypeValueId eq 1 and RecordStatusValueId ne 4",
+        "$select": "Id,FirstName,NickName,LastName,Email,BirthMonth,BirthDay,BirthYear,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$orderby": "Id",
+        "$top": "500",
+        "$skip": "0"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1979,
+          "BirthDay": 11,
+          "BirthMonth": 2,
+          "Email": "rowan.marrowby.samenamea@example.com",
+          "LastName": "Marrowby",
+          "NickName": "Rowan",
+          "FirstName": "Rowan",
+          "Id": 69
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1992,
+          "BirthDay": 30,
+          "BirthMonth": 10,
+          "Email": "rowan.marrowby.samenameb@example.com",
+          "LastName": "Marrowby",
+          "NickName": "Rowan",
+          "FirstName": "Rowan",
+          "Id": 70
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "Id eq 72 or Id eq 63 or Id eq 64 or Id eq 73 or Id eq 74 or Id eq 75",
+        "$select": "Id,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$top": "6"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "Id": 63
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "Id": 64
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "Id": 72
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "Id": 73
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "Id": 74
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-3",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$select": "ModifiedDateTime",
+        "$orderby": "ModifiedDateTime desc",
+        "$top": "1"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "ModifiedDateTime": "2026-12-10T13:19:19.517"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-5",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "Id eq 72 or Id eq 63 or Id eq 64 or Id eq 73 or Id eq 74 or Id eq 75",
+        "$select": "Id,PrimaryFamilyId",
+        "$top": "6"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "PrimaryFamilyId": 143,
+          "Id": 63
+        },
+        {
+          "PrimaryFamilyId": 143,
+          "Id": 64
+        },
+        {
+          "PrimaryFamilyId": 155,
+          "Id": 72
+        },
+        {
+          "PrimaryFamilyId": 157,
+          "Id": 73
+        },
+        {
+          "PrimaryFamilyId": 159,
+          "Id": 74
+        },
+        {
+          "PrimaryFamilyId": 159,
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-9",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "Id eq 63 or Id eq 64 or Id eq 65 or Id eq 66 or Id eq 72 or Id eq 73 or Id eq 75 or Id eq 74",
+        "$select": "Id,AgeClassification,MaritalStatusValueId,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$top": "8"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": 143,
+          "AgeClassification": 1,
+          "Id": 63
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": 143,
+          "AgeClassification": 1,
+          "Id": 64
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 2,
+          "Id": 65
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 2,
+          "Id": 66
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 72
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 73
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 74
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-copy-6",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "Id eq 72 or Id eq 63 or Id eq 64 or Id eq 73 or Id eq 74 or Id eq 75",
+        "$select": "Id,FirstName,NickName,LastName,TitleValueId,SuffixValueId,Gender,BirthMonth,BirthDay,BirthYear,AnniversaryDate,GraduationYear,PhotoId,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$top": "6"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "PhotoId": null,
+          "GraduationYear": null,
+          "AnniversaryDate": "2009-06-20T00:00:00",
+          "BirthYear": 1981,
+          "BirthDay": 14,
+          "BirthMonth": 3,
+          "Gender": 1,
+          "SuffixValueId": null,
+          "TitleValueId": null,
+          "LastName": "Quillfeather",
+          "NickName": "Osric",
+          "FirstName": "Osric",
+          "Id": 63
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "PhotoId": null,
+          "GraduationYear": null,
+          "AnniversaryDate": "2009-06-20T00:00:00",
+          "BirthYear": 1983,
+          "BirthDay": 2,
+          "BirthMonth": 11,
+          "Gender": 2,
+          "SuffixValueId": null,
+          "TitleValueId": null,
+          "LastName": "Quillfeather",
+          "NickName": "Wilhelmina",
+          "FirstName": "Wilhelmina",
+          "Id": 64
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "PhotoId": null,
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthYear": 1970,
+          "BirthDay": 5,
+          "BirthMonth": 12,
+          "Gender": 1,
+          "SuffixValueId": null,
+          "TitleValueId": null,
+          "LastName": "Fennimoor",
+          "NickName": "Barnaby",
+          "FirstName": "Barnaby",
+          "Id": 72
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "PhotoId": null,
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthYear": 1962,
+          "BirthDay": 1,
+          "BirthMonth": 4,
+          "Gender": 2,
+          "SuffixValueId": null,
+          "TitleValueId": null,
+          "LastName": "Wrenfield",
+          "NickName": "Henrietta",
+          "FirstName": "Henrietta",
+          "Id": 73
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "PhotoId": null,
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthYear": 1990,
+          "BirthDay": 16,
+          "BirthMonth": 8,
+          "Gender": 1,
+          "SuffixValueId": null,
+          "TitleValueId": null,
+          "LastName": "Wrenfield",
+          "NickName": "Percival",
+          "FirstName": "Percival",
+          "Id": 74
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "PhotoId": null,
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthYear": 1989,
+          "BirthDay": 3,
+          "BirthMonth": 3,
+          "Gender": 1,
+          "SuffixValueId": null,
+          "TitleValueId": null,
+          "LastName": "Larkspire",
+          "NickName": "Ignatius",
+          "FirstName": "Ignatius",
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-again-5",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "ModifiedDateTime ge datetime'2026-12-10T13:19:19.517'",
+        "$select": "Id,ModifiedDateTime",
+        "$orderby": "ModifiedDateTime,Id",
+        "$top": "500"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-children-11",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "Id eq 63 or Id eq 64 or Id eq 65 or Id eq 66 or Id eq 72 or Id eq 73 or Id eq 75 or Id eq 74",
+        "$select": "Id,AgeClassification,MaritalStatusValueId,RecordTypeValueId,RecordStatusValueId,IsDeceased,FirstName,LastName,BirthMonth,BirthDay,GraduationYear,PhotoId",
+        "$top": "8"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "PhotoId": null,
+          "GraduationYear": null,
+          "BirthDay": 14,
+          "BirthMonth": 3,
+          "LastName": "Quillfeather",
+          "FirstName": "Osric",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": 143,
+          "AgeClassification": 1,
+          "Id": 63
+        },
+        {
+          "PhotoId": null,
+          "GraduationYear": null,
+          "BirthDay": 2,
+          "BirthMonth": 11,
+          "LastName": "Quillfeather",
+          "FirstName": "Wilhelmina",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": 143,
+          "AgeClassification": 1,
+          "Id": 64
+        },
+        {
+          "PhotoId": 968,
+          "GraduationYear": 2034,
+          "BirthDay": 9,
+          "BirthMonth": 5,
+          "LastName": "Quillfeather",
+          "FirstName": "Tobin",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 2,
+          "Id": 65
+        },
+        {
+          "PhotoId": 969,
+          "GraduationYear": 2037,
+          "BirthDay": 27,
+          "BirthMonth": 9,
+          "LastName": "Quillfeather",
+          "FirstName": "Marigold",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 2,
+          "Id": 66
+        },
+        {
+          "PhotoId": null,
+          "GraduationYear": null,
+          "BirthDay": 5,
+          "BirthMonth": 12,
+          "LastName": "Fennimoor",
+          "FirstName": "Barnaby",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 72
+        },
+        {
+          "PhotoId": null,
+          "GraduationYear": null,
+          "BirthDay": 1,
+          "BirthMonth": 4,
+          "LastName": "Wrenfield",
+          "FirstName": "Henrietta",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 73
+        },
+        {
+          "PhotoId": null,
+          "GraduationYear": null,
+          "BirthDay": 16,
+          "BirthMonth": 8,
+          "LastName": "Wrenfield",
+          "FirstName": "Percival",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 74
+        },
+        {
+          "PhotoId": null,
+          "GraduationYear": null,
+          "BirthDay": 3,
+          "BirthMonth": 3,
+          "LastName": "Larkspire",
+          "FirstName": "Ignatius",
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "MaritalStatusValueId": null,
+          "AgeClassification": 1,
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "live-birthdays-1",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "Id eq 72 or Id eq 63 or Id eq 64 or Id eq 74 or Id eq 75",
+        "$select": "Id,BirthMonth,BirthDay,AnniversaryDate,GraduationYear",
+        "$top": "5"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "GraduationYear": null,
+          "AnniversaryDate": "2009-06-20T00:00:00",
+          "BirthDay": 14,
+          "BirthMonth": 3,
+          "Id": 63
+        },
+        {
+          "GraduationYear": null,
+          "AnniversaryDate": "2009-06-20T00:00:00",
+          "BirthDay": 2,
+          "BirthMonth": 11,
+          "Id": 64
+        },
+        {
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthDay": 5,
+          "BirthMonth": 12,
+          "Id": 72
+        },
+        {
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthDay": 16,
+          "BirthMonth": 8,
+          "Id": 74
+        },
+        {
+          "GraduationYear": null,
+          "AnniversaryDate": null,
+          "BirthDay": 3,
+          "BirthMonth": 3,
+          "Id": 75
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "suggest-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$filter": "(LastName eq 'Marrowby' or LastName eq 'Pennywhistle') and IsDeceased eq false and RecordTypeValueId eq 1 and RecordStatusValueId ne 4",
+        "$select": "Id,FirstName,NickName,LastName,Email,BirthMonth,BirthDay,BirthYear,RecordTypeValueId,RecordStatusValueId,IsDeceased",
+        "$orderby": "Id",
+        "$top": "500",
+        "$skip": "0"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1979,
+          "BirthDay": 11,
+          "BirthMonth": 2,
+          "Email": "rowan.marrowby.samenamea@example.com",
+          "LastName": "Marrowby",
+          "NickName": "Rowan",
+          "FirstName": "Rowan",
+          "Id": 69
+        },
+        {
+          "IsDeceased": false,
+          "RecordStatusValueId": 3,
+          "RecordTypeValueId": 1,
+          "BirthYear": 1992,
+          "BirthDay": 30,
+          "BirthMonth": 10,
+          "Email": "rowan.marrowby.samenameb@example.com",
+          "LastName": "Marrowby",
+          "NickName": "Rowan",
+          "FirstName": "Rowan",
+          "Id": 70
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-1",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/People",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Writes the run's result to the job summary: each step's duration and
 # outcome, the versions installed, the API call's status and, once the seed's
-# check has run, the fixtures it read back and what each key was allowed. Runs
+# check has run, the fixtures it read back and what each key was allowed, then what was recorded. Runs
 # whether or not an earlier step failed, so a failed run still says how far it
 # got. The fixture file it reads holds no key.
 $ErrorActionPreference = 'Stop'
@@ -66,6 +66,12 @@ if (Test-Path $manifestPath) {
     catch {
         $lines += @('', "The fixture file could not be read: $($_.Exception.GetBaseException().Message)")
     }
+}
+
+# Written by the recorder: how many requests each recording file answers.
+$recordingsPath = Join-Path $env:RUNNER_TEMP 'rock-recordings-summary.md'
+if (Test-Path $recordingsPath) {
+    $lines += (Get-Content -Raw -Path $recordingsPath).TrimEnd()
 }
 
 Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($lines -join "`n")

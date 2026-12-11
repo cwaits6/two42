@@ -1,0 +1,92 @@
+{
+  "provider": "rock",
+  "rockVersion": "18.4.1",
+  "fingerprint": "f813d63ab8374e87e23ce267851b8fd44cb153a4a826e52b7c2ac46bb710928b",
+  "exchanges": [
+    {
+      "name": "connect-5",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/GroupMembers",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 1
+    },
+    {
+      "name": "refresh-first-8",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/GroupMembers",
+      "query": {
+        "$filter": "(GroupId eq 143 or GroupId eq 155 or GroupId eq 157 or GroupId eq 159) and IsArchived eq false",
+        "$select": "GroupId,PersonId,GroupMemberStatus",
+        "$orderby": "Id",
+        "$top": "500",
+        "$skip": "0"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 63,
+          "GroupId": 143
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 64,
+          "GroupId": 143
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 65,
+          "GroupId": 143
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 66,
+          "GroupId": 143
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 72,
+          "GroupId": 155
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 73,
+          "GroupId": 157
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 75,
+          "GroupId": 159
+        },
+        {
+          "GroupMemberStatus": 1,
+          "PersonId": 74,
+          "GroupId": 159
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-5",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/GroupMembers",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

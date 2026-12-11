@@ -86,7 +86,9 @@ Then run them:
 npm run test:e2e
 ```
 
-The Playwright specs build the app (`next build && next start`) on port 3142 and run against the Supabase stack the build's environment points at. Locally that is your stack on `:54321`, with its seed already applied; nothing is reset. Set `E2E_PORT` if 3142 is taken, or `E2E_BASE_URL` to use a server that is already up. `npx playwright show-report` opens the last report.
+The Playwright specs build the app (`next build`, then `next start`) on port 3142 and run against the Supabase stack the build's environment points at. Locally that is your stack on `:54321`, with its seed already applied; nothing is reset. Set `E2E_PORT` if 3142 is taken, or `E2E_BASE_URL` to use a server that is already up.
+
+The church records specs read a fake church records server that replays what a seeded Rock RMS answered, so the run also starts that server on `:54390` and the `refresh-church-records` function on `:54392`, unless `E2E_BASE_URL` is set: then start all three yourself, with the environment `playwright.config.ts` gives them ([`e2e/README.md`](https://github.com/cwaits6/two42/blob/main/e2e/README.md)). The function runs under [Deno](https://deno.com), which must be installed. `npx playwright show-report` opens the last report.
 
 The specs that change settings set them back in `beforeAll` and `afterAll`. See [`e2e/README.md`](https://github.com/cwaits6/two42/blob/main/e2e/README.md).
 
