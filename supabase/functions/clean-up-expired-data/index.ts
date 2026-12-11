@@ -7,7 +7,7 @@
 // Pinned exactly, in lockstep with the reminder functions and package-lock.json:
 // `supabase functions deploy` re-resolves this URL through its own bundler, so
 // the version must live in the specifier.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.9";
+import { createClient } from "npm:@supabase/supabase-js@2.110.9";
 import { serviceKeyCallerOnly } from "../_shared/caller-auth.ts";
 import { type CleanupClient, cleanUpOrgs, summarizeCleanup } from "../_shared/cleanup.ts";
 import { listActiveOrgs, type OrgListClient } from "../_shared/orgs.ts";

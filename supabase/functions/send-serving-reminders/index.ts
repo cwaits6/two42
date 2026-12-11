@@ -25,7 +25,7 @@
 // so the version must live in the specifier itself. Matches what the app's
 // package-lock.json resolves for ^2.103.3; bump both together (no Renovate
 // rule covers this URL).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.9";
+import { createClient } from "npm:@supabase/supabase-js@2.110.9";
 import { serviceKeyCallerOnly } from "../_shared/caller-auth.ts";
 import {
   formatFromHeader,

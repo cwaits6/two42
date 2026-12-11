@@ -14,7 +14,7 @@
 // org_id explicitly.
 
 // Pinned exactly, as in send-event-reminders: bump both together.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.9";
+import { createClient } from "npm:@supabase/supabase-js@2.110.9";
 import { serviceKeyCallerOnly } from "../_shared/caller-auth.ts";
 import {
   type AnnouncementEmailBuilder,

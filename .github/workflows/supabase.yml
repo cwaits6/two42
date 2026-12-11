@@ -185,15 +185,15 @@ jobs:
   # _shared/ modules — no network, no database.
   #
   # Every index.ts entry point is type-checked as a blocking gate:
-  # their esm.sh supabase-js import is pinned to an exact
-  # version with a matching deno.lock integrity entry, so the check no longer
-  # depends on CDN drift — a failure is our code, not a third-party artifact
-  # changing under us. A type error now fails the PR here instead of
+  # their supabase-js import is an exact `npm:` version whose registry
+  # tarballs are locked by hash in deno.lock. A published tarball never
+  # changes, so a failure is our code, not a third-party artifact changing
+  # under us. A type error now fails the PR here instead of
   # surfacing post-merge in `supabase functions deploy`, where it would stop
   # the deploy before the app goes out.
-  # The step still fetches the pinned artifact from esm.sh, so an esm.sh
-  # outage fails this job rather than annotating it — an accepted trade:
-  # a blocked PR beats a blocked migration.
+  # The step still downloads those tarballs from the npm registry, so a
+  # registry outage fails this job rather than annotating it — an accepted
+  # trade: a blocked PR beats a blocked migration.
   deno-test:
     name: Edge function unit tests
     runs-on: ubuntu-latest
@@ -225,7 +225,7 @@ jobs:
         run: deno test --lock=deno.lock --frozen --allow-env supabase/functions/tests/
 
       # Blocking: the import is pinned, so a failure here is our
-      # code (or an esm.sh outage) — see the note above the job.
+      # code (or an npm registry outage) — see the note above the job.
       - name: Type-check edge function entry points
         run: |
           deno check --lock=deno.lock --frozen supabase/functions/send-event-reminders/index.ts \
