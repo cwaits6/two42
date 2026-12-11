@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -199,7 +199,7 @@ export function TeamRosterSection({
                       style={({ pressed }) => [styles.more, pressed && styles.pressed]}
                       testID={`roster-menu-${m.id}`}
                     >
-                      <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+                      <Icon name="more" size={20} tintColor={colors.clayText} />
                     </Pressable>
                   ) : undefined
                 }

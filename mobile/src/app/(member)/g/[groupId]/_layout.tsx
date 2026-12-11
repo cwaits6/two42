@@ -9,6 +9,7 @@ import { activeGroup } from "@/services";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import { tabIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -65,11 +66,11 @@ export default function GroupTabs() {
     <GroupContext.Provider value={{ viewer, group }}>
       <NativeTabs tintColor={colors.clayText} minimizeBehavior="onScrollDown">
         <NativeTabs.Trigger name="(home)" testID="tab-home">
-          <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
+          <NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="calendar" testID="tab-calendar">
-          <NativeTabs.Trigger.Icon sf="calendar" />
+          <NativeTabs.Trigger.Icon {...tabIcon("calendar")} />
           <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="prayer" testID="tab-prayer">
@@ -81,11 +82,11 @@ export default function GroupTabs() {
           <NativeTabs.Trigger.Label>Prayer</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="directory" testID="tab-directory">
-          <NativeTabs.Trigger.Icon sf={{ default: "person.2", selected: "person.2.fill" }} />
+          <NativeTabs.Trigger.Icon {...tabIcon("people", "peopleFilled")} />
           <NativeTabs.Trigger.Label>Directory</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="group" testID="tab-group">
-          <NativeTabs.Trigger.Icon sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }} />
+          <NativeTabs.Trigger.Icon {...tabIcon("grid", "gridFilled")} />
           <NativeTabs.Trigger.Label>Group</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>

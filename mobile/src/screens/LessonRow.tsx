@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
@@ -39,7 +39,7 @@ export function LessonRow({
           </Text>
         ) : null}
       </View>
-      <SymbolView name="play.circle" size={24} tintColor={colors.clayText} />
+      <Icon name="playCircle" size={24} tintColor={colors.clayText} />
     </Pressable>
   );
 }

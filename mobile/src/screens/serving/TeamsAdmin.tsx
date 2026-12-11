@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 
@@ -39,6 +39,7 @@ function Badge({ label }: { label: string }) {
 
 /** Group settings › Teams: the group's teams, their rosters and settings, Serving emails and Who has served. */
 export function TeamsAdmin() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesTeams(group);
@@ -148,7 +149,7 @@ export function TeamsAdmin() {
               style={({ pressed }) => [styles.more, pressed && styles.pressed]}
               testID={`teams-menu-${team.id}`}
             >
-              <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+              <Icon name="more" size={20} tintColor={colors.clayText} />
             </Pressable>
           </View>
         </PressableCard>
@@ -160,7 +161,7 @@ export function TeamsAdmin() {
     <>
       <Stack.Screen options={{ title: "Teams" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add team" onPress={add} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add team" onPress={add} />
       </Stack.Toolbar>
       <Screen
         onRefresh={() => {
@@ -214,7 +215,7 @@ export function TeamsAdmin() {
         {read ? (
           <RowGroup>
             <Row
-              icon="chart.bar"
+              icon="chart"
               label="Who has served"
               onPress={() => router.push(`${base}/stats` as Href)}
               accessibilityHint="Opens how often each member has served"

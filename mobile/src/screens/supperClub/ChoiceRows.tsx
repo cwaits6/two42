@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 
 import { colors } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
@@ -26,7 +26,7 @@ export function ChoiceRows({
             selected={chosen}
             disabled={disabled}
             onPress={() => onChange(option.value)}
-            trailing={chosen ? <SymbolView name="checkmark" size={18} tintColor={colors.clayText} /> : <></>}
+            trailing={chosen ? <Icon name="check" size={18} tintColor={colors.clayText} /> : <></>}
           />
         );
       })}

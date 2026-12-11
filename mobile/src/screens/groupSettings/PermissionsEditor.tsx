@@ -1,5 +1,5 @@
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -41,7 +41,7 @@ function CheckRow({ permission, checked, disabled, onToggle }: { permission: Gro
       testID={`permission-${permission}`}
     >
       <AdaptiveRow style={styles.checkMain}>
-        <SymbolView name={checked ? "checkmark.square.fill" : "square"} size={24} tintColor={checked ? colors.clayText : colors.muted} />
+        <Icon name={checked ? "checkboxChecked" : "checkbox"} size={24} tintColor={checked ? colors.clayText : colors.muted} />
         <View style={styles.checkText}>
           <Text variant="bodyStrong">{label}</Text>
           <Text variant="caption" color={colors.muted}>
@@ -165,7 +165,7 @@ export function PermissionsEditor({
               selected={on}
               disabled={saving}
               onPress={() => setTicks((held) => toggleRole(held, role.name))}
-              trailing={on ? <SymbolView name="checkmark" size={18} tintColor={colors.clayText} /> : <></>}
+              trailing={on ? <Icon name="check" size={18} tintColor={colors.clayText} /> : <></>}
               testID={`role-${role.name}`}
             />
           );

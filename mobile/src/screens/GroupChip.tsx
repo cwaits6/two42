@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -37,7 +37,7 @@ export function GroupChip({ all = false, maxWidth = 280 }: { all?: boolean; maxW
       <Text variant="bodyStrong" color={header.text} numberOfLines={1} maxFontSizeMultiplier={1.4} style={styles.name}>
         {all ? "All groups" : group.name}
       </Text>
-      <SymbolView name="chevron.down" size={12} tintColor={colors.muted} />
+      <Icon name="chevronDown" size={12} tintColor={colors.muted} />
     </Pressable>
   );
 }

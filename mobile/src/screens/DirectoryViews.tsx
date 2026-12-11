@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
@@ -93,7 +93,7 @@ export function ScopeChooser({
             {current?.label}
           </Text>
         </View>
-        <SymbolView name={open ? "chevron.up" : "chevron.down"} size={14} tintColor={colors.muted} />
+        <Icon name={open ? "chevronUp" : "chevronDown"} size={14} tintColor={colors.muted} />
       </Pressable>
       {open
         ? options.map((option) => (
@@ -102,7 +102,7 @@ export function ScopeChooser({
               label={option.label}
               selected={option.value === value}
               trailing={
-                option.value === value ? <SymbolView name="checkmark" size={16} tintColor={colors.clayText} /> : undefined
+                option.value === value ? <Icon name="check" size={16} tintColor={colors.clayText} /> : undefined
               }
               onPress={() => {
                 setOpen(false);

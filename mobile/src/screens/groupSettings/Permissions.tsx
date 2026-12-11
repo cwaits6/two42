@@ -16,11 +16,13 @@ import { permissionsChanges, permissionsSaved } from "./peopleChanges";
 import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
 import { sourcesDetail, splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const NEW = "new";
 
 /** Permissions: who holds which, each opening the editor, and Give permissions for anyone without. */
 export function Permissions() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");
   const { state, reload, refresh, refreshing } = useLoad(
@@ -75,7 +77,7 @@ export function Permissions() {
     <>
       <Stack.Screen options={{ title: "Permissions" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
       </Stack.Toolbar>
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>

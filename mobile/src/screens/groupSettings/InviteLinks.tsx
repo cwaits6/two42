@@ -21,11 +21,13 @@ import { Text } from "@/ui/Text";
 import { inviteMeta, linkFor, splitInvites } from "./inviteRows";
 import { Notice, type NoticeMessage } from "./Notice";
 import { inviteAdded } from "./peopleChanges";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/g/[groupId]/settings/invites";
 
 /** The group's invite links: share an active one through the share sheet, revoke it, or add one. */
 export function InviteLinks() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);
@@ -97,7 +99,7 @@ export function InviteLinks() {
     <>
       <Stack.Screen options={{ title: "Invite links" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add link" onPress={add} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add link" onPress={add} />
       </Stack.Toolbar>
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="callout" color={colors.muted}>

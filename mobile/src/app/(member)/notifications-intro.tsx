@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -28,7 +28,7 @@ export default function NotificationsIntro() {
   return (
     <SafeAreaView style={styles.page}>
       <View style={styles.content}>
-        <SymbolView name="bell.badge" size={56} tintColor={colors.clay} />
+        <Icon name="bellBadge" size={56} tintColor={colors.clay} />
         <Text variant="largeTitle" style={styles.center}>
           Stay in the loop
         </Text>

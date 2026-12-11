@@ -1,4 +1,4 @@
-import type { SFSymbol } from "expo-symbols";
+import type { IconName } from "@/ui/Icon";
 
 import type { GroupMembership } from "@/data/types";
 
@@ -9,7 +9,7 @@ export type SettingsSection = {
   /** The web page's path under the group's prefix. */
   href: string;
   label: string;
-  icon: SFSymbol;
+  icon: IconName;
   needs: Needs;
   /** The app's own page under the Group tab; a section without one opens the web. */
   app: string | null;
@@ -17,11 +17,11 @@ export type SettingsSection = {
 
 /** Group settings' sections in the web's order, each behind the web's rule. */
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { href: "/settings/details", label: "Details", icon: "doc.text", needs: "leader", app: "details" },
-  { href: "/settings/requests", label: "Requests", icon: "tray", needs: "members", app: "requests" },
+  { href: "/settings/details", label: "Details", icon: "document", needs: "leader", app: "details" },
+  { href: "/settings/requests", label: "Requests", icon: "inbox", needs: "members", app: "requests" },
   { href: "/settings/privacy", label: "Privacy and joining", icon: "lock", needs: "leader", app: "privacy" },
   { href: "/settings/invites", label: "Invite links", icon: "link", needs: "members", app: "invites" },
-  { href: "/settings/teams", label: "Teams", icon: "person.3", needs: "teams", app: "teams" },
+  { href: "/settings/teams", label: "Teams", icon: "peopleThree", needs: "teams", app: "teams" },
   { href: "/settings/labels", label: "Labels", icon: "tag", needs: "members", app: "labels" },
   { href: "/settings/permissions", label: "Permissions", icon: "key", needs: "leader", app: "permissions" },
 ];

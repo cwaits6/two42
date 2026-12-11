@@ -11,6 +11,7 @@ import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
+import { useToolbarIcon } from "@/ui/Icon";
 
 /** One fund open at a time, the first to begin with, so paying is two taps from the Group tab. */
 function FundList({ funds, onEdit }: { funds: GiveFund[]; onEdit: (id: string) => void }) {
@@ -27,6 +28,7 @@ function FundList({ funds, onEdit }: { funds: GiveFund[]; onEdit: (id: string) =
 }
 
 export default function Give() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, refresh, refreshing, reload } = useLoad(
@@ -47,7 +49,7 @@ export default function Give() {
       <Stack.Screen options={{ title: "Give" }} />
       {read?.canAdd ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add fund" onPress={addFund} />
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add fund" onPress={addFund} />
         </Stack.Toolbar>
       ) : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>

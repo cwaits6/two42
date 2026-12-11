@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
@@ -39,10 +39,10 @@ export function LessonPoster({ thumbnail, onPress }: { thumbnail: string | null;
           style={StyleSheet.absoluteFill}
         />
       ) : (
-        <SymbolView name="book" size={40} tintColor={colors.clayText} style={styles.book} />
+        <Icon name="book" size={40} tintColor={colors.clayText} style={styles.book} />
       )}
       <View style={styles.play}>
-        <SymbolView name="play.fill" size={24} tintColor={colors.white} />
+        <Icon name="play" size={24} tintColor={colors.white} />
       </View>
     </Pressable>
   );

@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
@@ -43,7 +43,7 @@ export function ListReply({
               (pressed || busy) && { opacity: 0.7 },
             ]}
           >
-            {chosen ? <SymbolView name="checkmark" size={14} tintColor={colors.white} /> : null}
+            {chosen ? <Icon name="check" size={14} tintColor={colors.white} /> : null}
             <Text variant="label" color={chosen ? colors.white : colors.clayText} style={styles.label}>
               {choice.label}
             </Text>

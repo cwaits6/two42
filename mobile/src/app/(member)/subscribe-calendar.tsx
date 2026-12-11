@@ -14,6 +14,7 @@ import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
+import {  } from "@/ui/Icon";
 
 const tokens = createLinkTokens(() => backend.calendarLinkToken());
 
@@ -102,7 +103,7 @@ export default function SubscribeCalendar() {
       <RowGroup title="Your groups">
         {offersAllGroups(groups) ? (
           <Row
-            icon="square.grid.2x2"
+            icon="grid"
             label="All my groups"
             {...row(allChoice.id)}
             onPress={() => void subscribe(allChoice)}

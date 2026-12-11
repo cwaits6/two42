@@ -13,6 +13,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { memberHref } from "./MemberDetail";
+import {  } from "@/ui/Icon";
 
 export const GROUP_ROUTE = "/profile/admin/groups/[id]";
 
@@ -89,7 +90,7 @@ export function GroupDetail({ groupId, reread = 0 }: { groupId: string; reread?:
         </Text>
       )}
       <RowGroup>
-        <Row icon="person.badge.key" label="Manage leaders" onPress={() => router.push(leadersHref(group.id))} testID="admin-group-leaders" />
+        <Row icon="leaders" label="Manage leaders" onPress={() => router.push(leadersHref(group.id))} testID="admin-group-leaders" />
       </RowGroup>
       {group.people.length === 0 ? (
         <Empty message="No members yet." />

@@ -19,6 +19,7 @@ import { AdminOnly } from "./AdminOnly";
 import { HouseholdDetail } from "./HouseholdDetail";
 import { householdNotice } from "./householdNotice";
 import { addressLine, searchHouseholds } from "./householdRules";
+import { useToolbarIcon } from "@/ui/Icon";
 
 const ROUTE = "/profile/admin/households";
 
@@ -31,6 +32,7 @@ function countLine(shown: number, total: number, searching: boolean): string {
 }
 
 function List() {
+  const toolbarIcon = useToolbarIcon();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.adminHouseholds(viewer), [viewer.userId], ROUTE);
@@ -119,7 +121,7 @@ function List() {
         }}
       />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add household" onPress={add} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add household" onPress={add} />
       </Stack.Toolbar>
       <Screen
         onRefresh={() => {

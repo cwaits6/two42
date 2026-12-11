@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useEffect, useState } from "react";
 
 import { useStore } from "@/shared/store";
@@ -11,7 +11,7 @@ import { Empty } from "@/ui/States";
 
 import { matchingMembers, personPicker } from "./pickPersonStore";
 
-const check = <SymbolView name="checkmark" size={18} tintColor={colors.clayText} />;
+const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
 
 /** Picks who receives a fund, or its second person, from the group's members, with the header's search bar. */
 export function PersonPicker() {

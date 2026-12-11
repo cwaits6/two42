@@ -1,4 +1,4 @@
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { GiveFund } from "@/data/giving";
@@ -58,7 +58,7 @@ export function GiveFundCard({
             </Text>
           </View>
         </AdaptiveRow>
-        <SymbolView name={open ? "chevron.up" : "chevron.down"} size={16} tintColor={colors.muted} />
+        <Icon name={open ? "chevronUp" : "chevronDown"} size={16} tintColor={colors.muted} />
       </Pressable>
       {open ? (
         <View style={styles.body}>

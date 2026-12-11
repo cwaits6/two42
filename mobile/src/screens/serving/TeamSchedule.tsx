@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -40,7 +40,7 @@ function History({ history }: { history: TeamPage["history"] }) {
         onPress={() => setOpen(!open)}
         style={styles.historyToggle}
       >
-        <SymbolView name={open ? "chevron.up" : "chevron.down"} size={16} tintColor={colors.muted} />
+        <Icon name={open ? "chevronUp" : "chevronDown"} size={16} tintColor={colors.muted} />
         <Text variant="bodyStrong" color={colors.muted}>{`Past dates (${history.length})`}</Text>
       </Pressable>
       {open ? (
@@ -251,7 +251,7 @@ export function TeamSchedule({
       return (
         <>
           <View style={styles.mine}>
-            <SymbolView name="checkmark.circle.fill" size={20} tintColor={colors.success} />
+            <Icon name="checkCircleFilled" size={20} tintColor={colors.success} />
             <Text variant="bodyStrong">{row.entry.ownLabel}</Text>
           </View>
           {ownDateAction(row.entry, viewer.userId, !!read.spouse) === "change" ? (
@@ -287,7 +287,7 @@ export function TeamSchedule({
             onPress={() => cancel(row)}
             style={({ pressed }) => [styles.remove, pressed && { opacity: 0.7 }]}
           >
-            <SymbolView name="xmark" size={16} tintColor={colors.muted} />
+            <Icon name="close" size={16} tintColor={colors.muted} />
           </Pressable>
         ) : null}
       </>
@@ -359,7 +359,7 @@ export function TeamSchedule({
       {tools.canAssign && rosterRead ? (
         <RowGroup>
           <Row
-            icon="calendar.badge.plus"
+            icon="calendarAdd"
             label="Put someone on a date"
             detail="On the web"
             onPress={() => openWeb(`/g/${group.groupId}/serving/${teamId}`)}

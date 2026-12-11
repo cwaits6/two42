@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -159,7 +159,7 @@ function Leaders({ groupId }: { groupId: string }) {
                       style={({ pressed }) => [styles.more, pressed && styles.pressed]}
                       testID={`leader-menu-${person.id}`}
                     >
-                      <SymbolView name="ellipsis.circle" size={24} tintColor={colors.clayText} />
+                      <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
                     </Pressable>
                   }
                 />

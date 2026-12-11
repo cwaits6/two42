@@ -210,8 +210,8 @@ describe("team icons", () => {
   });
 
   it("names an icon as the web does, and keeps one the app can't draw", () => {
-    expect(iconChoice("hand-helping")).toEqual({ label: "Hand Helping", symbol: "hand.raised" });
-    expect(iconChoice("rocket")).toEqual({ label: "Rocket", symbol: null });
-    expect(iconChoice(null)).toEqual({ label: "Choose an icon", symbol: null });
+    expect(iconChoice("hand-helping")).toEqual({ label: "Hand Helping", icon: "handRaised" });
+    expect(iconChoice("rocket")).toEqual({ label: "Rocket", icon: null });
+    expect(iconChoice(null)).toEqual({ label: "Choose an icon", icon: null });
   });
 });

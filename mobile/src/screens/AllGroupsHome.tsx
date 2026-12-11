@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 
 import type { Event, GroupMembership } from "@/data/types";
@@ -66,7 +66,7 @@ function GroupCard({
             </Text>
           ) : null}
         </View>
-        <SymbolView name="chevron.right" size={14} tintColor={colors.muted} />
+        <Icon name="chevronRight" size={14} tintColor={colors.muted} />
       </AdaptiveRow>
     </PressableCard>
   );

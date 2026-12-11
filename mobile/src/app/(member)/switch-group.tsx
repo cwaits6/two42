@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { ScrollView, StyleSheet, View } from "react-native";
 
 import { offersAllGroups } from "@/groups/activeGroup";
@@ -19,7 +19,7 @@ export default function SwitchGroup() {
   const all = useStore(activeGroup.allGroups) && offersAllGroups(groups);
   const current = all ? null : lastGroup;
   const router = useRouter();
-  const check = <SymbolView name="checkmark" size={18} tintColor={colors.clayText} />;
+  const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
 
   async function choose(groupId: string) {
     await activeGroup.select(groupId);
@@ -46,7 +46,7 @@ export default function SwitchGroup() {
         <RowGroup>
           <Row
             testID="group-row-all"
-            icon="square.grid.2x2"
+            icon="grid"
             label="All groups"
             detail="Home and Calendar for every group"
             selected={all}
@@ -76,7 +76,7 @@ export default function SwitchGroup() {
         ))}
       </RowGroup>
       <RowGroup>
-        <Row icon="magnifyingglass" label="Find a group" onPress={findAGroup} />
+        <Row icon="search" label="Find a group" onPress={findAGroup} />
       </RowGroup>
     </ScrollView>
   );

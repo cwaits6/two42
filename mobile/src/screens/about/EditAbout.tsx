@@ -1,5 +1,5 @@
 import { Stack, useNavigation, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useEffect, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -167,7 +167,7 @@ export function EditAbout() {
                         style={({ pressed }) => [styles.more, pressed && styles.morePressed]}
                         testID={`about-leader-menu-${leader.profile_id}`}
                       >
-                        <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+                        <Icon name="more" size={20} tintColor={colors.clayText} />
                       </Pressable>
                     }
                   />

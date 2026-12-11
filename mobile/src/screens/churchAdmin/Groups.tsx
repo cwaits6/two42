@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 
@@ -82,13 +82,14 @@ function GroupLine({
         style={({ pressed }) => [styles.more, pressed && styles.pressed]}
         testID={`admin-group-menu-${group.id}`}
       >
-        <SymbolView name="ellipsis.circle" size={24} tintColor={colors.clayText} />
+        <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
       </Pressable>
     </AdaptiveRow>
   );
 }
 
 function List() {
+  const toolbarIcon = useToolbarIcon();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchGroups(viewer), [viewer.userId], ROUTE);
@@ -146,7 +147,7 @@ function List() {
     <>
       <Stack.Screen options={{ title: "Groups" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add group" onPress={() => router.push(ADD_GROUP_ROUTE as Href)} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add group" onPress={() => router.push(ADD_GROUP_ROUTE as Href)} />
       </Stack.Toolbar>
       <Screen
         onRefresh={() => {

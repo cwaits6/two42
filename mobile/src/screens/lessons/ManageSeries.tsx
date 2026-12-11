@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { ActionSheetIOS, Pressable, StyleSheet } from "react-native";
 
 import type { ManagedSeries } from "@/data/lessonWrites";
@@ -24,6 +24,7 @@ export function seriesMeta(series: ManagedSeries): string {
 
 /** The web's Series page: every series in the group, each with Add lesson and Edit, for whoever manages lessons. */
 export function ManageSeries() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesLessons(group);
@@ -55,7 +56,7 @@ export function ManageSeries() {
       <Stack.Screen options={{ title: "Series" }} />
       {manages ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add series" onPress={addSeries} />
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add series" onPress={addSeries} />
         </Stack.Toolbar>
       ) : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>
@@ -84,7 +85,7 @@ export function ManageSeries() {
                     style={({ pressed }) => [styles.more, pressed && styles.morePressed]}
                     testID={`manage-series-menu-${series.id}`}
                   >
-                    <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+                    <Icon name="more" size={20} tintColor={colors.clayText} />
                   </Pressable>
                 }
                 onPress={() => edit(series)}

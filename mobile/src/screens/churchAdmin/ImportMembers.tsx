@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { SymbolView, type SFSymbol } from "expo-symbols";
+import { Icon, type IconName } from "@/ui/Icon";
 import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -41,7 +41,7 @@ function CheckRow({
   onPress: () => void;
   testID?: string;
 }) {
-  const icon: SFSymbol = checked ? "checkmark.circle.fill" : "circle";
+  const icon: IconName = checked ? "checkCircleFilled" : "circle";
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -52,7 +52,7 @@ function CheckRow({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       testID={testID}
     >
-      <SymbolView name={icon} size={24} tintColor={disabled ? colors.muted : colors.clayText} />
+      <Icon name={icon} size={24} tintColor={disabled ? colors.muted : colors.clayText} />
       <AdaptiveRow style={styles.rowMain}>
         <View style={adaptiveText}>
           <Text variant="body">{label}</Text>

@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
@@ -114,7 +114,7 @@ function Form({
                 selected={chosen}
                 onPress={() => setForm({ ...form, phone_choice: choice.value })}
                 trailing={
-                  <SymbolView name="checkmark" size={18} tintColor={chosen ? colors.clayText : "transparent"} />
+                  <Icon name="check" size={18} tintColor={chosen ? colors.clayText : "transparent"} />
                 }
               />
             );

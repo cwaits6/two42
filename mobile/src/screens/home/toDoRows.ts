@@ -1,11 +1,11 @@
 import type { TodoRow } from "@/shared/servingCards";
-import type { SFSymbol } from "expo-symbols";
+import type { IconName } from "@/ui/Icon";
 
 import type { HomeOpen } from "./groupHome";
 
-export const TODO_ICONS: Record<TodoRow["kind"], SFSymbol> = {
-  join: "person.badge.plus",
-  serving: "hand.raised",
+export const TODO_ICONS: Record<TodoRow["kind"], IconName> = {
+  join: "personAdd",
+  serving: "handRaised",
   announcement: "megaphone",
 };
 

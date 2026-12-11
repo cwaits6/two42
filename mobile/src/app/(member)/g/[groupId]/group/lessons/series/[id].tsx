@@ -16,8 +16,10 @@ import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { useToolbarIcon } from "@/ui/Icon";
 
 export default function SeriesScreen() {
+  const toolbarIcon = useToolbarIcon();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { viewer, group } = useGroup();
   const { state, refresh, refreshing, reload } = useLoad(
@@ -42,9 +44,9 @@ export default function SeriesScreen() {
       <Stack.Screen options={{ title: read?.series.name ?? "Series" }} />
       {read && managesLessons(group) ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Series actions">
+          <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Series actions">
             <Stack.Toolbar.MenuAction
-              icon="pencil"
+              icon={toolbarIcon("edit")}
               onPress={() =>
                 router.push({ pathname: `${base}/series-form`, params: { id: read.series.id, from: "series" } } as Href)
               }
@@ -52,7 +54,7 @@ export default function SeriesScreen() {
               Edit series
             </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.MenuAction
-              icon="plus"
+              icon={toolbarIcon("add")}
               onPress={() => router.push({ pathname: `${base}/lesson-form`, params: { series: read.series.id } } as Href)}
             >
               Add lesson

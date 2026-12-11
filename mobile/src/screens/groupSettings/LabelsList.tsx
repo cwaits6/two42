@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
 import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -23,6 +23,7 @@ const ROUTE = "/g/[groupId]/settings/labels";
 
 /** The group's labels, each with Edit and Delete in its menu, and Add label. */
 export function LabelsList() {
+  const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);
@@ -83,7 +84,7 @@ export function LabelsList() {
     <>
       <Stack.Screen options={{ title: "Labels" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add label" onPress={add} />
+        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add label" onPress={add} />
       </Stack.Toolbar>
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="callout" color={colors.muted}>
@@ -116,7 +117,7 @@ export function LabelsList() {
                       style={({ pressed }) => [styles.more, pressed && styles.pressed]}
                       testID={`label-menu-${label.id}`}
                     >
-                      <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+                      <Icon name="more" size={20} tintColor={colors.clayText} />
                     </Pressable>
                   }
                 />

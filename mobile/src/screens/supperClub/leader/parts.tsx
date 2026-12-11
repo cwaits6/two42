@@ -1,5 +1,5 @@
 import DatePicker from "@expo/ui/community/datetime-picker";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
 
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -45,7 +45,7 @@ export function MoreButton({
       style={({ pressed }) => [styles.more, pressed && styles.pressed, disabled && styles.disabled]}
       testID={testID}
     >
-      <SymbolView name="ellipsis" size={20} tintColor={colors.clayText} />
+      <Icon name="more" size={20} tintColor={colors.clayText} />
     </Pressable>
   );
 }

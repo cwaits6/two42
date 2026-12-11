@@ -8,6 +8,7 @@ import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
+import {  } from "@/ui/Icon";
 
 /** The requests to join waiting; nothing at zero or when they couldn't be counted. */
 export function settingsDetail(waiting: number | null): string | null {
@@ -41,18 +42,18 @@ export default function Group() {
           <Row icon="megaphone" label="Announcements" onPress={() => router.push(`${base}/announcements` as Href)} />
           <Row icon="book" label="Lessons" onPress={() => router.push(`${base}/group/lessons` as Href)} testID="group-lessons" />
           {areas.serving ? (
-            <Row icon="hand.raised" label="Serving" onPress={() => router.push(`${base}/group/serving` as Href)} testID="group-serving" />
+            <Row icon="handRaised" label="Serving" onPress={() => router.push(`${base}/group/serving` as Href)} testID="group-serving" />
           ) : null}
           {areas.supperClub ? (
-            <Row icon="fork.knife" label="Supper club" onPress={() => router.push(`${base}/group/supper-club` as Href)} testID="group-supper-club" />
+            <Row icon="dining" label="Supper club" onPress={() => router.push(`${base}/group/supper-club` as Href)} testID="group-supper-club" />
           ) : null}
           <Row icon="gift" label="Give" onPress={() => router.push(`${base}/group/give` as Href)} testID="group-give" />
-          <Row icon="info.circle" label="About" onPress={() => router.push(`${base}/group/about` as Href)} />
+          <Row icon="info" label="About" onPress={() => router.push(`${base}/group/about` as Href)} />
         </RowGroup>
         {settings ? (
           <RowGroup title="Leader">
             <Row
-              icon="gearshape"
+              icon="settings"
               label="Group settings"
               detail={settingsDetail(waiting)}
               onPress={() => router.push(`${base}/group/settings` as Href)}

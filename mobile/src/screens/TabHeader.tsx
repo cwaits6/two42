@@ -9,6 +9,7 @@ import { Avatar } from "@/ui/Avatar";
 
 import { GroupChip } from "./GroupChip";
 import { chipMaxWidth } from "./tabHeaderLayout";
+import { useToolbarIcon } from "@/ui/Icon";
 
 /** The member's photo, or their initials; it opens the profile menu. */
 function ProfileButton() {
@@ -49,6 +50,7 @@ export function TabHeader({
   all?: boolean;
   add?: { label: string; onPress: () => void };
 }) {
+  const toolbarIcon = useToolbarIcon();
   const { width } = useWindowDimensions();
   return (
     <>
@@ -59,7 +61,7 @@ export function TabHeader({
         </Stack.Toolbar.View>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button hidden={!add} icon="plus" accessibilityLabel={add?.label} onPress={add?.onPress} />
+        <Stack.Toolbar.Button hidden={!add} icon={toolbarIcon("add")} accessibilityLabel={add?.label} onPress={add?.onPress} />
         <Stack.Toolbar.View hidesSharedBackground>
           <ProfileButton />
         </Stack.Toolbar.View>

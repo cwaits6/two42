@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { ActionSheetIOS, Pressable, StyleSheet } from "react-native";
 
 import type { PrayerWallRow } from "@/data/types";
@@ -25,6 +25,7 @@ export function PrayerActions({
   onToggleAnswered: () => void;
   onDelete: () => void;
 }) {
+  const toolbarIcon = useToolbarIcon();
   const answers = canMarkAnswered(request);
   const deletes = canDeleteRequest(request);
   if (!answers && !deletes) return null;
@@ -32,14 +33,14 @@ export function PrayerActions({
   if (placement === "header") {
     return (
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Request actions">
+        <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Request actions">
           {answers ? (
-            <Stack.Toolbar.MenuAction icon="checkmark.circle" isOn={request.is_answered} onPress={onToggleAnswered}>
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("checkCircle")} isOn={request.is_answered} onPress={onToggleAnswered}>
               {answeredLabel(request)}
             </Stack.Toolbar.MenuAction>
           ) : null}
           {deletes ? (
-            <Stack.Toolbar.MenuAction icon="trash" destructive onPress={onDelete}>
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("delete")} destructive onPress={onDelete}>
               Delete request
             </Stack.Toolbar.MenuAction>
           ) : null}
@@ -65,7 +66,7 @@ export function PrayerActions({
       style={({ pressed }) => [styles.more, pressed && styles.pressed]}
       testID="prayer-actions"
     >
-      <SymbolView name="ellipsis.circle" size={24} tintColor={colors.clayText} />
+      <Icon name="moreCircle" size={24} tintColor={colors.clayText} />
     </Pressable>
   );
 }

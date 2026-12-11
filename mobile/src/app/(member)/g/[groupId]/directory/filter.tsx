@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { Icon } from "@/ui/Icon";
 import { ScrollView, StyleSheet } from "react-native";
 
 import { directoryFilter, filterFor } from "@/screens/directoryFilter";
@@ -19,7 +19,7 @@ export default function DirectoryFilter() {
   const { roster, loading, failed, reload } = useGroupRoster(groupId ?? null);
   const filter = filterFor(useStore(directoryFilter), groupId ?? null);
   const change = (next: RosterFilter) => directoryFilter.set({ groupId: groupId ?? null, filter: next });
-  const check = <SymbolView name="checkmark" size={18} tintColor={colors.clayText} />;
+  const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
   const none = !!roster && roster.teams.length + roster.labels.length === 0;
 
   return (
