@@ -1132,7 +1132,7 @@ documentation, not yet recorded**; [Still open](#still-open-for-planning-center)
 lists what to try once an account exists. Links are in
 [Sources](#planning-center-sources).
 
-### API facts
+### Planning Center API facts
 
 - One fixed host for every church: `https://api.planningcenteronline.com`,
   People under `/people/v2`. A church has no address of its own.
@@ -1271,8 +1271,9 @@ have to carry.** The governing documents are the
 Duties that change the design:
 
 - **Delete within 30 days of a connection ending** (11.C): when a church
-  disconnects, revokes two42, or the approving user loses access, two42 must
-  stop reading at once and delete what it received within 30 days, unless the
+  disconnects, revokes two42, or the approving user loses access, or Planning
+  Center suspends or revokes two42's access (11.A), two42 must stop reading
+  at once and delete what it received within 30 days, unless the
   church approves again in that time or agrees in writing to two42 keeping
   it. Today a value copied from the records stays as ordinary two42 data when
   a link ends ([Links ending, and review](#links-ending-and-review)).
@@ -1306,9 +1307,19 @@ Duties that change the design:
 - **The name.** two42 may say it "works with Planning Center". It may not
   use the name or marks in its own name, logo or domain, imply endorsement,
   or copy the look of Planning Center's screens (10.B, 10.C).
-- **Planning Center may end access** for any reason (11.A), so the provider
-  must fail the way an unreachable Rock does: nothing changes in two42 and
-  the church admin is told.
+- **Planning Center may end access** for any reason (11.A), and that is not
+  an outage. An outage (a timeout, a 5xx, a 429) fails the way an
+  unreachable Rock does: nothing changes in two42 and the church admin is
+  told. A suspension or revocation ends the authorization, so it follows the
+  30-day rule above: reads stop at once, the church admin is told, and
+  copied values are cleared after 30 days unless the church approves again
+  in that time. The provider tells the two apart by the token: a request
+  refused as unauthorized whose token refresh is also refused means the
+  authorization has ended; anything else is an outage. Planning Center also
+  emails notice of a suspension or revocation to the application's technical
+  contact when it can (11.B), so that address has to be one the operator
+  reads. What a revoked token's request and refresh return is
+  [still open](#still-open-for-planning-center).
 
 One clause for the maintainer to read rather than this document to settle:
 10.A says the "Planning Center IP" may not be used "to create a product that
@@ -1462,11 +1473,17 @@ webhooks at first.**
   does the same. Ask for each page from the last time read with `offset` 0
   instead, skipping those already read at that time; someone who changes
   mid-run is then read twice and nobody is passed over. Only a single time
-  that fills more than a page is left: carry on from the last id read, or,
-  if `order` and the filter don't allow that, count through that one time
-  with `offset` and read it again if an id came up twice or
-  `meta.total_count` fell while counting. A run that stops early stores the
-  last time it finished, not the mark.
+  that fills more than a page is left, and there a count can't be trusted:
+  one person leaving that time and another arriving keeps the total the
+  same while shifting who sits at each `offset`. Carry on from the last id
+  read within that time, which needs `order=updated_at,id` and a filter on
+  `id`; whether either is accepted is
+  [still open](#still-open-for-planning-center). If they aren't, count
+  through that one time with `offset`, then read its ids once more from
+  `offset` 0 (`fields[Person]=id`) and compare the two lists; if they
+  differ, read the time again, and don't store a mark past that time until
+  two reads agree. A run that stops early stores the last time it finished,
+  not the mark.
 - Phone numbers have their own `updated_at` and their own list,
   `GET /people/v2/phone_numbers?where[updated_at][gt]=<mark>`, as Rock's do.
   It is read by the same rules as the people list: the mark's own second
@@ -1824,7 +1841,12 @@ Each needs a Planning Center account. In the order to try them:
 5. **Change a phone, an address, a title and a household membership** and
    read the person's `updated_at` after each. Delete a phone and read it
    again. Try `where[updated_at][gte]` and `order=updated_at,id`, on
-   people and on phone numbers.
+   people and on phone numbers, and whether a filter on `id` can carry on
+   within one time. The OpenAPI document also lists
+   `where[phone_numbers][updated_at][gt]` and
+   `where[households][updated_at][gt]` on the people list; check whether
+   they return people whose phones or households changed, which would fold
+   the phone list into one request.
 6. **Enter a birthday and an anniversary with no year** in Planning Center
    and read what the API returns.
 7. **Read `gender`, `marital_status` and phone and address `location`** on
@@ -1833,7 +1855,9 @@ Each needs a Planning Center account. In the order to try them:
    and without the token, and whether a size can be asked for.
 9. **Refresh a token twice with the same refresh token**, to learn whether
    the old one stops working at once. This decides how strict the lock
-   around renewing has to be.
+   around renewing has to be. Then revoke the application from the
+   church's side and note what a request and a refresh each return: that
+   reply is how the provider tells a revocation from an outage.
 10. **Approve the same application as a second user** of the same church
     and check the first user's tokens still work, for sending new people.
 11. **Submit a form** for a new person and for an existing one, with and
