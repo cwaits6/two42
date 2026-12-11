@@ -1187,14 +1187,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "branding": NonNullable<Json>,"created_at": string,"custom_email_domain_enabled": boolean,"directory_visibility": string,"group_creation_policy": string,"group_discovery": boolean,"id": string,"name": string,"prayer_request_retention_months": number | null,"status": Database["public"]['Enums']["org_status"],"timezone": string
+                    "branding": NonNullable<Json>,"created_at": string,"custom_email_domain_enabled": boolean,"directory_visibility": string,"group_creation_policy": string,"group_discovery": boolean,"id": string,"invite_link_policy": string,"name": string,"prayer_request_retention_months": number | null,"status": Database["public"]['Enums']["org_status"],"timezone": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"name": string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
+                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"invite_link_policy"?: string,"name": string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
                   }
                   Update: {
-                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"name"?: string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
+                    "branding"?: NonNullable<Json>,"created_at"?: string,"custom_email_domain_enabled"?: boolean,"directory_visibility"?: string,"group_creation_policy"?: string,"group_discovery"?: boolean,"id"?: string,"invite_link_policy"?: string,"name"?: string,"prayer_request_retention_months"?: number | null,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string
                   }
                   Relationships: [
                     
@@ -1975,6 +1975,56 @@ isOneToOne: false
 isOneToOne: true
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"role_changes": {
+                  Row: {
+                    "actor_id": string | null,"change": string,"created_at": string,"group_id": string,"id": string,"org_id": string,"permission": Database["public"]['Enums']["group_permission"] | null,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id"?: string | null,"change": string,"created_at"?: string,"group_id": string,"id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"] | null,"profile_id": string
+                  }
+                  Update: {
+                    "actor_id"?: string | null,"change"?: string,"created_at"?: string,"group_id"?: string,"id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"] | null,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "role_changes_actor_id_fkey"
+      columns: ["actor_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "role_changes_actor_id_fkey"
+      columns: ["actor_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "role_changes_group_id_fkey"
+      columns: ["group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "groups"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "role_changes_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "role_changes_profile_id_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "role_changes_profile_id_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
     }
                   ]
                 },"rsvps": {
@@ -3124,7 +3174,7 @@ isOneToOne: false
                            },
 "group_invite_redeem":
 { Args: { "_email": string,"_name": string,"_signup_token": string,"_token": string,"_token_expires_at": string }; Returns: {
-              "access_request_id": string,"group_id": string,"group_name": string,"org_id": string
+              "access_request_id": string,"group_id": string,"group_name": string,"org_id": string,"outcome": string
             }[]
                            },
 "group_member_without_account_update":
@@ -3389,6 +3439,9 @@ isOneToOne: false
                            },
 "review_group_join_request":
 { Args: { "_approve": boolean,"_request_id": string }; Returns: string
+                           },
+"role_change_record":
+{ Args: { "_change": string,"_group_id": string,"_org_id": string,"_permission": Database["public"]['Enums']["group_permission"],"_profile_id": string,"_recorded_actor": string }; Returns: undefined
                            },
 "rsvp_set":
 { Args: { "_event_id": string,"_occurrence_date": string,"_status"?: string }; Returns: string

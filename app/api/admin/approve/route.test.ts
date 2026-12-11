@@ -136,3 +136,98 @@ describe("POST /api/admin/approve", () => {
     expect(sendInviteEmail).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/admin/approve, approving the request the admin saw", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const GROUP = "22222222-2222-4222-8222-222222222222";
+
+  function clientFor(opts: { approved: unknown[]; stillPending: unknown[] }) {
+    const filters: [string, string, unknown][] = [];
+    const approval = {
+      eq(col: string, val: unknown) {
+        filters.push(["eq", col, val]);
+        return approval;
+      },
+      is(col: string, val: unknown) {
+        filters.push(["is", col, val]);
+        return approval;
+      },
+      select: async () => ({ data: opts.approved, error: null }),
+    };
+    const still = {
+      eq: () => still,
+      then: (resolve: (v: unknown) => unknown) =>
+        Promise.resolve({ data: opts.stillPending, error: null }).then(resolve),
+    };
+    const client = {
+      auth: { getUser: async () => ({ data: { user: { id: "admin-1" } } }) },
+      from(table: string) {
+        if (table === "profiles") return chain({ data: { role: "admin" }, error: null });
+        return { update: () => approval, select: () => still };
+      },
+    };
+    return { client, filters };
+  }
+
+  function post(body: Record<string, unknown>) {
+    return new Request("http://localhost/api/admin/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "invitee@example.com", name: "Invitee", ...body }),
+    });
+  }
+
+  it("matches the request's id and group", async () => {
+    const { client, filters } = clientFor({ approved: [{ id: ID, org_id: "org-1" }], stillPending: [] });
+    createClient.mockResolvedValue(client);
+    sendInviteEmail.mockResolvedValue(undefined);
+
+    const res = await POST(post({ id: ID, groupId: GROUP }));
+
+    expect(res.status).toBe(200);
+    expect(filters).toEqual(
+      expect.arrayContaining([
+        ["eq", "id", ID],
+        ["eq", "group_id", GROUP],
+      ]),
+    );
+  });
+
+  it("matches a request without a group as one without a group", async () => {
+    const { client, filters } = clientFor({ approved: [{ id: ID, org_id: "org-1" }], stillPending: [] });
+    createClient.mockResolvedValue(client);
+    sendInviteEmail.mockResolvedValue(undefined);
+
+    await POST(post({ id: ID, groupId: null }));
+
+    expect(filters).toContainEqual(["is", "group_id", null]);
+  });
+
+  it("answers 409 and mails nothing when the request moved to another group", async () => {
+    const { client } = clientFor({ approved: [], stillPending: [{ id: ID }] });
+    createClient.mockResolvedValue(client);
+
+    const res = await POST(post({ id: ID, groupId: GROUP }));
+
+    expect(res.status).toBe(409);
+    expect(sendInviteEmail).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when the request was already reviewed", async () => {
+    const { client } = clientFor({ approved: [], stillPending: [] });
+    createClient.mockResolvedValue(client);
+
+    const res = await POST(post({ id: ID, groupId: GROUP }));
+
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses an id that isn't one", async () => {
+    const { client } = clientFor({ approved: [], stillPending: [] });
+    createClient.mockResolvedValue(client);
+
+    const res = await POST(post({ id: "r1" }));
+
+    expect(res.status).toBe(400);
+  });
+});

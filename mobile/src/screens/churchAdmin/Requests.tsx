@@ -127,6 +127,8 @@ function Board() {
       setDecided((ids) => new Set(ids).add(id));
       // Reads the count again, which the menu and To do show too.
       refresh();
+    } else if (result.changed) {
+      refresh();
     }
     setNotice(result.ok ? { ok: true, message: success } : { ok: false, message: result.message });
   }
@@ -180,8 +182,12 @@ function Board() {
                       disabled={busyId !== null}
                       onApprove={() => void decide(r.id, () => backend.approveAccessRequest(r), "Request approved.")}
                       onDecline={() =>
-                        confirmDecline(`Decline ${r.name}'s request?`, "They won't get an invite. They can ask again later.", () =>
-                          void decide(r.id, () => backend.declineAccessRequest(viewer, r.id), "Request declined."),
+                        confirmDecline(
+                          `Decline ${r.name}'s request?`,
+                          r.group_id
+                            ? "They won't get an invite, and their email address can't sign up through an invite link afterwards."
+                            : "They won't get an invite. They can ask again later.",
+                          () => void decide(r.id, () => backend.declineAccessRequest(viewer, r.id), "Request declined."),
                         )
                       }
                     />

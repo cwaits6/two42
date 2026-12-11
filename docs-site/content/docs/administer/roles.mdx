@@ -7,6 +7,8 @@ sources:
   - "app/admin/members/memberRoles.ts"
   - "lib/groups/permissions.ts"
   - "lib/groups/roleShortcuts.ts"
+  - "lib/admin/roleChanges.ts"
+  - "app/admin/settings/role-changes/**"
   - "mobile/src/screens/groupSettings/Permissions.tsx"
   - "mobile/src/screens/groupSettings/PermissionsEditor.tsx"
   - "mobile/src/screens/churchAdmin/MemberDetail.tsx"
@@ -35,7 +37,8 @@ The church admin and leader roles don't overlap. A church admin sees every group
 | Invite people to the church, one at a time or from a CSV file | Yes | No |
 | Change a person's role, move them back to pending, or delete their account | Yes, for anyone but themselves | No |
 | Add, edit and delete households, and move people between them | Yes | No |
-| Change church settings: directory, finding groups, who can add groups, giving, time zone, old prayer requests | Yes | No |
+| Change church settings: directory, finding groups, who can add groups, invite links, giving, time zone, old prayer requests | Yes | No |
+| See **Role changes** | Yes | No |
 | See **Usage** | Yes | No |
 | See every group and its roster | Yes, from **Groups** | Only groups they're in |
 | Add a group and name its leader | Yes, always | Only when the church lets members add groups, and they lead it themselves |
@@ -114,6 +117,31 @@ Ticking **Co-leader** doesn't make someone a leader: only a leader changes a per
 
 Under **People with permissions**, each person's row names the roles whose ticks match theirs exactly, joined with " · ", such as "Event planner · Treasurer". When no set of roles matches, it lists the permissions by name instead, such as "Calendar, Giving". Every permission reads as **Co-leader**.
 
+## Role changes
+
+two42 keeps a record of who was given what. A church admin reads it; nobody else can, leaders included.
+
+1. Open **Church admin**, then **Church settings**.
+2. Under **Roles**, choose **Role changes**.
+
+The list is newest first, 50 at a time, with **Show more** for older ones. Each line says what changed, who did it and when, in the church's time zone, such as "Sam Ortiz became a leader of Young Families." with "By Dana Lee on Dec 10, 2026, 3:04 PM" under it. It records each time someone:
+
+- became or stopped being a leader of a group, including when a group is added with them as its leader
+- was given or lost a permission in a group
+- joined or left a group's prayer team
+
+| What happened | What the list shows |
+|---|---|
+| A leader removes someone from a group | Each permission they lost, and that they left the prayer team or stopped being a leader, if they were |
+| A leader turns the prayer team on, switches it to another team or turns it off | Each person who joined or left the prayer team because of it |
+| The prayer team is deleted | Each of its members leaving |
+
+The record is kept by the database on every change, however it was made: on the web, in the iPhone app, or by a church admin from **Manage leaders**. Nobody can edit or delete a line.
+
+Some lines say "Not recorded who did this". That means nobody was signed in when the change was made, or the person who made it has since had their account deleted.
+
+The list starts on the day the church got this version, with nothing from before it. It doesn't record changes to who is a church admin or a team lead. Deleting a group removes its lines, and deleting a person's account removes the lines about them. **Role changes** is on the web only.
+
 ## Team leads
 
 A team lead runs one team's serving schedule. From the team's page under **Serving**, a team lead can:
@@ -142,6 +170,7 @@ A pending person sees only their own profile and their own requests, and gets no
 | **Directory visible to the whole church** | Church settings | Church admin | Whether members see everyone in the church or only people who share a group with them |
 | **Members can find and request to join groups** | Church settings | Church admin | Whether members can find groups they aren't in |
 | **Who can add groups** | Church settings | Church admin | **Open**, **Approval required** or **Church admins only** |
+| **Invite links** | Church settings | Church admin | Whether someone new who opens a group's invite link joins right away or waits for a church admin. See [Invite links](/docs/administer/invite-links#choose-what-a-link-does-for-someone-new) |
 | **Members can add their own funds** | Church settings | Church admin | Whether the person a fund goes to can add and edit it, in every group. **Manage giving** doesn't change it |
 | **Private group** | Group settings, Privacy and joining | Leader | Hides the group from Find a group and the Directory |
 | **How people join** | Group settings, Privacy and joining | Leader | Whether a member who finds the group joins at once or asks |

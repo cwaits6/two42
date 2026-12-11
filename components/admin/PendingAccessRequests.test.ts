@@ -49,14 +49,15 @@ const REQUEST = {
 
 let root: Root;
 const onRemove = vi.fn();
+const onChanged = vi.fn();
 
-async function mount() {
+async function mount(request: typeof REQUEST & { group_id?: string | null; groupName?: string | null } = REQUEST) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
     root.render(
-      createElement(PendingAccessRequests, { requests: [REQUEST], onRemove, timeZone: "America/Chicago" }),
+      createElement(PendingAccessRequests, { requests: [request], onRemove, onChanged, timeZone: "America/Chicago" }),
     );
   });
 }
@@ -77,6 +78,7 @@ beforeEach(() => {
   declined.filters = [];
   declined.update.mockClear();
   onRemove.mockClear();
+  onChanged.mockClear();
   toast.success.mockClear();
   toast.error.mockClear();
 });
@@ -88,6 +90,20 @@ afterEach(async () => {
 });
 
 describe("PendingAccessRequests", () => {
+  it("names the group on a request made through an invite link, and says nothing on any other", async () => {
+    await mount({ ...REQUEST, group_id: "g1", groupName: "Tuesday Table" });
+    expect(document.body.textContent).toContain("Asked to join Tuesday Table through an invite link.");
+    await act(async () => root.unmount());
+
+    // The groups could not be read: still a link request, named generically.
+    await mount({ ...REQUEST, group_id: "g1", groupName: null });
+    expect(document.body.textContent).toContain("Asked to join a group through an invite link.");
+    await act(async () => root.unmount());
+
+    await mount();
+    expect(document.body.textContent).not.toContain("invite link");
+  });
+
   it("sends Approve once however many times it is pressed", async () => {
     let settle: (response: unknown) => void = () => {};
     const fetchMock = vi.fn(() => new Promise((resolve) => (settle = resolve)));
@@ -101,7 +117,9 @@ describe("PendingAccessRequests", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/approve",
-      expect.objectContaining({ body: JSON.stringify({ email: "cy@example.test", name: "Cy Park" }) }),
+      expect.objectContaining({
+        body: JSON.stringify({ email: "cy@example.test", name: "Cy Park", id: "r1", groupId: null }),
+      }),
     );
 
     await act(async () => settle({ ok: true, status: 200 }));
@@ -126,6 +144,25 @@ describe("PendingAccessRequests", () => {
     expect(toast.error).toHaveBeenCalledExactlyOnceWith("This request was already reviewed.");
     expect(toast.success).not.toHaveBeenCalled();
     expect(onRemove).toHaveBeenCalledExactlyOnceWith("r1");
+  });
+
+  it("keeps a request that moved to another group, says so and reads the list again", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await mount({ ...REQUEST, group_id: "g1", groupName: "Tuesday Table" });
+    await click("Approve");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/approve",
+      expect.objectContaining({
+        body: JSON.stringify({ email: "cy@example.test", name: "Cy Park", id: "r1", groupId: "g1" }),
+      }),
+    );
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "This request changed since the list loaded. Check it again, then approve.",
+    );
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   it("declines only a request still pending, as denied, under the reviewer's name", async () => {
@@ -167,11 +204,21 @@ describe("PendingAccessRequests", () => {
     logged.mockRestore();
   });
 
+  it("says a declined invite link request can't sign up through a link again, even when its group's name is unread", async () => {
+    await mount({ ...REQUEST, group_id: "g1", groupName: null });
+    await click("Decline");
+    expect(document.body.textContent).toContain(
+      "They won't get an invite, and their email address can't sign up through an invite link afterwards.",
+    );
+    expect(document.body.textContent).not.toContain("They can ask again later.");
+  });
+
   it("asks before declining, and does not report a decline that matched no row", async () => {
     declined.rows = [];
     await mount();
     await click("Decline");
     expect(document.body.textContent).toContain("Decline Cy Park's request?");
+    expect(document.body.textContent).toContain("They won't get an invite. They can ask again later.");
     expect(onRemove).not.toHaveBeenCalled();
 
     await click("Decline request");

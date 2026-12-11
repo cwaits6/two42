@@ -16,6 +16,7 @@ export const PAGE_PATTERNS: readonly string[] = [
   "/admin/settings",
   "/admin/settings/church-records",
   "/admin/settings/email",
+  "/admin/settings/role-changes",
   "/admin/usage",
   "/calendar",
   "/dashboard",

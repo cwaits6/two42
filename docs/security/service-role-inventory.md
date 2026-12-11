@@ -856,6 +856,66 @@ lets its holder grant a permission or leadership. Pinned by
 `supabase/tests/group_permissions_suite.sql` and
 `supabase/tests/prayer_team_suite.sql`.
 
+## Role-change record — definer-function bypass surfaces
+
+`20261226000000_invite_control_and_role_changes.sql` adds `role_changes`: one
+row each time someone becomes or stops being a group leader, gains or loses a
+permission, or joins or leaves a group's prayer team, with who did it
+(`actor_id`) and when. The table carries the restrictive isolation floor and
+one permissive policy, SELECT for church admins of the org; `anon` holds
+nothing on it and `authenticated` holds SELECT alone, so no client writes it.
+
+Its only writers are five `SECURITY DEFINER` trigger functions, each with
+`search_path = ''`, schema-qualified, taking no argument and revoked from
+`public`, `anon` and `authenticated`. They sit on the tables that hold the
+grants, so the app, the service key, definer functions and cascades all pass
+through them. **Tenant anchor: the changed row's own `org_id`**, never a
+parameter or the caller; the group of a team comes from the `teams` row of
+that org.
+
+- `role_change_on_group_member()` — `AFTER INSERT OR UPDATE OR DELETE` on
+  `group_members`: a row arriving at, or leaving, `role = 'leader'`.
+- `role_change_on_permission()` — the same on `group_member_permissions`,
+  including the permissions a member loses by leaving the group. An update
+  that changes only `granted_by` (the giver's account being deleted) is not a
+  change.
+- `role_change_on_team_member()` — on `team_members`, only for a team its
+  group's `group_settings.prayer_team_id` names.
+- `role_change_on_prayer_team_setting()` — `AFTER INSERT OR UPDATE OF
+  prayer_team_id` on `group_settings`: naming, switching or turning off the
+  prayer team records each person whose place changed, since that changes who
+  reads its requests without touching `team_members`.
+- `role_change_on_team_delete()` — `BEFORE DELETE` on `teams`: deleting the
+  prayer team records its members leaving before the cascades run, so each
+  person gets one row whichever cascade fires first.
+
+The `team_members`, `group_settings` and `teams` triggers first take a
+transaction-scoped advisory lock keyed on the group. A seat and a prayer team
+setting written in two open transactions cannot see each other, so without it
+each would record nothing, and a team deleted beside either would record a
+departure twice; with it the later one waits and reads the earlier one's
+write. Each takes the lock while holding the rows it changes, and the `teams`
+trigger locks the team's seats and the group's settings row before it, so all
+three take their locks in one order. A transaction that changes a seat and
+then the setting of the same group (deleting the group does) can still
+deadlock with a concurrent setting write; Postgres ends one of the two with
+`40P01` and the record stays correct.
+
+They write through `role_change_record(_org_id, …)`, which is `SECURITY
+INVOKER` and executable by no client role: it runs only inside those triggers,
+with the org they hand it. It skips a change whose church, group or person is
+already deleted (a cascade is not a role change), and resolves the actor as
+`auth.uid()` when that is a profile of the org, else the giver the changed row
+itself names on insert (`added_by`, `granted_by`, `assigned_by`,
+`updated_by`) when that is, else null. Someone signed in to another church is
+never recorded. Rows about a person or a group are deleted with it; a deleted
+actor is cleared (`on delete set null (actor_id)`).
+
+Not recorded: church admin (`profiles.role`) and team lead
+(`team_members.is_leader`) changes. `app/admin/settings/role-changes/` reads
+the table on the request client under the policy above; no service client is
+involved. Pinned by `supabase/tests/role_changes_suite.sql`.
+
 ## Group creation RPCs — a definer-function bypass surface
 
 Self-serve group creation (`20261025000000_group_creation.sql`) writes a
@@ -991,13 +1051,35 @@ assertions in their bodies are the tenant boundary; no lint sees them**.
   link could never work for it), and an address an org admin denied in
   this org (`GI004`). That refusal only lasts as long as the denied row: the
   nightly cleanup deletes the row 90 days after `reviewed_at`, so a decline
-  blocks group links for 90 days. It then writes the approved `access_requests` row
-  (`reviewed_by` = the link's creator, `group_id`, `group_invite_id`, the
-  minted `signup_token`) and one `group_invite_uses` row, both carrying the
-  invite's `org_id`. A repeat submission by the same lower-cased address
-  refreshes the token on the same request without a second use, so a lost
-  email never burns a one-use link. EXECUTE: `service_role` only — the
-  route holds the token it mailed; the browser never sees it.
+  blocks group links for 90 days. It then reads the church's
+  `organizations.invite_link_policy` by the invite's `org_id` and returns
+  which way it went in `outcome`:
+  - `join` (every church's default): it writes the approved `access_requests`
+    row (`reviewed_by` = the link's creator, `group_id`, `group_invite_id`, the
+    minted `signup_token`) and one `group_invite_uses` row, both carrying the
+    invite's `org_id`, and returns `signup_sent`. The route mails the token.
+  - `ask_admin`: it writes a **pending** `access_requests` row naming the
+    `group_id` and `group_invite_id`, with no token and no reviewer, and a use
+    row with outcome `requested`, and returns `requested`. `_signup_token` is
+    never stored and the route mails nothing. A church admin approves the
+    request in Admin › Requests (`/api/admin/approve`, on the request client
+    under RLS), and `handle_new_user()` enrols the group at signup as it does
+    for any approved request that names one. An address the church already
+    approved keeps the group it was approved for and gets `signup_sent` with a
+    fresh token; the link spends no use on it. The row returned names that
+    group, not the link's, and no group when the approval names none: the
+    route's email and reply name what the function returned. The exception is an approval
+    whose link has since been revoked: signup refuses it, so the request goes
+    back to `pending` on the link just used, with its token and reviewer
+    cleared, and returns `requested`. So under `ask_admin` no link admits or
+    moves anyone a church admin did not approve.
+
+  A repeat submission by the same lower-cased address updates the same request
+  without a second use, so a lost email never burns a one-use link. The
+  branch is inside the function, not the route, so no caller of the service
+  key can skip it. EXECUTE: `service_role` only — the route holds the token
+  it mailed; the browser never sees it. Pinned by
+  `supabase/tests/invite_link_policy_suite.sql`.
 - `group_invite_join(_token)` — the member path. Tenant anchor: the
   caller's own `profiles` row (`GI006` when none or pending); the invite
   row, locked `for update`, must carry that org (`GI001` for a foreign,
@@ -1726,7 +1808,7 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 | `app/g/[groupId]/serving/[teamId]/page.tsx` | Surfaces pending (never-logged-in) spouse profiles that RLS hides from the caller | Caller's own RLS-scoped profile | `team_members` with embedded `profiles` through `findSpouse()` (spouse, on `org_id` and `team_id`) |
 | `app/api/family-invites/request/route.ts` | A household invitee files their access request before login; no session, and `access_requests` has no client INSERT policy | The `family_invites` row looked up by `token` alone (the org anchor); 404 on no row or an already-claimed invite, 500 on a lookup error | `access_requests` existing-request select `.eq("org_id", invite.org_id)` and insert carrying `org_id: invite.org_id` and `invite_token: invite.token` |
 | `app/api/family-invites/join/route.ts` | A signed-in household invitee joins the household; the claim writes another household's member row and the invite, which RLS does not let the invitee write | The `family_invites` row looked up by `token` alone (the org anchor); 404 on no row, a used invite or a stale member, 500 on a lookup error. The caller's own `profiles` row is read on the request client. Another address is refused (403); the invited address on a pending account or in another church gets the same 404 as a dead link, so another church's invite is never confirmed | `family_members` select `.eq("id", invite.family_member_id).eq("org_id", invite.org_id)`; `profiles` update of `family_id` / `relationship` on `(id, org_id)` and the `family_id` the check read (null or the invite's); on zero rows the profile's `family_id` is re-read on `(id, org_id)`, and only a household other than the invite's is a 409; when the caller had no household and this request made the link, `copyInFullAfterMove()` resets `records_person_state.copied_at` on `(org_id, profile_id)` with `invite.org_id`; a failure is logged and never fails the join; `family_members` claim on `(id, org_id, family_id)` and the `claimed_profile_id` the check read (null or the caller); `family_invites` accept on `(id, org_id, accepted_at IS NULL)`, last |
-| `app/api/join/[token]/route.ts` | POST: `group_invite_redeem()` is EXECUTE-granted to `service_role` only, and the route holds the signup token it mails. GET, the phone app's preview of the link, makes no service client of its own: it reads through `loadGroupInvite()` (`lib/groups/inviteLookup.ts`) and reads the caller's own `profiles` and `group_members` rows on the bearer-bound request client | The function resolves the org from the token row inside the transaction (`// org-anchor:` on the `.rpc()`); the returned `org_id` anchors the branding read and the rollback | `rpc("group_invite_redeem")`; `access_requests` token-clearing update `.eq("id", access_request_id).eq("org_id", org_id)` when the send fails |
+| `app/api/join/[token]/route.ts` | POST: `group_invite_redeem()` is EXECUTE-granted to `service_role` only, and the route holds the signup token it mails, which it does only when the function answers `signup_sent`; on `requested` it mails nothing. GET, the phone app's preview of the link, makes no service client of its own: it reads through `loadGroupInvite()` (`lib/groups/inviteLookup.ts`) and reads the caller's own `profiles` and `group_members` rows on the bearer-bound request client | The function resolves the org from the token row inside the transaction (`// org-anchor:` on the `.rpc()`); the returned `org_id` anchors the branding read and the rollback | `rpc("group_invite_redeem")`; `access_requests` token-clearing update `.eq("id", access_request_id).eq("org_id", org_id)` when the send fails |
 | `app/api/serving/signups/route.ts` | Post-delete notification email lookups for affected members. The addresses a booking or change confirmation goes to are read by `lib/serving/addresses.ts` (below). A cancel by a member on a date someone who is not their spouse stays on removes only the caller's own attendee row, through `removeOwnPart()` (`lib/serving/server.ts`): the attendee delete policy admits only whoever made the sign-up. A sign-up the caller read with nobody on it is removed through `clearEmptySignup()` (same file), for whoever made it, the team's lead, someone who manages the group's teams, or a member of the team, checked on the request client first; anyone else gets 403. The delete policy refuses a team member who is no longer listed on it | The deleted signup row's own `org_id` (authorised by the RLS-checked delete); the link's group from its `teams` embed. For the own-part removal and the empty sign-up's removal, the `org_id` of the sign-up row the caller read through RLS, and the session's own `user.id` as the only profile removed | `team_members` (leaders, on `team_id`); `profiles` (`id, email`, on `org_id`); `serving_signups` update of `family_id` to null on `(id, org_id)`, then `serving_signup_attendees` delete on `(signup_id, profile_id, org_id)`, each checked for a row, then a read of who is left on `(signup_id, org_id)` and, when nobody is, the `serving_signups` delete on `(id, org_id)`; that read and delete alone for a sign-up nobody is on |
 | `app/api/serving/link-action/route.ts` | Same HMAC signed-link pattern as `serving/go`; no session | HMAC-validated `teams` row (`org_id` and `group_id`); link rejected when `profiles.org_id` disagrees | `group_settings` (link mode), `serving_team_settings`, `team_members`, `serving_signups` (read/delete — cancel path; all on `team_id`; a sign-up nobody is on is deleted for any team member holding the link), on a date someone who is not the member's spouse stays on, `removeOwnPart()` instead of the delete (`serving_signups` update of `family_id` to null on `(id, org_id)`, then `serving_signup_attendees` delete on `(signup_id, profile_id, org_id)` for the link's own profile, each checked for a row, then a read of who is left on `(signup_id, org_id)` and, when nobody is, the `serving_signups` delete on `(id, org_id)`), `rpc(serving_signup_apply)` (once per date; the signup + attendee insert pair, one transaction; the function re-derives the org from the `teams` row and enforces it internally — CWA-47 / #313), `team_members` with embedded `profiles` through `findSpouse()` (spouse, on `org_id` and `team_id`), `organizations` `.eq("id", org_id)` (the time zone that decides which dates have passed) |
 | `app/api/serving/broadcast/route.ts` | Fans out email to all team members regardless of caller's RLS visibility | RLS-scoped `teams` row (`org_id` and `group_id`); the caller must lead the team or its group (a `group_members` read on the request client) | `team_members` (recipients, on `team_id`), `group_settings` (link mode, on `org_id` + `group_id`) |

@@ -1,6 +1,6 @@
 ---
 title: Invite links
-description: How leaders, and members with Manage members, add, share and revoke a link that lets people join a group.
+description: How leaders, and members with Manage members, add, share and revoke a link that lets people join a group, and how a church admin decides what a link does for someone new.
 sources:
   - "app/g/[groupId]/settings/invites/**"
   - "lib/groups/invites.ts"
@@ -9,6 +9,7 @@ sources:
   - "app/api/group-invites/**"
   - "lib/groups/joining.ts"
   - "lib/linkPreview.ts"
+  - "components/admin/InviteLinkSettings.tsx"
   - "app/opengraph-image.*"
   - "app/twitter-image.*"
   - "mobile/src/app/(member)/g/[groupId]/group/settings/invites.tsx"
@@ -22,7 +23,11 @@ sources:
 
 An invite link lets whoever has it join one group. Share it by text or email, or show its QR code on a screen for people to scan. In a text, the link's preview shows the two42 logo, never the church's or the group's name. It works for two kinds of people:
 
-- **Someone new to the church.** They open the link, enter their name and email, and choose **Continue**. Both **Name** and **Email** are required. They get an email with a link to set up their account, which works for 7 days. When they set it up, they are a member of the church and of the group. No church admin approves them first: the link is the approval. If the day's email limit has been reached, they are still added and the email goes out once the limit resets, the next day. After 5 tries in 10 minutes on one link from the same network, the page says "This link has been tried too many times from your network. Wait 10 minutes, then try again."
+- **Someone new to the church.** They open the link, enter their name and email, and choose **Continue**. Both **Name** and **Email** are required. What happens next is the church's choice, set by a church admin under [Invite links in Church settings](#choose-what-a-link-does-for-someone-new):
+  - **Join right away**, where every church starts. They get an email with a link to set up their account, which works for 7 days. When they set it up, they are a member of the church and of the group. No church admin approves them first: the link is the approval. If the day's email limit has been reached, they are still added and the email goes out once the limit resets, the next day.
+  - **Ask a church admin first**. They see "Request sent" and get no email yet. Their request waits on **Requests** in the church admin pages. When a church admin approves it, they get the email to set up their account, and setting it up makes them a member of the church and of the group.
+
+  After 5 tries in 10 minutes on one link from the same network, the page says "This link has been tried too many times from your network. Wait 10 minutes, then try again."
 - **A member of the church who is signed in.** They open the link and choose **Join group**. If the group is private, or its **How people join** is **Open**, they join at once. If the group needs approval, they file a request to join, which a leader or a member with **Manage members** reviews in **Group settings** → **Requests**.
 
 The two42 iPhone app is in testing with a closed group through TestFlight. On an iPhone with it installed, the link opens in the app, with the same steps and words. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app).
@@ -30,8 +35,31 @@ The two42 iPhone app is in testing with a closed group through TestFlight. On an
 A link from a church that isn't theirs doesn't work for a signed-in member. An email address that a church admin declined before can't sign up through a link, and neither can one that already has an account; someone with an account signs in and opens the link again.
 
 <Callout type="warn">
-Anyone with an active link, or who scans its QR code, can join the group, and someone new joins the church with it. Give a link an expiry or a use limit when you share it widely, and revoke it when you're done.
+Anyone with an active link, or who scans its QR code, can join the group. With **Join right away**, someone new joins the church with it; with **Ask a church admin first**, they wait for a church admin. Give a link an expiry or a use limit when you share it widely, and revoke it when you're done.
 </Callout>
+
+## Choose what a link does for someone new
+
+A church admin chooses this for the whole church. It applies to every group's links, old and new.
+
+1. Open **Church admin**, then **Church settings**.
+2. Under **Groups**, find **Invite links**.
+3. Choose **Join right away** or **Ask a church admin first**. It saves as soon as you choose.
+
+| Choice | What someone new who opens a link gets |
+|---|---|
+| **Join right away** | An email to set up their account. They join the church and the group when they set it up. This is where every church starts. |
+| **Ask a church admin first** | "Request sent". They wait on **Requests** until a church admin approves them, then get the email to set up their account. |
+
+With **Ask a church admin first**:
+
+- The request shows under **Access requests** with the line "Asked to join" and the group's name, "through an invite link." See [Approve people](/docs/administer/approving-people#approve-an-access-request).
+- **Approve** sends the email and, once they set up their account, adds them to the group the link was for. **Decline** turns them down, and their email address can't sign up through a link afterwards.
+- A request counts as one use of the link, the same as joining does, and the same person sending the form again doesn't count twice.
+- If the link is revoked before they set up their account, the approval no longer adds them.
+- Someone a church admin has already approved, who hasn't set up their account yet, gets their setup email again and stays in the group they were approved for. If the link they were approved through has been revoked, the revoked link itself shows "This link isn't valid anymore"; when they open another of the church's links, they see "Request sent" and wait on **Requests** again, for that link's group.
+
+The choice doesn't change what a link does for a member who is signed in: the group's **How people join** still decides that. Changing the choice doesn't change requests already waiting or people already added. This setting is on the web only.
 
 ## Add a link
 

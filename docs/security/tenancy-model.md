@@ -377,6 +377,21 @@ assertions that abort the migration on any mismatch. The logic lives in
 `supabase/tests/group_model_suite.sql` can prove it against fixture orgs in
 CI, where migrations run against an empty database.
 
+### Role changes
+
+`role_changes` (`20261226000000_invite_control_and_role_changes.sql`) records
+each time someone becomes or stops being a group leader, gains or loses a
+permission, or joins or leaves a group's prayer team, with who did it and
+when. It is org-owned like every other table: `org_id` defaults to
+`app_current_org_id()`, the restrictive floor applies, and its `group_id`,
+`profile_id` and `actor_id` foreign keys are composite. One permissive policy
+lets church admins of the org read it; no client can write it. Triggers on
+`group_members`, `group_member_permissions`, `team_members`, `teams` and
+`group_settings` are its only writers and take the org from the changed row
+(see "Role-change record" in
+[`service-role-inventory.md`](service-role-inventory.md)).
+`supabase/tests/role_changes_suite.sql` pins what is recorded and who reads it.
+
 ### Directory visibility
 
 The people layer has its own within-org boundary
@@ -800,9 +815,12 @@ and `unique (id, org_id)` so the use row can reference it.
 
 Redemption is two `SECURITY DEFINER` functions whose bodies are the tenant
 boundary. `group_invite_redeem()` (service_role only) locks the invite row
-the token selects, takes the org from it, and writes the approved request
-and the use row in one transaction; the route mails the setup link and
-clears the token if the mail never left. `group_invite_join()`
+the token selects, takes the org from it, and writes the request and the use
+row in one transaction. Under the church's `organizations.invite_link_policy`
+of `join` (the default) the request is approved, and the route mails the setup
+link and clears the token if the mail never left; under `ask_admin` the
+request is pending with no token, nothing is mailed, and a church admin's
+approval admits the person. `group_invite_join()`
 (authenticated) takes the org from the caller's own profile and refuses an
 invite from any other org as `GI001`, the same as a dead link; a private
 group admits at once (the link is the approval), otherwise

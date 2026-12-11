@@ -42,6 +42,7 @@ const MEMBER = "/profile/admin/members/[id]";
 const INVITE = "/profile/admin/invite";
 
 export const ALREADY_REVIEWED = "This request was already reviewed.";
+export const REQUEST_CHANGED = "This request changed since the list loaded. Check it again, then approve.";
 // Raised by the profiles trigger when a change would leave the church with no church admin.
 const LAST_CHURCH_ADMIN = "CA001";
 export const LAST_CHURCH_ADMIN_MESSAGE = "Couldn't change this role. A church needs at least one church admin.";
@@ -105,7 +106,7 @@ export async function readChurchRequests(client: SupabaseClient, viewer: Viewer)
   const [access, group, groups, waiting] = await Promise.all([
     client
       .from("access_requests")
-      .select("id, name, email, message, created_at")
+      .select("id, name, email, message, created_at, group_id")
       .eq("org_id", viewer.orgId)
       .eq("status", "pending")
       .order("created_at", { ascending: false }),
@@ -143,7 +144,7 @@ export async function approveAccessRequest(client: SupabaseClient, request: Acce
   try {
     answer = await callWeb(client, "/api/admin/approve", {
       method: "POST",
-      body: JSON.stringify({ email: request.email, name: request.name }),
+      body: JSON.stringify({ email: request.email, name: request.name, id: request.id, groupId: request.group_id ?? null }),
     });
   } catch {
     return refused(NETWORK_ERROR);
@@ -151,6 +152,8 @@ export async function approveAccessRequest(client: SupabaseClient, request: Acce
   if (answer === "signedOut") return refused(failureMessage("approve the request", 401));
   if (answer.status === 200 && field(answer.body, "success") === true) return { ok: true };
   if (answer.status === 404) return refused(ALREADY_REVIEWED, true);
+  // A newer invite link moved the request to another group after the list was read.
+  if (answer.status === 409) return { ok: false, message: REQUEST_CHANGED, gone: false, changed: true };
   logWarn("Access request approval refused", undefined, { route: REQUESTS, step: "approve", ids: { status: answer.status } });
   return refused(failureMessage("approve the request", answer.status === 200 ? undefined : answer.status));
 }

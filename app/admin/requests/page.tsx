@@ -20,7 +20,7 @@ async function Requests() {
   const [accessRead, groupRead, groupsRead, waiting, timeZone] = await Promise.all([
     supabase
       .from("access_requests")
-      .select("id, name, email, message, created_at")
+      .select("id, name, email, message, created_at, group_id")
       .eq("status", "pending")
       .order("created_at", { ascending: false }),
     supabase
@@ -35,9 +35,15 @@ async function Requests() {
   // Without the groups there is nothing to read, and an empty queue would misreport the failure.
   const groups = readList(groupsRead, "groups for the join requests");
 
+  // A request made through an invite link names the group the link admits into.
+  const access = readList(accessRead, "access requests")?.map((request) => ({
+    ...request,
+    groupName: groups?.find((g) => g.id === request.group_id)?.name ?? null,
+  }));
+
   return (
     <RequestsBoard
-      access={readList(accessRead, "access requests")}
+      access={access ?? null}
       group={readList(groupRead, "group requests")?.map(toPendingGroupRequest) ?? null}
       join={groups ? await getPendingJoinRequests(groups) : null}
       waiting={waiting}

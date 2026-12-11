@@ -64,6 +64,8 @@ Every church sends through the one Resend account, so the limit is your Resend p
 
 Resend doesn't hold an email it refuses for its quota, so two42 keeps it in a queue instead. Once Resend refuses one email, the server or job run that sent it puts its later emails straight into the queue until the next reset at midnight UTC. That covers every email two42 sends through Resend: announcements, invites, setup links, serving and Supper club emails, and the event, serving and Supper club reminders. The `send-announcement-pushes` job sends what is waiting, oldest first, every 5 minutes after the reset. When the monthly quota is used up, it tries again after each daily reset until the plan's month starts over. See [send-announcement-pushes](/docs/run/edge-functions#send-announcement-pushes).
 
+A church whose **Invite links** setting is **Ask a church admin first** sends no email when someone new opens a group's invite link: the page says "Request sent", and the setup email goes out when a church admin approves the request. Someone a church admin has already approved, who hasn't set up their account yet, gets their setup email again instead. See [Invite links](/docs/administer/invite-links#choose-what-a-link-does-for-someone-new).
+
 The page that sent the email says it was sent. **Email the team** and the Supper club pages say how many went out and how many wait, for example "Email sent to 80 team members. 20 more go out when the daily email limit resets." If an email can't be kept, the page says it didn't go out, for example "3 didn't get it. Let them know the open dates."
 
 An email waits at most 35 days. One that is no use after a date waits only until then: a reminder until its event, supper or serving date, and an open-dates email until its last date.

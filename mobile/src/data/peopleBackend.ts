@@ -22,8 +22,11 @@ export type JoinRequestsRead = {
   emptyText: string;
 };
 
-/** `gone` marks a request already decided elsewhere, which leaves the list. */
-export type ReviewResult = { ok: true } | { ok: false; message: string; gone: boolean };
+/**
+ * `gone` marks a request already decided elsewhere, which leaves the list;
+ * `changed` one that changed since the list was read, which is read again.
+ */
+export type ReviewResult = { ok: true } | { ok: false; message: string; gone: boolean; changed?: boolean };
 
 export type InviteLink = {
   id: string;

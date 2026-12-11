@@ -195,6 +195,19 @@ describe("Requests", () => {
     expect(await screen.findByText("Request declined.")).toBeTruthy();
   });
 
+  it("says a declined invite link request can't sign up through a link again", async () => {
+    const waiting = requests();
+    b.churchRequests.mockResolvedValue({ ...waiting, access: waiting.access?.map((r) => ({ ...r, group_id: "g1" })) ?? null });
+    const alert = answerAlerts("Cancel");
+    await render(<Requests />);
+    await fireEvent.press(await screen.findByLabelText("Decline Nora Testwell"));
+    expect(alert).toHaveBeenCalledWith(
+      "Decline Nora Testwell's request?",
+      "They won't get an invite, and their email address can't sign up through an invite link afterwards.",
+      expect.any(Array),
+    );
+  });
+
   it("says a request decided elsewhere was already reviewed, and drops it", async () => {
     b.churchRequests.mockResolvedValue(requests());
     b.approveAccessRequest.mockResolvedValue({ ok: false, message: "This request was already reviewed.", gone: true });

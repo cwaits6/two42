@@ -41,9 +41,10 @@ the .deb files of Chromium's system packages, so a cache hit installs them from
 disk and reaches the apt mirror only if they fall short.
 
 On a shared local stack the specs assume the seed defaults for
-`directory_visibility`, `group_creation_policy` (`approval`) and
-`group_discovery` (on), and that no group is private; the four specs that
-change those settings normalise them back in `beforeAll` and `afterAll`.
+`directory_visibility`, `group_creation_policy` (`approval`),
+`group_discovery` (on) and `invite_link_policy` (`join`), and that no group is
+private; the five specs that change those settings normalise them back in
+`beforeAll` and `afterAll`.
 `admin-join-queue.spec.ts` is the one spec that inserts rows — a join request
 and the membership its approval creates — and it deletes both in `beforeAll`
 and `afterAll` through the stack's Postgres container
@@ -202,6 +203,8 @@ not covered here.
 | `group-discovery.spec.ts`            | A private group is listed for its members and tagged for the org admin but absent for everyone else, and its deep link stays a 404; the org switch removes Find a group and every other group; both restored in afterAll |
 | `admin-join-queue.spec.ts`           | A join request for a group the org admin does not lead is counted on Admin › Requests and listed there under its group; Decline (confirmed in the dialog) removes it, lowers the count and leaves the requester out; a second request approved gains the requester the group in their switcher and lowers the count; the request and membership rows are deleted in afterAll |
 | `group-invite.spec.ts`               | A leader's invite link names the group and offers the signup form to a stranger until it is revoked, after which the same URL shows the one dead-link message and no form; a non-member gets a 404 on the invites page; the created link is revoked in afterAll |
+| `invite-ask-admin.spec.ts`           | With the church's Invite links setting on Ask a church admin first, someone without an account who sends an invite link's form is told "Request sent" and not to check their email; the church admin sees them under Access requests with the group the link is for and Approve; they are not on Members nor in the group's directory; the setting is put back to Join right away, the link revoked and the request deleted in afterAll |
+| `role-changes.spec.ts`               | A church admin sees a known line on Role changes ("Isaac Seedly became a leader of Group B." and who made them one); a group leader and a member opening its address are sent away and never see it; the line is added and deleted through the stack's Postgres container |
 | `pending-group-access.spec.ts`       | A member moved back to pending gets a 404 on their group's pages and the pending card at Home; while pending the account menu offers only Help, Privacy, Terms and Sign out; approved again, the same group's announcements show with no re-adding and My profile and Settings are back; set back to member in afterAll |
 | `signed-in-frame.spec.ts`            | At 390 and at 1280 a one-group member, a two-group member, a leader, the church admin and the operator each get an account menu with exactly their rows, and the members their exact page list, with Group settings for the leader alone, and inside Group settings the leader gets its seven sections, Permissions last, under the way back to the group: Church admin is offered only to the church admin and Platform only to the operator, and a member is offered neither; at 390 the bar holds the wordmark and one Menu button and the group switcher is inside the menu, at 1280 there is no Menu button; a member of two groups has one Home inside a group and reaches all groups from the switcher's first row and the wordmark; nobody signed in has a footer; signed in, everyone but the operator lands on Home from `/login` and `/forgot-password`; signing out from the account menu ends the session on that device and says so when the server could not be told |
 | `fund-pickers.spec.ts`               | A leader of two groups, a church admin and a member are offered only the current group's members in a fund's pickers, and nobody from another church; a church admin who can read an unlisted member isn't offered them; a fund in "Needs review" or "Needs a recipient" is off Give for a member, and a leader sees its status and can reach it; the rows created are removed in afterAll |

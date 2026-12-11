@@ -90,6 +90,24 @@ describe("JoinGroup", () => {
     expect(await screen.findByText("We couldn't send your email")).toBeTruthy();
   });
 
+  it("says the request waits for a church admin when the church asks first, and offers no resend", async () => {
+    mocked.groupInvite.mockResolvedValue(live("signed_out"));
+    mocked.requestGroupInvite.mockResolvedValue({ ok: true, emailSent: false, pending: true });
+    await render(<JoinGroup token={TOKEN} />);
+    await screen.findByText("Join Group A");
+    await fireEvent.changeText(screen.getByLabelText("Name"), "Riley");
+    await fireEvent.changeText(screen.getByLabelText("Email"), "riley@example.test");
+    await fireEvent.press(screen.getByText("Continue"));
+    expect(await screen.findByText("Request sent")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "A church admin will review your request to join Group A. When they approve it, we'll email riley@example.test a link to set up your account.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Send again")).toBeNull();
+    expect(screen.queryByText("We couldn't send your email")).toBeNull();
+  });
+
   it("joins a signed-in member and opens the group", async () => {
     signIn("signedIn");
     mocked.groupInvite.mockResolvedValue(live("can_join"));

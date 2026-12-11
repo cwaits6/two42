@@ -4,7 +4,7 @@ import { clientAddress, createAttemptLimiter } from "@/lib/attemptLimit";
 import { EMAIL, EMAIL_MAX_LENGTH } from "@/lib/branding";
 import { siteConfig } from "@/lib/config";
 import { resolveEmailBranding } from "@/lib/email/identity";
-import { sendGroupInviteEmail } from "@/lib/email/resend";
+import { sendGroupInviteEmail, sendInviteEmail } from "@/lib/email/resend";
 import { isUuid } from "@/lib/groups/active";
 import {
   INVITE_INVALID_TEXT,
@@ -47,11 +47,14 @@ type RedeemedRow = Database["public"]["Functions"]["group_invite_redeem"]["Retur
 
 /**
  * POST /api/join/[token] — the new-person path of a group invite. The
- * redeem RPC writes the approved access request and the use row; this
- * route mints the signup token, mails it, and clears it again if the mail
- * never left, so the person can simply submit the form once more. An email
- * over the platform's email quota waits in the queue, so the reply always
- * says `emailSent: true`. Neither the email address nor the network address
+ * redeem RPC writes the access request and the use row, and decides from
+ * the church's invite link setting whether the person is let in now. When
+ * they are, this route mails the signup token it minted, and clears it
+ * again if the mail never left, so the person can simply submit the form
+ * once more. An email over the platform's email quota waits in the queue,
+ * so that reply always says `emailSent: true`. When the church asks a church
+ * admin first, the RPC stored no token and this route mails nothing: the
+ * reply says `pending`. Neither the email address nor the network address
  * is ever logged.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
@@ -112,6 +115,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return NextResponse.json<JoinReply>({ error: "Failed to process the invite" }, { status: 500 });
   }
 
+  // Anything but the RPC's own "let in now" waits for a church admin, so an
+  // outcome this route doesn't know never mails a setup link.
+  if (row.outcome !== "signup_sent") {
+    if (row.outcome !== "requested") {
+      logError("Join route: redeem returned an unknown outcome", undefined, { route: "/api/join/[token]" });
+      return NextResponse.json<JoinReply>({ error: "Failed to process the invite" }, { status: 500 });
+    }
+    return NextResponse.json<JoinReply>({ success: true, emailSent: false, pending: true });
+  }
+
   // A token nobody received must not stay live; the person resubmits and
   // the RPC mints a fresh one without a second use.
   async function clearToken() {
@@ -129,14 +142,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     }
   }
 
+  // Someone already approved keeps that approval, so the group the RPC
+  // returns can be another than this link's, or none.
+  const groupName: string | null = row.group_name ?? null;
+  const setupLink = `${siteConfig.url}/setup-account?token=${signupToken}`;
   try {
-    await sendGroupInviteEmail(
-      email,
-      name,
-      row.group_name,
-      `${siteConfig.url}/setup-account?token=${signupToken}`,
-      await resolveEmailBranding(row.org_id),
-    );
+    const branding = await resolveEmailBranding(row.org_id);
+    if (groupName) await sendGroupInviteEmail(email, name, groupName, setupLink, branding);
+    else await sendInviteEmail(email, name, setupLink, branding);
   } catch (sendError) {
     logError("Join route: setup email failed for access_requests row", sendError, { route: "/api/join/[token]", ids: { accessRequest: row.access_request_id } });
     await clearToken();
@@ -146,7 +159,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     );
   }
 
-  return NextResponse.json<JoinReply>({ success: true, emailSent: true });
+  return NextResponse.json<JoinReply>({ success: true, emailSent: true, groupName });
 }
 
 /** What GET /api/join/[token] answers the phone app, which shows the same steps as the join page. */

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { markGroupsChanged } from "@/member/groupsChanged";
 import { signOutHere } from "@/auth/signOutHere";
 import { backend } from "@/services";
-import { INVITE_INVALID_HELP } from "@/shared/invites";
+import { INVITE_INVALID_HELP, JOIN_PENDING_TITLE, joinPendingText } from "@/shared/invites";
 import { useLoad } from "@/shared/useLoad";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
@@ -144,12 +144,14 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
   const [sent, setSent] = useState<{ name: string; email: string } | null>(null);
   const sentTo = sent?.email ?? null;
   const [held, setHeld] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [joining, setJoining] = useState<string | null>(groupName);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
 
-  async function send(to: { name: string; email: string }): Promise<"sent" | "held" | false> {
+  async function send(to: { name: string; email: string }): Promise<"sent" | "held" | "waiting" | false> {
     // The keyboard's send key bypasses the busy button.
     if (pending.current) return false;
     pending.current = true;
@@ -163,6 +165,8 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
       setError(result.message);
       return false;
     }
+    if (result.pending) return "waiting";
+    if (result.groupName !== undefined) setJoining(result.groupName);
     return result.emailSent ? "sent" : "held";
   }
 
@@ -174,6 +178,7 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
     const to = { name: name.trim(), email: email.trim() };
     const result = await send(to);
     if (!result) return;
+    setWaiting(result === "waiting");
     setHeld(result === "held");
     setSent(to);
   }
@@ -183,8 +188,18 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
     setResent(false);
     const result = await send(sent);
     if (!result) return;
+    setWaiting(result === "waiting");
     setHeld(result === "held");
     setResent(result === "sent");
+  }
+
+  if (sentTo && waiting) {
+    return (
+      <Notice>
+        <Text variant="heading">{JOIN_PENDING_TITLE}</Text>
+        <Text variant="body">{joinPendingText(groupName, sentTo)}</Text>
+      </Notice>
+    );
   }
 
   if (sentTo && held) {
@@ -201,7 +216,7 @@ function InviteSignupForm({ token, groupName }: { token: string; groupName: stri
     return (
       <Notice>
         <Text variant="heading">Check your email</Text>
-        <Text variant="body">{`We sent a link to ${sentTo} to set up your account. Open it to finish joining ${groupName}.`}</Text>
+        <Text variant="body">{`We sent a link to ${sentTo} to set up your account.${joining ? ` Open it to finish joining ${joining}.` : ""}`}</Text>
         <Text variant="callout">{"Didn't get it? Check your spam folder, or send it again."}</Text>
         <FormError message={error} />
         <Button kind="secondary" label={sending ? "Sending…" : "Send again"} busy={sending} onPress={sendAgain} />

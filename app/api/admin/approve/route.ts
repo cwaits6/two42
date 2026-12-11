@@ -5,6 +5,9 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
+import { REQUEST_CHANGED } from "@/lib/admin/requestChanged";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -28,10 +31,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { email, name } = await request.json();
+  const { email, name, id, groupId } = await request.json();
 
   if (!email || !name) {
     return NextResponse.json({ error: "Missing email or name" }, { status: 400 });
+  }
+  // id and groupId name the request as the admin saw it. A newer invite link
+  // can move a pending request to another group, and approving the moved row
+  // would admit the person somewhere the admin never looked at. iPhone builds
+  // from before this send neither, and approve by email as they always did.
+  if (
+    (id !== undefined && (typeof id !== "string" || !UUID.test(id))) ||
+    (groupId !== undefined && groupId !== null && (typeof groupId !== "string" || !UUID.test(groupId)))
+  ) {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
   try {
@@ -40,7 +53,7 @@ export async function POST(request: Request) {
     const tokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     // Update the access request with approval status and signup token
-    const { data: updated, error: updateError } = await supabase
+    let approval = supabase
       .from("access_requests")
       .update({
         status: "approved",
@@ -50,11 +63,27 @@ export async function POST(request: Request) {
         token_expires_at: tokenExpiresAt,
       })
       .eq("email", email)
-      .eq("status", "pending")
-      .select();
+      .eq("status", "pending");
+    if (id !== undefined) approval = approval.eq("id", id);
+    if (groupId !== undefined) {
+      approval = groupId === null ? approval.is("group_id", null) : approval.eq("group_id", groupId);
+    }
+    const { data: updated, error: updateError } = await approval.select();
 
     if (updateError) {
       throw updateError;
+    }
+
+    if ((!updated || updated.length === 0) && id !== undefined) {
+      const { data: still, error: stillError } = await supabase
+        .from("access_requests")
+        .select("id")
+        .eq("id", id)
+        .eq("status", "pending");
+      if (stillError) throw stillError;
+      if (still && still.length > 0) {
+        return NextResponse.json({ error: REQUEST_CHANGED }, { status: 409 });
+      }
     }
 
     if (!updated || updated.length === 0) {
