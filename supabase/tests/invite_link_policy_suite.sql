@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(46);
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 -- Org A: owner_a is the church admin; leader_a leads A1 and A2 (two groups,
@@ -399,6 +399,46 @@ select is(current_setting('ip.waited_outcome'), 'signup_sent', 'after the church
 select is(
   (select status || ':' || signup_token from public.access_requests where id = current_setting('ip.waited_request')::uuid),
   'approved:tok-waited-2', 'and the waiting request is approved with the new setup token');
+
+-- ── 6. ask_admin: an approval through a revoked link waits again ───────────
+do $$
+declare
+  org_a uuid := current_setting('ip.org_a')::uuid;
+  leader_a uuid := current_setting('ip.leader_a')::uuid;
+  gone uuid; gone_tok uuid; live uuid; live_tok uuid;
+  r record;
+begin
+  insert into public.group_invites (org_id, group_id, created_by)
+    values (org_a, current_setting('ip.grp_a1')::uuid, leader_a)
+    returning id, token into gone, gone_tok;
+  insert into public.group_invites (org_id, group_id, created_by)
+    values (org_a, current_setting('ip.grp_a2')::uuid, leader_a)
+    returning id, token into live, live_tok;
+  perform public.group_invite_redeem(
+    gone_tok, 'Link Gone', 'link-gone@invite-policy.example.test', 'tok-gone-1', now() + interval '7 days');
+  update public.group_invites set revoked_at = now() where id = gone;
+  update public.organizations set invite_link_policy = 'ask_admin' where id = org_a;
+  select * into r from public.group_invite_redeem(
+    live_tok, 'Link Gone', 'link-gone@invite-policy.example.test', 'tok-gone-2', now() + interval '7 days');
+  perform set_config('ip.gone_outcome', r.outcome, true);
+  perform set_config('ip.gone_request', r.access_request_id::text, true);
+  perform set_config('ip.live', live::text, true);
+end $$;
+
+select is(current_setting('ip.gone_outcome'), 'requested',
+  'someone approved through a link since revoked waits for a church admin on the next link');
+select is(
+  (select status || ':' || (group_id = current_setting('ip.grp_a2')::uuid)::text
+      || ':' || (group_invite_id = current_setting('ip.live')::uuid)::text
+      || ':' || (signup_token is null and token_expires_at is null
+                 and reviewed_by is null and reviewed_at is null)::text
+     from public.access_requests where id = current_setting('ip.gone_request')::uuid),
+  'pending:true:true:true',
+  'the request is pending on the live link, with no setup token and no reviewer');
+select is(
+  (select string_agg(outcome, ',') from public.group_invite_uses
+     where invite_id = current_setting('ip.live')::uuid and email = 'link-gone@invite-policy.example.test'),
+  'requested', 'and the live link counts the use');
 
 select * from finish();
 rollback;

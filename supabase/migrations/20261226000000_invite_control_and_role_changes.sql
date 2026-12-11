@@ -132,10 +132,19 @@ begin
       returning id into _request;
       _request_invite := _inv.id;
       _outcome := 'requested';
-    elsif _status = 'pending' then
-      -- The latest link wins, as it does when links admit at once.
+    elsif _status = 'pending' or exists (
+      select 1 from public.group_invites gi
+      where gi.id = _request_invite and gi.org_id = _org and gi.revoked_at is not null) then
+      -- The latest link wins, as it does when links admit at once. An approval
+      -- made through a link since revoked admits nobody at signup, so it is
+      -- no approval: the request waits again, on this link.
       update public.access_requests ar
-        set name = _name_norm,
+        set status = 'pending',
+            name = _name_norm,
+            reviewed_by = null,
+            reviewed_at = null,
+            signup_token = null,
+            token_expires_at = null,
             group_id = _group,
             group_invite_id = _inv.id
         where ar.id = _request and ar.org_id = _org;
@@ -193,7 +202,7 @@ grant execute on function public.group_invite_redeem(uuid, text, text, text, tim
   to service_role;
 
 comment on function public.group_invite_redeem(uuid, text, text, text, timestamptz) is
-  'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
+  'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent, unless the link it was approved through is revoked, when it waits again as requested. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
 
 -- ── 2. The role-change record ─────────────────────────────────────────────
 create table public.role_changes (
