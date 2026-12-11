@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { permissionSources, teamGivenPermissions, teamLabel } from "@/lib/groups/permissionSources";
 
 describe("teamLabel", () => {
-  it("adds team to a name that doesn't end with it", () => {
+  it("adds team to a name that doesn't say it", () => {
     expect(teamLabel("Events")).toBe("Events team");
     expect(teamLabel("Prayer Team")).toBe("Prayer Team");
+    expect(teamLabel("Team Events")).toBe("Team Events");
     expect(teamLabel("Steam")).toBe("Steam team");
   });
 });

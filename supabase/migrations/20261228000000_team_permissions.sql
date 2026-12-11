@@ -95,6 +95,38 @@ $$;
 comment on function public.has_group_permission(uuid, public.group_permission) is
   'True when the caller (auth.uid()) is a non-pending leader of the group, holds the permission in it, or is on a team of the group that carries it. Caller and org resolved from auth.uid() only. The only reader of group_member_permissions and team_permissions that decides access: every policy, definer function and app check asks this.';
 
+-- The team arm trusts a seat to mean group membership, so the seat check holds
+-- the membership row: a removal running beside it waits for the seat to commit,
+-- and its cleanup then removes the seat.
+create or replace function public.team_member_requires_group_membership() returns trigger
+  language plpgsql security definer set search_path = ''
+as $$
+declare
+  _group uuid;
+begin
+  -- A missing team is the FK's to refuse; a team with no group predates the
+  -- group model and has nothing to check against.
+  select t.group_id into _group
+  from public.teams t
+  where t.id = new.team_id and t.org_id = new.org_id;
+  if _group is null then
+    return new;
+  end if;
+  perform 1 from public.group_members gm
+  where gm.group_id = _group
+    and gm.org_id = new.org_id
+    and gm.profile_id = new.profile_id
+  for key share of gm;
+  if not found then
+    raise exception 'team_members: profile % is not a member of the group that owns team %',
+      new.profile_id, new.team_id
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.team_member_requires_group_membership() from public, anon, authenticated;
+
 comment on table public.group_member_permissions is
   'A permission a leader gave one member of their group. Leaving the group removes it. Leaders hold every permission without a row here, and a team can carry permissions for its members (team_permissions). Decide access only through has_group_permission().';
 

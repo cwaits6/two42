@@ -6,7 +6,7 @@ export type PermissionTeam = { name: string; permissions: readonly GroupPermissi
 /** "Events" reads as "Events team"; a name that already says team is left alone. */
 export function teamLabel(name: string): string {
   const trimmed = name.trim();
-  return /\bteam$/i.test(trimmed) ? trimmed : `${trimmed} team`;
+  return /\bteam\b/i.test(trimmed) ? trimmed : `${trimmed} team`;
 }
 
 /**

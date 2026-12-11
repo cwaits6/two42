@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(96);
+select plan(101);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -430,6 +430,12 @@ select is(pg_temp.take(),
   'each is one row about the team, naming the leader');
 select ok(pg_temp.locked(pg_temp.fx('g1')) and not pg_temp.locked(pg_temp.fx('g2')),
   'giving a team a permission locks its group and no other');
+-- G1 was written to above, so its lock proves nothing about this trigger: G2 was not.
+select is(pg_temp.give(pg_temp.fx('lead'), 'far', 'g2', 'lessons'), 'rows:1', 'the leader gives a team of the untouched G2 a permission');
+select ok(pg_temp.locked(pg_temp.fx('g2')), 'which takes that group''s lock');
+select is(pg_temp.take_back(pg_temp.fx('lead'), 'far', 'lessons'), 'rows:1', 'and takes it back');
+select is(pg_temp.take(), 'team_permission_added/lessons:->lead@g2#Far team_permission_removed/lessons:->lead@g2#Far',
+  'both recorded about that team');
 
 select is(pg_temp.seat(pg_temp.fx('lead'), 'rec', 'sam'), 'rows:1', 'the leader adds someone to it');
 select is(pg_temp.take(), 'team_joined:sam>lead@g1#Welcome', 'joining a team that carries permissions is recorded');
@@ -478,15 +484,18 @@ insert into public.team_members (org_id, team_id, profile_id)
 select pg_temp.claims(pg_temp.fx('lead'));
 delete from public.group_members where group_id = pg_temp.fx('g1') and profile_id = pg_temp.fx('pat');
 select pg_temp.claims(null);
-select is(pg_temp.take(), 'team_joined:pat>-@g1#Welcome team_left:pat>lead@g1#Welcome',
-  'a member removed from the group is recorded leaving the team');
 
 -- The record is the church admin's alone, team rows included.
+select is(
+  pg_temp.run(pg_temp.fx('admin'), $q$ select 1 from public.role_changes where team_name is not null $q$),
+  'rows:2', 'non-vacuity: the church admin reads the two team rows just recorded');
 select is(
   (select pg_temp.run(pg_temp.fx('lead'), $q$ select 1 from public.role_changes $q$)
     || ',' || pg_temp.run(pg_temp.fx('owner_b'), format(
       $q$ select 1 from public.role_changes where org_id = %L $q$, pg_temp.fx('org_a')))),
   'rows:0,rows:0', 'a leader and another church''s admin read no team rows');
+select is(pg_temp.take(), 'team_joined:pat>-@g1#Welcome team_left:pat>lead@g1#Welcome',
+  'a member removed from the group is recorded leaving the team');
 select throws_ok(
   format($q$ insert into public.role_changes (org_id, group_id, profile_id, change, permission, team_name)
              values (%L, %L, %L, 'team_permission_added', 'calendar', 'Welcome') $q$,

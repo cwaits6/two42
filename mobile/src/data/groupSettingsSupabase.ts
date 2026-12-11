@@ -256,9 +256,13 @@ export function permissionPeople(
   }
   // A team whose name the viewer can't read gives nothing that could be named.
   const named = teams.names.filter((t) => given.has(t.id));
+  const seated = new Map<string, Set<string>>();
+  for (const { team_id, profile_id } of teams.seats) {
+    seated.set(profile_id, (seated.get(profile_id) ?? new Set()).add(team_id));
+  }
   const teamsOf = (profileId: string) =>
     named
-      .filter((t) => teams.seats.some((s) => s.team_id === t.id && s.profile_id === profileId))
+      .filter((t) => seated.get(profileId)?.has(t.id))
       .map((t) => ({ name: t.name, permissions: given.get(t.id) ?? [] }))
       .sort((a, b) => a.name.localeCompare(b.name));
   return members
