@@ -1,0 +1,179 @@
+# Signs in to the demo build as EMAIL, the church admin, and walks the second half of Church
+# admin: Groups, a group, Manage leaders, Add leader and Add group, then Households, a household,
+# Edit on someone listed without an account, and Edit household, and last switches Usage's period
+# and changes Church settings' directory switch and time zone. church-admin.yaml walks Requests
+# and Members; the two are separate flows because one flow has to finish inside run-flow.sh's
+# time limit. SHOT names the screenshots, numbered on from church-admin.yaml's.
+appId: app.two42.mobile
+---
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "profile-church-admin"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-church-admin"
+- extendedWaitUntil:
+    visible:
+      id: "admin-members"
+    timeout: 10000
+- tapOn:
+    id: "admin-groups"
+- extendedWaitUntil:
+    visible:
+      id: "admin-group-c0000000-0000-0000-0000-00000000000a"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-18-groups
+- tapOn:
+    id: "admin-group-c0000000-0000-0000-0000-00000000000a"
+- extendedWaitUntil:
+    visible:
+      id: "admin-group-leaders"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-19-group
+- tapOn:
+    id: "admin-group-leaders"
+- extendedWaitUntil:
+    visible:
+      id: "leaders-add"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-20-leaders
+- tapOn:
+    id: "leaders-add"
+- extendedWaitUntil:
+    # Each row reads as one label, "<name>, In this group".
+    visible: ".*, In this group"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-21-add-leader
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "BackButton"
+- tapOn: "Add group"
+- extendedWaitUntil:
+    visible:
+      id: "group-name"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-22-add-group
+- tapOn: "Cancel"
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "admin-households"
+- extendedWaitUntil:
+    visible: "\\d+ households"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-23-households
+- scrollUntilVisible:
+    element:
+      id: "household-f0000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      id: "household-edit"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-24-household
+- tapOn:
+    id: "listed-menu-d0000000-0000-0000-0000-000000000003"
+- tapOn: "Edit"
+- extendedWaitUntil:
+    visible:
+      id: "person-first_name"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-25-edit-person
+- tapOn: "Cancel"
+- scrollUntilVisible:
+    element:
+      id: "household-edit"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-edit"
+- extendedWaitUntil:
+    visible: "Household name \\*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-26-edit-household
+- tapOn: "Cancel"
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "admin-usage"
+- extendedWaitUntil:
+    visible: "Most opened pages"
+    timeout: 30000
+- tapOn: "Last 7 days"
+- extendedWaitUntil:
+    visible: "/g/\\[groupId\\], 32"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-27-usage
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "admin-settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings-directory"
+    timeout: 30000
+- tapOn:
+    id: "settings-directory"
+- extendedWaitUntil:
+    visible: "Members can now see everyone in the church."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-28-church-settings
+- scrollUntilVisible:
+    element:
+      id: "settings-time-zone"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-28b-church-settings-scrolled
+- tapOn:
+    id: "settings-time-zone"
+- extendedWaitUntil:
+    visible:
+      id: "time-zone-America/New_York"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-29-time-zone
+- tapOn:
+    id: "time-zone-America/New_York"
+- extendedWaitUntil:
+    visible: "Time zone, Eastern Time \\(New York\\)"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-30-time-zone-saved

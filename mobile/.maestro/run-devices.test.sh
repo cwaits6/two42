@@ -23,8 +23,9 @@ for name in 020-roles 030-directory 040-groups 050-areas 060-account 070-events 
   090-announcements 100-people 110-group-settings 120-prayer 130-teams 140-church-admin; do
   cp "$HERE/groups/$name.txt" "$PIN/groups/"
 done
-for name in announcements church-admin directory events give group-settings groups lessons links \
-  open-link open-tab people prayer roles serving-supper settings setup tabs teams; do
+for name in announcements church-admin church-admin-groups directory events give group-settings \
+  groups lessons links open-link open-tab people prayer roles serving-supper settings setup tabs \
+  teams; do
   cp "$HERE/$name.yaml" "$PIN/"
 done
 for name in account announcements areas events group-settings links people prayer roles; do
@@ -71,6 +72,7 @@ teams="iphone-standard-teams-member large teams.yaml $member
 iphone-standard-teams-leader large teams.yaml $leader
 iphone-standard-teams-church-admin large teams.yaml $admin"
 church_admin="iphone-standard-church-admin-pages large church-admin.yaml $admin
+iphone-standard-church-admin-groups large church-admin-groups.yaml $admin
 iphone-standard-church-admin-pages-leader large church-admin.yaml $leader
 iphone-standard-church-admin-pages-member large church-admin.yaml $member"
 reduce="iphone-standard-reduce-transparency large tabs.yaml"
@@ -611,7 +613,7 @@ split_check "seven flow runs in five parts" "$PIN" 5 --groups "setup roles direc
 printf '%s\n' mobile/src/theme/palette.ts >"$tmp/paths"
 split_check "a shared path" "$PIN" 3 --changed "$tmp/paths"
 split_check "a missing list" "$PIN" 3 --changed "$tmp/missing"
-check "the three parts of every group are 6, 6 and 4 flow runs" "6 6 4" \
+check "the three parts of every group are 6, 6 and 5 flow runs" "6 6 5" \
   "$(for k in 1 2 3; do "$PIN/run-devices.sh" --groups all --shard "$k/3" --dry-run 2>/dev/null | grep -c .; done | xargs)"
 for list in "$PIN"/test-changes/*.txt; do
   sed 's/^. //' "$list" >"$tmp/paths"
