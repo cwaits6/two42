@@ -8,6 +8,8 @@ import {
 import { useEffect, useState } from "react";
 import { Platform, type ImageSourcePropType } from "react-native";
 
+import { logWarn } from "@/log";
+
 type Symbols = { ios: SFSymbol; android: AndroidSymbol };
 
 /**
@@ -102,6 +104,7 @@ export function Icon({ name, ...rest }: { name: IconName } & Pick<SymbolViewProp
 }
 
 const TOOLBAR_ICON_SIZE = 24;
+const TOOLBAR_DRAW_ATTEMPTS = 3;
 
 /**
  * The toolbar icons of one platform. The router's toolbar takes a symbol name on iPhone but only an
@@ -111,17 +114,33 @@ const TOOLBAR_ICON_SIZE = 24;
 export function toolbarIcons(os: typeof Platform.OS) {
   const images = new Map<IconName, ImageSourcePropType>();
   let loading: Promise<void> | undefined;
+  const missing = () => (Object.keys(ICONS) as IconName[]).filter((name) => !images.has(name));
+  const draw = async (names: IconName[]): Promise<unknown> => {
+    let failure: unknown;
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          // The toolbar tints its images, so the color drawn here is never seen.
+          const image = await unstable_getMaterialSymbolSourceAsync(ICONS[name].android, TOOLBAR_ICON_SIZE, "black");
+          if (image) images.set(name, image);
+        } catch (error) {
+          failure = error;
+        }
+      }),
+    );
+    return failure;
+  };
   return {
     needsLoad: os === "android",
     load(): Promise<void> {
       if (os !== "android") return Promise.resolve();
-      loading ??= Promise.all(
-        (Object.keys(ICONS) as IconName[]).map(async (name) => {
-          // The toolbar tints its images, so the color drawn here is never seen.
-          const image = await unstable_getMaterialSymbolSourceAsync(ICONS[name].android, TOOLBAR_ICON_SIZE, "black").catch(() => null);
-          if (image) images.set(name, image);
-        }),
-      ).then(() => undefined);
+      loading ??= (async () => {
+        // The toolbar leaves out a button that has no image, so a failed draw is tried again.
+        let failure: unknown;
+        for (let attempt = 0; attempt < TOOLBAR_DRAW_ATTEMPTS && missing().length > 0; attempt++) failure = await draw(missing());
+        const left = missing().length;
+        if (left > 0) logWarn("Toolbar icons could not be drawn", failure, { step: "draw_toolbar_icons", ids: { missing: left } });
+      })();
       return loading;
     },
     icon(name: IconName): SFSymbol | ImageSourcePropType | undefined {

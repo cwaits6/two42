@@ -11,6 +11,9 @@ jest.mock("expo-symbols", () => ({
   unstable_getMaterialSymbolSourceAsync: (symbol: string, size: number, color: string) => mockMaterialImage(symbol, size, color),
 }));
 
+const mockLogWarn = jest.fn();
+jest.mock("@/log", () => ({ logWarn: (...args: unknown[]) => mockLogWarn(...args) }));
+
 // The package's `exports` hides the table, so it is read by path.
 const MATERIAL_SYMBOLS = new Set(
   Object.keys(
@@ -74,12 +77,26 @@ describe("toolbarIcon", () => {
     expect(mockMaterialImage).toHaveBeenCalledTimes(Object.keys(ICONS).length);
   });
 
-  it("leaves out an Android icon that can't be drawn", async () => {
+  it("draws an Android icon again when the first try fails", async () => {
     mockMaterialImage.mockRejectedValueOnce(new Error("no font"));
     const android = toolbarIcons("android");
     await android.load();
+    expect(android.icon("add")).toEqual({ uri: "material:add:24" });
+  });
+
+  it("leaves out an Android icon that can't be drawn, after three tries", async () => {
+    mockMaterialImage.mockClear();
+    mockMaterialImage.mockImplementation(async (symbol, size) => {
+      if (symbol === "add") throw new Error("no font");
+      return { uri: `material:${symbol}:${size}` };
+    });
+    const android = toolbarIcons("android");
+    await android.load();
+    mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
     expect(android.icon("add")).toBeUndefined();
     expect(android.icon("bell")).toEqual({ uri: "material:notifications:24" });
+    expect(mockMaterialImage.mock.calls.filter(([symbol]) => symbol === "add")).toHaveLength(3);
+    expect(mockLogWarn).toHaveBeenCalledWith("Toolbar icons could not be drawn", expect.any(Error), { step: "draw_toolbar_icons", ids: { missing: 1 } });
   });
 
   it("draws nothing ahead of time on iPhone", async () => {
