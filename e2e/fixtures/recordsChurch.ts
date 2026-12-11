@@ -138,7 +138,7 @@ function userRow(userId: string, email: string, first: string, last: string) {
 export async function createRecordsChurch() {
   requireRecordsSecret();
   await requireFakeServer();
-  removeRecordsChurch();
+  await removeRecordsChurch();
   const households = CHURCH_HOUSEHOLDS.map(
     (name: string, i: number) =>
       `('${householdId(name)}', '${CHURCH_ORG}', '${householdName(name)}', now() - interval '${CHURCH_HOUSEHOLDS.length - i} days')`,
