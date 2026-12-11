@@ -9,6 +9,8 @@ import {
   inviteUrl,
   INVITE_INVALID_TEXT,
   INVITE_OTHER_ACCOUNT_TEXT,
+  joinPendingText,
+  parseInviteLinkPolicy,
   maxUsesFromPreset,
   parseExpiryPreset,
   parseUsePreset,
@@ -93,5 +95,24 @@ describe("labels", () => {
     expect(inviteJoinErrorMessage("GI006")).toBe(INVITE_OTHER_ACCOUNT_TEXT);
     expect(inviteJoinErrorMessage("GJ003")).toMatch(/try again/i);
     expect(inviteJoinErrorMessage(undefined)).toMatch(/try again/i);
+  });
+});
+
+describe("parseInviteLinkPolicy", () => {
+  it("keeps the two values the column takes", () => {
+    expect(parseInviteLinkPolicy("join")).toBe("join");
+    expect(parseInviteLinkPolicy("ask_admin")).toBe("ask_admin");
+  });
+
+  it.each([undefined, null, "", "approval", 1])("reads %s as the default", (raw) => {
+    expect(parseInviteLinkPolicy(raw)).toBe("join");
+  });
+});
+
+describe("joinPendingText", () => {
+  it("names the group and the address the setup link will go to", () => {
+    expect(joinPendingText("Tuesday Table", "ada@example.test")).toBe(
+      "A church admin will review your request to join Tuesday Table. When they approve it, we'll email ada@example.test a link to set up your account.",
+    );
   });
 });

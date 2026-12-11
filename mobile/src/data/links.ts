@@ -29,8 +29,11 @@ export type HouseholdInvite = LinkRead<{
   viewer: "signed_out" | "different_account" | "other_household" | "can_join";
 }>;
 
-/** `emailSent: false`: the person is added but the setup email waits for the church's daily limit. */
-export type InviteRequestResult = { ok: true; emailSent: boolean } | { ok: false; message: string };
+/**
+ * `pending`: the church asks a church admin first, so the request waits and no email was sent.
+ * Otherwise `emailSent: false`: the person is added but the setup email waits for the church's daily limit.
+ */
+export type InviteRequestResult = { ok: true; emailSent: boolean; pending?: true } | { ok: false; message: string };
 
 export type InviteJoinResult = { ok: true; outcome: "joined" | "requested" | "other" } | { ok: false; message: string };
 
@@ -161,7 +164,10 @@ export async function requestGroupInvite(
 ): Promise<InviteRequestResult> {
   try {
     const answer = await callWeb(client, `/api/join/${encodeURIComponent(token)}`, post({ name, email }), false);
-    if (answer.status === 200) return { ok: true, emailSent: field(answer.body, "emailSent") !== false };
+    if (answer.status === 200) {
+      if (field(answer.body, "pending") === true) return { ok: true, emailSent: false, pending: true };
+      return { ok: true, emailSent: field(answer.body, "emailSent") !== false };
+    }
     const known = INVITE_REQUEST_MESSAGES[answer.status];
     if (!known) logWarn("Group invite request refused", { status: answer.status }, { route: GROUP_ROUTE, step: "request" });
     return { ok: false, message: known ?? SEND_FAILED };

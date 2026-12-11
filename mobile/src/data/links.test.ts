@@ -96,6 +96,15 @@ describe("requestGroupInvite", () => {
     await expect(requestGroupInvite(signedOut(), TOKEN, "Riley", "r@example.test")).resolves.toEqual({ ok: true, emailSent: false });
   });
 
+  it("reads a pending reply as a request that waits for a church admin", async () => {
+    respond(200, { success: true, emailSent: false, pending: true });
+    await expect(requestGroupInvite(signedOut(), TOKEN, "Riley", "r@example.test")).resolves.toEqual({
+      ok: true,
+      emailSent: false,
+      pending: true,
+    });
+  });
+
   it.each([
     [400, "Enter your name and a valid email address."],
     [404, "This link isn't valid anymore. Ask a leader of the group for a new one."],

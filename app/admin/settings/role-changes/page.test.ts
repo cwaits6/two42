@@ -1,0 +1,158 @@
+import type { ReactElement, ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({
+  changes: [] as Record<string, unknown>[],
+  failing: null as string | null,
+  ranges: [] as [number, number][],
+  selects: {} as Record<string, string>,
+  ids: {} as Record<string, string[]>,
+}));
+
+const PROFILES = [
+  { id: "sam", first_name: "Sam", last_name: "Ortiz", preferred_name: null, suffix: null },
+  { id: "dana", first_name: "Dana", last_name: "Lee", preferred_name: null, suffix: null },
+];
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: (table: string) => {
+      let rows: Record<string, unknown>[] =
+        table === "role_changes" ? db.changes : table === "profiles" ? PROFILES : [{ id: "g1", name: "Young Families" }];
+      const chain = {
+        select: (columns: string) => {
+          db.selects[table] = columns;
+          return chain;
+        },
+        order: () => chain,
+        range: (from: number, to: number) => {
+          db.ranges.push([from, to]);
+          rows = rows.slice(from, to + 1);
+          return chain;
+        },
+        in: (_column: string, ids: string[]) => {
+          db.ids[table] = ids;
+          rows = rows.filter((row) => ids.includes(row.id as string));
+          return chain;
+        },
+        then: (resolve: (value: unknown) => void) =>
+          resolve(table === db.failing ? { data: null, error: { code: "XX000" } } : { data: rows, error: null }),
+      };
+      return chain;
+    },
+  }),
+}));
+vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/Chicago" }));
+
+const { RoleChangesList, shownCount } = await import("./RoleChangesList");
+
+const change = (n: number, over: Record<string, unknown> = {}) => ({
+  id: `c${n}`,
+  change: "leader_added",
+  permission: null,
+  profile_id: "sam",
+  actor_id: "dana",
+  group_id: "g1",
+  created_at: "2026-12-10T21:04:00Z",
+  ...over,
+});
+
+function walk(node: ReactNode, out: { texts: string[]; hrefs: string[]; things: string[]; messages: string[] }) {
+  if (Array.isArray(node)) return node.forEach((n) => walk(n, out));
+  if (typeof node === "string") return void out.texts.push(node);
+  if (!node || typeof node !== "object" || !("props" in node)) return;
+  const { props } = node as ReactElement<Record<string, unknown>>;
+  if (typeof props.href === "string") out.hrefs.push(props.href);
+  if (typeof props.thing === "string") out.things.push(props.thing);
+  if (typeof props.message === "string") out.messages.push(props.message);
+  walk(props.render as ReactNode, out);
+  walk(props.children as ReactNode, out);
+}
+
+async function render(shown = 50) {
+  const out = { texts: [] as string[], hrefs: [] as string[], things: [] as string[], messages: [] as string[] };
+  walk(await RoleChangesList({ shown }), out);
+  return out;
+}
+
+beforeEach(() => {
+  db.changes = [];
+  db.failing = null;
+  db.ranges = [];
+  db.selects = {};
+  db.ids = {};
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("RoleChangesList", () => {
+  it("lists each change with who did it and when", async () => {
+    db.changes = [change(1), change(2, { change: "permission_added", permission: "members", actor_id: null })];
+
+    const { texts, hrefs } = await render();
+
+    expect(texts).toEqual([
+      "Sam Ortiz became a leader of Young Families.",
+      "By Dana Lee on Dec 10, 2026, 3:04 PM",
+      "Sam Ortiz was given Manage members in Young Families.",
+      "Not recorded who did this · Dec 10, 2026, 3:04 PM",
+    ]);
+    expect(hrefs).toEqual([]);
+  });
+
+  it("reads names without the address or every column of a profile", async () => {
+    db.changes = [change(1)];
+
+    await render();
+
+    expect(db.selects.profiles).toBe("id, first_name, last_name, preferred_name, suffix");
+    expect(db.ids.profiles.sort()).toEqual(["dana", "sam"]);
+  });
+
+  it("reads one row past what it shows and offers the next page only when that row exists", async () => {
+    db.changes = Array.from({ length: 51 }, (_, n) => change(n));
+
+    const more = await render();
+
+    expect(db.ranges).toEqual([[0, 50]]);
+    expect(more.texts.filter((text) => text.startsWith("Sam Ortiz"))).toHaveLength(50);
+    expect(more.hrefs).toEqual(["/admin/settings/role-changes?shown=100"]);
+    expect(more.texts).toContain("Show more");
+
+    db.changes = db.changes.slice(0, 50);
+    expect((await render()).hrefs).toEqual([]);
+  });
+
+  it("says there are none yet when the church has no role changes", async () => {
+    const { messages, things } = await render();
+
+    expect(messages).toEqual(["No role changes yet."]);
+    expect(things).toEqual([]);
+  });
+
+  it.each(["role_changes", "profiles", "groups"])("shows an error, not an empty list, when the %s read fails", async (table) => {
+    db.changes = [change(1)];
+    db.failing = table;
+
+    const { things, messages, texts } = await render();
+
+    expect(things).toEqual(["the role changes"]);
+    expect(messages).toEqual([]);
+    expect(texts).toEqual([]);
+  });
+});
+
+describe("shownCount", () => {
+  it.each([
+    [undefined, 50],
+    ["", 50],
+    ["abc", 50],
+    ["-100", 50],
+    ["10", 50],
+    ["100", 100],
+    ["120", 150],
+    [["100", "200"], 50],
+    ["999999", 950],
+  ])("reads %s as %i", (raw, shown) => {
+    expect(shownCount(raw)).toBe(shown);
+  });
+});

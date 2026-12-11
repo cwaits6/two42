@@ -13,7 +13,10 @@ import { logError } from "@/lib/log";
 
 const ALREADY_REVIEWED = "This request was already reviewed.";
 
-export type PendingAccessRequest = Pick<AccessRequest, "id" | "name" | "email" | "message" | "created_at">;
+export type PendingAccessRequest = Pick<AccessRequest, "id" | "name" | "email" | "message" | "created_at"> & {
+  /** The group an invite link admits them into, when the request came through one. */
+  groupName?: string | null;
+};
 
 /**
  * People asking to join the church. The list belongs to the caller, which is
@@ -98,6 +101,7 @@ export function PendingAccessRequests({
           id: req.id,
           title: req.name,
           subtitle: req.email,
+          note: req.groupName ? `Asked to join ${req.groupName} through an invite link.` : undefined,
           quote: req.message ?? undefined,
           meta: `Requested ${requestedOn(req.created_at, timeZone)}`,
         }))}

@@ -110,13 +110,35 @@ export const JOIN_ATTEMPTS = 5;
 export const JOIN_WINDOW_MINUTES = 10;
 export const JOIN_TRIES_TEXT = `This link has been tried too many times from your network. Wait ${JOIN_WINDOW_MINUTES} minutes, then try again.`;
 
+/** What a group invite link does for someone without an account: organizations.invite_link_policy. */
+export const INVITE_LINK_POLICIES = ["join", "ask_admin"] as const;
+export type InviteLinkPolicy = (typeof INVITE_LINK_POLICIES)[number];
+
+export const INVITE_LINK_POLICY_LABELS: Record<InviteLinkPolicy, string> = {
+  join: "Join right away",
+  ask_admin: "Ask a church admin first",
+};
+
+/** An unreadable value reads as the column's default. */
+export function parseInviteLinkPolicy(raw: unknown): InviteLinkPolicy {
+  return INVITE_LINK_POLICIES.find((p) => p === raw) ?? "join";
+}
+
 /**
  * What POST /api/join/[token] answers, shared with the signup form.
- * `emailSent: false` means the person was added but the setup email was
- * not sent because the daily-limit reservation was refused: the limit was
- * used up or the check failed.
+ * `pending` means the church asks a church admin first: the request waits
+ * for their approval and no email was sent. Otherwise `emailSent: false`
+ * means the person was added but the setup email was not sent because the
+ * daily-limit reservation was refused: the limit was used up or the check
+ * failed.
  */
-export type JoinReply = { success: true; emailSent: boolean } | { error: string };
+export type JoinReply = { success: true; emailSent: boolean; pending?: true } | { error: string };
+
+export const JOIN_PENDING_TITLE = "Request sent";
+
+export function joinPendingText(groupName: string, email: string): string {
+  return `A church admin will review your request to join ${groupName}. When they approve it, we'll email ${email} a link to set up your account.`;
+}
 
 const JOIN_ERROR_MESSAGES: Record<string, string> = {
   GI001: INVITE_INVALID_TEXT,

@@ -32,6 +32,7 @@ const ROW = {
   group_id: "group-1",
   group_name: "Tuesday Table",
   access_request_id: "req-1",
+  outcome: "signup_sent",
 };
 
 function makeClient(opts: {
@@ -87,6 +88,29 @@ beforeEach(() => {
 });
 
 describe("POST /api/join/[token]", () => {
+  it("mails nothing and says the request is pending when the church asks a church admin first", async () => {
+    const updateEqSpy = vi.fn();
+    const { client } = makeClient({ rpc: { data: [{ ...ROW, outcome: "requested" }], error: null }, updateEqSpy });
+    createServiceClient.mockResolvedValue(client);
+
+    const res = await post({ name: "Ada", email: "ada@example.test" });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, emailSent: false, pending: true });
+    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+    expect(updateEqSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "joined"])("mails nothing when the redeem outcome is %s", async (outcome) => {
+    const { client } = makeClient({ rpc: { data: [{ ...ROW, outcome }], error: null } });
+    createServiceClient.mockResolvedValue(client);
+
+    const res = await post({ name: "Ada", email: "ada@example.test" });
+
+    expect(res.status).toBe(500);
+    expect(sendGroupInviteEmail).not.toHaveBeenCalled();
+  });
+
   it("redeems and mails the minted token", async () => {
     const { client, rpc } = makeClient({ rpc: { data: [ROW], error: null } });
     createServiceClient.mockResolvedValue(client);

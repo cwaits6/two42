@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/button";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
-import { INVITE_INVALID_TEXT, JOIN_TRIES_TEXT, type JoinReply } from "@/lib/groups/invites";
+import {
+  INVITE_INVALID_TEXT,
+  JOIN_PENDING_TITLE,
+  JOIN_TRIES_TEXT,
+  joinPendingText,
+  type JoinReply,
+} from "@/lib/groups/invites";
 import { AccountAgeNotice } from "@/app/(auth)/_components/AccountAgeNotice";
 import { useFieldFocus } from "@/app/(auth)/_components/useFieldFocus";
 
@@ -30,13 +36,14 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [resent, setResent] = useState(false);
   const [nameError, setNameError] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const focusField = useFieldFocus();
 
-  /** Posts the name and email. "held" is a reply with `emailSent: false`; see JoinReply. */
-  async function send(): Promise<"sent" | "held" | false> {
+  /** Posts the name and email. "waiting" is a `pending` reply and "held" one with `emailSent: false`; see JoinReply. */
+  async function send(): Promise<"sent" | "held" | "waiting" | false> {
     setError(null);
     setSending(true);
     try {
@@ -47,6 +54,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
       });
       if (res.ok) {
         const data: JoinReply | null = await res.json().catch(() => null);
+        if (data && "pending" in data && data.pending) return "waiting";
         return data && "emailSent" in data && !data.emailSent ? "held" : "sent";
       }
       setError(MESSAGES[res.status] ?? SEND_FAILED);
@@ -67,6 +75,7 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
     }
     const result = await send();
     if (!result) return;
+    setWaiting(result === "waiting");
     setHeld(result === "held");
     setSentTo(email.trim());
   }
@@ -75,8 +84,18 @@ export function InviteSignupForm({ token, groupName }: InviteSignupFormProps) {
     setResent(false);
     const result = await send();
     if (!result) return;
+    setWaiting(result === "waiting");
     setHeld(result === "held");
     setResent(result === "sent");
+  }
+
+  if (sentTo && waiting) {
+    return (
+      <div className="space-y-3" role="status">
+        <p className="text-xl font-semibold text-foreground">{JOIN_PENDING_TITLE}</p>
+        <p className="text-lg text-muted-foreground">{joinPendingText(groupName, sentTo)}</p>
+      </div>
+    );
   }
 
   if (sentTo && held) {

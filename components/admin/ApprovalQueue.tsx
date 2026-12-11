@@ -9,6 +9,8 @@ export interface ApprovalQueueRow {
   id: string;
   title: string;
   subtitle?: string;
+  /** A plain line about the request, e.g. where it came from. */
+  note?: string;
   /** The requester's own words. */
   quote?: string;
   meta?: string;
@@ -54,6 +56,7 @@ export function ApprovalQueue({
                 {row.subtitle && (
                   <p className="break-words text-base text-muted-foreground">{row.subtitle}</p>
                 )}
+                {row.note && <p className="mt-1 break-words text-base text-foreground">{row.note}</p>}
                 {row.quote && <p className="mt-2 break-words text-base italic">&ldquo;{row.quote}&rdquo;</p>}
                 {row.meta && <p className="text-base text-muted-foreground mt-1">{row.meta}</p>}
               </div>

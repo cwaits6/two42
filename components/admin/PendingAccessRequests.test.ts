@@ -50,13 +50,13 @@ const REQUEST = {
 let root: Root;
 const onRemove = vi.fn();
 
-async function mount() {
+async function mount(request: typeof REQUEST & { groupName?: string | null } = REQUEST) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
     root.render(
-      createElement(PendingAccessRequests, { requests: [REQUEST], onRemove, timeZone: "America/Chicago" }),
+      createElement(PendingAccessRequests, { requests: [request], onRemove, timeZone: "America/Chicago" }),
     );
   });
 }
@@ -88,6 +88,15 @@ afterEach(async () => {
 });
 
 describe("PendingAccessRequests", () => {
+  it("names the group on a request made through an invite link, and says nothing on any other", async () => {
+    await mount({ ...REQUEST, groupName: "Tuesday Table" });
+    expect(document.body.textContent).toContain("Asked to join Tuesday Table through an invite link.");
+    await act(async () => root.unmount());
+
+    await mount();
+    expect(document.body.textContent).not.toContain("invite link");
+  });
+
   it("sends Approve once however many times it is pressed", async () => {
     let settle: (response: unknown) => void = () => {};
     const fetchMock = vi.fn(() => new Promise((resolve) => (settle = resolve)));

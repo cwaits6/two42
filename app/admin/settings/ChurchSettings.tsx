@@ -14,9 +14,11 @@ import { getPrayerRetention } from "@/lib/prayer/orgRetention";
 import { isValidTimeZone } from "@/lib/time/zone";
 import { CUSTOM_SENDING_DOMAINS_ENABLED } from "@/lib/email/sendingDomains";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";
+import { InviteLinkSettings } from "@/components/admin/InviteLinkSettings";
 import { OrgGroupControls } from "@/components/admin/OrgGroupControls";
 import { GroupDiscoverySettings } from "@/components/groups/GroupDiscoverySettings";
 import { parseGroupCreationPolicy } from "@/lib/groups/creation";
+import { parseInviteLinkPolicy } from "@/lib/groups/invites";
 import { logError, logWarn } from "@/lib/log";
 
 export async function ChurchSettings() {
@@ -37,7 +39,7 @@ export async function ChurchSettings() {
   const [rulesRead, stewardsCanManage, directoryVisibility, prayerRetention] = await Promise.all([
     supabase
       .from("organizations")
-      .select("group_discovery, group_creation_policy, timezone")
+      .select("group_discovery, group_creation_policy, invite_link_policy, timezone")
       .eq("id", profile.org_id)
       .maybeSingle(),
     readStewardsCanManage(supabase, profile.org_id),
@@ -69,10 +71,21 @@ export async function ChurchSettings() {
             orgId={profile.org_id}
             policy={parseGroupCreationPolicy(rules.group_creation_policy)}
           />
+          <InviteLinkSettings orgId={profile.org_id} policy={parseInviteLinkPolicy(rules.invite_link_policy)} />
         </div>
       ) : (
         <ErrorState thing="the group settings" />
       )}
+      <h2 className="mb-3 mt-8 text-xl font-bold text-foreground">Roles</h2>
+      <Button
+        size="lg"
+        variant="outline"
+        className="w-full text-lg sm:w-auto"
+        nativeButton={false}
+        render={<Link href="/admin/settings/role-changes" />}
+      >
+        Role changes
+      </Button>
       <h2 className="mb-3 mt-8 text-xl font-bold text-foreground">Giving</h2>
       {stewardsCanManage === null ? (
         <ErrorState thing="the giving setting" />

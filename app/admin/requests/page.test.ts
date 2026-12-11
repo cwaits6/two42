@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Failure = { code: string } | null;
 const ACCESS = [
-  { id: "a1", status: "pending" },
-  { id: "a2", status: "approved" },
+  { id: "a1", status: "pending", group_id: null as string | null },
+  { id: "a2", status: "approved", group_id: null as string | null },
 ];
 const db = vi.hoisted(() => ({
   failing: null as string | null,
@@ -17,8 +17,12 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
-      let rows: { id: string; status?: string }[] =
-        table === "access_requests" ? ACCESS : table === "groups" ? [{ id: "grp1" }, { id: "grp2" }] : [];
+      let rows: { id: string; status?: string; name?: string }[] =
+        table === "access_requests"
+          ? ACCESS
+          : table === "groups"
+            ? [{ id: "grp1", name: "Young Families" }, { id: "grp2", name: "Tuesday Table" }]
+            : [];
       const chain = {
         select: () => chain,
         eq: (column: "status", value: string) => {
@@ -69,11 +73,22 @@ describe("RequestsPage", () => {
   it("lists only what is still waiting, reads join requests for every group, and passes the count on", async () => {
     const props = await boardProps();
 
-    expect(props.access).toEqual([{ id: "a1", status: "pending" }]);
+    expect(props.access).toEqual([{ id: "a1", status: "pending", group_id: null, groupName: null }]);
     expect(props.group).toEqual([]);
     expect(props.join).toEqual([]);
     expect(db.rpcGroups).toEqual(["grp1", "grp2"]);
     expect(props.waiting).toBe(1);
+  });
+
+  it("names the group on a request made through an invite link", async () => {
+    ACCESS[0].group_id = "grp2";
+    try {
+      expect((await boardProps()).access).toEqual([
+        { id: "a1", status: "pending", group_id: "grp2", groupName: "Tuesday Table" },
+      ]);
+    } finally {
+      ACCESS[0].group_id = null;
+    }
   });
 
   it.each([

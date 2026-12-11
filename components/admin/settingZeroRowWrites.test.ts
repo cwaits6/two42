@@ -32,6 +32,7 @@ vi.mock("@/lib/supabase/client", () => ({
 const { GroupDiscoverySettings } = await import("@/components/groups/GroupDiscoverySettings");
 const { OrgGroupControls } = await import("./OrgGroupControls");
 const { DirectoryVisibilitySettings } = await import("./DirectoryVisibilitySettings");
+const { InviteLinkSettings } = await import("./InviteLinkSettings");
 
 let root: Root;
 
@@ -67,6 +68,16 @@ const SETTINGS = [
     values: { group_creation_policy: "open" },
     saved: "Members can now add groups.",
     failed: "Couldn't save who can add groups. Try again.",
+  },
+  {
+    name: "invite links",
+    change: async () => {
+      await mount(InviteLinkSettings, { orgId: "org-1", policy: "join" });
+      await pick("Ask a church admin first");
+    },
+    values: { invite_link_policy: "ask_admin" },
+    saved: "People who open an invite link now wait for a church admin.",
+    failed: "Couldn't save the invite link setting. Try again.",
   },
   {
     name: "directory visibility",
