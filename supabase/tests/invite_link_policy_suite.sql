@@ -235,8 +235,11 @@ begin
     capped_err := sqlstate;
   end;
   begin
-    perform public.group_invite_redeem(
+    select * into r from public.group_invite_redeem(
       capped_tok, 'Capped One', 'capped-one@invite-policy.example.test', 'tok-capped-1b', now() + interval '7 days');
+    capped_again := r.outcome || ':' || (
+      select ar.status || ':' || coalesce(ar.signup_token, 'no token')
+      from public.access_requests ar where ar.id = r.access_request_id);
   exception when others then
     capped_again := sqlstate;
   end;
@@ -326,7 +329,8 @@ select is(
      where invite_id = current_setting('ip.link2')::uuid and email = 'right-away@invite-policy.example.test'),
   0, 'a link spends no use on someone it does not admit');
 select is(current_setting('ip.capped_err'), 'GI001', 'a one-use link is used up by a pending request');
-select is(current_setting('ip.capped_again'), 'none', 'the address that used it can submit again');
+select is(current_setting('ip.capped_again'), 'requested:pending:no token',
+  'the address that used it can submit again, and still waits for an approval');
 select is(
   (select count(*)::int from public.group_invite_uses where invite_id = current_setting('ip.capped')::uuid),
   1, 'the one-use link holds one use');

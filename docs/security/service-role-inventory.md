@@ -889,11 +889,17 @@ that org.
   prayer team records its members leaving before the cascades run, so each
   person gets one row whichever cascade fires first.
 
-The `team_members` and `group_settings` triggers first take a
+The `team_members`, `group_settings` and `teams` triggers first take a
 transaction-scoped advisory lock keyed on the group. A seat and a prayer team
 setting written in two open transactions cannot see each other, so without it
-each would record nothing; with it the later one waits and reads the earlier
-one's write.
+each would record nothing, and a team deleted beside either would record a
+departure twice; with it the later one waits and reads the earlier one's
+write. Each takes the lock while holding the rows it changes, and the `teams`
+trigger locks the team's seats and the group's settings row before it, so all
+three take their locks in one order. A transaction that changes a seat and
+then the setting of the same group (deleting the group does) can still
+deadlock with a concurrent setting write; Postgres ends one of the two with
+`40P01` and the record stays correct.
 
 They write through `role_change_record(_org_id, …)`, which is `SECURITY
 INVOKER` and executable by no client role: it runs only inside those triggers,

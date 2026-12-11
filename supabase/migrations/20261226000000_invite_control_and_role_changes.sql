@@ -381,8 +381,11 @@ create trigger group_member_permissions_role_change
 -- so each person gets exactly one row whichever order the cascades run in.
 --
 -- A seat and a setting written in two open transactions cannot see each other,
--- and each would record nothing. Both triggers first take an advisory lock on
--- the group, so the later one waits and then reads the earlier one's write.
+-- and each would record nothing; a team deleted beside either would record a
+-- departure twice. All three triggers first take an advisory lock on the
+-- group, so the later one waits and then reads the earlier one's write. Each
+-- takes it holding the rows it changes: Postgres locks a row before its BEFORE
+-- triggers run, so the lock cannot come first, and one order avoids deadlocks.
 create function public.role_change_on_team_member() returns trigger
   language plpgsql security definer
   set search_path = ''
@@ -507,6 +510,17 @@ as $$
 declare
   _member record;
 begin
+  -- The rows the cascades are about to change, in the order the other two
+  -- triggers hold them, so an open seat or setting write finishes first.
+  perform 1 from public.team_members tm
+  where tm.team_id = old.id and tm.org_id = old.org_id
+  order by tm.profile_id
+  for update;
+  perform 1 from public.group_settings gs
+  where gs.group_id = old.group_id and gs.org_id = old.org_id
+  for update;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || old.group_id::text, 0));
   if exists (
     select 1 from public.group_settings gs
     where gs.group_id = old.group_id and gs.org_id = old.org_id and gs.prayer_team_id = old.id

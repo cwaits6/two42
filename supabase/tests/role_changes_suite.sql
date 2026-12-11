@@ -14,7 +14,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(52);
+select plan(56);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -51,14 +51,15 @@ begin
   return r;
 end $$;
 
--- How many rows of the record the person can read.
+-- The groups of the rows of the record the person can read.
 create function pg_temp.reads(_who uuid, _role text default 'authenticated') returns text language plpgsql as $$
 declare r text;
 begin
   perform pg_temp.claims(_who);
   execute format('set local role %I', _role);
   begin
-    select count(*)::text into r from public.role_changes;
+    select coalesce(string_agg(pg_temp.who(group_id), ' ' order by pg_temp.who(group_id)), 'none') into r
+    from public.role_changes;
   exception when others then
     r := sqlstate;
   end;
@@ -66,6 +67,15 @@ begin
   perform pg_temp.claims(null);
   return r;
 end $$;
+
+-- Whether this transaction holds the group's prayer team lock.
+create function pg_temp.locked(_group uuid) returns boolean language sql as $$
+  select exists (
+    select 1 from pg_catalog.pg_locks l
+    where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.objsubid = 1
+      and ((l.classid::bigint << 32) | l.objid::bigint)
+        = hashtextextended('public.role_changes:prayer_team:' || _group::text, 0));
+$$;
 
 -- Every row recorded since the last call, as change[/permission]:person>actor@group,
 -- then cleared so the next step reads only its own.
@@ -347,6 +357,25 @@ select is(
 delete from public.teams where id = pg_temp.fx('other_team');
 select is(pg_temp.take(), 'none', 'deleting another team is not recorded');
 
+-- Each of the three writes waits its turn on the group, so two open
+-- transactions cannot both record, or both miss, the same change.
+select ok(pg_temp.locked(pg_temp.fx('g1')) and not pg_temp.locked(pg_temp.fx('g2'))
+  and not pg_temp.locked(pg_temp.fx('gb')),
+  'a seat on a team locks its group and no other');
+insert into fx values ('t3', gen_random_uuid());
+insert into public.teams (id, org_id, group_id, name)
+  values (pg_temp.fx('t3'), pg_temp.fx('org_a'), pg_temp.fx('g2'), 'Care team');
+delete from public.teams where id = pg_temp.fx('t3');
+select ok(pg_temp.locked(pg_temp.fx('g2')), 'deleting a team locks its group');
+insert into fx values ('tb', gen_random_uuid());
+insert into public.teams (id, org_id, group_id, name)
+  values (pg_temp.fx('tb'), pg_temp.fx('org_b'), pg_temp.fx('gb'), 'Care team');
+insert into public.group_settings (org_id, group_id, prayer_team_id)
+  values (pg_temp.fx('org_b'), pg_temp.fx('gb'), pg_temp.fx('tb'))
+  on conflict (group_id) do update set prayer_team_id = excluded.prayer_team_id;
+select ok(pg_temp.locked(pg_temp.fx('gb')), 'writing a group''s prayer team setting locks its group');
+select is(pg_temp.take(), 'none', 'and none of that is a role change');
+
 -- ── 5. Who can read and write the record ────────────────────────────────────
 -- One row in each church to read.
 update public.group_members set role = 'leader' where group_id = pg_temp.fx('g1') and profile_id = pg_temp.fx('sam');
@@ -355,12 +384,12 @@ insert into public.groups (id, org_id, name) values (pg_temp.fx('gb2'), pg_temp.
 insert into public.group_members (org_id, group_id, profile_id, role, added_by)
   values (pg_temp.fx('org_b'), pg_temp.fx('gb2'), pg_temp.fx('owner_b'), 'leader', pg_temp.fx('owner_b'));
 
-select is(pg_temp.reads(pg_temp.fx('admin')), '1', 'a church admin reads their church''s record, and only theirs');
-select is(pg_temp.reads(pg_temp.fx('owner_b')), '1', 'another church''s admin reads only their own church''s');
+select is(pg_temp.reads(pg_temp.fx('admin')), 'g1', 'a church admin reads their church''s record, and only theirs');
+select is(pg_temp.reads(pg_temp.fx('owner_b')), 'gb2', 'another church''s admin reads only their own church''s');
 select is(
   pg_temp.reads(pg_temp.fx('lead')) || ',' || pg_temp.reads(pg_temp.fx('sam')) || ',' || pg_temp.reads(pg_temp.fx('ned'))
     || ',' || pg_temp.reads(null, 'anon'),
-  '0,0,0,42501', 'a leader, a member and a pending person read nothing, and anon is refused');
+  'none,none,none,42501', 'a leader, a member and a pending person read nothing, and anon is refused');
 select is(
   pg_temp.run(pg_temp.fx('admin'), format(
     $q$ insert into public.role_changes (group_id, profile_id, change) values (%L, %L, 'leader_added') $q$,
