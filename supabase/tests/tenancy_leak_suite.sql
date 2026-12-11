@@ -77,6 +77,8 @@ begin
     values (_org, _invite_link, _group, _tag || '-use@leak.example.test', 'joined', _owner);
   insert into public.teams (org_id, group_id, name, is_serving_role)
     values (_org, _group, _tag || ' serving team', true) returning id into _serving_group;
+  insert into public.team_permissions (org_id, team_id, group_id, permission, granted_by)
+    values (_org, _serving_group, _group, 'calendar', _owner);
 
   insert into public.family_units (org_id, family_name)
     values (_org, _tag || ' family') returning id into _family;
