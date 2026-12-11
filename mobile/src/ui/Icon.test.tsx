@@ -99,6 +99,23 @@ describe("toolbarIcon", () => {
     expect(mockLogWarn).toHaveBeenCalledWith("Toolbar icons could not be drawn", expect.any(Error), { step: "draw_toolbar_icons", ids: { missing: 1 } });
   });
 
+  it("draws the icons still missing when it is loaded again", async () => {
+    mockMaterialImage.mockClear();
+    mockMaterialImage.mockImplementation(async (symbol, size) => {
+      if (symbol === "add") throw new Error("no font");
+      return { uri: `material:${symbol}:${size}` };
+    });
+    const android = toolbarIcons("android");
+    expect(await android.load()).toBe(false);
+    mockMaterialImage.mockClear();
+    mockMaterialImage.mockImplementation(async (symbol, size) => ({ uri: `material:${symbol}:${size}` }));
+    expect(await android.load()).toBe(true);
+    expect(android.icon("add")).toEqual({ uri: "material:add:24" });
+    expect(mockMaterialImage.mock.calls.map(([symbol]) => symbol)).toEqual(["add"]);
+    await android.load();
+    expect(mockMaterialImage).toHaveBeenCalledTimes(1);
+  });
+
   it("draws nothing ahead of time on iPhone", async () => {
     mockMaterialImage.mockClear();
     const iphone = toolbarIcons("ios");

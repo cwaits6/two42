@@ -6,7 +6,7 @@ import {
   type SymbolViewProps,
 } from "expo-symbols";
 import { useEffect, useState } from "react";
-import { Platform, type ImageSourcePropType } from "react-native";
+import { AppState, Platform, type ImageSourcePropType } from "react-native";
 
 import { logWarn } from "@/log";
 
@@ -113,7 +113,7 @@ const TOOLBAR_DRAW_ATTEMPTS = 3;
  */
 export function toolbarIcons(os: typeof Platform.OS) {
   const images = new Map<IconName, ImageSourcePropType>();
-  let loading: Promise<void> | undefined;
+  let loading: Promise<boolean> | undefined;
   const missing = () => (Object.keys(ICONS) as IconName[]).filter((name) => !images.has(name));
   const draw = async (names: IconName[]): Promise<unknown> => {
     let failure: unknown;
@@ -132,14 +132,19 @@ export function toolbarIcons(os: typeof Platform.OS) {
   };
   return {
     needsLoad: os === "android",
-    load(): Promise<void> {
-      if (os !== "android") return Promise.resolve();
+    /** Resolves true once every icon is drawn. A load that left some out is not kept, so the next one draws them. */
+    load(): Promise<boolean> {
+      if (os !== "android") return Promise.resolve(true);
       loading ??= (async () => {
         // The toolbar leaves out a button that has no image, so a failed draw is tried again.
         let failure: unknown;
         for (let attempt = 0; attempt < TOOLBAR_DRAW_ATTEMPTS && missing().length > 0; attempt++) failure = await draw(missing());
         const left = missing().length;
-        if (left > 0) logWarn("Toolbar icons could not be drawn", failure, { step: "draw_toolbar_icons", ids: { missing: left } });
+        if (left > 0) {
+          logWarn("Toolbar icons could not be drawn", failure, { step: "draw_toolbar_icons", ids: { missing: left } });
+          loading = undefined;
+        }
+        return left === 0;
       })();
       return loading;
     },
@@ -155,8 +160,20 @@ const toolbar = toolbarIcons(Platform.OS);
 export function useToolbarIconsLoaded(): boolean {
   const [loaded, setLoaded] = useState(!toolbar.needsLoad);
   useEffect(() => {
-    if (!loaded) void toolbar.load().then(() => setLoaded(true));
-  }, [loaded]);
+    if (!toolbar.needsLoad) return;
+    let complete = false;
+    const load = () =>
+      void toolbar.load().then((all) => {
+        complete = all;
+        setLoaded(true);
+      });
+    load();
+    // Icons that could not be drawn are tried again each time the app comes back to the front.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active" && !complete) load();
+    });
+    return () => subscription.remove();
+  }, []);
   return loaded;
 }
 
