@@ -1328,7 +1328,7 @@ COMMENT ON FUNCTION "public"."group_invite_join"("_token" "uuid") IS 'A signed-i
 
 
 
-CREATE OR REPLACE FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) RETURNS TABLE("org_id" "uuid", "group_id" "uuid", "group_name" "text", "access_request_id" "uuid")
+CREATE OR REPLACE FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) RETURNS TABLE("org_id" "uuid", "group_id" "uuid", "group_name" "text", "access_request_id" "uuid", "outcome" "text")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -1337,10 +1337,14 @@ declare
   _org uuid;
   _group uuid;
   _gname text;
+  _policy text;
   _name_norm text := btrim(coalesce(_name, ''));
   _email_norm text := lower(btrim(coalesce(_email, '')));
   _request uuid;
+  _status text;
+  _request_invite uuid;
   _counted boolean;
+  _outcome text;
 begin
   if auth.uid() is not null then
     raise exception 'invite redeem rejected: a signed-in caller takes the member path'
@@ -1391,8 +1395,8 @@ begin
     raise exception 'invite redeem rejected: address was denied by an admin' using errcode = 'GI004';
   end if;
 
-  -- A repeat submission by the same address refreshes the setup link and
-  -- counts as the same use, so a lost email never burns a one-use link.
+  -- A repeat submission by the same address counts as the same use, so a
+  -- lost email never burns a one-use link.
   _counted := exists (
     select 1 from public.group_invite_uses u
     where u.invite_id = _inv.id and u.org_id = _org and u.email = _email_norm);
@@ -1402,40 +1406,100 @@ begin
     raise exception 'invite redeem rejected: link is not valid' using errcode = 'GI001';
   end if;
 
-  select ar.id into _request from public.access_requests ar
+  select o.invite_link_policy into _policy from public.organizations o where o.id = _org;
+
+  -- Two first submissions of one address through different links lock
+  -- different invite rows and find no request to lock, so both would insert.
+  -- Keyed on the church and the address, the second waits and finds the first.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.access_requests:redeem:' || _org::text || ':' || _email_norm, 0));
+
+  select ar.id, ar.status, ar.group_invite_id into _request, _status, _request_invite
+  from public.access_requests ar
   where ar.org_id = _org and lower(ar.email) = _email_norm
   order by ar.created_at desc
   limit 1
   for update;
 
-  if _request is not null then
-    -- The latest link wins, including over a request that named another group.
-    update public.access_requests ar
-      set status = 'approved',
-          name = _name_norm,
-          reviewed_by = _inv.created_by,
-          reviewed_at = now(),
-          signup_token = _signup_token,
-          token_expires_at = _token_expires_at,
-          group_id = _group,
-          group_invite_id = _inv.id
+  -- A denial can land between the check above and this lock.
+  if _status = 'denied' then
+    raise exception 'invite redeem rejected: address was denied by an admin' using errcode = 'GI004';
+  end if;
+
+  if _policy = 'ask_admin' then
+    if _request is null then
+      insert into public.access_requests (org_id, name, email, status, group_id, group_invite_id)
+      values (_org, _name_norm, _email_norm, 'pending', _group, _inv.id)
+      returning id into _request;
+      _request_invite := _inv.id;
+      _outcome := 'requested';
+    elsif _status = 'pending' or exists (
+      select 1 from public.group_invites gi
+      where gi.id = _request_invite and gi.org_id = _org and gi.revoked_at is not null) then
+      -- The latest link wins, as it does when links admit at once. An approval
+      -- made through a link since revoked admits nobody at signup, so it is
+      -- no approval: the request waits again, on this link.
+      update public.access_requests ar
+        set status = 'pending',
+            name = _name_norm,
+            reviewed_by = null,
+            reviewed_at = null,
+            signup_token = null,
+            token_expires_at = null,
+            group_id = _group,
+            group_invite_id = _inv.id
+        where ar.id = _request and ar.org_id = _org;
+      _request_invite := _inv.id;
+      _outcome := 'requested';
+    else
+      -- Already approved, by a church admin or by a link before the setting
+      -- changed. The setup link is sent again; the group is left as it was
+      -- approved, so a link never moves someone into a group nobody approved.
+      update public.access_requests ar
+        set signup_token = _signup_token,
+            token_expires_at = _token_expires_at
+        where ar.id = _request and ar.org_id = _org;
+      -- The caller's email and page name the group the approval is for,
+      -- which may be another group or none.
+      select ar.group_id, g.name into _group, _gname
+      from public.access_requests ar
+      left join public.groups g on g.id = ar.group_id and g.org_id = ar.org_id
       where ar.id = _request and ar.org_id = _org;
+      _outcome := 'signup_sent';
+    end if;
   else
-    insert into public.access_requests
-      (org_id, name, email, status, reviewed_by, reviewed_at, signup_token, token_expires_at,
-       group_id, group_invite_id)
-    values
-      (_org, _name_norm, _email_norm, 'approved', _inv.created_by, now(), _signup_token, _token_expires_at,
-       _group, _inv.id)
-    returning id into _request;
+    if _request is not null then
+      -- The latest link wins, including over a request that named another group.
+      update public.access_requests ar
+        set status = 'approved',
+            name = _name_norm,
+            reviewed_by = _inv.created_by,
+            reviewed_at = now(),
+            signup_token = _signup_token,
+            token_expires_at = _token_expires_at,
+            group_id = _group,
+            group_invite_id = _inv.id
+        where ar.id = _request and ar.org_id = _org;
+    else
+      insert into public.access_requests
+        (org_id, name, email, status, reviewed_by, reviewed_at, signup_token, token_expires_at,
+         group_id, group_invite_id)
+      values
+        (_org, _name_norm, _email_norm, 'approved', _inv.created_by, now(), _signup_token, _token_expires_at,
+         _group, _inv.id)
+      returning id into _request;
+    end if;
+    _request_invite := _inv.id;
+    _outcome := 'signup_sent';
   end if;
 
-  if not _counted then
+  -- A link spends a use only on a request that names it.
+  if not _counted and _request_invite = _inv.id then
     insert into public.group_invite_uses (org_id, invite_id, group_id, email, outcome, access_request_id)
-    values (_org, _inv.id, _group, _email_norm, 'signup_sent', _request);
+    values (_org, _inv.id, _inv.group_id, _email_norm, _outcome, _request);
   end if;
 
-  return query select _org, _group, _gname, _request;
+  return query select _org, _group, _gname, _request, _outcome;
 end;
 $$;
 
@@ -1443,7 +1507,7 @@ $$;
 ALTER FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) IS 'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the approved access_requests row and the use row carry its org_id. A repeat submission by the same address re-mints the setup token without a new use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
+COMMENT ON FUNCTION "public"."group_invite_redeem"("_token" "uuid", "_name" "text", "_email" "text", "_signup_token" "text", "_token_expires_at" timestamp with time zone) IS 'New-person redemption of a group invite. Tenant anchor: the group_invites row the token selects (locked for update), never a parameter; the access_requests row and the use row carry its org_id, and the church''s invite_link_policy is read by that org_id. Under ''join'' the request is approved and outcome is signup_sent: the caller mails _signup_token. Under ''ask_admin'' the request is pending, holds no token and outcome is requested: the caller mails nothing; an address already approved keeps its group and gets signup_sent with that group''s id and name (both null when the approval names no group), unless the link it was approved through is revoked, when it waits again as requested. A repeat submission by the same address spends no second use. service_role only. GI001 dead link, GI002 bad input, GI003 address cannot sign up, GI004 denied by an admin, GI006 signed-in caller.';
 
 
 
@@ -5571,6 +5635,257 @@ $$;
 ALTER FUNCTION "public"."rls_auto_enable"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."role_change_on_group_member"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _same_seat boolean := tg_op = 'UPDATE'
+    and new.group_id = old.group_id and new.profile_id = old.profile_id and new.org_id = old.org_id;
+begin
+  if tg_op <> 'INSERT' and old.role = 'leader'
+     and (tg_op = 'DELETE' or new.role <> 'leader' or not _same_seat) then
+    perform public.role_change_record(old.org_id, old.group_id, old.profile_id, 'leader_removed', null, null);
+  end if;
+  if tg_op <> 'DELETE' and new.role = 'leader'
+     and (tg_op = 'INSERT' or old.role <> 'leader' or not _same_seat) then
+    perform public.role_change_record(new.org_id, new.group_id, new.profile_id, 'leader_added', null,
+      case when tg_op = 'INSERT' then new.added_by end);
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_on_group_member"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_on_group_member"() IS 'Trigger on group_members: records a leader being added or removed in role_changes. Tenant anchor: the changed row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_on_permission"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- Deleting the giver's account clears granted_by, which changes nobody's permissions.
+  if tg_op = 'UPDATE'
+     and new.group_id = old.group_id and new.profile_id = old.profile_id
+     and new.permission = old.permission and new.org_id = old.org_id then
+    return null;
+  end if;
+  if tg_op <> 'INSERT' then
+    perform public.role_change_record(old.org_id, old.group_id, old.profile_id, 'permission_removed', old.permission, null);
+  end if;
+  if tg_op <> 'DELETE' then
+    perform public.role_change_record(new.org_id, new.group_id, new.profile_id, 'permission_added', new.permission,
+      case when tg_op = 'INSERT' then new.granted_by end);
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_on_permission"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_on_permission"() IS 'Trigger on group_member_permissions: records a permission being given or taken in role_changes, including those a member loses by leaving the group. Tenant anchor: the changed row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_on_prayer_team_setting"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := case when tg_op = 'DELETE' then old.org_id else new.org_id end;
+  _group uuid := case when tg_op = 'DELETE' then old.group_id else new.group_id end;
+  _old uuid := case when tg_op <> 'INSERT' then old.prayer_team_id end;
+  _new uuid := case when tg_op <> 'DELETE' then new.prayer_team_id end;
+  -- updated_by names this write only when this write set it.
+  _recorded uuid := case
+    when tg_op = 'INSERT' then new.updated_by
+    when tg_op = 'UPDATE' and new.updated_by is distinct from old.updated_by then new.updated_by
+  end;
+  _member record;
+begin
+  if _old is not distinct from _new then
+    return null;
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || _group::text, 0));
+  -- Someone on both teams neither left nor joined.
+  for _member in
+    select tm.profile_id
+    from public.team_members tm
+    join public.teams t on t.id = tm.team_id and t.org_id = tm.org_id
+    where tm.team_id = _old and tm.org_id = _org and t.group_id = _group
+      and not exists (
+        select 1 from public.team_members kept
+        where kept.team_id = _new and kept.org_id = _org
+          and kept.profile_id = tm.profile_id)
+  loop
+    perform public.role_change_record(_org, _group, _member.profile_id, 'prayer_team_left', null, _recorded);
+  end loop;
+  for _member in
+    select tm.profile_id
+    from public.team_members tm
+    join public.teams t on t.id = tm.team_id and t.org_id = tm.org_id
+    where tm.team_id = _new and tm.org_id = _org and t.group_id = _group
+      and not exists (
+        select 1 from public.team_members was
+        join public.teams wt on wt.id = was.team_id and wt.org_id = was.org_id
+        where was.team_id = _old and was.org_id = _org
+          and was.profile_id = tm.profile_id)
+  loop
+    perform public.role_change_record(_org, _group, _member.profile_id, 'prayer_team_joined', null, _recorded);
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_on_prayer_team_setting"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_on_prayer_team_setting"() IS 'Trigger on group_settings: when a group names, switches or turns off its prayer team, or its settings row is deleted while the group remains, records each person who joined or left it in role_changes. Tenant anchor: the changed row''s own org_id; both teams are read within that org and group.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_on_team_delete"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _member record;
+begin
+  -- The rows the cascades are about to change, in the order the other two
+  -- triggers hold them, so an open seat or setting write finishes first.
+  perform 1 from public.team_members tm
+  where tm.team_id = old.id and tm.org_id = old.org_id
+  order by tm.profile_id
+  for update;
+  perform 1 from public.group_settings gs
+  where gs.group_id = old.group_id and gs.org_id = old.org_id
+  for update;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || old.group_id::text, 0));
+  if exists (
+    select 1 from public.group_settings gs
+    where gs.group_id = old.group_id and gs.org_id = old.org_id and gs.prayer_team_id = old.id
+  ) then
+    for _member in
+      select tm.profile_id from public.team_members tm
+      where tm.team_id = old.id and tm.org_id = old.org_id
+    loop
+      perform public.role_change_record(old.org_id, old.group_id, _member.profile_id, 'prayer_team_left', null, null);
+    end loop;
+  end if;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_on_team_delete"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_on_team_delete"() IS 'Trigger on teams: deleting a group''s prayer team records each of its members leaving it in role_changes, before the cascade removes them. Tenant anchor: the deleted row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_on_team_member"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _group uuid;
+  _same_seat boolean := tg_op = 'UPDATE'
+    and new.team_id = old.team_id and new.profile_id = old.profile_id and new.org_id = old.org_id;
+begin
+  if _same_seat then
+    return null;
+  end if;
+  -- In group id order, so two moves between the same groups cannot deadlock.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || g.group_id::text, 0))
+  from (
+    select distinct t.group_id
+    from public.teams t
+    where (tg_op <> 'INSERT' and t.id = old.team_id and t.org_id = old.org_id)
+       or (tg_op <> 'DELETE' and t.id = new.team_id and t.org_id = new.org_id)
+    order by t.group_id
+  ) g;
+  if tg_op <> 'INSERT' then
+    select gs.group_id into _group
+    from public.teams t
+    join public.group_settings gs
+      on gs.group_id = t.group_id and gs.org_id = t.org_id and gs.prayer_team_id = t.id
+    where t.id = old.team_id and t.org_id = old.org_id;
+    if _group is not null then
+      perform public.role_change_record(old.org_id, _group, old.profile_id, 'prayer_team_left', null, null);
+    end if;
+  end if;
+  if tg_op <> 'DELETE' then
+    _group := null;
+    select gs.group_id into _group
+    from public.teams t
+    join public.group_settings gs
+      on gs.group_id = t.group_id and gs.org_id = t.org_id and gs.prayer_team_id = t.id
+    where t.id = new.team_id and t.org_id = new.org_id;
+    if _group is not null then
+      perform public.role_change_record(new.org_id, _group, new.profile_id, 'prayer_team_joined', null,
+        case when tg_op = 'INSERT' then new.assigned_by end);
+    end if;
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_on_team_member"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_on_team_member"() IS 'Trigger on team_members: records joining or leaving a team that is its group''s prayer team in role_changes. Tenant anchor: the changed row''s own org_id; the group comes from the teams row of that org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _actor uuid;
+begin
+  -- A cascade from deleting the church, the group or the person is not a role
+  -- change, and the parent this row would point at is already gone.
+  if not exists (select 1 from public.organizations o where o.id = _org_id)
+     or not exists (select 1 from public.groups g where g.id = _group_id and g.org_id = _org_id)
+     or not exists (select 1 from public.profiles p where p.id = _profile_id and p.org_id = _org_id) then
+    return;
+  end if;
+
+  -- The signed-in person, else the giver the changed row itself names (a
+  -- service-role or signup write has no signed-in person).
+  select p.id into _actor
+  from public.profiles p
+  where p.org_id = _org_id and p.id in (auth.uid(), _recorded_actor)
+  order by (p.id = auth.uid()) desc
+  limit 1;
+
+  insert into public.role_changes (org_id, group_id, profile_id, actor_id, change, permission)
+  values (_org_id, _group_id, _profile_id, _actor, _change, _permission);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") IS 'Writes one role_changes row; called only by the role_change triggers, with the changed row''s own org_id. Skips a change whose church, group or person is already deleted. The actor is auth.uid() when that is a profile of the org, else _recorded_actor when that is, else null.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text" DEFAULT NULL::"text") RETURNS "text"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -7910,6 +8225,7 @@ CREATE OR REPLACE FUNCTION "public"."usage_page_patterns"() RETURNS "text"[]
     '/admin/settings',
     '/admin/settings/church-records',
     '/admin/settings/email',
+    '/admin/settings/role-changes',
     '/admin/usage',
     '/calendar',
     '/dashboard',
@@ -8505,7 +8821,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_invite_uses" (
 ALTER TABLE "public"."group_invite_uses" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."group_invite_uses" IS 'One row per redemption of a group invite. Written only by group_invite_redeem() and group_invite_join(); profile_id is stamped by handle_new_user() when a signup_sent row''s person signs up. The count per invite is what max_uses is compared against.';
+COMMENT ON TABLE "public"."group_invite_uses" IS 'One row per redemption of a group invite. Written only by group_invite_redeem() and group_invite_join(); profile_id is stamped by handle_new_user() when the person signs up. outcome is signup_sent when the setup link was mailed at once, requested when the redemption waits for an approval, joined when a member joined. The count per invite is what max_uses is compared against.';
 
 
 
@@ -8851,8 +9167,10 @@ CREATE TABLE IF NOT EXISTS "public"."organizations" (
     "group_discovery" boolean DEFAULT true NOT NULL,
     "timezone" "text" DEFAULT 'America/New_York'::"text" NOT NULL,
     "prayer_request_retention_months" integer,
+    "invite_link_policy" "text" DEFAULT 'join'::"text" NOT NULL,
     CONSTRAINT "organizations_directory_visibility_check" CHECK (("directory_visibility" = ANY (ARRAY['shared_groups'::"text", 'org'::"text"]))),
     CONSTRAINT "organizations_group_creation_policy_check" CHECK (("group_creation_policy" = ANY (ARRAY['open'::"text", 'approval'::"text", 'admins'::"text"]))),
+    CONSTRAINT "organizations_invite_link_policy_check" CHECK (("invite_link_policy" = ANY (ARRAY['join'::"text", 'ask_admin'::"text"]))),
     CONSTRAINT "organizations_prayer_request_retention_months_check" CHECK (("prayer_request_retention_months" = ANY (ARRAY[6, 12, 24])))
 );
 
@@ -8881,6 +9199,10 @@ COMMENT ON COLUMN "public"."organizations"."timezone" IS 'IANA zone every event 
 
 
 COMMENT ON COLUMN "public"."organizations"."prayer_request_retention_months" IS 'Age in months, from created_at, at which the nightly job deletes a prayer request. NULL keeps them.';
+
+
+
+COMMENT ON COLUMN "public"."organizations"."invite_link_policy" IS 'What a group invite link does for someone without an account: ''join'' emails the setup link at once, ''ask_admin'' waits for a church admin to approve the request. Enforced by group_invite_redeem().';
 
 
 
@@ -9398,6 +9720,27 @@ ALTER TABLE "public"."records_refresh_state" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."records_refresh_state" IS 'The church records refresh''s mark in the records, its last run and its claim against overlapping runs. Service key only; goes with the connection.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."role_changes" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "actor_id" "uuid",
+    "change" "text" NOT NULL,
+    "permission" "public"."group_permission",
+    "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "role_changes_change_check" CHECK (("change" = ANY (ARRAY['leader_added'::"text", 'leader_removed'::"text", 'permission_added'::"text", 'permission_removed'::"text", 'prayer_team_joined'::"text", 'prayer_team_left'::"text"]))),
+    CONSTRAINT "role_changes_permission_check" CHECK ((("permission" IS NOT NULL) = ("change" = ANY (ARRAY['permission_added'::"text", 'permission_removed'::"text"]))))
+);
+
+
+ALTER TABLE "public"."role_changes" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."role_changes" IS 'One row each time someone becomes or stops being a group leader, gains or loses a permission, or joins or leaves a group''s prayer team. Written only by the role_change triggers on group_members, group_member_permissions, team_members, teams and group_settings; no client can write it. Church admins read it. Deleting the person or the group deletes its rows.';
 
 
 
@@ -10505,6 +10848,11 @@ ALTER TABLE ONLY "public"."records_refresh_state"
 
 
 
+ALTER TABLE ONLY "public"."role_changes"
+    ADD CONSTRAINT "role_changes_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."rsvps"
     ADD CONSTRAINT "rsvps_event_id_user_id_occurrence_date_key" UNIQUE ("event_id", "user_id", "occurrence_date");
 
@@ -11178,6 +11526,22 @@ CREATE INDEX "records_person_state_profile_id_idx" ON "public"."records_person_s
 
 
 
+CREATE INDEX "role_changes_actor_id_idx" ON "public"."role_changes" USING "btree" ("actor_id");
+
+
+
+CREATE INDEX "role_changes_group_id_idx" ON "public"."role_changes" USING "btree" ("group_id");
+
+
+
+CREATE INDEX "role_changes_org_created_idx" ON "public"."role_changes" USING "btree" ("org_id", "created_at" DESC, "id" DESC);
+
+
+
+CREATE INDEX "role_changes_profile_id_idx" ON "public"."role_changes" USING "btree" ("profile_id");
+
+
+
 CREATE INDEX "rsvps_org_id_idx" ON "public"."rsvps" USING "btree" ("org_id");
 
 
@@ -11481,6 +11845,10 @@ CREATE OR REPLACE TRIGGER "giving_funds_keep_recipients_in_group" BEFORE INSERT 
 
 
 
+CREATE OR REPLACE TRIGGER "group_member_permissions_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."group_member_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_permission"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_members_keep_a_leader" BEFORE DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_keep_a_leader"();
 
 
@@ -11493,7 +11861,15 @@ CREATE OR REPLACE TRIGGER "group_members_leave_teams" AFTER DELETE OR UPDATE OF 
 
 
 
+CREATE OR REPLACE TRIGGER "group_members_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_group_member"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_requests_text_length_check" BEFORE INSERT OR UPDATE OF "name", "description" ON "public"."group_requests" FOR EACH ROW EXECUTE FUNCTION "public"."group_text_length_check"();
+
+
+
+CREATE OR REPLACE TRIGGER "group_settings_role_change" AFTER INSERT OR DELETE OR UPDATE OF "prayer_team_id" ON "public"."group_settings" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_prayer_team_setting"();
 
 
 
@@ -11693,7 +12069,15 @@ CREATE OR REPLACE TRIGGER "team_members_require_group_membership" BEFORE INSERT 
 
 
 
+CREATE OR REPLACE TRIGGER "team_members_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_team_member"();
+
+
+
 CREATE OR REPLACE TRIGGER "teams_prune_members_on_move" AFTER UPDATE OF "group_id" ON "public"."teams" FOR EACH ROW WHEN (("old"."group_id" IS DISTINCT FROM "new"."group_id")) EXECUTE FUNCTION "public"."team_moved_prunes_members"();
+
+
+
+CREATE OR REPLACE TRIGGER "teams_role_change" BEFORE DELETE ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_team_delete"();
 
 
 
@@ -12476,6 +12860,26 @@ ALTER TABLE ONLY "public"."records_refresh_state"
 
 
 
+ALTER TABLE ONLY "public"."role_changes"
+    ADD CONSTRAINT "role_changes_actor_id_fkey" FOREIGN KEY ("actor_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("actor_id");
+
+
+
+ALTER TABLE ONLY "public"."role_changes"
+    ADD CONSTRAINT "role_changes_group_id_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."role_changes"
+    ADD CONSTRAINT "role_changes_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."role_changes"
+    ADD CONSTRAINT "role_changes_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."rsvps"
     ADD CONSTRAINT "rsvps_event_id_fkey" FOREIGN KEY ("event_id", "org_id") REFERENCES "public"."events"("id", "org_id") ON DELETE CASCADE;
 
@@ -13046,6 +13450,10 @@ CREATE POLICY "Calendar managers can update events" ON "public"."events" FOR UPD
 
 
 CREATE POLICY "Church admins can read usage counts" ON "public"."usage_counts" FOR SELECT TO "authenticated" USING (( SELECT "public"."is_admin"() AS "is_admin"));
+
+
+
+CREATE POLICY "Church admins can view role changes" ON "public"."role_changes" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ( SELECT "public"."is_admin"() AS "is_admin")));
 
 
 
@@ -13941,6 +14349,10 @@ CREATE POLICY "org isolation" ON "public"."records_refresh_state" AS RESTRICTIVE
 
 
 
+CREATE POLICY "org isolation" ON "public"."role_changes" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."rsvps" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -14138,6 +14550,9 @@ ALTER TABLE "public"."records_person_state" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."records_refresh_state" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."role_changes" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."rsvps" ENABLE ROW LEVEL SECURITY;
@@ -14957,6 +15372,36 @@ GRANT ALL ON FUNCTION "public"."rls_auto_enable"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."role_change_on_group_member"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_on_group_member"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."role_change_on_permission"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_on_permission"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."role_change_on_prayer_team_setting"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_on_prayer_team_setting"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."role_change_on_team_delete"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_on_team_delete"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."role_change_on_team_member"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_on_team_member"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."rsvp_set"("_event_id" "uuid", "_occurrence_date" "date", "_status" "text") TO "service_role";
@@ -15677,6 +16122,10 @@ GRANT SELECT("prayer_request_retention_months"),UPDATE("prayer_request_retention
 
 
 
+GRANT SELECT("invite_link_policy"),UPDATE("invite_link_policy") ON TABLE "public"."organizations" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."platform_admins" TO "anon";
 GRANT ALL ON TABLE "public"."platform_admins" TO "authenticated";
 GRANT ALL ON TABLE "public"."platform_admins" TO "service_role";
@@ -15952,6 +16401,11 @@ GRANT SELECT("notice_seen_at"),UPDATE("notice_seen_at") ON TABLE "public"."recor
 
 
 GRANT ALL ON TABLE "public"."records_refresh_state" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."role_changes" TO "service_role";
+GRANT SELECT ON TABLE "public"."role_changes" TO "authenticated";
 
 
 
