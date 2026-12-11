@@ -144,14 +144,19 @@ COMMENT ON FUNCTION "public"."app_request_org_id"() IS 'Org of the calling princ
 
 
 CREATE OR REPLACE FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
   select exists (
     select 1 from public.teams t
     where t.id = _team_id
       and t.org_id = public.app_current_org_id()
-      and case when public.is_prayer_team(t.id)
+      and case
+        when exists (
+          select 1 from public.team_permissions tp
+          where tp.team_id = t.id and tp.org_id = t.org_id
+        ) then public.is_group_leader(t.group_id)
+        when public.is_prayer_team(t.id)
         then public.is_group_leader(t.group_id)
              or (public.is_team_lead(t.id) and not _row_is_lead)
         else public.is_admin()
@@ -165,7 +170,7 @@ $$;
 ALTER FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) IS 'True when the caller may add, change or remove a team_members row on the team (_row_is_lead: the row is or becomes a lead). The prayer team''s roster is the group leader''s and, for non-leads, the team lead''s only. Org resolved from auth.uid().';
+COMMENT ON FUNCTION "public"."can_change_team_members"("_team_id" "uuid", "_row_is_lead" boolean) IS 'True when the caller may add, change or remove a team_members row on the team (_row_is_lead: the row is or becomes a lead). The roster of a team that carries permissions is the group leader''s only: no Manage teams, team lead or church admin arm, since a seat on it hands out its permissions. The prayer team''s roster is the group leader''s and, for non-leads, the team lead''s only. Org resolved from auth.uid().';
 
 
 
@@ -2064,6 +2069,16 @@ CREATE OR REPLACE FUNCTION "public"."has_group_permission"("_group_id" "uuid", "
         and a.permission = _permission
         and a.org_id = public.app_current_org_id()
         and p.role <> 'pending'
+    )
+    or exists (
+      select 1 from public.team_permissions tp
+      join public.team_members tm on tm.team_id = tp.team_id and tm.org_id = tp.org_id
+      join public.profiles p on p.id = tm.profile_id and p.org_id = tm.org_id
+      where tm.profile_id = auth.uid()
+        and tp.group_id = _group_id
+        and tp.permission = _permission
+        and tp.org_id = public.app_current_org_id()
+        and p.role <> 'pending'
     );
 $$;
 
@@ -2071,7 +2086,7 @@ $$;
 ALTER FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") IS 'True when the caller (auth.uid()) is a non-pending leader of the group or holds the permission in it. Caller and org resolved from auth.uid() only. The only reader of group_member_permissions that decides access: every policy, definer function and app check asks this, so permissions a team carries for its members are added here and nowhere else.';
+COMMENT ON FUNCTION "public"."has_group_permission"("_group_id" "uuid", "_permission" "public"."group_permission") IS 'True when the caller (auth.uid()) is a non-pending leader of the group, holds the permission in it, or is on a team of the group that carries it. Caller and org resolved from auth.uid() only. The only reader of group_member_permissions and team_permissions that decides access: every policy, definer function and app check asks this.';
 
 
 
@@ -5759,15 +5774,22 @@ CREATE OR REPLACE FUNCTION "public"."role_change_on_team_delete"() RETURNS "trig
     AS $$
 declare
   _member record;
+  _permission record;
+  _carries boolean;
 begin
-  -- The rows the cascades are about to change, in the order the other two
-  -- triggers hold them, so an open seat or setting write finishes first.
+  -- The rows the cascades are about to change, in the order the other
+  -- triggers hold them, so an open seat, setting or team-permission write
+  -- finishes first. Rows before the group lock, always.
   perform 1 from public.team_members tm
   where tm.team_id = old.id and tm.org_id = old.org_id
   order by tm.profile_id
   for update;
   perform 1 from public.group_settings gs
   where gs.group_id = old.group_id and gs.org_id = old.org_id
+  for update;
+  perform 1 from public.team_permissions tp
+  where tp.team_id = old.id and tp.org_id = old.org_id
+  order by tp.permission
   for update;
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('public.role_changes:prayer_team:' || old.group_id::text, 0));
@@ -5782,6 +5804,26 @@ begin
       perform public.role_change_record(old.org_id, old.group_id, _member.profile_id, 'prayer_team_left', null, null);
     end loop;
   end if;
+  _carries := exists (
+    select 1 from public.team_permissions tp
+    where tp.team_id = old.id and tp.org_id = old.org_id);
+  if _carries then
+    for _member in
+      select tm.profile_id from public.team_members tm
+      where tm.team_id = old.id and tm.org_id = old.org_id
+      order by tm.profile_id
+    loop
+      perform public.role_change_record_team(old.org_id, old.group_id, old.id, _member.profile_id, 'team_left', null, null);
+    end loop;
+    for _permission in
+      select tp.permission from public.team_permissions tp
+      where tp.team_id = old.id and tp.org_id = old.org_id
+      order by tp.permission
+    loop
+      perform public.role_change_record_team(
+        old.org_id, old.group_id, old.id, null, 'team_permission_removed', _permission.permission, null);
+    end loop;
+  end if;
   return old;
 end;
 $$;
@@ -5790,7 +5832,7 @@ $$;
 ALTER FUNCTION "public"."role_change_on_team_delete"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."role_change_on_team_delete"() IS 'Trigger on teams: deleting a group''s prayer team records each of its members leaving it in role_changes, before the cascade removes them. Tenant anchor: the deleted row''s own org_id.';
+COMMENT ON FUNCTION "public"."role_change_on_team_delete"() IS 'Trigger on teams: deleting a group''s prayer team, or a team that carries permissions, records each of its members leaving it and each permission it loses in role_changes, before the cascades remove them. Tenant anchor: the deleted row''s own org_id.';
 
 
 
@@ -5825,6 +5867,16 @@ begin
     if _group is not null then
       perform public.role_change_record(old.org_id, _group, old.profile_id, 'prayer_team_left', null, null);
     end if;
+    _group := null;
+    select t.group_id into _group
+    from public.teams t
+    where t.id = old.team_id and t.org_id = old.org_id
+      and exists (
+        select 1 from public.team_permissions tp
+        where tp.team_id = t.id and tp.org_id = t.org_id);
+    if _group is not null then
+      perform public.role_change_record_team(old.org_id, _group, old.team_id, old.profile_id, 'team_left', null, null);
+    end if;
   end if;
   if tg_op <> 'DELETE' then
     _group := null;
@@ -5837,6 +5889,17 @@ begin
       perform public.role_change_record(new.org_id, _group, new.profile_id, 'prayer_team_joined', null,
         case when tg_op = 'INSERT' then new.assigned_by end);
     end if;
+    _group := null;
+    select t.group_id into _group
+    from public.teams t
+    where t.id = new.team_id and t.org_id = new.org_id
+      and exists (
+        select 1 from public.team_permissions tp
+        where tp.team_id = t.id and tp.org_id = t.org_id);
+    if _group is not null then
+      perform public.role_change_record_team(new.org_id, _group, new.team_id, new.profile_id, 'team_joined', null,
+        case when tg_op = 'INSERT' then new.assigned_by end);
+    end if;
   end if;
   return null;
 end;
@@ -5846,7 +5909,129 @@ $$;
 ALTER FUNCTION "public"."role_change_on_team_member"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."role_change_on_team_member"() IS 'Trigger on team_members: records joining or leaving a team that is its group''s prayer team in role_changes. Tenant anchor: the changed row''s own org_id; the group comes from the teams row of that org.';
+COMMENT ON FUNCTION "public"."role_change_on_team_member"() IS 'Trigger on team_members: records joining or leaving a team that is its group''s prayer team, and joining or leaving a team that carries permissions, in role_changes. Tenant anchor: the changed row''s own org_id; the group comes from the teams row of that org.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_on_team_permission"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _removed public.team_permissions[] := '{}';
+  _added public.team_permissions[] := '{}';
+  _team record;
+  _row public.team_permissions;
+  _member record;
+begin
+  if tg_op = 'INSERT' then
+    select coalesce(array_agg(
+      (n.org_id, n.team_id, n.group_id, n.permission, n.granted_by, n.granted_at)::public.team_permissions), '{}')
+    into _added from changed_new n;
+  elsif tg_op = 'DELETE' then
+    select coalesce(array_agg(
+      (o.org_id, o.team_id, o.group_id, o.permission, o.granted_by, o.granted_at)::public.team_permissions), '{}')
+    into _removed from changed_old o;
+  else
+    -- Deleting the giver's account clears granted_by, which changes no team's permissions.
+    select coalesce(array_agg(
+      (o.org_id, o.team_id, o.group_id, o.permission, o.granted_by, o.granted_at)::public.team_permissions), '{}')
+    into _removed from changed_old o
+    where not exists (
+      select 1 from changed_new n
+      where n.team_id = o.team_id and n.permission = o.permission
+        and n.group_id = o.group_id and n.org_id = o.org_id);
+    select coalesce(array_agg(
+      (n.org_id, n.team_id, n.group_id, n.permission, null, n.granted_at)::public.team_permissions), '{}')
+    into _added from changed_new n
+    where not exists (
+      select 1 from changed_old o
+      where o.team_id = n.team_id and o.permission = n.permission
+        and o.group_id = n.group_id and o.org_id = n.org_id);
+  end if;
+  if cardinality(_removed) = 0 and cardinality(_added) = 0 then
+    return null;
+  end if;
+
+  -- In group id order, like the seat trigger.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || g.group_id::text, 0))
+  from (
+    select distinct c.group_id from unnest(_removed || _added) c order by c.group_id
+  ) g;
+
+  for _team in
+    select c.org_id, c.team_id, c.group_id,
+      not exists (
+        select 1 from public.team_permissions k
+        where k.team_id = c.team_id and k.org_id = c.org_id
+      ) as was_last
+    from unnest(_removed) c
+    group by c.org_id, c.team_id, c.group_id
+    order by c.team_id
+  loop
+    foreach _row in array _removed loop
+      if _row.team_id = _team.team_id and _row.org_id = _team.org_id then
+        perform public.role_change_record_team(
+          _row.org_id, _row.group_id, _row.team_id, null, 'team_permission_removed', _row.permission, null);
+      end if;
+    end loop;
+    if _team.was_last then
+      for _member in
+        select tm.profile_id from public.team_members tm
+        where tm.team_id = _team.team_id and tm.org_id = _team.org_id
+        order by tm.profile_id
+      loop
+        perform public.role_change_record_team(
+          _team.org_id, _team.group_id, _team.team_id, _member.profile_id, 'team_left', null, null);
+      end loop;
+    end if;
+  end loop;
+
+  for _team in
+    select c.org_id, c.team_id, c.group_id,
+      (array_agg(c.granted_by order by c.permission))[1] as granted_by,
+      -- Every permission the team holds came with this statement.
+      not exists (
+        select 1 from public.team_permissions k
+        where k.team_id = c.team_id and k.org_id = c.org_id
+          and not exists (
+            select 1 from unnest(_added) a
+            where a.team_id = k.team_id and a.org_id = k.org_id and a.permission = k.permission)
+      ) and not exists (
+        select 1 from unnest(_removed) r
+        where r.team_id = c.team_id and r.org_id = c.org_id
+      ) as is_first
+    from unnest(_added) c
+    group by c.org_id, c.team_id, c.group_id
+    order by c.team_id
+  loop
+    foreach _row in array _added loop
+      if _row.team_id = _team.team_id and _row.org_id = _team.org_id then
+        perform public.role_change_record_team(
+          _row.org_id, _row.group_id, _row.team_id, null, 'team_permission_added', _row.permission, _row.granted_by);
+      end if;
+    end loop;
+    if _team.is_first then
+      for _member in
+        select tm.profile_id from public.team_members tm
+        where tm.team_id = _team.team_id and tm.org_id = _team.org_id
+        order by tm.profile_id
+      loop
+        perform public.role_change_record_team(
+          _team.org_id, _team.group_id, _team.team_id, _member.profile_id, 'team_joined', null, _team.granted_by);
+      end loop;
+    end if;
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_on_team_permission"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_on_team_permission"() IS 'Statement trigger on team_permissions: records each permission a team is given or loses in role_changes, and, when a team gets its first permission or loses its last, each of its members starting or stopping to get permissions from it. Tenant anchor: the changed rows'' own org_id; members are read within that org and team.';
 
 
 
@@ -5883,6 +6068,46 @@ ALTER FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid
 
 
 COMMENT ON FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") IS 'Writes one role_changes row; called only by the role_change triggers, with the changed row''s own org_id. Skips a change whose church, group or person is already deleted. The actor is auth.uid() when that is a profile of the org, else _recorded_actor when that is, else null.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_group_id" "uuid", "_team_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _actor uuid;
+  _team_name text;
+begin
+  -- A cascade from deleting the church, the group, the team or the person is
+  -- not a change of its own: deleting the team is recorded before it goes.
+  select t.name into _team_name
+  from public.teams t
+  where t.id = _team_id and t.org_id = _org_id and t.group_id = _group_id;
+  if _team_name is null
+     or not exists (select 1 from public.organizations o where o.id = _org_id)
+     or not exists (select 1 from public.groups g where g.id = _group_id and g.org_id = _org_id)
+     or (_profile_id is not null and not exists (
+       select 1 from public.profiles p where p.id = _profile_id and p.org_id = _org_id)) then
+    return;
+  end if;
+
+  select p.id into _actor
+  from public.profiles p
+  where p.org_id = _org_id and p.id in (auth.uid(), _recorded_actor)
+  order by (p.id = auth.uid()) desc
+  limit 1;
+
+  insert into public.role_changes (org_id, group_id, team_id, team_name, profile_id, actor_id, change, permission)
+  values (_org_id, _group_id, _team_id, _team_name, _profile_id, _actor, _change, _permission);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_group_id" "uuid", "_team_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_group_id" "uuid", "_team_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") IS 'Writes one role_changes row about a team; called only by the role_change triggers, with the changed row''s own org_id. _profile_id is null for a permission given to or taken from the team. Skips a change whose church, group, team or person is already deleted. The actor is auth.uid() when that is a profile of the org, else _recorded_actor when that is, else null.';
 
 
 
@@ -8018,19 +8243,26 @@ declare
   _group uuid;
 begin
   -- A missing team is the FK's to refuse; a team with no group predates the
-  -- group model and has nothing to check against.
+  -- group model and has nothing to check against. The lock waits out a move to
+  -- another group, whose prune cannot see this seat, and reads where it landed.
   select t.group_id into _group
   from public.teams t
-  where t.id = new.team_id and t.org_id = new.org_id;
+  where t.id = new.team_id and t.org_id = new.org_id
+  for share of t;
   if _group is null then
     return new;
   end if;
-  if not exists (
-    select 1 from public.group_members gm
-    where gm.group_id = _group
-      and gm.org_id = new.org_id
-      and gm.profile_id = new.profile_id
-  ) then
+  -- Shared with other seats, exclusive against a permission being given to
+  -- the team: the insert policy runs after this, so it sees a permission
+  -- committed while this waited.
+  perform pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('public.team_permissions:team:' || new.team_id::text, 0));
+  perform 1 from public.group_members gm
+  where gm.group_id = _group
+    and gm.org_id = new.org_id
+    and gm.profile_id = new.profile_id
+  for key share of gm;
+  if not found then
     raise exception 'team_members: profile % is not a member of the group that owns team %',
       new.profile_id, new.team_id
       using errcode = 'check_violation';
@@ -8062,6 +8294,56 @@ $$;
 
 
 ALTER FUNCTION "public"."team_moved_prunes_members"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."team_permissions_hold_team"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.team_permissions:team:' || new.team_id::text, 0));
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_permissions_hold_team"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_permissions_hold_team"() IS 'Trigger on team_permissions: takes the team''s advisory lock before a permission is given, the lock team_member_requires_group_membership() takes shared for a seat. Reads and writes no table.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."teams_permission_team_guard"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  -- The service role, and a cascade from deleting the group or the church, pass.
+  if auth.uid() is null
+     or not exists (
+       select 1 from public.team_permissions tp
+       where tp.team_id = old.id and tp.org_id = old.org_id)
+     or not exists (select 1 from public.groups g where g.id = old.group_id and g.org_id = old.org_id)
+     or not exists (select 1 from public.organizations o where o.id = old.org_id) then
+    return old;
+  end if;
+  if old.org_id = public.app_current_org_id()
+     and (public.is_group_leader(old.group_id) or public.is_admin()) then
+    return old;
+  end if;
+  raise exception 'only a group leader or a church admin deletes a team that carries permissions'
+    using errcode = 'TP001';
+end;
+$$;
+
+
+ALTER FUNCTION "public"."teams_permission_team_guard"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."teams_permission_team_guard"() IS 'Trigger on teams: refuses deleting a team that carries permissions (TP001) unless the caller leads its group or is a church admin. Tenant anchor: the deleted row''s own org_id, which must be the caller''s. The service role and a cascade from deleting the group or the church pass.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."touch_updated_at"() RETURNS "trigger"
@@ -8912,7 +9194,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_member_permissions" (
 ALTER TABLE "public"."group_member_permissions" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."group_member_permissions" IS 'A permission a leader gave one member of their group. Leaving the group removes it. Leaders hold every permission without a row here. Decide access only through has_group_permission().';
+COMMENT ON TABLE "public"."group_member_permissions" IS 'A permission a leader gave one member of their group. Leaving the group removes it. Leaders hold every permission without a row here, and a team can carry permissions for its members (team_permissions). Decide access only through has_group_permission().';
 
 
 
@@ -9727,20 +10009,24 @@ CREATE TABLE IF NOT EXISTS "public"."role_changes" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "group_id" "uuid" NOT NULL,
-    "profile_id" "uuid" NOT NULL,
+    "profile_id" "uuid",
     "actor_id" "uuid",
     "change" "text" NOT NULL,
     "permission" "public"."group_permission",
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
-    CONSTRAINT "role_changes_change_check" CHECK (("change" = ANY (ARRAY['leader_added'::"text", 'leader_removed'::"text", 'permission_added'::"text", 'permission_removed'::"text", 'prayer_team_joined'::"text", 'prayer_team_left'::"text"]))),
-    CONSTRAINT "role_changes_permission_check" CHECK ((("permission" IS NOT NULL) = ("change" = ANY (ARRAY['permission_added'::"text", 'permission_removed'::"text"]))))
+    "team_id" "uuid",
+    "team_name" "text",
+    CONSTRAINT "role_changes_change_check" CHECK (("change" = ANY (ARRAY['leader_added'::"text", 'leader_removed'::"text", 'permission_added'::"text", 'permission_removed'::"text", 'prayer_team_joined'::"text", 'prayer_team_left'::"text", 'team_permission_added'::"text", 'team_permission_removed'::"text", 'team_joined'::"text", 'team_left'::"text"]))),
+    CONSTRAINT "role_changes_permission_check" CHECK ((("permission" IS NOT NULL) = ("change" = ANY (ARRAY['permission_added'::"text", 'permission_removed'::"text", 'team_permission_added'::"text", 'team_permission_removed'::"text"])))),
+    CONSTRAINT "role_changes_profile_check" CHECK ((("profile_id" IS NULL) = ("change" = ANY (ARRAY['team_permission_added'::"text", 'team_permission_removed'::"text"])))),
+    CONSTRAINT "role_changes_team_name_check" CHECK ((("team_name" IS NOT NULL) = ("change" = ANY (ARRAY['team_permission_added'::"text", 'team_permission_removed'::"text", 'team_joined'::"text", 'team_left'::"text"]))))
 );
 
 
 ALTER TABLE "public"."role_changes" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."role_changes" IS 'One row each time someone becomes or stops being a group leader, gains or loses a permission, or joins or leaves a group''s prayer team. Written only by the role_change triggers on group_members, group_member_permissions, team_members, teams and group_settings; no client can write it. Church admins read it. Deleting the person or the group deletes its rows.';
+COMMENT ON TABLE "public"."role_changes" IS 'One row each time someone becomes or stops being a group leader, gains or loses a permission, joins or leaves a group''s prayer team, or starts or stops getting permissions from a team (team_joined, team_left), and each time a team is given or loses a permission (team_permission_added, team_permission_removed: no person, the team''s name kept). Written only by the role_change triggers on group_members, group_member_permissions, team_permissions, team_members, teams and group_settings; no client can write it. Church admins read it. Deleting the person or the group deletes its rows.';
 
 
 
@@ -10303,6 +10589,23 @@ COMMENT ON TABLE "public"."team_members" IS 'Membership of a team; is_leader mar
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."team_permissions" (
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "team_id" "uuid" NOT NULL,
+    "group_id" "uuid" NOT NULL,
+    "permission" "public"."group_permission" NOT NULL,
+    "granted_by" "uuid",
+    "granted_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."team_permissions" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."team_permissions" IS 'A permission a leader gave a team of their group: everyone on the team holds it while they are on it. Only a group leader writes it. Deleting the team removes it. Decide access only through has_group_permission().';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."teams" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "name" "text" NOT NULL,
@@ -10315,7 +10618,8 @@ CREATE TABLE IF NOT EXISTS "public"."teams" (
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "is_serving_role" boolean DEFAULT false NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
-    "group_id" "uuid" NOT NULL
+    "group_id" "uuid" NOT NULL,
+    CONSTRAINT "teams_name_not_blank" CHECK (("btrim"("name") <> ''::"text"))
 );
 
 
@@ -11058,6 +11362,11 @@ ALTER TABLE ONLY "public"."team_members"
 
 
 
+ALTER TABLE ONLY "public"."team_permissions"
+    ADD CONSTRAINT "team_permissions_pkey" PRIMARY KEY ("team_id", "permission");
+
+
+
 ALTER TABLE ONLY "public"."teams"
     ADD CONSTRAINT "teams_id_group_org_unique" UNIQUE ("id", "group_id", "org_id");
 
@@ -11758,6 +12067,14 @@ CREATE INDEX "team_members_team_id_idx" ON "public"."team_members" USING "btree"
 
 
 
+CREATE INDEX "team_permissions_group_idx" ON "public"."team_permissions" USING "btree" ("group_id", "permission");
+
+
+
+CREATE INDEX "team_permissions_org_id_idx" ON "public"."team_permissions" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "teams_group_id_idx" ON "public"."teams" USING "btree" ("group_id");
 
 
@@ -12070,6 +12387,26 @@ CREATE OR REPLACE TRIGGER "team_members_require_group_membership" BEFORE INSERT 
 
 
 CREATE OR REPLACE TRIGGER "team_members_role_change" AFTER INSERT OR DELETE OR UPDATE ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."role_change_on_team_member"();
+
+
+
+CREATE OR REPLACE TRIGGER "team_permissions_hold_team" BEFORE INSERT ON "public"."team_permissions" FOR EACH ROW EXECUTE FUNCTION "public"."team_permissions_hold_team"();
+
+
+
+CREATE OR REPLACE TRIGGER "team_permissions_role_change_delete" AFTER DELETE ON "public"."team_permissions" REFERENCING OLD TABLE AS "changed_old" FOR EACH STATEMENT EXECUTE FUNCTION "public"."role_change_on_team_permission"();
+
+
+
+CREATE OR REPLACE TRIGGER "team_permissions_role_change_insert" AFTER INSERT ON "public"."team_permissions" REFERENCING NEW TABLE AS "changed_new" FOR EACH STATEMENT EXECUTE FUNCTION "public"."role_change_on_team_permission"();
+
+
+
+CREATE OR REPLACE TRIGGER "team_permissions_role_change_update" AFTER UPDATE ON "public"."team_permissions" REFERENCING OLD TABLE AS "changed_old" NEW TABLE AS "changed_new" FOR EACH STATEMENT EXECUTE FUNCTION "public"."role_change_on_team_permission"();
+
+
+
+CREATE OR REPLACE TRIGGER "teams_permission_team_guard" BEFORE DELETE ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."teams_permission_team_guard"();
 
 
 
@@ -13285,6 +13622,21 @@ ALTER TABLE ONLY "public"."team_members"
 
 
 
+ALTER TABLE ONLY "public"."team_permissions"
+    ADD CONSTRAINT "team_permissions_granted_by_fkey" FOREIGN KEY ("granted_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."team_permissions"
+    ADD CONSTRAINT "team_permissions_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."team_permissions"
+    ADD CONSTRAINT "team_permissions_team_fkey" FOREIGN KEY ("team_id", "group_id", "org_id") REFERENCES "public"."teams"("id", "group_id", "org_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."teams"
     ADD CONSTRAINT "teams_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
 
@@ -13529,6 +13881,10 @@ CREATE POLICY "Group members and admins can view team members" ON "public"."team
 
 
 
+CREATE POLICY "Group members and admins can view team permissions" ON "public"."team_permissions" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_member"("group_id"))));
+
+
+
 CREATE POLICY "Group members and admins can view teams" ON "public"."teams" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (( SELECT "public"."is_admin"() AS "is_admin") OR "public"."is_group_member"("group_id"))));
 
 
@@ -13635,7 +13991,15 @@ CREATE POLICY "Leaders can give permissions" ON "public"."group_member_permissio
 
 
 
+CREATE POLICY "Leaders can give team permissions" ON "public"."team_permissions" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id") AND ("granted_by" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
 CREATE POLICY "Leaders can take permissions" ON "public"."group_member_permissions" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
+
+
+
+CREATE POLICY "Leaders can take team permissions" ON "public"."team_permissions" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND "public"."is_group_leader"("group_id")));
 
 
 
@@ -14453,6 +14817,10 @@ CREATE POLICY "org isolation" ON "public"."team_members" AS RESTRICTIVE TO "auth
 
 
 
+CREATE POLICY "org isolation" ON "public"."team_permissions" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."teams" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -14628,6 +14996,9 @@ ALTER TABLE "public"."suppers" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."team_members" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."team_permissions" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."teams" ENABLE ROW LEVEL SECURITY;
@@ -15397,8 +15768,18 @@ GRANT ALL ON FUNCTION "public"."role_change_on_team_member"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."role_change_on_team_permission"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_on_team_permission"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."role_change_record"("_org_id" "uuid", "_group_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_group_id" "uuid", "_team_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."role_change_record_team"("_org_id" "uuid", "_group_id" "uuid", "_team_id" "uuid", "_profile_id" "uuid", "_change" "text", "_permission" "public"."group_permission", "_recorded_actor" "uuid") TO "service_role";
 
 
 
@@ -15620,6 +16001,16 @@ GRANT ALL ON FUNCTION "public"."team_member_requires_group_membership"() TO "ser
 
 REVOKE ALL ON FUNCTION "public"."team_moved_prunes_members"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."team_moved_prunes_members"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."team_permissions_hold_team"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_permissions_hold_team"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."teams_permission_team_guard"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."teams_permission_team_guard"() TO "service_role";
 
 
 
@@ -16578,6 +16969,11 @@ GRANT UPDATE("length_minutes") ON TABLE "public"."suppers" TO "authenticated";
 GRANT ALL ON TABLE "public"."team_members" TO "anon";
 GRANT ALL ON TABLE "public"."team_members" TO "authenticated";
 GRANT ALL ON TABLE "public"."team_members" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN ON TABLE "public"."team_permissions" TO "authenticated";
+GRANT ALL ON TABLE "public"."team_permissions" TO "service_role";
 
 
 
