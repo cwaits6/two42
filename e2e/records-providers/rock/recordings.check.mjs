@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { FAKE_KEYS, fakeHost } from "../fake-config.mjs";
+import { describeRequest } from "../matching.mjs";
 import { answer, loadRecordings } from "../server.mjs";
 import { record } from "./record-rock.mjs";
 
@@ -28,14 +29,13 @@ function replay() {
   const fetcher = async (url, init = {}) => {
     const sent = new Headers(init.headers).get("authorization-token");
     const role = Object.keys(KEYS).find((name) => KEYS[name] === sent);
-    const reply = answer(providers, {
-      host: fakeHost("rock"),
+    const request = {
       method: (init.method ?? "GET").toUpperCase(),
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
-      key: sent === null ? undefined : (FAKE_KEYS[role] ?? sent),
-    });
-    if (!reply.matched) unanswered.push(reply.body.toString());
+    };
+    const reply = answer(providers, { host: fakeHost("rock"), ...request, key: sent === null ? undefined : (FAKE_KEYS[role] ?? sent) });
+    if (!reply.matched) unanswered.push(describeRequest(request));
     return new Response(reply.body, { status: reply.status, headers: { "content-type": reply.contentType } });
   };
   return { fetcher, unanswered };
@@ -43,7 +43,15 @@ function replay() {
 
 test("the recordings answer every call in the scenario, and recording them again changes nothing", async () => {
   const { fetcher, unanswered } = replay();
-  const result = await record({ baseUrl: BASE_URL, keys: KEYS, manifest, fetcher });
+  // The recorder stops at the first refused call, so name the unrecorded requests before its error.
+  const result = await record({ baseUrl: BASE_URL, keys: KEYS, manifest, fetcher }).catch((error) => {
+    if (unanswered.length === 0) throw error;
+    throw new Error(
+      `two42 made ${unanswered.length} request${unanswered.length === 1 ? "" : "s"} no recording answers:\n` +
+        unanswered.map((line) => `  ${line}`).join("\n"),
+      { cause: error },
+    );
+  });
   assert.deepEqual(unanswered, []);
   assert.deepEqual(result.problems, []);
   const again = Object.keys(result.written).filter((name) => name !== FIXTURE_FILE).sort();
