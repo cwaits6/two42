@@ -883,6 +883,15 @@ create function public.message_mentions_before_insert() returns trigger
   set search_path = ''
 as $$
 begin
+  -- Locks the message against message_delete(), which clears its mentions:
+  -- one that lands after the delete would stay on the emptied row.
+  perform 1 from public.messages m
+  where m.id = new.message_id and m.conversation_id = new.conversation_id and m.org_id = new.org_id
+    and m.deleted_at is null
+  for key share;
+  if not found then
+    raise exception 'no such message to mention someone in' using errcode = 'MS006';
+  end if;
   if not public.conversation_reader(new.conversation_id, new.profile_id) then
     raise exception 'only someone in the conversation can be mentioned' using errcode = 'MS004';
   end if;
@@ -891,7 +900,7 @@ end;
 $$;
 
 comment on function public.message_mentions_before_insert() is
-  'Trigger on message_mentions: refuses a person who can''t read the conversation (MS004), by conversation_reader(), which matches the person''s org_id to the conversation''s.';
+  'Trigger on message_mentions: the message must exist in the row''s conversation and not be deleted (MS006), and the person must be able to read the conversation (MS004), by conversation_reader(), which matches the person''s org_id to the conversation''s. Tenant anchor: the new row''s own org_id.';
 
 revoke execute on function public.message_mentions_before_insert() from public, anon, authenticated;
 
@@ -1309,7 +1318,7 @@ declare
   _as text;
   _keys text[];
 begin
-  select m.id, m.author_id, m.deleted_at, c.kind, c.group_id, c.team_id into _message
+  select m.id, m.conversation_id, m.author_id, m.deleted_at, c.kind, c.group_id, c.team_id into _message
   from public.messages m
   join public.conversations c on c.id = m.conversation_id and c.org_id = m.org_id
   where m.id = _message_id and m.org_id = _org
@@ -1327,6 +1336,11 @@ begin
       where r.message_id = _message_id and r.org_id = _org) then 'church_admin'
   end;
   if _as is null then
+    -- Someone who can't read the conversation is told what a missing id is
+    -- told, so the answer never says a message exists.
+    if not public.can_read_conversation(_message.conversation_id) then
+      raise exception 'no such message' using errcode = 'MS006';
+    end if;
     raise exception 'you can''t delete this message' using errcode = 'MS003';
   end if;
   if _message.deleted_at is not null then
@@ -1354,7 +1368,7 @@ end;
 $$;
 
 comment on function public.message_delete(uuid) is
-  'Deletes a message: the row stays with an empty body, and its photos, mentions and reactions go. Allowed for the author, a leader of the group in a group chat, a team lead in a team chat, and a church admin when the message has been reported (MS003 otherwise). Open reports on it close as deleted. Returns the photos'' storage keys, since the caller removes the files. Tenant anchor: auth.uid()''s own profile; the message must be in that org (MS006).';
+  'Deletes a message: the row stays with an empty body, and its photos, mentions and reactions go. Allowed for the author, a leader of the group in a group chat, a team lead in a team chat, and a church admin when the message has been reported (MS003 for anyone else who can read the conversation). Open reports on it close as deleted. Returns the photos'' storage keys, since the caller removes the files. Tenant anchor: auth.uid()''s own profile; the message must be in that org, and anyone refused must be able to read its conversation, or it is no such message (MS006).';
 
 revoke execute on function public.message_delete(uuid) from public, anon;
 grant execute on function public.message_delete(uuid) to authenticated;

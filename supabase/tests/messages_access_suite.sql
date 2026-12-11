@@ -14,7 +14,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(166);
+select plan(167);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -482,11 +482,11 @@ select is(pg_temp.attempt(pg_temp.fx('ann'), format('select public.report_dismis
 select is((select resolution from public.reported_messages where id = pg_temp.fx('r2')), 'dismissed', 'which closes it as dismissed');
 
 select is(pg_temp.ask(pg_temp.fx('out'), format('select public.message_delete(%L)', pg_temp.fx('m2'))),
-  'MS003', 'someone outside the group can''t delete a message in its chat');
+  'MS006', 'someone outside the group is told there is no such message, as for an id that names none');
 select is(pg_temp.ask(pg_temp.fx('bob'), format('select public.message_delete(%L)', pg_temp.fx('m2'))),
   'MS006', 'another church''s member can''t find it');
 select is(pg_temp.ask(pg_temp.fx('ann'), format('select public.message_delete(%L)', pg_temp.fx('m2'))),
-  'MS003', 'a church admin can''t delete a message nobody reported');
+  'MS006', 'nor is a church admin outside the chat, for a message nobody reported');
 select is(pg_temp.attempt(pg_temp.fx('ann'), format('select public.message_delete(%L)', pg_temp.fx('m1'))),
   'rows:1', 'a church admin deletes a reported message');
 select is(
@@ -498,6 +498,7 @@ select is(
   0, 'its reactions and mentions go with it');
 select is((select resolution from public.reported_messages where id = pg_temp.fx('r1')), 'deleted', 'and its open report closes as deleted');
 select is(pg_temp.react('lee', 'lee', 'm1', 'gc', '👍'), 'MS006', 'nobody reacts to a deleted message');
+select is(pg_temp.mention('mem', 'm1', 'gc', 'lee'), 'MS006', 'or mentions someone in one');
 select is(pg_temp.ask(pg_temp.fx('lee'), format('select public.message_report(%L, null)', pg_temp.fx('m1'))),
   'MS006', 'or reports one');
 select is(pg_temp.attempt(pg_temp.fx('lee'), format('select public.message_delete(%L)', pg_temp.fx('c1'))),

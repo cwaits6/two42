@@ -133,7 +133,11 @@ try {
     author_id: sender.id,
     body: "live delivery check",
   });
-  if (insertError) throw new Error(`the insert failed: ${insertError.message}`);
+  if (insertError) {
+    // A code means the database refused the row, so there is nothing to delete.
+    if (insertError.code) messageId = undefined;
+    throw new Error(`the insert failed: ${insertError.message}`);
+  }
 
   for (let waited = 0; !receivedAt && waited < 5000; waited += 20) await wait(20);
   const delay = receivedAt - sentAt;
@@ -154,7 +158,7 @@ try {
     const { error: deleteError } = await sender.client.rpc("message_delete", { _message_id: messageId });
     check(!deleteError, "the test message is deleted");
   }
-  // Only a setting this run changed is put back, so a change an admin makes meanwhile stands.
+  // Only a setting this run turned on is turned off again; a change made to it meanwhile is not kept.
   if (turnedOn) {
     const { data: restored, error: restoreError } = await admin.client
       .from("organizations")

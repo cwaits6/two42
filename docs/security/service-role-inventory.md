@@ -1924,7 +1924,7 @@ storage policies ask.
 | `message_reactions_broadcast()` | `message_reactions` insert, delete | broadcasts the message's id to `conversation:<id>` | the row's `org_id` and `conversation_id` |
 | `message_reactions_before_insert()` | `message_reactions` insert | refuses a message that is deleted or not in the row's conversation (`MS006`), under a lock that waits for a delete in progress | the new row's `org_id` |
 | `message_attachments_before_insert()` | `message_attachments` insert | requires the message, the key shape, a stored object the caller uploaded, and at most four photos | the new row's `org_id` |
-| `message_mentions_before_insert()` | `message_mentions` insert | refuses a person who can't read the conversation (`MS004`) | `conversation_reader()` |
+| `message_mentions_before_insert()` | `message_mentions` insert | refuses a message that is deleted or not in the row's conversation (`MS006`), under a lock that waits for a delete in progress, and a person who can't read the conversation (`MS004`) | the new row's `org_id`; `conversation_reader()` |
 | `conversation_members_broadcast_seen()` | `conversation_members` update of `last_read_at` | in a direct message only, broadcasts the person's id and the time | the row's `org_id` |
 
 The three broadcasting triggers are definer because no client role has an
@@ -1947,7 +1947,7 @@ off for the calls marked † (`MS001`).
 | `conversation_people(_conversation_id)` | someone in a direct message or chat | returns profile ids only |
 | `conversation_seen_at(_conversation_id)` | someone in a direct message | returns the other person's read point only; null for every other kind |
 | `message_edit(_message_id, _body)` † | the author | the message is theirs, in their org, not deleted; they can still post there |
-| `message_delete(_message_id)` | the author; a leader of the group in a group chat; a team lead in a team chat; a church admin when the message has been reported | the message is in the caller's org; returns the photos' keys |
+| `message_delete(_message_id)` | the author; a leader of the group in a group chat; a team lead in a team chat; a church admin when the message has been reported | the message is in the caller's org; anyone refused who can't read its conversation gets the answer a missing id gets (`MS006`); returns the photos' keys |
 | `message_report(_message_id, _note)` † | someone who can read the message and didn't write it | the message is in the caller's org and readable by them |
 | `report_dismiss(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org |
 | `reported_message_context(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org; returns the reported message and three either side |
