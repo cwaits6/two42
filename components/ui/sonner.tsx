@@ -9,8 +9,14 @@ import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon
 const TOAST_DURATION_MS = 10_000
 
 // Clears the sticky header, so a toast never covers a page's primary action
-// at the bottom of a phone screen or the menu button at the top.
-const BELOW_HEADER = { top: 80 }
+// at the bottom of a phone screen or the menu button at the top. The header
+// sits lower while the new-version bar is pinned above it.
+const BELOW_HEADER = { top: "calc(80px + var(--version-bar-height, 0px))" }
+
+// Sonner draws its buttons 24px tall in 12px type; these bring them up to the
+// touch-target and type floors, with ! for the same reason as the toast's.
+const TOAST_BUTTON =
+  "h-11! rounded-lg! px-4! text-base! font-semibold! focus-visible:ring-3! focus-visible:ring-ring/50!"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const theme = useScheme()
@@ -53,6 +59,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           // Sonner's own stylesheet is unlayered and sets 13px, so the type
           // scale has to win with !important to follow Settings → Text size.
           toast: "cn-toast text-base!",
+          actionButton: TOAST_BUTTON,
+          cancelButton: `${TOAST_BUTTON} bg-muted! text-foreground!`,
         },
       }}
       {...props}

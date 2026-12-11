@@ -166,7 +166,7 @@ Calendar also has two things for every member. A date in **List** that takes rep
 - **Church settings:** the web's sections as headings, in its order, each control saving as it changes: switch rows, **Who can add groups** and **Old prayer requests** as rows that check, and **Time zone** as a row that pushes a searchable list (the header's search bar), US zones first; picking one saves it and goes back. A prayer request period confirms in a system alert with the web's copy. A refused or zero-row save puts the control back and says so in a system alert; a success shows the web's sentence as a notice. A section whose read failed shows the failed state alone. The email sending domain and church records stay on the web.
 - Household choice is an action sheet of the church's households; a church with more than fits one will need a searchable list.
 
-To move a section into the app, give it an in-app `route` in `screens/churchAdmin/sections.ts` instead of its `web` path, add the route under `app/(member)/profile/admin/`, and add its flow steps to `.maestro/church-admin.yaml`.
+To move a section into the app, give it an in-app `route` in `screens/churchAdmin/sections.ts` instead of its `web` path, add the route under `app/(member)/profile/admin/`, and add its flow steps to one of the two church admin flows: `.maestro/church-admin.yaml` walks Requests, Members and the account pages, and `.maestro/church-admin-groups.yaml` walks Groups, Households, Usage and Church settings. Steps for a new section go in whichever is shorter, because each flow has to finish inside the time limit in `.maestro/run-flow.sh`.
 
 ## Native patterns
 

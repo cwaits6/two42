@@ -1,9 +1,11 @@
-import { CONTACT_EMAIL, GITHUB_URL } from "@/components/landing/sections";
+import { GITHUB_URL } from "@/components/landing/sections";
 import type { LegalDocument } from "./document";
 import { PRIVACY_EMAIL } from "./privacy";
 
 // Before editing, read docs/legal/README.md.
 
+// Fixed, unlike the Help address an install sets: these terms are two42's own.
+const CONTACT_EMAIL = "hello@two42.io";
 export const SECURITY_EMAIL = "security@two42.io";
 const AGPL_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
 

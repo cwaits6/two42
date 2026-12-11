@@ -53,6 +53,13 @@ describe("updateSession — public host and app host", () => {
     }
   });
 
+  it("answers the version check on the public host itself", async () => {
+    const res = await get("https://two42.io/api/version");
+    expect(res.status).not.toBe(308);
+    expect(res.status).not.toBe(404);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
   it("serves every path on the app host", async () => {
     const res = await get("https://app.two42.io/join/abc123");
     expect(res.status).not.toBe(308);

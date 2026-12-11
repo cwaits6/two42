@@ -20,6 +20,10 @@ sources:
   - "public/.well-known/security.txt"
   - "docs/legal/README.md"
   - "lib/version.ts"
+  - "lib/versionId.ts"
+  - "lib/versionCheck.ts"
+  - "components/layout/VersionCheck.tsx"
+  - "app/api/version/route.ts"
   - "docs-site/scripts/build-versions.mjs"
   - "docs-site/lib/versions.ts"
   - "docs-site/components/site-footer.tsx"
@@ -74,6 +78,21 @@ A browser the iPhone app signed in checks its session with Supabase Auth on ever
 
 `vercel.json` sets the framework to Next.js and the Vercel region to `pdx1`. It and `docs-site/vercel.json` also turn off Vercel's deployments from git (`git.deploymentEnabled: false`), because this repository deploys from GitHub Actions instead. To let Vercel deploy each push for you, delete the `git` block from both files.
 
+### After a deploy
+
+A tab left open keeps running the build it loaded. Each open tab asks `/api/version` which build is live when the person comes back to it, and about every 10 minutes while it stays in view. When the answer is a different build:
+
+1. A message says "A new version of two42 is available", with **Refresh** and **Dismiss**.
+2. After **Dismiss**, a bar with **Refresh** stays at the top of every page.
+3. The next link the person follows inside the app loads the page in full, on the new build.
+
+The page never reloads by itself, so nobody loses a form they are part-way through. A check that fails, as when the person is offline, shows nothing.
+
+This works on any host. Each build carries an id: `APP_VERSION_ID` when you set it for the build, else the deployment id when Vercel runs the build, else the commit it was built from, else Next.js's own build id ([Build values](/docs/run/environment#build-values)). `/api/version` returns only that id, to anyone, and reads no database. Two things follow:
+
+- Building the same commit again, for example after changing only a host variable, gives the same id, so no tab is prompted. Set a different `APP_VERSION_ID` for that build if it should be. A build Vercel runs itself is the exception: every deployment there has its own id, so each one prompts open tabs unless the builds share an `APP_VERSION_ID`.
+- With more than one server behind one address, build once and run that build on all of them. Servers built separately from a folder with no git checkout and no `APP_VERSION_ID` each get their own id, and tabs would be prompted as requests move between them.
+
 ### One host or two
 
 By default one host serves everything: the landing page, Privacy and Terms, and the app. Leave `NEXT_PUBLIC_LANDING_URL` unset for that.
@@ -84,7 +103,7 @@ The hosted service splits them. `two42.io` serves only the public pages, and the
 - `NEXT_PUBLIC_LANDING_URL` to the public origin, such as `https://your.domain`;
 - the `SITE_URL` function secret, and the Supabase Auth Site URL and redirect URLs, to the app's origin.
 
-On the public host, `/`, `/privacy`, `/terms` and the files they load are served. Every other path answers a permanent redirect (308) to the same path and query on the app host, so links sent before the move, such as invite links, calendar feeds and sign-in links, keep working. Sign-in cookies belong to the app host only, so everyone signs in once more after the move.
+On the public host, `/`, `/privacy`, `/terms`, the files they load and the version check at `/api/version` are served. Every other path answers a permanent redirect (308) to the same path and query on the app host, so links sent before the move, such as invite links, calendar feeds and sign-in links, keep working. Sign-in cookies belong to the app host only, so everyone signs in once more after the move.
 
 Both values are built into the app, so set them before the build that should use them.
 
@@ -94,7 +113,7 @@ Keep two copies of the prayer keys outside the host. Prayer request text sealed 
 
 ## Add the first church admin
 
-The migrations create one church with one group. Approve your own email in the SQL editor, as a church admin:
+On a fresh database, the migrations create one church with one group. A church added later from `/platform` starts with no groups, and its first church admin adds them ([Add a church](/docs/run/add-a-church#add-a-church)). Approve your own email in the SQL editor, as a church admin:
 
 ```sql
 insert into public.access_requests (org_id, name, email, status, reviewed_at, approved_role)
@@ -210,7 +229,8 @@ Before offering your install to others, replace:
 
 - the two42 name and the files in `public/brand/` ([`TRADEMARK.md`](https://github.com/cwaits6/two42/blob/main/TRADEMARK.md));
 - the security contact in [`SECURITY.md`](https://github.com/cwaits6/two42/blob/main/SECURITY.md) and `public/.well-known/security.txt`;
-- the GitHub and contact links in `components/landing/sections.ts`;
+- the GitHub links in `components/landing/sections.ts`;
+- the Help address, with `SUPPORT_EMAIL` ([Environment variables](/docs/run/environment#site));
 - the docs site's address, `PRODUCTION_DOCS_URL` in `docs-site/lib/build-info.mjs`, the only address whose robots.txt allows crawling;
 - the Privacy and Terms links in the docs site's footer (`docs-site/components/site-footer.tsx`), which point at two42.io;
 - the `/privacy` and `/terms` pages, whose text in `components/legal/privacy.ts` and `terms.ts` describes the hosted service at two42.io and names its operator ([`docs/legal/README.md`](https://github.com/cwaits6/two42/blob/main/docs/legal/README.md)).

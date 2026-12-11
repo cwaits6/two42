@@ -139,6 +139,8 @@ described in [`scripts/README.md`](./scripts/README.md).
 | `SUPABASE_SECRET_KEY` | yes | The secret (service role) key. Server only; it bypasses row-level security |
 | `NEXT_PUBLIC_SITE_URL` | yes | The app's origin. Requests for any other host get a 404, except the `NEXT_PUBLIC_LANDING_URL` host, `localhost`, `127.0.0.1` and `*.vercel.app`; emailed links are built on it too ([`docs/security/domains.md`](./docs/security/domains.md)) |
 | `NEXT_PUBLIC_LANDING_URL` | no | A second origin that serves only the landing page, Privacy and Terms, and answers every other path with a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. Unset, one host serves everything |
+| `SUPPORT_EMAIL` | no | Where the Help link in the account menu and on Settings, and the Contact links on signed-out pages, send mail. A plain address; anything else is ignored. Default `hello@two42.io` |
+| `APP_VERSION_ID` | no | Read by the build, not the running app. Names the build, so a tab left open on an older one offers **Refresh**. Unset, the build uses the commit it was made from, or Next's own build id outside a git checkout |
 | `NEXT_PUBLIC_STAGING` | no | `1` on a staging deployment: a "Staging" banner on every page and `X-Robots-Tag: noindex` |
 | `SERVING_LINK_SECRET` | yes | HMAC key for the serving links that act straight from an email. Use the same value in the edge function secrets |
 | `PRAYER_BODY_KEY` | yes | Seals and opens prayer request text: 32 random bytes in base64. Without it the prayer page, Home's prayer section, account download and account deletion fail ([`docs/security/prayer-encryption.md`](./docs/security/prayer-encryption.md)) |
@@ -149,7 +151,7 @@ described in [`scripts/README.md`](./scripts/README.md).
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | no | Address suggestions and event maps ([setup](#event-locations)). Empty or unset leaves them out; any other value loads Google Maps with it |
 | `SERVING_LINK_MODE` | no | `signed` (default) lets serving email links act without signing in; `login` sends people through sign-in. A group's own setting overrides it |
 | `NEXT_PUBLIC_TIME_ZONE` | no | Zone used when a church's own time zone cannot be read. Default `America/New_York` |
-| `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_DESCRIPTION`, `NEXT_PUBLIC_COLOR_PRIMARY`, `NEXT_PUBLIC_COLOR_PRIMARY_LIGHT`, `NEXT_PUBLIC_COLOR_ACCENT`, `NEXT_PUBLIC_COLOR_WARM`, `NEXT_PUBLIC_COLOR_BG_LIGHT`, `NEXT_PUBLIC_COLOR_BG_MUTED` | no | Fallbacks used when a church's branding row is empty. A church's name, logo and accent color are set per church by an operator |
+| `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_DESCRIPTION`, `NEXT_PUBLIC_COLOR_PRIMARY`, `NEXT_PUBLIC_COLOR_PRIMARY_LIGHT`, `NEXT_PUBLIC_COLOR_ACCENT`, `NEXT_PUBLIC_COLOR_WARM`, `NEXT_PUBLIC_COLOR_BG_LIGHT`, `NEXT_PUBLIC_COLOR_BG_MUTED` | no | Fallbacks used when a church's branding row is empty. A church's name and accent color are set per church by an operator |
 | `ORG_EMAIL_DOMAIN_CAP` | no | Platform-wide cap on claimed custom sending domains. Default 8 |
 | `THIRD_PARTY_PAGE_VIEWS` | no | `on` also loads the hosting provider's page-view script, which is sent route patterns only. Unset keeps only the app's own usage counts |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` | no | OpenTelemetry tracing to any OTLP/HTTP receiver. Unset turns tracing off. Spans hold timings, route patterns and status codes, never a real page address, query value or error text; a span for an outgoing request keeps the server it called: see [`docs/security/logging.md`](docs/security/logging.md) |
@@ -283,8 +285,10 @@ them. Set the two prayer keys, deploy, apply the migrations, then run
 ("Converting existing rows"). Once that release's migration is applied, do not
 roll the app back to a build from before it; see "Rolling back" there.
 
-**The first church admin.** The migrations create one church with one group.
-Approve your own email in the SQL editor, as a church admin:
+**The first church admin.** On a fresh database the migrations create one
+church with one group. A church added later from `/platform` starts with no
+groups; its first church admin adds them. Approve your own email in the SQL
+editor, as a church admin:
 
 ```sql
 insert into public.access_requests (org_id, name, email, status, reviewed_at, approved_role)
@@ -295,8 +299,8 @@ Then, under Authentication → Users, add a user with that email and a password,
 with auto-confirm on. The sign-up trigger creates your profile as a church
 admin, and you can sign in at `/login`. Without the approved request first,
 the user creation fails with `signup rejected: no approved access request or
-invite`. To rename the church, set its logo and accent color, or add more
-churches, make your account an operator and open `/platform`:
+invite`. To rename the church, set its accent color and reply-to address, or
+add more churches, make your account an operator and open `/platform`:
 
 ```sql
 insert into public.platform_admins (profile_id) values ('<your auth user id>');
@@ -305,8 +309,9 @@ insert into public.platform_admins (profile_id) values ('<your auth user id>');
 **Make it yours.** Before offering your install to others, replace the two42
 name and the files in `public/brand/` ([`TRADEMARK.md`](./TRADEMARK.md)), the
 security contact in [`SECURITY.md`](./SECURITY.md) and
-`public/.well-known/security.txt`, the GitHub and contact links in
-`components/landing/sections.ts`, and the `/privacy` and `/terms` pages, whose
+`public/.well-known/security.txt`, the GitHub links in
+`components/landing/sections.ts`, the Help address (`SUPPORT_EMAIL`), and the
+`/privacy` and `/terms` pages, whose
 text in `components/legal/privacy.ts` and `terms.ts` describes the hosted
 service at two42.io and names its operator
 ([`docs/legal/README.md`](./docs/legal/README.md)).

@@ -2,6 +2,8 @@ import { normalizeHost } from "@/lib/org";
 
 const PUBLIC_PAGES = new Set(["/", "/privacy", "/terms"]);
 
+const VERSION_PATH = "/api/version";
+
 // Files the public pages load: icons, images under public/, robots.txt and
 // .well-known/security.txt. Named one by one because a route such as
 // /api/calendar/feed.ics also ends in an extension and must move.
@@ -10,6 +12,9 @@ const PUBLIC_FILE = /\.(?:ico|png|svg|jpe?g|gif|webp|avif|woff2?|txt|webmanifest
 /** True for the pages the public host serves and the files they load. */
 export function isPublicPagePath(pathname: string): boolean {
   if (PUBLIC_PAGES.has(pathname)) return true;
+  // The public pages ask it too, and a fetch cannot follow a redirect to
+  // another host.
+  if (pathname === VERSION_PATH) return true;
   if (pathname.startsWith("/api/")) return false;
   if (pathname.startsWith("/_next/") || pathname.startsWith("/_vercel/")) return true;
   return PUBLIC_FILE.test(pathname);

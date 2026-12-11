@@ -35,7 +35,7 @@ export function Header() {
     <header
       // The bar rises above the overlay layer (z-50) only while its own drawer
       // is open, so it never covers another sheet or dialog.
-      className={`sticky top-0 w-full border-b border-border transition-all duration-300 ${
+      className={`sticky top-[var(--version-bar-height,0px)] w-full border-b border-border transition-all duration-300 ${
         drawerOpen ? "z-[60]" : "z-50"
       } ${account ? "md:hidden" : ""} ${scrolled ? "bg-background/95 backdrop-blur shadow-sm" : "bg-background"}`}
     >
@@ -90,7 +90,7 @@ function MenuDrawer({
         Menu
       </SheetTrigger>
       {/* The bar covers the drawer's top edge, so the built-in close button would sit under it. */}
-      <SheetContent side="right" showCloseButton={false} className="w-[300px] gap-0 pt-[4.25rem]">
+      <SheetContent side="right" showCloseButton={false} className="w-[300px] gap-0 pt-[calc(4.25rem+var(--version-bar-height,0px))]">
         <SheetTitle className="sr-only">Menu</SheetTitle>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <FrameNav account={account} onNavigate={close} />

@@ -78,7 +78,11 @@ export async function PATCH(request: Request, { params }: Params) {
   return NextResponse.json<PrayerRequestSaved>({ ok: true });
 }
 
-/** Deletes a request, for its author or whoever the database says moderates it. */
+/**
+ * Deletes a request, for its author or whoever moderates a whole-group one.
+ * `can_moderate` is also true for the prayer team's lead on a prayer-team
+ * request, who may delete its comments but not the request.
+ */
 export async function DELETE(_request: Request, { params }: Params) {
   const { groupId, requestId } = await params;
   const writer = await prayerWriter(groupId);
@@ -87,7 +91,9 @@ export async function DELETE(_request: Request, { params }: Params) {
 
   const { data: row, error } = await readPrayerRequest(writer, groupId, requestId);
   if (error) return failed("delete read", error);
-  if (!row || (!row.can_moderate && !wroteRequest(writer, row))) return notFound();
+  if (!row) return notFound();
+  const moderates = row.can_moderate && row.audience === "group";
+  if (!moderates && !wroteRequest(writer, row)) return notFound();
 
   const service = await createServiceClient();
   const { data: deleted, error: deleteError } = await service

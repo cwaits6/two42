@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { StagingBanner } from "@/components/layout/StagingBanner";
+import { VersionCheck } from "@/components/layout/VersionCheck";
 import { AppShell } from "@/components/layout/AppShell";
 import { SidebarProvider } from "@/components/layout/SidebarContext";
 import { buildAccount } from "@/components/layout/account";
@@ -14,6 +15,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { siteConfig } from "@/lib/config";
+import { getVersionId } from "@/lib/versionId";
 import { linkPreviewMetadata } from "@/lib/linkPreview";
 import { getRequestBranding } from "@/lib/branding";
 import { DISPLAY_PREFS_SCRIPT } from "@/lib/appearance";
@@ -227,6 +229,7 @@ export default async function RootLayout({
       </head>
       <body className={`${fraunces.variable} ${inter.variable} ${jetbrainsMono.variable} antialiased min-h-screen flex flex-col`}>
         <StagingBanner />
+        <VersionCheck versionId={getVersionId()} />
         <GroupProvider
           memberships={memberships}
           discoveryOn={discoveryOn}

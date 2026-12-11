@@ -15,7 +15,7 @@ export function Sidebar({ account }: { account: Account }) {
 
   return (
     <aside
-      className={`sticky top-0 hidden h-dvh shrink-0 flex-col self-start border-r border-border bg-card transition-all duration-200 md:flex ${
+      className={`sticky top-[var(--version-bar-height,0px)] hidden h-[calc(100dvh-var(--version-bar-height,0px))] shrink-0 flex-col self-start border-r border-border bg-card transition-all duration-200 md:flex ${
         collapsed ? "w-[72px]" : "w-60"
       }`}
     >
