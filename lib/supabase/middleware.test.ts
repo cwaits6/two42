@@ -219,6 +219,13 @@ describe("legacy group routes and the group cookie", () => {
     expect(location(await updateSession(get("/give-thanks")))).toBeNull();
   });
 
+  it("lets a signed-out tab ask which version is live", async () => {
+    getClaims.mockResolvedValue({ data: null });
+    const res = await updateSession(get("/api/version"));
+    expect(location(res)).toBeNull();
+    expect(res.status).toBe(200);
+  });
+
   it("passes a bearer request with no cookies through to the API for the route to check", async () => {
     const req = new NextRequest("https://two42.io/api/profile", {
       headers: { host: "two42.io", authorization: "Bearer token" },
@@ -321,6 +328,7 @@ describe("legacy group routes and the group cookie", () => {
     for (const path of [
       "/profile/setup",
       "/api/profile/resolve-family",
+      "/api/version",
       "/update-password",
       "/setup-account",
       `/join/${Z}`,

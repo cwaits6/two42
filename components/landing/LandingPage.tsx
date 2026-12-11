@@ -2,7 +2,8 @@ import { getImageProps } from "next/image";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { HeroWindow } from "./HeroWindow";
-import { CONTACT_EMAIL, SELF_HOST_URL } from "./sections";
+import { supportEmail } from "@/lib/config";
+import { SELF_HOST_URL } from "./sections";
 import SHOTS from "./shots.json";
 
 const WRAP = "mx-auto w-full max-w-[78rem] px-5 md:px-8";
@@ -204,6 +205,7 @@ const NOTES = [
 ];
 
 export function LandingPage() {
+  const contactEmail = supportEmail();
   return (
     <div className="flex flex-col text-lg leading-normal selection:bg-brand-accent selection:text-accent-foreground">
       <section
@@ -226,7 +228,7 @@ export function LandingPage() {
               size="lg"
               className="h-14 rounded-xl px-7 text-lg font-semibold"
               nativeButton={false}
-              render={<a href={`mailto:${CONTACT_EMAIL}`} />}
+              render={<a href={`mailto:${contactEmail}`} />}
             >
               Ask about the pilot
             </Button>
@@ -307,11 +309,11 @@ export function LandingPage() {
               size="lg"
               className="h-14 rounded-xl bg-background px-7 text-lg font-semibold text-foreground hover:bg-card"
               nativeButton={false}
-              render={<a href={`mailto:${CONTACT_EMAIL}`} />}
+              render={<a href={`mailto:${contactEmail}`} />}
             >
               Email us
             </Button>
-            <span className="text-lg font-medium">{CONTACT_EMAIL}</span>
+            <span className="text-lg font-medium">{contactEmail}</span>
           </div>
         </div>
       </section>

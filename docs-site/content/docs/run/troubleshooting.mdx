@@ -20,7 +20,21 @@ Set `NEXT_PUBLIC_SITE_URL` to your production origin and redeploy. Both values a
 
 ## Every page on the public host redirects to the app
 
-With `NEXT_PUBLIC_LANDING_URL` set, only `/`, `/privacy` and `/terms` stay on that host; every other path answers a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. That is expected. If `/` redirects too, or the app host shows 404, the two values are swapped, or the app host is not attached to the project.
+With `NEXT_PUBLIC_LANDING_URL` set, only `/`, `/privacy`, `/terms` and the version check at `/api/version` stay on that host; every other path answers a 308 to the same path on `NEXT_PUBLIC_SITE_URL`. That is expected. If `/` redirects too, or the app host shows 404, the two values are swapped, or the app host is not attached to the project.
+
+## People are told a new version is available when nothing was deployed
+
+Every open tab compares the build it loaded with the one `/api/version` names ([After a deploy](/docs/run/deploy#after-a-deploy)). The message shows whenever the two differ, so it appears with no deploy when the servers behind one address run builds with different ids. That happens when each server builds for itself from a folder with no git checkout and no `APP_VERSION_ID`: each build then gets its own Next.js build id.
+
+Build once and run that build on every server, or set the same `APP_VERSION_ID` for every build of one release.
+
+## Nobody is told about a new version after a deploy
+
+The id did not change. A build of the same commit has the same id as the last one, as when only a host variable changed. Set a different `APP_VERSION_ID` for the build. A tab also has to be able to reach `/api/version`: open it in a browser, and expect `{"id":"…"}` with the new build's id.
+
+## Help opens an email to the wrong address
+
+**Help** in the account menu and on Settings, and **Contact** on signed-out pages, use `SUPPORT_EMAIL`, and `hello@two42.io` when it is unset. A value that is not a plain address, such as `Help <help@your.domain>`, is ignored and the default is used. Set a plain address in the host's environment and restart or redeploy the app.
 
 ## The staging deploy fails at "Check staging refuses a signed-out request"
 

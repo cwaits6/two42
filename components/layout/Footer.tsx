@@ -1,16 +1,16 @@
 import Link from "next/link";
-import { CONTACT_EMAIL, GITHUB_URL, SELF_HOST_URL } from "@/components/landing/sections";
+import { GITHUB_URL, SELF_HOST_URL } from "@/components/landing/sections";
+import { supportEmail } from "@/lib/config";
 import { APP_VERSION } from "@/lib/version";
 
-const LINKS = [
-  { href: GITHUB_URL, label: "GitHub" },
-  { href: SELF_HOST_URL, label: "Self-host guide" },
-  { href: "/privacy", label: "Privacy" },
-  { href: "/terms", label: "Terms" },
-  { href: `mailto:${CONTACT_EMAIL}`, label: "Contact" },
-];
-
 export function Footer() {
+  const links = [
+    { href: GITHUB_URL, label: "GitHub" },
+    { href: SELF_HOST_URL, label: "Self-host guide" },
+    { href: "/privacy", label: "Privacy" },
+    { href: "/terms", label: "Terms" },
+    { href: `mailto:${supportEmail()}`, label: "Contact" },
+  ];
   return (
     <footer className="mt-auto bg-brand-navy text-brand-on-navy">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-5 px-6 py-9">
@@ -18,7 +18,7 @@ export function Footer() {
           two<span className="text-brand-accent">42</span>
         </span>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1">
-          {LINKS.map((link) => (
+          {links.map((link) => (
             <Link
               key={link.label}
               href={link.href}

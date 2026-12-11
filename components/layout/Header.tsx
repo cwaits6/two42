@@ -35,7 +35,7 @@ export function Header() {
     <header
       // The bar rises above the overlay layer (z-50) only while its own drawer
       // is open, so it never covers another sheet or dialog.
-      className={`sticky top-0 w-full border-b border-border transition-all duration-300 ${
+      className={`sticky top-[var(--version-bar-height,0px)] w-full border-b border-border transition-all duration-300 ${
         drawerOpen ? "z-[60]" : "z-50"
       } ${account ? "md:hidden" : ""} ${scrolled ? "bg-background/95 backdrop-blur shadow-sm" : "bg-background"}`}
     >
