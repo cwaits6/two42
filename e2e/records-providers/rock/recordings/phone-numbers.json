@@ -1,0 +1,121 @@
+{
+  "provider": "rock",
+  "rockVersion": "stand-in",
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "exchanges": [
+    {
+      "name": "connect-2",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 1
+    },
+    {
+      "name": "refresh-first-4",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$select": "ModifiedDateTime",
+        "$orderby": "ModifiedDateTime desc",
+        "$top": "1"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "ModifiedDateTime": "2030-01-01T12:01:21"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-11",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$filter": "PersonId eq 326 or PersonId eq 329 or PersonId eq 350 or PersonId eq 353 or PersonId eq 356 or PersonId eq 358",
+        "$select": "PersonId,Number,CountryCode,IsUnlisted,NumberTypeValueId",
+        "$top": "60"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "PersonId": 326,
+          "Number": "6025550143",
+          "CountryCode": "1",
+          "IsUnlisted": false,
+          "NumberTypeValueId": 306
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-again-6",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$filter": "ModifiedDateTime ge datetime'2030-01-01T12:01:21'",
+        "$select": "PersonId,Id,ModifiedDateTime",
+        "$orderby": "ModifiedDateTime,Id",
+        "$top": "500"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "PersonId": 326,
+          "Id": 381,
+          "ModifiedDateTime": "2030-01-01T12:01:21"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-again-9",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$filter": "PersonId eq 326 or PersonId eq 329",
+        "$select": "PersonId,Number,CountryCode,IsUnlisted,NumberTypeValueId",
+        "$top": "20"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "PersonId": 326,
+          "Number": "6025550143",
+          "CountryCode": "1",
+          "IsUnlisted": false,
+          "NumberTypeValueId": 306
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-2",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/PhoneNumbers",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

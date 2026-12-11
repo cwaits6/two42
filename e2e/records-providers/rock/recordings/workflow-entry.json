@@ -1,0 +1,37 @@
+{
+  "provider": "rock",
+  "rockVersion": "stand-in",
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "exchanges": [
+    {
+      "name": "checkDestination-2",
+      "key": "write",
+      "method": "POST",
+      "path": "/api/Workflows/WorkflowEntry/0",
+      "query": {},
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": null
+    },
+    {
+      "name": "send-1",
+      "key": "write",
+      "method": "POST",
+      "path": "/api/Workflows/WorkflowEntry/388",
+      "query": {
+        "FirstName": "Ottoline",
+        "LastName": "Pennywhistle",
+        "Email": "ottoline.pennywhistle@example.test",
+        "Phone": "+16025550198"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": {
+        "Id": 407,
+        "Guid": "e10a72ff-bee0-4274-b7f5-ea078a7f3880",
+        "ModifiedDateTime": "2030-01-01T12:01:47",
+        "WorkflowTypeId": 388
+      }
+    }
+  ]
+}

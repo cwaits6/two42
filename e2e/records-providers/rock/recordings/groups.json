@@ -1,0 +1,78 @@
+{
+  "provider": "rock",
+  "rockVersion": "stand-in",
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "exchanges": [
+    {
+      "name": "connect-4",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/Groups",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [],
+      "dropped": 1
+    },
+    {
+      "name": "refresh-first-7",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/Groups",
+      "query": {
+        "$expand": "GroupLocations",
+        "$filter": "Id eq 327 or Id eq 351 or Id eq 354 or Id eq 359",
+        "$select": "Id,GroupLocations/LocationId,GroupLocations/GroupLocationTypeValueId,GroupLocations/IsMailingLocation",
+        "$top": "4"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 327,
+          "GroupLocations": []
+        },
+        {
+          "Id": 351,
+          "GroupLocations": [
+            {
+              "LocationId": 382,
+              "GroupLocationTypeValueId": 308,
+              "IsMailingLocation": false
+            },
+            {
+              "LocationId": 384,
+              "GroupLocationTypeValueId": 308,
+              "IsMailingLocation": true
+            }
+          ]
+        },
+        {
+          "Id": 354,
+          "GroupLocations": []
+        },
+        {
+          "Id": 359,
+          "GroupLocations": []
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-4",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/Groups",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

@@ -4,7 +4,8 @@ name: Rock runner proof
 # Server Developer, Rock's own installer), then turns it into the known test
 # church the church records tests read: Rock's sample data as background, the
 # named fixtures in e2e/records-providers/rock/fixtures.mjs, a read key and a
-# write key. The job summary records each step's duration, the versions
+# write key. It then records what that Rock answers two42, for the fake records
+# server the pull request tests read. The job summary records each step's duration, the versions
 # installed, the fixtures read back and what each key was allowed. Every
 # credential is generated inside the run and dies with the runner, so the
 # workflow needs no secrets. The seed refuses any Rock that is not on the
@@ -183,6 +184,29 @@ jobs:
             Add-ProofFact -Name ROCK_PROOF_CHECK -Value $(if ($LASTEXITCODE -eq 0) { 'all as expected' } else { 'not as expected, see below' })
             Assert-NativeSuccess -What 'The check'
           }
+
+      # Makes every call the church records specs cause, through two42's own
+      # Rock code, and keeps what Rock answered about the test church. The
+      # recorder refuses to write a file holding a key or this machine's address.
+      - name: Record what Rock answers two42
+        timeout-minutes: 15
+        run: |
+          Import-Module "./$env:ROCK_PROOF_SCRIPTS/RockProof.psm1"
+          Invoke-ProofStep 'Record what Rock answers two42' {
+            node "$env:ROCK_PROOF_SCRIPTS/record-rock.mjs"
+            Add-ProofFact -Name ROCK_PROOF_RECORDINGS -Value $(if ($LASTEXITCODE -eq 0) { 'recorded' } else { 'not as expected, see below' })
+            Assert-NativeSuccess -What 'The recording'
+          }
+
+      # What e2e/records-providers/rock/recordings/ is replaced with: answers
+      # about the fixtures only, with no key, header or address.
+      - name: Upload the recordings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rock-recordings
+          path: ${{ runner.temp }}/rock-recordings/
+          if-no-files-found: error
+          retention-days: 7
 
       # The fixture file carries names and ids and no key.
       - name: Upload the fixture file

@@ -65,6 +65,7 @@ name and what makes it the case it is. Tests find a fixture by its key.
 | A deceased person | `deceasedPerson` |
 | Two people with the same name | `sameNameA`, `sameNameB` |
 | An unlisted phone number | `unlistedMobile`, beside `listedHome`, both on `unlistedPhonePerson` |
+| A listed mobile number | `listedMobile`, on `coupleSpouseA` |
 | A mailing location that differs from the home location | `homeAddress`, `mailingAddress`, both on `twoAddressFamily` |
 | A person who moves between families | `movedPerson`, from `movedFromFamily` to `movedToFamily` |
 | A household split across two families | `splitHouseholdChild`, in `splitFamilyA` and `splitFamilyB` |

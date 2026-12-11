@@ -128,6 +128,7 @@ export const COUPLE = { spouses: ["coupleSpouseA", "coupleSpouseB"], anniversary
 export const PHONES = [
   { key: "unlistedMobile", person: "unlistedPhonePerson", type: "mobilePhone", number: "6025550141", unlisted: true },
   { key: "listedHome", person: "unlistedPhonePerson", type: "homePhone", number: "6025550142", unlisted: false },
+  { key: "listedMobile", person: "coupleSpouseA", type: "mobilePhone", number: "6025550143", unlisted: false },
 ];
 
 /** Both are home locations of the one family; only the second is the mailing one. */

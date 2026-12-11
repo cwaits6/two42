@@ -167,14 +167,14 @@ async function readFixtures(read, anonymous, state, problems) {
   expect("deceasedPerson", factsOf("deceasedPerson").suggestedByLastName === false, "the last-name read still returns the person");
   expect("pendingRecordPerson", factsOf("pendingRecordPerson").suggestedByLastName === true, "the last-name read leaves the person out");
 
-  const phoneOwner = state.people[PHONES[0].person].id;
+  const phoneOwners = [...new Set(PHONES.map((phone) => state.people[phone.person].id))];
   const phoneRows = await read.list("/api/PhoneNumbers", {
-    $filter: `PersonId eq ${phoneOwner}`,
+    $filter: anyOf("PersonId", phoneOwners),
     $select: TWO42_FIELDS.PHONE_FIELDS.join(","),
-    $top: "10",
+    $top: String(phoneOwners.length * 10),
   });
   for (const phone of PHONES) {
-    const row = phoneRows.find((r) => r.Number === phone.number);
+    const row = phoneRows.find((r) => r.PersonId === state.people[phone.person].id && r.Number === phone.number);
     const facts = row ? { type: phone.type, isUnlisted: row.IsUnlisted, typeMatches: row.NumberTypeValueId === values[phone.type] } : {};
     fixtures[phone.key] = { kind: "phone", name: `${fullName(personByKey(phone.person))}, ${phone.type}`, phoneNumberId: state.phones[phone.key], facts };
     expect(phone.key, Boolean(row), "the read key could not fetch the number");

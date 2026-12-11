@@ -1,0 +1,597 @@
+{
+  "rockVersion": "stand-in",
+  "workflowTypeId": 388,
+  "fixtures": {
+    "coupleSpouseA": {
+      "kind": "person",
+      "name": "Osric Quillfeather",
+      "personId": 326,
+      "facts": {
+        "family": "coupleFamily",
+        "ageClassification": 1,
+        "birthMonth": 3,
+        "birthDay": 14,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "married": true,
+        "anniversary": "2009-06-20"
+      }
+    },
+    "coupleSpouseB": {
+      "kind": "person",
+      "name": "Wilhelmina Quillfeather",
+      "personId": 329,
+      "facts": {
+        "family": "coupleFamily",
+        "ageClassification": 1,
+        "birthMonth": 11,
+        "birthDay": 2,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "married": true,
+        "anniversary": "2009-06-20"
+      }
+    },
+    "coupleChildA": {
+      "kind": "person",
+      "name": "Tobin Quillfeather",
+      "personId": 331,
+      "facts": {
+        "family": "coupleFamily",
+        "ageClassification": 2,
+        "birthMonth": 5,
+        "birthDay": 9,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "birthYearOffset": -10,
+        "graduationYearOffset": 8,
+        "hasPhoto": true,
+        "photoIsJpeg": true
+      }
+    },
+    "coupleChildB": {
+      "kind": "person",
+      "name": "Marigold Quillfeather",
+      "personId": 333,
+      "facts": {
+        "family": "coupleFamily",
+        "ageClassification": 2,
+        "birthMonth": 9,
+        "birthDay": 27,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "birthYearOffset": -7,
+        "graduationYearOffset": 11,
+        "hasPhoto": true,
+        "photoIsJpeg": true
+      }
+    },
+    "inactivePerson": {
+      "kind": "person",
+      "name": "Leopold Brambleworth",
+      "personId": 335,
+      "facts": {
+        "family": "inactiveFamily",
+        "ageClassification": 1,
+        "birthMonth": 1,
+        "birthDay": 22,
+        "recordStatus": "recordStatusInactive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "suggestedByLastName": false
+      }
+    },
+    "deceasedPerson": {
+      "kind": "person",
+      "name": "Agatha Thistlewick",
+      "personId": 338,
+      "facts": {
+        "family": "deceasedFamily",
+        "ageClassification": 0,
+        "birthMonth": 7,
+        "birthDay": 4,
+        "recordStatus": "recordStatusInactive",
+        "isDeceased": true,
+        "returnedByPlainRead": false,
+        "suggestedByLastName": false
+      }
+    },
+    "sameNameA": {
+      "kind": "person",
+      "name": "Rowan Marrowby",
+      "personId": 341,
+      "facts": {
+        "family": "sameNameFamilyA",
+        "ageClassification": 1,
+        "birthMonth": 2,
+        "birthDay": 11,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "suggestedByLastName": [
+          "sameNameA",
+          "sameNameB"
+        ]
+      }
+    },
+    "sameNameB": {
+      "kind": "person",
+      "name": "Rowan Marrowby",
+      "personId": 344,
+      "facts": {
+        "family": "sameNameFamilyB",
+        "ageClassification": 1,
+        "birthMonth": 10,
+        "birthDay": 30,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "suggestedByLastName": [
+          "sameNameA",
+          "sameNameB"
+        ]
+      }
+    },
+    "unlistedPhonePerson": {
+      "kind": "person",
+      "name": "Cordelia Oakenshade",
+      "personId": 347,
+      "facts": {
+        "family": "unlistedPhoneFamily",
+        "ageClassification": 1,
+        "birthMonth": 6,
+        "birthDay": 18,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "twoAddressPerson": {
+      "kind": "person",
+      "name": "Barnaby Fennimoor",
+      "personId": 350,
+      "facts": {
+        "family": "twoAddressFamily",
+        "ageClassification": 1,
+        "birthMonth": 12,
+        "birthDay": 5,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "movedFromAnchor": {
+      "kind": "person",
+      "name": "Henrietta Wrenfield",
+      "personId": 353,
+      "facts": {
+        "family": "movedFromFamily",
+        "ageClassification": 1,
+        "birthMonth": 4,
+        "birthDay": 1,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "movedPerson": {
+      "kind": "person",
+      "name": "Percival Wrenfield",
+      "personId": 356,
+      "facts": {
+        "family": "movedToFamily",
+        "ageClassification": 1,
+        "birthMonth": 8,
+        "birthDay": 16,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "movedToAnchor": {
+      "kind": "person",
+      "name": "Ignatius Larkspire",
+      "personId": 358,
+      "facts": {
+        "family": "movedToFamily",
+        "ageClassification": 1,
+        "birthMonth": 3,
+        "birthDay": 3,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "splitParentA": {
+      "kind": "person",
+      "name": "Rosalind Dunmarrow",
+      "personId": 361,
+      "facts": {
+        "family": "splitFamilyA",
+        "ageClassification": 1,
+        "birthMonth": 5,
+        "birthDay": 25,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "splitHouseholdChild": {
+      "kind": "person",
+      "name": "Juniper Dunmarrow",
+      "personId": 364,
+      "facts": {
+        "family": "splitFamilyA",
+        "ageClassification": 2,
+        "birthMonth": 2,
+        "birthDay": 28,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "birthYearOffset": -9,
+        "graduationYearOffset": 9
+      }
+    },
+    "splitParentB": {
+      "kind": "person",
+      "name": "Emmerich Pellwood",
+      "personId": 366,
+      "facts": {
+        "family": "splitFamilyB",
+        "ageClassification": 1,
+        "birthMonth": 9,
+        "birthDay": 12,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "pendingRecordPerson": {
+      "kind": "person",
+      "name": "Thaddeus Hollowmere",
+      "personId": 369,
+      "facts": {
+        "family": "pendingRecordFamily",
+        "ageClassification": 1,
+        "birthMonth": 11,
+        "birthDay": 19,
+        "recordStatus": "recordStatusPending",
+        "isDeceased": false,
+        "returnedByPlainRead": true,
+        "suggestedByLastName": true
+      }
+    },
+    "pendingMemberAnchor": {
+      "kind": "person",
+      "name": "Lavinia Vesperlyn",
+      "personId": 372,
+      "facts": {
+        "family": "pendingMemberFamily",
+        "ageClassification": 1,
+        "birthMonth": 1,
+        "birthDay": 8,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "pendingMemberPerson": {
+      "kind": "person",
+      "name": "Clementine Vesperlyn",
+      "personId": 375,
+      "facts": {
+        "family": "pendingMemberFamily",
+        "ageClassification": 1,
+        "birthMonth": 7,
+        "birthDay": 21,
+        "recordStatus": "recordStatusActive",
+        "isDeceased": false,
+        "returnedByPlainRead": true
+      }
+    },
+    "unlistedMobile": {
+      "kind": "phone",
+      "name": "Cordelia Oakenshade, mobilePhone",
+      "phoneNumberId": 379,
+      "facts": {
+        "type": "mobilePhone",
+        "isUnlisted": true,
+        "typeMatches": true
+      }
+    },
+    "listedHome": {
+      "kind": "phone",
+      "name": "Cordelia Oakenshade, homePhone",
+      "phoneNumberId": 380,
+      "facts": {
+        "type": "homePhone",
+        "isUnlisted": false,
+        "typeMatches": true
+      }
+    },
+    "listedMobile": {
+      "kind": "phone",
+      "name": "Osric Quillfeather, mobilePhone",
+      "phoneNumberId": 381,
+      "facts": {
+        "type": "mobilePhone",
+        "isUnlisted": false,
+        "typeMatches": true
+      }
+    },
+    "homeAddress": {
+      "kind": "address",
+      "name": "Fennimoor family, 12 Example Lane",
+      "locationId": 382,
+      "facts": {
+        "street1": "12 Example Lane",
+        "city": "Sampleton",
+        "isHomeType": true,
+        "isMailing": false
+      }
+    },
+    "mailingAddress": {
+      "kind": "address",
+      "name": "Fennimoor family, 400 Example Avenue Unit 7",
+      "locationId": 384,
+      "facts": {
+        "street1": "400 Example Avenue Unit 7",
+        "city": "Sampleton",
+        "isHomeType": true,
+        "isMailing": true
+      }
+    },
+    "coupleFamily": {
+      "kind": "family",
+      "name": "Quillfeather family",
+      "familyId": 327,
+      "facts": {
+        "activeMembers": [
+          "coupleChildA",
+          "coupleChildB",
+          "coupleSpouseA",
+          "coupleSpouseB"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "inactiveFamily": {
+      "kind": "family",
+      "name": "Brambleworth family",
+      "familyId": 336,
+      "facts": {
+        "activeMembers": [
+          "inactivePerson"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "deceasedFamily": {
+      "kind": "family",
+      "name": "Thistlewick family",
+      "familyId": 339,
+      "facts": {
+        "activeMembers": [
+          "deceasedPerson"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "sameNameFamilyA": {
+      "kind": "family",
+      "name": "Marrowby family",
+      "familyId": 342,
+      "facts": {
+        "activeMembers": [
+          "sameNameA"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "sameNameFamilyB": {
+      "kind": "family",
+      "name": "Marrowby family",
+      "familyId": 345,
+      "facts": {
+        "activeMembers": [
+          "sameNameB"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "unlistedPhoneFamily": {
+      "kind": "family",
+      "name": "Oakenshade family",
+      "familyId": 348,
+      "facts": {
+        "activeMembers": [
+          "unlistedPhonePerson"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "twoAddressFamily": {
+      "kind": "family",
+      "name": "Fennimoor family",
+      "familyId": 351,
+      "facts": {
+        "activeMembers": [
+          "twoAddressPerson"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "movedFromFamily": {
+      "kind": "family",
+      "name": "Wrenfield family",
+      "familyId": 354,
+      "facts": {
+        "activeMembers": [
+          "movedFromAnchor"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "movedToFamily": {
+      "kind": "family",
+      "name": "Larkspire family",
+      "familyId": 359,
+      "facts": {
+        "activeMembers": [
+          "movedPerson",
+          "movedToAnchor"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "splitFamilyA": {
+      "kind": "family",
+      "name": "Dunmarrow family",
+      "familyId": 362,
+      "facts": {
+        "activeMembers": [
+          "splitHouseholdChild",
+          "splitParentA"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "splitFamilyB": {
+      "kind": "family",
+      "name": "Pellwood family",
+      "familyId": 367,
+      "facts": {
+        "activeMembers": [
+          "splitHouseholdChild",
+          "splitParentB"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "pendingRecordFamily": {
+      "kind": "family",
+      "name": "Hollowmere family",
+      "familyId": 370,
+      "facts": {
+        "activeMembers": [
+          "pendingRecordPerson"
+        ],
+        "pendingMembers": []
+      }
+    },
+    "pendingMemberFamily": {
+      "kind": "family",
+      "name": "Vesperlyn family",
+      "familyId": 373,
+      "facts": {
+        "activeMembers": [
+          "pendingMemberAnchor"
+        ],
+        "pendingMembers": [
+          "pendingMemberPerson"
+        ]
+      }
+    },
+    "intakeWorkflowType": {
+      "kind": "workflowType",
+      "name": "two42 fixture new people",
+      "workflowTypeId": 388,
+      "facts": {
+        "listedForWriteKey": true,
+        "isActive": true,
+        "workflowsStarted": 1,
+        "storedValues": [
+          "FirstName",
+          "LastName",
+          "Email",
+          "Phone"
+        ]
+      }
+    }
+  },
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "probes": [
+    {
+      "key": "read",
+      "request": "POST /api/Workflows/WorkflowEntry/0",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "read",
+      "request": "POST /api/People",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/WorkflowTypes",
+      "expected": "allowed",
+      "status": 200,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "POST /api/Workflows/WorkflowEntry/388",
+      "expected": "allowed",
+      "status": 200,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/People",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/Groups",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/GroupMembers",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/PhoneNumbers",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/Locations",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "GET /api/DefinedValues",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    },
+    {
+      "key": "write",
+      "request": "POST /api/People",
+      "expected": "refused",
+      "status": 401,
+      "ok": true
+    }
+  ],
+  "problems": []
+}

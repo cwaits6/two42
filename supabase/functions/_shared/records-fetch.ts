@@ -77,6 +77,52 @@ function allPublic(addresses: readonly LookupAddress[]): boolean {
   return addresses.length > 0 && addresses.every((a) => isPublicAddress(a.address));
 }
 
+const TEST_HOST_ENV = "RECORDS_TEST_PROVIDER_HOST";
+// Set by the platforms two42 is deployed on: Vercel for the app, Supabase for the edge functions.
+const HOSTING_ENV = ["VERCEL", "VERCEL_ENV", "VERCEL_URL", "DENO_DEPLOYMENT_ID", "SB_EXECUTION_ID", "SB_REGION"] as const;
+
+// Read by name when called. A bundler replaces a written-out NODE_ENV with
+// "production" at build time, which would leave the check below reading the
+// build rather than the process.
+function env(name: string): string | undefined {
+  const scope = globalThis as unknown as {
+    Deno?: { env?: { get(name: string): string | undefined } };
+    process?: { env?: Record<string, string | undefined> };
+  };
+  try {
+    return scope.Deno?.env ? scope.Deno.env.get(name) : scope.process?.env?.[name];
+  } catch {
+    // No permission to read the environment: nothing is allowed.
+    return undefined;
+  }
+}
+
+/**
+ * Where a test run's stand-in for a church's records is reached: loopback, for
+ * the one host the test names, and null for every other host and process. A
+ * deployed app can't turn it on: NODE_ENV is "production" there and its
+ * platform's variables are set, and the name must end in .test, which no
+ * public DNS answers. Only the address is replaced; https, the certificate
+ * check and every other rule here still apply to the request.
+ */
+export function testProviderAddress(hostname: string): LookupAddress | null {
+  if (env("NODE_ENV") !== "test") return null;
+  if (HOSTING_ENV.some((name) => env(name) !== undefined)) return null;
+  const named = env(TEST_HOST_ENV)?.toLowerCase();
+  if (!named || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.test$/.test(named)) return null;
+  return hostname.toLowerCase() === named ? { address: "127.0.0.1", family: 4 } : null;
+}
+
+/** The `lookup` a request to `hostname` connects by: the address check, or the test run's stand-in. */
+export function connectionLookup(hostname: string, resolve?: Resolve) {
+  const pinned = testProviderAddress(hostname);
+  if (!pinned) return guardedLookup(resolve);
+  return (_hostname: string, options: { all?: boolean }, callback: LookupCallback) => {
+    if (options.all) callback(null, [pinned]);
+    else callback(null, pinned.address, pinned.family);
+  };
+}
+
 /** A `lookup` for node:https that fails unless every address the name resolves to is public. */
 export function guardedLookup(resolve: Resolve = dnsLookup as unknown as Resolve) {
   return (hostname: string, options: { all?: boolean; family?: number | string }, callback: LookupCallback) => {
@@ -144,11 +190,11 @@ export const safeFetch: FetchLike = (input, init = {}) => {
   return nodeFetch(prepared);
 };
 
-function nodeFetch({ url, method, headers, signal }: Prepared): Promise<Response> {
+function nodeFetch({ url, hostname, method, headers, signal }: Prepared): Promise<Response> {
   // A caller's signal can outlive this request, so its listener goes once the request settles.
   let onAbort: (() => void) | undefined;
   return new Promise<Response>((resolve, reject) => {
-    const req = request(url, { method, headers, lookup: guardedLookup() }, (res) => {
+    const req = request(url, { method, headers, lookup: connectionLookup(hostname) }, (res) => {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400) {
         res.resume();
@@ -232,6 +278,8 @@ function denoSockets(): Sockets | null {
 /** Every address `hostname` resolves to, IPv4 first, or a refusal unless all of them are public. */
 async function checkedAddresses(hostname: string, resolve: Sockets["resolve"]): Promise<string[]> {
   const literalFamily = isIP(hostname);
+  const pinned = literalFamily ? null : testProviderAddress(hostname);
+  if (pinned) return [pinned.address];
   const addresses = literalFamily ? [{ address: hostname, family: literalFamily }] : await resolve(hostname);
   if (!allPublic(addresses)) throw new RefusedAddressError();
   return [...addresses].sort((a, b) => a.family - b.family).map((a) => a.address);

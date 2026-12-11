@@ -1,0 +1,49 @@
+{
+  "provider": "rock",
+  "rockVersion": "stand-in",
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "exchanges": [
+    {
+      "name": "destinations-1",
+      "key": "write",
+      "method": "GET",
+      "path": "/api/WorkflowTypes",
+      "query": {
+        "$select": "Id,Name,IsActive",
+        "$orderby": "Name,Id",
+        "$top": "500",
+        "$skip": "0"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 388,
+          "Name": "two42 fixture new people",
+          "IsActive": true
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "checkDestination-1",
+      "key": "write",
+      "method": "GET",
+      "path": "/api/WorkflowTypes",
+      "query": {
+        "$select": "Id,Name,IsActive",
+        "$filter": "Id eq 388"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 388,
+          "Name": "two42 fixture new people",
+          "IsActive": true
+        }
+      ],
+      "dropped": 0
+    }
+  ]
+}

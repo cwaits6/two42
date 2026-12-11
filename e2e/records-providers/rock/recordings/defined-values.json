@@ -1,0 +1,123 @@
+{
+  "provider": "rock",
+  "rockVersion": "stand-in",
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "exchanges": [
+    {
+      "name": "connect-3",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 300
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "suggest-1",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$filter": "Guid eq guid'36cf10d6-c695-413d-8e7c-4546efef385e' or Guid eq guid'1dad99d5-41a9-4865-8366-f269902b80a4'",
+        "$select": "Id,Guid"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 300,
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e"
+        },
+        {
+          "Id": 302,
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-1",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$filter": "Guid eq guid'36cf10d6-c695-413d-8e7c-4546efef385e' or Guid eq guid'1dad99d5-41a9-4865-8366-f269902b80a4' or Guid eq guid'407e7e45-7b2e-4fcd-9605-ecb1339f2453' or Guid eq guid'2cc66d5a-f61c-4b74-9af9-590a9847c13c'",
+        "$select": "Id,Guid"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 300,
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e"
+        },
+        {
+          "Id": 302,
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4"
+        },
+        {
+          "Id": 306,
+          "Guid": "407e7e45-7b2e-4fcd-9605-ecb1339f2453"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "refresh-first-6",
+      "key": "read",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$filter": "Guid eq guid'36cf10d6-c695-413d-8e7c-4546efef385e' or Guid eq guid'1dad99d5-41a9-4865-8366-f269902b80a4' or Guid eq guid'5fe5a540-7d9f-433e-b47e-4229d1472248' or Guid eq guid'8c52e53c-2a66-435a-ae6e-5ee307d9a0dc' or Guid eq guid'aa8732fb-2cea-4c76-8d6d-6aaa2c6a4303'",
+        "$select": "Id,Guid"
+      },
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "json": [
+        {
+          "Id": 300,
+          "Guid": "36cf10d6-c695-413d-8e7c-4546efef385e"
+        },
+        {
+          "Id": 302,
+          "Guid": "1dad99d5-41a9-4865-8366-f269902b80a4"
+        },
+        {
+          "Id": 305,
+          "Guid": "5fe5a540-7d9f-433e-b47e-4229d1472248"
+        },
+        {
+          "Id": 307,
+          "Guid": "aa8732fb-2cea-4c76-8d6d-6aaa2c6a4303"
+        },
+        {
+          "Id": 308,
+          "Guid": "8c52e53c-2a66-435a-ae6e-5ee307d9a0dc"
+        }
+      ],
+      "dropped": 0
+    },
+    {
+      "name": "wrongKey-3",
+      "key": "wrong",
+      "method": "GET",
+      "path": "/api/DefinedValues",
+      "query": {
+        "$top": "1",
+        "$select": "Id"
+      },
+      "status": 401,
+      "contentType": "",
+      "text": ""
+    }
+  ]
+}

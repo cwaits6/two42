@@ -95,14 +95,16 @@ jobs:
       # kernel may pick their source ports from this block. 54320-54329 holds
       # every ephemeral-range host port the pinned CLI defaults to, and
       # config.toml overrides none; of them the job's stack binds 54321 and
-      # 54322. A reservation evicts nothing and does not stop an explicit
-      # bind, so the listing is what shows a socket that was already there.
+      # 54322. 54390-54399 holds the fake church records server and the
+      # refresh function the suite starts. A reservation evicts nothing and
+      # does not stop an explicit bind, so the listing is what shows a socket
+      # that was already there.
       - name: Reserve the Supabase ports
         run: |
           existing=$(sysctl -n net.ipv4.ip_local_reserved_ports)
           echo "Already reserved: ${existing:-none}"
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${existing:+$existing,}54320-54329"
-          sudo ss -tanp '( sport >= :54320 and sport <= :54329 )'
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports="${existing:+$existing,}54320-54329,54390-54399"
+          sudo ss -tanp '( sport >= :54320 and sport <= :54399 )'
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,7 +123,7 @@ jobs:
           set -o pipefail
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          if grep -Eq '^(app|components|lib|e2e)/|^supabase/migrations/|^supabase/seed\.sql$|^supabase/config\.toml$|^playwright\.config\.ts$|^package\.json$|^package-lock\.json$|^next\.config\.ts$|^proxy\.ts$|^instrumentation\.ts$|^instrumentation\.node\.ts$|^tsconfig\.json$|^postcss\.config\.mjs$|^public/|^supabase/functions/_shared/|^\.github/workflows/test\.yml$|^scripts/start-supabase-stack\.sh$' <<< "$changed"; then
+          if grep -Eq '^(app|components|lib|e2e)/|^supabase/migrations/|^supabase/seed\.sql$|^supabase/config\.toml$|^playwright\.config\.ts$|^package\.json$|^package-lock\.json$|^next\.config\.ts$|^proxy\.ts$|^instrumentation\.ts$|^instrumentation\.node\.ts$|^tsconfig\.json$|^postcss\.config\.mjs$|^public/|^supabase/functions/_shared/|^supabase/functions/refresh-church-records/|^deno\.lock$|^\.github/workflows/test\.yml$|^scripts/start-supabase-stack\.sh$' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Playwright boundaries: ran" >> "$GITHUB_STEP_SUMMARY"
           else
@@ -138,6 +140,19 @@ jobs:
 
       - run: npm ci
         if: steps.changes.outputs.run == 'true'
+
+      # The suite runs the church records refresh function itself, beside the
+      # fake records server it reads; the stack's edge runtime stays off.
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        if: steps.changes.outputs.run == 'true'
+        with:
+          deno-version: v2.x
+
+      # Seconds, and before the stack starts: a request two42 would make that
+      # no recording answers fails here.
+      - name: Check the fake records server and its recordings
+        if: steps.changes.outputs.run == 'true'
+        run: node --test "e2e/records-providers/**/*.check.mjs"
 
       # The pinned CLI from package.json applies the migrations and seed.sql.
       # Services the specs never reach are left out to keep the start short.
@@ -161,9 +176,9 @@ jobs:
           test "$(grep -c '^SUPABASE_SECRET_KEY=' "$GITHUB_ENV")" -eq 1
 
       # The app seals prayer requests with these, and the specs open what it
-      # stored with the same keys. RECORDS_KEY_SECRET turns on the church
-      # records pages the church records spec opens. Fresh for each run, like
-      # the stack.
+      # stored with the same keys. RECORDS_KEY_SECRET turns on church records,
+      # which the church records specs connect to the fake records server the
+      # suite starts. Fresh for each run, like the stack.
       - name: Generate the prayer keys and the records secret
         if: steps.changes.outputs.run == 'true'
         run: |

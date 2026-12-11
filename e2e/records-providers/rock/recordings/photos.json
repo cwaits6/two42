@@ -1,0 +1,22 @@
+{
+  "provider": "rock",
+  "rockVersion": "stand-in",
+  "fingerprint": "28a49455f8c80eeb0942bdd3c025845e8ac5cd89c1344c27cca892eea7edae62",
+  "exchanges": [
+    {
+      "name": "photos-1",
+      "key": "none",
+      "method": "GET",
+      "path": "/GetImage.ashx",
+      "query": {
+        "id": "377",
+        "maxwidth": "400",
+        "maxheight": "400",
+        "format": "jpg"
+      },
+      "status": 200,
+      "contentType": "image/jpeg",
+      "base64": "/9j/4A=="
+    }
+  ]
+}
