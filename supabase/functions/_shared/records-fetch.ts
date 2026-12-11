@@ -89,12 +89,7 @@ function env(name: string): string | undefined {
     Deno?: { env?: { get(name: string): string | undefined } };
     process?: { env?: Record<string, string | undefined> };
   };
-  try {
-    return scope.Deno?.env ? scope.Deno.env.get(name) : scope.process?.env?.[name];
-  } catch {
-    // No permission to read the environment: nothing is allowed.
-    return undefined;
-  }
+  return scope.Deno?.env ? scope.Deno.env.get(name) : scope.process?.env?.[name];
 }
 
 /**
@@ -106,11 +101,16 @@ function env(name: string): string | undefined {
  * check and every other rule here still apply to the request.
  */
 export function testProviderAddress(hostname: string): LookupAddress | null {
-  if (env("NODE_ENV") !== "test") return null;
-  if (HOSTING_ENV.some((name) => env(name) !== undefined)) return null;
-  const named = env(TEST_HOST_ENV)?.toLowerCase();
-  if (!named || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.test$/.test(named)) return null;
-  return hostname.toLowerCase() === named ? { address: "127.0.0.1", family: 4 } : null;
+  try {
+    if (env("NODE_ENV") !== "test") return null;
+    if (HOSTING_ENV.some((name) => env(name) !== undefined)) return null;
+    const named = env(TEST_HOST_ENV)?.toLowerCase();
+    if (!named || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.test$/.test(named)) return null;
+    return hostname.toLowerCase() === named ? { address: "127.0.0.1", family: 4 } : null;
+  } catch {
+    // A variable that can't be read might be set: a platform's would mean deployed.
+    return null;
+  }
 }
 
 /** The `lookup` a request to `hostname` connects by: the address check, or the test run's stand-in. */

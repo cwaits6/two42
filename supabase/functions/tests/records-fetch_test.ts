@@ -416,6 +416,23 @@ Deno.test("a test process on a hosting platform, or one that names no host or an
   }
 });
 
+Deno.test("a test process that can't read a hosting platform's variable refuses the named host", async () => {
+  await withEnv({ NODE_ENV: "test", RECORDS_TEST_PROVIDER_HOST: TEST_HOST }, async () => {
+    const get = Deno.env.get;
+    Deno.env.get = (name: string) => {
+      if (name === "SB_REGION") throw new Deno.errors.NotCapable("env access denied");
+      return get.call(Deno.env, name);
+    };
+    try {
+      const fake = fakeSockets([{ address: "127.0.0.1", family: 4 }], OK);
+      await assertRejects(() => socketFetch(fake.sockets)(`https://${TEST_HOST}/api/People`), RefusedAddressError);
+      assertEquals(fake.connected, []);
+    } finally {
+      Deno.env.get = get;
+    }
+  });
+});
+
 Deno.test("a test process reaches the host it names on loopback over TLS, and nothing else local", async () => {
   await withEnv({ NODE_ENV: "test", RECORDS_TEST_PROVIDER_HOST: TEST_HOST }, async () => {
     const fake = fakeSockets([{ address: "10.0.0.5", family: 4 }], OK);

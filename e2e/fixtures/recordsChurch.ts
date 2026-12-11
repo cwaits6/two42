@@ -308,9 +308,14 @@ export async function saveFields(admin: APIRequestContext, fields: FieldModes) {
   await ok(await admin.put("/api/admin/church-records/copy", { data: { fields } }));
 }
 
-/** A church admin's Refresh now. */
+/**
+ * A church admin's Refresh now. A person who couldn't be copied fails it: the
+ * route still answers 200, and a beforeAll runs outside the unrecorded check.
+ */
 export async function refreshNow(admin: APIRequestContext) {
-  return (await (await ok(await admin.post("/api/admin/church-records/refresh"))).json()) as Record<string, unknown>;
+  const counts = (await (await ok(await admin.post("/api/admin/church-records/refresh"))).json()) as Record<string, unknown>;
+  if (counts.failed !== 0) throw new Error(`Refresh now couldn't copy everyone: ${JSON.stringify(counts)}`);
+  return counts;
 }
 
 /**
