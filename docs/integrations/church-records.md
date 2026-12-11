@@ -1086,7 +1086,8 @@ agree with the Rock version recorded. The nightly run checks that the
 recordings still describe that Rock: after recording, it compares the shape
 of each new reply with the committed one (which requests were made, the
 status, and every field's name and type, never a value, so new ids and times
-don't count). A difference fails the run, lists each recording and field
+don't count; a field recorded only as null has nothing under it to compare).
+A difference fails the run, lists each recording and field
 added, removed or changed, and is kept in one issue, "Rock's replies drifted
 from the recordings", which closes when the shapes agree again. When the
 installer ships a newer Rock the nightly build fails on the version first;

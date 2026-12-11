@@ -73,18 +73,28 @@ test("a field removed by hand from a recording is named with its recording", () 
   ]);
 });
 
+/** Two string fields every row of the location reply has, whichever the recording still holds. */
+function stringFields(files) {
+  const rows = exchange(files, "locations.json", "refresh-first-10").json;
+  const found = Object.keys(rows[0]).filter((field) => rows.every((row) => typeof row[field] === "string" && !/^\d{4}-|^[0-9a-f]{8}-/i.test(row[field])));
+  assert.ok(found.length >= 2, "the location reply no longer has two string fields; this test needs another reply");
+  return found;
+}
+
 test("a field Rock stops sending, starts sending or sends as another type is named", () => {
   const fresh = copy();
+  const [gone, retyped] = stringFields(fresh);
   for (const row of exchange(fresh, "locations.json", "refresh-first-10").json) {
-    delete row.City;
-    row.County = "Maricopa";
-    row.PostalCode = 85002;
+    assert.ok(!("NotARockField" in row));
+    delete row[gone];
+    row.NotARockField = "Maricopa";
+    row[retyped] = 85002;
   }
   assert.deepEqual(lines(fresh).sort(), [
-    "locations.json refresh-first-10: field added: County (Rock sends it, the recording doesn't have it)",
-    "locations.json refresh-first-10: field changed: PostalCode: string -> number",
-    "locations.json refresh-first-10: field removed: City (the recording has it, Rock no longer sends it)",
-  ]);
+    "locations.json refresh-first-10: field added: NotARockField (Rock sends it, the recording doesn't have it)",
+    `locations.json refresh-first-10: field changed: ${retyped}: string -> number`,
+    `locations.json refresh-first-10: field removed: ${gone} (the recording has it, Rock no longer sends it)`,
+  ].sort());
 });
 
 test("a nested field is named by its path", () => {
@@ -147,6 +157,27 @@ test("a list inside a reply that holds more rows is named by its path", () => {
   ]);
 });
 
+test("a list inside a reply whose rows move between parents is named, whatever the parents' order", () => {
+  const sorted = (families) => families.map((family) => family.GroupLocations.length).sort((x, y) => x - y).join(", ");
+  const families = exchange(committed, "groups.json", "refresh-first-7").json;
+  assert.ok(families.every((family) => Array.isArray(family.GroupLocations)));
+  const giver = families.findIndex((family) => family.GroupLocations.length > 0);
+  // A taker one row short of the giver would only swap their counts.
+  const taker = families.findIndex((family, i) => i !== giver && family.GroupLocations.length !== families[giver].GroupLocations.length - 1);
+  assert.ok(giver >= 0 && taker >= 0, "no two families in this reply can show a moved row; this test needs another reply");
+
+  const reordered = copy();
+  exchange(reordered, "groups.json", "refresh-first-7").json.reverse();
+  assert.deepEqual(lines(reordered), []);
+
+  const moved = copy();
+  const rows = exchange(moved, "groups.json", "refresh-first-7").json;
+  rows[taker].GroupLocations.push(rows[giver].GroupLocations.pop());
+  assert.deepEqual(lines(moved), [
+    `groups.json refresh-first-7: field changed: rows in each GroupLocations: ${sorted(families)} -> ${sorted(rows)}`,
+  ]);
+});
+
 test("a list walked in more or fewer pages, or a recording that is gone, is named", () => {
   const fresh = copy();
   const types = fresh["workflow-types.json"].exchanges;
@@ -203,10 +234,11 @@ test("another Rock version is stated and is not a difference", () => {
 
 test("the report lists each difference and the run, and no value from a reply", () => {
   const fresh = freshInstall();
-  for (const row of exchange(fresh, "locations.json", "refresh-first-10").json) delete row.City;
+  const [gone] = stringFields(fresh);
+  for (const row of exchange(fresh, "locations.json", "refresh-first-10").json) delete row[gone];
   const text = report(compareRecordings(committed, fresh), "https://github.com/example/two42/actions/runs/1");
   assert.match(text, /differ from the committed recordings in 1 place\./);
-  assert.match(text, /- `locations\.json refresh-first-10: field removed: City /);
+  assert.ok(text.includes(`- \`locations.json refresh-first-10: field removed: ${gone} `));
   assert.match(text, /Run: https:\/\/github\.com\/example\/two42\/actions\/runs\/1/);
   assert.doesNotMatch(text, /Sampleton|example\.com|Example Avenue/);
 });

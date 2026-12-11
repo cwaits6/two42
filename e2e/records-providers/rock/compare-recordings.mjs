@@ -51,6 +51,7 @@ function fold(shape, value) {
       fold(shape.fields.get(name), inner);
     }
   } else if (type === "list") {
+    (shape.lengths ??= []).push(value.length);
     shape.rows ??= { types: new Set(), seen: 0, fields: new Map(), rows: null };
     for (const row of value) fold(shape.rows, row);
   }
@@ -85,6 +86,12 @@ function compareShapes(committed, fresh, path, out) {
   // A reply's own row count is reported by compareExchange. The test church is the same on both sides, so a list inside it holds as many rows.
   if (path && committed.rows.seen !== fresh.rows.seen) {
     out.push({ kind: "changed", field: `rows in ${path}`, detail: `${committed.rows.seen} -> ${fresh.rows.seen}` });
+  } else if (path) {
+    // Parent rows have no stable key, so each side's list lengths are compared sorted. When a list turned null on one side the counts can't be paired.
+    const [was, now] = [committed.lengths, fresh.lengths].map((lengths) => [...lengths].sort((x, y) => x - y).join(", "));
+    if (committed.lengths.length === fresh.lengths.length && was !== now) {
+      out.push({ kind: "changed", field: `rows in each ${path}`, detail: `${was} -> ${now}` });
+    }
   }
   if (committed.rows.seen > 0 && fresh.rows.seen > 0) compareShapes(committed.rows, fresh.rows, path, out);
 }

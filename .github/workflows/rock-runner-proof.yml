@@ -281,6 +281,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       issues: write
+    # Finding the issue and opening it are separate calls, so two runs at once
+    # could each find none and open one apiece.
+    concurrency:
+      group: rock-drift-issue
+      cancel-in-progress: false
 
     steps:
       - name: Download the drift report

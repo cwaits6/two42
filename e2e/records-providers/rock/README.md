@@ -173,7 +173,9 @@ It compares shape, and a difference in any of these fails the run:
   list walked in more or fewer pages shows up;
 - a reply's status, content type or kind of body (JSON, text, a JPEG);
 - in a JSON reply, each field's name and type, at any depth, whether a field
-  is on every row or only some, and how many rows a list has;
+  is on every row or only some, and how many rows each list has (a list
+  inside rows is compared row by row, in any order, so rows that move from
+  one parent to another count);
 - the request itself: the key's role, the method, the path with its ids
   masked, the query's parameter names, and what `$select`, `$expand`,
   `$orderby`, `$top` and `$skip` say.
@@ -182,7 +184,11 @@ It never compares a value. Rock hands out new ids, guids and times on every
 install, so those, names, the count of dropped rows and `$filter` can't fail
 it. The types are null, boolean, number, string, date-time, guid, object and
 list; a date-time is one type however many fraction digits it has, and null
-agrees with any type, since Rock sends null for an empty field. A different
+agrees with any type, since Rock sends null for an empty field. That leaves
+one gap: a field the recording has only as null has no fields under it to
+compare, so when Rock fills it with an object or a list, what that object
+or list holds is not checked at any depth. Record again with the field
+filled to bring it under the check. A different
 Rock version is stated in the report and is not a difference by itself. A
 different test church (`fingerprint`) is reported alone, since nothing else
 would mean anything.
