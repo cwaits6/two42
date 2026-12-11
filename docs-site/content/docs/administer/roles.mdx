@@ -7,6 +7,7 @@ sources:
   - "app/admin/members/memberRoles.ts"
   - "lib/groups/permissions.ts"
   - "lib/groups/roleShortcuts.ts"
+  - "lib/groups/permissionSources.ts"
   - "lib/admin/roleChanges.ts"
   - "app/admin/settings/role-changes/**"
   - "mobile/src/screens/groupSettings/Permissions.tsx"
@@ -80,18 +81,20 @@ A leader can't:
 
 A leader can give a member parts of a leader's job in one group, from **Group settings** → **Permissions**, on the web or in the iPhone app. Coming back to **Permissions** in the app shows any change made since you opened it. Permissions are set per group, so a person can hold one in one group and none in another. A leader always has every permission.
 
+A leader can also give a [team](#permissions-from-a-team) permissions, which everyone on the team has while they're on it.
+
 | Permission | What it allows | What it doesn't |
 |---|---|---|
 | **Manage members** | Add and remove members, answer requests to join, make invite links, and create and assign directory labels. | Change anyone's role, or remove a leader. |
 | **Manage calendar** | Add, edit and delete events and calendars. | |
 | **Manage announcements** | Write, publish and delete announcements. | |
 | **Manage lessons** | Add, edit and delete lessons and series. | |
-| **Manage teams** | Add teams, choose team leads and manage serving. | Change who is on the prayer team, remove it, or change the serving email setting. |
+| **Manage teams** | Add teams, choose team leads and manage serving. | Change who is on the prayer team, remove it, or change the serving email setting. Give a team permissions, or change who is on, or delete, a team that gives permissions. |
 | **Manage Supper club** | Run Supper club for the group. | Turn Supper club on or off. |
 | **Moderate prayer** | Delete whole-group prayer requests and comments. | Edit someone else's request. Read or delete requests shared with the prayer team. |
 | **Manage giving** | Add, edit, retire and delete any of the group's giving funds and their payment methods. | Change **Members can add their own funds**, which is a church setting. |
 
-Only leaders make or remove leaders, give or take permissions, change the group's settings, and turn the prayer team on or off.
+Only leaders make or remove leaders, give or take permissions, for a person or a team, change the group's settings, and turn the prayer team on or off.
 
 Whoever adds a lesson can edit it later, even without **Manage lessons**. Deleting it, or adding a series, still needs the permission.
 
@@ -113,9 +116,25 @@ In the Permissions dialog, **Start from a role** ticks a set of permissions. Rol
 
 Ticking **Co-leader** doesn't make someone a leader: only a leader changes a person's **Role**, from the roster. See [Groups](/docs/administer/groups#manage-the-roster).
 
+### Permissions from a team
+
+A leader can give a team one or more permissions, from **Group settings** → **Teams** on the web. See [Give a team permissions](/docs/administer/teams#give-a-team-permissions).
+
+- Everyone on the team has the team's permissions while they're on it. Someone added to a team that gives **Manage calendar** can add events straight away, and can't once they're taken off the team.
+- A person's permissions are the ones a leader gave them plus those of every team they're on. Nothing takes a permission away: someone who was also given the permission directly keeps it after leaving the team.
+- Leaving the group, or the team being deleted, ends the permissions a person got from it.
+- Only a leader gives a team permissions, and only a leader adds or removes members of a team that gives permissions. **Manage teams** isn't enough for either, so nobody can give themselves a permission by joining a team.
+- **Start from a role** works for a team as it does for a person. Choosing **Event planner** for a team ticks **Manage calendar** and **Manage announcements** for it.
+
 ### How a person's row reads
 
-Under **People with permissions**, each person's row names the roles whose ticks match theirs exactly, joined with " · ", such as "Event planner · Treasurer". When no set of roles matches, it lists the permissions by name instead, such as "Calendar, Giving". Every permission reads as **Co-leader**.
+Under **People with permissions**, each person's row lists every permission they have and where it comes from:
+
+- "Calendar (given directly)": a leader gave it to them.
+- "Calendar (from Events team)": they're on a team that gives it.
+- "Calendar (given directly, from Events team)": both.
+
+Someone who has permissions only from a team is listed too. **Edit** changes the permissions given to them directly; to change what they get from a team, change the team's permissions or take them off the team.
 
 ## Role changes
 
@@ -129,12 +148,26 @@ The list is newest first, 50 at a time, with **Show more** for older ones. Each 
 - became or stopped being a leader of a group, including when a group is added with them as its leader
 - was given or lost a permission in a group
 - joined or left a group's prayer team
+- started or stopped getting permissions from a team
+
+It also records each time a team was given or lost a permission.
+
+The lines about teams read like these:
+
+- "The Events team of Young Adults was given Manage calendar."
+- "The Events team of Young Adults lost Manage calendar."
+- "Kim Lee now gets permissions from the Events team of Young Adults."
+- "Kim Lee no longer gets permissions from the Events team of Young Adults."
 
 | What happened | What the list shows |
 |---|---|
 | A leader removes someone from a group | Each permission they lost, and that they left the prayer team or stopped being a leader, if they were |
 | A leader turns the prayer team on, switches it to another team or turns it off | Each person who joined or left the prayer team because of it |
 | The prayer team is deleted | Each of its members leaving |
+| A leader adds someone to, or removes them from, a team that gives permissions | That the person now gets, or no longer gets, permissions from the team |
+| A leader gives a team its first permission | The permission, and each member of the team now getting permissions from it |
+| A leader takes a team's last permission | The permission, and each member of the team no longer getting permissions from it |
+| A team that gives permissions is deleted | Each permission it lost, and each of its members no longer getting permissions from it. The lines keep the team's name. |
 
 The record is kept by the database on every change, however it was made: on the web, in the iPhone app, or by a church admin from **Manage leaders**. Nobody can edit or delete a line.
 
@@ -153,7 +186,7 @@ A team lead runs one team's serving schedule. From the team's page under **Servi
 
 **Email the team** and the team's reminder emails skip anyone who has turned off **Email me serving reminders and open dates** in their own Settings. See [Serving emails](/docs/use/serving#serving-emails).
 
-A team lead can't make anyone a team lead or remove a team lead. A leader, or a member with **Manage teams**, does that in **Group settings**. They have every team lead's rights on every team in the group, except on the prayer team, whose roster only a leader or its own team lead changes. The prayer team's lead can also delete any comment on a request shared with it. See [Teams](/docs/administer/teams).
+A team lead can't make anyone a team lead or remove a team lead. A leader, or a member with **Manage teams**, does that in **Group settings**. They have every team lead's rights on every team in the group, except on the prayer team, whose roster only a leader or its own team lead changes, and on a team that gives permissions, whose roster only a leader changes. The prayer team's lead can also delete any comment on a request shared with it. See [Teams](/docs/administer/teams).
 
 ## Household primary and spouse
 
@@ -183,3 +216,5 @@ The database enforces each of these, not only the screens. The full inventory, w
 ## In the iPhone app
 
 The two42 iPhone app is in testing with a closed group through TestFlight. A church admin changes a person's role in the app from **Church admin** › **Members**: open the person and tap **Role**, then choose **Member** or **Church admin**. The app asks first, in the same words as the web. **Move to pending** is on the same page, and so is **Delete account**, or **Delete member** for someone without an account. You can't change your own role or delete yourself, and a church always keeps at least one church admin. See [iPhone app](/docs/run/iphone-app#church-admin).
+
+**Group settings** › **Permissions** in the app shows where each permission comes from, in the same words as the web. Giving a team permissions is on the web only.

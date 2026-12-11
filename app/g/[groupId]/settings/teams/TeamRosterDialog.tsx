@@ -37,6 +37,8 @@ interface TeamRosterDialogProps {
   canChangeLeads?: boolean;
   /** Whether this is the group's prayer team; null when that couldn't be read. */
   isPrayerTeam?: boolean | null;
+  /** Whether the team gives its members permissions; null when that couldn't be read. */
+  givesPermissions?: boolean | null;
   onClose: () => void;
   /** Called with the new member count whenever the roster changes */
   onCountChange: (teamId: string, count: number) => void;
@@ -55,6 +57,7 @@ export function TeamRosterDialog({
   readOnly = false,
   canChangeLeads = true,
   isPrayerTeam = false,
+  givesPermissions = false,
   onClose,
   onCountChange,
 }: TeamRosterDialogProps) {
@@ -277,12 +280,27 @@ export function TeamRosterDialog({
           )}
         </div>
 
-        {readOnly && isPrayerTeam === null && (
+        {readOnly && givesPermissions === null && (
+          <p className="text-base text-muted-foreground shrink-0">
+            Couldn&apos;t check whether this team gives permissions. Reload the page to change who is on this team.
+          </p>
+        )}
+        {readOnly && givesPermissions === true && (
+          <p className="text-base text-muted-foreground shrink-0">
+            Only a leader changes who is on a team that gives permissions.
+          </p>
+        )}
+        {!readOnly && givesPermissions === true && (
+          <p className="text-base text-muted-foreground shrink-0">
+            People on this team get the permissions it gives while they are on it.
+          </p>
+        )}
+        {readOnly && givesPermissions === false && isPrayerTeam === null && (
           <p className="text-base text-muted-foreground shrink-0">
             Couldn&apos;t check which team is the prayer team. Reload the page to change who is on this team.
           </p>
         )}
-        {readOnly && isPrayerTeam === true && (
+        {readOnly && givesPermissions === false && isPrayerTeam === true && (
           <p className="text-base text-muted-foreground shrink-0">
             Only a leader or the team&apos;s lead changes who is on the prayer team.
           </p>

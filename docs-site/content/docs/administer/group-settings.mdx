@@ -10,6 +10,7 @@ sources:
   - "app/g/[groupId]/settings/privacy/**"
   - "app/g/[groupId]/settings/labels/**"
   - "app/g/[groupId]/settings/permissions/**"
+  - "lib/groups/permissionSources.ts"
   - "components/directory/roster/BulkLabelBar.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/index.tsx"
   - "mobile/src/app/(member)/g/[groupId]/group/settings/index.tsx"
@@ -96,7 +97,7 @@ When **How people join** is **Open**, people who find the group join at once, an
 
 ## Manage teams
 
-**Teams** holds the group's serving teams, their rosters and team leads, the serving email setting, and who has served. Members with **Manage teams** open it too, without the serving email setting, which only leaders see. See [Teams](/docs/administer/teams).
+**Teams** holds the group's serving teams, their rosters and team leads, the permissions a leader gives a team, the serving email setting, and who has served. Members with **Manage teams** open it too, without the serving email setting, which only leaders see. See [Teams](/docs/administer/teams).
 
 ## Add labels
 
@@ -119,7 +120,7 @@ To put labels on people, open the group's Directory and choose **Label members**
 3. Tick or clear any permission under **Permissions**.
 4. Choose **Save permissions**. It stays off until a new member has at least one tick.
 
-**People with permissions** lists everyone who has at least one, with the roles their ticks match, or the permissions themselves. Choose **Edit** beside a person to change theirs; clear every tick to take them all away. The permissions and role shortcuts are listed in [Roles](/docs/administer/roles#permissions).
+**People with permissions** lists everyone who has at least one, whether a leader gave it to them or they get it from a team. Each row lists the person's permissions with where each comes from, such as "Calendar (given directly)" or "Calendar (from Events team)". Choose **Edit** beside a person to change the ones given to them directly; clear every tick to take those away. Permissions that come from a team are shown in the dialog but not changed there: a leader changes them with **Team permissions** on **Teams**, or by taking the person off the team. See [Teams](/docs/administer/teams#give-a-team-permissions). The permissions and role shortcuts are listed in [Roles](/docs/administer/roles#permissions).
 
 ## In the iPhone app
 
@@ -132,6 +133,6 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Its *
 
 - **Details** has the same five sections, saved together with **Save** at the top, and going back with unsaved changes asks "Leave without saving?". **Group color** is picked with the iPhone's color picker. **Default for new events** is a list to choose from, held while **Send event reminders** is off. **Prayer team**, at the end, saves on its own, with the same confirmations as on the web.
 - **Privacy and joining** has **Private group** and **How people join**, each saved as soon as it changes, as on the web. **Invite links** under each sentence opens the group's invite links in the app.
-- **Permissions** lists **People with permissions**. **+** opens **Give permissions**; tap a person to change theirs, instead of **Edit**. **Start from a role** and the permission boxes work as on the web, and **Save permissions** stores them. The same people are listed as on the web. On an iPad or a wide window, a person's permissions open beside the list.
+- **Permissions** lists **People with permissions**. **+** opens **Give permissions**; tap a person to change theirs, instead of **Edit**. **Start from a role** and the permission boxes work as on the web, and **Save permissions** stores them. The same people are listed as on the web, each with where their permissions come from. On an iPad or a wide window, a person's permissions open beside the list.
 
 **Teams** opens in the app too; see [Teams](/docs/administer/teams). **Label members**, which labels several people at once, is on the web only. See [iPhone app](/docs/run/iphone-app#group-settings).

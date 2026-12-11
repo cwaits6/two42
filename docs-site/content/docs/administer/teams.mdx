@@ -1,6 +1,6 @@
 ---
 title: Teams
-description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving emails, and who changes the prayer team.
+description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving emails, how a leader gives a team permissions, and who changes the prayer team.
 sources:
   - "app/g/[groupId]/settings/teams/**"
   - "app/g/[groupId]/settings/serving/**"
@@ -17,6 +17,7 @@ sources:
   - "mobile/src/screens/serving/**"
   - "mobile/src/app/(member)/g/[groupId]/group/settings/teams.tsx"
   - "lib/groups/permissions.ts"
+  - "lib/groups/permissionSources.ts"
   - "mobile/src/shared/teamPermissions.ts"
 ---
 
@@ -40,6 +41,8 @@ Use **Move up** and **Move down** to set the order teams are listed in. Choose *
 1. Choose **Edit** on the team, then **Delete team**.
 2. Confirm with **Delete team**. The confirmation says how many members will be taken off the team.
 
+A team that gives permissions is deleted only by a leader or a church admin; a member with **Manage teams** doesn't see **Delete team** on it. Deleting it ends the permissions its members got from it.
+
 ## Choose who is on a team
 
 1. Choose **Members** on the team, or the team itself.
@@ -51,6 +54,24 @@ To make someone the team's lead, choose the star beside their name. Choose it ag
 A member a leader added without an account can be on a team like anyone else in the group, and shows **No account** beside their name. They can't be made a team lead, because a team lead needs to sign in. See [Groups](/docs/administer/groups#add-a-member-who-doesnt-use-two42).
 
 A team lead can add members of the group to their own team and remove members who aren't team leads, from the team's page under **Serving**. Only a leader or a member with **Manage teams** makes or removes a team lead. See [Roles](/docs/administer/roles#team-leads).
+
+## Give a team permissions
+
+A leader can give a team parts of a leader's job, so the people who do a job together hold its permissions for as long as they're on the team. Only a leader does this, on the web.
+
+1. In **Group settings** → **Teams**, choose **Team permissions** on the team's card.
+2. Under **Start from a role**, choose a role to tick its permissions, such as **Event planner**, or tick and clear permissions one by one.
+3. Choose **Save permissions**.
+
+The team's card, and its page under **Serving**, then list what its members get, for example "Members get: Calendar, Announcements". To take them away, open **Team permissions** again, clear the ticks and save.
+
+- Everyone on the team has its permissions while they're on it, on top of any a leader gave them directly. Taking someone off the team, removing them from the group or deleting the team ends the permissions they got from it.
+- Only a leader adds or removes members of a team that gives permissions, or makes or removes its team leads. A member with **Manage teams**, the team's own lead, and a church admin who doesn't lead the group get no controls to change it. **Teams** and the team's serving page show them the note "Only a leader changes who is on a team that gives permissions."
+- A member with **Manage teams** can still edit the team's name, color, icon and serving settings, but can't delete it.
+- A team that gives permissions can't be moved to another group.
+- Each change is kept in **Role changes** for church admins. See [Roles](/docs/administer/roles#role-changes).
+
+**Permissions** in Group settings shows, on each person's row, which permissions come from which team. See [Roles](/docs/administer/roles#permissions-from-a-team).
 
 ## Set a team's serving dates and reminders
 
@@ -134,7 +155,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. Every
 
 - **Group settings** › **Teams** lists the group's teams with their badges and member counts. **+** opens **Add team**: a **Team name**, which is required, a **Description**, a **Color**, an **Icon** and **Serving role**, then **Add**. The app offers the web's suggested icons; a team whose icon was found by searching on the web keeps it, and searching every icon is on the web only.
 - Tap a team to open its members. **…** on a team has **Members**, **Team settings** for a serving role, **Edit**, **Move up** and **Move down**. **Delete team** is at the end of **Edit team**, and asks first with the same words as on the web.
-- On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included. Coming back to a team or to **Teams** shows any change made since you left it.
+- On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included: on a team that gives permissions, only a leader sees **Add person** and **…** beside a name. Giving a team permissions is on the web only. Coming back to a team or to **Teams** shows any change made since you left it.
 - **Serving emails** and **Who has served** are under the teams. **Who has served** lists each member with their total and their turns on each team.
 - On a team's page under **Serving**, team leads, leaders and members with **Manage teams** have **Email the team**, **Team settings** and **Team members**, and can remove anyone from a date. A member who cancels on a date that someone who isn't their spouse is on too comes off it alone, as on the web.
 

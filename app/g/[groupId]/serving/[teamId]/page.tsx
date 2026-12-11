@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
-import { can, isGroupLeader, teamRosterAccess } from "@/lib/groups/permissions";
+import { can, isGroupLeader, PERMISSION_COPY, teamRosterAccess } from "@/lib/groups/permissions";
+import { teamGivenPermissions } from "@/lib/groups/permissionSources";
 import { getPrayerTeam } from "@/lib/groups/prayerTeam";
 import { ownSignupLabel, personName, signupDisplayName, spouseFirstName } from "@/lib/serving/display";
 import {
@@ -98,7 +99,7 @@ export default async function ServingSchedulePage({
 
   const managesTeams = can(group, "teams");
 
-  const [{ data: membership }, prayerTeam] = await Promise.all([
+  const [{ data: membership }, prayerTeam, { data: givenRows, error: givenError }] = await Promise.all([
     supabase
       .from("team_members")
       .select("is_leader")
@@ -107,7 +108,14 @@ export default async function ServingSchedulePage({
       .maybeSingle(),
     // getPrayerTeam logs its own failure; undefined is treated as this team.
     getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
+    supabase.from("team_permissions").select("permission").eq("team_id", teamId).eq("group_id", group.id),
   ]);
+  // Unread, the team is treated as giving permissions, which keeps its roster a leader's.
+  if (givenError) logError("team permissions read failed", givenError, { route: "/g/[groupId]/serving/[teamId]" });
+  const given = givenError
+    ? undefined
+    : teamGivenPermissions([{ name: team.name, permissions: (givenRows ?? []).map((row) => row.permission) }]);
+  const givesPermissions = given === undefined ? undefined : given.length > 0;
 
   const isMember = !!membership;
   const isTeamLead = membership?.is_leader === true;
@@ -118,6 +126,7 @@ export default async function ServingSchedulePage({
       managesTeams,
       isTeamLead,
       isPrayerTeam: prayerTeam === undefined ? undefined : prayerTeam?.id === teamId,
+      carriesPermissions: givesPermissions,
     }) !== null;
   // A team with signups off is a roster only, so it is reachable only by the
   // people who can change that roster or turn signups on.
@@ -393,7 +402,21 @@ export default async function ServingSchedulePage({
         </>
       )}
 
-      {managesTeams && !canManageRoster && (
+      {given !== undefined && given.length > 0 && (
+        <p className="mt-10 text-base text-muted-foreground">
+          Members get: {given.map((permission) => PERMISSION_COPY[permission].name).join(", ")}
+        </p>
+      )}
+
+      {canManageServing && !canManageRoster && givesPermissions !== false && (
+        <p className="mt-4 text-base text-muted-foreground">
+          {givesPermissions === undefined
+            ? "Couldn't check whether this team gives permissions. Reload the page to change who is on this team."
+            : "Only a leader changes who is on a team that gives permissions."}
+        </p>
+      )}
+
+      {managesTeams && !canManageRoster && givesPermissions === false && (
         <p className="mt-10 text-base text-muted-foreground">
           {prayerTeam === undefined
             ? "Couldn't check which team is the prayer team. Reload the page to change who is on this team."
@@ -414,6 +437,7 @@ export default async function ServingSchedulePage({
             members={rosterMembers}
             candidates={rosterCandidates}
             isPrayerTeam={prayerTeam?.id === teamId}
+            givesPermissions={givesPermissions === true}
             hiddenCount={rosterHiddenCount}
           />
         </div>
