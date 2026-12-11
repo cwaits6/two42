@@ -1730,7 +1730,7 @@ to two42's requests, and replay them on every pull request. Nothing automated
 calls Planning Center on a pull request. Two differences from Rock: the test
 church is one long-lived account rather than a fresh install, so the seed has
 to be safe to run again; and recording needs a secret, a token for that
-account.
+account, which must not reach a recording any more than Rock's key does.
 
 Whether this holds can only be settled with an account. What to try is the
 last part of the next list.
@@ -1846,7 +1846,9 @@ Each needs a Planning Center account. In the order to try them:
     can't be deleted or needs an Organization Administrator. Confirm a form
     made by hand survives.
 15. **Record** the replies to each request above in place of the documented
-    examples in this section.
+    examples in this section. Replace every access token, refresh token and
+    client secret with a fixed placeholder before a reply is saved: the
+    replies to step 9 hold tokens that work.
 
 ### Planning Center sources
 
