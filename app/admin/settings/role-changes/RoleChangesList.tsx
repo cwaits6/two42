@@ -27,6 +27,11 @@ function inBatches<T>(items: T[]): T[][] {
   return batches;
 }
 
+/** The filter for the rows that sort after `row` in the list's order. */
+function olderThan(row: Pick<RoleChangeRow, "id" | "created_at">): string {
+  return `created_at.lt."${row.created_at}",and(created_at.eq."${row.created_at}",id.lt.${row.id})`;
+}
+
 /**
  * The church's role changes, newest first. Read as the church admin: the
  * table's policy returns rows to church admins only and only their church's,
@@ -36,21 +41,25 @@ export async function RoleChangesList({ shown }: { shown: number }) {
   const supabase = await createClient();
   // One more than shown, to know whether there is more to show. A read
   // returns at most PAGE_SIZE rows, so a longer list is read in windows; a
-  // window that comes back short is the end of the list.
+  // window that comes back short is the end of the list. Each window starts
+  // after the last row read, not at an offset, which a change recorded
+  // between two reads would shift.
   const rows: RoleChangeRow[] = [];
   for (let full = true; full && rows.length <= shown; ) {
-    const to = Math.min(rows.length + PAGE_SIZE - 1, shown);
+    const want = Math.min(PAGE_SIZE, shown + 1 - rows.length);
+    const last = rows.at(-1);
+    const all = supabase
+      .from("role_changes")
+      .select("id, change, permission, profile_id, actor_id, group_id, created_at");
     const batch: RoleChangeRow[] | null = readList(
-      await supabase
-        .from("role_changes")
-        .select("id, change, permission, profile_id, actor_id, group_id, created_at")
+      await (last ? all.or(olderThan(last)) : all)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
-        .range(rows.length, to),
+        .limit(want),
       "role changes",
     );
     if (!batch) return <ErrorState thing="the role changes" />;
-    full = batch.length === to - rows.length + 1;
+    full = batch.length === want;
     rows.push(...batch);
   }
   if (rows.length === 0) return <EmptyState icon={History} message="No role changes yet." />;

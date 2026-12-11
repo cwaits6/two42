@@ -889,6 +889,12 @@ that org.
   prayer team records its members leaving before the cascades run, so each
   person gets one row whichever cascade fires first.
 
+The `team_members` and `group_settings` triggers first take a
+transaction-scoped advisory lock keyed on the group. A seat and a prayer team
+setting written in two open transactions cannot see each other, so without it
+each would record nothing; with it the later one waits and reads the earlier
+one's write.
+
 They write through `role_change_record(_org_id, …)`, which is `SECURITY
 INVOKER` and executable by no client role: it runs only inside those triggers,
 with the org they hand it. It skips a change whose church, group or person is

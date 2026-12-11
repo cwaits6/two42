@@ -231,7 +231,9 @@ create table public.role_changes (
       'permission_added', 'permission_removed',
       'prayer_team_joined', 'prayer_team_left')),
   permission public.group_permission,
-  created_at timestamptz not null default now(),
+  -- The moment of the change, not the transaction's start: changes made in one
+  -- transaction keep their order, and a long transaction cannot backdate one.
+  created_at timestamptz not null default clock_timestamp(),
   constraint role_changes_permission_check
     check ((permission is not null) = (change in ('permission_added', 'permission_removed'))),
   constraint role_changes_group_id_fkey
@@ -377,6 +379,10 @@ create trigger group_member_permissions_role_change
 -- settings row, and deleting the team. Deleting the team is recorded before
 -- the row goes (the two triggers after it find no team and record nothing),
 -- so each person gets exactly one row whichever order the cascades run in.
+--
+-- A seat and a setting written in two open transactions cannot see each other,
+-- and each would record nothing. Both triggers first take an advisory lock on
+-- the group, so the later one waits and then reads the earlier one's write.
 create function public.role_change_on_team_member() returns trigger
   language plpgsql security definer
   set search_path = ''
@@ -389,6 +395,16 @@ begin
   if _same_seat then
     return null;
   end if;
+  -- In group id order, so two moves between the same groups cannot deadlock.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || g.group_id::text, 0))
+  from (
+    select distinct t.group_id
+    from public.teams t
+    where (tg_op <> 'INSERT' and t.id = old.team_id and t.org_id = old.org_id)
+       or (tg_op <> 'DELETE' and t.id = new.team_id and t.org_id = new.org_id)
+    order by t.group_id
+  ) g;
   if tg_op <> 'INSERT' then
     select gs.group_id into _group
     from public.teams t
@@ -443,6 +459,8 @@ begin
   if _old is not distinct from _new then
     return null;
   end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.role_changes:prayer_team:' || _group::text, 0));
   -- Someone on both teams neither left nor joined.
   for _member in
     select tm.profile_id

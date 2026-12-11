@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   changes: [] as Record<string, unknown>[],
   failing: null as string | null,
-  ranges: [] as [number, number][],
+  reads: [] as { after: string | null; limit: number }[],
   selects: {} as Record<string, string>,
   ids: {} as Record<string, string[]>,
   idBatches: {} as Record<string, number[]>,
@@ -20,15 +20,22 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       let rows: Record<string, unknown>[] =
         table === "role_changes" ? db.changes : table === "profiles" ? PROFILES : [{ id: "g1", name: "Young Families" }];
+      let after: string | null = null;
       const chain = {
         select: (columns: string) => {
           db.selects[table] = columns;
           return chain;
         },
         order: () => chain,
-        range: (from: number, to: number) => {
-          db.ranges.push([from, to]);
-          rows = rows.slice(from, to + 1);
+        or: (filter: string) => {
+          after = filter;
+          const lastId = filter.slice(filter.lastIndexOf("id.lt.") + 6, -1);
+          rows = rows.slice(rows.findIndex((row) => row.id === lastId) + 1);
+          return chain;
+        },
+        limit: (count: number) => {
+          db.reads.push({ after, limit: count });
+          rows = rows.slice(0, count);
           return chain;
         },
         in: (_column: string, ids: string[]) => {
@@ -80,7 +87,7 @@ async function render(shown = 50) {
 beforeEach(() => {
   db.changes = [];
   db.failing = null;
-  db.ranges = [];
+  db.reads = [];
   db.selects = {};
   db.ids = {};
   db.idBatches = {};
@@ -116,7 +123,7 @@ describe("RoleChangesList", () => {
 
     const more = await render();
 
-    expect(db.ranges).toEqual([[0, 50]]);
+    expect(db.reads).toEqual([{ after: null, limit: 51 }]);
     expect(more.texts.filter((text) => text.startsWith("Sam Ortiz"))).toHaveLength(50);
     expect(more.hrefs).toEqual(["/admin/settings/role-changes?shown=100"]);
     expect(more.texts).toContain("Show more");
@@ -130,7 +137,12 @@ describe("RoleChangesList", () => {
 
     const { texts, hrefs } = await render(1050);
 
-    expect(db.ranges).toEqual([[0, 999], [1000, 1050]]);
+    // The second read starts after the last row of the first, so a change
+    // recorded between the two shifts nothing.
+    expect(db.reads).toEqual([
+      { after: null, limit: 1000 },
+      { after: 'created_at.lt."2026-12-10T21:04:00Z",and(created_at.eq."2026-12-10T21:04:00Z",id.lt.c999)', limit: 51 },
+    ]);
     expect(texts.filter((text) => text.startsWith("Sam Ortiz"))).toHaveLength(1050);
     expect(hrefs).toEqual(["/admin/settings/role-changes?shown=1100"]);
   });
