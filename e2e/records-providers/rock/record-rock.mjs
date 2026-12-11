@@ -229,7 +229,12 @@ export async function record({ baseUrl, keys, manifest, fetcher = fetch, calls =
       // Not a key of this Rock, and nothing like one of the run's.
       await checkConnection({ baseUrl, key: "two42-recorder-wrong-key" }, recorder.fetch).then(
         () => problems.push("Rock accepted a key it was never given"),
-        () => {},
+        // Only a refusal by every controller is a wrong-key reply; a 404 or an outage must not be recorded as one.
+        (error) => {
+          if (error?.kind !== "unauthorized" || error.missing?.length) {
+            problems.push(`the wrong key wasn't refused by every controller (${error?.message ?? error})`);
+          }
+        },
       );
     } else throw new Error(`The recorder doesn't know the call ${call.op}.`);
   }

@@ -82,8 +82,9 @@ export function person(key: ChurchPersonKey): ChurchPerson {
 export const householdId = (name: string) => id(2, CHURCH_HOUSEHOLDS.indexOf(name) + 1);
 const householdName = (name: string) => name[0].toUpperCase() + name.slice(1);
 
-/** Removes the church and everything under it, and anyone a spec added to it by address. */
-export function removeRecordsChurch(extraEmails: readonly string[] = []) {
+/** Removes the church and everything under it, its stored photos included, and anyone a spec added to it by address. */
+export async function removeRecordsChurch(extraEmails: readonly string[] = []) {
+  await removeChurchPhotos();
   const emails = [...CHURCH_PEOPLE.map((p) => person(p.key as ChurchPersonKey).email), ...extraEmails];
   const list = emails.map((email) => `'${email}'`).join(", ");
   // The church first: a church's last church admin can't be deleted while the church exists.
@@ -91,6 +92,23 @@ export function removeRecordsChurch(extraEmails: readonly string[] = []) {
        delete from auth.users where email in (${list});
        delete from public.access_requests where email in (${list});`);
   signedIn.clear();
+}
+
+// Through the Storage API: deleting the rows alone would leave the files behind.
+async function removeChurchPhotos() {
+  const names = sql(`select name from storage.objects where bucket_id = 'avatars' and name like '${CHURCH_ORG}/%';`)
+    .split("\n")
+    .filter(Boolean);
+  if (names.length === 0) return;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY;
+  if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY to remove the church's stored photos.");
+  const response = await fetch(`${url}/storage/v1/object/avatars`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
+    body: JSON.stringify({ prefixes: names }),
+  });
+  if (!response.ok) throw new Error(`Removing the church's stored photos answered ${response.status}: ${await response.text()}`);
 }
 
 function userRow(userId: string, email: string, first: string, last: string) {
@@ -277,6 +295,24 @@ export { expect } from "@playwright/test";
 
 // ── What a church admin does, through the app's own routes ───────────────────
 
+/**
+ * Runs admin route calls and fails, naming the method and path, on any request
+ * they made that no recording answers: a beforeAll runs outside the per-test
+ * check, and the app turns the fake server's 501 into a generic records error.
+ */
+async function fromRecordings<T>(work: () => Promise<T>): Promise<T> {
+  const mark = journalMark();
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    failOnUnrecorded(mark);
+    throw error;
+  }
+  failOnUnrecorded(mark);
+  return result;
+}
+
 async function ok(response: APIResponse) {
   if (!response.ok()) throw new Error(`${response.url()} answered ${response.status()}: ${await response.text()}`);
   return response;
@@ -284,7 +320,9 @@ async function ok(response: APIResponse) {
 
 /** Connects the church to the fake Rock with the read key, as the Connect form does. */
 export async function connectRock(admin: APIRequestContext) {
-  await ok(await admin.put("/api/admin/church-records", { data: { provider: "rock", address: ROCK_ADDRESS, key: ROCK_KEYS.read } }));
+  await fromRecordings(async () =>
+    ok(await admin.put("/api/admin/church-records", { data: { provider: "rock", address: ROCK_ADDRESS, key: ROCK_KEYS.read } })),
+  );
 }
 
 /**
@@ -292,30 +330,34 @@ export async function connectRock(admin: APIRequestContext) {
  * Confirm all does, and returns the profile ids linked. two42 works the
  * suggestions out from what the fake Rock answers.
  */
-export async function linkSuggested(admin: APIRequestContext): Promise<string[]> {
-  const listed = (await (await ok(await admin.get("/api/admin/church-records/links"))).json()) as {
-    suggestions: { profileId: string; personId: string; confirmableInBulk: boolean }[];
-  };
-  const links = listed.suggestions.filter((s) => s.confirmableInBulk).map(({ profileId, personId }) => ({ profileId, personId }));
-  await ok(await admin.post("/api/admin/church-records/links", { data: { links } }));
-  return links.map((link) => link.profileId);
+export function linkSuggested(admin: APIRequestContext): Promise<string[]> {
+  return fromRecordings(async () => {
+    const listed = (await (await ok(await admin.get("/api/admin/church-records/links"))).json()) as {
+      suggestions: { profileId: string; personId: string; confirmableInBulk: boolean }[];
+    };
+    const links = listed.suggestions.filter((s) => s.confirmableInBulk).map(({ profileId, personId }) => ({ profileId, personId }));
+    await ok(await admin.post("/api/admin/church-records/links", { data: { links } }));
+    return links.map((link) => link.profileId);
+  });
 }
 
 export type FieldModes = Record<string, "off" | "member" | "locked">;
 
 /** Saves which details two42 copies, as the What two42 copies card does. */
 export async function saveFields(admin: APIRequestContext, fields: FieldModes) {
-  await ok(await admin.put("/api/admin/church-records/copy", { data: { fields } }));
+  await fromRecordings(async () => ok(await admin.put("/api/admin/church-records/copy", { data: { fields } })));
 }
 
 /**
  * A church admin's Refresh now. A person who couldn't be copied fails it: the
  * route still answers 200, and a beforeAll runs outside the unrecorded check.
  */
-export async function refreshNow(admin: APIRequestContext) {
-  const counts = (await (await ok(await admin.post("/api/admin/church-records/refresh"))).json()) as Record<string, unknown>;
-  if (counts.failed !== 0) throw new Error(`Refresh now couldn't copy everyone: ${JSON.stringify(counts)}`);
-  return counts;
+export function refreshNow(admin: APIRequestContext) {
+  return fromRecordings(async () => {
+    const counts = (await (await ok(await admin.post("/api/admin/church-records/refresh"))).json()) as Record<string, unknown>;
+    if (counts.failed !== 0) throw new Error(`Refresh now couldn't copy everyone: ${JSON.stringify(counts)}`);
+    return counts;
+  });
 }
 
 /**

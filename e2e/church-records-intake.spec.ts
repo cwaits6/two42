@@ -29,7 +29,7 @@ test.describe.configure({ mode: "serial" });
 const BOX = `Share my details with ${CHURCH_NAME}'s office`;
 
 test.beforeAll(async ({ browser, baseURL }) => {
-  removeRecordsChurch([NEWCOMER.email]);
+  await removeRecordsChurch([NEWCOMER.email]);
   await createRecordsChurch();
   const admin = await openAsChurch(browser, baseURL!, "admin");
   try {
