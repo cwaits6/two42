@@ -13,6 +13,7 @@ const row = (over: Partial<RoleChangeRow>): RoleChangeRow => ({
   change: "leader_added",
   permission: null,
   profile_id: "sam",
+  team_name: null,
   actor_id: "dana",
   group_id: "g1",
   created_at: "2026-12-10T21:04:00Z",
@@ -31,6 +32,21 @@ describe("roleChangeLine", () => {
     ["prayer_team_left", null, "Sam Ortiz left the prayer team of Young Families."],
   ] as const)("says what a %s row changed", (change, permission, text) => {
     expect(line({ change, permission }).text).toBe(text);
+  });
+
+  it.each([
+    ["team_permission_added", null, "calendar", "The Events team of Young Families was given Manage calendar."],
+    ["team_permission_removed", null, "calendar", "The Events team of Young Families lost Manage calendar."],
+    ["team_joined", "sam", null, "Sam Ortiz now gets permissions from the Events team of Young Families."],
+    ["team_left", "sam", null, "Sam Ortiz no longer gets permissions from the Events team of Young Families."],
+  ] as const)("says what a %s row changed", (change, profile_id, permission, text) => {
+    expect(line({ change, profile_id, permission, team_name: "Events" }).text).toBe(text);
+  });
+
+  it("does not say team twice for a team whose name ends with it", () => {
+    expect(line({ change: "team_joined", team_name: "Care Team" }).text).toBe(
+      "Sam Ortiz now gets permissions from the Care Team of Young Families.",
+    );
   });
 
   it("says who did it and when, in the church's time zone", () => {

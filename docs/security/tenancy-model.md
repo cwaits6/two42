@@ -237,8 +237,10 @@ A leader can give a member any of eight permissions in a group
 permission)` is the only reader of that table that decides access: it is true for
 a leader of the group and for a member holding the permission, and every policy,
 definer function and app check that guards a part of the job asks it (the app
-through `my_group_permissions()`). Team-carried permissions, when they come, are
-added inside that function alone. Role names ("Event planner") are app
+through `my_group_permissions()`). A leader can also give a team permissions
+(`team_permissions`, `20261228000000_team_permissions.sql`): the same function
+counts them for every member with a seat on the team who is not pending, on top of
+their own, and no policy changed for it. Role names ("Event planner") are app
 shortcuts that tick permissions and are never stored or keyed on.
 
 Leader-only, through policies that still ask `is_group_leader()`: changing a
@@ -255,7 +257,11 @@ A group's prayer team is `group_settings.prayer_team_id`. A request with
 (`is_prayer_team_member()`): no leader, permission or church admin arm. Its
 comments and praying count follow through the policies that require the
 request to be readable. `can_change_team_members()` keeps the prayer team's
-roster with a group leader and, for non-leads, the team's lead.
+roster with a group leader and, for non-leads, the team's lead. It keeps the
+roster of a team that carries permissions with a group leader alone, and
+`team_permissions` is written only by a group leader, so the `teams`
+permission cannot hand out permissions through a team; a trigger
+(`teams_permission_team_guard()`, `TP001`) keeps it from deleting such a team.
 
 The permissive arms compose on the org floor as:
 
@@ -381,16 +387,18 @@ CI, where migrations run against an empty database.
 
 `role_changes` (`20261226000000_invite_control_and_role_changes.sql`) records
 each time someone becomes or stops being a group leader, gains or loses a
-permission, or joins or leaves a group's prayer team, with who did it and
-when. It is org-owned like every other table: `org_id` defaults to
+permission, joins or leaves a group's prayer team, or starts or stops getting
+permissions from a team, and each time a team is given or loses a permission,
+with who did it and when. It is org-owned like every other table: `org_id` defaults to
 `app_current_org_id()`, the restrictive floor applies, and its `group_id`,
 `profile_id` and `actor_id` foreign keys are composite. One permissive policy
 lets church admins of the org read it; no client can write it. Triggers on
-`group_members`, `group_member_permissions`, `team_members`, `teams` and
-`group_settings` are its only writers and take the org from the changed row
+`group_members`, `group_member_permissions`, `team_permissions`,
+`team_members`, `teams` and `group_settings` are its only writers and take the org from the changed row
 (see "Role-change record" in
 [`service-role-inventory.md`](service-role-inventory.md)).
-`supabase/tests/role_changes_suite.sql` pins what is recorded and who reads it.
+`supabase/tests/role_changes_suite.sql` and
+`supabase/tests/team_permissions_suite.sql` pin what is recorded and who reads it.
 
 ### Directory visibility
 

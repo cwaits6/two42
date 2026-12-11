@@ -1979,14 +1979,14 @@ isOneToOne: true
                   ]
                 },"role_changes": {
                   Row: {
-                    "actor_id": string | null,"change": string,"created_at": string,"group_id": string,"id": string,"org_id": string,"permission": Database["public"]['Enums']["group_permission"] | null,"profile_id": string
+                    "actor_id": string | null,"change": string,"created_at": string,"group_id": string,"id": string,"org_id": string,"permission": Database["public"]['Enums']["group_permission"] | null,"profile_id": string | null,"team_id": string | null,"team_name": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id"?: string | null,"change": string,"created_at"?: string,"group_id": string,"id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"] | null,"profile_id": string
+                    "actor_id"?: string | null,"change": string,"created_at"?: string,"group_id": string,"id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"] | null,"profile_id"?: string | null,"team_id"?: string | null,"team_name"?: string | null
                   }
                   Update: {
-                    "actor_id"?: string | null,"change"?: string,"created_at"?: string,"group_id"?: string,"id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"] | null,"profile_id"?: string
+                    "actor_id"?: string | null,"change"?: string,"created_at"?: string,"group_id"?: string,"id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"] | null,"profile_id"?: string | null,"team_id"?: string | null,"team_name"?: string | null
                   }
                   Relationships: [
                     {
@@ -2935,6 +2935,32 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"team_permissions": {
+                  Row: {
+                    "granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"permission": Database["public"]['Enums']["group_permission"],"team_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "granted_at"?: string,"granted_by"?: string | null,"group_id": string,"org_id"?: string,"permission": Database["public"]['Enums']["group_permission"],"team_id": string
+                  }
+                  Update: {
+                    "granted_at"?: string,"granted_by"?: string | null,"group_id"?: string,"org_id"?: string,"permission"?: Database["public"]['Enums']["group_permission"],"team_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_permissions_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_permissions_team_fkey"
+      columns: ["team_id","group_id","org_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","group_id","org_id"]
+    }
+                  ]
                 },"teams": {
                   Row: {
                     "color": string | null,"created_at": string,"created_by": string | null,"description": string | null,"display_order": number,"group_id": string,"icon": string | null,"id": string,"is_serving_role": boolean,"name": string,"org_id": string,"updated_at": string
@@ -3442,6 +3468,9 @@ isOneToOne: false
                            },
 "role_change_record":
 { Args: { "_change": string,"_group_id": string,"_org_id": string,"_permission": Database["public"]['Enums']["group_permission"],"_profile_id": string,"_recorded_actor": string }; Returns: undefined
+                           },
+"role_change_record_team":
+{ Args: { "_change": string,"_group_id": string,"_org_id": string,"_permission": Database["public"]['Enums']["group_permission"],"_profile_id": string,"_recorded_actor": string,"_team_id": string }; Returns: undefined
                            },
 "rsvp_set":
 { Args: { "_event_id": string,"_occurrence_date": string,"_status"?: string }; Returns: string

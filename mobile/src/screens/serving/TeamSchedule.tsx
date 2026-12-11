@@ -111,12 +111,20 @@ export function TeamSchedule({
     [group.groupId, teamId, manage],
     ROUTE,
   );
+  // A failed read treats the team as one that gives permissions, which leaves its roster to a leader.
+  const permissionTeams = useLoad(
+    () => (manage ? backend.servingPermissionTeams(viewer, group).catch(() => undefined) : Promise.resolve(undefined)),
+    [group.groupId, teamId, manage],
+    ROUTE,
+  );
   const prayerPulled = useRef(reread);
   const refreshPrayer = prayer.refresh;
+  const refreshPermissionTeams = permissionTeams.refresh;
   useEffect(() => {
     if (prayerPulled.current === reread) return;
     prayerPulled.current = reread;
     refreshPrayer();
+    refreshPermissionTeams();
   });
 
   // Team settings, Email the team and Add person leave their answer here as they close.
@@ -169,11 +177,14 @@ export function TeamSchedule({
   const page = teamPage(read, viewer.userId, manages);
   const sheet = `/g/${group.groupId}/group/serving/sign-up` as Href;
   const prayerTeamId = prayer.state.status === "ready" ? prayer.state.data : undefined;
+  const permissionTeamIds = permissionTeams.state.status === "ready" ? permissionTeams.state.data : undefined;
+  const rosterRead = prayer.state.status === "ready" && permissionTeams.state.status === "ready";
   const tools = teamPageTools({
     isLeader: group.isLeader,
     managesTeams: manages,
     isTeamLead: read.membership?.is_leader === true,
     prayerTeamId,
+    permissionTeamIds,
     teamId,
     signUpsOn: page.signUpsOn,
   });
@@ -345,7 +356,7 @@ export function TeamSchedule({
             </View>
           ))
         : null}
-      {tools.canAssign && prayer.state.status === "ready" ? (
+      {tools.canAssign && rosterRead ? (
         <RowGroup>
           <Row
             icon="calendar.badge.plus"
@@ -356,17 +367,18 @@ export function TeamSchedule({
           />
         </RowGroup>
       ) : null}
-      {page.canManage && prayer.state.status === "ready" && tools.noRosterLine ? (
+      {page.canManage && rosterRead && tools.noRosterLine ? (
         <Text variant="callout" color={colors.muted}>
           {tools.noRosterLine}
         </Text>
       ) : null}
-      {page.canManage && prayer.state.status === "ready" && tools.canManageRoster ? (
+      {page.canManage && rosterRead && tools.canManageRoster ? (
         <TeamRosterSection
           teamId={teamId}
           teamName={page.name}
           access="non-leads"
           isPrayerTeam={prayerTeamId === undefined ? undefined : prayerTeamId === teamId}
+          carriesPermissions={permissionTeamIds?.includes(teamId)}
           askSpouse
           reread={reread}
         />

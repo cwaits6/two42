@@ -27,13 +27,16 @@ import {
   ArrowDown,
   Users,
   HandHeart,
+  KeyRound,
 } from "lucide-react";
 import type { MemberGroup, ServingTeamSettings } from "@/lib/types";
 import { siteConfig } from "@/lib/config";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamRosterDialog } from "./TeamRosterDialog";
 import { DeleteTeamDialog } from "./DeleteTeamDialog";
-import { teamRosterAccess } from "@/lib/groups/permissions";
+import { PERMISSION_COPY, teamRosterAccess, type GroupPermission } from "@/lib/groups/permissions";
+import { teamGivenPermissions } from "@/lib/groups/permissionSources";
+import { TeamPermissionsDialog } from "./TeamPermissionsDialog";
 import { IconPicker } from "./IconPicker";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -101,8 +104,14 @@ export function TeamsManager({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<MemberGroup | null>(null);
   const [rosterTeam, setRosterTeam] = useState<MemberGroup | null>(null);
+  // What each team gives its members; undefined until read, and when the read
+  // failed, so every team is then treated as giving some.
+  const [permissionsByTeam, setPermissionsByTeam] = useState<Record<string, GroupPermission[]> | undefined>(undefined);
+  const [permissionsTeam, setPermissionsTeam] = useState<MemberGroup | null>(null);
+  const givesPermissions = (team: MemberGroup | null) =>
+    team === null || permissionsByTeam === undefined ? undefined : (permissionsByTeam[team.id]?.length ?? 0) > 0;
   const leaderOnly = (team: MemberGroup | null) =>
-    !isLeader && (prayerTeamId === undefined || team?.id === prayerTeamId);
+    !isLeader && (prayerTeamId === undefined || team?.id === prayerTeamId || givesPermissions(team) !== false);
   // This page opens only for people with Manage teams.
   const rosterAccess = (team: MemberGroup | null) =>
     team
@@ -111,6 +120,7 @@ export function TeamsManager({
           managesTeams: true,
           isTeamLead: ledTeamIds.includes(team.id),
           isPrayerTeam: prayerTeamId === undefined ? undefined : team.id === prayerTeamId,
+          carriesPermissions: givesPermissions(team),
         })
       : null;
   const [deleting, setDeleting] = useState<MemberGroup | null>(null);
@@ -143,12 +153,16 @@ export function TeamsManager({
     if (teamIds.length === 0) {
       setMemberCounts({});
       setSettingsByTeam({});
+      setPermissionsByTeam({});
       setLoading(false);
       return;
     }
 
-    const [{ data: counts, error: countsError }, { data: settings, error: settingsError }] =
-      await Promise.all([
+    const [
+      { data: counts, error: countsError },
+      { data: settings, error: settingsError },
+      { data: given, error: givenError },
+    ] = await Promise.all([
         fetchAll((from, to) =>
           supabase
             .from("team_members")
@@ -162,7 +176,24 @@ export function TeamsManager({
           .from("serving_team_settings")
           .select("team_id, enabled, reminder_days, schedule, window_weeks, date_from, date_to, extra_weeks, send_hour")
           .in("team_id", teamIds),
+        fetchAll((from, to) =>
+          supabase
+            .from("team_permissions")
+            .select("team_id, permission")
+            .eq("group_id", groupId)
+            .order("team_id")
+            .order("permission")
+            .range(from, to),
+        ),
       ]);
+    if (givenError) {
+      toast.error(failureMessage("load team permissions"));
+      setPermissionsByTeam(undefined);
+    } else {
+      const givenMap: Record<string, GroupPermission[]> = {};
+      for (const row of given ?? []) givenMap[row.team_id] = [...(givenMap[row.team_id] ?? []), row.permission];
+      setPermissionsByTeam(givenMap);
+    }
     // Keep the previous counts rather than showing every team as empty, which
     // would also silence the member warning on delete.
     if (countsError) {
@@ -385,6 +416,17 @@ export function TeamsManager({
                       <Users className="h-4 w-4" aria-hidden="true" />
                       {memberCountText(memberCounts[team.id] || 0)}
                     </p>
+                    {givesPermissions(team) === true && (
+                      <p className="mt-1 flex items-start gap-1 text-base text-muted-foreground">
+                        <KeyRound className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          Members get:{" "}
+                          {teamGivenPermissions([{ name: team.name, permissions: permissionsByTeam?.[team.id] ?? [] }])
+                            .map((permission) => PERMISSION_COPY[permission].name)
+                            .join(", ")}
+                        </span>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div
@@ -423,6 +465,17 @@ export function TeamsManager({
                     <Users aria-hidden="true" />
                     Members
                   </Button>
+                  {/* Giving a team permissions is a leader's, like giving a person them. */}
+                  {isLeader && permissionsByTeam !== undefined && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setPermissionsTeam(team)}
+                      aria-label={`Team permissions for ${team.name}`}
+                    >
+                      <KeyRound aria-hidden="true" />
+                      Team permissions
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     onClick={() => openEdit(team)}
@@ -445,15 +498,28 @@ export function TeamsManager({
         readOnly={rosterAccess(rosterTeam) === null}
         canChangeLeads={rosterAccess(rosterTeam) === "full"}
         isPrayerTeam={prayerTeamId === undefined ? null : rosterTeam?.id === prayerTeamId}
+        givesPermissions={givesPermissions(rosterTeam) ?? null}
         onClose={() => setRosterTeam(null)}
         onCountChange={(teamId, count) =>
           setMemberCounts((prev) => ({ ...prev, [teamId]: count }))
         }
       />
 
+      {permissionsTeam && (
+        <TeamPermissionsDialog
+          key={permissionsTeam.id}
+          groupId={groupId}
+          team={permissionsTeam}
+          permissions={permissionsByTeam === undefined ? undefined : (permissionsByTeam[permissionsTeam.id] ?? [])}
+          onClose={() => setPermissionsTeam(null)}
+          onChanged={loadTeams}
+        />
+      )}
+
       <DeleteTeamDialog
         team={deleting}
         memberCount={deleting ? memberCounts[deleting.id] || 0 : 0}
+        givesPermissions={givesPermissions(deleting)}
         onCancel={cancelDelete}
         onConfirm={handleDelete}
       />

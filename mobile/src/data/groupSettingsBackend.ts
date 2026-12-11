@@ -1,5 +1,6 @@
 import type { DetailsFields, SettingsChanges } from "@/shared/detailsChanges";
 import type { JoinPolicy } from "@/shared/joining";
+import type { PermissionTeam } from "@/shared/permissionSources";
 
 import type { WriteResult } from "./backend";
 import type { GroupPermission } from "./groupPermissions";
@@ -40,8 +41,11 @@ export type PrayerTeamSetting = { teams: PrayerTeamOption[]; currentId: string |
 
 export type GroupPrivacy = { isPrivate: boolean; policy: JoinPolicy; discoveryOn: boolean };
 
-/** A member who isn't a leader and can sign in, with the permissions they hold. */
-export type PermissionPerson = { id: string; name: string; permissions: GroupPermission[] };
+/**
+ * A member who isn't a leader and can sign in, with the permissions a leader gave them and the
+ * teams they are on that give their members permissions.
+ */
+export type PermissionPerson = { id: string; name: string; permissions: GroupPermission[]; teams: PermissionTeam[] };
 
 export type GroupSettingsBackend = {
   /** Details' name, description, color and settings; never defaults in place of a failed read. */

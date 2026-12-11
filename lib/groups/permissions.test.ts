@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { teamRosterAccess } from "@/lib/groups/permissions";
 
-const viewer = { isLeader: false, managesTeams: false, isTeamLead: false };
+const viewer = { isLeader: false, managesTeams: false, isTeamLead: false, carriesPermissions: false };
 
 describe("teamRosterAccess", () => {
   it("gives Manage teams any team but the prayer team", () => {
@@ -24,5 +24,19 @@ describe("teamRosterAccess", () => {
 
   it("gives nothing to a member who neither leads the team nor manages teams", () => {
     expect(teamRosterAccess({ ...viewer, isPrayerTeam: false })).toBeNull();
+  });
+
+  it("gives a team that carries permissions to the group leader alone", () => {
+    const team = { isPrayerTeam: false, carriesPermissions: true };
+    expect(teamRosterAccess({ ...viewer, ...team, isLeader: true })).toBe("full");
+    expect(teamRosterAccess({ ...viewer, ...team, managesTeams: true })).toBeNull();
+    expect(teamRosterAccess({ ...viewer, ...team, isTeamLead: true })).toBeNull();
+    expect(teamRosterAccess({ ...viewer, ...team, managesTeams: true, isTeamLead: true })).toBeNull();
+  });
+
+  it("treats a team as carrying permissions when that couldn't be read", () => {
+    const team = { isPrayerTeam: false, carriesPermissions: undefined };
+    expect(teamRosterAccess({ ...viewer, ...team, managesTeams: true, isTeamLead: true })).toBeNull();
+    expect(teamRosterAccess({ ...viewer, ...team, isLeader: true })).toBe("full");
   });
 });

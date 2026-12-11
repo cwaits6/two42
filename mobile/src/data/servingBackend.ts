@@ -123,6 +123,8 @@ export type ServingTeamsAdminRead = {
   prayerTeamId: string | null | undefined;
   /** The teams the viewer leads. */
   ledTeamIds: string[];
+  /** The group's teams that give their members permissions; undefined when that couldn't be read. */
+  permissionTeamIds: string[] | undefined;
   /** The group's serving email setting; null when it couldn't be read. */
   linkMode: ServingLinkMode | null;
 };
@@ -155,6 +157,8 @@ export type ServingBackend = {
   servingHome(viewer: Viewer, group: GroupMembership): Promise<ServingCard[]>;
   /** The group's prayer team id, or null when it has none; throws when it can't be read. */
   servingPrayerTeam(viewer: Viewer, group: GroupMembership): Promise<string | null>;
+  /** The ids of the group's teams that give their members permissions; throws when it can't be read. */
+  servingPermissionTeams(viewer: Viewer, group: GroupMembership): Promise<string[]>;
   servingTeamRoster(viewer: Viewer, group: GroupMembership, teamId: string): Promise<TeamRosterRead>;
   servingSetMember(person: { id: string; name: string }, team: { id: string; name: string }, member: boolean): Promise<ServingWriteResult>;
   servingSetLead(teamId: string, profileId: string, lead: boolean): Promise<ServingWriteResult>;

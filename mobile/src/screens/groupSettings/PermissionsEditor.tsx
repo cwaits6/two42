@@ -21,7 +21,7 @@ import { Text } from "@/ui/Text";
 import { ChoiceRows } from "./ChoiceRows";
 import { Notice, type NoticeMessage } from "./Notice";
 import { permissionsSaved } from "./peopleChanges";
-import { canSave, splitPeople, tickedLine } from "./permissionsList";
+import { canSave, splitPeople, teamLines, tickedLine } from "./permissionsList";
 import { opensSection } from "./sections";
 
 export const PERMISSIONS_ROUTE = "/g/[groupId]/settings/permissions";
@@ -135,6 +135,7 @@ export function PermissionsEditor({
   }
 
   const matched = matchingRoles(ticks);
+  const fromTeams = person ? teamLines(person) : [];
   return (
     <View style={styles.editor}>
       <Text variant="title" accessibilityRole="header">
@@ -147,7 +148,7 @@ export function PermissionsEditor({
       {editing ? null : (
         <ChoiceRows
           title="Member"
-          options={[...(moved ? [moved] : []), ...candidates].map((p) => ({ value: p.id, label: p.name }))}
+          options={[...(moved ? [moved] : []), ...candidates.filter((p) => p !== moved)].map((p) => ({ value: p.id, label: p.name }))}
           value={personId ?? ""}
           onChange={setPersonId}
           disabled={saving}
@@ -178,6 +179,21 @@ export function PermissionsEditor({
           <CheckRow key={permission} permission={permission} checked={ticks.has(permission)} disabled={saving} onToggle={() => toggle(permission)} />
         ))}
       </RowGroup>
+      {fromTeams.length > 0 ? (
+        <View style={styles.fromTeams} testID="permissions-from-teams">
+          <Text variant="heading" accessibilityRole="header">
+            From teams
+          </Text>
+          {fromTeams.map((line) => (
+            <Text key={line} variant="body">
+              {line}
+            </Text>
+          ))}
+          <Text variant="callout" color={colors.muted}>
+            Only a leader changes who is on a team that gives permissions.
+          </Text>
+        </View>
+      ) : null}
       <Button
         label={saving ? "Saving…" : "Save permissions"}
         disabled={saving || stale || !canSave(editing !== null, person !== null, ticks.size)}
@@ -246,6 +262,7 @@ export function PermissionEditorScreen() {
 
 const styles = StyleSheet.create({
   editor: { gap: space.lg },
+  fromTeams: { gap: space.sm },
   check: {
     minHeight: MIN_TARGET + 8,
     paddingHorizontal: space.lg,

@@ -9,6 +9,7 @@ import { failureMessage } from "@/shared/errorCopy";
 import { GROUP_DEFAULT_COLOR } from "@/shared/groups";
 import { parseJoinPolicy, type JoinPolicy } from "@/shared/joining";
 import { validateGroupColor } from "@/shared/groupSettings";
+import { fetchAll } from "@/shared/fetchAll";
 import { displayName } from "@/shared/names";
 
 import { ReadError, type WriteResult } from "./backend";
@@ -240,32 +241,112 @@ export type PermissionMemberRow = {
  * Leaders hold every permission already, and a permission is no use to a member who cannot sign
  * in, so neither is listed: the list never offers a grant the web wouldn't.
  */
-export function permissionPeople(members: PermissionMemberRow[], grants: { profile_id: string; permission: string }[]): PermissionPerson[] {
+export function permissionPeople(
+  members: PermissionMemberRow[],
+  grants: { profile_id: string; permission: string }[],
+  teams: PermissionTeamRows = { names: [], grants: [], seats: [] },
+): PermissionPerson[] {
   const ticks = new Map<string, GroupPermission[]>();
   for (const { profile_id, permission } of grants) {
     if (isGroupPermission(permission)) ticks.set(profile_id, [...(ticks.get(profile_id) ?? []), permission]);
   }
+  const given = new Map<string, GroupPermission[]>();
+  for (const { team_id, permission } of teams.grants) {
+    if (isGroupPermission(permission)) given.set(team_id, [...(given.get(team_id) ?? []), permission]);
+  }
+  // A team whose name the viewer can't read gives nothing that could be named.
+  const named = teams.names.filter((t) => given.has(t.id));
+  const seated = new Map<string, Set<string>>();
+  for (const { team_id, profile_id } of teams.seats) {
+    seated.set(profile_id, (seated.get(profile_id) ?? new Set()).add(team_id));
+  }
+  const teamsOf = (profileId: string) =>
+    named
+      .filter((t) => seated.get(profileId)?.has(t.id))
+      .map((t) => ({ name: t.name, permissions: given.get(t.id) ?? [] }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   return members
     .filter((m) => m.role !== "leader" && m.profiles?.has_login !== false)
-    .map((m) => ({ id: m.profile_id, name: displayName(m.profiles), permissions: ticks.get(m.profile_id) ?? [] }))
+    .map((m) => ({
+      id: m.profile_id,
+      name: displayName(m.profiles),
+      permissions: ticks.get(m.profile_id) ?? [],
+      teams: teamsOf(m.profile_id),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The group's teams that give permissions: their names, what each gives and who is on them. */
+export type PermissionTeamRows = {
+  names: { id: string; name: string }[];
+  grants: { team_id: string; permission: string }[];
+  seats: { team_id: string; profile_id: string }[];
+};
+
+async function readPermissionTeams(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<PermissionTeamRows> {
+  const grants = await fetchAll((from, to) =>
+    client
+      .from("team_permissions")
+      .select("team_id, permission")
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .order("team_id")
+      .order("permission")
+      .range(from, to),
+  );
+  if (grants.error) fail("Team permissions read failed", grants.error, PERMISSIONS, "team_permissions");
+  const rows = (grants.data ?? []) as { team_id: string; permission: string }[];
+  const teamIds = [...new Set(rows.map((r) => r.team_id))];
+  if (teamIds.length === 0) return { names: [], grants: [], seats: [] };
+  const [names, seats] = await Promise.all([
+    fetchAll((from, to) =>
+      client
+        .from("teams")
+        .select("id, name")
+        .eq("org_id", viewer.orgId)
+        .eq("group_id", groupId)
+        .in("id", teamIds)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      client
+        .from("team_members")
+        .select("team_id, profile_id")
+        .eq("org_id", viewer.orgId)
+        .in("team_id", teamIds)
+        .order("team_id")
+        .order("profile_id")
+        .range(from, to),
+    ),
+  ]);
+  if (names.error) fail("Permission teams read failed", names.error, PERMISSIONS, "teams");
+  if (seats.error) fail("Permission team members read failed", seats.error, PERMISSIONS, "team_members");
+  return {
+    names: (names.data ?? []) as { id: string; name: string }[],
+    grants: rows,
+    seats: (seats.data ?? []) as { team_id: string; profile_id: string }[],
+  };
 }
 
 export async function readGroupPermissions(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<PermissionPerson[]> {
   // The rows only show the ticks; who may do what is decided by has_group_permission().
-  const [members, grants] = await Promise.all([
+  const [members, grants, teams] = await Promise.all([
     client
       .from("group_members")
       .select("profile_id, role, profiles(first_name, last_name, preferred_name, suffix, has_login)")
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId),
     client.from("group_member_permissions").select("profile_id, permission").eq("org_id", viewer.orgId).eq("group_id", groupId),
+    // A source that can't be read would show a team's permission as no permission at all.
+    readPermissionTeams(client, viewer, groupId),
   ]);
   if (members.error) fail("Permissions members read failed", members.error, PERMISSIONS, "group_members");
   if (grants.error) fail("Permissions read failed", grants.error, PERMISSIONS, "group_member_permissions");
   return permissionPeople(
     (members.data ?? []) as unknown as PermissionMemberRow[],
     (grants.data ?? []) as { profile_id: string; permission: string }[],
+    teams,
   );
 }
 
