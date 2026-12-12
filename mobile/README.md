@@ -529,6 +529,14 @@ emulator. The first build takes about half an hour: Gradle downloads the build
 tools, NDK and CMake that React Native pins into the Android SDK. Later builds
 take a few minutes.
 
+`expo run:android` reuses an `android` folder that already exists, and that
+folder carries the variant it was made for. After building the APK below,
+regenerate it before running the development variant again:
+
+```bash
+EXPO_PUBLIC_APP_VARIANT=development npx expo prebuild --platform android --clean
+```
+
 To run it against a local database, start the servers as in
 [Against a local database](#against-a-local-database), then open the app at the
 address `phone:dev` prints:
@@ -561,7 +569,7 @@ a plain stand-in until Android gets its own look:
 
 ```bash
 cd mobile
-npx expo prebuild --platform android
+npx expo prebuild --platform android --clean
 cd android && ./gradlew assembleRelease
 "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/release/app-release.apk
 ```
@@ -596,7 +604,8 @@ has its own sentence in `app.config.ts`:
 
 On Android the app declares only the calendar permissions (Android has no
 add-only one, so it asks to read and write), notifications, vibration and
-network access. Photos and contacts go through the system's own picker and
+network access, plus the push service's receive and wake lock permissions,
+which Firebase Messaging adds and which ask the member nothing. Photos and contacts go through the system's own picker and
 form, which need none. `android.blockedPermissions` in `app.config.ts` removes
 what the native modules would otherwise add: camera, microphone, contacts,
 storage, start at boot, drawing over other apps and fingerprint. The

@@ -263,11 +263,12 @@ cmd_up() {
 
   wait_for "Web app" "http://$ip:$WEB_PORT/login"
   wait_for "Code server" "http://$ip:$METRO_PORT/status"
+  local sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   cat <<EOF
 
 Ready. On the iPhone, open "two42 Dev" and connect to http://$ip:$METRO_PORT
-On the Android emulator (start one with: ~/Library/Android/sdk/emulator/emulator -avd <name>):
-  adb shell am start -a android.intent.action.VIEW -d "two42-dev://expo-development-client/?url=http%3A%2F%2F$ip%3A$METRO_PORT" app.two42.mobile.dev
+On the Android emulator (start one with: "$sdk/emulator/emulator" -avd <name>):
+  "$sdk/platform-tools/adb" shell am start -a android.intent.action.VIEW -d "two42-dev://expo-development-client/?url=http%3A%2F%2F$ip%3A$METRO_PORT" app.two42.mobile.dev
 Sign in as henry.mockingham@example.test / password123
 EOF
 }
