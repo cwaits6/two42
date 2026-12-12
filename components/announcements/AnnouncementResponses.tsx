@@ -52,7 +52,11 @@ export function AnnouncementResponses({
 
   async function toggle(raw: string) {
     const emoji = singleEmoji(raw);
-    if (!emoji || reacting) return;
+    if (!emoji) {
+      toast.error("That emoji can't be used as a reaction. Choose another.");
+      return;
+    }
+    if (reacting) return;
     const mine = reactions.some((t) => t.emoji === emoji && t.mine);
     setReacting(true);
     try {

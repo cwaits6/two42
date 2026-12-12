@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/auth";
-import { GROUP_B, PERSONAS } from "./fixtures/personas";
+import { GROUP_B, GROUP_C, PERSONAS } from "./fixtures/personas";
 
 // Reactions and comments are read and written with the member's own session,
 // so row security decides who sees them; announcement_responses_suite.sql
@@ -102,7 +102,12 @@ test.describe("a member of another group", () => {
   test.use({ persona: "leadsC" });
 
   test("sees no reactions or comments on the announcement", async ({ page }) => {
-    await page.goto(PAGE);
+    // Control: their own group's page opens, so the 404 below is the boundary and not a broken session.
+    expect((await page.goto(`/g/${GROUP_C}/announcements`))?.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Announcements", level: 1 })).toBeVisible();
+
+    expect((await page.goto(PAGE))?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
     await expect(page.getByText(ISAAC_TEXT)).toHaveCount(0);
     await expect(page.getByText(LEO_EDITED)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /reaction/ })).toHaveCount(0);
