@@ -16,12 +16,13 @@ vi.mock("next/navigation", () => ({
 const ORG_ID = "org-1";
 
 // Named stand-ins, so a test can read the value a control was handed.
-const { GroupDiscoverySettings, OrgGroupControls, InviteLinkSettings, GivingSettings, TimezoneSettings } = vi.hoisted(() => ({
+const { GroupDiscoverySettings, OrgGroupControls, InviteLinkSettings, GivingSettings, TimezoneSettings, MessagesSettings } = vi.hoisted(() => ({
   GroupDiscoverySettings: () => null,
   OrgGroupControls: () => null,
   InviteLinkSettings: () => null,
   GivingSettings: () => null,
   TimezoneSettings: () => null,
+  MessagesSettings: () => null,
 }));
 
 vi.mock("@/lib/supabase/current-user", () => ({
@@ -34,6 +35,7 @@ const RULES = {
   group_creation_policy: "open",
   invite_link_policy: "ask_admin",
   timezone: "America/Chicago",
+  messages_enabled: true,
 };
 const reads = vi.hoisted(() => ({
   organizations: null as unknown as Read,
@@ -74,6 +76,7 @@ vi.mock("@/components/groups/GroupDiscoverySettings", () => ({ GroupDiscoverySet
 vi.mock("@/components/admin/OrgGroupControls", () => ({ OrgGroupControls }));
 vi.mock("@/components/admin/InviteLinkSettings", () => ({ InviteLinkSettings }));
 vi.mock("@/components/admin/TimezoneSettings", () => ({ TimezoneSettings }));
+vi.mock("@/components/admin/MessagesSettings", () => ({ MessagesSettings }));
 
 const prayerRetention = vi.hoisted(() => ({ current: "off" as "off" | null }));
 const sendingDomains = vi.hoisted(() => ({
@@ -160,7 +163,7 @@ describe("ChurchSettings", () => {
     sendingDomains.CUSTOM_SENDING_DOMAINS_ENABLED = true;
 
     const { texts } = await render();
-    const headings = ["Directory", "Groups", "Roles", "Giving", "Events", "Prayer requests", "Email"];
+    const headings = ["Directory", "Groups", "Roles", "Giving", "Events", "Prayer requests", "Messages", "Email"];
 
     expect(texts.filter((text) => headings.includes(text))).toEqual(headings);
   });
@@ -182,6 +185,15 @@ describe("ChurchSettings", () => {
     expect(controls.get(InviteLinkSettings)).toMatchObject({ orgId: ORG_ID, policy: "ask_admin" });
     expect(controls.get(GivingSettings)).toMatchObject({ stewardsCanManage: false });
     expect(controls.get(TimezoneSettings)).toMatchObject({ orgId: ORG_ID, timezone: "America/Chicago" });
+    expect(controls.get(MessagesSettings)).toMatchObject({ orgId: ORG_ID, messagesOn: true });
+  });
+
+  it("shows Messages as off for a church that has not turned it on", async () => {
+    reads.organizations = { data: { ...RULES, messages_enabled: false }, error: null };
+
+    const { controls } = await render();
+
+    expect(controls.get(MessagesSettings)).toMatchObject({ orgId: ORG_ID, messagesOn: false });
   });
 
   it("keeps the time zone control when the stored zone is one the runtime doesn't know", async () => {
@@ -214,16 +226,17 @@ describe("ChurchSettings", () => {
   it.each([
     ["fails", { data: null, error: { code: "XX000" } }],
     ["returns no row", { data: null, error: null }],
-  ])("shows an error for the group rules and the time zone, not a control, when the church's row %s", async (_case, read) => {
+  ])("shows an error for the group rules, the time zone and messages, not a control, when the church's row %s", async (_case, read) => {
     reads.organizations = read;
 
     const { controls, things } = await render();
 
-    expect(things).toEqual(["the group settings", "the time zone"]);
+    expect(things).toEqual(["the group settings", "the time zone", "the messages setting"]);
     expect(controls.has(GroupDiscoverySettings)).toBe(false);
     expect(controls.has(OrgGroupControls)).toBe(false);
     expect(controls.has(InviteLinkSettings)).toBe(false);
     expect(controls.has(TimezoneSettings)).toBe(false);
+    expect(controls.has(MessagesSettings)).toBe(false);
     expect(controls.has(GivingSettings)).toBe(true);
   });
 

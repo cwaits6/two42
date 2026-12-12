@@ -15,6 +15,7 @@ import { isValidTimeZone } from "@/lib/time/zone";
 import { CUSTOM_SENDING_DOMAINS_ENABLED } from "@/lib/email/sendingDomains";
 import { recordsIntegrationEnabled } from "@/lib/integrations/records/enabled";
 import { InviteLinkSettings } from "@/components/admin/InviteLinkSettings";
+import { MessagesSettings } from "@/components/admin/MessagesSettings";
 import { OrgGroupControls } from "@/components/admin/OrgGroupControls";
 import { GroupDiscoverySettings } from "@/components/groups/GroupDiscoverySettings";
 import { parseGroupCreationPolicy } from "@/lib/groups/creation";
@@ -39,7 +40,7 @@ export async function ChurchSettings() {
   const [rulesRead, stewardsCanManage, directoryVisibility, prayerRetention] = await Promise.all([
     supabase
       .from("organizations")
-      .select("group_discovery, group_creation_policy, invite_link_policy, timezone")
+      .select("group_discovery, group_creation_policy, invite_link_policy, timezone, messages_enabled")
       .eq("id", profile.org_id)
       .maybeSingle(),
     readStewardsCanManage(supabase, profile.org_id),
@@ -108,6 +109,17 @@ export async function ChurchSettings() {
         <PrayerRetentionSettings orgId={profile.org_id} retention={prayerRetention} />
       ) : (
         <ErrorState thing="the prayer request setting" />
+      )}
+      <h2 className="mb-3 mt-8 text-xl font-bold text-foreground">Messages</h2>
+      {rules ? (
+        <MessagesSettings
+          // Keyed by the saved value, so a refresh after another admin's change shows it.
+          key={`${profile.org_id}:${rules.messages_enabled === true}`}
+          orgId={profile.org_id}
+          messagesOn={rules.messages_enabled === true}
+        />
+      ) : (
+        <ErrorState thing="the messages setting" />
       )}
       {CUSTOM_SENDING_DOMAINS_ENABLED && (
         <>

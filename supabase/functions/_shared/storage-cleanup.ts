@@ -1,0 +1,151 @@
+// Removes the stored files storage_cleanup_pending lists, one church at a time.
+// message_delete() and delete_person() write a row for each photo file they
+// orphan, in the same transaction, and a row goes only once Storage confirms
+// its file removed. The job runs on the service key, so the org_id predicate on
+// each chain is the tenant boundary, bound to an id from listActiveOrgs(), and
+// a key outside that church's messages/ prefix is never sent to Storage.
+//
+// Deliberately free of any @supabase/supabase-js import so it can be unit
+// tested offline against the structural types below.
+
+import { chunk } from "./chunk.ts";
+import { logError, logInfo, stepOf } from "./log.ts";
+
+/** Storage removes at most this many keys in one call. */
+export const REMOVE_BATCH = 1000;
+/** Batches one church gets per run, so a backlog can't take the whole run. */
+export const MAX_BATCHES = 10;
+/** Keys per delete of pending rows: they travel in the query string. */
+const CLEAR_BATCH = 100;
+
+type QueryError = { message: string } | null;
+
+export interface PendingReadChain extends PromiseLike<{ data: Array<{ object_key: string }> | null; error: QueryError }> {
+  eq(column: string, value: string): PendingReadChain;
+  order(column: string): PendingReadChain;
+  limit(count: number): PendingReadChain;
+}
+
+export interface PendingDeleteChain extends PromiseLike<{ count: number | null; error: QueryError }> {
+  eq(column: string, value: string): PendingDeleteChain;
+  in(column: string, values: string[]): PendingDeleteChain;
+}
+
+/** The narrow slice of the Supabase client this module needs. */
+export interface StorageCleanupClient {
+  from(table: "storage_cleanup_pending"): {
+    select(columns: string): PendingReadChain;
+    delete(options: { count: "exact" }): PendingDeleteChain;
+  };
+  rpc(
+    fn: "storage_cleanup_pending_settle",
+    args: { _org_id: string },
+  ): PromiseLike<{ data: number | null; error: QueryError }>;
+  storage: {
+    from(bucket: "message-photos"): {
+      remove(keys: string[]): PromiseLike<{ data: Array<{ name: string }> | null; error: QueryError }>;
+    };
+  };
+}
+
+export interface OrgSweepResult {
+  orgId: string;
+  /** Files Storage confirmed removed. */
+  removed: number;
+  /** Rows whose file someone else had already removed. */
+  settled: number;
+  failures: Array<{ step: string; error: string }>;
+}
+
+export async function sweepOrgStorage(client: StorageCleanupClient, orgId: string): Promise<OrgSweepResult> {
+  const result: OrgSweepResult = { orgId, removed: 0, settled: 0, failures: [] };
+  const fail = (step: string, error: { message: string }) => {
+    logError("storage cleanup failed", error, { step: stepOf(step), ids: { org: orgId } });
+    result.failures.push({ step, error: error.message });
+  };
+
+  const settled = await client.rpc("storage_cleanup_pending_settle", { _org_id: orgId });
+  if (settled.error) fail("storage_cleanup_pending_settle", settled.error);
+  else if (settled.data === null) fail("storage_cleanup_pending_settle", { message: "the settle returned no count" });
+  else result.settled = settled.data;
+
+  const prefix = `${orgId}/messages/`;
+  for (let batch = 0; batch < MAX_BATCHES; batch++) {
+    if (!(await sweepBatch())) break;
+  }
+  return result;
+
+  /** One batch; false once there is nothing more this run can do. */
+  async function sweepBatch(): Promise<boolean> {
+    const { data, error } = await client
+      .from("storage_cleanup_pending")
+      .select("object_key")
+      .eq("org_id", orgId)
+      .eq("bucket", "message-photos")
+      .order("created_at")
+      .limit(REMOVE_BATCH);
+    if (error) {
+      fail("storage_cleanup_pending read", error);
+      return false;
+    }
+    const keys = (data ?? []).map((row) => row.object_key);
+    if (keys.length === 0) return false;
+
+    const allowed = keys.filter((key) => key.startsWith(prefix));
+    if (allowed.length < keys.length) {
+      fail("storage_cleanup_pending read", { message: `${keys.length - allowed.length} keys outside the church's prefix` });
+    }
+    if (allowed.length === 0) return false;
+
+    // org-anchor: storage objects carry no org_id; every key was checked against orgId's prefix above.
+    const removal = await client.storage.from("message-photos").remove(allowed);
+    if (removal.error) {
+      fail("message-photos remove", removal.error);
+      return false;
+    }
+    const asked = new Set(allowed);
+    const confirmed = (removal.data ?? []).map((object) => object.name).filter((name) => asked.has(name));
+    result.removed += confirmed.length;
+
+    for (const part of chunk(confirmed, CLEAR_BATCH)) {
+      const cleared = await client
+        .from("storage_cleanup_pending")
+        .delete({ count: "exact" })
+        .eq("org_id", orgId)
+        .eq("bucket", "message-photos")
+        .in("object_key", part);
+      if (cleared.error) {
+        fail("storage_cleanup_pending delete", cleared.error);
+        return false;
+      }
+    }
+
+    // A batch that confirmed nothing would be read again unchanged; the next
+    // run's settle clears any of these whose file is already gone.
+    return confirmed.length > 0 && keys.length === REMOVE_BATCH;
+  }
+}
+
+/** Runs each church in turn and logs ids and counts only, never a key. */
+export async function sweepOrgsStorage(client: StorageCleanupClient, orgIds: string[]): Promise<OrgSweepResult[]> {
+  const results: OrgSweepResult[] = [];
+  for (const orgId of orgIds) {
+    const result = await sweepOrgStorage(client, orgId);
+    logInfo("stored files removed", { ids: { org: orgId, removed: result.removed, settled: result.settled } });
+    results.push(result);
+  }
+  return results;
+}
+
+/** The response's storage part. Any failure makes the run a 500. */
+export function summarizeStorageSweep(results: OrgSweepResult[]): {
+  removed: number;
+  settled: number;
+  failed: Array<{ org: string; step: string; error: string }>;
+} {
+  return {
+    removed: results.reduce((n, result) => n + result.removed, 0),
+    settled: results.reduce((n, result) => n + result.settled, 0),
+    failed: results.flatMap((result) => result.failures.map((failure) => ({ org: result.orgId, ...failure }))),
+  };
+}

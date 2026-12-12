@@ -26,6 +26,27 @@ keeps responses for 6 hours, so the schedule can't be stretched; set
 hours are copied from the cron schedules, so a schedule change needs a matching
 change in the function.
 
+## `check-live-message.mjs` — does a message reach another member live?
+
+Runs against a **local** stack with the seed applied (it refuses any other
+host). Two seeded members of one group open the group chat's private realtime
+channel; one inserts a message and the script fails if the other has not
+received and read it within a second. It also checks that someone outside the
+group is refused the channel, that typing passes between members as presence,
+that a broadcast a client sends itself reaches nobody, and that the broadcast
+carries no message text.
+
+```bash
+SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY='YOUR_LOCAL_PUBLISHABLE_KEY' \
+  node scripts/check-live-message.mjs
+```
+
+Replace the text inside the quotes with the local stack's publishable key. If
+the **Messages** setting is off, the script signs in as the seeded church admin
+to turn it on for the run and puts it back afterwards; it deletes the message
+it sent (the emptied row stays). pgTAP cannot cover this: `messages_realtime_suite.sql`
+proves the policies, and only a running Realtime service proves delivery.
+
 ## `rekey-storage-objects.mjs` — one-time legacy storage re-key
 
 Moves pre-CWA-57 storage objects onto the org-partitioned key layout
