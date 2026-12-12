@@ -67,7 +67,7 @@ export function photosNotRemovedMessage(count: number, subject: DeletionSubject)
 }
 
 export const DOWNLOAD_COVERS =
-  "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, the funds you receive, your feedback, your requests for a new group, and the message you sent with your request for access.";
+  "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, and the message you sent with your request for access.";
 
 export const DOWNLOAD_LEAVES_OUT =
   "It doesn't include your photo, prayers you responded to, funds you're second on, requests to join a group, your teacher listing, your calendar links, or anything you added for a group, like events and announcements.";
@@ -135,12 +135,14 @@ export function deletionCopy(summary: DeletionSummary, subject: DeletionSubject)
         "Your group and team memberships, RSVPs and serving turns",
         "Your Supper club replies, and your Supper club sign-ups unless someone else signed up with you",
         "Your prayer requests and comments, including anonymous ones",
+        "Your comments on and reactions to announcements",
       ]
     : [
         "Their profile, photo and sign-in",
         "Their group and team memberships, RSVPs and serving turns",
         "Their Supper club replies, and their Supper club sign-ups unless someone else signed up with them",
         "Their prayer requests and comments, including anonymous ones",
+        "Their comments on and reactions to announcements",
       ];
   if (household && !household.shared) goes.push(householdGoes(household));
 

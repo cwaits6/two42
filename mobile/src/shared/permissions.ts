@@ -15,7 +15,7 @@ export const PERMISSION_COPY: Record<GroupPermission, { name: string; label: str
   announcements: {
     name: "Announcements",
     label: "Manage announcements",
-    description: "Write, publish and delete announcements.",
+    description: "Write, publish and delete announcements, and delete any comment on them.",
   },
   lessons: {
     name: "Lessons",
