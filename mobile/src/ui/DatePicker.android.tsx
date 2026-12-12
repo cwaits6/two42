@@ -53,6 +53,8 @@ export default function DatePicker({
   value,
   mode = "date",
   timeZoneName,
+  minimumDate,
+  maximumDate,
   disabled,
   testID,
   accessibilityLabel,
@@ -67,6 +69,9 @@ export default function DatePicker({
   };
 
   const label = pickerLabel(value, mode, timeZoneName);
+  // The dialog reads a limit as a day on this phone, so each is shown the day it falls on in the form's zone.
+  const limit = (date: Date | undefined) =>
+    date && open?.step === "date" ? dialogValue(date, "date", timeZoneName) : undefined;
 
   return (
     <>
@@ -83,6 +88,8 @@ export default function DatePicker({
           key={open.step}
           value={dialogValue(value, open.step, timeZoneName)}
           mode={open.step}
+          minimumDate={limit(minimumDate)}
+          maximumDate={limit(maximumDate)}
           presentation="dialog"
           onValueChange={(event, picked) => {
             if (open.id !== latest.current) return;

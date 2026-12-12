@@ -88,6 +88,20 @@ describe("DatePicker on Android", () => {
     expect(changed).toHaveBeenLastCalledWith(event, new Date("2026-12-17T23:30:00Z"));
   });
 
+  it("limits the date step to the days the limits fall on in the form's zone", async () => {
+    // 7:00 PM on December 10 and on December 24 in New York.
+    const limits = { minimumDate: new Date("2026-12-11T00:00:00Z"), maximumDate: new Date("2026-12-25T00:00:00Z") };
+    await render(<DatePicker testID="when" value={value} mode="datetime" timeZoneName={zone} {...limits} />);
+    await fireEvent.press(screen.getByTestId("when"));
+    const days = [mockDialog?.minimumDate, mockDialog?.maximumDate].map((d) => [d?.getMonth(), d?.getDate()]);
+    expect(days).toEqual([
+      [11, 10],
+      [11, 24],
+    ]);
+    await act(async () => mockDialog?.onValueChange?.(event, new Date(2026, 11, 20, 12)));
+    expect(mockDialog).toMatchObject({ mode: "time", minimumDate: undefined, maximumDate: undefined });
+  });
+
   it("names its button when two could show the same value", async () => {
     await render(<DatePicker testID="from" accessibilityLabel="From" value={value} mode="date" timeZoneName={zone} />);
     expect(screen.getByTestId("from").props.accessibilityLabel).toMatch(/^From, .*Dec 17, 2026/);
