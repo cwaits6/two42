@@ -235,6 +235,13 @@ end $$;
 
 insert into public.announcements (org_id, group_id, title, content, author_id)
 values (pg_temp.fx('org'), pg_temp.fx('group'), 'Kept', 'Stays', pg_temp.fx('spouse_a'));
+insert into public.announcement_reactions (org_id, announcement_id, profile_id, emoji)
+select a.org_id, a.id, p.id, '👍' from public.announcements a,
+  (values (pg_temp.fx('spouse_a')), (pg_temp.fx('spouse_b'))) p(id) where a.title = 'Kept';
+insert into public.announcement_comments (org_id, announcement_id, author_id, body)
+select a.org_id, a.id, p.id, p.body from public.announcements a,
+  (values (pg_temp.fx('spouse_a'), 'Theirs'), (pg_temp.fx('spouse_b'), 'Someone else''s')) p(id, body)
+  where a.title = 'Kept';
 insert into public.feedback (org_id, profile_id, type, message)
 values (pg_temp.fx('org'), pg_temp.fx('spouse_a'), 'idea', 'Kept without a name');
 
@@ -562,6 +569,12 @@ select is((select count(*) from public.family_members where id = pg_temp.e(1)), 
 
 select is((select author_id from public.announcements where title = 'Kept'), null::uuid,
   'an announcement stays, with the author link cleared');
+select is((select array_agg(profile_id) from public.announcement_reactions r
+    join public.announcements a on a.id = r.announcement_id where a.title = 'Kept'),
+  array[pg_temp.fx('spouse_b')], 'their reaction to an announcement goes, someone else''s stays');
+select is((select array_agg(c.body) from public.announcement_comments c
+    join public.announcements a on a.id = c.announcement_id where a.title = 'Kept'),
+  array['Someone else''s'], 'their comment on an announcement goes, someone else''s stays');
 select is((select profile_id from public.feedback where message = 'Kept without a name'), null::uuid,
   'feedback stays, without a name');
 

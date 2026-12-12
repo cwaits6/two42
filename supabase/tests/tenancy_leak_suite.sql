@@ -49,6 +49,7 @@ declare
   _supper_table uuid;
   _supper uuid;
   _announcement uuid;
+  _comment uuid;
 begin
   -- provisioning already seeded: organizations, site_settings,
   -- access_requests (owner), and the owner's profiles row via signup.
@@ -106,6 +107,12 @@ begin
   -- The announcement push record is service-role-only, like the reminders'.
   insert into public.announcement_push_sends (org_id, announcement_id)
     values (_org, _announcement);
+  insert into public.announcement_reactions (org_id, announcement_id, profile_id, emoji)
+    values (_org, _announcement, _owner, '👍');
+  insert into public.announcement_comments (org_id, announcement_id, author_id, body)
+    values (_org, _announcement, _owner, _tag || ' comment') returning id into _comment;
+  insert into public.announcement_comment_push_sends (org_id, comment_id)
+    values (_org, _comment);
   insert into public.queued_emails (org_id, profile_id, announcement_id, payload, idempotency_key, expires_at)
     values (_org, _owner, _announcement, '{}'::jsonb, _tag || '-queued-leak', now() + interval '1 day');
   insert into public.about_page (org_id, group_id, body)
@@ -458,7 +465,8 @@ begin
                          'records_intake_settings', 'records_intake_requests',
                          'records_pending_person_clears', 'records_pending_household_clears',
                          'supper_reminder_passes', 'supper_reminder_sends',
-                         'announcement_push_sends', 'member_account_requests', 'queued_emails') then
+                         'announcement_push_sends', 'announcement_comment_push_sends',
+                         'member_account_requests', 'queued_emails') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -468,7 +476,8 @@ begin
       -- records_household_suggestions / records_intake_settings /
       -- records_intake_requests / records_pending_person_clears /
       -- records_pending_household_clears / supper_reminder_passes /
-      -- supper_reminder_sends / announcement_push_sends / member_account_requests /
+      -- supper_reminder_sends / announcement_push_sends /
+      -- announcement_comment_push_sends / member_account_requests /
       -- queued_emails): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
