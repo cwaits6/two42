@@ -19,6 +19,9 @@ sources:
   - "mobile/src/screens/AnnouncementDetail.tsx"
   - "mobile/src/screens/announcements/**"
   - "mobile/src/shared/announcements.ts"
+  - "mobile/src/shared/announcementResponses.ts"
+  - "mobile/src/data/announcementResponses.ts"
+  - "mobile/src/screens/CommentThread.tsx"
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/push/**"
 ---
@@ -57,6 +60,18 @@ Whoever added the announcement gets a notification on their phone for each new c
 Leaders of the group, and members a leader gives **Manage announcements**, see **Delete** on every comment on their group's announcements. Select **Delete**, then **Delete comment**. Only the person who wrote a comment can edit it.
 
 A leader of another group, and a church admin who isn't in the group, can't read the group's announcements, their reactions or their comments.
+
+## React and comment in the iPhone app
+
+Open an announcement in the app. Under its content are the same reactions and comments as on the web.
+
+- **React**: tap an emoji to add your reaction, and tap it again to take it back. Tap **+** for any other emoji: switch to the emoji keyboard, choose one under **Emoji** and tap **React**.
+- **Who reacted**: tap the total, such as **4 reactions**, to list the names beside each emoji. Tap it again to hide them.
+- **Comment**: write under **Add a comment** and tap **Post comment**.
+- **Edit** and **Delete** are on your own comments. **Edit** opens **Edit your comment**; tap **Save comment**. **Delete** asks first, and **Delete comment** removes it.
+- Leaders of the group, and members with **Manage announcements**, have **Delete** on every comment.
+
+If they can't be read, the app shows **Reactions and comments couldn't load.** with **Try again**.
 
 ## Get announcements by email
 
