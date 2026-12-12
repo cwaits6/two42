@@ -16,7 +16,7 @@
 // answers 500 so the schedule shows the fault.
 
 // Pinned exactly, in lockstep with the reminder functions and package-lock.json.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.9";
+import { createClient } from "npm:@supabase/supabase-js@2.110.9";
 import { serviceKeyCallerOnly } from "../_shared/caller-auth.ts";
 import { listActiveOrgs, type OrgListClient } from "../_shared/orgs.ts";
 import { openKey, parseRecordsSecrets, RECORDS_SECRET_ENV, RECORDS_SECRET_PREVIOUS_ENV } from "../_shared/records-crypto.ts";
