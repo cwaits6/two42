@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { Megaphone, Plus } from "lucide-react";
 import { AnnouncementCard } from "@/components/announcements/AnnouncementCard";
+import { AnnouncementResponses } from "@/components/announcements/AnnouncementResponses";
 import { AnnouncementStatusBadge } from "@/components/announcements/AnnouncementStatusBadge";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -9,6 +10,7 @@ import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { Button } from "@/components/ui/button";
 import { announcementStatus } from "@/lib/announcements";
+import { loadAnnouncementResponses } from "@/lib/announcementResponsesRead";
 import { groupPath } from "@/lib/groups/active";
 import { requireActiveGroup } from "@/lib/groups/server";
 import { can } from "@/lib/groups/permissions";
@@ -60,6 +62,8 @@ export default async function AnnouncementsPage({
       : [],
     getOrgTimeZone(),
   ]);
+
+  const responses = announcements?.length ? await loadAnnouncementResponses(announcements.map((a) => a.id)) : null;
 
   const addAnnouncement = canManage && (
     <Button nativeButton={false} render={<Link href={`${listHref}/new`} />}>
@@ -125,7 +129,23 @@ export default async function AnnouncementsPage({
                   announcement={announcement}
                   timeZone={timeZone}
                   editHref={canManage ? `${listHref}/${announcement.id}/edit` : undefined}
-                />
+                >
+                  {responses ? (
+                    <AnnouncementResponses
+                      announcementId={announcement.id}
+                      announcementTitle={announcement.title}
+                      viewerId={responses.viewerId}
+                      viewerName={responses.viewerName}
+                      canDeleteAny={canManage}
+                      timeZone={timeZone}
+                      initial={responses.byAnnouncement[announcement.id] ?? { reactions: [], comments: [] }}
+                    />
+                  ) : (
+                    <p className="mt-6 border-t border-border pt-4 text-base text-muted-foreground">
+                      Reactions and comments couldn&apos;t load.
+                    </p>
+                  )}
+                </AnnouncementCard>
               ))}
             </div>
           ) : (

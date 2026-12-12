@@ -5,7 +5,7 @@
  * theirs only by recomputing its author hash over the church's hashed rows,
  * which under a wrong author key matches none of them; a hidden-name comment
  * the same way. Only the person's own comments are included, not others' on
- * their requests. Each chain filters on the org and on this person,
+ * their requests or announcements. Each chain filters on the org and on this person,
  * their current address, or the household on their own profile row. Only unclaimed
  * household entries name anyone else, with their details, since nothing records
  * who typed them.
@@ -57,7 +57,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions] = await Promise.all([
     service
       .from("group_members")
       .select("role, joined_at, groups(name)")
@@ -160,6 +160,24 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("supper_id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      service
+        .from("announcement_comments")
+        .select("body, created_at, edited_at, announcements(title, groups(name))")
+        .eq("org_id", orgId)
+        .eq("author_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("announcement_reactions")
+        .select("emoji, created_at, announcements(title, groups(name))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -245,6 +263,32 @@ export async function buildAccountExport(orgId: string, personId: string) {
       name_hidden: c.hide_name,
       posted_at: c.created_at,
     })),
+    announcement_comments: rowsOf<{
+      body: string;
+      created_at: string;
+      edited_at: string | null;
+      announcements: { title: string; groups: { name: string } | null } | null;
+    }>(announcementComments, "announcement comments")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((c) => ({
+        group: named(c.announcements?.groups),
+        announcement: c.announcements?.title ?? null,
+        body: c.body,
+        posted_at: c.created_at,
+        edited_at: c.edited_at,
+      })),
+    announcement_reactions: rowsOf<{
+      emoji: string;
+      created_at: string;
+      announcements: { title: string; groups: { name: string } | null } | null;
+    }>(announcementReactions, "announcement reactions")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((r) => ({
+        group: named(r.announcements?.groups),
+        announcement: r.announcements?.title ?? null,
+        emoji: r.emoji,
+        reacted_at: r.created_at,
+      })),
     funds_you_receive: rowsOf<{
       name: string;
       description: string | null;
