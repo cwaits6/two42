@@ -19,6 +19,7 @@ sources:
   - "supabase/functions/_shared/serving-hourly.ts"
   - "supabase/functions/_shared/serving-due.ts"
   - "supabase/functions/_shared/cleanup.ts"
+  - "supabase/functions/_shared/storage-cleanup.ts"
   - "supabase/functions/_shared/retention.ts"
   - "supabase/functions/_shared/orgs.ts"
   - "supabase/functions/_shared/caller-auth.ts"
@@ -145,6 +146,7 @@ Deletes data that has expired, one church at a time. It never deletes a church.
 | Prayer requests | Only when the church admin has chosen a period under **Old prayer requests** in the church settings: 6, 12 or 24 months after posting. Unset, prayer requests are kept. |
 | Serving, event and Supper club reminder records | 35 days after the date they cover |
 | Usage counts | 13 months after the day they count |
+| Photo files of deleted messages and deleted accounts | Each night, when they weren't removed at the time. Up to 10,000 per church per night; the rest wait for the next night. |
 
 ### When Resend limits sending
 

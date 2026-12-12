@@ -14,7 +14,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(167);
+select plan(170);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -348,14 +348,18 @@ select is(pg_temp.ask(pg_temp.fx('tom'), format('select public.conversation_leav
   'MS006', 'a group chat can''t be left that way');
 
 -- ── Seen ────────────────────────────────────────────────────────────────────
+-- now() is the transaction's start, before the direct messages were sent.
+create temp table read_at on commit drop as select clock_timestamp() as at;
 select is(pg_temp.attempt(pg_temp.fx('lee'), format(
-  'update public.conversation_members set last_read_at = now() where conversation_id = %L and profile_id = %L',
-  pg_temp.fx('dm'), pg_temp.fx('lee'))),
+  'update public.conversation_members set last_read_at = %L where conversation_id = %L and profile_id = %L',
+  (select at from read_at), pg_temp.fx('dm'), pg_temp.fx('lee'))),
   'rows:1', 'a person marks their direct message read');
 select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
-  (select last_read_at::text from public.conversation_members
-    where conversation_id = pg_temp.fx('dm') and profile_id = pg_temp.fx('lee')),
+  (select at::text from read_at),
   'direct message: the other person can read that read point');
+select is(pg_temp.ask(pg_temp.fx('lee'), format(
+  'select unread_count from public.conversation_list() where conversation_id = %L', pg_temp.fx('dm'))),
+  '0', 'direct message: marking it read leaves nothing unread');
 select is(pg_temp.ask(pg_temp.fx('lee'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
   null, 'and gets nothing for someone who hasn''t read');
 select is(pg_temp.ask(pg_temp.fx('tom'), format('select public.conversation_seen_at(%L)', pg_temp.fx('dm'))),
@@ -379,6 +383,14 @@ select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.conversation_seen
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select count(*) from public.conversation_members where conversation_id = %L', pg_temp.fx('gc'))),
   '0', 'group chat: nobody else''s row is readable from the table');
+select is(pg_temp.attempt(pg_temp.fx('tom'), format(
+  'insert into public.conversation_members (conversation_id, profile_id, last_read_at) values (%L, %L, now())',
+  pg_temp.fx('tc'), pg_temp.fx('tom'))),
+  'rows:1', 'a team member keeps a read point for the team''s chat');
+select is(pg_temp.ask(pg_temp.fx('tom'), format(
+  'select count(*) from public.conversation_members where conversation_id = %L and last_read_at is not null',
+  pg_temp.fx('tc'))),
+  '1', 'and reads it back');
 select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.conversation_seen_at(%L)', pg_temp.fx('tc'))),
   null, 'team chat: nobody can read anyone else''s read point');
 select is(pg_temp.attempt(pg_temp.fx('mem'), format(

@@ -2665,6 +2665,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"storage_cleanup_pending": {
+                  Row: {
+                    "bucket": string,"created_at": string,"id": string,"object_key": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": string,"created_at"?: string,"id"?: string,"object_key": string,"org_id"?: string
+                  }
+                  Update: {
+                    "bucket"?: string,"created_at"?: string,"id"?: string,"object_key"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "storage_cleanup_pending_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"supper_contributions": {
                   Row: {
                     "group_id": string,"item": string,"org_id": string,"party_id": string,"rotation_id": string,"supper_id": string,"table_id": string,"updated_at": string
@@ -3926,6 +3946,9 @@ isOneToOne: false
                            },
 "shares_group_with_household":
 { Args: { "_family_id": string }; Returns: boolean
+                           },
+"storage_cleanup_pending_settle":
+{ Args: { "_org_id": string }; Returns: number
                            },
 "supper_address_party_ids":
 { Args: Record<PropertyKey, never>; Returns: (string)[]

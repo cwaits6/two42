@@ -313,6 +313,24 @@ comment on table public.blocked_people is
 create index blocked_people_blocked_idx on public.blocked_people (blocked_id, org_id);
 create index blocked_people_org_id_idx on public.blocked_people (org_id);
 
+-- Written in the same transaction that orphans a file, so a Storage failure or
+-- a lost response after commit leaves the key here to retry, not nowhere.
+create table public.storage_cleanup_pending (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null default public.app_current_org_id()
+    references public.organizations (id) on delete cascade,
+  bucket text not null check (bucket in ('message-photos')),
+  object_key text not null,
+  created_at timestamptz not null default now(),
+  constraint storage_cleanup_pending_key_unique unique (bucket, object_key),
+  constraint storage_cleanup_pending_key_in_org check (object_key like org_id::text || '/%')
+);
+
+comment on table public.storage_cleanup_pending is
+  'A stored file whose row is gone, waiting to be removed from Storage. Written by message_delete() and delete_person(); a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone. Service role only.';
+
+create index storage_cleanup_pending_org_idx on public.storage_cleanup_pending (org_id, bucket, created_at);
+
 -- ── 3. Who can read and post ──────────────────────────────────────────────
 -- SECURITY DEFINER bypasses row security, so these bodies are the tenant
 -- boundary: the org is the conversation row's, and the person must have a
@@ -446,10 +464,11 @@ alter table public.message_attachments enable row level security;
 alter table public.message_mentions enable row level security;
 alter table public.reported_messages enable row level security;
 alter table public.blocked_people enable row level security;
+alter table public.storage_cleanup_pending enable row level security;
 
 revoke all on public.conversations, public.conversation_members, public.messages,
   public.message_reactions, public.message_attachments, public.message_mentions,
-  public.reported_messages, public.blocked_people
+  public.reported_messages, public.blocked_people, public.storage_cleanup_pending
   from anon, authenticated;
 
 grant select on public.conversations to authenticated;
@@ -605,6 +624,13 @@ create policy "People can unblock someone" on public.blocked_people
   for delete to authenticated
   using (blocker_id = (select auth.uid()));
 
+-- No permissive policy: only the service role and the definer functions that
+-- write it ever touch this table.
+create policy "org isolation" on public.storage_cleanup_pending
+  as restrictive for all to anon, authenticated
+  using      (org_id = (select public.app_request_org_id()))
+  with check (org_id = (select public.app_request_org_id()));
+
 -- ── 5. Triggers ───────────────────────────────────────────────────────────
 -- Every group and team has one chat, made with it.
 create function public.conversation_for_group_or_team() returns trigger
@@ -672,15 +698,15 @@ create trigger messages_before_insert
   before insert on public.messages
   for each row execute function public.messages_before_insert();
 
--- The send rate limit. Once per statement and after its rows are in, because a
--- row trigger can't see the other rows of its own statement: counted per row,
--- one insert of a hundred messages would pass.
+-- The send rate limit. Once per statement, so each author in a batch is locked
+-- and counted once, after all of the statement's rows are in.
 create function public.messages_rate_limit() returns trigger
   language plpgsql security definer
   set search_path = ''
 as $$
 declare
   _author record;
+  _cutoff timestamptz;
 begin
   for _author in
     select distinct n.org_id, n.author_id from inserted n
@@ -691,10 +717,13 @@ begin
     -- then counts what the first one sent.
     perform pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtextextended('public.messages:author:' || _author.author_id::text, 0));
+    -- A variable, not the expression: clock_timestamp() is volatile, so only a
+    -- value fixed before the query bounds the index range.
+    _cutoff := pg_catalog.clock_timestamp() - interval '60 seconds';
     if (select count(*) from public.messages m
          where m.org_id = _author.org_id
            and m.author_id = _author.author_id
-           and m.created_at > pg_catalog.clock_timestamp() - interval '60 seconds') > 30 then
+           and m.created_at >= _cutoff) > 30 then
       raise exception 'too many messages in a minute' using errcode = 'MS002';
     end if;
   end loop;
@@ -931,7 +960,8 @@ create trigger conversation_members_clamp_read_point
   for each row execute function public.conversation_members_clamp_read_point();
 
 -- Seen. Only in a direct message, and only the person and the time: the row
--- also holds their mute, which nobody else may learn.
+-- also holds their mute, which nobody else may learn. The own-row update policy
+-- still admits a person who has lost access, so the trigger asks again.
 create function public.conversation_members_broadcast_seen() returns trigger
   language plpgsql security definer
   set search_path = ''
@@ -940,7 +970,7 @@ begin
   if exists (
     select 1 from public.conversations c
     where c.id = new.conversation_id and c.org_id = new.org_id and c.kind = 'direct'
-  ) then
+  ) and public.conversation_reader(new.conversation_id, new.profile_id) then
     perform realtime.send(
       jsonb_build_object('profile_id', new.profile_id, 'last_read_at', new.last_read_at),
       'seen',
@@ -952,7 +982,7 @@ end;
 $$;
 
 comment on function public.conversation_members_broadcast_seen() is
-  'Trigger on conversation_members: when a person''s read point moves in a direct message, broadcasts their id and the time as event seen on the private realtime topic conversation:<id>. Nothing is sent for a chat, group chat or team chat. Tenant anchor: the row''s own org_id.';
+  'Trigger on conversation_members: when a person''s read point moves in a direct message they can still read, by conversation_reader(), broadcasts their id and the time as event seen on the private realtime topic conversation:<id>. Nothing is sent for a chat, group chat or team chat, nor for a person who is pending or whose church has Messages off. Tenant anchor: the row''s own org_id.';
 
 revoke execute on function public.conversation_members_broadcast_seen() from public, anon, authenticated;
 
@@ -1351,6 +1381,12 @@ begin
   from public.message_attachments a
   where a.message_id = _message_id and a.org_id = _org;
 
+  -- Once this commits, a retry finds a deleted message and returns nothing, so
+  -- the keys are kept here until Storage confirms the files removed.
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select _org, 'message-photos', k from unnest(_keys) as k
+  on conflict (bucket, object_key) do nothing;
+
   delete from public.message_attachments a where a.message_id = _message_id and a.org_id = _org;
   delete from public.message_mentions n where n.message_id = _message_id and n.org_id = _org;
   delete from public.message_reactions r where r.message_id = _message_id and r.org_id = _org;
@@ -1368,7 +1404,7 @@ end;
 $$;
 
 comment on function public.message_delete(uuid) is
-  'Deletes a message: the row stays with an empty body, and its photos, mentions and reactions go. Allowed for the author, a leader of the group in a group chat, a team lead in a team chat, and a church admin when the message has been reported (MS003 for anyone else who can read the conversation). Open reports on it close as deleted. Returns the photos'' storage keys, since the caller removes the files. Tenant anchor: auth.uid()''s own profile; the message must be in that org, and anyone refused must be able to read its conversation, or it is no such message (MS006).';
+  'Deletes a message: the row stays with an empty body, and its photos, mentions and reactions go. Allowed for the author, a leader of the group in a group chat, a team lead in a team chat, and a church admin when the message has been reported (MS003 for anyone else who can read the conversation). Open reports on it close as deleted. Returns the photos'' storage keys and records each in storage_cleanup_pending with the message''s org_id, so the nightly clean-up removes any file still stored. Tenant anchor: auth.uid()''s own profile; the message must be in that org, and anyone refused must be able to read its conversation, or it is no such message (MS006).';
 
 revoke execute on function public.message_delete(uuid) from public, anon;
 grant execute on function public.message_delete(uuid) to authenticated;
@@ -1605,6 +1641,29 @@ create policy "People can delete photos they uploaded to a conversation" on stor
     and not exists (select 1 from public.message_attachments a where a.storage_key = objects.name)
   );
 
+-- Storage's remove() reports only the files it removed, so a key whose file
+-- someone else removed first would otherwise wait forever.
+create function public.storage_cleanup_pending_settle(_org_id uuid) returns integer
+  language sql
+  set search_path = ''
+as $$
+  with gone as (
+    delete from public.storage_cleanup_pending p
+    where p.org_id = _org_id
+      and not exists (
+        select 1 from storage.objects o
+        where o.bucket_id = p.bucket and o.name = p.object_key)
+    returning 1
+  )
+  select count(*)::integer from gone;
+$$;
+
+comment on function public.storage_cleanup_pending_settle(uuid) is
+  'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it with an org id from listActiveOrgs().';
+
+revoke execute on function public.storage_cleanup_pending_settle(uuid) from public, anon, authenticated;
+grant execute on function public.storage_cleanup_pending_settle(uuid) to service_role;
+
 -- ── 9. Deleting a person ──────────────────────────────────────────────────
 -- Their messages stay, with no author: the foreign key clears author_id when
 -- the profile goes. Their photos' files go, so the keys are returned for the
@@ -1786,6 +1845,12 @@ begin
       and o.name like _org || '/messages/%'
   ) k;
 
+  -- A retry can't find these once the profile is gone, so they wait here until
+  -- Storage confirms each file removed.
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select _org, 'message-photos', k from unnest(_message_photo_keys) as k
+  on conflict (bucket, object_key) do nothing;
+
   delete from public.message_attachments a
   where a.org_id = _org and a.storage_key = any (_message_photo_keys);
 
@@ -1847,4 +1912,4 @@ end;
 $$;
 
 comment on function public.delete_person(uuid, uuid, uuid[], uuid[]) is
-  'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos. Their messages stay with no author; their message photos, mentions, reactions, conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
+  'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos, each of which is also recorded in storage_cleanup_pending until its file is confirmed removed. Their messages stay with no author; their message photos, mentions, reactions, conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';

@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(40);
+select plan(46);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -320,6 +320,32 @@ select is(pg_temp.attempt(pg_temp.fx('lee'), format(
 select is(
   (select count(*)::int from realtime.messages where topic = pg_temp.topic('gc') and event = 'seen'),
   0, 'group chat: no read point is ever broadcast');
+
+-- The own-row update policy still admits someone who lost access; Seen doesn't.
+create function pg_temp.seen_count() returns int language sql as $$
+  select count(*)::int from realtime.messages where topic = pg_temp.topic('dm') and event = 'seen';
+$$;
+create function pg_temp.lee_reads_dm() returns text language sql as $$
+  select pg_temp.attempt(pg_temp.fx('lee'), format(
+    'update public.conversation_members set last_read_at = clock_timestamp() where conversation_id = %L and profile_id = %L',
+    pg_temp.fx('dm'), pg_temp.fx('lee')));
+$$;
+update public.profiles set role = 'pending' where id = pg_temp.fx('lee');
+select is(pg_temp.lee_reads_dm(), 'rows:1', 'a person made pending still moves their own read point');
+select case when pg_temp.today_has_partition() then is(pg_temp.seen_count(), 1,
+  'pending: no seen is broadcast')
+  else skip('no partition of realtime.messages for today') end;
+update public.profiles set role = 'member' where id = pg_temp.fx('lee');
+update public.organizations set messages_enabled = false where id = pg_temp.fx('org');
+select is(pg_temp.lee_reads_dm(), 'rows:1', 'with Messages off, a person still moves their own read point');
+select case when pg_temp.today_has_partition() then is(pg_temp.seen_count(), 1,
+  'Messages off: no seen is broadcast')
+  else skip('no partition of realtime.messages for today') end;
+update public.organizations set messages_enabled = true where id = pg_temp.fx('org');
+select is(pg_temp.lee_reads_dm(), 'rows:1', 'an approved member in the direct message moves their read point');
+select case when pg_temp.today_has_partition() then is(pg_temp.seen_count(), 2,
+  'and seen is broadcast again')
+  else skip('no partition of realtime.messages for today') end;
 
 select * from finish();
 rollback;

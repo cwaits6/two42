@@ -1029,14 +1029,23 @@ to be `messages` and exactly three folder segments:
 | INSERT | someone who can post in that conversation |
 | DELETE | the file's uploader, while no `message_attachments` row carries its key |
 
+Those are the SQL predicates. Storage's `remove()` needs both SELECT and
+DELETE on the object, so an uploader who can no longer read the conversation
+still meets the DELETE predicate for an unattached file but cannot remove it
+through the request client: the SELECT policy requires reading the
+conversation.
+
 There is no UPDATE policy, so a file is never replaced in place. A trigger on
 `message_attachments` refuses a key of any other shape, a key with no stored
 object, an object the caller did not upload, and a fifth photo on a message.
 Deleting a message deletes its attachment rows, which makes its photos
 unreadable at once to everyone but the person who uploaded them, who can read
 their own file for as long as they can read the conversation and the file
-exists; `message_delete()` returns the keys so the caller can remove the
-files.
+exists. `message_delete()` returns the keys, and in the same transaction
+records each in `storage_cleanup_pending` with the message's org, so a file
+whose removal fails or is never attempted is still found: the nightly
+`clean-up-expired-data` job removes what that table lists (see "Pending file
+removals" below).
 
 As with realtime, **nothing lints these**: `storage.objects` is outside
 `public`. `supabase/tests/messages_storage_suite.sql` proves that no key lands
@@ -1054,6 +1063,27 @@ photos' rows and returns the keys as `message_photo_keys`, which
 `removeMessagePhotoObjects()`. Their mentions, reactions, conversation rows and
 blocks go. A report they filed stays with no reporter.
 `supabase/tests/messages_deletion_suite.sql` pins each of these.
+
+### Pending file removals
+
+Once a message or a person is deleted, nothing else names their photo files,
+so the key is kept where a retry can find it. `message_delete()` and
+`delete_person()` write each orphaned key to `storage_cleanup_pending` in the
+same transaction, with the org resolved from the caller's or the target's own
+profile. The table is org-owned with the restrictive isolation policy and no
+permissive policy: no client role reads or writes it, and a check constraint
+keeps each key under its row's `org_id` prefix.
+
+A row goes only once Storage confirms its file removed:
+`removeMessagePhotoObjects()` deletes the rows of the files it removed, and the
+nightly `clean-up-expired-data` job removes the rest per church, at most 1,000
+keys per call and never a key outside `<org_id>/messages/`, and deletes the
+rows Storage confirmed. Because `remove()` reports only the files it removed,
+the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
+the church's rows whose file is already gone, for example one its uploader
+removed. Every one of those service-role chains filters on `org_id`; see
+[`service-role-inventory.md`](service-role-inventory.md), "Pending file
+removals".
 
 ## Storage tenancy
 
@@ -1361,8 +1391,12 @@ The lint reads the `public` schema only. Policies on `realtime.messages` and
   broadcasts carry ids and times, never message text, so what reaches them
   is that something was posted and by whom.
 - Deleting a group or a team deletes its chat and its messages. The photo
-  files of those messages stay in storage, unreadable to everyone, until they
-  are removed by hand: nothing collects their keys yet.
+  files of those messages stay in storage until they are removed by hand:
+  nothing records their keys in `storage_cleanup_pending` yet. Nobody can mint
+  a new signed URL for them, since the conversation is gone, but a signed URL
+  minted before the delete keeps working until it expires
+  (`SIGNED_URL_TTL_SECONDS`, one hour), as "Photos: storage policies no lint
+  reads" says of any photo.
 
 - `feedback` and the giving key in `site_settings` stay org-level by
   decision: product feedback is about the app and read by org admins, and

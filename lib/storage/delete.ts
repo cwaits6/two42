@@ -29,11 +29,17 @@ function keyContext(orgId: string, key: string): LogContext {
 
 type Refuses = (key: string, orgId: string) => boolean;
 
+/** Storage removes at most this many keys in one call. */
+export const REMOVE_BATCH = 1000;
+/** Keys per delete of pending rows: they travel in the query string. */
+const CLEAR_BATCH = 100;
+
 async function removeObjects(
   bucket: StorageBucket,
   refuses: Refuses,
   orgId: string,
   keys: string[],
+  clearsPending: boolean,
 ): Promise<string[]> {
   const allowed = keys.filter((key) => !refuses(key, orgId));
   const refused = keys.filter((key) => refuses(key, orgId));
@@ -42,17 +48,45 @@ async function removeObjects(
   }
   if (allowed.length === 0) return refused;
 
-  let removed = new Set<string>();
+  const asked = new Set(allowed);
+  const removed = new Set<string>();
   try {
     const service = await createServiceClient();
-    // org-anchor: storage.objects has no org_id; the keys were checked against orgId above
-    const { data, error } = await service.storage.from(bucket).remove(allowed);
-    if (error) {
-      logError("removeStoredObjects: remove failed", error, {
-        step: stepOf(bucket),
-        ids: { org: orgId, keys: allowed.length },
-      });
-    } else removed = new Set((data ?? []).map((object) => object.name));
+    for (let start = 0; start < allowed.length; start += REMOVE_BATCH) {
+      const batch = allowed.slice(start, start + REMOVE_BATCH);
+      try {
+        // org-anchor: storage.objects has no org_id; the keys were checked against orgId above
+        const { data, error } = await service.storage.from(bucket).remove(batch);
+        if (error) {
+          logError("removeStoredObjects: remove failed", error, {
+            step: stepOf(bucket),
+            ids: { org: orgId, keys: batch.length },
+          });
+        } else {
+          for (const object of data ?? []) if (asked.has(object.name)) removed.add(object.name);
+        }
+      } catch (err) {
+        logError("removeStoredObjects", err, { step: stepOf(bucket) });
+      }
+    }
+
+    // A row left here after its file went is cleared by the nightly job, which
+    // finds the file already gone.
+    const confirmed = [...removed];
+    for (let start = 0; clearsPending && start < confirmed.length; start += CLEAR_BATCH) {
+      const { error } = await service
+        .from("storage_cleanup_pending")
+        .delete()
+        .eq("org_id", orgId)
+        .eq("bucket", bucket)
+        .in("object_key", confirmed.slice(start, start + CLEAR_BATCH));
+      if (error) {
+        logError("removeStoredObjects: pending rows not cleared", error, {
+          step: stepOf(bucket),
+          ids: { org: orgId },
+        });
+      }
+    }
   } catch (err) {
     logError("removeStoredObjects", err, { step: stepOf(bucket) });
   }
@@ -73,16 +107,24 @@ async function removeObjects(
  *   committed the deletion these belong to and has to report this as it is.
  */
 export function removeAvatarObjects(orgId: string, keys: string[]): Promise<string[]> {
-  return removeObjects("avatars", keyIsInAnotherOrg, orgId, keys);
+  return removeObjects("avatars", keyIsInAnotherOrg, orgId, keys, false);
 }
 
 /**
  * Removes message photos from the message-photos bucket. `orgId` must come from
  * a validated anchor. Every key there is `<org_id>/messages/…`, so anything
- * else is refused: no key predates org partitioning in this bucket.
+ * else is refused: no key predates org partitioning in this bucket. Each key
+ * Storage confirms removed loses its storage_cleanup_pending row; the nightly
+ * clean-up-expired-data job retries the rest.
  *
  * @returns the keys still stored. Never throws, for the reason above.
  */
 export function removeMessagePhotoObjects(orgId: string, keys: string[]): Promise<string[]> {
-  return removeObjects("message-photos", (key, org) => !key.startsWith(`${org}/messages/`), orgId, keys);
+  return removeObjects(
+    "message-photos",
+    (key, org) => !key.startsWith(`${org}/messages/`),
+    orgId,
+    keys,
+    true,
+  );
 }

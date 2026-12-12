@@ -289,6 +289,8 @@ begin
     values (_org, _message, _conversation, _second);
   insert into public.blocked_people (org_id, blocker_id, blocked_id)
     values (_org, _owner, _second);
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+    values (_org, 'message-photos', _org || '/messages/' || _conversation || '/gone.jpg');
 end;
 $$;
 
@@ -486,7 +488,8 @@ begin
                          'records_intake_settings', 'records_intake_requests',
                          'records_pending_person_clears', 'records_pending_household_clears',
                          'supper_reminder_passes', 'supper_reminder_sends',
-                         'announcement_push_sends', 'member_account_requests', 'queued_emails') then
+                         'announcement_push_sends', 'member_account_requests', 'queued_emails',
+                         'storage_cleanup_pending') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -497,7 +500,7 @@ begin
       -- records_intake_requests / records_pending_person_clears /
       -- records_pending_household_clears / supper_reminder_passes /
       -- supper_reminder_sends / announcement_push_sends / member_account_requests /
-      -- queued_emails): a privilege
+      -- queued_emails / storage_cleanup_pending): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing

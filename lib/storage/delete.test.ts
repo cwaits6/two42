@@ -5,12 +5,29 @@ const from = vi.fn((bucket: string) => {
   void bucket;
   return { remove };
 });
+const cleared: Array<{ filters: Array<[string, unknown]>; keys: string[] }> = [];
+const clearError = { current: null as { message: string } | null };
+function table(name: string) {
+  const filters: Array<[string, unknown]> = [];
+  const chain = {
+    delete: () => chain,
+    eq: (column: string, value: unknown) => {
+      filters.push([column, value]);
+      return chain;
+    },
+    in: async (column: string, keys: string[]) => {
+      cleared.push({ filters: [["table", name], ...filters, ["in", column]], keys });
+      return { error: clearError.current };
+    },
+  };
+  return chain;
+}
 vi.mock("@/lib/supabase/server", () => ({
-  createServiceClient: async () => ({ storage: { from } }),
+  createServiceClient: async () => ({ storage: { from }, from: table }),
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 
-const { removeAvatarObjects, removeMessagePhotoObjects } = await import("./delete");
+const { removeAvatarObjects, removeMessagePhotoObjects, REMOVE_BATCH } = await import("./delete");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const ORG = "a0000000-0000-4000-8000-000000000001";
@@ -19,6 +36,8 @@ const PERSON = "c0000000-0000-4000-8000-000000000003";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  cleared.length = 0;
+  clearError.current = null;
   remove.mockImplementation(async (keys: string[]) => ({
     data: keys.map((name) => ({ name })),
     error: null,
@@ -77,6 +96,11 @@ describe("removeAvatarObjects", () => {
     expect(await removeAvatarObjects(ORG, [])).toEqual([]);
     expect(remove).not.toHaveBeenCalled();
   });
+
+  it("clears no pending rows: none are kept for this bucket", async () => {
+    await removeAvatarObjects(ORG, [`${PERSON}/avatar.jpg`]);
+    expect(cleared).toEqual([]);
+  });
 });
 
 describe("removeMessagePhotoObjects", () => {
@@ -105,5 +129,50 @@ describe("removeMessagePhotoObjects", () => {
     remove.mockResolvedValue({ data: null, error: { message: "down", code: "503" } });
     const key = `${ORG}/messages/${CONVERSATION}/a.jpg`;
     expect(await removeMessagePhotoObjects(ORG, [key])).toEqual([key]);
+  });
+
+  it("removes at most 1,000 keys per call, and reports only the batch that failed", async () => {
+    const keys = Array.from({ length: 2 * REMOVE_BATCH + 5 }, (_, i) => `${ORG}/messages/${CONVERSATION}/${i}.jpg`);
+    remove.mockImplementation(async (batch: string[]) =>
+      batch[0] === keys[REMOVE_BATCH]
+        ? { data: null, error: { message: "down", status: 503 } }
+        : { data: batch.map((name) => ({ name })), error: null });
+    expect(await removeMessagePhotoObjects(ORG, keys)).toEqual(keys.slice(REMOVE_BATCH, 2 * REMOVE_BATCH));
+    expect(remove.mock.calls.map(([batch]) => batch.length)).toEqual([REMOVE_BATCH, REMOVE_BATCH, 5]);
+  });
+
+  it("keeps going after a batch throws", async () => {
+    const keys = Array.from({ length: REMOVE_BATCH + 1 }, (_, i) => `${ORG}/messages/${CONVERSATION}/${i}.jpg`);
+    remove.mockImplementationOnce(async () => {
+      throw new Error("network");
+    });
+    expect(await removeMessagePhotoObjects(ORG, keys)).toEqual(keys.slice(0, REMOVE_BATCH));
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the pending row of each key Storage confirmed removed, in this org only", async () => {
+    const keys = Array.from({ length: 150 }, (_, i) => `${ORG}/messages/${CONVERSATION}/${i}.jpg`);
+    remove.mockImplementation(async (batch: string[]) => ({
+      data: batch.slice(1).map((name) => ({ name })),
+      error: null,
+    }));
+    expect(await removeMessagePhotoObjects(ORG, keys)).toEqual([keys[0]]);
+    expect(cleared.map(({ keys: part }) => part.length)).toEqual([100, 49]);
+    expect(cleared.flatMap(({ keys: part }) => part)).toEqual(keys.slice(1));
+    expect(cleared[0].filters).toEqual([
+      ["table", "storage_cleanup_pending"],
+      ["org_id", ORG],
+      ["bucket", "message-photos"],
+      ["in", "object_key"],
+    ]);
+  });
+
+  it("still reports the files removed when their pending rows can't be cleared", async () => {
+    clearError.current = { message: "down" };
+    const key = `${ORG}/messages/${CONVERSATION}/a.jpg`;
+    expect(await removeMessagePhotoObjects(ORG, [key])).toEqual([]);
+    expect(loggedLines(logged).map(({ what }) => what)).toEqual([
+      "removeStoredObjects: pending rows not cleared",
+    ]);
   });
 });

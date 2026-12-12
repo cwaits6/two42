@@ -13,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(56);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -262,6 +262,38 @@ select is(
   '4', 'a leader deleting the message gets its four keys back, to remove the files');
 select is(pg_temp.sees_file('lee', pg_temp.key('org', 'gc', 'a.jpg')), '0',
   'and the photo is unreadable to the conversation at once, before the file is removed');
+
+-- ── Keys waiting to be removed ──────────────────────────────────────────────
+create function pg_temp.pending() returns int language sql as $$
+  select count(*)::int from public.storage_cleanup_pending
+  where org_id = pg_temp.fx('org') and bucket = 'message-photos'
+    and object_key like pg_temp.fx('org')::text || '/messages/' || pg_temp.fx('gc')::text || '/%';
+$$;
+select is(pg_temp.pending(), 4, 'the deleted message''s four keys wait in storage_cleanup_pending');
+select is(
+  pg_temp.ask(pg_temp.fx('lee'), format('select array_length(public.message_delete(%L), 1)', pg_temp.fx('m1'))),
+  null, 'deleting it again returns no keys');
+select is(pg_temp.pending(), 4, 'and the keys still wait, so the files can still be removed');
+select is(pg_temp.ask(pg_temp.fx('lee'), 'select count(*) from public.storage_cleanup_pending'),
+  '42501', 'a member can''t read the keys waiting to be removed');
+select is(pg_temp.ask(pg_temp.fx('ann'), 'select count(*) from public.storage_cleanup_pending'),
+  '42501', 'nor can a church admin');
+select is(pg_temp.ask(pg_temp.fx('lee'), format('select public.storage_cleanup_pending_settle(%L)', pg_temp.fx('org'))),
+  '42501', 'a member can''t settle them');
+
+grant select on fx to service_role;
+set local role service_role;
+select is(public.storage_cleanup_pending_settle(pg_temp.fx('org')), 0,
+  'settling leaves every key whose file is still stored');
+set local role none;
+delete from storage.objects where bucket_id = 'message-photos' and name = pg_temp.key('org', 'gc', 'a.jpg');
+set local role service_role;
+select is(public.storage_cleanup_pending_settle(pg_temp.fx('other_org')), 0,
+  'settling another church touches none of this church''s keys');
+select is(public.storage_cleanup_pending_settle(pg_temp.fx('org')), 1,
+  'settling clears the key whose file is already gone');
+set local role none;
+select is(pg_temp.pending(), 3, 'and only that one');
 
 select * from finish();
 rollback;

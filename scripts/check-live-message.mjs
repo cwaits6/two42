@@ -17,6 +17,7 @@ import { createClient } from "@supabase/supabase-js";
 const url = process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
 const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const LIMIT_MS = 1000;
+const PRESENCE_TIMEOUT_MS = 5000;
 const GROUP_B = "c0000000-0000-0000-0000-00000000000b";
 const PASSWORD = "password123";
 
@@ -150,8 +151,8 @@ try {
   check(received?.body === "live delivery check" && received?.author_id === sender.id, "with its text and author");
   check(!carriedText, "the broadcast itself carries no message text");
 
-  await wait(1500);
-  check(typingSeen, "typing passes between members as presence");
+  for (let waited = 0; !typingSeen && waited < PRESENCE_TIMEOUT_MS; waited += 20) await wait(20);
+  check(typingSeen, "typing passes between members as presence", typingSeen ? "" : `not within ${PRESENCE_TIMEOUT_MS} ms`);
   check(!forged, "a broadcast a client sends itself reaches nobody");
 } finally {
   if (messageId) {

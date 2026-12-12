@@ -13,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(26);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -226,6 +226,13 @@ select is((select count(*)::int from public.message_attachments where message_id
   'the row for their photo is gone');
 select is((select count(*)::int from public.message_attachments where message_id = pg_temp.fx('m2')), 1,
   'another person''s photo row stays');
+select is(
+  (select array_agg(object_key order by object_key) from public.storage_cleanup_pending
+    where org_id = pg_temp.fx('org') and bucket = 'message-photos'),
+  array[pg_temp.key('org', 'gc', 'sent.jpg'), pg_temp.key('org', 'gc', 'unsent.jpg')],
+  'their photo keys wait in storage_cleanup_pending, under their church, until the files are removed');
+select is((select count(*)::int from public.storage_cleanup_pending where org_id = pg_temp.fx('other_org')), 0,
+  'another church gets no pending keys');
 
 -- ── Everything else of theirs ───────────────────────────────────────────────
 select is((select count(*)::int from public.message_reactions where profile_id = pg_temp.fx('gone')), 0,
