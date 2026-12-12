@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.40.0](https://github.com/cwaits6/two42/compare/v0.39.0...v0.40.0) (2026-12-12)
+
+
+### Features
+
+* **admin:** let church admins control invite links and see role changes ([#1206](https://github.com/cwaits6/two42/issues/1206)) ([754657b](https://github.com/cwaits6/two42/commit/754657b346fb732eb4d473d81de831bf31da1be8))
+* **groups:** let a team carry permissions its members inherit ([#1210](https://github.com/cwaits6/two42/issues/1210)) ([9d8293c](https://github.com/cwaits6/two42/commit/9d8293c069990db25be9163e950fc81317aa2a36))
+* **platform:** tell people to refresh when a new version of the app is live ([#1205](https://github.com/cwaits6/two42/issues/1205)) ([5630d70](https://github.com/cwaits6/two42/commit/5630d708db2ab0dc527bd5ba7594c7e7e123dc06))
+* **serving:** stop serving emails from the email itself, for members without an account ([#1192](https://github.com/cwaits6/two42/issues/1192)) ([27431ff](https://github.com/cwaits6/two42/commit/27431ff5713d58983c935b00044651e7db299932))
+* **settings:** choose light, dark or the device's setting on the website and in the iPhone app ([#1203](https://github.com/cwaits6/two42/issues/1203)) ([b004104](https://github.com/cwaits6/two42/commit/b00410490cfba0fdaec3b3ae646427e478c50432))
+
+
+### Bug Fixes
+
+* **admin:** show every member and household in church admin past 1,000, and read every row of serving, Supper club and group member lists ([#1201](https://github.com/cwaits6/two42/issues/1201)) ([dce636a](https://github.com/cwaits6/two42/commit/dce636a806c967e13fc63d7552e5c641ef44d865))
+* **directory:** find people by the name the directory shows, and list a household's church address and phone in the records notice ([#1200](https://github.com/cwaits6/two42/issues/1200)) ([42b563e](https://github.com/cwaits6/two42/commit/42b563e3083505085ee58e352c66032fe8f2df79))
+* **giving:** let a member find and reopen a giving fund they retired ([#1202](https://github.com/cwaits6/two42/issues/1202)) ([2c86450](https://github.com/cwaits6/two42/commit/2c864503f48c10f73801d4814c0b2af80554f26e))
+* **groups:** show a member's pending group requests after the church turns off requests ([#1199](https://github.com/cwaits6/two42/issues/1199)) ([bbf2794](https://github.com/cwaits6/two42/commit/bbf27946ee54e4e3a70d33b8f51b412019b2bc3b))
+* **household:** add each household member only once when setup's save is retried ([#1191](https://github.com/cwaits6/two42/issues/1191)) ([d3f65be](https://github.com/cwaits6/two42/commit/d3f65be314112c5d8ed44b01adecf57b7d08fd3e)), closes [#1069](https://github.com/cwaits6/two42/issues/1069)
+* **platform:** show the version without the v ([#1193](https://github.com/cwaits6/two42/issues/1193)) ([9e3d768](https://github.com/cwaits6/two42/commit/9e3d76825975e60f88eceb23f9423e12d8b063ab))
+* **prayer:** settle editing and deleting prayer requests ([#1204](https://github.com/cwaits6/two42/issues/1204)) ([94e1ab9](https://github.com/cwaits6/two42/commit/94e1ab9409230920f2b5bfefaa5227466551a719))
+* **serving:** keep a former spouse's serving sign-up when a member changes theirs ([#1194](https://github.com/cwaits6/two42/issues/1194)) ([cef04e3](https://github.com/cwaits6/two42/commit/cef04e36b9cbe0a332c7fae72ddb40f235854398))
+
 ## [0.39.0](https://github.com/cwaits6/two42/compare/v0.38.0...v0.39.0) (2026-12-09)
 
 
