@@ -2,7 +2,7 @@
 // libphonenumber-js release as package-lock.json; bump both together.
 // tests/phone_test.ts and lib/sanitize.phone-parity.test.ts hold both to
 // phone-fixtures.ts, so a copied number is the one a member's save would store.
-import { parsePhoneNumberFromString } from "npm:libphonenumber-js@1.13.17";
+import { parsePhoneNumberFromString } from "npm:libphonenumber-js@1.13.18";
 
 export function normalizePhone(raw: string | null | undefined): string | null {
   if (!raw) return null;
