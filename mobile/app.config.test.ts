@@ -161,7 +161,8 @@ describe("the Android app", () => {
     const { palette } = jest.requireActual<typeof import("./src/theme/palette")>("./src/theme/palette");
     expect(adaptiveIcon?.backgroundColor).toBe(palette.light.clay);
     for (const image of [adaptiveIcon?.foregroundImage, adaptiveIcon?.monochromeImage]) {
-      expect(fs.existsSync(path.join(__dirname, image ?? "missing"))).toBe(true);
+      expect(image).toBeTruthy();
+      expect(fs.statSync(path.join(__dirname, image ?? "missing"), { throwIfNoEntry: false })?.isFile()).toBe(true);
     }
   });
 

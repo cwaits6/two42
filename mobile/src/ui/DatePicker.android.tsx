@@ -9,13 +9,21 @@ type Mode = NonNullable<DateTimePickerProps["mode"]>;
 
 type Step = "date" | "time";
 
+// Two days, because a zone can move its clocks on any one of them and skip the reading asked for.
+const CLOCK_DAYS = [
+  [2000, 0, 15],
+  [2001, 6, 15],
+] as const;
+
 /**
  * A moment on this phone showing the fields of `value` in `zone` that `step` asks about. Noon, and a
  * day with no clock change, keep a reading this phone's own zone skips or repeats out of the dialog.
  */
 export function dialogValue(value: Date, step: Step, zone: string | undefined): Date {
   const at = DateTime.fromJSDate(value, { zone });
-  return step === "date" ? new Date(at.year, at.month - 1, at.day, 12) : new Date(2000, 0, 15, at.hour, at.minute);
+  if (step === "date") return new Date(at.year, at.month - 1, at.day, 12);
+  const days = CLOCK_DAYS.map(([year, month, day]) => new Date(year, month, day, at.hour, at.minute));
+  return days.find((d) => d.getHours() === at.hour && d.getMinutes() === at.minute) ?? days[0];
 }
 
 /** `value` with the fields `step` asked about replaced by the ones `picked` shows on this phone. */

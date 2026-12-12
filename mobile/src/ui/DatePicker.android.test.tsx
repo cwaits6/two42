@@ -33,6 +33,14 @@ describe("dialogValue and withPicked", () => {
     expect(withPicked(skipped, time, "time", "UTC")).toBe(skipped);
   });
 
+  it("tries another day when this phone's clocks skipped the reading on the first", () => {
+    // What a phone in Khartoum reads for 12:30 PM on January 15, 2000, when its clocks went from 12:00 to 1:00 PM.
+    const hours = jest.spyOn(Date.prototype, "getHours").mockReturnValueOnce(13);
+    const time = dialogValue(new Date("2026-12-17T12:30:00Z"), "time", "UTC");
+    hours.mockRestore();
+    expect([time.getFullYear(), time.getHours(), time.getMinutes()]).toEqual([2001, 12, 30]);
+  });
+
   it("keeps the moment when the answer is the reading already shown", () => {
     // Both are 1:30 AM in New York on the day the clocks go back.
     for (const iso of ["2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z"]) {
