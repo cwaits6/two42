@@ -1,6 +1,8 @@
 // Draws every two42 icon from the wordmark's own 42, in white on flat Clay:
 //   assets/icon.png         the iPhone app icon, 1024×1024, no alpha
 //   assets/splash-icon.png  the same artwork at 400×400
+//   assets/adaptive-icon.png  the Android icon's foreground, 1024×1024: the 42 alone on a
+//                             clear ground, which Android masks, tints and lays over Clay
 //   ../app/apple-icon.png   the website's home-screen icon, 180×180, no alpha
 //   ../app/icon.svg         the website's tab icon, with rounded corners
 // The outlines are the Clay path of public/brand/two42-wordmark.svg, only scaled and moved.
@@ -16,6 +18,8 @@ const WHITE = "#FFFFFF";
 const SIZE = 1024;
 // The share of the icon's width the 42 spans.
 const WIDTH_SHARE = 0.877;
+// Android shows only the middle 61% of a foreground for certain, whatever shape the launcher cuts.
+const ADAPTIVE_WIDTH_SHARE = 0.5;
 
 const WORDMARK = path.join(__dirname, "../../public/brand/two42-wordmark.svg");
 const ASSETS = path.join(__dirname, "../assets");
@@ -73,10 +77,10 @@ function boundingBox(d) {
   return box;
 }
 
-function iconSvg({ corner = 0, label = false } = {}) {
+function iconSvg({ corner = 0, label = false, widthShare = WIDTH_SHARE, ground = true } = {}) {
   const d = wordmark42();
   const box = boundingBox(d);
-  const scale = (SIZE * WIDTH_SHARE) / (box.maxX - box.minX);
+  const scale = (SIZE * widthShare) / (box.maxX - box.minX);
   const centerX = (box.minX + box.maxX) / 2;
   const centerY = (box.minY + box.maxY) / 2;
   // The path is drawn y-up, as in the wordmark, so the vertical scale is negative.
@@ -84,7 +88,7 @@ function iconSvg({ corner = 0, label = false } = {}) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}"` +
     (label ? ` role="img" aria-label="two42"><title>two42</title>` : ">") +
-    `<rect width="${SIZE}" height="${SIZE}" rx="${corner}" fill="${CLAY}"/>` +
+    (ground ? `<rect width="${SIZE}" height="${SIZE}" rx="${corner}" fill="${CLAY}"/>` : "") +
     `<path transform="${place}" fill="${WHITE}" d="${d}"/>` +
     `</svg>`
   );
@@ -100,11 +104,24 @@ async function write(file, pixels, svg) {
   process.stdout.write(`${path.relative(process.cwd(), file)} ${pixels}×${pixels}\n`);
 }
 
+async function writeClear(file, pixels, svg) {
+  await sharp(Buffer.from(svg), { density: (72 * pixels) / SIZE })
+    .resize(pixels, pixels)
+    .png()
+    .toFile(file);
+  process.stdout.write(`${path.relative(process.cwd(), file)} ${pixels}×${pixels}\n`);
+}
+
 async function main() {
   const svg = iconSvg();
   await write(path.join(ASSETS, "icon.png"), SIZE, svg);
   await write(path.join(ASSETS, "splash-icon.png"), 400, svg);
   await write(path.join(WEB_APP, "apple-icon.png"), 180, svg);
+  await writeClear(
+    path.join(ASSETS, "adaptive-icon.png"),
+    SIZE,
+    iconSvg({ widthShare: ADAPTIVE_WIDTH_SHARE, ground: false }),
+  );
   // iOS and the home screen round the PNGs themselves; a browser tab shows the SVG as drawn.
   const tab = path.join(WEB_APP, "icon.svg");
   fs.writeFileSync(tab, `${iconSvg({ corner: SIZE * 0.24, label: true })}\n`);

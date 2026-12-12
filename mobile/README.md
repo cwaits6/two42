@@ -506,6 +506,91 @@ The phone and the Mac must be on the same network.
 Saved state (the database config, prayer keys and logs) lives in the main
 checkout's `mobile/.phone-dev/`, shared by every worktree and git-ignored.
 
+## Run it on the Android emulator
+
+Needs Android Studio, with one emulator made in its Device Manager and a JDK
+17 (Android Studio's own works). Nothing here uses EAS or a Google account.
+
+```bash
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+
+"$ANDROID_HOME/emulator/emulator" -list-avds          # the emulators on this Mac
+"$ANDROID_HOME/emulator/emulator" -avd <name> &       # start one
+
+cd mobile
+npm ci
+EXPO_PUBLIC_APP_VARIANT=development npx expo run:android
+```
+
+This generates the git-ignored `android` folder, builds the development
+variant and installs "two42 Dev" (`app.two42.mobile.dev`) on the running
+emulator. The first build takes about half an hour: Gradle downloads the build
+tools, NDK and CMake that React Native pins into the Android SDK. Later builds
+take a few minutes.
+
+`expo run:android` reuses an `android` folder that already exists, and that
+folder carries the variant it was made for. After building the APK below,
+regenerate it before running the development variant again:
+
+```bash
+EXPO_PUBLIC_APP_VARIANT=development npx expo prebuild --platform android --clean
+```
+
+To run it against a local database, start the servers as in
+[Against a local database](#against-a-local-database), then open the app at the
+address `phone:dev` prints:
+
+```bash
+npm run phone:dev -- up
+"$ANDROID_HOME/platform-tools/adb" shell am start -a android.intent.action.VIEW \
+  -d "two42-dev://expo-development-client/?url=http%3A%2F%2F<address>%3A8081" app.two42.mobile.dev
+```
+
+The emulator reaches the Mac at its Wi-Fi address, the same one an iPhone
+uses, so `mobile/.env.local` needs no change. Sign in as
+`henry.mockingham@example.test` / `password123`.
+
+Not on Android yet: push notifications (the build carries no Firebase
+project), links from email opening the app, and **Add to calendar**, which
+answers "Couldn't open your calendar" because the calendar module's form is
+iPhone-only.
+
+Three controls have an Android file beside the iPhone one in `src/ui/`, each
+a plain stand-in until Android gets its own look:
+
+| Control | iPhone | Android |
+|---|---|---|
+| `actionSheet` | A list of choices from the bottom of the screen | The same choices in system dialogs, three buttons at a time |
+| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog |
+| `ColorPickerField` | The system color well | Eight preset colors |
+
+### Build an APK
+
+```bash
+cd mobile
+npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease
+"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/release/app-release.apk
+```
+
+This is the release app (`app.two42.mobile`) with the code bundled in, signed
+with the debug key, so it is for the emulator only; dragging the `.apk` onto
+the emulator window installs it too. It talks to whatever
+`mobile/.env.local` named when it was built, and a release build refuses plain
+`http`, so it cannot reach the local servers: point it at staging to sign in.
+
+The APK that goes to testers comes from EAS, which signs it with the app's
+own key and the `preview` environment's values:
+
+```bash
+npx eas-cli@latest build --platform android --profile preview
+```
+
+`preview` and `development` build an APK, `production` an app bundle for the
+store (`eas.json`). EAS keeps the Android build number, as it does the
+iPhone's (`appVersionSource: "remote"`), so `app.config.ts` holds none.
+
 ## Device permissions
 
 The app asks for each of these only when the member uses the feature, and each
@@ -516,6 +601,16 @@ has its own sentence in `app.config.ts`:
 | Calendar (add only) | **Add to calendar** on an event | Opening the system's new-event form |
 | Contacts | Never: the system's new-contact form, opened by **Save to my phone contacts** on a Directory entry, needs no access | The sentence is required because the app includes the Contacts module |
 | Photos | **Change photo** on the profile form | Choosing a profile photo |
+
+On Android the app declares only the calendar permissions (Android has no
+add-only one, so it asks to read and write), notifications, vibration and
+network access, plus the push service's receive and wake lock permissions,
+which Firebase Messaging adds and which ask the member nothing. Photos and contacts go through the system's own picker and
+form, which need none. `android.blockedPermissions` in `app.config.ts` removes
+what the native modules would otherwise add: camera, microphone, contacts,
+storage, start at boot, drawing over other apps and fingerprint. The
+notifications module also declares the launcher badge permissions, which ask
+the member nothing.
 
 Adding a permission changes the native project, so it needs a new build, not
 an over-the-air update.

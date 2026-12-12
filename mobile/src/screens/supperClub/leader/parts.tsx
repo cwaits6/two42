@@ -1,6 +1,7 @@
-import DatePicker from "@expo/ui/community/datetime-picker";
+import { showActionSheet } from "@/ui/actionSheet";
+import DatePicker from "@/ui/DatePicker";
 import { Icon } from "@/ui/Icon";
-import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -13,7 +14,7 @@ export type MenuItem = { label: string; run: () => void; destructive?: boolean }
 export function openMenu(title: string | undefined, items: MenuItem[]) {
   if (items.length === 0) return;
   const destructive = items.findIndex((i) => i.destructive);
-  ActionSheetIOS.showActionSheetWithOptions(
+  showActionSheet(
     {
       title,
       options: [...items.map((i) => i.label), "Cancel"],
@@ -92,6 +93,7 @@ export function DayField({
         {value ? (
           <DatePicker
             testID={testID}
+            accessibilityLabel={label}
             value={day(value)}
             mode="date"
             display="compact"
@@ -137,6 +139,7 @@ export function TimeField({
         {label}
       </Text>
       <DatePicker
+        accessibilityLabel={label}
         value={new Date(`2000-01-01T${value || "18:00"}:00Z`)}
         mode="time"
         display="compact"

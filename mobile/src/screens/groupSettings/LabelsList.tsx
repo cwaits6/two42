@@ -1,7 +1,8 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { GroupLabelCount } from "@/data/peopleBackend";
 import { managesMembers } from "@/data/peopleBackend";
@@ -69,7 +70,7 @@ export function LabelsList() {
   }
 
   function openMenu(label: GroupLabelCount) {
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: label.name, options: ["Edit", "Delete", "Cancel"], cancelButtonIndex: 2, destructiveButtonIndex: 1 },
       (chosen) => {
         if (chosen === 0) edit(label);

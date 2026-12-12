@@ -1,7 +1,6 @@
-import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { AccessibilityInfo, ActionSheetIOS, Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { ServingTeamSettings } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -12,8 +11,10 @@ import { formatSendHour, SEND_HOUR_OPTIONS } from "@/shared/servingReminders";
 import { DAY_OPTIONS, EXTRA_WEEKS_OPTIONS, SCHEDULE_OPTIONS } from "@/shared/servingSettingsForm";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
+import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -101,7 +102,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
   }
 
   function chooseHour() {
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: "Reminder email time", options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"], cancelButtonIndex: SEND_HOUR_OPTIONS.length },
       (chosen) => {
         const option = SEND_HOUR_OPTIONS[chosen];
@@ -178,6 +179,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
                 </Text>
                 <DatePicker
                   testID="team-settings-from"
+                  accessibilityLabel="From"
                   value={keyDate(draft.dateFrom, today)}
                   mode="date"
                   display="compact"
@@ -191,6 +193,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
                 </Text>
                 <DatePicker
                   testID="team-settings-to"
+                  accessibilityLabel="To"
                   value={keyDate(draft.dateTo, keyDate(draft.dateFrom, today))}
                   mode="date"
                   display="compact"

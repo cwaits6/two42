@@ -1,6 +1,5 @@
 import { useRouter, type Href } from "expo-router";
 import { useReducer } from "react";
-import { ActionSheetIOS } from "react-native";
 
 import type { GroupMembership } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
@@ -16,6 +15,7 @@ import { CALENDAR_VIEWS, useCalendarView } from "@/screens/calendar/viewChoice";
 import { activeGroup } from "@/services";
 import { calendarViewReducer, initialCalendarViewState } from "@/shared/calendarViewState";
 import { useStore } from "@/shared/store";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
@@ -43,7 +43,7 @@ function CalendarViews({ groups, all }: { groups: readonly GroupMembership[]; al
           label: "Add event",
           onPress: () => {
             if (addable.length === 1) return addTo(addable[0]);
-            ActionSheetIOS.showActionSheetWithOptions(
+            showActionSheet(
               { title: "Add to", options: [...addable.map((g) => g.name), "Cancel"], cancelButtonIndex: addable.length },
               (index) => {
                 if (index < addable.length) addTo(addable[index]);

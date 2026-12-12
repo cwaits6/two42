@@ -1,4 +1,3 @@
-import { ColorPicker, Host } from "@expo/ui/swift-ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, View, type TextInputInstance } from "react-native";
@@ -9,6 +8,7 @@ import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -141,17 +141,15 @@ function LabelFields({ title, labelId, initial }: { title: string; labelId?: str
           <View style={styles.colorRow}>
             <LabelDot color={draft.color} />
             {/* A color picked mid-save would be dropped when the save closes the form. */}
-            <Host matchContents={{ vertical: true }} style={styles.picker} pointerEvents={busy ? "none" : "auto"}>
-              <ColorPicker
-                label="Color"
-                selection={draft.color ?? DEFAULT_LABEL_COLOR}
-                supportsOpacity={false}
-                onSelectionChange={(value) => {
-                  const color = pickedColor(value);
-                  if (color && !saving.current) setDraft((held) => ({ ...held, color }));
-                }}
-              />
-            </Host>
+            <ColorPickerField
+              style={styles.picker}
+              disabled={busy}
+              selection={draft.color ?? DEFAULT_LABEL_COLOR}
+              onSelectionChange={(value) => {
+                const color = pickedColor(value);
+                if (color && !saving.current) setDraft((held) => ({ ...held, color }));
+              }}
+            />
           </View>
           <Button
             kind="secondary"

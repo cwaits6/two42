@@ -1,7 +1,7 @@
-import { ActionSheetIOS } from "react-native";
 
 import type { HouseholdChoice as Household } from "@/data/churchAdminBackend";
 import { colors } from "@/theme/tokens";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
@@ -22,7 +22,7 @@ export function HouseholdChoice({
   const chosen = households?.find((h) => h.id === value)?.family_name ?? NONE;
   function open() {
     if (!households) return;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: "Household", options: [NONE, ...households.map((h) => h.family_name), "Cancel"], cancelButtonIndex: households.length + 1 },
       (index) => {
         if (index === 0) onChange(null);
