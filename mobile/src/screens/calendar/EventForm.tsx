@@ -329,6 +329,7 @@ function EventFormBody({
             </Text>
             <DatePicker
               testID="event-start"
+              accessibilityLabel="Start time"
               value={asDate(values.start)}
               mode="datetime"
               display="compact"
@@ -343,6 +344,7 @@ function EventFormBody({
             </Text>
             <DatePicker
               testID="event-end"
+              accessibilityLabel="End time"
               value={asDate(values.end || values.start)}
               mode="datetime"
               display="compact"
@@ -434,6 +436,7 @@ function EventFormBody({
                       </Text>
                       <DatePicker
                         testID="event-until"
+                        accessibilityLabel="Repeat until"
                         value={asDate(values.until)}
                         mode="datetime"
                         display="compact"

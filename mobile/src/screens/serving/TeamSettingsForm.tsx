@@ -179,6 +179,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
                 </Text>
                 <DatePicker
                   testID="team-settings-from"
+                  accessibilityLabel="From"
                   value={keyDate(draft.dateFrom, today)}
                   mode="date"
                   display="compact"
@@ -192,6 +193,7 @@ function SettingsFields({ teamId, settings }: { teamId: string; settings: Servin
                 </Text>
                 <DatePicker
                   testID="team-settings-to"
+                  accessibilityLabel="To"
                   value={keyDate(draft.dateTo, keyDate(draft.dateFrom, today))}
                   mode="date"
                   display="compact"

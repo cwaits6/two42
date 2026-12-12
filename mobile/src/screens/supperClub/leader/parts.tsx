@@ -93,6 +93,7 @@ export function DayField({
         {value ? (
           <DatePicker
             testID={testID}
+            accessibilityLabel={label}
             value={day(value)}
             mode="date"
             display="compact"
@@ -138,6 +139,7 @@ export function TimeField({
         {label}
       </Text>
       <DatePicker
+        accessibilityLabel={label}
         value={new Date(`2000-01-01T${value || "18:00"}:00Z`)}
         mode="time"
         display="compact"

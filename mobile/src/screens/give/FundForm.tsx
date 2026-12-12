@@ -402,6 +402,7 @@ function Form({ read }: { read: FundFormRead }) {
           {retireOn !== "" ? (
             <DatePicker
               testID="fund-retire-date"
+              accessibilityLabel="Retire on"
               value={keyDate(retireOn, new Date())}
               mode="date"
               display="inline"

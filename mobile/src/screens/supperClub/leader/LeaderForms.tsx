@@ -101,6 +101,7 @@ export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?
             </Text>
             <DatePicker
               testID="rotation-date-picker"
+              accessibilityLabel={dateId ? "New date and time" : "New date"}
               value={start}
               mode="datetime"
               display="inline"

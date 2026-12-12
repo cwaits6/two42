@@ -237,6 +237,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
                 {/* The picker shows and sets the time in the church's zone, as the web's field does. */}
                 <DatePicker
                   testID="announcement-publish-on"
+                  accessibilityLabel="Publish on"
                   value={scheduledAt}
                   mode="datetime"
                   display="inline"

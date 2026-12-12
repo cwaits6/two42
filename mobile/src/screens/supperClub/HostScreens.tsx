@@ -252,6 +252,7 @@ function MoveForm({ card }: { card: SupperTarget }) {
         {/* The picker shows and sets the time in the church's zone, so its value is the supper's own instant. */}
         <DatePicker
           testID="supper-move-picker"
+          accessibilityLabel="New date and time"
           value={value}
           mode="datetime"
           display="inline"

@@ -266,6 +266,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
           {dateOn ? (
             <DatePicker
               testID="lesson-date"
+              accessibilityLabel="Date"
               value={keyDate(draft.lecture_date, new Date())}
               mode="date"
               display="inline"
