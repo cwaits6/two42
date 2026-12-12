@@ -7,6 +7,7 @@ import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
 
 import type { DataExport, DeletionResult, DeletionReview, EmailSetting, EmailSettings, FeedbackKind, FeedbackResult } from "./accountWrites";
+import type { AnnouncementResponsesBackend } from "./announcementResponses";
 import type { GroupHomeReads } from "./homeReads";
 import type { GiveRead } from "./giving";
 import type { LessonLibrary, LessonRead, SeriesRead } from "./lessons";
@@ -222,4 +223,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend;

@@ -107,7 +107,7 @@ export function toggleReaction(tallies: readonly ReactionTally[], emoji: string)
 }
 
 /** The quick reactions, then every other emoji someone used, each with its tally if it has one. */
-export function reactionChoices(tallies: readonly ReactionTally[]): Array<{ emoji: string; tally: ReactionTally | null }> {
+export function reactionChoices(tallies: readonly ReactionTally[]): { emoji: string; tally: ReactionTally | null }[] {
   const quick: readonly string[] = QUICK_REACTIONS;
   return [
     ...quick.map((emoji) => ({ emoji, tally: tallies.find((t) => t.emoji === emoji) ?? null })),

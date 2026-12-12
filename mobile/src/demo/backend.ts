@@ -64,6 +64,7 @@ import { createDemoServing, demoGroupTeams, demoTeamGroup } from "./serving";
 import { createDemoEventWrites } from "./eventWrites";
 import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
+import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
 import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
@@ -877,6 +878,17 @@ export function createDemoBackend(): Backend {
     ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
     ...createDemoWebSignIn(),
+    ...createDemoAnnouncementResponses({
+      me: () => me().id,
+      readableGroup: (announcementId) => {
+        const found = announcements.find((a) => a.id === announcementId);
+        if (!found || !groupsOf(me()).some((g) => g.id === found.group_id)) return null;
+        return published(found) || managesWith(found.group_id, "announcements") ? found.group_id : null;
+      },
+      manages: (groupId) => managesWith(groupId, "announcements"),
+      name: named,
+      gone: (id) => state.deletedAccounts.has(id),
+    }),
     ...createDemoEventWrites(events),
     ...createDemoLessons({ me: () => me().id, manages: managesWith, deletions }),
     ...createDemoGiving({

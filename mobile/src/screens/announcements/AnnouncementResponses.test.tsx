@@ -1,0 +1,215 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Alert } from "react-native";
+
+import { ReadError } from "@/data/backend";
+import { backend } from "@/services";
+import type { AnnouncementResponsesView } from "@/shared/announcementResponses";
+
+import { AnnouncementResponses } from "./AnnouncementResponses";
+
+const mockGroup = { groupId: "g1", name: "Group A", isLeader: false, permissions: [] as string[], color: "" };
+
+jest.mock("@/services", () => ({
+  backend: {
+    announcementResponses: jest.fn(),
+    setAnnouncementReaction: jest.fn(),
+    addAnnouncementComment: jest.fn(),
+    saveAnnouncementComment: jest.fn(),
+    deleteAnnouncementComment: jest.fn(),
+  },
+}));
+jest.mock("@/member/GroupContext", () => ({
+  useGroup: () => ({ viewer: { userId: "me", orgId: "o1", timeZone: "America/New_York" }, group: mockGroup }),
+}));
+
+const api = jest.mocked(backend);
+const now = new Date().toISOString();
+const theirs = { id: "c1", writer: "Ava Sampleton", body: "We’ll bring a salad.", created_at: now, edited: true, mine: false };
+const mine = { id: "c2", writer: "Henry Mockingham", body: "Count us in", created_at: now, edited: false, mine: true };
+
+const responses = (over: Partial<AnnouncementResponsesView> = {}): AnnouncementResponsesView => ({
+  reactions: [
+    { emoji: "👍", count: 2, mine: false, names: ["Ava Sampleton", "Noah Sampleton"] },
+    { emoji: "🥳", count: 1, mine: true, names: ["You"] },
+  ],
+  comments: [theirs, mine],
+  ...over,
+});
+
+async function show(data = responses()) {
+  api.announcementResponses.mockResolvedValue(data);
+  await render(<AnnouncementResponses announcementId="a1" />);
+  await screen.findByText("Comments");
+}
+
+/** Presses the destructive button of the last alert shown. */
+async function confirmAlert() {
+  const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)![2]!;
+  await buttons.find((b) => b.style === "destructive")!.onPress!();
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockGroup.isLeader = false;
+  mockGroup.permissions = [];
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+});
+
+describe("AnnouncementResponses", () => {
+  it("shows the quick reactions, the other emojis in use, their counts and which are the viewer's", async () => {
+    await show();
+    expect(screen.getByLabelText("👍 2, add your reaction").props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.getByLabelText("🥳 1, remove your reaction").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("React with ❤️")).toBeTruthy();
+    expect(screen.getByLabelText("React with another emoji")).toBeTruthy();
+    expect(screen.getByText("3 reactions")).toBeTruthy();
+  });
+
+  it("adds the viewer's reaction and counts it", async () => {
+    api.setAnnouncementReaction.mockResolvedValue({ ok: true });
+    await show();
+    await fireEvent.press(screen.getByLabelText("👍 2, add your reaction"));
+    expect(api.setAnnouncementReaction).toHaveBeenCalledWith(expect.anything(), "a1", "👍", true);
+    expect(await screen.findByLabelText("👍 3, remove your reaction")).toBeTruthy();
+    expect(screen.getByText("4 reactions")).toBeTruthy();
+  });
+
+  it("removes the viewer's reaction, and drops an emoji nobody is left on", async () => {
+    api.setAnnouncementReaction.mockResolvedValue({ ok: true });
+    await show();
+    await fireEvent.press(screen.getByLabelText("🥳 1, remove your reaction"));
+    expect(api.setAnnouncementReaction).toHaveBeenCalledWith(expect.anything(), "a1", "🥳", false);
+    await waitFor(() => expect(screen.queryByLabelText(/🥳/)).toBeNull());
+    expect(screen.getByText("2 reactions")).toBeTruthy();
+  });
+
+  it("keeps the count and says why when a reaction is refused", async () => {
+    api.setAnnouncementReaction.mockResolvedValue({ ok: false, message: "Couldn't add your reaction. Try again." });
+    await show();
+    await fireEvent.press(screen.getByLabelText("👍 2, add your reaction"));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Not saved", "Couldn't add your reaction. Try again."));
+    expect(screen.getByLabelText("👍 2, add your reaction")).toBeTruthy();
+  });
+
+  it("takes any one emoji from the keyboard, and nothing else", async () => {
+    api.setAnnouncementReaction.mockResolvedValue({ ok: true });
+    await show();
+    await fireEvent.press(screen.getByLabelText("React with another emoji"));
+    await fireEvent.changeText(screen.getByLabelText("Emoji"), "see you");
+    await fireEvent.press(screen.getByText("React"));
+    expect(screen.getByText("Choose one emoji.")).toBeTruthy();
+    expect(api.setAnnouncementReaction).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(screen.getByLabelText("Emoji"), "🙌");
+    await fireEvent.press(screen.getByText("React"));
+    expect(api.setAnnouncementReaction).toHaveBeenCalledWith(expect.anything(), "a1", "🙌", true);
+    expect(await screen.findByLabelText("🙌 1, remove your reaction")).toBeTruthy();
+    expect(screen.queryByLabelText("Emoji")).toBeNull();
+  });
+
+  it("lists who reacted, by emoji, when the total is opened", async () => {
+    await show();
+    expect(screen.queryByText(/Ava Sampleton, Noah Sampleton/)).toBeNull();
+    await fireEvent.press(screen.getByText("3 reactions"));
+    expect(screen.getByText("👍  Ava Sampleton, Noah Sampleton")).toBeTruthy();
+    expect(screen.getByText("🥳  You")).toBeTruthy();
+  });
+
+  it("marks an edited comment, and offers a member Edit and Delete on their own comment only", async () => {
+    await show();
+    expect(screen.getByText(/· Edited$/)).toBeTruthy();
+    expect(screen.getAllByLabelText("Edit comment")).toHaveLength(1);
+    expect(screen.getAllByLabelText("Delete comment")).toHaveLength(1);
+  });
+
+  it("offers whoever manages announcements Delete on every comment, and Edit only on their own", async () => {
+    mockGroup.permissions = ["announcements"];
+    await show();
+    expect(screen.getAllByLabelText("Delete comment")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Edit comment")).toHaveLength(1);
+  });
+
+  it("posts a comment and shows it without reading again", async () => {
+    api.addAnnouncementComment.mockResolvedValue({ ok: true, comment: { ...mine, id: "c3", body: "See you there" } });
+    await show();
+    await fireEvent.changeText(screen.getByLabelText("Add a comment"), "  See you there ");
+    await fireEvent.press(screen.getByText("Post comment"));
+    expect(api.addAnnouncementComment).toHaveBeenCalledWith(expect.anything(), "a1", "See you there");
+    expect(await screen.findByText("See you there")).toBeTruthy();
+    expect(api.announcementResponses).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the draft and shows the refusal when the post fails", async () => {
+    api.addAnnouncementComment.mockResolvedValue({ ok: false, message: "Couldn't post your comment. Try again." });
+    await show();
+    await fireEvent.changeText(screen.getByLabelText("Add a comment"), "See you there");
+    await fireEvent.press(screen.getByText("Post comment"));
+    expect(await screen.findByText("Couldn't post your comment. Try again.")).toBeTruthy();
+    expect(screen.getByDisplayValue("See you there")).toBeTruthy();
+  });
+
+  it("edits the viewer's own comment in place", async () => {
+    api.saveAnnouncementComment.mockResolvedValue({ ok: true, comment: { ...mine, body: "Count four of us in", edited: true } });
+    await show(responses({ comments: [mine] }));
+    await fireEvent.press(screen.getByLabelText("Edit comment"));
+    expect(screen.getByLabelText("Edit your comment").props.value).toBe("Count us in");
+    await fireEvent.changeText(screen.getByLabelText("Edit your comment"), "Count four of us in");
+    await fireEvent.press(screen.getByText("Save comment"));
+    expect(api.saveAnnouncementComment).toHaveBeenCalledWith(expect.anything(), "c2", "Count four of us in");
+    expect(await screen.findByText("Count four of us in")).toBeTruthy();
+    expect(screen.getByText(/· Edited$/)).toBeTruthy();
+    expect(screen.queryByLabelText("Edit your comment")).toBeNull();
+  });
+
+  it("leaves the comment as it was when the edit is cancelled", async () => {
+    await show(responses({ comments: [mine] }));
+    await fireEvent.press(screen.getByLabelText("Edit comment"));
+    await fireEvent.changeText(screen.getByLabelText("Edit your comment"), "Something else");
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(screen.getByText("Count us in")).toBeTruthy();
+    expect(api.saveAnnouncementComment).not.toHaveBeenCalled();
+  });
+
+  it("deletes a comment only after the confirmation", async () => {
+    api.deleteAnnouncementComment.mockResolvedValue({ ok: true });
+    await show();
+    await fireEvent.press(screen.getByLabelText("Delete comment"));
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Delete this comment?",
+      "It’s gone for good, for you and for everyone in the group.",
+      expect.anything(),
+    );
+    expect(api.deleteAnnouncementComment).not.toHaveBeenCalled();
+    await confirmAlert();
+    expect(api.deleteAnnouncementComment).toHaveBeenCalledWith(expect.anything(), "c2");
+    await waitFor(() => expect(screen.queryByText("Count us in")).toBeNull());
+    expect(screen.getByText("We’ll bring a salad.")).toBeTruthy();
+  });
+
+  it("keeps the comment and says why when the delete is refused", async () => {
+    api.deleteAnnouncementComment.mockResolvedValue({ ok: false, message: "Couldn't delete the comment. Try again." });
+    await show();
+    await fireEvent.press(screen.getByLabelText("Delete comment"));
+    await confirmAlert();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Not deleted", "Couldn't delete the comment. Try again."));
+    expect(screen.getByText("Count us in")).toBeTruthy();
+  });
+
+  it("says reactions and comments couldn't load, and offers neither, when the read fails", async () => {
+    api.announcementResponses.mockRejectedValue(new ReadError("ref-1"));
+    await render(<AnnouncementResponses announcementId="a1" />);
+    expect(await screen.findByText("Reactions and comments couldn’t load.")).toBeTruthy();
+    expect(screen.queryByText("Post comment")).toBeNull();
+    expect(screen.queryByLabelText("React with 👍")).toBeNull();
+  });
+
+  it("gives every reaction chip a touch target of at least 44 points", async () => {
+    await show();
+    for (const label of ["👍 2, add your reaction", "React with ❤️", "React with another emoji"]) {
+      const style = screen.getByLabelText(label).props.style;
+      const flat = Object.assign({}, ...[style].flat(3).filter(Boolean));
+      expect(flat.minHeight).toBeGreaterThanOrEqual(44);
+      expect(flat.minWidth).toBeGreaterThanOrEqual(44);
+    }
+  });
+});
