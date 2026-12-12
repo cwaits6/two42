@@ -129,7 +129,7 @@ appId: app.two42.mobile
       # The comment's own Delete is also read "Delete comment", so take the alert's.
       - tapOn:
           text: "Delete comment"
-          below: ".*gone for good.*"
+          above: "Cancel"
       - extendedWaitUntil:
           notVisible:
             id: "announcement-comment-delete"
@@ -153,7 +153,7 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-1c-delete-comment-confirm
       - tapOn:
           text: "Delete comment"
-          below: ".*gone for good.*"
+          above: "Cancel"
       - extendedWaitUntil:
           visible: "No comments yet\\."
           timeout: 30000
