@@ -1,10 +1,10 @@
 // Compares the Rock version the test Rock installs with the newest Rock
-// release. Reads tag names, one per line, on stdin; prints the newer release
-// when there is one and nothing when the pin is current.
+// release every church can install. Reads Rock's release list, the JSON that
+// rockrms.com/api/RockUpdate/GetReleasesList answers, on stdin; prints the
+// newer release when there is one and nothing when the pin is current.
 //
-// Rock publishes versions as git tags, not GitHub releases. A release is a tag
-// made only of dot-separated numbers: suffixed tags (-alpha, -beta, -pre, -ns)
-// are pre-releases, and the rest (rr-v1.0, rm-1.2.1.0, ...) are not versions.
+// A release marked RequiresEarlyAccess is open only to churches in Rock's
+// Early Access program, so it is not one to move the test Rock to yet.
 
 import { readFileSync } from "node:fs";
 import process from "node:process";
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const RELEASE = /^\d+(\.\d+)+$/;
 
-/** The numeric parts of a release tag, or null for anything else. */
+/** The numeric parts of a release version, or null for anything else. */
 export function parseRelease(tag) {
   const name = tag.trim();
   return RELEASE.test(name) ? name.split(".").map(Number) : null;
@@ -27,30 +27,42 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/** The newest release among the tags, or null when none is a release. */
-export function latestRelease(tags) {
+/**
+ * The versions in Rock's release list that every church can install. An entry
+ * counts only when it says outright that it needs no Early Access.
+ */
+export function generalReleases(list) {
+  if (!Array.isArray(list)) throw new Error("Rock's release list is not a list.");
+  return list
+    .filter((entry) => entry?.RequiresEarlyAccess === false && entry?.IsProduction === true)
+    .map((entry) => String(entry.SemanticVersion ?? "").trim())
+    .filter((version) => parseRelease(version));
+}
+
+/** The newest release among the versions, or null when none is a release. */
+export function latestRelease(versions) {
   let latest = null;
-  for (const tag of tags) {
-    const version = parseRelease(tag);
+  for (const name of versions) {
+    const version = parseRelease(name);
     if (version && (!latest || compareVersions(version, latest.version) > 0)) {
-      latest = { tag: tag.trim(), version };
+      latest = { name: name.trim(), version };
     }
   }
-  return latest?.tag ?? null;
+  return latest?.name ?? null;
 }
 
 /** The latest release when it is newer than the pin, otherwise null. */
-export function newerRelease(pinned, tags) {
+export function newerRelease(pinned, versions) {
   const pin = parseRelease(pinned);
   if (!pin) throw new Error("The pinned Rock version is not a release version.");
-  const latest = latestRelease(tags);
-  if (!latest) throw new Error("No Rock release tag was found.");
+  const latest = latestRelease(versions);
+  // An empty or unreadable list must stop the run, not read as "up to date".
+  if (!latest) throw new Error("Rock's release list names no release every church can install.");
   return compareVersions(parseRelease(latest), pin) > 0 ? latest : null;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pinned = readFileSync(process.argv[2], "utf8").trim();
-  const tags = readFileSync(0, "utf8").split("\n").filter(Boolean);
-  const newer = newerRelease(pinned, tags);
+  const newer = newerRelease(pinned, generalReleases(JSON.parse(readFileSync(0, "utf8"))));
   if (newer) process.stdout.write(`${newer}\n`);
 }

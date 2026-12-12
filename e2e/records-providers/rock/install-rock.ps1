@@ -34,6 +34,9 @@ while (-not ((Test-Path $rockDll) -and -not (Test-Path $staging))) {
 $installed = ConvertTo-RockVersion (Get-Item $rockDll).VersionInfo.FileVersion
 Write-Output "Rock $installed is installed."
 Add-ProofFact -Name ROCK_PROOF_ROCK_VERSION -Value $installed
+# The installer ships one version and cannot be told which, so the version
+# expected can only say what it ships. A mismatch means it now ships another:
+# the recordings and rock-version.txt are of a Rock this run did not build.
 if ($ExpectedVersion -ne 'latest' -and $ExpectedVersion -ne $installed) {
-    Write-Output "::warning::Expected Rock $ExpectedVersion; the installer installed Rock $installed."
+    throw "Expected Rock $ExpectedVersion; the installer installed Rock $installed. Set rock-version.txt to $installed and record again."
 }

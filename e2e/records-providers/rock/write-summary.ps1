@@ -1,6 +1,7 @@
 # Writes the run's result to the job summary: each step's duration and
 # outcome, the versions installed, the API call's status and, once the seed's
-# check has run, the fixtures it read back and what each key was allowed, then what was recorded. Runs
+# check has run, the fixtures it read back and what each key was allowed, then what was recorded
+# and how it compares with the committed recordings. Runs
 # whether or not an earlier step failed, so a failed run still says how far it
 # got. The fixture file it reads holds no key.
 $ErrorActionPreference = 'Stop'
@@ -72,6 +73,12 @@ if (Test-Path $manifestPath) {
 $recordingsPath = Join-Path $env:RUNNER_TEMP 'rock-recordings-summary.md'
 if (Test-Path $recordingsPath) {
     $lines += (Get-Content -Raw -Path $recordingsPath).TrimEnd()
+}
+
+# Written by the comparison: each recording and field that differs, if any.
+$driftPath = Join-Path $env:RUNNER_TEMP 'rock-drift.md'
+if (Test-Path $driftPath) {
+    $lines += (Get-Content -Raw -Path $driftPath).TrimEnd()
 }
 
 Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($lines -join "`n")
