@@ -132,7 +132,7 @@ describe("a person's entry", () => {
     const onSaveContact = jest.fn();
     await render(<PersonDetail person={olivia} household={household} controls={null} onSaveContact={onSaveContact} />);
     await fireEvent.press(screen.getByText("Save to my phone contacts"));
-    expect(onSaveContact).toHaveBeenCalledWith(olivia);
+    expect(onSaveContact).toHaveBeenCalledWith(olivia, household);
   });
 
   it("says when the church's records can't be read", async () => {

@@ -12,6 +12,7 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/directory/**"
   - "mobile/src/screens/DirectoryViews.tsx"
   - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/screens/contactFromPerson.ts"
   - "mobile/src/screens/CelebrationList.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/screens/groupSettings/MemberMenu.tsx"
@@ -56,7 +57,7 @@ A person's entry shows whatever they've added to their profile:
 - Birthday, as a month and day.
 - Occupation and employer.
 
-Select **Save to my phone contacts** to download them as a contact card. On your own entry, **Edit my details** opens your [profile](/docs/use/profile).
+Select **Save to my phone contacts** to download them as a contact card. It has everything their entry shows: photo, phones, email, address, birthday (with the year, if they gave one), occupation and employer, and their household's anniversary if they're the primary or spouse. On your own entry, **Edit my details** opens your [profile](/docs/use/profile).
 
 People only show what they choose to add, apart from details your church shows from its records: see [Details from your church's records](#details-from-your-churchs-records). There's no switch to hide a phone number or an address they've entered; they leave it out of their profile instead. An address shown live from your church's records can be hidden with **Don't show**, below. A person with no address of their own shows their household's, so to keep an address out of the directory, leave it off the household too. Hiding yourself from the directory removes the household's address only when no one else in the household with an account is still listed.
 
@@ -112,7 +113,7 @@ Hiding yourself doesn't take you out of your groups. You still see the directory
 The two42 iPhone app is in testing with a closed group through TestFlight. **Directory** is a tab there, with the same **Members**, **Households**, **Birthdays**, **Anniversaries** and **Groups**, **Show people from** and **Search by name**.
 
 - **Filter** opens the **Teams** and **Labels** choices, and **Clear filters** removes them along with **Male** or **Female**.
-- A person's entry has **Call**, **Text** and **Email** buttons. **Save to my phone contacts** opens the iPhone's new-contact form filled in with them; it doesn't need access to your contacts.
+- A person's entry has **Call**, **Text** and **Email** buttons. **Save to my phone contacts** opens the iPhone's new-contact form filled in with everything their entry shows, photo included; it doesn't need access to your contacts.
 - **Don't show** and **Show again** work the same as on the web.
 - On **Groups**, selecting a group marked **Join** or **Request to join** does the same as that button.
 
