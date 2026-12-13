@@ -120,7 +120,9 @@ export function buildVCard(
         "_$!<Anniversary>!$_",
       );
     } else {
-      lines.push(`X-ANNIVERSARY:${anniversary.year ? pad(anniversary.year, 4) : "-"}-${monthDay}`);
+      const value = `${anniversary.year ? pad(anniversary.year, 4) : "-"}-${monthDay}`;
+      // Android's importer reads a dated event only as its own custom row; type 1 is an anniversary.
+      lines.push(`X-ANNIVERSARY:${value}`, `X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;${value};1`);
     }
   }
 

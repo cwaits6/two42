@@ -114,7 +114,9 @@ describe("buildVCard", () => {
     expect(apple).toContain("ADR;TYPE=HOME:;;505 Example Drive;Springfield;IL;62703;");
     expect(apple).toContain("item1.X-ABDATE:2005-06-10");
     expect(apple).toContain("item1.X-ABLabel:_$!<Anniversary>!$_");
-    expect(lines(buildVCard(blank, household, { apple: false }))).toContain("X-ANNIVERSARY:2005-06-10");
+    const other = lines(buildVCard(blank, household, { apple: false }));
+    expect(other).toContain("X-ANNIVERSARY:2005-06-10");
+    expect(other).toContain("X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;2005-06-10;1");
   });
 
   it("labels a household phone that is a spouse's mobile", () => {

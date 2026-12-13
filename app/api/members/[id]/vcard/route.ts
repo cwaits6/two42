@@ -15,7 +15,8 @@ async function photoFor(stored: string | null): Promise<VCardPhoto | null> {
   const signed = await mintSignedUrl(stored);
   if (!signed) return null;
   try {
-    const res = await fetch(signed, { cache: "no-store" });
+    // The deadline covers the body read too, so a stalled download falls back to the link.
+    const res = await fetch(signed, { cache: "no-store", signal: AbortSignal.timeout(3000) });
     if (res.ok) {
       const bytes = Buffer.from(await res.arrayBuffer());
       if (bytes.length > 0 && bytes.length <= MAX_EMBEDDED_PHOTO_BYTES) {
