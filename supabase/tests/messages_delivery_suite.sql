@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(145);
+select plan(152);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -282,6 +282,12 @@ select is(pg_temp.ask(pg_temp.fx('mem'), format(
   pg_temp.fx('mem_1'), 'a1', 'hex', 'a2', 'hex', 'a3', 'hex')),
   '3', 'a device uploads a batch of key packages and is told how many it has');
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
+  'select public.key_packages_upload(%L, array[decode(%L, %L), decode(%L, %L), decode(%L, %L), decode(%L, %L)])',
+  pg_temp.fx('mem_1'), 'a1', 'hex', 'a2', 'hex', 'a3', 'hex', 'a3', 'hex')),
+  '3', 'the same batch sent again, with one package twice, adds nothing');
+select is((select count(*) from public.key_packages where device_id = pg_temp.fx('mem_1')), 3::bigint,
+  'the device still has one row for each package');
+select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('mem_2'), 'b1', 'hex')),
   '1', 'each device has its own supply');
 select is(pg_temp.ask(pg_temp.fx('lee'), format(
@@ -291,8 +297,8 @@ select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select public.key_packages_upload(%L, %L::bytea[])', pg_temp.fx('mem_1'), '{}')),
   'MS005', 'an empty batch is refused');
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
-  'select public.key_packages_upload(%L, (select array_agg(decode(%L, %L)) from generate_series(1, 98)))',
-  pg_temp.fx('mem_1'), 'a4', 'hex')),
+  'select public.key_packages_upload(%L, (select array_agg(decode(%L || lpad(to_hex(n), 2, %L), %L)) from generate_series(1, 98) n))',
+  pg_temp.fx('mem_1'), 'a4', '0', 'hex')),
   'MS005', 'a device holds at most 100 unclaimed key packages');
 select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.key_packages_remaining(%L)', pg_temp.fx('mem_1'))),
   '3', 'the owner can count a device''s unclaimed key packages');
@@ -320,39 +326,67 @@ select is(pg_temp.claim('lee', 'gc', 'bob'), 'MS003', 'nobody claims for another
 select is((select count(*) from public.key_packages where claimed_at is not null), 0::bigint,
   'every refusal left the packages unclaimed');
 
-select matches(
-  pg_temp.ask(pg_temp.fx('lee'), format(
+-- What each claim returned, to compare with what the table says went out.
+create temp table claimed (n int primary key, got text) on commit drop;
+insert into claimed values (1, pg_temp.ask(pg_temp.fx('lee'), format(
     'select string_agg(encode(key_package, %L), %L order by encode(key_package, %L)) from public.key_packages_claim(%L, %L)',
-    'hex', ',', 'hex', pg_temp.fx('gc'), pg_temp.fx('mem'))),
+    'hex', ',', 'hex', pg_temp.fx('gc'), pg_temp.fx('mem'))));
+select matches((select got from claimed where n = 1),
   '^a[123],b1$', 'a member of the conversation gets one key package for each of the person''s devices');
 select is(
   (select count(*) from public.key_packages
     where claimed_by = pg_temp.fx('lee') and claimed_for_conversation = pg_temp.fx('gc') and claimed_at is not null),
   2::bigint, 'each is stamped with who claimed it and for which conversation');
-select matches(
-  pg_temp.ask(pg_temp.fx('tia'), format(
+insert into claimed values (2, pg_temp.ask(pg_temp.fx('tia'), format(
     'select string_agg(encode(key_package, %L), %L) from public.key_packages_claim(%L, %L)',
-    'hex', ',', pg_temp.fx('gc'), pg_temp.fx('mem'))),
+    'hex', ',', pg_temp.fx('gc'), pg_temp.fx('mem'))));
+select matches((select got from claimed where n = 2),
   '^a[123]$', 'the next claim gets a different package: none is handed out twice, and a device with none left is left out');
 select is(pg_temp.ask(pg_temp.fx('mem'), format('select public.key_packages_remaining(%L)', pg_temp.fx('mem_2'))),
   '0', 'the second device has none left');
-select matches(
-  pg_temp.ask(pg_temp.fx('lee'), format(
+insert into claimed values (3, pg_temp.ask(pg_temp.fx('lee'), format(
     'select string_agg(encode(key_package, %L), %L) from public.key_packages_claim(%L, %L, %L)',
-    'hex', ',', pg_temp.fx('gc'), pg_temp.fx('mem'), pg_temp.fx('mem_1'))),
+    'hex', ',', pg_temp.fx('gc'), pg_temp.fx('mem'), pg_temp.fx('mem_1'))));
+select matches((select got from claimed where n = 3),
   '^a[123]$', 'a claim can name one device');
 select is(pg_temp.claim('lee', 'gc', 'mem', 'mem_1'), '0',
   'a third claim in a day for the same device and conversation gets nothing, so a member can''t drain a supply');
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
+  'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('mem_1'), 'a1', 'hex')),
+  '0', 'a package that was already handed out is not stored again');
+select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('mem_1'), 'a5', 'hex')),
   '1', 'the device tops its supply up');
 select is(pg_temp.claim('lee', 'gc', 'mem', 'mem_1'), '0', 'and the same claimer still gets nothing for it today');
-select is(pg_temp.claim('mem', 'gc', 'mem', 'mem_1'), '1',
+insert into claimed values (4, pg_temp.ask(pg_temp.fx('mem'), format(
+    'select string_agg(encode(key_package, %L), %L) from public.key_packages_claim(%L, %L, %L)',
+    'hex', ',', pg_temp.fx('gc'), pg_temp.fx('mem'), pg_temp.fx('mem_1'))));
+select is((select got from claimed where n = 4), 'a5',
   'a person can claim for their own other device, to add it');
+select is(
+  (select string_agg(p, ',' order by p) from claimed, regexp_split_to_table(got, ',') p),
+  'a1,a2,a3,a5,b1', 'the claims returned five different packages between them');
 select is(
   (select string_agg(encode(key_package, 'hex'), ',' order by encode(key_package, 'hex'))
      from public.key_packages where claimed_at is not null),
   'a1,a2,a3,a5,b1', 'across every claim, each package went out exactly once');
+
+-- The hourly limit, with one claim left: tia has claimed 1, and 998 more are
+-- written as hers for some other conversation.
+insert into public.key_packages (org_id, device_id, key_package, claimed_at, claimed_by, claimed_for_conversation)
+select pg_temp.fx('org'), pg_temp.fx('mem_2'), int4send(n), now(), pg_temp.fx('tia'), gen_random_uuid()
+from generate_series(1, 998) n;
+select is(
+  pg_temp.ask(pg_temp.fx('mem'), format(
+    'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('mem_1'), 'a6', 'hex'))
+  || pg_temp.ask(pg_temp.fx('mem'), format(
+    'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('mem_2'), 'b2', 'hex')),
+  '11', 'each device has a package to give');
+select is(pg_temp.claim('tia', 'gc', 'mem'), '1',
+  'a claim for two devices with one left in the hour gets one package, not two');
+select is(pg_temp.claim('tia', 'gc', 'mem'), 'MS002', 'and the next claim is refused');
+delete from public.key_packages
+ where device_id = pg_temp.fx('mem_2') and claimed_for_conversation <> pg_temp.fx('gc');
 
 -- ── The ordered log ─────────────────────────────────────────────────────────
 select is((select epoch::text || ':' || last_seq::text from public.conversations where id = pg_temp.fx('gc')),

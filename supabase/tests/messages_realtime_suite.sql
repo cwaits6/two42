@@ -482,8 +482,9 @@ select case when pg_temp.today_has_partition() then is(
   (select count(*)::int from pg_temp.broadcasts() m
     where m.topic <> pg_temp.topic('gc') or m.extension <> 'broadcast' or m.event <> 'rows' or m.private is not true
        or (select array_agg(k order by k) from jsonb_object_keys(m.payload) k) <> array['conversation_id', 'id', 'seq']
-       or m.payload ->> 'conversation_id' <> pg_temp.fx('gc')::text),
-  0, 'every broadcast is on the conversation''s own topic with the same three keys, and no other topic got one')
+       or m.payload ->> 'conversation_id' <> pg_temp.fx('gc')::text
+       or m.binary_payload is not null),
+  0, 'every broadcast is on the conversation''s own topic with the same three keys and no binary payload, and no other topic got one')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
   (select count(*)::int from pg_temp.broadcasts() m, fx f

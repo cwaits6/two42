@@ -66,9 +66,17 @@ export async function sweepOrgStorage(client: StorageCleanupClient, orgId: strin
   };
 
   const settled = await client.rpc("storage_cleanup_pending_settle", { _org_id: orgId });
-  if (settled.error) fail("storage_cleanup_pending_settle", settled.error);
-  else if (settled.data === null) fail("storage_cleanup_pending_settle", { message: "the settle returned no count" });
-  else result.settled = settled.data;
+  // The settle is what clears a key that holds a newer file, so nothing is
+  // removed for a church whose settle didn't run.
+  if (settled.error) {
+    fail("storage_cleanup_pending_settle", settled.error);
+    return result;
+  }
+  if (settled.data === null) {
+    fail("storage_cleanup_pending_settle", { message: "the settle returned no count" });
+    return result;
+  }
+  result.settled = settled.data;
 
   const prefix = `${orgId}/messages/`;
   for (let batch = 0; batch < MAX_BATCHES; batch++) {

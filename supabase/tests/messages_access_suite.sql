@@ -734,8 +734,9 @@ select is(
    where c.relnamespace = 'public'::regnamespace
      and c.relname = any (array[
        'conversations', 'conversation_members', 'devices', 'key_packages', 'mls_messages',
-       'conversation_pending_changes', 'reported_messages', 'blocked_people', 'storage_cleanup_pending'])),
-  '9 of 9', 'anon can read or write none of the Messages tables');
+       'conversation_pending_changes', 'reported_messages', 'blocked_people', 'storage_cleanup_pending',
+       'removed_device_sends'])),
+  '10 of 10', 'anon can read or write none of the Messages tables');
 select is(pg_temp.as_role('anon', 'select count(*) from public.mls_messages'), '42501', 'a signed-out read of the log is refused');
 select is(pg_temp.as_role('anon', 'select count(*) from public.conversations'), '42501', 'and of the conversations');
 select is(pg_temp.as_role('anon', 'select count(*) from public.conversation_list()'), '42501', 'and of the list');

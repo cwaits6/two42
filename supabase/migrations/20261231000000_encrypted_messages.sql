@@ -202,6 +202,10 @@ comment on table public.key_packages is
 create index key_packages_unclaimed_idx on public.key_packages (device_id, created_at) where claimed_at is null;
 create index key_packages_claimed_by_idx on public.key_packages (claimed_by, claimed_at) where claimed_by is not null;
 create index key_packages_org_id_idx on public.key_packages (org_id);
+-- Claimed rows count too: an upload sent again must never make a package
+-- claimable a second time. A digest, because a package can be too long to index.
+create unique index key_packages_device_package_unique
+  on public.key_packages (device_id, org_id, pg_catalog.sha256(key_package));
 
 create table public.mls_messages (
   -- The sender may supply the id, so sending again after a dropped reply finds
@@ -1204,6 +1208,16 @@ declare
   _me uuid := auth.uid();
   _org uuid := public.messages_caller_org(false);
 begin
+  -- The lock a send or a commit holds, so a leave lands wholly before or after
+  -- each one. Only a member takes it.
+  perform 1
+  from public.conversations c
+  where c.id = _conversation_id and c.org_id = _org and c.kind = 'chat'
+    and exists (
+      select 1 from public.conversation_members cm
+      where cm.conversation_id = c.id and cm.org_id = _org and cm.profile_id = _me and cm.left_at is null)
+  for update;
+
   update public.conversation_members cm
      set left_at = now()
    where cm.conversation_id = _conversation_id
@@ -1406,25 +1420,28 @@ begin
     raise exception 'send at least one key package, each at most 4096 bytes' using errcode = 'MS005';
   end if;
 
+  -- A package this device already uploaded is skipped, claimed or not, so
+  -- sending a batch again after a lost answer adds nothing.
+  insert into public.key_packages (org_id, device_id, key_package)
+  select _org, _device_id, k.bytes from unnest(_key_packages) as k (bytes)
+  on conflict do nothing;
+
   select count(*) into _have
   from public.key_packages k
   where k.device_id = _device_id and k.org_id = _org and k.claimed_at is null;
-  if _have + cardinality(_key_packages) > 100 then
+  if _have > 100 then
     raise exception 'a device holds at most 100 unclaimed key packages' using errcode = 'MS005';
   end if;
-
-  insert into public.key_packages (org_id, device_id, key_package)
-  select _org, _device_id, k.bytes from unnest(_key_packages) as k (bytes);
 
   update public.devices d set last_seen_at = now()
   where d.id = _device_id and d.org_id = _org;
 
-  return _have + cardinality(_key_packages);
+  return _have;
 end;
 $$;
 
 comment on function public.key_packages_upload(uuid, bytea[]) is
-  'Adds one-time key packages to one of the caller''s own devices and returns how many it now has unclaimed. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006). MS005 for an empty batch, a package over 4096 bytes, or more than 100 unclaimed.';
+  'Adds one-time key packages to one of the caller''s own devices and returns how many it now has unclaimed. A package the device uploaded before, claimed or not, is not stored again, so an upload can be sent twice. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006). MS005 for an empty batch, a package over 4096 bytes, or more than 100 unclaimed.';
 
 revoke execute on function public.key_packages_upload(uuid, bytea[]) from public, anon;
 grant execute on function public.key_packages_upload(uuid, bytea[]) to authenticated;
@@ -1461,6 +1478,7 @@ declare
   _cutoff timestamptz;
   _device record;
   _package uuid;
+  _left integer;
 begin
   -- One answer for every refusal: an outsider learns nothing about the
   -- conversation, the person or their devices.
@@ -1477,8 +1495,10 @@ begin
     pg_catalog.hashtextextended('public.key_packages:claimer:' || _me::text, 0));
 
   _cutoff := pg_catalog.clock_timestamp() - interval '1 hour';
-  if (select count(*) from public.key_packages k
-       where k.org_id = _org and k.claimed_by = _me and k.claimed_at >= _cutoff) >= 1000 then
+  select 1000 - count(*) into _left
+  from public.key_packages k
+  where k.org_id = _org and k.claimed_by = _me and k.claimed_at >= _cutoff;
+  if _left <= 0 then
     raise exception 'too many key packages claimed in an hour' using errcode = 'MS002';
   end if;
 
@@ -1511,13 +1531,15 @@ begin
        where k.id = _package and k.org_id = _org
       returning k.device_id, k.key_package into device_id, key_package;
       return next;
+      _left := _left - 1;
+      exit when _left = 0;
     end if;
   end loop;
 end;
 $$;
 
 comment on function public.key_packages_claim(uuid, uuid, uuid) is
-  'Hands the caller one unclaimed key package for each device of a person (or for the one named device), so the caller''s phone can add them to the conversation. Each package is handed out once, ever; a device with none left is left out. Allowed only when the caller can post in the conversation and the person can read it, so server membership is written before anyone can claim (MS003, the same answer for every refusal). Tenant anchor: auth.uid()''s own profile; the conversation, the person and every device and package must be in that org. MS002 past 1000 claims in an hour; a third claim in a day for the same device and conversation returns nothing for it.';
+  'Hands the caller one unclaimed key package for each device of a person (or for the one named device), so the caller''s phone can add them to the conversation. Each package is handed out once, ever; a device with none left is left out. Allowed only when the caller can post in the conversation and the person can read it, so server membership is written before anyone can claim (MS003, the same answer for every refusal). Tenant anchor: auth.uid()''s own profile; the conversation, the person and every device and package must be in that org. MS002 past 1000 claims in an hour, and a call that reaches 1000 stops there; a third claim in a day for the same device and conversation returns nothing for it.';
 
 revoke execute on function public.key_packages_claim(uuid, uuid, uuid) from public, anon;
 grant execute on function public.key_packages_claim(uuid, uuid, uuid) to authenticated;
@@ -1621,6 +1643,11 @@ begin
     end if;
   end if;
 
+  -- Asked again under the lock: the caller may have left while this waited.
+  if not public.can_post_conversation(_conversation_id) then
+    raise exception 'you can''t post in this conversation' using errcode = 'MS003';
+  end if;
+
   perform public.mls_send_allowed(_org, _me, _device_id);
 
   if _epoch <> _current then
@@ -1686,6 +1713,11 @@ begin
   from public.conversations c
   where c.id = _conversation_id and c.org_id = _org
   for update;
+
+  -- Asked again under the lock: the caller may have left while this waited.
+  if not public.can_post_conversation(_conversation_id) then
+    raise exception 'you can''t post in this conversation' using errcode = 'MS003';
+  end if;
 
   perform public.mls_send_allowed(_org, _me, _device_id);
 
@@ -2213,4 +2245,4 @@ end;
 $$;
 
 comment on function public.delete_person(uuid, uuid, uuid[], uuid[]) is
-  'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos, each of which is also recorded in storage_cleanup_pending until its file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender; their conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
+  'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos; only the message_photo_keys are also recorded in storage_cleanup_pending, until each file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender; their conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';

@@ -13,7 +13,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(96);
+select plan(97);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -423,6 +423,10 @@ set local role service_role;
 select is(public.storage_cleanup_pending_settle(pg_temp.fx('org')), 1,
   'a key whose file was stored again after it was queued is cleared, so the new file is never removed');
 set local role none;
+select is(
+  pg_temp.pending('org') || '/' || (select count(*) from storage.objects
+    where bucket_id = 'message-photos' and name = pg_temp.key('org', 'gc', 'a.bin')),
+  '0/1', 'its row is gone and the new file is still stored');
 
 -- ── A deleted group's files ─────────────────────────────────────────────────
 delete from public.storage_cleanup_pending where org_id = pg_temp.fx('org');

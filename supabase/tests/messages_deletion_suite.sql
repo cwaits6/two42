@@ -478,10 +478,11 @@ delete from public.teams where id = pg_temp.fx('t');
 select is(pg_temp.holds('tc'), '0,f,f,f',
   'deleting a team deletes its chat, with its rows, queued changes and reports');
 select is(
-  (select array_agg(row(org_id, object_key)::text) from public.storage_cleanup_pending
-    where object_key like pg_temp.fx('org') || '/messages/' || pg_temp.fx('tc') || '/%'),
-  array[row(pg_temp.fx('org'), pg_temp.key('org', 'tc', 'mem.bin'))::text],
-  'and queues the photo file under it, whoever uploaded it');
+  (select array_agg(row(org_id, object_key)::text order by object_key) from public.storage_cleanup_pending),
+  (select array_agg(row(pg_temp.fx('org'), k)::text order by k) from unnest(array[
+    pg_temp.key('org', 'gc', 'gone.bin'), pg_temp.key('org', 'dm', 'gone.bin'),
+    pg_temp.key('org', 'tc', 'mem.bin')]) k),
+  'and adds only the photo file under it to the queue, whoever uploaded it: the group''s chat''s other file is not queued yet');
 
 delete from public.groups where id = pg_temp.fx('g');
 

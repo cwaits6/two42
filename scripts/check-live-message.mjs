@@ -108,6 +108,7 @@ try {
   let receivedAt = 0;
   let fetched;
   let payloadKeys;
+  let payloadSeq;
   let forged = false;
 
   const receiverChannel = receiver.client
@@ -116,6 +117,7 @@ try {
       if (payload.conversation_id !== conversation.id || payload.seq <= conversation.last_seq) return;
       // `id` is the Realtime service's own id for the broadcast.
       payloadKeys = Object.keys(payload).filter((name) => name !== "id").sort().join(",");
+      payloadSeq = payload.seq;
       // The broadcast says rows exist; the device fetches them from the table.
       const { data } = await receiver.client.rpc("mls_messages_fetch", {
         _conversation_id: conversation.id,
@@ -169,6 +171,7 @@ try {
     "the broadcast carries the conversation id and the sequence number, nothing else",
     payloadKeys ?? "no broadcast",
   );
+  check(payloadSeq === seq, "the sequence number it carries is the sent row's", `seq ${payloadSeq}`);
 
   await wait(300);
   check(!forged, "a broadcast a client sends itself reaches nobody");

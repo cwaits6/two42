@@ -988,7 +988,8 @@ rows.
 
 To add a device to a conversation, another device needs one of its **key
 packages**: one-time public material the device uploads in batches
-(`key_packages_upload()`, at most 100 unclaimed per device). The rules:
+(`key_packages_upload()`, at most 100 unclaimed per device; a package the
+device uploaded before, claimed or not, is not stored again). The rules:
 
 - **No client reads `key_packages`.** It has the restrictive isolation policy
   and no permissive one, and no table grant. An owner counts their own supply
@@ -1183,7 +1184,8 @@ the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
 the church's rows whose file is already gone, for example one its uploader
 removed. It also deletes a row whose key holds a file stored after the row was
 written: that is someone's new upload under the same key, and the job removes
-by key, so the row must not outlive the file it was for. Every one of those service-role chains filters on `org_id`; see
+by key, so the row must not outlive the file it was for. When that call fails
+the job removes nothing for that church in that run. Every one of those service-role chains filters on `org_id`; see
 [`service-role-inventory.md`](service-role-inventory.md), "Pending file
 removals".
 

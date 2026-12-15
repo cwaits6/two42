@@ -203,13 +203,20 @@ Deno.test("a failed removal keeps every row and is reported", async () => {
   assertEquals(rows.length, 2);
 });
 
-Deno.test("a failed settle is reported and the removal still runs", async () => {
-  const rows = pending(ORG, 1);
+Deno.test("a failed settle is reported and nothing of that church is removed, while the next church still runs", async () => {
+  const rows = [...pending(ORG, 1), ...pending(OTHER_ORG, 1)];
   const files = new Set(rows.map((row) => row.object_key));
-  const { client } = fake(rows, files, { failSettle: true });
-  const result = await sweepOrgStorage(client, ORG);
-  assertEquals(result.removed, 1);
+  const failing = fake(rows, files, { failSettle: true });
+  const result = await sweepOrgStorage(failing.client, ORG);
+  assertEquals(result.removed, 0);
   assertEquals(result.failures.map((failure) => failure.step), ["storage_cleanup_pending_settle"]);
+  assertEquals(failing.removeCalls, []);
+  assertEquals(files.size, 2);
+  assertEquals(rows.length, 2);
+
+  const other = await sweepOrgStorage(fake(rows, files).client, OTHER_ORG);
+  assertEquals(other.removed, 1);
+  assertEquals(rows.map((row) => row.org_id), [ORG]);
 });
 
 Deno.test("a failed read or row delete is reported", async () => {
