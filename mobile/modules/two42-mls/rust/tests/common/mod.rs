@@ -6,6 +6,7 @@ use two42_mls_core::{call, decode_fields, encode_fields, op};
 pub const APPLICATION: u8 = 1;
 pub const COMMIT: u8 = 2;
 pub const REMOVED: u8 = 4;
+pub const OWN: u8 = 5;
 
 pub fn request(operation: u32, fields: &[&[u8]]) -> Result<Vec<Vec<u8>>, u8> {
     let reply = call(operation, &encode_fields(fields));

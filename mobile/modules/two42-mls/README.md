@@ -32,7 +32,7 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | `createGroup(device, groupId)` | Starts a group with this device as its only member |
 | `addMembers(device, groupId, keyPackages)` | Returns the `commit` for the group and the `welcome` for the added devices |
 | `removeMembers(device, groupId, identities)` | Returns the `commit` |
-| `joinFromWelcome(device, welcome)` | Joins the group and returns its id |
+| `joinFromWelcome(device, welcome)` | Joins the group and returns its id. A device removed from a group can join it again; one still in it cannot |
 | `encrypt(device, groupId, plaintext)` | Returns the ciphertext to send |
 | `processMessage(device, groupId, message)` | Opens a message or applies a commit, in delivery order |
 | `groupMembers(device, groupId)` | The identities in the group, for choosing whom to remove |
@@ -51,8 +51,11 @@ refuses has to be dropped instead; that change belongs with the delivery work.
 
 The app build never compiles Rust. After a change under `rust/`:
 
-1. Run the crate's checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-   `cargo test`, `cargo audit` in `rust/`.
+1. Run the crate's checks in `rust/`: `cargo fmt --check`,
+   `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `cargo audit`
+   with the `--ignore` flags the `Mobile MLS binaries` workflow passes. Each
+   of those advisories is in the lockfile but not in what the phone runs;
+   `docs/design/MESSAGES-ENCRYPTION.md` says why.
 2. Push. The `Mobile MLS binaries` workflow builds all five targets and
    uploads them as the `two42-mls-ios` and `two42-mls-android` artifacts.
 3. Replace `ios/Frameworks/`, `android/src/main/jniLibs/` and `checksums.txt`

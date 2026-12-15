@@ -53,45 +53,81 @@ async function deletePieces(name: string, manifest: Manifest): Promise<void> {
   }
 }
 
+// A save that failed part-way leaves pieces no manifest names. They are
+// written in order, so whatever follows the last piece wanted is found by
+// reading on until one is missing.
+async function deletePiecesFrom(name: string, generation: number, first: number): Promise<void> {
+  for (let piece = first; ; piece++) {
+    const key = pieceKey(name, generation, piece);
+    if ((await SecureStore.getItemAsync(key, OPTIONS)) === null) return;
+    await SecureStore.deleteItemAsync(key, OPTIONS);
+  }
+}
+
+// Two calls for one name that overlapped would both work from the same
+// manifest and mix their pieces, so each waits for the one before it.
+const turns = new Map<string, Promise<void>>();
+
+function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
+  checked(name);
+  const result = (turns.get(name) ?? Promise.resolve()).then(work);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  turns.set(name, settled);
+  void settled.then(() => {
+    if (turns.get(name) === settled) turns.delete(name);
+  });
+  return result;
+}
+
 /**
  * Saves a device's exported state under `name`. The new pieces are written
  * beside the old ones and the manifest last, so a save cut short leaves the
  * state saved before it readable.
  */
 export async function saveState(name: string, state: Uint8Array): Promise<void> {
-  checked(name);
-  const previous = await readManifest(name);
-  const text = toBase64(state);
-  const next: Manifest = {
-    generation: previous ? previous.generation + 1 : 0,
-    pieces: Math.ceil(text.length / PIECE_LENGTH),
-  };
-  for (let piece = 0; piece < next.pieces; piece++) {
-    const part = text.slice(piece * PIECE_LENGTH, (piece + 1) * PIECE_LENGTH);
-    await SecureStore.setItemAsync(pieceKey(name, next.generation, piece), part, OPTIONS);
-  }
-  await SecureStore.setItemAsync(manifestKey(name), JSON.stringify(next), OPTIONS);
-  if (previous) await deletePieces(name, previous);
+  return inTurn(name, async () => {
+    const previous = await readManifest(name);
+    const text = toBase64(state);
+    const next: Manifest = {
+      generation: previous ? previous.generation + 1 : 0,
+      pieces: Math.ceil(text.length / PIECE_LENGTH),
+    };
+    for (let piece = 0; piece < next.pieces; piece++) {
+      const part = text.slice(piece * PIECE_LENGTH, (piece + 1) * PIECE_LENGTH);
+      await SecureStore.setItemAsync(pieceKey(name, next.generation, piece), part, OPTIONS);
+    }
+    await SecureStore.setItemAsync(manifestKey(name), JSON.stringify(next), OPTIONS);
+    if (previous) await deletePieces(name, previous);
+    await deletePiecesFrom(name, next.generation, next.pieces);
+  });
 }
 
 /** The state saved under `name`, or null when none is saved or a piece of it is missing. */
 export async function loadState(name: string): Promise<Uint8Array | null> {
-  checked(name);
-  const manifest = await readManifest(name);
-  if (!manifest) return null;
-  let text = "";
-  for (let piece = 0; piece < manifest.pieces; piece++) {
-    const part = await SecureStore.getItemAsync(pieceKey(name, manifest.generation, piece), OPTIONS);
-    if (part === null) return null;
-    text += part;
-  }
-  return fromBase64(text);
+  return inTurn(name, async () => {
+    const manifest = await readManifest(name);
+    if (!manifest) return null;
+    let text = "";
+    for (let piece = 0; piece < manifest.pieces; piece++) {
+      const part = await SecureStore.getItemAsync(pieceKey(name, manifest.generation, piece), OPTIONS);
+      if (part === null) return null;
+      text += part;
+    }
+    return fromBase64(text);
+  });
 }
 
+/** Deletes the state saved under `name`, and whatever a save that was cut short left behind. */
 export async function deleteState(name: string): Promise<void> {
-  checked(name);
-  const manifest = await readManifest(name);
-  if (!manifest) return;
-  await SecureStore.deleteItemAsync(manifestKey(name), OPTIONS);
-  await deletePieces(name, manifest);
+  return inTurn(name, async () => {
+    const manifest = await readManifest(name);
+    if (!manifest) return deletePiecesFrom(name, 0, 0);
+    await SecureStore.deleteItemAsync(manifestKey(name), OPTIONS);
+    await deletePieces(name, manifest);
+    await deletePiecesFrom(name, manifest.generation, manifest.pieces);
+    await deletePiecesFrom(name, manifest.generation + 1, 0);
+  });
 }

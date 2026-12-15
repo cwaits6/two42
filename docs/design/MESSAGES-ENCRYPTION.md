@@ -197,7 +197,7 @@ A 50-member group, one device each:
 
 | Step | Time | Size |
 | --- | --- | --- |
-| Add one member | 2.7 ms | commit 4,895 B, welcome 10,200 B |
+| Add one member | 2.0 ms | commit 4,895 B, welcome 10,200 B |
 | Another member applies that commit | 0.9 ms | |
 | Remove one member | 2.2 ms | commit 4,609 B |
 | Send a 200-byte message | 0.12 ms | 341 B, so 141 B more than the text |
@@ -211,6 +211,9 @@ A 50-member group, one device each:
 | A second device of the same person is added and joins as its own member | Passed; 1.8 ms for the commit, the first device applying it, and the join |
 | A removed device cannot open a later message | Passed |
 | A device exported, closed and reopened opens the next message | Passed |
+
+The add time is from one later run that times the add alone. The three runs
+above also counted making the new device's key package, and gave 2.7 ms.
 
 The welcome carries the whole tree, so it grows with the group. The commits
 are near their largest for this size: the other 49 members were added at once

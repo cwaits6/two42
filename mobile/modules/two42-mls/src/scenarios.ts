@@ -77,10 +77,31 @@ async function failsToOpen(device: DeviceHandle, group: Uint8Array, message: Uin
   }
 }
 
+type Create = (identity: string) => Promise<DeviceHandle>;
+
+/**
+ * Runs a scenario with a `create` that remembers each device it makes, and
+ * closes them all when the scenario ends, passed or failed. Closing a device
+ * a scenario already closed does nothing.
+ */
+async function withDevices(work: (create: Create) => Promise<void>): Promise<void> {
+  const made: DeviceHandle[] = [];
+  try {
+    await work(async (identity) => {
+      const device = await createDevice(bytes(identity));
+      made.push(device);
+      return device;
+    });
+  } finally {
+    // One close that fails must not leave the rest open.
+    for (const device of made) await closeDevice(device).catch(() => undefined);
+  }
+}
+
 /** `size` devices in one group: the first created it and added the rest in one commit. */
-async function groupOf(group: Uint8Array, size: number, prefix: string): Promise<DeviceHandle[]> {
+async function groupOf(create: Create, group: Uint8Array, size: number, prefix: string): Promise<DeviceHandle[]> {
   const devices: DeviceHandle[] = [];
-  for (let i = 0; i < size; i++) devices.push(await createDevice(bytes(`${prefix}-${i}:phone`)));
+  for (let i = 0; i < size; i++) devices.push(await create(`${prefix}-${i}:phone`));
   await createGroup(devices[0], group);
   if (size > 1) {
     const keyPackages: Uint8Array[] = [];
@@ -91,14 +112,10 @@ async function groupOf(group: Uint8Array, size: number, prefix: string): Promise
   return devices;
 }
 
-async function closeAll(devices: readonly DeviceHandle[]): Promise<void> {
-  for (const device of devices) await closeDevice(device);
-}
-
 async function exchange(): Promise<void> {
   const group = bytes("check-exchange");
-  const [a, b] = await groupOf(group, 2, "exchange");
-  try {
+  await withDevices(async (create) => {
+    const [a, b] = await groupOf(create, group, 2, "exchange");
     const toB = await encrypt(a, group, bytes("hello from a"));
     expect(!text(toB).includes("hello from a"), "the message left as plain text");
     const opened = await processMessage(b, group, toB);
@@ -116,17 +133,15 @@ async function exchange(): Promise<void> {
     }
     expect(await failsToOpen(b, group, sent.slice(0, sent.length - 4)), "a shortened message still opened");
     expect(text((await processMessage(b, group, sent)).plaintext) === "do not change me", "the real message did not open");
-  } finally {
-    await closeAll([a, b]);
-  }
+  });
 }
 
 const ROUNDS = 5;
 
 async function fiftyMembers(measurements: Partial<Measurements>): Promise<void> {
   const group = bytes("check-fifty");
-  const [devices, buildGroupMs] = await timed(() => groupOf(group, 50, "fifty"));
-  try {
+  await withDevices(async (create) => {
+    const [devices, buildGroupMs] = await timed(() => groupOf(create, group, 50, "fifty"));
     expect((await groupMembers(devices[0], group)).length === 50, "the group does not have 50 members");
     const add: number[] = [];
     const commit: number[] = [];
@@ -136,8 +151,9 @@ async function fiftyMembers(measurements: Partial<Measurements>): Promise<void> 
     const plaintext = bytes("m".repeat(200));
     for (let round = 0; round < ROUNDS; round++) {
       const identity = `fifty-new-${round}:phone`;
-      const newcomer = await createDevice(bytes(identity));
-      const added = await timed(async () => addMembers(devices[0], group, [await keyPackage(newcomer)]));
+      const newcomer = await create(identity);
+      const newcomerKeyPackage = await keyPackage(newcomer);
+      const added = await timed(() => addMembers(devices[0], group, [newcomerKeyPackage]));
       add.push(added[1]);
       measurements.addCommitBytes = added[0].commit.length;
       measurements.welcomeBytes = added[0].welcome.length;
@@ -188,9 +204,7 @@ async function fiftyMembers(measurements: Partial<Measurements>): Promise<void> 
       await closeDevice(restored);
     }
     await keepInSecureStorage(state, measurements);
-  } finally {
-    await closeAll(devices);
-  }
+  });
 }
 
 /**
@@ -219,12 +233,12 @@ const MESSAGES_PER_COMMIT = 10;
 
 async function offlineCatchUp(measurements: Partial<Measurements>): Promise<void> {
   const group = bytes("check-offline");
-  const [a, b, offline] = await groupOf(group, 3, "offline");
-  const late: DeviceHandle[] = [];
-  try {
+  await withDevices(async (create) => {
+    const [a, b, offline] = await groupOf(create, group, 3, "offline");
+    const late: DeviceHandle[] = [];
     const queue: { kind: "commit" | "application"; plaintext: string; message: Uint8Array }[] = [];
     for (let round = 0; round < CATCH_UP_COMMITS; round++) {
-      const newcomer = await createDevice(bytes(`offline-late-${round}:phone`));
+      const newcomer = await create(`offline-late-${round}:phone`);
       const { commit, welcome } = await addMembers(a, group, [await keyPackage(newcomer)]);
       for (const device of [b, ...late]) await processMessage(device, group, commit);
       await joinFromWelcome(newcomer, welcome);
@@ -258,17 +272,15 @@ async function offlineCatchUp(measurements: Partial<Measurements>): Promise<void
     const reply = await encrypt(offline, group, bytes("caught up"));
     expect(text((await processMessage(a, group, reply)).plaintext) === "caught up", "the group did not open the reply");
     expect(text((await processMessage(late[late.length - 1], group, reply)).plaintext) === "caught up", "the newest member did not open the reply");
-  } finally {
-    await closeAll([a, b, offline, ...late]);
-  }
+  });
 }
 
 async function secondDevice(measurements: Partial<Measurements>): Promise<void> {
   const group = bytes("check-devices");
-  const anaPhone = await createDevice(bytes("ana:phone"));
-  const benPhone = await createDevice(bytes("ben:phone"));
-  const anaTablet = await createDevice(bytes("ana:tablet"));
-  try {
+  await withDevices(async (create) => {
+    const anaPhone = await create("ana:phone");
+    const benPhone = await create("ben:phone");
+    const anaTablet = await create("ana:tablet");
     await createGroup(anaPhone, group);
     const first = await addMembers(anaPhone, group, [await keyPackage(benPhone)]);
     await joinFromWelcome(benPhone, first.welcome);
@@ -290,9 +302,7 @@ async function secondDevice(measurements: Partial<Measurements>): Promise<void> 
     }
     const fromTablet = await processMessage(anaPhone, group, await encrypt(anaTablet, group, bytes("from the tablet")));
     expect(text(fromTablet.plaintext) === "from the tablet" && text(fromTablet.senderIdentity) === "ana:tablet", "the phone did not open the tablet's message");
-  } finally {
-    await closeAll([anaPhone, benPhone, anaTablet]);
-  }
+  });
 }
 
 /** Runs every scenario. A failure is reported by its fixed description, never with message bytes. */

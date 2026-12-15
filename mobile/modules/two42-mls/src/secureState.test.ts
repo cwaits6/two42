@@ -70,6 +70,58 @@ it("still reads the state saved before a save that was cut short", async () => {
   expect(await loadState("member")).toEqual(third);
 });
 
+it("leaves nothing behind after a save that was cut short", async () => {
+  await saveState("member", state(100, 31));
+  mockFailOn = ".1.5";
+  await expect(saveState("member", state(9_000, 17))).rejects.toThrow("keychain write failed");
+  mockFailOn = null;
+
+  const shorter = state(100, 5);
+  await saveState("member", shorter);
+  expect(await loadState("member")).toEqual(shorter);
+  expect(mockItems.size).toBe(2);
+});
+
+it("deletes the pieces of a save that was cut short", async () => {
+  mockFailOn = ".0.3";
+  await expect(saveState("member", state(9_000, 17))).rejects.toThrow("keychain write failed");
+  mockFailOn = null;
+  await deleteState("member");
+  expect(mockItems.size).toBe(0);
+
+  await saveState("member", state(100, 31));
+  mockFailOn = ".1.3";
+  await expect(saveState("member", state(9_000, 17))).rejects.toThrow("keychain write failed");
+  mockFailOn = null;
+  await deleteState("member");
+  expect(mockItems.size).toBe(0);
+});
+
+it("runs calls for one name one at a time", async () => {
+  const first = state(9_000, 31);
+  const second = state(5_000, 17);
+  const third = state(7_000, 5);
+  const saves = [saveState("member", first), saveState("member", second)];
+  const between = loadState("member");
+  const last = saveState("member", third);
+  await Promise.all([...saves, last]);
+  expect(await between).toEqual(second);
+  expect(await loadState("member")).toEqual(third);
+  // Seven thousand bytes are 9,336 base64 characters: six pieces and the manifest.
+  expect(mockItems.size).toBe(7);
+
+  await Promise.all([saveState("member", first), deleteState("member")]);
+  expect(mockItems.size).toBe(0);
+});
+
+it("carries on after a call that failed", async () => {
+  mockFailOn = ".0.0";
+  const failed = saveState("member", state(100, 31));
+  const read = loadState("member");
+  await expect(failed).rejects.toThrow("keychain write failed");
+  expect(await read).toBeNull();
+});
+
 it("reads nothing when no state is saved or a piece is missing", async () => {
   expect(await loadState("member")).toBeNull();
   await saveState("member", state(5_000, 31));

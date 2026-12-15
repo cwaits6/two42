@@ -289,13 +289,47 @@ impl Device {
         if welcome.ciphersuite() != CIPHERSUITE {
             return Err(Failure::InvalidWelcome);
         }
-        let group = StagedWelcome::new_from_welcome(&self.provider, &join_config(), welcome, None)
-            .map_err(|_| Failure::InvalidWelcome)?
-            .into_group(&self.provider)
-            .map_err(|_| Failure::InvalidWelcome)?;
+        // OpenMLS takes the key package out of the store before it has
+        // checked the whole welcome, so a welcome that fails puts the store
+        // back: the unchanged welcome can still be joined afterwards.
+        let before = self
+            .provider
+            .storage
+            .values
+            .read()
+            .map_err(|_| Failure::Internal)?
+            .clone();
+        let joined = self.join(welcome);
+        if joined.is_err() {
+            *self
+                .provider
+                .storage
+                .values
+                .write()
+                .map_err(|_| Failure::Internal)? = before;
+        }
+        let group = joined?;
         let group_id = group.group_id().to_vec();
         self.groups.insert(group_id.clone(), group);
         Ok(group_id)
+    }
+
+    fn join(&mut self, welcome: Welcome) -> Outcome<MlsGroup> {
+        let processed = ProcessedWelcome::new_from_welcome(&self.provider, &join_config(), welcome)
+            .map_err(|_| Failure::InvalidWelcome)?;
+        let group_id = processed.unverified_group_info().group_id().to_vec();
+        // A group this device was removed from stays in its store, and a
+        // welcome back into it takes its place. One it is still in is kept.
+        let removed = matches!(self.group(&group_id), Ok(group) if !group.is_active());
+        let mut builder = JoinBuilder::new(&self.provider, processed);
+        if removed {
+            builder = builder.replace_old_group();
+        }
+        builder
+            .build()
+            .map_err(|_| Failure::InvalidWelcome)?
+            .into_group(&self.provider)
+            .map_err(|_| Failure::InvalidWelcome)
     }
 
     pub fn encrypt(&mut self, group_id: &[u8], plaintext: &[u8]) -> Outcome<Vec<u8>> {
@@ -362,7 +396,11 @@ impl Device {
         Ok(Opened {
             kind,
             epoch: group.epoch().as_u64(),
-            sender_identity,
+            sender_identity: if kind == kind::OWN {
+                Vec::new()
+            } else {
+                sender_identity
+            },
             plaintext,
         })
     }

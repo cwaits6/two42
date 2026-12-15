@@ -1,6 +1,6 @@
 mod common;
 
-use common::{group_of, request, Device, APPLICATION, COMMIT, REMOVED};
+use common::{group_of, request, Device, APPLICATION, COMMIT, OWN, REMOVED};
 use two42_mls_core::{op, Failure};
 
 #[test]
@@ -258,4 +258,69 @@ fn a_key_package_is_used_once() {
     let (_, welcome) = a.add(b"once-1", &[key_package]);
     b.join(&welcome).unwrap();
     assert_eq!(b.join(&welcome).err(), Some(Failure::InvalidWelcome as u8));
+}
+
+#[test]
+fn a_removed_device_joins_again_from_a_new_welcome() {
+    let group = b"rejoin";
+    let devices = group_of(group, 2, "rejoin");
+    let (a, b) = (&devices[0], &devices[1]);
+    let commit = a.remove(group, &["rejoin-1:phone"]).unwrap();
+    assert_eq!(b.process(group, &commit).unwrap().kind, REMOVED);
+
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    assert_eq!(b.join(&welcome).unwrap(), group);
+    let message = a.encrypt(group, b"welcome back").unwrap();
+    assert_eq!(
+        b.process(group, &message).unwrap().plaintext,
+        b"welcome back"
+    );
+    let reply = b.encrypt(group, b"good to be back").unwrap();
+    assert_eq!(
+        a.process(group, &reply).unwrap().plaintext,
+        b"good to be back"
+    );
+}
+
+#[test]
+fn a_welcome_never_replaces_a_group_the_device_is_still_in() {
+    let group = b"no-replace";
+    let devices = group_of(group, 2, "no-replace");
+    let (a, b) = (&devices[0], &devices[1]);
+
+    let other = Device::create("no-replace-other:phone");
+    other.create_group(group);
+    let (_, welcome) = other.add(group, &[b.key_package()]);
+    assert_eq!(b.join(&welcome).err(), Some(Failure::InvalidWelcome as u8));
+
+    let message = a.encrypt(group, b"still the first group").unwrap();
+    assert_eq!(
+        b.process(group, &message).unwrap().plaintext,
+        b"still the first group"
+    );
+}
+
+#[test]
+fn a_changed_welcome_leaves_the_key_package_for_the_real_one() {
+    let group = b"changed-welcome";
+    let a = Device::create("changed-welcome-a:phone");
+    let b = Device::create("changed-welcome-b:phone");
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+
+    let mut changed = welcome.clone();
+    *changed.last_mut().unwrap() ^= 0x01;
+    assert_eq!(b.join(&changed).err(), Some(Failure::InvalidWelcome as u8));
+    assert_eq!(b.join(&welcome).unwrap(), group);
+}
+
+#[test]
+fn a_device_gets_its_own_message_back_with_no_sender() {
+    let group = b"own";
+    let devices = group_of(group, 2, "own");
+    let message = devices[0].encrypt(group, b"mine").unwrap();
+    let opened = devices[0].process(group, &message).unwrap();
+    assert_eq!(opened.kind, OWN);
+    assert!(opened.sender.is_empty());
+    assert!(opened.plaintext.is_empty());
 }
