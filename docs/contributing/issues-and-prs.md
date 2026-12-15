@@ -114,6 +114,13 @@ PR       fix(directory): keep member rows on one line on phones
 
 **Docs** ship in the same PR: a change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/`, using the app's own copy. A change nobody can see gets the `docs-not-needed` label instead. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](../../docs-site/README.md) explains it.
 
+**Phone app pull requests** get a simulator result as well as the Linux checks, produced in one of two ways:
+
+- **From a branch of this repository** (maintainers and their agents): run `npm run ios:check` in `mobile/` on a Mac, on the pushed commit with a clean working tree. It runs the flows the change calls for and posts the commit status **iOS simulator (local)**, passed or failed, on that commit. GitHub starts no Mac job for these pull requests, so the status is the only simulator result; run the check again after each push that changes the app.
+- **From a fork** (outside contributors): nothing to set up. GitHub's macOS runners run the same flows on every push, and "Mobile iOS simulator smoke test" is the result to read. GitHub's Macs are often short of machines; a job cancelled before it started is run again automatically, up to three attempts. A maintainer who has read the change may also run `npm run ios:check` on the fork's commit, which posts **iOS simulator (local)** on it. No fork's code runs on a maintainer's Mac unread.
+
+Neither result is a required check. [`mobile/README.md`](../../mobile/README.md) has the details: "Checks", "The status it posts" and "When one fails".
+
 Pick the template by the ticket's Type label:
 
 | Type | Template |

@@ -1,0 +1,69 @@
+name: Mac job retry
+
+# GitHub's hosted Macs are often short: a job waits about fifteen minutes and
+# is then cancelled before a step runs ("The job was not acquired by Runner").
+# When a run of a workflow with Mac jobs ends, this runs those jobs again,
+# three attempts a run in all, and after the last one files them on the
+# simulator run issue (mobile/scripts/sim-run-retry.sh). A job that ran and
+# failed is never run again here.
+# It runs from the default branch with the default branch's scripts, whatever
+# the finished run was of, and reads that run only through the API: no code of
+# a pull request is checked out or run.
+# A workflow with a Mac job needs its name in the list below.
+on:
+  workflow_run:
+    workflows: [Mobile, Mobile TestFlight, Mobile MLS binaries]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The id of the finished run to look over
+        required: true
+        type: string
+      dry_run:
+        description: Print the re-run and the issue update instead of making them
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# A run's attempts end one after another, so two of these never look at the
+# same run at once.
+concurrency:
+  group: mac-job-retry-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Run again the Mac jobs GitHub never started
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'cancelled' ||
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # actions: write starts the re-run, checks: read reads why a job was
+    # cancelled, pull-requests: read tells whether a pull request still waits
+    # on the run, and issues: write files the report.
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: mobile/scripts
+
+      - name: Run them again, or report after the last attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ github.repository_owner }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: mobile/scripts/sim-run-retry.sh "$RUN_ID"

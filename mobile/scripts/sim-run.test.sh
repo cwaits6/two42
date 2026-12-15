@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks sim-run-report.sh, sim-run-watch.sh and sim-run-gate.sh against a
+# Checks sim-run-report.sh, sim-run-watch.sh, sim-run-gate.sh and
+# sim-run-retry.sh against a
 # stand-in gh that answers from made-up API replies and records every write
 # instead of making it, so nothing reaches GitHub.
 # Usage: sim-run.test.sh
@@ -14,7 +15,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-# Answers from $FIX; records issue writes in $FIX/writes.
+# Answers from $FIX; records issue writes and API posts in $FIX/writes.
 jqexpr=
 for ((i = 1; i <= $#; i++)); do
   if [ "${!i}" = --jq ]; then
@@ -41,8 +42,14 @@ case "$1 $2" in
   "issue create" | "issue comment" | "issue edit")
     { printf '%s' "$*" | tr '\n' ' '; echo; } >>"$FIX/writes"
     ;;
+  "api -X")
+    [ ! -f "$FIX/post.fail" ] || { echo "gh: HTTP 403 for $4" >&2; exit 1; }
+    echo "$*" >>"$FIX/writes"
+    ;;
   api*)
     case "$2" in
+      */check-runs/*/annotations) id=${2%/annotations}; answer "annotations-${id##*/}.json" empty-list.json ;;
+      */pulls\?state=open*) answer open-pulls.json empty-list.json ;;
       */actions/workflows/mobile.yml/runs*) answer mobile-runs.json ;;
       */actions/workflows/mobile-testflight.yml/runs*) answer testflight-runs.json empty-runs.json ;;
       */actions/runs/*/jobs) id=${2%/jobs}; answer "jobs-${id##*/}.json" ;;
@@ -104,6 +111,19 @@ jobs() {
   fi
 }
 part() { echo "Mobile iOS screenshots on every screen shape, part $1 of $2"; }
+# full_jobs RUN: jobs-RUN.json from lines "ID|NAME|CONCLUSION|RUNNER|LABEL|STEPS"
+# on standard input, as the jobs API gives a finished run.
+full_jobs() {
+  jq -Rn '[inputs | split("|") | {id: (.[0] | tonumber), name: .[1], status: "completed", conclusion: .[2],
+    runner_name: .[3], labels: [.[4]], steps: [range(0; .[5] | tonumber) | {name: "step"}]}]
+    | {total_count: length, jobs: .}' >"$FIX/jobs-$1.json"
+}
+# annotation JOB MESSAGE: the one annotation on the job's check run.
+annotation() { jq -n --arg m "$2" '[{annotation_level: "failure", message: $m}]' >"$FIX/annotations-$1.json"; }
+NOT_ACQUIRED="The job was not acquired by Runner of type hosted even after multiple attempts"
+SUPERSEDED="Canceling since a higher priority waiting request for mobile-Mobile-pull_request-refs/pull/9/merge-run exists"
+# attempt RUN N: gives the run's reply its attempt number.
+attempt() { jq --argjson n "$2" '. + {run_attempt: $n, name: "Mobile"}' "$FIX/run-$1.json" >"$FIX/run.tmp" && mv "$FIX/run.tmp" "$FIX/run-$1.json"; }
 WATCH_JOB="Watch the iPhone simulator runs"
 
 # --- sim-run-report.sh ---
@@ -171,6 +191,170 @@ jobs 12 "$(part 1 1)" completed failure r1
 out=$(DRY_RUN=1 "$HERE/sim-run-report.sh" run 12)
 check "a dry run writes nothing" 0 "$(writes)"
 check "a dry run prints the issue it would open" 1 "$(grep -c '^would run: gh issue create' <<<"$out" || true)"
+
+fresh report-never-started-only
+run_json 13 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-13.json"
+full_jobs 13 <<JOBS
+131|$(part 1 2)|cancelled||macos-26|0
+132|$(part 2 2)|success|r2|macos-26|9
+JOBS
+annotation 131 "$NOT_ACQUIRED"
+"$HERE/sim-run-report.sh" run 13 >/dev/null
+check "a run where only a never-started Mac job did not pass is left to the retry" 0 "$(writes)"
+
+fresh report-never-started-and-failed
+run_json 14 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-14.json"
+full_jobs 14 <<JOBS
+141|$(part 1 2)|cancelled||macos-26|0
+142|$(part 2 2)|failure|r2|macos-26|9
+JOBS
+annotation 141 "$NOT_ACQUIRED"
+"$HERE/sim-run-report.sh" run 14 >/dev/null
+check "a real failure beside a never-started job is still reported" 1 "$(grep -c 'part 2 of 2: failure' "$FIX/writes" || true)"
+check "the report leaves the never-started job to the retry" 0 "$(grep -c 'part 1 of 2' "$FIX/writes" || true)"
+
+fresh report-annotations-error
+run_json 15 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-15.json"
+full_jobs 15 <<JOBS
+151|$(part 1 1)|cancelled||macos-26|0
+JOBS
+touch "$FIX/annotations-151.json.fail"
+"$HERE/sim-run-report.sh" run 15 >/dev/null 2>&1
+check "a failed annotation lookup reports the cancelled job as before" 1 "$(grep -c 'part 1 of 1: cancelled' "$FIX/writes" || true)"
+
+# --- sim-run-retry.sh ---
+
+fresh retry-first
+run_json 200 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-200.json"
+attempt 200 1
+full_jobs 200 <<JOBS
+2001|$(part 1 2)|cancelled||macos-26|0
+2002|$(part 2 2)|success|r2|macos-26|9
+2003|Report a failed full simulator run|success|r3|ubuntu-latest|3
+JOBS
+annotation 2001 "$NOT_ACQUIRED"
+"$HERE/sim-run-retry.sh" 200 >/dev/null
+check "a Mac job GitHub never gave a runner is run again" \
+  "api -X POST repos/owner/repo/actions/runs/200/rerun-failed-jobs" "$(cat "$FIX/writes")"
+check "the never-started job is listed by id and name" "2001	$(part 1 2)" "$("$HERE/sim-run-retry.sh" --never-started 200)"
+
+fresh retry-second
+run_json 201 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-201.json"
+attempt 201 2
+full_jobs 201 <<JOBS
+2011|$(part 1 1)|cancelled||macos-26|0
+JOBS
+annotation 2011 "$NOT_ACQUIRED"
+"$HERE/sim-run-retry.sh" 201 >/dev/null
+check "the second attempt is followed by a third" 1 "$(grep -c 'rerun-failed-jobs' "$FIX/writes" || true)"
+
+fresh retry-last
+run_json 202 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-202.json"
+attempt 202 3
+full_jobs 202 <<JOBS
+2021|$(part 1 1)|cancelled||macos-26|0
+JOBS
+annotation 2021 "$NOT_ACQUIRED"
+"$HERE/sim-run-retry.sh" 202 >/dev/null
+check "the third attempt is not followed by a fourth" 0 "$(grep -c 'rerun' "$FIX/writes" || true)"
+check "after the third attempt the job is reported on the issue" 1 "$(grep -c '^issue create' "$FIX/writes" || true)"
+check "the report names the job and the attempts" 1 \
+  "$(grep -c 'no Mac in any of its 3 attempts.*part 1 of 1' "$FIX/writes" || true)"
+check "the report carries its own key" 1 "$(grep -c 'sim-run-report: run:202:no-runner' "$FIX/writes" || true)"
+echo '[{"number": 7, "title": "An iPhone simulator run failed or never started"}]' >"$FIX/issues.json"
+echo '{"body": "b", "comments": [{"body": "x <!-- sim-run-report: run:202:no-runner -->"}],
+       "assignees": [{"login": "owner-login"}]}' >"$FIX/issue-7.json"
+: >"$FIX/writes"
+"$HERE/sim-run-retry.sh" 202 >/dev/null
+check "a run already reported is not reported again" 0 "$(writes)"
+
+fresh retry-superseded-job
+run_json 203 pull_request completed cancelled 2026-12-08T06:00:00Z feature sha203 >"$FIX/run-203.json"
+attempt 203 1
+full_jobs 203 <<JOBS
+2031|Mobile iOS simulator flows|cancelled||macos-26|0
+JOBS
+annotation 2031 "$SUPERSEDED"
+echo '[{"number": 9, "head": {"sha": "sha203"}}]' >"$FIX/open-pulls.json"
+"$HERE/sim-run-retry.sh" 203 >/dev/null
+check "a job a newer push cancelled before it started is not run again" 0 "$(writes)"
+
+fresh retry-failed-job
+run_json 204 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-204.json"
+attempt 204 1
+full_jobs 204 <<JOBS
+2041|$(part 1 3)|failure|r1|macos-26|9
+2042|$(part 2 3)|timed_out|r2|macos-26|9
+2043|$(part 3 3)|cancelled|r3|macos-26|4
+JOBS
+"$HERE/sim-run-retry.sh" 204 >/dev/null
+check "a job that ran and failed, timed out or was cancelled part-way is not run again" 0 "$(writes)"
+
+fresh retry-linux-job
+run_json 205 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-205.json"
+attempt 205 1
+full_jobs 205 <<JOBS
+2051|Mobile type check, lint, tests and bundle|cancelled||ubuntu-latest|0
+JOBS
+annotation 2051 "$NOT_ACQUIRED"
+"$HERE/sim-run-retry.sh" 205 >/dev/null
+check "a job that is not a Mac job is not run again" 0 "$(writes)"
+
+fresh retry-mixed
+run_json 206 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-206.json"
+attempt 206 1
+full_jobs 206 <<JOBS
+2061|$(part 1 3)|cancelled||macos-26|0
+2062|$(part 2 3)|failure|r2|macos-26|9
+2063|$(part 3 3)|cancelled||macos-26|0
+JOBS
+annotation 2061 "$NOT_ACQUIRED"
+annotation 2063 "$NOT_ACQUIRED"
+"$HERE/sim-run-retry.sh" 206 >/dev/null
+check "beside a job that failed, only the never-started jobs are run again, each by itself" \
+  "api -X POST repos/owner/repo/actions/jobs/2061/rerun api -X POST repos/owner/repo/actions/jobs/2063/rerun" \
+  "$(tr '\n' ' ' <"$FIX/writes" | sed 's/ $//')"
+: >"$FIX/writes"
+touch "$FIX/post.fail"
+code=0
+"$HERE/sim-run-retry.sh" 206 >/dev/null 2>&1 || code=$?
+check "a re-run GitHub refuses does not fail the retry" 0 "$code"
+
+fresh retry-fork-pull-request
+run_json 207 pull_request completed failure 2026-12-08T06:00:00Z feature sha207 >"$FIX/run-207.json"
+attempt 207 1
+full_jobs 207 <<JOBS
+2071|Mobile iOS simulator flows, part 1 of 3|cancelled||macos-26|0
+2072|Mobile iOS simulator flows, part 2 of 3|success|r2|macos-26|9
+2073|Mobile iOS simulator smoke test|failure|r3|ubuntu-latest|1
+JOBS
+annotation 2071 "$NOT_ACQUIRED"
+echo '[{"number": 9, "head": {"sha": "sha207"}}]' >"$FIX/open-pulls.json"
+"$HERE/sim-run-retry.sh" 207 >/dev/null
+check "a pull request's never-started part is run again with the result job that repeats it" \
+  "api -X POST repos/owner/repo/actions/runs/207/rerun-failed-jobs" "$(cat "$FIX/writes")"
+
+fresh retry-superseded-run
+run_json 208 pull_request completed cancelled 2026-12-08T06:00:00Z feature sha208 >"$FIX/run-208.json"
+attempt 208 1
+full_jobs 208 <<JOBS
+2081|Mobile iOS simulator flows|cancelled||macos-26|0
+JOBS
+annotation 2081 "$NOT_ACQUIRED"
+echo '[{"number": 9, "head": {"sha": "newer"}}]' >"$FIX/open-pulls.json"
+"$HERE/sim-run-retry.sh" 208 >/dev/null
+check "a pull request that has moved on or closed is left alone" 0 "$(writes)"
+
+fresh retry-dry
+run_json 209 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-209.json"
+attempt 209 1
+full_jobs 209 <<JOBS
+2091|$(part 1 1)|cancelled||macos-26|0
+JOBS
+annotation 2091 "$NOT_ACQUIRED"
+out=$(DRY_RUN=1 "$HERE/sim-run-retry.sh" 209)
+check "a dry retry writes nothing" 0 "$(writes)"
+check "a dry retry prints the re-run it would ask for" 1 "$(grep -c '^would run: gh api -X POST .*runs/209/rerun-failed-jobs' <<<"$out" || true)"
 
 # --- sim-run-watch.sh ---
 NOW=$(jq -n '"2026-12-08T20:00:00Z" | fromdateiso8601')

@@ -30,9 +30,14 @@ on:
       - "lib/**"
       - "supabase/functions/_shared/**"
       - "supabase/seed.sql"
-  # A pull request that changes the app runs a short simulator check on every
-  # push, in one job or three; adding the ios-screenshots label starts one
-  # too. The full set of screen shapes, every role, and the dark-mode and
+  # A pull request from a fork that changes the app runs a short simulator
+  # check on every push, in one job or three; adding the ios-screenshots label
+  # starts one too. A pull request from a branch of this repository starts no
+  # Mac job: its simulator result is the commit status "iOS simulator (local)"
+  # that npm run ios:check posts from a maintainer's Mac
+  # (mobile/scripts/ios-check-status.sh). GitHub's Macs are too often short
+  # for every push to wait on one, and a fork's code is never run on that Mac
+  # unread. The full set of screen shapes, every role, and the dark-mode and
   # largest-text repeats run nightly on main, on request, and before each
   # TestFlight build (called from mobile-testflight.yml), split across five
   # simulator jobs.
@@ -114,9 +119,14 @@ jobs:
       - name: Simulator bundle swap check
         run: scripts/ios-swap-bundle.test.sh
 
-      # The full run's failure report, the watch and the TestFlight gate.
-      - name: Simulator run report, watch and gate
+      # The full run's failure report, the watch, the TestFlight gate and the
+      # retry of Mac jobs that never got a runner.
+      - name: Simulator run report, watch, gate and retry
         run: scripts/sim-run.test.sh
+
+      # When the local simulator check may post its commit status.
+      - name: Local simulator status
+        run: scripts/ios-check-status.test.sh
 
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
@@ -126,14 +136,16 @@ jobs:
           EXPO_PUBLIC_API_URL: https://two42.io
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
-  # Whether a pull request changes the app itself, and how many simulator jobs
-  # its flows are worth. The web folders the path filter lists keep the Linux
-  # checks above honest, but the app never imports them, so a pull request
-  # touching only those skips the macOS run.
+  # Whether a fork's pull request changes the app itself, and how many
+  # simulator jobs its flows are worth. The web folders the path filter lists
+  # keep the Linux checks above honest, but the app never imports them, so a
+  # pull request touching only those skips the macOS run. Skipped, with the
+  # simulator jobs, for a pull request from a branch of this repository.
   app-changes:
     name: Mobile app changes
     if: >-
       github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
       (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -181,8 +193,8 @@ jobs:
           echo "parts=$parts" >>"$GITHUB_OUTPUT"
 
   # Three kinds of run share this job, so the build is written once:
-  # - A pull request that changes the app, on every push, or one given the
-  #   ios-screenshots label: one standard iPhone and only the flows the
+  # - A fork's pull request that changes the app, on every push, or one given
+  #   the ios-screenshots label: one standard iPhone and only the flows the
   #   changed paths call for (the table in mobile/.maestro/run-devices.sh and
   #   the rows in mobile/.maestro/paths/),
   #   each once, the multi-role groups as a leader only, at the default text
@@ -216,8 +228,9 @@ jobs:
     if: >-
       !cancelled() && github.event.schedule != '41 */4 * * *' && !inputs.watch && (
       github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name != github.repository && (
       (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots') ||
-      (github.event.action != 'labeled' && needs.app-changes.outputs.app == 'true'))
+      (github.event.action != 'labeled' && needs.app-changes.outputs.app == 'true'))))
     runs-on: macos-26
     timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 120 || 150 }}
     strategy:
@@ -506,9 +519,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # The one result for a pull request's simulator check, whether it ran as one
-  # job or three: it fails unless every one passed. Skipped when no simulator
-  # job ran.
+  # The one result for a fork's pull request's simulator check, whether it ran
+  # as one job or three: it fails unless every one passed. Skipped when no
+  # simulator job ran, as on every pull request from a branch of this
+  # repository.
   simulator-result:
     name: Mobile iOS simulator smoke test
     needs: [app-changes, simulator]
@@ -529,7 +543,10 @@ jobs:
   # A full run that fails, times out or is cancelled is reported, not
   # blocking: one open issue collects them. It runs once after every part has
   # finished, however many failed. A run called from TestFlight reports here
-  # too, so the caller grants this job's permissions.
+  # too, so the caller grants this job's permissions. A part GitHub never gave
+  # a Mac is left out: mac-job-retry.yml runs it again and reports it. Telling
+  # such a part from another cancelled one takes its check run's annotations,
+  # hence checks: read.
   full-run-report:
     name: Report a failed full simulator run
     needs: [checks, simulator]
@@ -542,6 +559,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -561,7 +579,9 @@ jobs:
   # Notices the runs that report nothing themselves: one GitHub created but
   # never started, a part still waiting for a Mac, a full run that never
   # ended, a missing nightly, and a merged pull request's failed simulator
-  # run. Runs on the second schedule and by hand with "watch".
+  # run. Runs on the second schedule and by hand with "watch". These are runs
+  # that never complete; a completed run's never-started Mac jobs belong to
+  # mac-job-retry.yml.
   watch:
     name: Watch the iPhone simulator runs
     if: github.event.schedule == '41 */4 * * *' || inputs.watch
@@ -570,6 +590,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
       issues: write
       pull-requests: read
     steps:

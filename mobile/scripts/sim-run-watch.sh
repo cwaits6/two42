@@ -9,6 +9,10 @@
 #   report job never ran;
 # - no scheduled full run created in MISSING_HOURS (GitHub starts this
 #   repository's scheduled runs hours late, or skips one).
+# A run that ends with a Mac job GitHub never gave a runner is not this
+# script's: it completes, so sim-run-retry.sh hears of it, runs the job again
+# and reports it. The findings here are of runs that never complete, or whose
+# own report never ran.
 # Those look at runs on DEFAULT_BRANCH only; a run started by hand on another
 # branch is watched by whoever started it. Also reported:
 # - a pull request's simulator run that failed on the commit the pull request
