@@ -212,6 +212,25 @@ describe("deletePerson: photos, after the transaction", () => {
     expect(log.removedObjects).toEqual(keys.map((k) => `avatars/${k}`));
   });
 
+  it("removes their message photos from the message-photos bucket", async () => {
+    const { log, state } = setup();
+    const messageKeys = [`${ORG}/messages/c1/a.jpg`, `${ORG}/messages/c1/b.jpg`];
+    state.rpcResult = { ...DELETED, photo_keys: keys, message_photo_keys: messageKeys };
+    expect(await deletePerson(ORG, "ada")).toEqual({ outcome: "deleted", photosNotRemoved: 0 });
+    expect(log.removedObjects).toEqual([
+      ...keys.map((k) => `avatars/${k}`),
+      ...messageKeys.map((k) => `message-photos/${k}`),
+    ]);
+  });
+
+  it("counts a message photo left behind, and one under another org", async () => {
+    const { state } = setup();
+    const messageKeys = [`${ORG}/messages/c1/a.jpg`, `${OTHER_ORG}/messages/c1/b.jpg`];
+    state.rpcResult = { ...DELETED, message_photo_keys: messageKeys };
+    state.storageSkips = [messageKeys[0]];
+    expect(await deletePerson(ORG, "ada")).toEqual({ outcome: "deleted", photosNotRemoved: 2 });
+  });
+
   it("is still deleted when storage fails, and says how many photos remain", async () => {
     const { state } = setup();
     state.rpcResult = { ...DELETED, photo_keys: keys };

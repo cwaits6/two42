@@ -11,8 +11,10 @@ what was built to prove it works inside the phone app, what it costs, and what
 the rest of Messages has to be built around. The module is
 [`mobile/modules/two42-mls`](../../mobile/modules/two42-mls/README.md).
 
-Status: the module, its tests and its measurements exist. No screen, table or
-server route uses it yet.
+Status: the module, its tests and its measurements exist, and so do the tables
+and functions that store and deliver ciphertext
+(`supabase/migrations/20261231000000_encrypted_messages.sql`). No screen uses
+either yet, and nothing sends a push for a message.
 
 ## What the server stores and can see
 
@@ -23,11 +25,44 @@ says.
 | The server stores and can see | The server never sees |
 | --- | --- |
 | Who is in which conversation, down to each person's devices | The text of a message |
-| Which device sent each message | Photos and other attachments |
-| When each message was sent and delivered | Reactions |
-| The size of each message | Mentions |
-| Each person's read point in each conversation | Conversation names |
-| Each device's public key packages | Any private key, and any device's saved state |
+| Which device sent each row, and so which person | Photos and other attachments |
+| When each row was sent | Reactions |
+| The size of each row and of each photo file | Mentions |
+| Whether a row is a message, a commit, a welcome or a proposal, and which device a welcome is for | Conversation names |
+| Each person's read point in each conversation, as a sequence number, and whether they muted it | What kind of message a row is: text, a reaction, an edit, a delete, Seen or Typing… all look the same |
+| Each device's public credential key and public key packages, and who claimed each package for which conversation | Any private key, and any device's saved state |
+| Who blocked whom | |
+| Membership changes waiting for a commit | |
+| **A message someone reported**: the readable copy their phone sent, with their note | |
+
+The left column, table by table:
+
+| Table | Holds |
+| --- | --- |
+| `conversations` | kind, the group or team it belongs to, the pair of ids of a direct message, who started it, the current epoch and the newest sequence number. No name. |
+| `conversation_members` | who is in a direct message or chat, who added them, when they joined and left, their read point and mute |
+| `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen |
+| `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
+| `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored |
+| `conversation_pending_changes` | conversation, add or remove, the person and device it is about |
+| `blocked_people` | who blocked whom, and when |
+| `reported_messages` | the row reported, who reported it, who sent it, **the reporter's readable copy of the text**, their note, and how the report was closed |
+| `storage_cleanup_pending` | the keys of photo files waiting to be removed |
+| Storage, `message-photos` | one encrypted file per photo, at `<org_id>/messages/<conversation_id>/<file>`, with who uploaded it and when |
+
+`reported_messages.reported_text` is the one place the server holds what a
+message said. It is there because someone in the conversation chose to send
+it: their phone opens the message and sends the copy with the report, for
+church admins and, in a group chat, that group's leaders. The server cannot
+check the copy against the ciphertext, so a report is one person's account of
+a message, not proof of it.
+
+Nothing else on the server holds content: not a log line, not the realtime
+broadcast, which carries a conversation id and a sequence number, and not a
+push, which is not built yet and may never carry text.
+`supabase/tests/messages_delivery_suite.sql` pins the exact column list of
+each table, so a new column fails until someone has decided the server may see
+what it holds.
 
 Three consequences for the design of the tables and routes:
 
@@ -38,10 +73,12 @@ Three consequences for the design of the tables and routes:
   the phone opens the message and writes the notification itself.
 - **Membership changes are encrypted too.** The module sends commits (the MLS
   messages that add or remove a device) as ciphertext, so the server does not
-  read them. It still knows the membership, because the app tells it in the
-  same request that carries the commit; the server uses that to authorize and
-  deliver, and the phones use the commit to agree on keys. The two must be
-  written together.
+  read them. It still knows the membership, because membership is written on
+  the server first: in a group or team by their own tables, in a chat by the
+  functions that start it and add to it. The server uses that to authorize and
+  deliver, and queues each change for a device to commit; the phones use the
+  commit to agree on keys. Access follows server membership at once and never
+  waits for the commit.
 - **Size and timing are visible.** OpenMLS can pad messages to hide their
   exact length; the module does not turn that on yet. Whether to pad, and to
   what size, is an open question below.
@@ -114,16 +151,16 @@ written to a plain file or to AsyncStorage.
   save that is cut short leaves the previous state readable and a later
   save or delete removes what it left.
 - **Reinstall.** iOS keeps keychain items when an app is deleted, so a
-  reinstall can find an old state; Android does not. The foundation has to
-  decide whether a reinstall reuses it or starts a new device.
+  reinstall can find an old state; Android does not. Whether a reinstall
+  reuses it or starts a new device is still open.
 
 The blob is large for a keychain: about 59 KB for one member of a 50-member
 group, which is 44 items. On a simulator build signed so that it has a
 keychain, saving it took 72 ms and reading it back 33 ms, and it came back
 byte for byte. (The simulator build CI uses is unsigned and has no keychain,
 so the flow there reports this step as unavailable and checks the rest.) That is workable for the
-trial, and the first thing the foundation should change: see "What the
-foundation has to decide".
+trial, and the first thing to change before a screen uses it: see "What is
+still open".
 
 ## Building the Rust library
 
@@ -325,7 +362,52 @@ independent audit. Two things are not proven and are carried forward: the
 crypto and storage providers were outside the audit, and the scenarios have
 not run on an Android emulator or on a phone.
 
-## What the foundation has to decide
+## What the foundation decided
+
+The tables and functions are in
+`supabase/migrations/20261231000000_encrypted_messages.sql`; the access rules
+are in [`docs/security/tenancy-model.md`](../security/tenancy-model.md),
+"Messages".
+
+**One ordered log per conversation.** Every row gets its sequence number from
+the server, under a lock on the conversation, so there are no gaps and no
+ties. A commit is taken only when it was made in the conversation's current
+epoch; one made in any other is refused and stores nothing, and the device
+applies the commit that won and tries again. Application messages are held to
+the same rule, so a phone always catches up before it sends. A commit, its
+welcomes and the pending changes it settles are stored in one transaction.
+
+**Group size.** A person may have five devices. A chat holds at most 100
+people. A group's or team's chat follows the group or team and has no cap of
+its own.
+
+**Key packages.** A device keeps at most 100 unclaimed. Each is handed out
+once, to someone who can post in a conversation the device's owner can read.
+There is no last-resort package: a device with none left can't be added until
+it uploads more. One member can claim at most two a day for the same device
+and conversation, so nobody can drain a supply by asking again.
+
+**Removal.** The server queues it and the next member device to come online
+commits it: when someone leaves a group, team or chat, when an account is
+deleted, and when a person removes a lost phone. The server stops delivering
+to a removed person in the transaction that removed them. Until a device
+commits the removal the removed phone still holds the keys of that epoch, but
+is given no new rows to open.
+
+**Live delivery.** A trigger broadcasts the conversation id and the newest
+sequence number on the private topic `conversation:<id>`, and devices fetch
+the rows. Typing… and Seen are encrypted application messages, so nothing
+about them is broadcast or stored apart from the row.
+
+**Rate limit.** 120 rows a minute for a device and 240 for a person, welcomes
+not counted. Every reaction, edit, Seen and Typing… is a row, which is why the
+numbers are that high.
+
+**Photos.** The phone encrypts each photo with a fresh key and uploads the
+ciphertext; the key travels inside the message. The server has a file and no
+row that names it.
+
+## What is still open
 
 1. **Where the state lives.** One member's state for a 50-member group is
 about 59 KB, and the module exports all of a device's groups as one blob that
@@ -335,27 +417,33 @@ in an encrypted database file, written per group. That needs a storage
 provider for OpenMLS and an audited encryption library, not code of our own,
 and it is also where the audit's storage finding is handled: a write that
 fails must leave the group at the state last saved.
-2. **A commit is only real once the server takes it.** The module applies an
-   add or remove to the sender's group at once. With a server in the middle,
-   two devices can commit at the same time and only one can win; the loser
-   has to drop its commit and apply the winner's. The module needs the
-   two-step form (stage, then merge or clear) when delivery is built, and the
-   server needs one ordered log per conversation that accepts a commit only
-   for the current epoch.
-3. **Group size.** Add and remove cost grows with the number of devices, not
-   people, and a commit is a few kilobytes at 50 devices. Decide the largest
-   conversation and how many devices a person may have.
-4. **Key packages.** Each device uploads a supply; each is used once. Decide
-   how many, when to refill, their lifetime (OpenMLS's default is about three
-   months), and whether to keep a last-resort package for a device that runs
-   out.
-5. **Removal.** Who commits when a member is removed from a group or leaves
-   the church, and when a person removes a lost phone. Until that commit, the
-   removed device can still open new messages.
-6. **Padding.** Whether to pad messages so their exact length is hidden, and
+2. **Stage, then merge.** The module applies an add or remove to the sender's
+   group at once. The server now refuses a commit that lost the race, so the
+   module needs the two-step form (stage, then merge or clear) before a screen
+   sends one.
+3. **Checking a commit.** The server cannot read a commit, so it cannot check
+   that a commit adds and removes the devices server membership names. Decide
+   whether phones check each commit against the pending changes the server
+   lists before applying it.
+4. **Key package refill and lifetime.** When a phone uploads more, and how
+   long a package lives (OpenMLS's default is about three months). The server
+   keeps claimed and unclaimed packages until their device goes.
+5. **A conversation nobody can commit to.** If every device that holds a
+   conversation's keys is gone, nobody can add the people who remain. Decide
+   how such a conversation starts again.
+6. **Learning of a new conversation.** A phone subscribes to the topics of the
+   conversations it knows. Decide how it hears of one it was just added to.
+7. **Padding.** Whether to pad messages so their exact length is hidden, and
    to what block size.
-7. **History.** A device added today cannot open yesterday's messages; MLS
+8. **History.** A device added today cannot open yesterday's messages; MLS
    gives it keys from the epoch it joins. Decide what a second phone shows on
    first sign-in.
-8. **Moving to OpenMLS 0.10** when it is released, before Messages ships
-   rather than after.
+9. **Photo files nobody points to.** A file whose message was deleted stays
+   stored unless the phone removes it; only its uploader can. Files go for
+   certain when the uploader's account or the conversation is deleted.
+10. **Push.** A notification can carry no text from the server. Decide what
+    the phone is sent and what it writes itself.
+11. **Reinstall.** Whether a reinstalled app on iOS reuses the state it finds
+    in the keychain or registers as a new device.
+12. **Moving to OpenMLS 0.10** when it is released, before Messages ships
+    rather than after.

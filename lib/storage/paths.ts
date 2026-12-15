@@ -8,13 +8,14 @@
 // orgObjectPath(). Deliberately dependency-free so it runs in vitest's node
 // environment.
 
-// A new kind in the avatars bucket also goes in the keys delete_person() collects,
-// or a deleted person's photo of that kind stays stored.
-export const STORAGE_KINDS = ["profiles", "family-members", "families", "events"] as const;
+// A new kind also goes in the keys delete_person() collects, or a deleted
+// person's photo of that kind stays stored. `messages` keys are
+// `<org_id>/messages/<conversation_id>/<file>` in the message-photos bucket.
+export const STORAGE_KINDS = ["profiles", "family-members", "families", "events", "messages"] as const;
 
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 
-export type StorageBucket = "avatars" | "event-images";
+export type StorageBucket = "avatars" | "event-images" | "message-photos";
 
 /**
  * Signed-URL lifetime. One hour matches the upload path's

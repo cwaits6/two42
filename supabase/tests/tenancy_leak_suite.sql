@@ -50,6 +50,10 @@ declare
   _supper uuid;
   _announcement uuid;
   _comment uuid;
+  _conversation uuid;
+  _device uuid := gen_random_uuid();
+  _message uuid;
+  _second uuid := gen_random_uuid();
 begin
   -- provisioning already seeded: organizations, site_settings,
   -- access_requests (owner), and the owner's profiles row via signup.
@@ -268,6 +272,33 @@ begin
     values (_org, (select connection_id from public.records_connections where org_id = _org), 'k1.k.c.d', 'efgh', '42', _tag || ' intake', _owner);
   insert into public.records_intake_requests (org_id, profile_id, state, finished_at)
     values (_org, _owner, 'sent', now());
+
+  -- Messages. The group's chat was made with the group, and a row is refused
+  -- while Messages is off. A block needs a second person. Written as postgres:
+  -- clients write these tables only through definer functions.
+  update public.organizations set messages_enabled = true where id = _org;
+  select c.id into _conversation from public.conversations c where c.org_id = _org and c.group_id = _group;
+  insert into public.access_requests (org_id, name, email, status, approved_role, reviewed_at)
+    values (_org, _tag || ' second', _tag || '-second@leak.example.test', 'approved', 'member', now());
+  insert into auth.users (id, email, raw_app_meta_data)
+    values (_second, _tag || '-second@leak.example.test', jsonb_build_object('org_id', _org));
+  insert into public.conversation_members (org_id, conversation_id, profile_id)
+    values (_org, _conversation, _owner);
+  insert into public.devices (id, org_id, profile_id, credential_key)
+    values (_device, _org, _owner, convert_to(_tag || ' credential key', 'utf8'));
+  insert into public.key_packages (org_id, device_id, key_package)
+    values (_org, _device, convert_to(_tag || ' key package', 'utf8'));
+  insert into public.mls_messages (org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext)
+    values (_org, _conversation, 1, _device, 'application', 0, convert_to(_tag || ' sealed', 'utf8'))
+    returning id into _message;
+  insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
+    values (_org, _conversation, 'add', _second);
+  insert into public.reported_messages (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text)
+    values (_org, _message, _conversation, _second, _owner, _tag || ' report');
+  insert into public.blocked_people (org_id, blocker_id, blocked_id)
+    values (_org, _owner, _second);
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+    values (_org, 'message-photos', _org || '/messages/' || _conversation || '/gone.bin');
 end;
 $$;
 
@@ -466,7 +497,8 @@ begin
                          'records_pending_person_clears', 'records_pending_household_clears',
                          'supper_reminder_passes', 'supper_reminder_sends',
                          'announcement_push_sends', 'announcement_comment_push_sends',
-                         'member_account_requests', 'queued_emails') then
+                         'member_account_requests', 'queued_emails',
+                         'key_packages', 'storage_cleanup_pending') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -478,7 +510,7 @@ begin
       -- records_pending_household_clears / supper_reminder_passes /
       -- supper_reminder_sends / announcement_push_sends /
       -- announcement_comment_push_sends / member_account_requests /
-      -- queued_emails): a privilege
+      -- queued_emails / key_packages / storage_cleanup_pending): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
@@ -505,6 +537,10 @@ begin
     select ok(own_counts[array_position(tables, 'site_settings')] >= 1, 'org A member still sees own-org site_settings');
   insert into tenancy_leak_results
     select ok(own_counts[array_position(tables, 'prayer_requests')] >= 1, 'org A member still sees own-org prayer_requests');
+  -- Every Messages policy asks can_read_conversation(), so one table that
+  -- still shows the member their own rows covers the function for all of them.
+  insert into tenancy_leak_results
+    select ok(own_counts[array_position(tables, 'mls_messages')] >= 1, 'org A member still sees own-org mls_messages');
 
   for i in 1 .. array_length(views, 1) loop
     if view_errors[i] is not null then

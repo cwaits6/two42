@@ -33,6 +33,7 @@ const { GroupDiscoverySettings } = await import("@/components/groups/GroupDiscov
 const { OrgGroupControls } = await import("./OrgGroupControls");
 const { DirectoryVisibilitySettings } = await import("./DirectoryVisibilitySettings");
 const { InviteLinkSettings } = await import("./InviteLinkSettings");
+const { MessagesSettings } = await import("./MessagesSettings");
 
 let root: Root;
 
@@ -88,6 +89,16 @@ const SETTINGS = [
     values: { directory_visibility: "org" },
     saved: "Members can now see everyone in the church.",
     failed: "Couldn't change who can see the directory. Try again.",
+  },
+  {
+    name: "messages",
+    change: async () => {
+      await mount(MessagesSettings, { orgId: "org-1", messagesOn: false });
+      await flipSwitch();
+    },
+    values: { messages_enabled: true },
+    saved: "Messages are now on.",
+    failed: "Couldn't update the setting. Try again.",
   },
 ];
 

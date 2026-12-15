@@ -37,7 +37,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-11",
+  lastUpdated: "2026-12-15",
   sections: [
     {
       heading: "What this policy covers",
@@ -67,6 +67,7 @@ export const PRIVACY: LegalDocument = {
           "If you sign up for a group's Supper club: who you signed up with, whether you can host and how many seats, the address for the suppers you host, pets, notes on getting in, whether kids are welcome, dates you can't host, your allergies and food needs, your table, what you're asked to bring, and your Going or Not going for each supper. You can turn off Supper club emails in Settings.",
           "Prayer requests you post, by name or anonymous, the requests you say you are praying for, and comments you add to a request. The text of a request or a comment is stored encrypted. An anonymous request, or a comment with your name hidden, stores no author, only a code the app uses to recognize it as yours.",
           "Comments you add to an announcement and the emoji you react to it with. These are stored as written, not encrypted.",
+          "If your church turns on Messages, which is in the phone app: which conversations you are in, where you have read up to and whether you muted each, the people you blocked, and each phone you use Messages on with its public encryption keys. Everything sent in a conversation is stored end-to-end encrypted: text, photos, reactions, edits, who was mentioned, and a chat's name are scrambled on the sender's phone and only the phones of the people in the conversation can open them. Alongside each one two42 stores which phone sent it, when, and its size. If you report a message, your phone sends a readable copy of it with your report and any note you add, and those are stored as written.",
           "What leaders add for a group: events, announcements, lessons, the group's about page, and funds with their payment handles, such as a Venmo or PayPal name. two42 does not process payments; a gift happens in the payment app.",
           "Requests to join the church or a group, invitations, and feedback you send.",
           "If your church connects the software it keeps its records in, such as Rock RMS: which person in your church's records is you, once a church admin confirms it, and the key the church uses to reach its records, stored encrypted. To suggest a match, two42 reads names, email addresses and birthdays from your church's records and keeps none of them. two42 writes to your church's records only as described next.",
@@ -98,6 +99,7 @@ export const PRIVACY: LegalDocument = {
           "A Supper club sign-up is seen by the people in it, the group's leaders, and, once a leader publishes the tables, the people seated at the same table. The same goes for each person's Going or Not going for a supper.",
           "A host's address for the Supper club is seen by the host, the group's leaders, and the people seated at a table that host has a supper for, only once a leader publishes the tables. Allergies and food needs are seen by the people who signed up together, the group's leaders, and the host of each supper they are seated at. Being a church admin gives no extra access to the Supper club.",
           "Which of your details came from your church's records, and your church's value for each, is seen by you, church admins, and the household's primary or spouse, who can edit your profile. Everyone in your household sees where the household's anniversary, address and home phone came from. Children suggested from your church's records are seen only by the household's primary and spouse, and by no one while your church has suggesting children turned off. The household suggestions are seen only by church admins.",
+          "What is sent in Messages is read only by the people in the conversation. A group's chat and a team's chat are read by the group's or team's current members, and leaving ends that at once. Being a church admin or a leader gives no access to a conversation you are not in. A message someone reports is the exception: the readable copy their phone sent is seen by them, by church admins and, for a message in a group's chat, by that group's leaders. The people you blocked are seen only by you.",
           "Email reminders and team messages go only to the people they are for.",
         ],
       ],
@@ -106,6 +108,7 @@ export const PRIVACY: LegalDocument = {
       heading: "What two42 can see",
       blocks: [
         "two42 has administrator access to the database. Prayer request and comment text is encrypted, and the keys are kept in the hosting settings, apart from the database, so a copy of the database alone shows no request or comment text and no anonymous author. two42 holds those keys, so it can still open a request or comment and work out who wrote an anonymous one. That access is used only to keep the service running, fix a problem, answer a request you make, or comply with the law.",
+        "Messages are different: two42 holds no key that opens them, and neither does your church. two42 can see who is in each conversation, which phone sent something and when, how big it is, where each person has read up to, and the readable copy of any message someone reported. It cannot see what a message says, a photo, a reaction, who was mentioned or what a chat is called.",
         "two42 discloses data to authorities only when the law requires it.",
       ],
     },
@@ -142,7 +145,9 @@ export const PRIVACY: LegalDocument = {
           "Removes the profile, photo, sign-in, group and team memberships, RSVPs, serving turns, calendar links, Supper club replies, prayer requests and comments, including anonymous ones, and comments on and reactions to announcements.",
           "Removes the person from their Supper club sign-ups. A sign-up with no one else in it goes, with its address and food notes.",
           "Removes the household and the people listed in it, when no one else is left in it.",
+          "Removes, in Messages, the photos the person sent, their phones' encryption keys, their place in each direct message and chat, and their list of people they blocked.",
           "Keeps announcements, events and lessons the person added, without their name, and feedback without a name.",
+          "Keeps the messages the person sent, still encrypted and with no sender, for the people in those conversations, and the copy of any of their messages someone reported.",
           "Keeps serving dates shared with someone else, with that person.",
           "Keeps a Supper club sign-up shared with someone else, with its address and food notes, with that person.",
           "Moves a fund the person receives to its second person, or to whoever a leader chooses. The fund is hidden from Give until a leader confirms it.",

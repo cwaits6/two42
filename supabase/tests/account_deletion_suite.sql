@@ -586,6 +586,13 @@ select is((select array_agg(k order by k) from result, jsonb_array_elements_text
     'family-members/' || pg_temp.e(1) || '/avatar.jpg'
   ]) k),
   'their photos come back on both key layouts, and nobody else''s');
+select is((select array_agg(k order by k) from result, jsonb_object_keys(body) k where who = 'spouse_a'),
+  array['email', 'first_name', 'last_name', 'message_photo_keys', 'opened_dates', 'photo_keys', 'preferred_name'],
+  'the result carries each key the caller acts on, message_photo_keys among them');
+select is((select body->'message_photo_keys' from result where who = 'spouse_a'), '[]'::jsonb,
+  'message_photo_keys is an empty list for someone who uploaded no message photos');
+select is((select count(*) from public.storage_cleanup_pending where org_id = pg_temp.fx('org')), 0::bigint,
+  'and nothing waits in storage_cleanup_pending, since avatars are not recorded there');
 
 -- ── The last person in a household ──────────────────────────────────────────
 select is(pg_temp.delete_person('solo', pg_temp.fx('org')), 'deleted', 'the last person in a household is deleted');
