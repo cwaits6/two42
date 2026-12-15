@@ -1,12 +1,30 @@
 "use client";
 
-import { lazy, Suspense, useState } from "react";
+import { Component, lazy, Suspense, useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reactionChoices, reactionTotalLabel, type ReactionTally } from "@/lib/announcementResponses";
 
 const EmojiPicker = lazy(() => import("@/components/announcements/EmojiPicker"));
+
+// A picker that fails to download must not take the announcements page with it.
+class PickerBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <p role="alert" className="text-base text-foreground">
+        The emoji list couldn&apos;t load. Reload the page and try again.
+      </p>
+    );
+  }
+}
 
 export function ReactionRow({
   tallies,
@@ -72,15 +90,17 @@ export function ReactionRow({
             <DialogTitle>React with an emoji</DialogTitle>
             <DialogDescription className="sr-only">Search or scroll, then choose one.</DialogDescription>
           </DialogHeader>
-          <Suspense fallback={<p className="h-96 text-base text-muted-foreground">Loading…</p>}>
-            <EmojiPicker
-              onSelect={(emoji) => {
-                setPicking(false);
-                // Choosing one the viewer already used would remove it.
-                if (!tallies.some((t) => t.emoji === emoji && t.mine)) onToggle(emoji);
-              }}
-            />
-          </Suspense>
+          <PickerBoundary>
+            <Suspense fallback={<p className="h-96 text-base text-muted-foreground">Loading…</p>}>
+              <EmojiPicker
+                onSelect={(emoji) => {
+                  setPicking(false);
+                  // Choosing one the viewer already used would remove it.
+                  if (!tallies.some((t) => t.emoji === emoji && t.mine)) onToggle(emoji);
+                }}
+              />
+            </Suspense>
+          </PickerBoundary>
         </DialogContent>
       </Dialog>
 

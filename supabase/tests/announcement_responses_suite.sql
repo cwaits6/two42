@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(62);
+select plan(63);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -223,6 +223,7 @@ select is(pg_temp.reacts('ann', 'pub', '👨‍👩‍👧‍👦'), 'rows:1', '
 select is(pg_temp.reacts('ann', 'pub', 'I will be there!!'), '23514', 'seventeen characters do not fit');
 select is(pg_temp.reacts('ann', 'pub', ''), '23514', 'an empty reaction is refused');
 select is(pg_temp.comments('ann', 'pub', '   '), '23514', 'a blank comment is refused');
+select is(pg_temp.comments('ann', 'pub', E'\n\t\r\n'), '23514', 'a comment of only line breaks and tabs is refused');
 select is(pg_temp.comments('ann', 'pub', repeat('a', 501)), '23514', 'a comment over 500 characters is refused');
 
 -- ── Editing ─────────────────────────────────────────────────────────────────

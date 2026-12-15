@@ -19,6 +19,19 @@ describe("GET /emoji-data/[locale]/[file]", () => {
     expect((await get("en", "data.json", { "if-none-match": etag })).status).toBe(304);
   });
 
+  it.each([
+    ["a list that holds it", (etag: string) => `"stale", ${etag}`],
+    ["a weak copy of it", (etag: string) => `W/${etag}`],
+    ["any copy", () => "*"],
+  ])("answers 304 to %s", async (_name, header) => {
+    const etag = (await get("en", "data.json")).headers.get("etag")!;
+    expect((await get("en", "data.json", { "if-none-match": header(etag) })).status).toBe(304);
+  });
+
+  it("sends the file again when the tag is another one", async () => {
+    expect((await get("en", "data.json", { "if-none-match": '"stale", "older"' })).status).toBe(200);
+  });
+
   it.each([["fr", "data.json"], ["en", "compact.json"], ["en", "constructor"]])("has nothing at %s/%s", async (locale, file) => {
     expect((await get(locale, file)).status).toBe(404);
   });

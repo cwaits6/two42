@@ -76,7 +76,7 @@ create table public.announcement_comments (
     references public.organizations (id) on delete cascade,
   announcement_id uuid not null,
   author_id uuid not null default auth.uid(),
-  body text not null check (char_length(btrim(body)) between 1 and 500),
+  body text not null check (char_length(btrim(body, E' \t\n\r')) between 1 and 500),
   created_at timestamptz not null default now(),
   edited_at timestamptz,
   constraint announcement_comments_id_org_unique unique (id, org_id),

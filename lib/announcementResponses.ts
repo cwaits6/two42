@@ -90,6 +90,12 @@ export function tallyReactions(
   return byAnnouncement;
 }
 
+// One "You" only: another member's own name can be the same word.
+function withoutViewer(names: readonly string[]): string[] {
+  const at = names.lastIndexOf("You");
+  return names.filter((_, i) => i !== at);
+}
+
 /** The tallies after the viewer adds or removes `emoji`; an emoji nobody is left on is dropped. */
 export function toggleReaction(tallies: readonly ReactionTally[], emoji: string): ReactionTally[] {
   const current = tallies.find((t) => t.emoji === emoji);
@@ -101,7 +107,7 @@ export function toggleReaction(tallies: readonly ReactionTally[], emoji: string)
   }
   return tallies
     .map((t) =>
-      t === current ? { ...t, count: t.count - 1, mine: false, names: t.names.filter((n) => n !== "You") } : t,
+      t === current ? { ...t, count: t.count - 1, mine: false, names: withoutViewer(t.names) } : t,
     )
     .filter((t) => t.count > 0);
 }

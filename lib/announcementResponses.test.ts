@@ -68,6 +68,11 @@ describe("toggleReaction", () => {
     expect(toggleReaction(tallies, "👍")[0]).toEqual({ emoji: "👍", count: 1, mine: false, names: ["Ann Able"] });
   });
 
+  it("keeps a member whose own name is You", () => {
+    const shared = [{ emoji: "👍", count: 2, mine: true, names: ["You", "You"] }];
+    expect(toggleReaction(shared, "👍")).toEqual([{ emoji: "👍", count: 1, mine: false, names: ["You"] }]);
+  });
+
   it("drops an emoji nobody is left on", () => {
     expect(toggleReaction(tallies, "🎉").map((t) => t.emoji)).toEqual(["👍", "🙏"]);
   });

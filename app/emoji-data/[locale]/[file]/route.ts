@@ -20,6 +20,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ loca
     "Cache-Control": "private, max-age=86400",
     ETag: ETAGS[file],
   };
-  if (request.headers.get("if-none-match") === ETAGS[file]) return new Response(null, { status: 304, headers });
+  // The header can list several tags, each possibly marked weak, or be "*".
+  const sent = request.headers.get("if-none-match")?.trim() ?? "";
+  if (sent === "*" || sent.match(/"[^"]*"/g)?.includes(ETAGS[file])) return new Response(null, { status: 304, headers });
   return new Response(FILES[file], { headers });
 }
