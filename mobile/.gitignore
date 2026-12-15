@@ -48,3 +48,6 @@ screenshots/
 
 # phone-dev.sh state: throwaway database config, prayer keys, logs
 .phone-dev/
+
+# Gradle output of a local module built by the app
+/modules/*/android/build/
