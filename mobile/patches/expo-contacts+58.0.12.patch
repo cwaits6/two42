@@ -1,0 +1,19 @@
+diff --git a/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift b/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
+index a9b5678..f1ed8bd 100644
+--- a/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
++++ b/node_modules/expo-contacts/ios/next/mappers/contact/CreateContactMapper.swift
+@@ -26,6 +26,14 @@ class CreateContactMapper {
+     contact.phoneticOrganizationName = record.phoneticCompanyName ?? ""
+     contact.note = record.note ?? ""
+ 
++    if let birthday = record.birthday {
++      var components = try birthday.toDateComponent()
++      if birthday.year != nil {
++        components.calendar = Calendar(identifier: .gregorian)
++      }
++      contact.birthday = components
++    }
++
+     if let imageUri = record.image {
+       contact.imageData = try imageService.imageData(from: imageUri)
+     }

@@ -79,7 +79,7 @@ export function PersonDetail({
   viewerId?: string;
   controls: LiveControls | null;
   onEdit?: () => void;
-  onSaveContact?: (person: DirectoryPerson) => void;
+  onSaveContact?: (person: DirectoryPerson, household: DirectoryHouseholdFull | null) => void;
 }) {
   const mobile = person.phone_mobile;
   const callable = mobile ?? person.phone_home ?? person.phone_work;
@@ -185,7 +185,7 @@ export function PersonDetail({
           <Button
             kind="secondary"
             label="Save to my phone contacts"
-            onPress={() => onSaveContact(person)}
+            onPress={() => onSaveContact(person, household)}
             style={styles.action}
             testID="save-contact"
           />
