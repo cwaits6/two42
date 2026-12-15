@@ -24,7 +24,7 @@ for name in 020-roles 030-directory 040-groups 050-areas 060-account 070-events 
   cp "$HERE/groups/$name.txt" "$PIN/groups/"
 done
 for name in announcements church-admin church-admin-groups directory events give group-settings \
-  groups lessons links open-link open-tab people prayer roles serving-supper settings setup tabs \
+  groups lessons links open-link open-tab people prayer roles serving-supper settings setup sign-in tabs \
   teams; do
   cp "$HERE/$name.yaml" "$PIN/"
 done
@@ -695,7 +695,7 @@ done
 # A flow no group names would run alone, as a member only, on every full run.
 for file in "$HERE"/*.yaml; do
   name=$(basename "$file")
-  case " tabs.yaml setup.yaml open-tab.yaml $(echo "$named_flows" | xargs) " in
+  case " tabs.yaml setup.yaml open-tab.yaml sign-in.yaml $(echo "$named_flows" | xargs) " in
     *" $name "*) ;;
     *) fail "$name is in no group file" ;;
   esac

@@ -5,22 +5,14 @@
 # would stop the flow.
 appId: app.two42.mobile
 ---
-- retry:
-    maxRetries: 2
-    commands:
-      - launchApp:
-          clearState: true
-          clearKeychain: true
-      - tapOn:
-          id: "sign-in-email"
-      - inputText: "henry.mockingham@example.test"
-      - pressKey: Enter
-      - inputText: "password123"
-      - pressKey: Enter
-      - extendedWaitUntil:
-          visible:
-            id: "group-chip"
-          timeout: 60000
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: henry.mockingham@example.test
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 60000
 - runFlow:
     file: open-tab.yaml
     env:

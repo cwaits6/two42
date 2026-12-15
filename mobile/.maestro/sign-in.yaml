@@ -1,0 +1,35 @@
+# Signs in to the demo build from a clean launch as EMAIL and stops once the
+# sign-in screen has closed; the calling flow waits for its own first screen.
+# Next and Go on the keyboard: at the largest text size the keyboard covers
+# the password field and the Sign in button.
+# Characters typed while focus moves from Email to Password are sometimes
+# lost, and the sign-in then fails on an empty password. A failed attempt
+# retypes both fields on the same screen rather than relaunching, which
+# reinstalls the app and hits the same race on a slow runner.
+appId: app.two42.mobile
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "sign-in-email"
+          direction: UP
+          timeout: 10000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "sign-in-email"
+      - eraseText: 60
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          notVisible:
+            id: "sign-in-submit"
+          timeout: 45000

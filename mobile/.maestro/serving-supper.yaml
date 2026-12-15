@@ -7,22 +7,12 @@
 # Both open the rotation: the leader its Move date sheet, the church admin its tables.
 appId: app.two42.mobile
 ---
-- retry:
-    maxRetries: 2
-    commands:
-      - launchApp:
-          clearState: true
-          clearKeychain: true
-      - tapOn:
-          id: "sign-in-email"
-      - inputText: ${EMAIL}
-      - pressKey: Enter
-      - inputText: "password123"
-      - pressKey: Enter
-      - extendedWaitUntil:
-          visible:
-            id: "group-chip"
-          timeout: 60000
+- runFlow:
+    file: sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 60000
 - runFlow:
     when:
       true: ${ROLE == 'member'}
