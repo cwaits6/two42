@@ -17,7 +17,13 @@ const PIECE_LENGTH = 1800;
 
 const NAME = /^[A-Za-z0-9_-]{1,40}$/;
 
-type Manifest = { generation: number; pieces: number };
+type Pieces = { generation: number; pieces: number };
+
+// `stale` names every set of pieces that is not the current state: one being
+// written, one replaced, one a save left unfinished. It is written before
+// the pieces it names, so a save or a delete that was cut short at any point
+// leaves a record of what is still to be deleted.
+type Manifest = { current: Pieces | null; stale: Pieces[] };
 
 function manifestKey(name: string): string {
   return `mls.${name}.manifest`;
@@ -32,14 +38,19 @@ function checked(name: string): string {
   return name;
 }
 
+function isPieces(value: unknown): value is Pieces {
+  if (typeof value !== "object" || value === null) return false;
+  const { generation, pieces } = value as Partial<Pieces>;
+  return Number.isSafeInteger(generation) && Number.isSafeInteger(pieces) && generation! >= 0 && pieces! >= 0;
+}
+
 async function readManifest(name: string): Promise<Manifest | null> {
   const stored = await SecureStore.getItemAsync(manifestKey(name), OPTIONS);
   if (!stored) return null;
   try {
-    const parsed: unknown = JSON.parse(stored);
-    const { generation, pieces } = parsed as Partial<Manifest>;
-    if (Number.isSafeInteger(generation) && Number.isSafeInteger(pieces) && generation! >= 0 && pieces! >= 0) {
-      return { generation: generation!, pieces: pieces! };
+    const { current, stale } = JSON.parse(stored) as Partial<Manifest>;
+    if ((current === null || isPieces(current)) && Array.isArray(stale) && stale.every(isPieces)) {
+      return { current, stale };
     }
   } catch {
     // An unreadable manifest is the same as none.
@@ -47,20 +58,15 @@ async function readManifest(name: string): Promise<Manifest | null> {
   return null;
 }
 
-async function deletePieces(name: string, manifest: Manifest): Promise<void> {
-  for (let piece = 0; piece < manifest.pieces; piece++) {
-    await SecureStore.deleteItemAsync(pieceKey(name, manifest.generation, piece), OPTIONS);
-  }
+async function writeManifest(name: string, manifest: Manifest): Promise<void> {
+  await SecureStore.setItemAsync(manifestKey(name), JSON.stringify(manifest), OPTIONS);
 }
 
-// A save that failed part-way leaves pieces no manifest names. They are
-// written in order, so whatever follows the last piece wanted is found by
-// reading on until one is missing.
-async function deletePiecesFrom(name: string, generation: number, first: number): Promise<void> {
-  for (let piece = first; ; piece++) {
-    const key = pieceKey(name, generation, piece);
-    if ((await SecureStore.getItemAsync(key, OPTIONS)) === null) return;
-    await SecureStore.deleteItemAsync(key, OPTIONS);
+async function deletePieces(name: string, sets: readonly Pieces[]): Promise<void> {
+  for (const { generation, pieces } of sets) {
+    for (let piece = 0; piece < pieces; piece++) {
+      await SecureStore.deleteItemAsync(pieceKey(name, generation, piece), OPTIONS);
+    }
   }
 }
 
@@ -84,35 +90,38 @@ function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
 
 /**
  * Saves a device's exported state under `name`. The new pieces are written
- * beside the old ones and the manifest last, so a save cut short leaves the
- * state saved before it readable.
+ * beside the old ones and only then made current, so a save cut short leaves
+ * the state saved before it readable.
  */
 export async function saveState(name: string, state: Uint8Array): Promise<void> {
   return inTurn(name, async () => {
-    const previous = await readManifest(name);
+    const previous = (await readManifest(name)) ?? { current: null, stale: [] };
+    const known = previous.current ? [previous.current, ...previous.stale] : previous.stale;
     const text = toBase64(state);
-    const next: Manifest = {
-      generation: previous ? previous.generation + 1 : 0,
+    const next: Pieces = {
+      generation: known.reduce((highest, set) => Math.max(highest, set.generation), -1) + 1,
       pieces: Math.ceil(text.length / PIECE_LENGTH),
     };
+    await writeManifest(name, { current: previous.current, stale: [...previous.stale, next] });
     for (let piece = 0; piece < next.pieces; piece++) {
       const part = text.slice(piece * PIECE_LENGTH, (piece + 1) * PIECE_LENGTH);
       await SecureStore.setItemAsync(pieceKey(name, next.generation, piece), part, OPTIONS);
     }
-    await SecureStore.setItemAsync(manifestKey(name), JSON.stringify(next), OPTIONS);
-    if (previous) await deletePieces(name, previous);
-    await deletePiecesFrom(name, next.generation, next.pieces);
+    await writeManifest(name, { current: next, stale: known });
+    if (known.length === 0) return;
+    await deletePieces(name, known);
+    await writeManifest(name, { current: next, stale: [] });
   });
 }
 
 /** The state saved under `name`, or null when none is saved or a piece of it is missing. */
 export async function loadState(name: string): Promise<Uint8Array | null> {
   return inTurn(name, async () => {
-    const manifest = await readManifest(name);
-    if (!manifest) return null;
+    const current = (await readManifest(name))?.current;
+    if (!current) return null;
     let text = "";
-    for (let piece = 0; piece < manifest.pieces; piece++) {
-      const part = await SecureStore.getItemAsync(pieceKey(name, manifest.generation, piece), OPTIONS);
+    for (let piece = 0; piece < current.pieces; piece++) {
+      const part = await SecureStore.getItemAsync(pieceKey(name, current.generation, piece), OPTIONS);
       if (part === null) return null;
       text += part;
     }
@@ -124,12 +133,12 @@ export async function loadState(name: string): Promise<Uint8Array | null> {
 export async function deleteState(name: string): Promise<void> {
   return inTurn(name, async () => {
     const manifest = await readManifest(name);
-    if (!manifest) return deletePiecesFrom(name, 0, 0);
-    // The manifest goes last: it is what tells a second try, after a delete
-    // that was cut short, which pieces are still there.
-    await deletePieces(name, manifest);
-    await deletePiecesFrom(name, manifest.generation, manifest.pieces);
-    await deletePiecesFrom(name, manifest.generation + 1, 0);
+    if (!manifest) return;
+    const sets = manifest.current ? [manifest.current, ...manifest.stale] : manifest.stale;
+    // The state stops being readable before its pieces go, and the manifest
+    // goes last: it is what tells a second try which pieces are still there.
+    if (manifest.current) await writeManifest(name, { current: null, stale: sets });
+    await deletePieces(name, sets);
     await SecureStore.deleteItemAsync(manifestKey(name), OPTIONS);
   });
 }

@@ -58,10 +58,12 @@ The app build never compiles Rust. After a change under `rust/`:
    `docs/design/MESSAGES-ENCRYPTION.md` says why.
 2. Push. The `Mobile MLS binaries` workflow builds all five targets and
    uploads them as the `two42-mls-ios` and `two42-mls-android` artifacts.
-3. Replace `ios/Frameworks/`, `android/src/main/jniLibs/` and `checksums.txt`
-   with the artifacts' (`gh run download <run> -n two42-mls-ios`, then
-   `-n two42-mls-android`; join the two `checksums.txt` with
-   `./write-checksums.sh`) and commit them.
+3. Download each artifact into an empty folder of its own, since both carry
+   a `checksums.txt` and `gh` refuses to write over a file:
+   `gh run download <run> -n two42-mls-ios --dir <ios folder>` and
+   `gh run download <run> -n two42-mls-android --dir <android folder>`.
+   Replace `ios/Frameworks/` and `android/src/main/jniLibs/` with the copies
+   in those folders, run `./write-checksums.sh` and commit the result.
 
 `./build-ios.sh` (needs Xcode) and `./build-android.sh` (needs the Android NDK)
 do the same build on a Mac, for trying a change before pushing. `rustup` is

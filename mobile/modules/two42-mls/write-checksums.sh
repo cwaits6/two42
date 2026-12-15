@@ -4,11 +4,19 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-{
-  find ios/Frameworks android/src/main/jniLibs -type f \( -name '*.a' -o -name '*.so' \) 2>/dev/null |
+roots=()
+for root in ios/Frameworks android/src/main/jniLibs; do
+  if [ -d "$root" ]; then roots+=("$root"); fi
+done
+
+# Written beside the file and moved over it, so a failure leaves the old one.
+trap 'rm -f checksums.txt.new' EXIT
+if [ "${#roots[@]}" -gt 0 ]; then
+  find "${roots[@]}" -type f \( -name '*.a' -o -name '*.so' \) |
     LC_ALL=C sort |
     while read -r file; do
       digest=$(shasum -a 256 "$file" | cut -d ' ' -f 1)
       printf '%s  %s\n' "$digest" "$file"
     done
-} >checksums.txt
+fi >checksums.txt.new
+mv checksums.txt.new checksums.txt

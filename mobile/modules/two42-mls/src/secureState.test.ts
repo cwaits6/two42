@@ -113,6 +113,30 @@ it("finishes a delete that was cut short when it is tried again", async () => {
   expect(mockItems.size).toBe(0);
 });
 
+it("deletes a replaced state whose clean-up was cut short", async () => {
+  await saveState("member", state(5_000, 31));
+  const second = state(100, 17);
+  mockFailDeleteOn = ".0.1";
+  await expect(saveState("member", second)).rejects.toThrow("keychain delete failed");
+  mockFailDeleteOn = null;
+  expect(await loadState("member")).toEqual(second);
+
+  await deleteState("member");
+  expect(mockItems.size).toBe(0);
+});
+
+it("finishes deleting an unfinished save after the delete was itself cut short", async () => {
+  mockFailOn = ".0.3";
+  await expect(saveState("member", state(9_000, 17))).rejects.toThrow("keychain write failed");
+  mockFailOn = null;
+  mockFailDeleteOn = ".0.1";
+  await expect(deleteState("member")).rejects.toThrow("keychain delete failed");
+  mockFailDeleteOn = null;
+
+  await deleteState("member");
+  expect(mockItems.size).toBe(0);
+});
+
 it("runs calls for one name one at a time", async () => {
   const first = state(9_000, 31);
   const second = state(5_000, 17);

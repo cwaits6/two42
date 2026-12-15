@@ -109,9 +109,10 @@ written to a plain file or to AsyncStorage.
   backup or to a new phone. A restored copy would be a second phone running
   the same MLS state, which breaks the group for both. A new phone is a new
   device: it makes its own keys and is added to each conversation.
-- **Small items.** The blob is split into items of 1,800 characters with a
-  manifest written last, so a save that is cut short leaves the previous
-  state readable.
+- **Small items.** The blob is split into items of 1,800 characters, and a
+  manifest names the current set and every set still to be deleted, so a
+  save that is cut short leaves the previous state readable and a later
+  save or delete removes what it left.
 - **Reinstall.** iOS keeps keychain items when an app is deleted, so a
   reinstall can find an old state; Android does not. The foundation has to
   decide whether a reinstall reuses it or starts a new device.
