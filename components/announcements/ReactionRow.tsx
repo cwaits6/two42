@@ -91,7 +91,7 @@ export function ReactionRow({
             <DialogDescription className="sr-only">Search or scroll, then choose one.</DialogDescription>
           </DialogHeader>
           <PickerBoundary>
-            <Suspense fallback={<p className="h-96 text-base text-muted-foreground">Loading…</p>}>
+            <Suspense fallback={<p className="h-96 max-h-[calc(100dvh-8rem)] text-base text-muted-foreground">Loading…</p>}>
               <EmojiPicker
                 onSelect={(emoji) => {
                   setPicking(false);

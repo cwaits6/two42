@@ -173,7 +173,8 @@ export function AnnouncementResponses({
               submittingLabel="Saving…"
               onPost={async (body) => {
                 const ok = await saveComment(c, body);
-                if (ok) setEditing(null);
+                // Another comment's editor may have opened while this one saved.
+                if (ok) setEditing((current) => (current === c.id ? null : current));
                 return ok;
               }}
               onCancel={() => setEditing(null)}

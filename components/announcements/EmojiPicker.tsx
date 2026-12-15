@@ -10,7 +10,8 @@ export default function EmojiPicker({ onSelect }: { onSelect: (emoji: string) =>
       columns={7}
       emojibaseUrl="/emoji-data"
       onEmojiSelect={({ emoji }) => onSelect(emoji)}
-      className="flex h-96 w-full flex-col"
+      // The cap keeps the dialog's title and close button on a short landscape screen.
+      className="flex h-96 max-h-[calc(100dvh-8rem)] w-full flex-col"
     >
       <Picker.Search
         aria-label="Search emoji"
