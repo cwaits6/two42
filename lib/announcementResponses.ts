@@ -16,7 +16,7 @@ const ONE_EMOJI = new RegExp(
     // A keycap.
     "|[#*0-9]\\uFE0F?\\u20E3" +
     // A pictograph, its variation or skin tone or subdivision tags, and any joined to it.
-    `|${PICTOGRAPH}(?:\\uFE0F|${SKIN_TONE}|[\\u{E0020}-\\u{E007F}]+)*` +
+    `|${PICTOGRAPH}(?:\\uFE0F|${SKIN_TONE}|[\\u{E0020}-\\u{E007F}])*` +
     `(?:\\u200D${PICTOGRAPH}(?:\\uFE0F|${SKIN_TONE})*)*` +
     ")$",
   "u",

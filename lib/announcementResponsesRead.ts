@@ -69,7 +69,7 @@ export async function readAnnouncementResponses(
     ]);
     const error = reactionRead.error ?? commentRead.error;
     if (error) {
-      logError("Failed to load", error, { step: "announcement responses" });
+      logError("Failed to load", error, { step: "announcement_responses" });
       return null;
     }
     reactions.push(...(reactionRead.data ?? []));
@@ -86,7 +86,7 @@ export async function readAnnouncementResponses(
       .in("id", ids)
       .returns<Array<NameParts & { id: string }>>();
     if (error) {
-      logError("Failed to load", error, { step: "announcement response names" });
+      logError("Failed to load", error, { step: "announcement_response_names" });
       return null;
     }
     for (const person of data ?? []) if (hasName(person)) names.set(person.id, displayName(person));
@@ -128,7 +128,7 @@ export async function loadAnnouncementResponses(announcementIds: readonly string
     .eq("id", user.id)
     .maybeSingle();
   if (error || !profile) {
-    if (error) logError("Failed to load", error, { step: "announcement responses viewer" });
+    if (error) logError("Failed to load", error, { step: "announcement_responses_viewer" });
     return null;
   }
   const byAnnouncement = await readAnnouncementResponses(supabase, profile.org_id, user.id, announcementIds);

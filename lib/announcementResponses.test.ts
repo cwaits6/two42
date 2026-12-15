@@ -20,6 +20,10 @@ describe("singleEmoji", () => {
     expect(singleEmoji(text)).toBeNull();
   });
 
+  it("refuses a long run of tag characters followed by text without stalling", () => {
+    expect(singleEmoji(`🎉${"\u{E0061}".repeat(60)}x`)).toBeNull();
+  });
+
   it("refuses a joined sequence longer than the database holds", () => {
     expect(singleEmoji(Array(9).fill("👩").join("‍"))).toBeNull();
   });

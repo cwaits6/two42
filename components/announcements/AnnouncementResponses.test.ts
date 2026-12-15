@@ -44,7 +44,7 @@ describe("AnnouncementResponses", () => {
   });
 
   it("shows no total when nobody has reacted", () => {
-    expect(render(false, { reactions: [], comments: [] })).not.toContain("reaction<");
+    expect(render(false, { reactions: [], comments: [] })).not.toMatch(/\d reactions?/);
   });
 
   it("lets a member edit and delete only their own comment", () => {
