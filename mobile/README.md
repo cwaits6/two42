@@ -49,6 +49,11 @@ for approval, and About pages for Group A and Group B. Only the
 simulator checks in CI use it, and
 `app.config.ts` refuses it in any EAS build.
 
+`EXPO_PUBLIC_NO_KEYCHAIN=1` marks the unsigned iOS simulator builds (CI and
+`npm run ios:check`), which have no keychain. Only there may the encryption
+check report its secure storage step as unavailable; in any other build a
+failed keychain write fails the check.
+
 The Expo project id (`@two42/two42`) is written in `app.config.ts`; it is not
 a secret, and push tokens and every `eas` command read it from there.
 

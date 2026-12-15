@@ -138,7 +138,7 @@ async function exchange(): Promise<void> {
 
 const ROUNDS = 5;
 
-async function fiftyMembers(measurements: Partial<Measurements>): Promise<void> {
+async function fiftyMembers(measurements: Partial<Measurements>, noKeychain: boolean): Promise<void> {
   const group = bytes("check-fifty");
   await withDevices(async (create) => {
     const [devices, buildGroupMs] = await timed(() => groupOf(create, group, 50, "fifty"));
@@ -174,7 +174,12 @@ async function fiftyMembers(measurements: Partial<Measurements>): Promise<void> 
       send.push(sent[1]);
       measurements.messageBytes = sent[0].length;
       const opened = await timed(() => processMessage(devices[1], group, sent[0]));
-      expect(opened[0].plaintext.length === plaintext.length, "a member did not open the message");
+      expect(
+        opened[0].kind === "application" &&
+          opened[0].plaintext.length === plaintext.length &&
+          opened[0].plaintext.every((byte, at) => byte === plaintext[at]),
+        "a member did not open the message",
+      );
       open.push(opened[1]);
       expect(await failsToOpen(newcomer, group, sent[0]), "a removed member opened a later message");
       for (const device of [devices[0], ...devices.slice(2, 7), ...devices.slice(8)]) {
@@ -203,23 +208,29 @@ async function fiftyMembers(measurements: Partial<Measurements>): Promise<void> 
     } finally {
       await closeDevice(restored);
     }
-    await keepInSecureStorage(state, measurements);
+    await keepInSecureStorage(state, measurements, noKeychain);
   });
 }
 
 /**
- * Through the keychain and back. The CI simulator build is unsigned, and iOS
- * gives an unsigned app no keychain: there the first write fails, and the
- * report says secure storage was unavailable instead of failing the run.
+ * Through the keychain and back. iOS gives an unsigned app no keychain, so in
+ * the unsigned simulator build alone a failed first write is reported as
+ * secure storage unavailable; in any other build it fails the scenario.
  */
-async function keepInSecureStorage(state: Uint8Array, measurements: Partial<Measurements>): Promise<void> {
-  try {
-    await saveState("check-probe", new Uint8Array([1]));
-  } catch {
-    measurements.secureStorage = 0;
-    return;
+async function keepInSecureStorage(
+  state: Uint8Array,
+  measurements: Partial<Measurements>,
+  noKeychain: boolean,
+): Promise<void> {
+  if (noKeychain) {
+    try {
+      await saveState("check-probe", new Uint8Array([1]));
+    } catch {
+      measurements.secureStorage = 0;
+      return;
+    }
+    await deleteState("check-probe");
   }
-  await deleteState("check-probe");
   const [, saveStateMs] = await timed(() => saveState("check", state));
   const [loaded, loadStateMs] = await timed(() => loadState("check"));
   await deleteState("check");
@@ -305,8 +316,12 @@ async function secondDevice(measurements: Partial<Measurements>): Promise<void> 
   });
 }
 
-/** Runs every scenario. A failure is reported by its fixed description, never with message bytes. */
-export async function runScenarios(): Promise<Report> {
+/**
+ * Runs every scenario. A failure is reported by its fixed description, never
+ * with message bytes. `noKeychain` is true only in a build known to have no
+ * keychain, where the secure storage step may report itself unavailable.
+ */
+export async function runScenarios({ noKeychain }: { noKeychain: boolean }): Promise<Report> {
   const measurements: Partial<Measurements> = {};
   const scenarios: ScenarioResult[] = [];
   const run = async (name: string, work: () => Promise<void>) => {
@@ -318,7 +333,7 @@ export async function runScenarios(): Promise<Report> {
     }
   };
   await run("Two devices exchange messages; a changed one fails", exchange);
-  await run("A 50-member group adds, removes and sends", () => fiftyMembers(measurements));
+  await run("A 50-member group adds, removes and sends", () => fiftyMembers(measurements, noKeychain));
   await run("An offline device catches up in order", () => offlineCatchUp(measurements));
   await run("A second device of one person joins as a member", () => secondDevice(measurements));
   return { passed: scenarios.every((scenario) => scenario.passed), scenarios, measurements };

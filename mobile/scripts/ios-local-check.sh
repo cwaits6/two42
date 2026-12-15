@@ -68,6 +68,7 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-120000}
 # fingerprint and compiled into the JavaScript. The Supabase values are never
 # called in demo mode.
 export EXPO_PUBLIC_DEMO_MODE=1
+export EXPO_PUBLIC_NO_KEYCHAIN=1
 export EXPO_PUBLIC_SUPABASE_URL=https://example.supabase.co
 export EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder
 export EXPO_PUBLIC_API_URL=https://two42.io

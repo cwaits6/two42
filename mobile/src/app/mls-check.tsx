@@ -1,12 +1,37 @@
 import { File, Paths } from "expo-file-system";
 import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
+import { Platform } from "react-native";
 
-import { DEMO_MODE } from "@/config";
+import { DEMO_MODE, NO_KEYCHAIN } from "@/config";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 import { runScenarios, type Report } from "../../modules/two42-mls/src/scenarios";
+
+// Two runs at once would share the scenarios' saved state and fail each
+// other, so a screen opened while a run is going waits for that run.
+let inFlight: Promise<Report> | null = null;
+
+function runOnce(): Promise<Report> {
+  inFlight ??= runScenarios({ noKeychain: NO_KEYCHAIN && Platform.OS === "ios" })
+    .catch((): Report => ({ passed: false, scenarios: [{ name: "The module loads", passed: false }], measurements: {} }))
+    .then((result) => {
+      try {
+        // Read back with `xcrun simctl get_app_container` when measuring.
+        const file = new File(Paths.document, "mls-check.json");
+        if (!file.exists) file.create();
+        file.write(JSON.stringify(result));
+      } catch {
+        // The screen still shows the result.
+      }
+      return result;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
+}
 
 /**
  * Test-only: runs the encryption module's scenarios on this device for the
@@ -19,19 +44,9 @@ export default function MlsCheckScreen() {
   useEffect(() => {
     if (!DEMO_MODE) return;
     let current = true;
-    void runScenarios()
-      .catch((): Report => ({ passed: false, scenarios: [{ name: "The module loads", passed: false }], measurements: {} }))
-      .then((result) => {
-        try {
-          // Read back with `xcrun simctl get_app_container` when measuring.
-          const file = new File(Paths.document, "mls-check.json");
-          if (!file.exists) file.create();
-          file.write(JSON.stringify(result));
-        } catch {
-          // The screen still shows the result.
-        }
-        if (current) setReport(result);
-      });
+    void runOnce().then((result) => {
+      if (current) setReport(result);
+    });
     return () => {
       current = false;
     };
