@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["Two42MlsModule"]
+  },
+  "android": {
+    "modules": ["app.two42.mls.Two42MlsModule"]
+  }
+}

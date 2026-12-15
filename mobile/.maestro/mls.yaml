@@ -1,0 +1,27 @@
+# Opens the demo build's test-only encryption check, which runs the OpenMLS
+# module's scenarios on the device: two devices exchanging messages and a
+# changed one failing, a 50-member group, an offline device catching up, and
+# a second device of one person. Needs no sign-in. SHOT names the screenshot.
+appId: app.two42.mobile
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-email"
+    timeout: 60000
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "two42://mls-check"
+- extendedWaitUntil:
+    visible:
+      id: "mls-check-result"
+    timeout: 240000
+- takeScreenshot: ${SHOT}-1-result
+- assertVisible: "All scenarios passed"
+- assertVisible: "Passed: Two devices exchange messages; a changed one fails"
+- assertVisible: "Passed: A 50-member group adds, removes and sends"
+- assertVisible: "Passed: An offline device catches up in order"
+- assertVisible: "Passed: A second device of one person joins as a member"
