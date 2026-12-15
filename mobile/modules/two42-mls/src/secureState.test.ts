@@ -5,12 +5,14 @@ import { deleteState, loadState, saveState } from "./secureState";
 const mockItems = new Map<string, string>();
 let mockFailOn: string | null = null;
 let mockFailDeleteOn: string | null = null;
+let mockWritesBeforeFailure: number | null = null;
 
 jest.mock("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 7,
   getItemAsync: jest.fn(async (key: string) => mockItems.get(key) ?? null),
   setItemAsync: jest.fn(async (key: string, value: string) => {
     if (mockFailOn !== null && key.includes(mockFailOn)) throw new Error("keychain write failed");
+    if (mockWritesBeforeFailure !== null && mockWritesBeforeFailure-- === 0) throw new Error("keychain write failed");
     mockItems.set(key, value);
   }),
   deleteItemAsync: jest.fn(async (key: string) => {
@@ -25,6 +27,7 @@ beforeEach(() => {
   mockItems.clear();
   mockFailOn = null;
   mockFailDeleteOn = null;
+  mockWritesBeforeFailure = null;
   jest.clearAllMocks();
 });
 
@@ -71,6 +74,20 @@ it("still reads the state saved before a save that was cut short", async () => {
   const third = state(7_000, 5);
   await saveState("member", third);
   expect(await loadState("member")).toEqual(third);
+});
+
+it("rejects a save when any write up to the one that makes it current is refused, and keeps the state before it", async () => {
+  const first = state(100, 31);
+  // A replacing save of one piece writes the manifest, the piece, then the manifest that makes it current.
+  for (const refused of [0, 1, 2]) {
+    mockItems.clear();
+    await saveState("member", first);
+    mockWritesBeforeFailure = refused;
+    await expect(saveState("member", state(100, 17))).rejects.toThrow("keychain write failed");
+    expect(mockWritesBeforeFailure).toBe(-1);
+    mockWritesBeforeFailure = null;
+    expect(await loadState("member")).toEqual(first);
+  }
 });
 
 it("leaves nothing behind after a save that was cut short", async () => {
