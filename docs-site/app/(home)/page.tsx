@@ -6,11 +6,11 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = { alternates: { canonical: '/' } };
 
-export default function HomePage() {
+export default async function HomePage() {
   const page = source.getPage([]);
   if (!page) notFound();
 
-  const MDX = page.data.body;
+  const { body: MDX } = await page.data.load();
 
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-12 sm:px-6 lg:px-8">

@@ -80,9 +80,9 @@ export async function DocView({ segment, slug }: { segment?: string; slug?: stri
 
   if (doc.kind === 'current') {
     const { page } = doc;
-    const MDX = page.data.body;
+    const { body: MDX, toc } = await page.data.load();
     return (
-      <DocsPage toc={page.data.toc} full={page.data.full} footer={{ children: <SiteFooter /> }}>
+      <DocsPage toc={toc} full={page.data.full} footer={{ children: <SiteFooter /> }}>
         <DocsTitle>{page.data.title}</DocsTitle>
         <DocsDescription>{page.data.description}</DocsDescription>
         <DocsBody>
