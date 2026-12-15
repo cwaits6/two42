@@ -833,3 +833,10 @@ npx expo-doctor
 Then read that SDK's changelog for breaking changes, rebuild the native
 modules under `modules/` and run their checks, and run
 `npm run ios:check -- all`.
+
+The `ios` and `android` folders are generated for the SDK they were made with,
+so regenerate any that exist before the next local build:
+
+```bash
+EXPO_PUBLIC_APP_VARIANT=development npx expo prebuild --clean
+```
