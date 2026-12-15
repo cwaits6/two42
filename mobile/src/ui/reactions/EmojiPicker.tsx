@@ -166,7 +166,8 @@ function Sheet({
             keyExtractor={(item) => item.emoji}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            initialNumToRender={columns * 10}
+            // Counted in rows, not cells.
+            initialNumToRender={10}
             getItemLayout={(_, index) => ({ length: size, offset: size * index, index })}
             contentContainerStyle={styles.cells}
             ListHeaderComponent={

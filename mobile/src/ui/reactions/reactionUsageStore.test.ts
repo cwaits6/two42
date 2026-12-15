@@ -92,4 +92,22 @@ describe("most-used emoji kept on the phone", () => {
     expect((await usage.load("ben"))[0]).toBe("🔥");
     expect(Object.keys(storage.values)).toEqual(["two42.reactions.ben"]);
   });
+
+  it("does not bring a forgotten row back from a read that was still pending", async () => {
+    const storage = memory({ "two42.reactions.ann": JSON.stringify([["🎉", 3, 1000]]) });
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    const getItem = storage.getItem;
+    storage.getItem = async (key) => {
+      const value = await getItem(key);
+      await waiting;
+      return value;
+    };
+    const usage = createReactionUsage(storage, clock());
+    const loading = usage.load("ann");
+    await usage.forget("ann");
+    release();
+    expect(await loading).toEqual(DEFAULTS);
+    expect(usage.held("ann")).toEqual(DEFAULTS);
+  });
 });

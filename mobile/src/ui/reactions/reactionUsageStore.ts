@@ -61,7 +61,8 @@ export function createReactionUsage(storage: KeyValueStorage, now: () => number 
     },
     forget(personId) {
       return inTurn(async () => {
-        known.delete(personId);
+        // Held as empty, not dropped: a read still pending would otherwise bring the saved row back.
+        known.set(personId, []);
         try {
           await storage.removeItem(usageKey(personId));
         } catch (error) {
