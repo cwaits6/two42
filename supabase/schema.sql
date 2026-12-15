@@ -113,6 +113,22 @@ COMMENT ON FUNCTION "public"."admin_member_emails"() IS 'Every profile id and ad
 
 
 
+CREATE OR REPLACE FUNCTION "public"."announcement_comments_mark_edited"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.body is distinct from old.body then
+    new.edited_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."announcement_comments_mark_edited"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."app_current_org_id"() RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -8637,6 +8653,41 @@ COMMENT ON COLUMN "public"."access_requests"."group_id" IS 'The group an invite 
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."announcement_comment_push_sends" (
+    "comment_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "claimed_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "attempted_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."announcement_comment_push_sends" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."announcement_comment_push_sends" IS 'Which announcement comments the push job has claimed, so the announcement''s author gets one push per comment. Service key only.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."announcement_comments" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "announcement_id" "uuid" NOT NULL,
+    "author_id" "uuid" DEFAULT "auth"."uid"() NOT NULL,
+    "body" "text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "edited_at" timestamp with time zone,
+    CONSTRAINT "announcement_comments_body_check" CHECK ((("char_length"("body") <= 500) AND ("btrim"("body", ' 	
+'::"text") <> ''::"text")))
+);
+
+
+ALTER TABLE "public"."announcement_comments" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."announcement_comments" IS 'Comments on announcements. Read and added by whoever can read the announcement; edited by the writer only; deleted by the writer or by whoever manages the group''s announcements. Goes with its announcement and with its writer.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."announcement_push_sends" (
     "announcement_id" "uuid" NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -8646,6 +8697,24 @@ CREATE TABLE IF NOT EXISTS "public"."announcement_push_sends" (
 
 
 ALTER TABLE "public"."announcement_push_sends" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."announcement_reactions" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "announcement_id" "uuid" NOT NULL,
+    "profile_id" "uuid" DEFAULT "auth"."uid"() NOT NULL,
+    "emoji" "text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "announcement_reactions_emoji_check" CHECK (((("char_length"("emoji") >= 1) AND ("char_length"("emoji") <= 16)) AND ("octet_length"("emoji") <= 64)))
+);
+
+
+ALTER TABLE "public"."announcement_reactions" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."announcement_reactions" IS 'Emoji reactions to announcements, one per person per emoji. Read and added by whoever can read the announcement; removed only by the person who reacted. Goes with its announcement and with the person.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."announcements" (
@@ -10672,8 +10741,33 @@ ALTER TABLE ONLY "public"."access_requests"
 
 
 
+ALTER TABLE ONLY "public"."announcement_comment_push_sends"
+    ADD CONSTRAINT "announcement_comment_push_sends_pkey" PRIMARY KEY ("comment_id");
+
+
+
+ALTER TABLE ONLY "public"."announcement_comments"
+    ADD CONSTRAINT "announcement_comments_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."announcement_comments"
+    ADD CONSTRAINT "announcement_comments_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."announcement_push_sends"
     ADD CONSTRAINT "announcement_push_sends_pkey" PRIMARY KEY ("announcement_id");
+
+
+
+ALTER TABLE ONLY "public"."announcement_reactions"
+    ADD CONSTRAINT "announcement_reactions_one_per_person" UNIQUE ("announcement_id", "profile_id", "emoji");
+
+
+
+ALTER TABLE ONLY "public"."announcement_reactions"
+    ADD CONSTRAINT "announcement_reactions_pkey" PRIMARY KEY ("id");
 
 
 
@@ -11411,7 +11505,27 @@ CREATE INDEX "access_requests_org_id_idx" ON "public"."access_requests" USING "b
 
 
 
+CREATE INDEX "announcement_comment_push_sends_org_id_idx" ON "public"."announcement_comment_push_sends" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "announcement_comments_announcement_idx" ON "public"."announcement_comments" USING "btree" ("org_id", "announcement_id", "created_at");
+
+
+
+CREATE INDEX "announcement_comments_author_id_idx" ON "public"."announcement_comments" USING "btree" ("author_id");
+
+
+
 CREATE INDEX "announcement_push_sends_org_id_idx" ON "public"."announcement_push_sends" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "announcement_reactions_org_id_idx" ON "public"."announcement_reactions" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "announcement_reactions_profile_id_idx" ON "public"."announcement_reactions" USING "btree" ("profile_id");
 
 
 
@@ -12126,6 +12240,10 @@ CREATE OR REPLACE TRIGGER "access_requests_member_without_account_email_lock" BE
 
 
 
+CREATE OR REPLACE TRIGGER "announcement_comments_mark_edited" BEFORE UPDATE ON "public"."announcement_comments" FOR EACH ROW EXECUTE FUNCTION "public"."announcement_comments_mark_edited"();
+
+
+
 CREATE OR REPLACE TRIGGER "family_invites_member_without_account_email_lock" BEFORE INSERT OR UPDATE OF "invite_email" ON "public"."family_invites" FOR EACH ROW EXECUTE FUNCTION "public"."member_without_account_email_lock"();
 
 
@@ -12462,6 +12580,31 @@ ALTER TABLE ONLY "public"."access_requests"
 
 
 
+ALTER TABLE ONLY "public"."announcement_comment_push_sends"
+    ADD CONSTRAINT "announcement_comment_push_sends_comment_fkey" FOREIGN KEY ("comment_id", "org_id") REFERENCES "public"."announcement_comments"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_comment_push_sends"
+    ADD CONSTRAINT "announcement_comment_push_sends_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_comments"
+    ADD CONSTRAINT "announcement_comments_announcement_fkey" FOREIGN KEY ("announcement_id", "org_id") REFERENCES "public"."announcements"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_comments"
+    ADD CONSTRAINT "announcement_comments_author_fkey" FOREIGN KEY ("author_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_comments"
+    ADD CONSTRAINT "announcement_comments_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."announcement_push_sends"
     ADD CONSTRAINT "announcement_push_sends_announcement_fkey" FOREIGN KEY ("announcement_id", "org_id") REFERENCES "public"."announcements"("id", "org_id") ON DELETE CASCADE;
 
@@ -12469,6 +12612,21 @@ ALTER TABLE ONLY "public"."announcement_push_sends"
 
 ALTER TABLE ONLY "public"."announcement_push_sends"
     ADD CONSTRAINT "announcement_push_sends_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_reactions"
+    ADD CONSTRAINT "announcement_reactions_announcement_fkey" FOREIGN KEY ("announcement_id", "org_id") REFERENCES "public"."announcements"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_reactions"
+    ADD CONSTRAINT "announcement_reactions_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."announcement_reactions"
+    ADD CONSTRAINT "announcement_reactions_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -14197,6 +14355,14 @@ CREATE POLICY "Members can withdraw own prayer responses" ON "public"."prayer_re
 
 
 
+CREATE POLICY "Members edit their own comments" ON "public"."announcement_comments" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id")))))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id"))))));
+
+
+
 CREATE POLICY "Members mark their own notice seen" ON "public"."records_person_state" FOR UPDATE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("profile_id" = ( SELECT "auth"."uid"() AS "uid")))) WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("profile_id" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
@@ -14220,6 +14386,12 @@ CREATE POLICY "Members read the church's records settings" ON "public"."records_
 
 
 CREATE POLICY "Members read their own notice" ON "public"."records_person_state" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("profile_id" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
+CREATE POLICY "Members remove their own reactions" ON "public"."announcement_reactions" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_reactions"."announcement_id") AND ("a"."org_id" = "announcement_reactions"."org_id"))))));
 
 
 
@@ -14286,6 +14458,30 @@ CREATE POLICY "Profiles are visible per access rules" ON "public"."profiles" FOR
 CREATE POLICY "Readers of a request read its comments" ON "public"."prayer_comments" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."prayer_requests" "r"
   WHERE (("r"."id" = "prayer_comments"."request_id") AND ("r"."org_id" = "prayer_comments"."org_id")))) AND ((NOT "only_asker") OR ("writer_id" = ( SELECT "auth"."uid"() AS "uid")) OR ("public"."prayer_request_visible_author"("request_id") = ( SELECT "auth"."uid"() AS "uid")))));
+
+
+
+CREATE POLICY "Readers of an announcement add their own comments" ON "public"."announcement_comments" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id"))))));
+
+
+
+CREATE POLICY "Readers of an announcement add their own reactions" ON "public"."announcement_reactions" FOR INSERT TO "authenticated" WITH CHECK ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_reactions"."announcement_id") AND ("a"."org_id" = "announcement_reactions"."org_id"))))));
+
+
+
+CREATE POLICY "Readers of an announcement read its comments" ON "public"."announcement_comments" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id"))))));
+
+
+
+CREATE POLICY "Readers of an announcement read its reactions" ON "public"."announcement_reactions" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_reactions"."announcement_id") AND ("a"."org_id" = "announcement_reactions"."org_id"))))));
 
 
 
@@ -14391,13 +14587,28 @@ CREATE POLICY "Whoever started an add withdraws it" ON "public"."member_without_
 
 
 
+CREATE POLICY "Writers and announcement managers delete comments" ON "public"."announcement_comments" FOR DELETE TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
+   FROM "public"."announcements" "a"
+  WHERE (("a"."id" = "announcement_comments"."announcement_id") AND ("a"."org_id" = "announcement_comments"."org_id") AND (("announcement_comments"."author_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."has_group_permission"("a"."group_id", 'announcements'::"public"."group_permission")))))));
+
+
+
 ALTER TABLE "public"."about_page" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."access_requests" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."announcement_comment_push_sends" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."announcement_comments" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."announcement_push_sends" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."announcement_reactions" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."announcements" ENABLE ROW LEVEL SECURITY;
@@ -14489,7 +14700,19 @@ CREATE POLICY "org isolation" ON "public"."access_requests" AS RESTRICTIVE TO "a
 
 
 
+CREATE POLICY "org isolation" ON "public"."announcement_comment_push_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."announcement_comments" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."announcement_push_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."announcement_reactions" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -15016,6 +15239,11 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."admin_member_emails"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."admin_member_emails"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."announcement_comments_mark_edited"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."announcement_comments_mark_edited"() TO "service_role";
 
 
 
@@ -16066,7 +16294,37 @@ GRANT ALL ON TABLE "public"."access_requests" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."announcement_comment_push_sends" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."announcement_comments" TO "service_role";
+GRANT SELECT,DELETE ON TABLE "public"."announcement_comments" TO "authenticated";
+
+
+
+GRANT INSERT("announcement_id") ON TABLE "public"."announcement_comments" TO "authenticated";
+
+
+
+GRANT INSERT("body"),UPDATE("body") ON TABLE "public"."announcement_comments" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."announcement_push_sends" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."announcement_reactions" TO "service_role";
+GRANT SELECT,DELETE ON TABLE "public"."announcement_reactions" TO "authenticated";
+
+
+
+GRANT INSERT("announcement_id") ON TABLE "public"."announcement_reactions" TO "authenticated";
+
+
+
+GRANT INSERT("emoji") ON TABLE "public"."announcement_reactions" TO "authenticated";
 
 
 
