@@ -64,8 +64,11 @@ jobs:
         run: cargo test --locked
 
       # The cost of a 50-member group on the runner, for the run's summary.
+      # Named so the step runs with pipefail: a failed test run fails the step
+      # even when grep found its lines.
       - name: Measurements
         working-directory: mobile/modules/two42-mls/rust
+        shell: bash
         run: |
           {
             echo '### A 50-member group on this runner'

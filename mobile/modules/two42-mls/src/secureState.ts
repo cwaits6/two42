@@ -125,9 +125,11 @@ export async function deleteState(name: string): Promise<void> {
   return inTurn(name, async () => {
     const manifest = await readManifest(name);
     if (!manifest) return deletePiecesFrom(name, 0, 0);
-    await SecureStore.deleteItemAsync(manifestKey(name), OPTIONS);
+    // The manifest goes last: it is what tells a second try, after a delete
+    // that was cut short, which pieces are still there.
     await deletePieces(name, manifest);
     await deletePiecesFrom(name, manifest.generation, manifest.pieces);
     await deletePiecesFrom(name, manifest.generation + 1, 0);
+    await SecureStore.deleteItemAsync(manifestKey(name), OPTIONS);
   });
 }

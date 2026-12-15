@@ -4,6 +4,7 @@ import { deleteState, loadState, saveState } from "./secureState";
 
 const mockItems = new Map<string, string>();
 let mockFailOn: string | null = null;
+let mockFailDeleteOn: string | null = null;
 
 jest.mock("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 7,
@@ -13,6 +14,7 @@ jest.mock("expo-secure-store", () => ({
     mockItems.set(key, value);
   }),
   deleteItemAsync: jest.fn(async (key: string) => {
+    if (mockFailDeleteOn !== null && key.includes(mockFailDeleteOn)) throw new Error("keychain delete failed");
     mockItems.delete(key);
   }),
 }));
@@ -22,6 +24,7 @@ const state = (length: number, seed: number) => Uint8Array.from({ length }, (_, 
 beforeEach(() => {
   mockItems.clear();
   mockFailOn = null;
+  mockFailDeleteOn = null;
   jest.clearAllMocks();
 });
 
@@ -93,6 +96,19 @@ it("deletes the pieces of a save that was cut short", async () => {
   mockFailOn = ".1.3";
   await expect(saveState("member", state(9_000, 17))).rejects.toThrow("keychain write failed");
   mockFailOn = null;
+  await deleteState("member");
+  expect(mockItems.size).toBe(0);
+});
+
+it("finishes a delete that was cut short when it is tried again", async () => {
+  await saveState("member", state(100, 31));
+  await saveState("member", state(9_000, 17));
+  mockFailDeleteOn = ".1.3";
+  await expect(deleteState("member")).rejects.toThrow("keychain delete failed");
+  mockFailDeleteOn = null;
+  expect(mockItems.size).toBeGreaterThan(0);
+  expect(await loadState("member")).toBeNull();
+
   await deleteState("member");
   expect(mockItems.size).toBe(0);
 });
