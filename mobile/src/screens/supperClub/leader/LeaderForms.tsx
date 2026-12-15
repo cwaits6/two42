@@ -1,4 +1,3 @@
-import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
@@ -11,6 +10,7 @@ import { useLoad } from "@/shared/useLoad";
 import { localToUTCISO } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
+import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -101,6 +101,7 @@ export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?
             </Text>
             <DatePicker
               testID="rotation-date-picker"
+              accessibilityLabel={dateId ? "New date and time" : "New date"}
               value={start}
               mode="datetime"
               display="inline"

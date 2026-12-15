@@ -1,7 +1,8 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import type { ChurchGroupRow } from "@/data/churchAdminGroups";
 import { useViewer } from "@/member/MemberContext";
@@ -116,7 +117,7 @@ function List() {
   );
 
   function openMenu(group: ChurchGroupRow) {
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: group.name, options: ["Manage leaders", "Cancel"], cancelButtonIndex: 1 },
       (index) => {
         if (index === 0) router.push(leadersHref(group.id));

@@ -1,6 +1,7 @@
 import { Stack, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { ActionSheetIOS, Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 
 import type { ManagedSeries } from "@/data/lessonWrites";
 import { useGroup } from "@/member/GroupContext";
@@ -41,7 +42,7 @@ export function ManageSeries() {
   const edit = (series: ManagedSeries) => router.push({ pathname: `${base}/series-form`, params: { id: series.id } } as Href);
 
   function openMenu(series: ManagedSeries) {
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: series.name, options: ["Add lesson", "Edit", "Cancel"], cancelButtonIndex: 2 },
       (chosen) => {
         if (chosen === 0) addLesson(series);

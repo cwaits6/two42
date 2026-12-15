@@ -1,4 +1,3 @@
-import { ColorPicker, Host } from "@expo/ui/swift-ui";
 import { Redirect, Stack, usePreventRemove, type Href } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, View, type TextInputInstance } from "react-native";
@@ -14,6 +13,7 @@ import { GROUP_REMINDER_ITEMS } from "@/shared/eventReminders";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
+import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
@@ -153,19 +153,16 @@ function DetailsForm({ details }: { details: GroupDetails }) {
           <Card style={styles.card}>
             <View style={styles.colorRow}>
               <LabelDot color={fields.color} />
-              <Host matchContents={{ vertical: true }} style={styles.picker}>
-                <ColorPicker
-                  label="Color"
-                  selection={fields.color}
-                  supportsOpacity={false}
-                  onSelectionChange={(value) => {
-                    const color = pickedColor(value);
-                    if (!color) return;
-                    setFields((held) => ({ ...held, color }));
-                    setErrors((held) => ({ ...held, color: undefined }));
-                  }}
-                />
-              </Host>
+              <ColorPickerField
+                style={styles.picker}
+                selection={fields.color}
+                onSelectionChange={(value) => {
+                  const color = pickedColor(value);
+                  if (!color) return;
+                  setFields((held) => ({ ...held, color }));
+                  setErrors((held) => ({ ...held, color: undefined }));
+                }}
+              />
             </View>
             {errors.color ? (
               <Text variant="caption" color={colors.danger} accessibilityRole="alert">

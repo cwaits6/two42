@@ -1,7 +1,8 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { useViewer } from "@/member/MemberContext";
@@ -161,7 +162,7 @@ function List() {
   const filtering = role !== "all" || status !== "all";
 
   function chooseRoleFilter() {
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: "Role", options: [...ROLE_FILTERS.map((f) => f.label), "Cancel"], cancelButtonIndex: ROLE_FILTERS.length },
       (index) => {
         const chosen = ROLE_FILTERS[index];
@@ -208,7 +209,7 @@ function List() {
         : []),
     ];
     if (choices.length === 0) return;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: row.name,
         options: [...choices.map((c) => c.label), "Cancel"],

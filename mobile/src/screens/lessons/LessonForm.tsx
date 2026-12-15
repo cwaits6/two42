@@ -1,4 +1,3 @@
-import DatePicker from "@expo/ui/community/datetime-picker";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
@@ -25,6 +24,7 @@ import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -266,6 +266,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
           {dateOn ? (
             <DatePicker
               testID="lesson-date"
+              accessibilityLabel="Date"
               value={keyDate(draft.lecture_date, new Date())}
               mode="date"
               display="inline"

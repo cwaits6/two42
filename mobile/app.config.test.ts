@@ -143,3 +143,60 @@ describe("the app version", () => {
     expect(built.version).toBe(release);
   });
 });
+
+describe("the Android app", () => {
+  type Android = {
+    adaptiveIcon?: { foregroundImage?: string; monochromeImage?: string; backgroundColor?: string };
+    permissions?: string[];
+    blockedPermissions?: string[];
+    googleServicesFile?: string;
+    versionCode?: number;
+  };
+  const android = () => (loadConfig({}).built as { android?: Android }).android ?? {};
+  const fs = jest.requireActual<typeof import("node:fs")>("node:fs");
+  const path = jest.requireActual<typeof import("node:path")>("node:path");
+
+  it("draws its icon from artwork in the repo, on Clay", () => {
+    const { adaptiveIcon } = android();
+    const { palette } = jest.requireActual<typeof import("./src/theme/palette")>("./src/theme/palette");
+    expect(adaptiveIcon?.backgroundColor).toBe(palette.light.clay);
+    for (const image of [adaptiveIcon?.foregroundImage, adaptiveIcon?.monochromeImage]) {
+      expect(image).toBeTruthy();
+      expect(fs.statSync(path.join(__dirname, image ?? "missing"), { throwIfNoEntry: false })?.isFile()).toBe(true);
+    }
+  });
+
+  it("asks for nothing the app doesn't use", () => {
+    const { permissions, blockedPermissions } = android();
+    expect(permissions).toBeUndefined();
+    expect(blockedPermissions).toEqual(
+      expect.arrayContaining([
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+      ]),
+    );
+    // Add to calendar asks for these.
+    expect(blockedPermissions).not.toContain("android.permission.READ_CALENDAR");
+    expect(blockedPermissions).not.toContain("android.permission.WRITE_CALENDAR");
+    expect(blockedPermissions).not.toContain("android.permission.POST_NOTIFICATIONS");
+  });
+
+  it("carries no push service file and leaves its build number to EAS", () => {
+    expect(android().googleServicesFile).toBeUndefined();
+    expect(android().versionCode).toBeUndefined();
+    const eas = JSON.parse(fs.readFileSync(path.join(__dirname, "eas.json"), "utf8"));
+    expect(eas.cli.appVersionSource).toBe("remote");
+    expect(eas.build.production.autoIncrement).toBe(true);
+  });
+
+  it("builds an installable file for testing and a bundle for the store", () => {
+    const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, "eas.json"), "utf8"));
+    expect(build.development.android.buildType).toBe("apk");
+    expect(build.preview.android.buildType).toBe("apk");
+    expect(build.production.android.buildType).toBe("app-bundle");
+  });
+});

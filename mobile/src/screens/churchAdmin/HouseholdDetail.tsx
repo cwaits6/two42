@@ -1,7 +1,8 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { ListedPerson } from "@/data/churchHouseholdsBackend";
 import { useViewer } from "@/member/MemberContext";
@@ -145,7 +146,7 @@ export function HouseholdDetail({
     if (busy) return;
     // Someone who made an account is in the household through their profile, which removing this record leaves in place.
     const account = person.claimed_profile_id;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       {
         title: [person.first_name, person.last_name].filter(Boolean).join(" "),
         options: ["Edit", account ? "Edit member" : "Remove", "Cancel"],

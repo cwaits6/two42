@@ -1,9 +1,10 @@
-import { ActionSheetIOS, Alert } from "react-native";
+import { Alert } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import type { UserRole } from "@/data/types";
 import { failureMessage } from "@/shared/errorCopy";
 import { ROLE_OPTIONS, roleChangeCopy } from "@/shared/memberRoles";
+import { showActionSheet } from "@/ui/actionSheet";
 
 /** Asks with the web's words before a role is saved, then saves it; one mis-tap must not change anyone's access. */
 export function confirmRoleChange(
@@ -29,7 +30,7 @@ export function confirmRoleChange(
 
 /** The role choice: Member or Church admin, in a native menu. */
 export function chooseRole(name: string, current: UserRole, chosen: (role: UserRole) => void) {
-  ActionSheetIOS.showActionSheetWithOptions(
+  showActionSheet(
     {
       title: name,
       message: current === "pending" ? "Choose a role" : undefined,

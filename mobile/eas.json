@@ -10,6 +10,9 @@
       "ios": {
         "simulator": true
       },
+      "android": {
+        "buildType": "apk"
+      },
       "environment": "development",
       "env": {
         "EXPO_PUBLIC_APP_VARIANT": "development"
@@ -17,10 +20,16 @@
     },
     "preview": {
       "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
       "environment": "preview"
     },
     "production": {
       "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
       "environment": "production"
     }
   },

@@ -1,5 +1,5 @@
-import { ColorPicker, Host } from "@expo/ui/swift-ui";
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Icon } from "@/ui/Icon";
 import { useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
@@ -207,17 +207,15 @@ function TeamFields({
           <View style={styles.colorRow}>
             <TeamDot color={form.color} />
             {/* A color picked mid-save would be dropped when the save closes the form. */}
-            <Host matchContents={{ vertical: true }} style={styles.picker} pointerEvents={busy ? "none" : "auto"}>
-              <ColorPicker
-                label="Color"
-                selection={form.color || DEFAULT_TEAM_COLOR}
-                supportsOpacity={false}
-                onSelectionChange={(value) => {
-                  const color = pickedColor(value);
-                  if (color && !saving.current) set("color", color);
-                }}
-              />
-            </Host>
+            <ColorPickerField
+              style={styles.picker}
+              disabled={busy}
+              selection={form.color || DEFAULT_TEAM_COLOR}
+              onSelectionChange={(value) => {
+                const color = pickedColor(value);
+                if (color && !saving.current) set("color", color);
+              }}
+            />
           </View>
         </Card>
         <Card style={styles.group}>

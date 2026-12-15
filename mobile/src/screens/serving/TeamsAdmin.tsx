@@ -1,7 +1,8 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -88,7 +89,7 @@ export function TeamsAdmin() {
     options.push({ label: "Edit", run: () => edit(team) });
     if (index > 0) options.push({ label: "Move up", run: () => void move(read, index, -1) });
     if (index < read.teams.length - 1) options.push({ label: "Move down", run: () => void move(read, index, 1) });
-    ActionSheetIOS.showActionSheetWithOptions(
+    showActionSheet(
       { title: team.name, options: [...options.map((o) => o.label), "Cancel"], cancelButtonIndex: options.length },
       (chosen) => options[chosen]?.run(),
     );
