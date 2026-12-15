@@ -1,10 +1,15 @@
 ---
 title: Announcements
-description: Read a group's news, and add, schedule, edit and delete announcements as a leader or with Manage announcements.
+description: Read a group's news, react to it and comment on it, and add, schedule, edit and delete announcements as a leader or with Manage announcements.
 sources:
   - "app/g/[groupId]/announcements/**"
   - "components/announcements/**"
   - "lib/announcements.ts"
+  - "lib/announcementResponses.ts"
+  - "lib/announcementResponsesRead.ts"
+  - "components/comments/**"
+  - "app/emoji-data/**"
+  - "supabase/functions/_shared/announcement-comment-pushes.ts"
   - "supabase/functions/send-announcement-pushes/**"
   - "supabase/functions/_shared/announcement-pushes.ts"
   - "supabase/functions/_shared/announcement-text.ts"
@@ -14,6 +19,9 @@ sources:
   - "mobile/src/screens/AnnouncementDetail.tsx"
   - "mobile/src/screens/announcements/**"
   - "mobile/src/shared/announcements.ts"
+  - "mobile/src/shared/announcementResponses.ts"
+  - "mobile/src/data/announcementResponses.ts"
+  - "mobile/src/screens/CommentThread.tsx"
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/push/**"
 ---
@@ -23,6 +31,47 @@ sources:
 Select **Announcements** in the menu. The page lists the group's published announcements, newest first, each with its title, the date it was published, and its content.
 
 Recent announcements also show under **New in the group** on the group's [Home](/docs/use/group-home#new-in-the-group).
+
+## React to an announcement
+
+Under each announcement is a row of reactions: 👍 ❤️ 🙏 🎉 😂, any other emoji someone has used, and **+**.
+
+- Select an emoji to add your reaction. The number beside it is how many people chose it, and yours is outlined.
+- Select it again to take your reaction back.
+- Select **+** to choose any other emoji. Search by name, such as "party", or scroll the list.
+- Select the total, such as **3 reactions**, to see who reacted with each emoji.
+
+You can react with as many different emoji as you like, once each. Everyone in the group who can read the announcement sees the reactions and who left them.
+
+## Comment on an announcement
+
+1. Under the announcement, select **Comment**.
+2. Enter your comment under **Add a comment**. A comment holds up to 500 characters.
+3. Select **Post comment**.
+
+Comments show under the announcement, oldest first, each with its writer's name and when it was written. Everyone in the group who can read the announcement sees them. No email goes out for a comment.
+
+To change your own comment, select **Edit** on it, change the text and select **Save comment**. It then shows **Edited**. To delete it, select **Delete**, then **Delete comment**. A deleted comment can't be brought back.
+
+Whoever added the announcement gets a notification on their phone for each new comment from someone else, with the announcement's title and "New comment on your announcement", if they use the iPhone app with **Announcements** on under **Notifications**. The notification doesn't show the comment's text.
+
+## Delete someone else's comment
+
+Leaders of the group, and members a leader gives **Manage announcements**, see **Delete** on every comment on their group's announcements. Select **Delete**, then **Delete comment**. Only the person who wrote a comment can edit it.
+
+A leader of another group, and a church admin who isn't in the group, can't read the group's announcements, their reactions or their comments.
+
+## React and comment in the iPhone app
+
+Open an announcement in the app. Under its content are the same reactions and comments as on the web.
+
+- **React**: tap an emoji to add your reaction, and tap it again to take it back. Tap **+** for any other emoji: switch to the emoji keyboard, choose one under **Emoji** and tap **React**.
+- **Who reacted**: tap the total, such as **4 reactions**, to list the names beside each emoji. Tap it again to hide them.
+- **Comment**: write under **Add a comment** and tap **Post comment**.
+- **Edit** and **Delete** are on your own comments. **Edit** opens **Edit your comment**; tap **Save comment**. **Delete** asks first, and **Delete comment** removes it.
+- Leaders of the group, and members with **Manage announcements**, have **Delete** on every comment.
+
+If they can't be read, the app shows **Reactions and comments couldn't load.** with **Try again**.
 
 ## Get announcements by email
 

@@ -45,8 +45,8 @@ function setup() {
       { id: "m3", org_id: ORG, family_id: "f1", first_name: "Kid", claimed_profile_id: null },
     ],
     group_members: [
-      { org_id: ORG, profile_id: "ada", role: "leader", joined_at: "t", groups: { name: "Grace" } },
-      { org_id: ORG, profile_id: "ben", role: "member", joined_at: "t", groups: { name: "Bens" } },
+      { org_id: ORG, profile_id: "ada", group_id: "g-grace", role: "leader", joined_at: "t", groups: { name: "Grace" } },
+      { org_id: ORG, profile_id: "ben", group_id: "g-bens", role: "member", joined_at: "t", groups: { name: "Bens" } },
     ],
     team_members: [
       { org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t", teams: { name: "Set-up" } },
@@ -119,6 +119,17 @@ function setup() {
       comment("c4", "ben", "Bens hidden comment", "t5", { by: "hash" }),
       { ...comment("c5", "ada", "Other church comment", "t6", { by: "name" }), org_id: OTHER_ORG },
     ],
+    announcement_comments: [
+      { id: "ac1", org_id: ORG, author_id: "ada", body: "See you there", created_at: "t1", edited_at: null, announcements: { group_id: "g-grace", title: "Picnic", groups: { name: "Grace" } } },
+      { id: "ac2", org_id: ORG, author_id: "ada", body: "Bringing salad", created_at: "t2", edited_at: "t3", announcements: { group_id: "g-grace", title: "Picnic", groups: { name: "Grace" } } },
+      { id: "ac3", org_id: ORG, author_id: "ben", body: "Bens reply", created_at: "t2", edited_at: null, announcements: { group_id: "g-grace", title: "Picnic", groups: { name: "Grace" } } },
+      { id: "ac4", org_id: OTHER_ORG, author_id: "ada", body: "Other church reply", created_at: "t2", edited_at: null, announcements: { group_id: "g-far", title: "Far", groups: { name: "Far" } } },
+    ],
+    announcement_reactions: [
+      { id: "ar1", org_id: ORG, profile_id: "ada", emoji: "👍", created_at: "t1", announcements: { group_id: "g-grace", title: "Picnic", groups: { name: "Grace" } } },
+      { id: "ar2", org_id: ORG, profile_id: "ben", emoji: "🙏", created_at: "t1", announcements: { group_id: "g-grace", title: "Picnic", groups: { name: "Grace" } } },
+      { id: "ar3", org_id: OTHER_ORG, profile_id: "ada", emoji: "🎉", created_at: "t1", announcements: { group_id: "g-far", title: "Far", groups: { name: "Far" } } },
+    ],
   };
   const fake = fakeService(tables);
   createServiceClient.mockResolvedValue(fake.client);
@@ -183,6 +194,33 @@ describe("buildAccountExport", () => {
     const text = JSON.stringify(data);
     expect(text).not.toContain("Bens");
     expect(text).not.toContain("Other church comment");
+  });
+
+  it("includes their own comments on and reactions to announcements, newest first, and no one else's", async () => {
+    setup();
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.announcement_comments).toEqual([
+      { group: "Grace", announcement: "Picnic", body: "Bringing salad", posted_at: "t2", edited_at: "t3" },
+      { group: "Grace", announcement: "Picnic", body: "See you there", posted_at: "t1", edited_at: null },
+    ]);
+    expect(data?.announcement_reactions).toEqual([
+      { group: "Grace", announcement: "Picnic", emoji: "👍", reacted_at: "t1" },
+    ]);
+    const text = JSON.stringify(data);
+    for (const other of ["Bens reply", "Other church reply", "🙏", "🎉"]) expect(text).not.toContain(other);
+  });
+
+  it("leaves out the announcement and group of a group they have left, keeping their own words", async () => {
+    const { tables } = setup();
+    const left = { group_id: "g-old", title: "Retreat sign-ups", groups: { name: "Old group" } };
+    tables.announcement_comments.push({ id: "ac5", org_id: ORG, author_id: "ada", body: "Count me in", created_at: "t4", edited_at: null, announcements: left });
+    tables.announcement_reactions.push({ id: "ar4", org_id: ORG, profile_id: "ada", emoji: "🎈", created_at: "t2", announcements: left });
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.announcement_comments[0]).toEqual({ group: null, announcement: null, body: "Count me in", posted_at: "t4", edited_at: null });
+    expect(data?.announcement_reactions[0]).toEqual({ group: null, announcement: null, emoji: "🎈", reacted_at: "t2" });
+    expect(data?.announcement_reactions[1]).toMatchObject({ group: "Grace", announcement: "Picnic" });
+    const text = JSON.stringify(data);
+    for (const theirs of ["Retreat sign-ups", "Old group"]) expect(text).not.toContain(theirs);
   });
 
   it("finds their anonymous requests past the first page of the church's", async () => {
@@ -302,7 +340,7 @@ describe("buildAccountExport", () => {
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "serving_signup_attendees", "prayer_requests", "prayer_comments", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests"])(
+  it.each(["group_members", "team_members", "rsvps", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();

@@ -37,7 +37,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-11-27",
+  lastUpdated: "2026-12-11",
   sections: [
     {
       heading: "What this policy covers",
@@ -66,6 +66,7 @@ export const PRIVACY: LegalDocument = {
           "Your groups and teams, your role in each, any labels a leader gives you in a group, your RSVPs and your serving turns.",
           "If you sign up for a group's Supper club: who you signed up with, whether you can host and how many seats, the address for the suppers you host, pets, notes on getting in, whether kids are welcome, dates you can't host, your allergies and food needs, your table, what you're asked to bring, and your Going or Not going for each supper. You can turn off Supper club emails in Settings.",
           "Prayer requests you post, by name or anonymous, the requests you say you are praying for, and comments you add to a request. The text of a request or a comment is stored encrypted. An anonymous request, or a comment with your name hidden, stores no author, only a code the app uses to recognize it as yours.",
+          "Comments you add to an announcement and the emoji you react to it with. These are stored as written, not encrypted.",
           "What leaders add for a group: events, announcements, lessons, the group's about page, and funds with their payment handles, such as a Venmo or PayPal name. two42 does not process payments; a gift happens in the payment app.",
           "Requests to join the church or a group, invitations, and feedback you send.",
           "If your church connects the software it keeps its records in, such as Rock RMS: which person in your church's records is you, once a church admin confirms it, and the key the church uses to reach its records, stored encrypted. To suggest a match, two42 reads names, email addresses and birthdays from your church's records and keeps none of them. two42 writes to your church's records only as described next.",
@@ -93,6 +94,7 @@ export const PRIVACY: LegalDocument = {
           "A leader can make a group private, so members who aren't in it can't find it.",
           "A prayer request posted by name shows the author to group members who can see that person in the directory, and to church admins and the author's household who are in the group. An anonymous request shows no author in the app to anyone but the author: not to other members, leaders or church admins. A leader can edit or delete any prayer request in their group, without learning who wrote an anonymous one.",
           "A comment on a prayer request is seen by everyone who can see the request, or, if you choose, only by you and the person who posted the request. With your name hidden, a comment shows no name to anyone: not to other members, leaders or church admins. You, the person who posted the request, and the group's leaders can delete a comment.",
+          "A comment on an announcement, and a reaction to one with your name beside it, is seen by everyone in the group who can see the announcement. You can edit or delete your own comment and take back your own reaction; the group's leaders, and members they let manage announcements, can delete a comment.",
           "A Supper club sign-up is seen by the people in it, the group's leaders, and, once a leader publishes the tables, the people seated at the same table. The same goes for each person's Going or Not going for a supper.",
           "A host's address for the Supper club is seen by the host, the group's leaders, and the people seated at a table that host has a supper for, only once a leader publishes the tables. Allergies and food needs are seen by the people who signed up together, the group's leaders, and the host of each supper they are seated at. Being a church admin gives no extra access to the Supper club.",
           "Which of your details came from your church's records, and your church's value for each, is seen by you, church admins, and the household's primary or spouse, who can edit your profile. Everyone in your household sees where the household's anniversary, address and home phone came from. Children suggested from your church's records are seen only by the household's primary and spouse, and by no one while your church has suggesting children turned off. The household suggestions are seen only by church admins.",
@@ -134,10 +136,10 @@ export const PRIVACY: LegalDocument = {
       heading: "Your copy and your account",
       blocks: [
         `In Settings, under Your data, you can download a copy of your data. ${DOWNLOAD_COVERS} ${DOWNLOAD_LEAVES_OUT}`,
-        "You can delete your own prayer requests and comments at any time. You can change anything in your profile, and remove anything except your name and email address.",
+        "You can delete your own prayer requests and comments, and your comments on and reactions to announcements, at any time. You can change anything in your profile, and remove anything except your name and email address.",
         "You can delete your account from the same place, and a church admin can delete an account in their church. Deleting an account:",
         [
-          "Removes the profile, photo, sign-in, group and team memberships, RSVPs, serving turns, calendar links, Supper club replies, and prayer requests and comments, including anonymous ones.",
+          "Removes the profile, photo, sign-in, group and team memberships, RSVPs, serving turns, calendar links, Supper club replies, prayer requests and comments, including anonymous ones, and comments on and reactions to announcements.",
           "Removes the person from their Supper club sign-ups. A sign-up with no one else in it goes, with its address and food notes.",
           "Removes the household and the people listed in it, when no one else is left in it.",
           "Keeps announcements, events and lessons the person added, without their name, and feedback without a name.",

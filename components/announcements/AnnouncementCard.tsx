@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { SanitizedHtml } from "@/components/editor/SanitizedHtml";
 import { StaticBlockContent } from "@/components/editor/StaticBlockContent";
@@ -12,9 +13,11 @@ interface AnnouncementCardProps {
   timeZone: string;
   /** Present only for someone who may edit it. */
   editHref?: string;
+  /** Reactions and comments, shown under the body. */
+  children?: ReactNode;
 }
 
-export function AnnouncementCard({ announcement, timeZone, editHref }: AnnouncementCardProps) {
+export function AnnouncementCard({ announcement, timeZone, editHref, children }: AnnouncementCardProps) {
   const date = formatInZone(announcement.published_at || announcement.created_at, timeZone, {
     month: "long",
     day: "numeric",
@@ -57,6 +60,7 @@ export function AnnouncementCard({ announcement, timeZone, editHref }: Announcem
           />
         )}
       </div>
+      {children}
     </article>
   );
 }

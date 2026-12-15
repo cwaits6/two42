@@ -2,12 +2,14 @@
 //
 // Pushes each announcement, once, to the phones of its group's members who
 // have Announcements on, and queues its email to those with Email me
-// announcements on. Then sends what is due in queued_emails: those emails,
-// and any email Resend refused earlier for its quota. Scheduled as
+// announcements on. Pushes each new comment on an announcement, once, to the
+// person who wrote the announcement. Then sends what is due in queued_emails:
+// those emails, and any email Resend refused earlier for its quota. Scheduled as
 // "send-announcement-pushes" every 5 minutes by
 // supabase/migrations/20261218000000_push_devices.sql; the claim in
 // announcement_push_sends keeps a rerun from pushing anything twice — see
-// _shared/announcement-pushes.ts and _shared/email-queue.ts.
+// _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts and
+// _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
@@ -21,6 +23,10 @@ import {
   type AnnouncementPushesClient,
   runAnnouncementPushes,
 } from "../_shared/announcement-pushes.ts";
+import {
+  type AnnouncementCommentPushesClient,
+  runAnnouncementCommentPushes,
+} from "../_shared/announcement-comment-pushes.ts";
 import { announcementParagraphs } from "../_shared/announcement-text.ts";
 import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared/branding.ts";
 import { announcementEmail, greetingName } from "../_shared/email-html.ts";
@@ -97,6 +103,11 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       remainingMs,
       email: announcementEmails,
     });
+    const comments = await runAnnouncementCommentPushes(supabase as unknown as AnnouncementCommentPushesClient, orgs, {
+      now: new Date(startedAt),
+      pusher,
+      remainingMs,
+    });
     await pusher.finish();
 
     let lastSendAt = 0;
@@ -118,22 +129,25 @@ Deno.serve(serviceKeyCallerOnly(async () => {
 
     // A receipt error is only known after finish(), so it is not in run.
     const pushesFailed = pusher.totals.failed > 0 || pusher.totals.unknown > 0;
-    const failed = run.failed.length > 0 || run.failedItems.length > 0 || queue.failed.length > 0;
+    const failed = run.failed.length > 0 || run.failedItems.length > 0 || comments.failed.length > 0 ||
+      comments.failedItems.length > 0 || queue.failed.length > 0;
     // One line at most, and none for a firing that did nothing.
     if (
-      run.announcements > 0 || run.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 ||
+      run.announcements > 0 || comments.comments > 0 || run.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 ||
       queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
     ) {
       logInfo("announcement push run", {
         route: "send-announcement-pushes",
         ids: {
           announcements: run.announcements,
+          comments: comments.comments,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
-          orgsFailed: run.failed.length + queue.failed.length,
+          orgsFailed: run.failed.length + comments.failed.length + queue.failed.length,
           announcementsFailed: run.failedItems.length,
+          commentsFailed: comments.failedItems.length,
           emailsQueued: run.emailsQueued,
           emailsSent: queue.sent,
           emailsDeferred: queue.deferred,
@@ -142,7 +156,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });

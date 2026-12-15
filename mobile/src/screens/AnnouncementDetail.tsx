@@ -10,6 +10,8 @@ import { colors, space } from "@/theme/tokens";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { AnnouncementResponses } from "./announcements/AnnouncementResponses";
+
 export function AnnouncementBody({
   announcement,
   zone,
@@ -40,6 +42,8 @@ export function AnnouncementBody({
           {paragraph.kind === "bullet" ? `•  ${paragraph.text}` : paragraph.text}
         </Text>
       ))}
+      {/* Keyed to the announcement, so what is open for one never shows on the next. */}
+      <AnnouncementResponses key={announcement.id} announcementId={announcement.id} />
     </View>
   );
 }

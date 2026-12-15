@@ -50,6 +50,13 @@ import {
   readUnpublishedAnnouncements,
   saveAnnouncement,
 } from "./announcementWrites";
+import {
+  addAnnouncementComment,
+  deleteAnnouncementComment,
+  readAnnouncementResponses,
+  saveAnnouncementComment,
+  setAnnouncementReaction,
+} from "./announcementResponses";
 import { deleteOwnAccount, deletionReview, emailSettings, exportOwnData, saveEmailSetting, sendFeedback } from "./accountWrites";
 import { addHouseholdPerson, addMemberToHousehold, removeHouseholdPerson, searchMembersToAdd } from "./householdWrites";
 import { removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
@@ -760,6 +767,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     addAnnouncement: (viewer, groupId, input) => addAnnouncement(client, viewer, groupId, input),
     saveAnnouncement: (viewer, groupId, id, input) => saveAnnouncement(client, viewer, groupId, id, input),
     deleteAnnouncement: (viewer, groupId, id) => deleteAnnouncement(client, viewer, groupId, id),
+    announcementResponses: (viewer, announcementId) => readAnnouncementResponses(client, viewer, announcementId),
+    setAnnouncementReaction: (viewer, announcementId, emoji, on) =>
+      setAnnouncementReaction(client, viewer, announcementId, emoji, on),
+    addAnnouncementComment: (viewer, announcementId, body) => addAnnouncementComment(client, viewer, announcementId, body),
+    saveAnnouncementComment: (viewer, commentId, body) => saveAnnouncementComment(client, viewer, commentId, body),
+    deleteAnnouncementComment: (viewer, commentId) => deleteAnnouncementComment(client, viewer, commentId),
     emailSettings: (viewer) => emailSettings(client, viewer),
     saveEmailSetting: (viewer, key, value) => saveEmailSetting(client, viewer, key, value),
     sendFeedback: (kind, message) => sendFeedback(client, kind, message),

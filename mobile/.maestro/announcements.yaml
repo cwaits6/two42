@@ -1,4 +1,7 @@
 # Signs in to the demo build as EMAIL and takes a screenshot of Announcements.
+# It opens the group's announcement. A member reacts and sees the count and who
+# reacted, then adds, edits and deletes a comment; a leader or the church admin
+# deletes a member's comment.
 # For a leader or the church admin, who lead the group the app opens on, it
 # also shows Drafts and scheduled, adds a draft, opens it from that list to
 # edit, picks Schedule, and deletes it through the confirmation. A member sees
@@ -24,6 +27,147 @@ appId: app.two42.mobile
     visible: "News and updates for .*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-1-announcements
+- tapOn: ".*(Potluck sign-up is open|Parking lot repaving next week).*"
+- scrollUntilVisible:
+    element: "React with another emoji"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - scrollUntilVisible:
+          element: "👍 2, add your reaction"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn: "👍 2, add your reaction"
+      - extendedWaitUntil:
+          visible: "👍 3, remove your reaction"
+          timeout: 10000
+      - tapOn: "4 reactions"
+      - extendedWaitUntil:
+          visible: ".*Ava Sampleton, Noah Sampleton, You"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1a-reacted
+      - scrollUntilVisible:
+          element:
+            id: "announcement-comment-post"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-comment-input"
+      - extendedWaitUntil:
+          visible: "return"
+          timeout: 10000
+      - inputText: "Count us in."
+      # A tap on the heading closes the keyboard, which covers the button.
+      - scrollUntilVisible:
+          element: "Comments"
+          direction: UP
+          timeout: 30000
+      - tapOn: "Comments"
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+      - scrollUntilVisible:
+          element:
+            id: "announcement-comment-post"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-comment-post"
+      - scrollUntilVisible:
+          element:
+            id: "announcement-comment-edit"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-comment-edit"
+      # The edit box opens with the keyboard up and the cursor after the text.
+      - extendedWaitUntil:
+          visible: "return"
+          timeout: 10000
+      - inputText: " See you at six."
+      - scrollUntilVisible:
+          element: "Comments"
+          direction: UP
+          timeout: 30000
+      - tapOn: "Comments"
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+      - scrollUntilVisible:
+          element:
+            id: "announcement-comment-save"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-comment-save"
+      - scrollUntilVisible:
+          element: "Count us in\\. See you at six\\."
+          direction: DOWN
+          timeout: 60000
+      - assertVisible: ".* · Edited"
+      - takeScreenshot: ${SHOT}-1b-comment-edited
+      - scrollUntilVisible:
+          element:
+            id: "announcement-comment-delete"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-comment-delete"
+      - extendedWaitUntil:
+          visible: "Delete this comment\\?"
+          timeout: 10000
+      # The comment's own Delete is also read "Delete comment", so take the alert's.
+      - tapOn:
+          text: "Delete comment"
+          above: "Cancel"
+      - extendedWaitUntil:
+          notVisible:
+            id: "announcement-comment-delete"
+          timeout: 30000
+      - assertNotVisible: "Count us in\\. See you at six\\."
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "announcement-comment-delete"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "announcement-comment-delete"
+      - extendedWaitUntil:
+          visible: "Delete this comment\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1c-delete-comment-confirm
+      - tapOn:
+          text: "Delete comment"
+          above: "Cancel"
+      - extendedWaitUntil:
+          visible: "No comments yet\\."
+          timeout: 30000
+# On a narrow window the announcement opened on its own screen.
+- runFlow:
+    when:
+      visible: "Announcement"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- scrollUntilVisible:
+    element: "News and updates for .*"
+    direction: UP
+    timeout: 30000
 - runFlow:
     when:
       true: ${ROLE == 'member'}

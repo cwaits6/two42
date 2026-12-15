@@ -4,6 +4,7 @@ description: Post prayer requests to your group or its prayer team, with your na
 sources:
   - "app/g/[groupId]/prayer/**"
   - "components/prayer/**"
+  - "components/comments/**"
   - "lib/prayer/wallRow.ts"
   - "lib/prayer/**"
   - "lib/prayer/retention.ts"
@@ -11,6 +12,7 @@ sources:
   - "mobile/src/screens/PrayerCard.tsx"
   - "mobile/src/screens/PrayerDetail.tsx"
   - "mobile/src/screens/PrayerThread.tsx"
+  - "mobile/src/screens/CommentThread.tsx"
   - "app/g/[groupId]/settings/details/PrayerTeamCard.tsx"
   - "mobile/src/screens/groupSettings/PrayerTeamSection.tsx"
   - "mobile/src/screens/PrayerActions.tsx"
@@ -83,7 +85,7 @@ A request can't be changed after it's posted, on the web or in the iPhone app. T
 3. Choose who sees it and whose name is on it:
    - **Only … can see this**, where the switch names the person who asked: only you and the person who posted the request can read the comment. Others in the group, leaders and church admins included, don't see it. The comment shows a **Private** badge. This choice isn't offered on your own request.
    - **Hide my name**: the comment shows as **Anonymous** to everyone, including leaders and church admins. On your own anonymous request this starts on, so a reply doesn't give away that you asked.
-4. Select **Post comment**.
+4. Select **Post comment**, or **Cancel** to close the box without posting.
 
 Nobody can edit a comment after posting it.
 
@@ -110,6 +112,6 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Pra
 - On your own request, tap **…** at the top and choose **Mark answered**. Choose **Answered** in the same menu to undo it.
 - To delete a request, tap **…** and choose **Delete request**, then **Delete request** again to confirm. You see it on your own requests; leaders and members with **Moderate prayer** see it on every whole-group request. Someone with nothing to do on a request sees no **…**.
 - A request can't be changed after it's posted, the same as on the web.
-- On a request, **Add a comment**, with **Only** the person who asked **can see this** and **Hide my name**, then **Post comment**. A comment you can delete has **Delete** under it; tap **Delete comment** to confirm.
+- A request nobody has commented on reads "No comments yet." On a request, **Add a comment**, with **Only** the person who asked **can see this** and **Hide my name**, then **Post comment**. A comment you can delete has **Delete** under it; tap **Delete comment** to confirm.
 
 See [iPhone app](/docs/run/iphone-app).

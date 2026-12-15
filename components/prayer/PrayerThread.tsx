@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { MessageCircle, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
+import { CommentThread } from "@/components/comments/CommentThread";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PrayerCommentForm } from "@/components/prayer/PrayerCommentForm";
@@ -34,55 +34,38 @@ export function PrayerThread({
   onDeleteComment: (comment: PrayerCommentView) => void;
   timeZone: string;
 }) {
-  const [writing, setWriting] = useState(false);
-
-  if (comments === null) {
-    return <p className="mt-4 border-t border-border pt-3 text-base text-muted-foreground">Comments couldn&apos;t load.</p>;
-  }
-
   return (
-    <section aria-label="Comments" className="mt-4 border-t border-border pt-3">
-      {comments.length > 0 && (
-        <ul className="space-y-3">
-          {comments.map((c) => (
-            <li key={c.id} className="rounded-xl bg-background p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-base font-semibold text-foreground">{commentWriterLabel(c)}</span>
-                {c.mine && <Badge variant="secondary">You</Badge>}
-                {c.only_asker && <Badge variant="outline">Private</Badge>}
-                <span className="text-sm text-muted-foreground">{timeAgo(c.created_at, timeZone)}</span>
-              </div>
-              <p className="mt-1 whitespace-pre-wrap text-base leading-relaxed text-foreground">{c.body}</p>
-              {c.can_delete && (
-                <div className="mt-2 flex justify-end">
-                  <Button variant="outline" size="sm" onClick={() => onDeleteComment(c)}>
-                    <Trash2 aria-hidden="true" />
-                    Delete
-                  </Button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {writing ? (
+    <CommentThread
+      comments={
+        comments &&
+        comments.map((c) => ({
+          id: c.id,
+          writer: commentWriterLabel(c),
+          mine: c.mine,
+          time: timeAgo(c.created_at, timeZone),
+          body: c.body,
+          badges: c.only_asker && <Badge variant="outline">Private</Badge>,
+          actions: c.can_delete && (
+            <Button variant="outline" size="sm" onClick={() => onDeleteComment(c)}>
+              <Trash2 aria-hidden="true" />
+              Delete
+            </Button>
+          ),
+        }))
+      }
+      form={(close) => (
         <PrayerCommentForm
           askerLabel={askerLabel(row)}
           ownRequest={row.mine}
           ownAnonymousRequest={row.mine && row.is_anonymous}
           onPost={async (draft) => {
             const ok = await onComment(draft);
-            if (ok) setWriting(false);
+            if (ok) close();
             return ok;
           }}
-          onCancel={() => setWriting(false)}
+          onCancel={close}
         />
-      ) : (
-        <Button variant="secondary" className={comments.length > 0 ? "mt-3" : undefined} onClick={() => setWriting(true)}>
-          <MessageCircle aria-hidden="true" />
-          Comment
-        </Button>
       )}
-    </section>
+    />
   );
 }

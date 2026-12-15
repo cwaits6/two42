@@ -5,7 +5,7 @@
  * theirs only by recomputing its author hash over the church's hashed rows,
  * which under a wrong author key matches none of them; a hidden-name comment
  * the same way. Only the person's own comments are included, not others' on
- * their requests. Each chain filters on the org and on this person,
+ * their requests or announcements. Each chain filters on the org and on this person,
  * their current address, or the household on their own profile row. Only unclaimed
  * household entries name anyone else, with their details, since nothing records
  * who typed them.
@@ -26,6 +26,8 @@ type PrayerRow = Pick<
   Tables<"prayer_requests">,
   "id" | "body" | "body_ciphertext" | "author_hash" | "is_anonymous" | "is_answered" | "created_at"
 > & { groups: { name: string } | null };
+
+type AnnouncementEmbed = { group_id: string; title: string; groups: { name: string } | null };
 
 const PROFILE_COLUMNS =
   "first_name, last_name, preferred_name, title, suffix, gender, email, phone, phone_mobile, phone_home, phone_work, " +
@@ -57,10 +59,10 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions] = await Promise.all([
     service
       .from("group_members")
-      .select("role, joined_at, groups(name)")
+      .select("group_id, role, joined_at, groups(name)")
       .eq("org_id", orgId)
       .eq("profile_id", personId),
     service
@@ -160,9 +162,38 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("supper_id")
         .range(from, to),
     ),
+    fetchAll((from, to) =>
+      service
+        .from("announcement_comments")
+        .select("body, created_at, edited_at, announcements(group_id, title, groups(name))")
+        .eq("org_id", orgId)
+        .eq("author_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      service
+        .from("announcement_reactions")
+        .select("emoji, created_at, announcements(group_id, title, groups(name))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
+  const memberships = rowsOf<{ group_id: string; role: string; joined_at: string; groups: { name: string } | null }>(
+    groups,
+    "groups",
+  );
+  // A response outlives its writer's membership, but the announcement is the
+  // group's content: once they leave, only their own words go in the file.
+  const currentGroups = new Set(memberships.map((g) => g.group_id));
+  const announcementOf = (a: AnnouncementEmbed | null) =>
+    a && currentGroups.has(a.group_id)
+      ? { group: named(a.groups), announcement: a.title }
+      : { group: null, announcement: null };
   const prayers = [
     ...rowsOf<PrayerRow>(namedPrayers, "prayer requests"),
     ...rowsOf<PrayerRow>(hashedPrayers, "anonymous prayer requests"),
@@ -176,10 +207,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     profile: ownProfile,
     household: rowsOf<Record<string, unknown>>(households, "household")[0] ?? null,
     household_entries: rowsOf<Record<string, unknown>>(entries, "household entries"),
-    groups: rowsOf<{ role: string; joined_at: string; groups: { name: string } | null }>(
-      groups,
-      "groups",
-    ).map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),
+    groups: memberships.map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),
     teams: rowsOf<{ is_leader: boolean; assigned_at: string; teams: { name: string } | null }>(
       teams,
       "teams",
@@ -245,6 +273,30 @@ export async function buildAccountExport(orgId: string, personId: string) {
       name_hidden: c.hide_name,
       posted_at: c.created_at,
     })),
+    announcement_comments: rowsOf<{
+      body: string;
+      created_at: string;
+      edited_at: string | null;
+      announcements: AnnouncementEmbed | null;
+    }>(announcementComments, "announcement comments")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((c) => ({
+        ...announcementOf(c.announcements),
+        body: c.body,
+        posted_at: c.created_at,
+        edited_at: c.edited_at,
+      })),
+    announcement_reactions: rowsOf<{
+      emoji: string;
+      created_at: string;
+      announcements: AnnouncementEmbed | null;
+    }>(announcementReactions, "announcement reactions")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((r) => ({
+        ...announcementOf(r.announcements),
+        emoji: r.emoji,
+        reacted_at: r.created_at,
+      })),
     funds_you_receive: rowsOf<{
       name: string;
       description: string | null;

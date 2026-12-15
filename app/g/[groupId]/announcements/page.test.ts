@@ -44,6 +44,19 @@ vi.mock("@/lib/groups/server", () => ({
 vi.mock("@/lib/time/orgZone", () => ({ getOrgTimeZone: async () => "America/New_York" }));
 vi.mock("@/components/states/ErrorState", () => ({ ErrorState: () => null }));
 vi.mock("@/components/announcements/AnnouncementCard", () => ({ AnnouncementCard: () => null }));
+vi.mock("@/components/announcements/AnnouncementResponses", () => ({ AnnouncementResponses: () => null }));
+let responses: {
+  viewerId: string;
+  viewerName: string;
+  byAnnouncement: Record<string, { reactions: unknown[]; comments: unknown[] }>;
+} | null;
+let responsesAskedFor: string[][];
+vi.mock("@/lib/announcementResponsesRead", () => ({
+  loadAnnouncementResponses: async (ids: string[]) => {
+    responsesAskedFor.push(ids);
+    return responses;
+  },
+}));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) =>
     createElement("a", { href }, children),
@@ -53,6 +66,7 @@ const { PageHeader } = await import("@/components/layout/PageHeader");
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { EmptyState } = await import("@/components/states/EmptyState");
 const { AnnouncementCard } = await import("@/components/announcements/AnnouncementCard");
+const { AnnouncementResponses } = await import("@/components/announcements/AnnouncementResponses");
 const { default: AnnouncementsPage } = await import("./page");
 
 function flatten(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
@@ -117,6 +131,8 @@ beforeEach(() => {
   leaderResult = { data: [], error: null };
   leaderReads = 0;
   leaderFilter = undefined;
+  responses = { viewerId: "me", viewerName: "Me", byAnnouncement: {} };
+  responsesAskedFor = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -253,6 +269,48 @@ describe("AnnouncementsPage", () => {
     const types = await renderedTypes();
     expect(types).toContain(ErrorState);
     expect(types).not.toContain(EmptyState);
+  });
+
+  it("gives each card its own reactions and comments, read once for the whole list", async () => {
+    result = { data: [{ id: "a1", title: "One" }, { id: "a2", title: "Two" }], error: null };
+    const a2 = { reactions: [{ emoji: "👍", count: 1, mine: true, names: ["You"] }], comments: [] };
+    responses = { viewerId: "me", viewerName: "Me", byAnnouncement: { a2 } };
+    const cards = (await rendered()).filter((e) => e.type === AnnouncementCard) as ReactElement<{
+      children: ReactElement<Record<string, unknown>>;
+    }>[];
+    expect(responsesAskedFor).toEqual([["a1", "a2"]]);
+    expect(cards.map((c) => c.props.children.type)).toEqual([AnnouncementResponses, AnnouncementResponses]);
+    expect(cards[0].props.children.props).toMatchObject({
+      announcementId: "a1",
+      viewerId: "me",
+      canDeleteAny: true,
+      initial: { reactions: [], comments: [] },
+    });
+    expect(cards[1].props.children.props.initial).toBe(a2);
+  });
+
+  it("lets a member delete only their own comments", async () => {
+    role = "member";
+    result = { data: [{ id: "a1" }], error: null };
+    const card = (await rendered()).find((e) => e.type === AnnouncementCard) as ReactElement<{
+      children: ReactElement<{ canDeleteAny: boolean }>;
+    }>;
+    expect(card.props.children.props.canDeleteAny).toBe(false);
+  });
+
+  it("keeps the announcements and says so when their reactions and comments can't be read", async () => {
+    result = { data: [{ id: "a1" }], error: null };
+    responses = null;
+    const elements = await rendered();
+    const card = elements.find((e) => e.type === AnnouncementCard) as ReactElement<{ children: ReactNode }>;
+    expect(renderToStaticMarkup(card.props.children)).toContain("Reactions and comments couldn&#x27;t load.");
+    expect(elements.some((e) => e.type === ErrorState)).toBe(false);
+  });
+
+  it("reads no reactions or comments when there are no announcements", async () => {
+    result = { data: [], error: null };
+    await rendered();
+    expect(responsesAskedFor).toEqual([]);
   });
 
   it("lists the announcements the read returned", async () => {

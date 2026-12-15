@@ -229,6 +229,20 @@ The one service-key read, of private comments the database can't judge, is
 filtered on the org and on request ids the request client already returned
 (`readHashOnlyPrivateComments()`).
 
+`announcement_reactions` and `announcement_comments` have no `group_id`
+either: each reaches its group through `(announcement_id, org_id)` into
+`announcements`. Every client policy on them requires the announcement to be
+readable (an `exists` that runs under the caller's row security), so reading
+and adding follow the announcement's own read policy: its group's members
+once it is published, and before that only whoever holds the announcements
+permission. A person changes only their own rows, and a comment is also
+deleted by whoever holds the announcements permission in the announcement's
+group. Clients write them directly with the request client; the column
+grants leave `org_id`, the person and the times to the database. No
+service-role path in the app reads or writes them except the account export
+(`lib/account/export.ts`). `announcement_comment_push_sends` is service key
+only. Pinned by `supabase/tests/announcement_responses_suite.sql`.
+
 ### Group permissions
 
 A leader can give a member any of eight permissions in a group

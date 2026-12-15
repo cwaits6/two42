@@ -69,6 +69,70 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"announcement_comment_push_sends": {
+                  Row: {
+                    "attempted_at": string | null,"claimed_at": string,"comment_id": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempted_at"?: string | null,"claimed_at"?: string,"comment_id": string,"org_id"?: string
+                  }
+                  Update: {
+                    "attempted_at"?: string | null,"claimed_at"?: string,"comment_id"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "announcement_comment_push_sends_comment_fkey"
+      columns: ["comment_id","org_id"]
+isOneToOne: false
+      referencedRelation: "announcement_comments"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_comment_push_sends_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"announcement_comments": {
+                  Row: {
+                    "announcement_id": string,"author_id": string,"body": string,"created_at": string,"edited_at": string | null,"id": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "announcement_id": string,"author_id"?: string,"body": string,"created_at"?: string,"edited_at"?: string | null,"id"?: string,"org_id"?: string
+                  }
+                  Update: {
+                    "announcement_id"?: string,"author_id"?: string,"body"?: string,"created_at"?: string,"edited_at"?: string | null,"id"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "announcement_comments_announcement_fkey"
+      columns: ["announcement_id","org_id"]
+isOneToOne: false
+      referencedRelation: "announcements"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_comments_author_fkey"
+      columns: ["author_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_comments_author_fkey"
+      columns: ["author_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_comments_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"announcement_push_sends": {
                   Row: {
                     "announcement_id": string,"attempted_at": string | null,"claimed_at": string,"org_id": string
@@ -93,6 +157,44 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"announcement_reactions": {
+                  Row: {
+                    "announcement_id": string,"created_at": string,"emoji": string,"id": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "announcement_id": string,"created_at"?: string,"emoji": string,"id"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Update: {
+                    "announcement_id"?: string,"created_at"?: string,"emoji"?: string,"id"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "announcement_reactions_announcement_fkey"
+      columns: ["announcement_id","org_id"]
+isOneToOne: false
+      referencedRelation: "announcements"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_reactions_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "announcement_reactions_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "announcement_reactions_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
     }
                   ]
                 },"announcements": {

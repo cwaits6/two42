@@ -58,6 +58,7 @@ jest.mock("@/services", () => ({
     addAnnouncement: jest.fn(),
     saveAnnouncement: jest.fn(),
     deleteAnnouncement: jest.fn(),
+    announcementResponses: jest.fn(),
   },
 }));
 jest.mock("@/member/GroupContext", () => ({
@@ -109,6 +110,7 @@ beforeEach(() => {
   api.addAnnouncement.mockResolvedValue({ ok: true });
   api.saveAnnouncement.mockResolvedValue({ ok: true });
   api.deleteAnnouncement.mockResolvedValue({ ok: true });
+  api.announcementResponses.mockResolvedValue({ reactions: [], comments: [] });
 });
 
 describe("Announcements", () => {
