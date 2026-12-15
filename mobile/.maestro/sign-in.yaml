@@ -1,0 +1,30 @@
+# Signs in to the demo build from a clean install as EMAIL and stops once the
+# sign-in screen has closed; the calling flow waits for its own first screen.
+# Next and Go on the keyboard: at the largest text size the keyboard covers
+# the password field and the Sign in button.
+# Characters typed while focus moves from Email to Password are sometimes
+# lost or land in Email, and the sign-in then fails. Each attempt restarts the
+# app, without reinstalling it, so both fields start empty: a tap can leave
+# the cursor mid-address, and eraseText deletes only what is left of it.
+appId: app.two42.mobile
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          stopApp: true
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL}
+      - pressKey: Enter
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - inputText: "password123"
+      - pressKey: Enter
+      - extendedWaitUntil:
+          notVisible:
+            id: "sign-in-submit"
+          timeout: 45000
