@@ -803,3 +803,33 @@ production value, because the Associated Domains entitlement is built from it.
 **EAS Update** (not set up): `npx eas-cli@latest update:configure` adds
 `expo-updates`, so JavaScript-only changes can reach installed builds without a
 new TestFlight build.
+
+## Upgrading the Expo SDK
+
+The app stays on the newest stable Expo SDK. Expo ships a new SDK every two to
+three months, each tied to a React Native release.
+
+- **One at a time.** Upgrade from each SDK to the next, never skipping one, and
+  never fall more than one SDK behind.
+- **Start on the beta.** When Expo publishes a new SDK on npm's `next` tag,
+  upgrade a branch to it and run every check: type check, lint, unit tests,
+  every simulator flow, and a TestFlight build for internal testers only.
+  Nothing from the beta reaches members.
+- **Ship within 7 days of stable.** When the SDK reaches npm's `latest` tag,
+  move the branch to it, fix what's left, and ship it in the next release. Only
+  a blocker with its own ticket moves that date.
+- **Its own store release.** An SDK upgrade changes native code, so it always
+  ships through the App Store and Play Store, never as an over-the-air update,
+  and never in the same release as a large feature.
+
+The steps:
+
+```bash
+npx expo install expo@^<N>.0.0   # expo@next while it is a beta
+npx expo install --fix
+npx expo-doctor
+```
+
+Then read that SDK's changelog for breaking changes, rebuild the native
+modules under `modules/` and run their checks, and run
+`npm run ios:check -- all`.
