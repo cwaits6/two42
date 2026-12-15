@@ -2351,6 +2351,38 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"removed_device_sends": {
+                  Row: {
+                    "id": string,"org_id": string,"profile_id": string,"removed_at": string,"sent": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"org_id"?: string,"profile_id": string,"removed_at"?: string,"sent": number
+                  }
+                  Update: {
+                    "id"?: string,"org_id"?: string,"profile_id"?: string,"removed_at"?: string,"sent"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "removed_device_sends_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "removed_device_sends_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "removed_device_sends_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"reported_messages": {
                   Row: {
                     "conversation_id": string,"created_at": string,"id": string,"message_id": string,"note": string | null,"org_id": string,"reported_text": string,"reporter_id": string | null,"resolution": string | null,"resolved_at": string | null,"resolved_by": string | null,"sender_profile_id": string | null

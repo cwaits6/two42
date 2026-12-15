@@ -1039,6 +1039,11 @@ a welcome row only to the recipient device's owner; `mls_messages_fetch()`
 narrows it further to the asking device.
 
 A per-device and a per-person rate limit run in both functions (`MS002`).
+Removing a device clears the sender of its rows, so a trigger first records in
+`removed_device_sends` how many rows it stored in the last minute, and the
+per-person limit counts that number for the next minute. Without it, removing
+a device and registering another would start the limit again. The table holds
+a person, a number and a time, and no client role reads or writes it.
 
 The server cannot read a commit, so it cannot check that a commit does what
 the membership says. It decides who may post and who receives; the phones
@@ -1050,7 +1055,17 @@ When someone joins or leaves a group or team, is added to or leaves a chat, or
 registers or removes a device, a trigger writes a row to
 `conversation_pending_changes` for each conversation that has had its first
 commit. The next member device to come online commits the change and names the
-rows in `conversation_commit()`, which deletes them.
+rows in `conversation_commit()`, which deletes them. A membership row moved in
+place to another group, team or person queues a remove for the old one and an
+add for the new.
+
+Before the first commit nothing is queued: whoever makes it adds everyone who
+is in the conversation then. Someone can join, or register a phone, while that
+commit is being prepared, so `conversation_commit()` queues an add for every
+device of a current reader that a first commit carries no welcome for, apart
+from the committing device. The triggers take a share lock on a conversation
+still at epoch 0, so a change waits for a first commit that is being stored
+and lands either in that commit's check or in the queue.
 
 **Access never waits for that commit.** `conversation_reader()` reads current
 membership, so a removed person's reads, posts, key-package claims, topic and
@@ -1166,7 +1181,9 @@ keys per call and never a key outside `<org_id>/messages/`, and deletes the
 rows Storage confirmed. Because `remove()` reports only the files it removed,
 the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
 the church's rows whose file is already gone, for example one its uploader
-removed. Every one of those service-role chains filters on `org_id`; see
+removed. It also deletes a row whose key holds a file stored after the row was
+written: that is someone's new upload under the same key, and the job removes
+by key, so the row must not outlive the file it was for. Every one of those service-role chains filters on `org_id`; see
 [`service-role-inventory.md`](service-role-inventory.md), "Pending file
 removals".
 

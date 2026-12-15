@@ -45,6 +45,7 @@ The left column, table by table:
 | `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
 | `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored |
 | `conversation_pending_changes` | conversation, add or remove, the person and device it is about |
+| `removed_device_sends` | for a minute after a device is removed: its owner, how many rows it stored in its last minute, and when it was removed |
 | `blocked_people` | who blocked whom, and when |
 | `reported_messages` | the row reported, who reported it, who sent it, **the reporter's readable copy of the text**, their note, and how the report was closed |
 | `storage_cleanup_pending` | the keys of photo files waiting to be removed |
@@ -394,6 +395,11 @@ to a removed person in the transaction that removed them. Until a device
 commits the removal the removed phone still holds the keys of that epoch, but
 is given no new rows to open.
 
+**Additions.** Queued the same way once a conversation has its first commit.
+A first commit also queues every device of a current member it carries no
+welcome for, so someone who joined while it was being prepared is not left
+out.
+
 **Live delivery.** A trigger broadcasts the conversation id and the newest
 sequence number on the private topic `conversation:<id>`, and devices fetch
 the rows. Typing… and Seen are encrypted application messages, so nothing
@@ -401,7 +407,8 @@ about them is broadcast or stored apart from the row.
 
 **Rate limit.** 120 rows a minute for a device and 240 for a person, welcomes
 not counted. Every reaction, edit, Seen and Typing… is a row, which is why the
-numbers are that high.
+numbers are that high. What a device stored in the minute before it was
+removed still counts against its owner for a minute after.
 
 **Photos.** The phone encrypts each photo with a fresh key and uploads the
 ciphertext; the key travels inside the message. The server has a file and no

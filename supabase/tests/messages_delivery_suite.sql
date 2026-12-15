@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(137);
+select plan(145);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -198,6 +198,12 @@ select is(
     where c.table_schema = 'public' and c.table_name = 'blocked_people'),
   'blocked_id uuid, blocker_id uuid, created_at timestamp with time zone, org_id uuid',
   'blocked_people holds ids and a time');
+select is(
+  (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
+     from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'removed_device_sends'),
+  'id uuid, org_id uuid, profile_id uuid, removed_at timestamp with time zone, sent integer',
+  'removed_device_sends holds a person, a count and a time: no device, conversation or message');
 -- The one table that holds text a person wrote: the reporter's copy and note.
 select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
@@ -214,8 +220,8 @@ select is(
      from information_schema.columns c
     where c.table_schema = 'public'
       and c.table_name in ('conversations', 'conversation_members', 'devices', 'key_packages', 'mls_messages',
-                           'conversation_pending_changes', 'blocked_people')
-      and c.data_type not in ('uuid', 'bigint', 'boolean', 'timestamp with time zone', 'bytea')),
+                           'conversation_pending_changes', 'blocked_people', 'removed_device_sends')
+      and c.data_type not in ('uuid', 'bigint', 'integer', 'boolean', 'timestamp with time zone', 'bytea')),
   'conversation_pending_changes.change, conversations.direct_key, conversations.kind, mls_messages.content_type',
   'the only text columns outside reports are kind, content type, change and the direct message''s pair of ids');
 select ok(
@@ -503,12 +509,18 @@ select ok(
   'one unique index on (conversation_id, seq) serves both directions');
 
 -- ── Changes the server queues for the next commit ───────────────────────────
-select is((select count(*) from public.conversation_pending_changes), 0::bigint,
-  'nothing is queued by what has happened so far in a conversation whose members were all there at its first commit');
+-- The first commit welcomed mem's devices and none of tia's five.
+select is(
+  (select count(*) filter (where conversation_id = pg_temp.fx('gc') and change = 'add'
+                             and profile_id = pg_temp.fx('tia') and device_id is not null)::text
+          || ' of ' || count(*)::text
+     from public.conversation_pending_changes),
+  '5 of 5',
+  'a first commit queues an add for each device it carried no welcome for, and nothing else is queued so far');
 delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('tia');
 select is(
   (select change || ':' || (device_id is null)::text from public.conversation_pending_changes
-    where conversation_id = pg_temp.fx('gc') and profile_id = pg_temp.fx('tia')),
+    where conversation_id = pg_temp.fx('gc') and profile_id = pg_temp.fx('tia') and device_id is null),
   'remove:true', 'leaving a group queues the person''s removal from its chat');
 select is(pg_temp.ask(pg_temp.fx('tia'), format(
   'select count(*) from public.mls_messages where conversation_id = %L', pg_temp.fx('gc'))),
@@ -541,7 +553,7 @@ select is(
   1::bigint, 'the row that device sent stays, with no sender');
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select count(*) from public.conversation_pending_changes where conversation_id = %L', pg_temp.fx('gc'))),
-  '4', 'a member of the conversation reads its pending changes');
+  '9', 'a member of the conversation reads its pending changes');
 select is(pg_temp.ask(pg_temp.fx('tia'), format(
   'select count(*) from public.conversation_pending_changes where conversation_id = %L', pg_temp.fx('gc'))),
   '0', 'a person outside it doesn''t');
@@ -554,7 +566,7 @@ select is(pg_temp.ask(pg_temp.fx('lee'), format(
   pg_temp.fx('gc'), pg_temp.fx('lee_1'), 'c3', 'hex', '{}', '{}', pg_temp.fx('gc'))),
   'MS008', 'a stale commit settles nothing');
 select is((select count(*) from public.conversation_pending_changes where conversation_id = pg_temp.fx('gc')),
-  4::bigint, 'its pending changes are all still queued');
+  9::bigint, 'its pending changes are all still queued');
 select is(pg_temp.ask(pg_temp.fx('lee'), format(
   'select public.conversation_commit(%L, %L, 2, decode(%L, %L), %L::uuid[], %L::bytea[], '
   || '(select array_agg(id) from public.conversation_pending_changes where conversation_id = %L and change = %L))',
@@ -563,7 +575,7 @@ select is(pg_temp.ask(pg_temp.fx('lee'), format(
 select is(
   (select string_agg(change, ',' order by change) from public.conversation_pending_changes
     where conversation_id = pg_temp.fx('gc')),
-  'add,add', 'and deletes exactly the changes it named');
+  'add,add,add,add,add,add,add', 'and deletes exactly the changes it named');
 
 -- ── Sending too fast ────────────────────────────────────────────────────────
 -- hc has one member and one device, so its counts are its own. The device has
@@ -589,6 +601,42 @@ select is(pg_temp.send('out', 'out_3', 'hc', 0), 'MS002',
 update public.mls_messages set created_at = created_at - interval '2 minutes'
   where conversation_id = pg_temp.fx('hc');
 select is(pg_temp.send('out', 'out_3', 'hc', 0), '241', 'a minute later they can send again');
+
+-- A removed device's rows lose their sender, so its count is carried over.
+do $$
+begin
+  perform pg_temp.send('out', 'out_3', 'hc', 0) from generate_series(1, 119);
+end $$;
+select is(pg_temp.ask(pg_temp.fx('out'), format('select public.device_remove(%L)', pg_temp.fx('out_3'))), '',
+  'the person removes a device that stored 120 rows this minute');
+select is((select sum(sent) from public.removed_device_sends where profile_id = pg_temp.fx('out')), 120::bigint,
+  'how many it stored is kept for the person');
+do $$
+begin
+  perform pg_temp.send('out', 'out_2', 'hc', 0) from generate_series(1, 120);
+end $$;
+select is(pg_temp.send('out', 'out_1', 'hc', 0), 'MS002',
+  'and still counts against them, so removing a device doesn''t start the limit again');
+update public.removed_device_sends set removed_at = removed_at - interval '2 minutes'
+  where profile_id = pg_temp.fx('out');
+select is(pg_temp.send('out', 'out_1', 'hc', 0), '481', 'a minute after the removal it no longer counts');
+
+-- ── A membership row moved in place ─────────────────────────────────────────
+select is(pg_temp.commit('out', 'out_1', 'hc', 0), '482', 'the other group''s chat gets its first commit');
+update public.group_members set group_id = pg_temp.fx('h')
+  where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('mem');
+select is(
+  (select string_agg(x, ',' order by x) from (
+     select case conversation_id when pg_temp.fx('gc') then 'gc' when pg_temp.fx('hc') then 'hc' end || ':' || change as x
+     from public.conversation_pending_changes
+     where profile_id = pg_temp.fx('mem') and device_id is null) q),
+  'gc:remove,hc:add', 'moving a membership row to another group queues a removal from the old chat and an add to the new');
+update public.group_members set role = 'leader'
+  where group_id = pg_temp.fx('h') and profile_id = pg_temp.fx('mem');
+select is(
+  (select count(*) from public.conversation_pending_changes
+    where profile_id = pg_temp.fx('mem') and device_id is null),
+  2::bigint, 'a change of role queues nothing');
 
 select * from finish();
 rollback;

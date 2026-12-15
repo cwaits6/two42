@@ -231,6 +231,10 @@ select pg_temp.setup('gone', format(
 select pg_temp.commit('gone', 'gone_phone', 'dm', 0, array['gone_tablet', 'mem_phone']);
 select pg_temp.commit('gone', 'gone_phone', c, 0) from (values ('gc'), ('tc'), ('chat')) v (c);
 select pg_temp.commit('bob', 'bob_phone', 'bgc', 0);
+-- Those first commits welcomed almost nobody, so each queued the devices it
+-- left out. Cleared, so the queue below holds only what a deletion puts there.
+delete from public.conversation_pending_changes
+  where org_id in (pg_temp.fx('org'), pg_temp.fx('other_org'));
 
 select pg_temp.send(w, d, c, k)
 from (values

@@ -264,7 +264,7 @@ create table public.conversation_pending_changes (
 );
 
 comment on table public.conversation_pending_changes is
-  'A membership change the server made that no commit carries yet: someone joined or left a group, team or chat, or registered or removed a device. Written by triggers once the conversation has its first commit; the next member device commits it and conversation_commit() deletes the row. Access never waits for that commit: conversation_reader() is computed from current membership. Readable by whoever can read the conversation.';
+  'A membership change the server made that no commit carries yet: someone joined or left a group, team or chat, or registered or removed a device. Written by triggers once the conversation has its first commit, and by that first commit for each device it left out; the next member device commits it and conversation_commit() deletes the row. Access never waits for that commit: conversation_reader() is computed from current membership. Readable by whoever can read the conversation.';
 
 create index conversation_pending_changes_conversation_idx
   on public.conversation_pending_changes (conversation_id, created_at);
@@ -328,10 +328,30 @@ create table public.blocked_people (
 );
 
 comment on table public.blocked_people is
-  'A person another person blocked. Either side''s row stops a new direct message, being added to a chat together, and posting in their direct message. A person reads only the rows they made.';
+  'A person another person blocked. Either side''s row stops a new direct message between the two, either of them adding the other to a chat, and posting in their direct message. It does not stop someone else putting both in one chat: refusing that would tell that person a block exists. A person reads only the rows they made.';
 
 create index blocked_people_blocked_idx on public.blocked_people (blocked_id, org_id);
 create index blocked_people_org_id_idx on public.blocked_people (org_id);
+
+-- A removed device's rows lose their sender, so what it sent in the last
+-- minute is kept here as a number: without it, removing a device and
+-- registering another would start the person's send limit again.
+create table public.removed_device_sends (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null default public.app_current_org_id()
+    references public.organizations (id) on delete cascade,
+  profile_id uuid not null,
+  sent integer not null check (sent > 0),
+  removed_at timestamptz not null default clock_timestamp(),
+  constraint removed_device_sends_profile_fkey
+    foreign key (profile_id, org_id) references public.profiles (id, org_id) on delete cascade
+);
+
+comment on table public.removed_device_sends is
+  'How many rows a device stored in the minute before it was removed, counted against its owner''s send limit for the next minute. Holds a person, a number and a time: no device, conversation or message. Written by the trigger on devices, read by mls_send_allowed(), and cleared for a person the next time one of their devices is removed. No client role reads or writes it.';
+
+create index removed_device_sends_profile_idx on public.removed_device_sends (profile_id, org_id, removed_at);
+create index removed_device_sends_org_id_idx on public.removed_device_sends (org_id);
 
 -- Written in the same transaction that orphans a file, so a Storage failure or
 -- a lost response after commit leaves the key here to retry, not nowhere.
@@ -341,13 +361,16 @@ create table public.storage_cleanup_pending (
     references public.organizations (id) on delete cascade,
   bucket text not null check (bucket in ('message-photos')),
   object_key text not null,
-  created_at timestamptz not null default now(),
+  -- The clock, not the transaction's start: a file the queueing statement saw
+  -- is always older than its row, which is how the settle tells that file
+  -- from one stored under the same key afterwards.
+  created_at timestamptz not null default clock_timestamp(),
   constraint storage_cleanup_pending_key_unique unique (bucket, object_key),
   constraint storage_cleanup_pending_key_in_org check (object_key like org_id::text || '/%')
 );
 
 comment on table public.storage_cleanup_pending is
-  'A stored file nobody can use any more, waiting to be removed from Storage. Written by delete_person() and by the trigger that runs when a conversation is deleted; a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone. Service role only.';
+  'A stored file nobody can use any more, waiting to be removed from Storage. Written by delete_person() and by the trigger that runs when a conversation is deleted; a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone or replaced by a newer one. Service role only.';
 
 create index storage_cleanup_pending_org_idx on public.storage_cleanup_pending (org_id, bucket, created_at);
 
@@ -485,10 +508,12 @@ alter table public.conversation_pending_changes enable row level security;
 alter table public.reported_messages enable row level security;
 alter table public.blocked_people enable row level security;
 alter table public.storage_cleanup_pending enable row level security;
+alter table public.removed_device_sends enable row level security;
 
 revoke all on public.conversations, public.conversation_members, public.devices,
   public.key_packages, public.mls_messages, public.conversation_pending_changes,
-  public.reported_messages, public.blocked_people, public.storage_cleanup_pending
+  public.reported_messages, public.blocked_people, public.storage_cleanup_pending,
+  public.removed_device_sends
   from anon, authenticated;
 
 grant select on public.conversations to authenticated;
@@ -606,6 +631,12 @@ create policy "People can unblock someone" on public.blocked_people
 -- No permissive policy: only the service role and the definer functions that
 -- write it ever touch this table.
 create policy "org isolation" on public.storage_cleanup_pending
+  as restrictive for all to anon, authenticated
+  using      (org_id = (select public.app_request_org_id()))
+  with check (org_id = (select public.app_request_org_id()));
+
+-- No permissive policy: only the definer functions touch this table.
+create policy "org isolation" on public.removed_device_sends
   as restrictive for all to anon, authenticated
   using      (org_id = (select public.app_request_org_id()))
   with check (org_id = (select public.app_request_org_id()));
@@ -741,78 +772,95 @@ create trigger conversation_members_clamp_read_point
 
 -- Membership the server changed, for the phones to carry into the MLS group.
 -- Nothing is queued before a conversation's first commit: whoever makes it
--- adds everyone who is in the conversation then. The joins to organizations
--- keep a church's own deletion from queueing rows for conversations that are
--- going with it.
+-- adds everyone who is in the conversation then, and conversation_commit()
+-- queues whoever that commit left out. The share lock makes a change wait for
+-- a first commit that is being stored, so it lands on one side or the other.
+-- The joins to organizations keep a church's own deletion from queueing rows
+-- for conversations that are going with it.
 create function public.conversation_membership_changed() returns trigger
   language plpgsql security definer
   set search_path = ''
 as $$
 declare
-  _change text;
+  _kind text;
+  _old_target uuid;
+  _old_profile uuid;
+  _new_target uuid;
+  _new_profile uuid;
+  _row record;
 begin
   if tg_table_name = 'group_members' then
-    if tg_op = 'INSERT' then
-      insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
-      select c.org_id, c.id, 'add', new.profile_id
-      from public.conversations c
-      join public.organizations o on o.id = c.org_id
-      where c.org_id = new.org_id and c.kind = 'group' and c.group_id = new.group_id and c.epoch > 0;
-    else
-      insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
-      select c.org_id, c.id, 'remove', old.profile_id
-      from public.conversations c
-      join public.organizations o on o.id = c.org_id
-      where c.org_id = old.org_id and c.kind = 'group' and c.group_id = old.group_id and c.epoch > 0;
-    end if;
+    _kind := 'group';
+    if tg_op <> 'INSERT' then _old_target := old.group_id; _old_profile := old.profile_id; end if;
+    if tg_op <> 'DELETE' then _new_target := new.group_id; _new_profile := new.profile_id; end if;
   elsif tg_table_name = 'team_members' then
-    if tg_op = 'INSERT' then
-      insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
-      select c.org_id, c.id, 'add', new.profile_id
-      from public.conversations c
-      join public.organizations o on o.id = c.org_id
-      where c.org_id = new.org_id and c.kind = 'team' and c.team_id = new.team_id and c.epoch > 0;
-    else
-      insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
-      select c.org_id, c.id, 'remove', old.profile_id
-      from public.conversations c
-      join public.organizations o on o.id = c.org_id
-      where c.org_id = old.org_id and c.kind = 'team' and c.team_id = old.team_id and c.epoch > 0;
-    end if;
+    _kind := 'team';
+    if tg_op <> 'INSERT' then _old_target := old.team_id; _old_profile := old.profile_id; end if;
+    if tg_op <> 'DELETE' then _new_target := new.team_id; _new_profile := new.profile_id; end if;
   else
-    -- conversation_members. In a group or team chat the row is only a read point.
-    _change := case
-      when tg_op = 'INSERT' and new.left_at is null then 'add'
-      when tg_op = 'DELETE' and old.left_at is null then 'remove'
-      when tg_op = 'UPDATE' and old.left_at is null and new.left_at is not null then 'remove'
-      when tg_op = 'UPDATE' and old.left_at is not null and new.left_at is null then 'add'
-    end;
-    if _change is not null then
-      insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
-      select c.org_id, c.id, _change, case when tg_op = 'DELETE' then old.profile_id else new.profile_id end
-      from public.conversations c
-      join public.organizations o on o.id = c.org_id
-      where c.org_id = case when tg_op = 'DELETE' then old.org_id else new.org_id end
-        and c.id = case when tg_op = 'DELETE' then old.conversation_id else new.conversation_id end
-        and c.kind in ('direct', 'chat')
-        and c.epoch > 0;
+    -- conversation_members. In a group or team chat the row is only a read
+    -- point, and a row with a left_at is someone who is not in the chat.
+    _kind := 'own';
+    if tg_op <> 'INSERT' and old.left_at is null then
+      _old_target := old.conversation_id; _old_profile := old.profile_id;
+    end if;
+    if tg_op <> 'DELETE' and new.left_at is null then
+      _new_target := new.conversation_id; _new_profile := new.profile_id;
     end if;
   end if;
+
+  -- A change of role, or of a read point, moves nobody.
+  if _old_target is not distinct from _new_target and _old_profile is not distinct from _new_profile then
+    return null;
+  end if;
+
+  for _row in
+    select v.change, v.org_id, v.target, v.profile_id
+    from (values
+      ('remove', case when tg_op <> 'INSERT' then old.org_id end, _old_target, _old_profile),
+      ('add', case when tg_op <> 'DELETE' then new.org_id end, _new_target, _new_profile)
+    ) as v (change, org_id, target, profile_id)
+    where v.target is not null
+  loop
+    perform 1
+    from public.conversations c
+    join public.organizations o on o.id = c.org_id
+    where c.org_id = _row.org_id
+      and c.epoch = 0
+      and case _kind
+        when 'group' then c.kind = 'group' and c.group_id = _row.target
+        when 'team' then c.kind = 'team' and c.team_id = _row.target
+        else c.kind in ('direct', 'chat') and c.id = _row.target
+      end
+    for share of c;
+
+    insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
+    select c.org_id, c.id, _row.change, _row.profile_id
+    from public.conversations c
+    join public.organizations o on o.id = c.org_id
+    where c.org_id = _row.org_id
+      and c.epoch > 0
+      and case _kind
+        when 'group' then c.kind = 'group' and c.group_id = _row.target
+        when 'team' then c.kind = 'team' and c.team_id = _row.target
+        else c.kind in ('direct', 'chat') and c.id = _row.target
+      end;
+  end loop;
   return null;
 end;
 $$;
 
 comment on function public.conversation_membership_changed() is
-  'Trigger on group_members, team_members and conversation_members: queues an add or a remove in conversation_pending_changes for the group''s chat, the team''s chat, or the direct message or chat, once it has its first commit. Tenant anchor: the changed row''s own org_id, which the conversation must share.';
+  'Trigger on group_members, team_members and conversation_members: queues an add or a remove in conversation_pending_changes for the group''s chat, the team''s chat, or the direct message or chat, once it has its first commit. A membership row moved to another group, team or person queues a remove for the old one and an add for the new. Tenant anchor: the changed row''s own org_id, which the conversation must share.';
 
 revoke execute on function public.conversation_membership_changed() from public, anon, authenticated;
 
 create trigger group_members_conversation_change
-  after insert or delete on public.group_members
+  after insert or delete or update of group_id, profile_id on public.group_members
   for each row execute function public.conversation_membership_changed();
 
 create trigger team_members_conversation_change
-  after insert or delete on public.team_members
+  after insert or delete or update of team_id, profile_id on public.team_members
   for each row execute function public.conversation_membership_changed();
 
 create trigger conversation_members_conversation_change
@@ -828,6 +876,30 @@ declare
   _profile uuid := case when tg_op = 'INSERT' then new.profile_id else old.profile_id end;
   _org uuid := case when tg_op = 'INSERT' then new.org_id else old.org_id end;
 begin
+  -- A new device waits for a first commit that is being stored, as a new
+  -- member does. A removed device needs no wait: a welcome addressed to it
+  -- fails on its foreign key.
+  if tg_op = 'INSERT' then
+    perform 1
+    from public.conversations c
+    join public.organizations o on o.id = c.org_id
+    where c.org_id = _org
+      and c.epoch = 0
+      and case c.kind
+        when 'group' then exists (
+          select 1 from public.group_members gm
+          where gm.group_id = c.group_id and gm.org_id = c.org_id and gm.profile_id = _profile)
+        when 'team' then exists (
+          select 1 from public.team_members tm
+          where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = _profile)
+        else exists (
+          select 1 from public.conversation_members cm
+          where cm.conversation_id = c.id and cm.org_id = c.org_id and cm.profile_id = _profile
+            and cm.left_at is null)
+      end
+    for share of c;
+  end if;
+
   insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id, device_id)
   select c.org_id, c.id, case when tg_op = 'INSERT' then 'add' else 'remove' end, _profile, _device
   from public.conversations c
@@ -858,6 +930,48 @@ revoke execute on function public.device_changed() from public, anon, authentica
 create trigger devices_conversation_change
   after insert or delete on public.devices
   for each row execute function public.device_changed();
+
+-- Before the delete, while the rows the device sent still name it. The lock
+-- is the one a send holds, so a row being stored is counted.
+create function public.device_keep_send_count() returns trigger
+  language plpgsql security definer
+  set search_path = ''
+as $$
+declare
+  _cutoff timestamptz;
+  _sent integer;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.mls_messages:sender:' || old.profile_id::text, 0));
+  _cutoff := pg_catalog.clock_timestamp() - interval '60 seconds';
+
+  delete from public.removed_device_sends r
+  where r.org_id = old.org_id and r.profile_id = old.profile_id and r.removed_at < _cutoff;
+
+  select count(*) into _sent
+  from public.mls_messages m
+  where m.org_id = old.org_id and m.sender_device_id = old.id
+    and m.content_type <> 'welcome' and m.created_at >= _cutoff;
+
+  -- Through profiles, so a device going with its person writes nothing.
+  if _sent > 0 then
+    insert into public.removed_device_sends (org_id, profile_id, sent)
+    select p.org_id, p.id, _sent
+    from public.profiles p
+    where p.id = old.profile_id and p.org_id = old.org_id;
+  end if;
+  return old;
+end;
+$$;
+
+comment on function public.device_keep_send_count() is
+  'Trigger on devices: before a device is removed, records in removed_device_sends how many rows it stored in the last 60 seconds, so its owner''s send limit still counts them, and clears that person''s older records. Tenant anchor: the device row''s own org_id, which the person and the counted rows must share.';
+
+revoke execute on function public.device_keep_send_count() from public, anon, authenticated;
+
+create trigger devices_keep_send_count
+  before delete on public.devices
+  for each row execute function public.device_keep_send_count();
 
 -- A conversation goes with its group or team. Its photo files are ciphertext
 -- nobody can open after that, so they are queued for removal here.
@@ -1441,14 +1555,16 @@ begin
   if (select count(*) from public.mls_messages m
        join public.devices d on d.id = m.sender_device_id and d.org_id = m.org_id
        where m.org_id = _org and d.profile_id = _me
-         and m.content_type <> 'welcome' and m.created_at >= _cutoff) >= 240 then
+         and m.content_type <> 'welcome' and m.created_at >= _cutoff)
+     + (select coalesce(sum(r.sent), 0) from public.removed_device_sends r
+         where r.org_id = _org and r.profile_id = _me and r.removed_at >= _cutoff) >= 240 then
     raise exception 'you are sending too fast' using errcode = 'MS002';
   end if;
 end;
 $$;
 
 comment on function public.mls_send_allowed(uuid, uuid, uuid) is
-  'Raises MS003 unless the device is the person''s in _org, and MS002 once the device has stored 120 rows, or the person 240 across their devices, in the last 60 seconds. Welcomes are not counted. Every reaction, edit, Seen and Typing… is a row, which is why the numbers are this high.';
+  'Raises MS003 unless the device is the person''s in _org, and MS002 once the device has stored 120 rows, or the person 240 across their devices, in the last 60 seconds; what a device stored in the minute before it was removed counts against the person for a minute after. Welcomes are not counted. Every reaction, edit, Seen and Typing… is a row, which is why the numbers are this high.';
 
 revoke execute on function public.mls_send_allowed(uuid, uuid, uuid) from public, anon, authenticated;
 
@@ -1603,6 +1719,20 @@ begin
      set epoch = _epoch + 1, last_seq = _commit_seq + _count
    where c.id = _conversation_id and c.org_id = _org;
 
+  -- Nothing was queued while the first commit was being made, so a device
+  -- that joined meanwhile is in neither the commit nor the queue. Every
+  -- device the commit can't have added, because it carries no welcome for it,
+  -- is queued here.
+  if _current = 0 then
+    insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id, device_id)
+    select _org, _conversation_id, 'add', d.profile_id, d.id
+    from public.devices d
+    where d.org_id = _org
+      and d.id <> _device_id
+      and d.id <> all (coalesce(_welcome_device_ids, '{}'))
+      and public.conversation_reader(_conversation_id, d.profile_id);
+  end if;
+
   delete from public.conversation_pending_changes p
   where p.conversation_id = _conversation_id and p.org_id = _org
     and p.id = any (coalesce(_settles, '{}'));
@@ -1615,7 +1745,7 @@ end;
 $$;
 
 comment on function public.conversation_commit(uuid, uuid, bigint, bytea, uuid[], bytea[], uuid[]) is
-  'Stores a commit from one of the caller''s devices, the welcome for each device it adds, and deletes the pending changes it carries, in one transaction, and moves the conversation to the next epoch. Accepted only when made in the conversation''s current epoch: a commit for any other is refused (MS008) and stores nothing, so every device applies commits in one order. Returns the commit''s sequence number; the welcomes take the numbers after it. Tenant anchor: auth.uid()''s own profile; the conversation, the device, every welcome''s device and every pending change must be in that org, the caller must be able to post and own the device (MS003), and each welcome''s device must belong to someone who can read the conversation (MS004). MS001 Messages off, MS002 too fast, MS005 bad input.';
+  'Stores a commit from one of the caller''s devices, the welcome for each device it adds, and deletes the pending changes it carries, in one transaction, and moves the conversation to the next epoch. A conversation''s first commit also queues an add for every device of someone who can read the conversation that it carries no welcome for, apart from the committing device. Accepted only when made in the conversation''s current epoch: a commit for any other is refused (MS008) and stores nothing, so every device applies commits in one order. Returns the commit''s sequence number; the welcomes take the numbers after it. Tenant anchor: auth.uid()''s own profile; the conversation, the device, every welcome''s device and every pending change must be in that org, the caller must be able to post and own the device (MS003), and each welcome''s device must belong to someone who can read the conversation (MS004). MS001 Messages off, MS002 too fast, MS005 bad input.';
 
 revoke execute on function public.conversation_commit(uuid, uuid, bigint, bytea, uuid[], bytea[], uuid[]) from public, anon;
 grant execute on function public.conversation_commit(uuid, uuid, bigint, bytea, uuid[], bytea[], uuid[]) to authenticated;
@@ -1819,7 +1949,9 @@ create policy "People can delete photos they uploaded to a conversation" on stor
   );
 
 -- Storage's remove() reports only the files it removed, so a key whose file
--- someone else removed first would otherwise wait forever.
+-- someone else removed first would otherwise wait forever. A file stored under
+-- the key after the row was written is someone's new upload, not the file the
+-- row was for, so that row goes too and the sweep never removes the new file.
 create function public.storage_cleanup_pending_settle(_org_id uuid) returns integer
   language sql
   set search_path = ''
@@ -1829,14 +1961,15 @@ as $$
     where p.org_id = _org_id
       and not exists (
         select 1 from storage.objects o
-        where o.bucket_id = p.bucket and o.name = p.object_key)
+        where o.bucket_id = p.bucket and o.name = p.object_key
+          and o.created_at <= p.created_at)
     returning 1
   )
   select count(*)::integer from gone;
 $$;
 
 comment on function public.storage_cleanup_pending_settle(uuid) is
-  'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it with an org id from listActiveOrgs().';
+  'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it with an org id from listActiveOrgs().';
 
 revoke execute on function public.storage_cleanup_pending_settle(uuid) from public, anon, authenticated;
 grant execute on function public.storage_cleanup_pending_settle(uuid) to service_role;
