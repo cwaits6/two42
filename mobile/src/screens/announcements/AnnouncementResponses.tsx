@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -30,6 +30,8 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
   );
   const [reacting, setReacting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  // Counts editor openings, so a save that finishes late can tell its editor from a later one.
+  const editSession = useRef(0);
 
   if (state.status === "loading") {
     return (
@@ -75,6 +77,7 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
   }
 
   async function save(comment: AnnouncementCommentView, body: string): Promise<WriteResult> {
+    const session = editSession.current;
     if (body !== comment.body) {
       const result = await backend.saveAnnouncementComment(viewer, comment.id, body);
       if (!result.ok) return result;
@@ -83,8 +86,13 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
         comments: data.comments.map((c) => (c.id === comment.id ? result.comment : c)),
       }));
     }
-    setEditing(null);
+    if (editSession.current === session) setEditing(null);
     return { ok: true };
+  }
+
+  function startEditing(id: string) {
+    editSession.current += 1;
+    setEditing(id);
   }
 
   function confirmDelete(comment: AnnouncementCommentView) {
@@ -140,7 +148,7 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
                     kind="plain"
                     label="Edit"
                     accessibilityLabel="Edit comment"
-                    onPress={() => setEditing(comment.id)}
+                    onPress={() => startEditing(comment.id)}
                     testID="announcement-comment-edit"
                   />
                 ) : null}

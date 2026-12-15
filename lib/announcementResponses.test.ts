@@ -16,7 +16,7 @@ describe("singleEmoji", () => {
     },
   );
 
-  it.each(["", " ", "a", "ok", "👍👍", "👍 yes", "I'll be there", "1", "#", "👍‍"])("refuses %j", (text) => {
+  it.each(["", " ", "a", "ok", "👍👍", "👍 yes", "I'll be there", "1", "#", "👍‍", "🇺", "🏽"])("refuses %j", (text) => {
     expect(singleEmoji(text)).toBeNull();
   });
 

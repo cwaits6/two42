@@ -5,9 +5,10 @@ export const ANNOUNCEMENT_COMMENT_MAX = 500;
 export const QUICK_REACTIONS = ["👍", "❤️", "🙏", "🎉", "😂"] as const;
 
 // Written as code point ranges, not Unicode property escapes: the phone app's
-// JavaScript engine does not support every property the web's does.
+// JavaScript engine does not support every property the web's does. Regional
+// indicators and skin tones are left out: alone, neither is an emoji.
 const PICTOGRAPH =
-  "[\\u00A9\\u00AE\\u203C\\u2049\\u2122\\u2139\\u2194-\\u21AA\\u231A-\\u23FF\\u24C2\\u25AA-\\u27BF\\u2934\\u2935\\u2B05-\\u2B55\\u3030\\u303D\\u3297\\u3299\\u{1F000}-\\u{1FAFF}]";
+  "[\\u00A9\\u00AE\\u203C\\u2049\\u2122\\u2139\\u2194-\\u21AA\\u231A-\\u23FF\\u24C2\\u25AA-\\u27BF\\u2934\\u2935\\u2B05-\\u2B55\\u3030\\u303D\\u3297\\u3299\\u{1F000}-\\u{1F1E5}\\u{1F200}-\\u{1F3FA}\\u{1F400}-\\u{1FAFF}]";
 const SKIN_TONE = "[\\u{1F3FB}-\\u{1F3FF}]";
 const ONE_EMOJI = new RegExp(
   "^(?:" +

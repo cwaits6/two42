@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ReactionRow } from "@/components/announcements/ReactionRow";
@@ -48,6 +48,8 @@ export function AnnouncementResponses({
   const [comments, setComments] = useState(initial.comments);
   const [reacting, setReacting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  // Counts editor openings, so a save that finishes late can tell its editor from a later one.
+  const editSession = useRef(0);
   const [deleting, setDeleting] = useState<AnnouncementCommentView | null>(null);
 
   async function toggle(raw: string) {
@@ -135,6 +137,11 @@ export function AnnouncementResponses({
     }
   }
 
+  function startEditing(id: string) {
+    editSession.current += 1;
+    setEditing(id);
+  }
+
   async function deleteComment(comment: AnnouncementCommentView) {
     try {
       const { data, error } = await supabase
@@ -172,9 +179,9 @@ export function AnnouncementResponses({
               submitLabel="Save comment"
               submittingLabel="Saving…"
               onPost={async (body) => {
+                const session = editSession.current;
                 const ok = await saveComment(c, body);
-                // Another comment's editor may have opened while this one saved.
-                if (ok) setEditing((current) => (current === c.id ? null : current));
+                if (ok && editSession.current === session) setEditing(null);
                 return ok;
               }}
               onCancel={() => setEditing(null)}
@@ -183,7 +190,7 @@ export function AnnouncementResponses({
           actions: (c.mine || canDeleteAny) && (
             <>
               {c.mine && (
-                <Button variant="outline" size="sm" onClick={() => setEditing(c.id)}>
+                <Button variant="outline" size="sm" onClick={() => startEditing(c.id)}>
                   <Pencil aria-hidden="true" />
                   Edit
                 </Button>

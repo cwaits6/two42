@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(65);
 
 create temp table fx (key text primary key, id uuid) on commit drop;
 grant select on fx to authenticated, anon;
@@ -225,6 +225,8 @@ select is(pg_temp.reacts('ann', 'pub', ''), '23514', 'an empty reaction is refus
 select is(pg_temp.comments('ann', 'pub', '   '), '23514', 'a blank comment is refused');
 select is(pg_temp.comments('ann', 'pub', E'\n\t\r\n'), '23514', 'a comment of only line breaks and tabs is refused');
 select is(pg_temp.comments('ann', 'pub', repeat('a', 501)), '23514', 'a comment over 500 characters is refused');
+select is(pg_temp.comments('ann', 'pub', repeat('a', 500) || repeat(' ', 501)), '23514',
+  'a comment padded past 500 characters is refused');
 
 -- ── Editing ─────────────────────────────────────────────────────────────────
 select is(
@@ -243,6 +245,10 @@ select is(
   (select body || '/' || (edited_at is not null)::text from public.announcement_comments
     where id = pg_temp.fx('ann_comment')),
   'See you at six/true', 'the edit is kept and marked as edited');
+select is(
+  pg_temp.run('ann', format('update public.announcement_comments set body = %L where id = %L',
+    repeat('a', 500) || repeat(' ', 501), pg_temp.fx('ann_comment'))),
+  '23514', 'an edit padded past 500 characters is refused');
 
 -- ── Removing ────────────────────────────────────────────────────────────────
 select is(
