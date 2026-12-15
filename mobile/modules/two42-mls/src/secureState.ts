@@ -44,18 +44,26 @@ function isPieces(value: unknown): value is Pieces {
   return Number.isSafeInteger(generation) && Number.isSafeInteger(pieces) && generation! >= 0 && pieces! >= 0;
 }
 
+// The manifest is the only record of which pieces exist: generations have no
+// upper bound and secure storage cannot list its keys, so pieces it no longer
+// names cannot be found. An unreadable one is therefore an error, never "no
+// state", or a save or delete would report success and leave keys behind.
 async function readManifest(name: string): Promise<Manifest | null> {
   const stored = await SecureStore.getItemAsync(manifestKey(name), OPTIONS);
-  if (!stored) return null;
+  if (stored === null) return null;
+  let parsed: unknown;
   try {
-    const { current, stale } = JSON.parse(stored) as Partial<Manifest>;
+    parsed = JSON.parse(stored);
+  } catch {
+    parsed = null;
+  }
+  if (typeof parsed === "object" && parsed !== null) {
+    const { current, stale } = parsed as Partial<Manifest>;
     if ((current === null || isPieces(current)) && Array.isArray(stale) && stale.every(isPieces)) {
       return { current, stale };
     }
-  } catch {
-    // An unreadable manifest is the same as none.
   }
-  return null;
+  throw new Error(`The saved MLS state "${name}" has an unreadable manifest.`);
 }
 
 async function writeManifest(name: string, manifest: Manifest): Promise<void> {
@@ -114,7 +122,10 @@ export async function saveState(name: string, state: Uint8Array): Promise<void> 
   });
 }
 
-/** The state saved under `name`, or null when none is saved or a piece of it is missing. */
+/**
+ * The state saved under `name`, or null when none is saved or a piece of it is
+ * missing. Throws when its manifest is unreadable, as saveState and deleteState do.
+ */
 export async function loadState(name: string): Promise<Uint8Array | null> {
   return inTurn(name, async () => {
     const current = (await readManifest(name))?.current;

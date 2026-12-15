@@ -178,6 +178,19 @@ it("keeps two names apart and deletes only the one named", async () => {
   expect([...mockItems.keys()].every((key) => key.startsWith("mls.two."))).toBe(true);
 });
 
+it("refuses to save, read or delete a state whose manifest is unreadable, and touches none of its pieces", async () => {
+  for (const manifest of ["{not json", "null", "[]", '{"current":{"generation":-1,"pieces":2},"stale":[]}']) {
+    mockItems.clear();
+    await saveState("member", state(5_000, 31));
+    mockItems.set("mls.member.manifest", manifest);
+    const before = new Map(mockItems);
+    await expect(deleteState("member")).rejects.toThrow("unreadable manifest");
+    await expect(saveState("member", state(100, 17))).rejects.toThrow("unreadable manifest");
+    await expect(loadState("member")).rejects.toThrow("unreadable manifest");
+    expect(mockItems).toEqual(before);
+  }
+});
+
 it("saves an empty state", async () => {
   await saveState("member", new Uint8Array());
   expect(await loadState("member")).toEqual(new Uint8Array());
