@@ -283,6 +283,30 @@ fn a_removed_device_joins_again_from_a_new_welcome() {
 }
 
 #[test]
+fn removing_an_identity_removes_every_device_that_carries_it() {
+    let group = b"twins";
+    let owner = Device::create("twins-0:phone");
+    let first = Device::create("twins-1:phone");
+    let second = Device::create("twins-1:phone");
+    owner.create_group(group);
+    let (_, welcome) = owner.add(group, &[first.key_package(), second.key_package()]);
+    first.join(&welcome).unwrap();
+    second.join(&welcome).unwrap();
+
+    // Naming the identity twice asks for nothing more than naming it once.
+    let commit = owner
+        .remove(group, &["twins-1:phone", "twins-1:phone"])
+        .unwrap();
+    assert_eq!(first.process(group, &commit).unwrap().kind, REMOVED);
+    assert_eq!(second.process(group, &commit).unwrap().kind, REMOVED);
+    assert_eq!(owner.members(group), ["twins-0:phone"]);
+
+    let message = owner.encrypt(group, b"after the removal").unwrap();
+    assert!(first.process(group, &message).is_err());
+    assert!(second.process(group, &message).is_err());
+}
+
+#[test]
 fn a_welcome_never_replaces_a_group_the_device_is_still_in() {
     let group = b"no-replace";
     let devices = group_of(group, 2, "no-replace");

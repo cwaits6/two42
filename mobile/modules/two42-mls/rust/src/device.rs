@@ -261,15 +261,24 @@ impl Device {
         let group = groups.get_mut(group_id).ok_or(Failure::UnknownGroup)?;
         let mut leaves = Vec::with_capacity(identities.len());
         for identity in identities {
-            let leaf = group
+            // Nothing keeps two devices from joining under one identity, and
+            // a removal that left one of them would leave it reading.
+            let matching: Vec<_> = group
                 .members()
-                .find(|member| identity_of(&member.credential).as_ref() == Ok(identity))
-                .ok_or(Failure::UnknownMember)?
-                .index;
-            if leaf == group.own_leaf_index() {
+                .filter(|member| identity_of(&member.credential).as_ref() == Ok(identity))
+                .map(|member| member.index)
+                .collect();
+            if matching.is_empty() {
+                return Err(Failure::UnknownMember);
+            }
+            if matching.contains(&group.own_leaf_index()) {
                 return Err(Failure::BadRequest);
             }
-            leaves.push(leaf);
+            for leaf in matching {
+                if !leaves.contains(&leaf) {
+                    leaves.push(leaf);
+                }
+            }
         }
         let (commit, _, _) = group
             .remove_members(provider, signer, &leaves)
