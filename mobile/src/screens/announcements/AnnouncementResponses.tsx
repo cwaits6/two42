@@ -14,10 +14,10 @@ import { timeAgo } from "@/shared/prayer";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
+import { ReactionRow } from "@/ui/reactions/ReactionRow";
 import { Text } from "@/ui/Text";
 
 import { managesAnnouncements } from "./managesAnnouncements";
-import { ReactionRow } from "./ReactionRow";
 
 /** One announcement's reactions and comments, under its text. */
 export function AnnouncementResponses({ announcementId }: { announcementId: string }) {
@@ -116,7 +116,7 @@ export function AnnouncementResponses({ announcementId }: { announcementId: stri
 
   return (
     <View style={styles.section}>
-      <ReactionRow tallies={reactions} busy={reacting} onToggle={toggle} />
+      <ReactionRow tallies={reactions} personId={viewer.userId} busy={reacting} onToggle={toggle} />
       <Text variant="heading">Comments</Text>
       <CommentThread
         testID="announcement-comment"

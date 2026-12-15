@@ -49,7 +49,7 @@ async function postComment(page: Page, text: string) {
 test.describe("a member of the group, at 390 wide", () => {
   test.use({ persona: "oneGroup", viewport: PHONE });
 
-  test("reacts with a quick reaction and with one from the full list, and comments", async ({ page }) => {
+  test("reacts with one from the row and with one from the full list, and comments", async ({ page }) => {
     await page.goto(PAGE);
     await reaction(page, "React with 👍").click();
     await expect(reaction(page, "👍 1, remove your reaction")).toHaveAttribute("aria-pressed", "true");

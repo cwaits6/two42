@@ -1,57 +1,64 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
-import {
-  reactionChoices,
-  reactionTotalLabel,
-  singleEmoji,
-  type ReactionTally,
-} from "@/shared/announcementResponses";
+import { reactionRow, reactionTotalLabel, rowChoices, type ReactionInUse } from "@/shared/reactionUsage";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
-import { Field } from "@/ui/Field";
-import { useWide } from "@/ui/ListDetail";
 import { Text } from "@/ui/Text";
 
+import { EmojiPicker } from "./EmojiPicker";
+import { reactionUsage } from "./reactionUsage";
+import type { ReactionUsageStore } from "./reactionUsageStore";
+
+/**
+ * Six emoji that learn what the person uses most, the other emoji in use, and
+ * + for the full list. It knows nothing of what is being reacted to.
+ */
 export function ReactionRow({
   tallies,
+  personId,
   busy,
   onToggle,
+  usage = reactionUsage,
 }: {
-  tallies: ReactionTally[];
+  /** The emoji in use on this item. */
+  tallies: ReactionInUse[];
+  /** The signed-in person; their most-used emoji are kept on this phone under it. */
+  personId: string;
   /** A reaction is being saved; the row holds still until it returns. */
   busy: boolean;
+  /** Adds the viewer's reaction, or removes it if they have one. */
   onToggle: (emoji: string) => Promise<WriteResult>;
+  usage?: ReactionUsageStore;
 }) {
-  const wide = useWide();
   const [picking, setPicking] = useState(false);
   const [listing, setListing] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // Read once per mount, so a chip never moves while the row is on screen.
+  const [row, setRow] = useState(() => usage.held(personId) ?? reactionRow([]));
   const total = reactionTotalLabel(tallies);
 
-  async function react() {
-    const emoji = singleEmoji(typed);
-    if (!emoji) {
-      setError("Choose one emoji.");
-      return;
-    }
-    setError(null);
-    // Choosing one the viewer already used would remove it.
-    const result = tallies.some((t) => t.emoji === emoji && t.mine) ? ({ ok: true } as const) : await onToggle(emoji);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    setTyped("");
-    setPicking(false);
+  useEffect(() => {
+    let live = true;
+    void usage.load(personId).then((saved) => {
+      if (live) setRow(saved);
+    });
+    return () => {
+      live = false;
+    };
+  }, [usage, personId]);
+
+  async function toggle(emoji: string) {
+    const adding = !tallies.some((t) => t.emoji === emoji && t.mine);
+    const result = await onToggle(emoji);
+    // Only a reaction that was added and saved counts toward most used.
+    if (result.ok && adding) await usage.record(personId, emoji);
   }
 
   return (
     <View style={styles.wrap}>
       <View style={styles.chips}>
-        {reactionChoices(tallies).map(({ emoji, tally }) => (
+        {rowChoices(row, tallies).map(({ emoji, tally }) => (
           <Pressable
             key={emoji}
             accessibilityRole="button"
@@ -62,7 +69,7 @@ export function ReactionRow({
             }
             accessibilityState={{ selected: tally?.mine ?? false, disabled: busy }}
             disabled={busy}
-            onPress={() => void onToggle(emoji)}
+            onPress={() => void toggle(emoji)}
             style={({ pressed }) => [styles.chip, tally?.mine && styles.mine, (pressed || busy) && styles.dim]}
             testID={`reaction-${emoji}`}
           >
@@ -73,12 +80,9 @@ export function ReactionRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="React with another emoji"
-          accessibilityState={{ expanded: picking, disabled: busy }}
+          accessibilityState={{ disabled: busy }}
           disabled={busy}
-          onPress={() => {
-            setPicking((open) => !open);
-            setError(null);
-          }}
+          onPress={() => setPicking(true)}
           style={({ pressed }) => [styles.chip, (pressed || busy) && styles.dim]}
           testID="reaction-other"
         >
@@ -87,24 +91,15 @@ export function ReactionRow({
           </Text>
         </Pressable>
       </View>
-      {picking ? (
-        <View style={[styles.picker, wide && styles.pickerWide]}>
-          <View style={wide ? styles.pickerField : undefined}>
-            <Field
-              label="Emoji"
-              hint="Switch to the emoji keyboard and choose one."
-              value={typed}
-              onChangeText={setTyped}
-              autoFocus
-              autoCorrect={false}
-              editable={!busy}
-              error={error}
-              testID="reaction-input"
-            />
-          </View>
-          <Button label="React" busy={busy} onPress={react} testID="reaction-add" />
-        </View>
-      ) : null}
+      <EmojiPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        onSelect={(emoji) => {
+          setPicking(false);
+          // Choosing one the viewer already used would remove it.
+          if (!tallies.some((t) => t.emoji === emoji && t.mine)) void toggle(emoji);
+        }}
+      />
       {total ? (
         <Button
           kind="plain"
@@ -147,9 +142,6 @@ const styles = StyleSheet.create({
   },
   mine: { borderColor: colors.clay, backgroundColor: colors.clayTint },
   dim: { opacity: 0.6 },
-  picker: { gap: space.sm },
-  pickerWide: { flexDirection: "row", alignItems: "flex-end" },
-  pickerField: { flexGrow: 1, flexShrink: 1 },
   total: { alignSelf: "flex-start" },
   names: { gap: space.xs },
 });

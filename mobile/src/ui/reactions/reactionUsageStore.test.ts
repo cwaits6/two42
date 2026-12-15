@@ -1,0 +1,95 @@
+import type { KeyValueStorage } from "@/groups/activeGroup";
+import { logWarn } from "@/log";
+
+import { createReactionUsage } from "./reactionUsageStore";
+
+const DEFAULTS = ["❤️", "👍", "😂", "🙏", "😮", "😢"];
+
+function memory(initial: Record<string, string> = {}): KeyValueStorage & { values: Record<string, string> } {
+  const values = { ...initial };
+  return {
+    values,
+    getItem: async (key) => values[key] ?? null,
+    setItem: async (key, value) => {
+      values[key] = value;
+    },
+    removeItem: async (key) => {
+      delete values[key];
+    },
+  };
+}
+
+/** A clock that moves on with each reading. */
+function clock() {
+  let at = 1000;
+  return () => (at += 1);
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("most-used emoji kept on the phone", () => {
+  it("offers the defaults until the person reacts", async () => {
+    const usage = createReactionUsage(memory());
+    expect(usage.held("ann")).toBeNull();
+    expect(await usage.load("ann")).toEqual(DEFAULTS);
+    expect(usage.held("ann")).toEqual(DEFAULTS);
+  });
+
+  it("moves what the person uses into their row, most used first, after a relaunch too", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage, clock());
+    await usage.record("ann", "🎉");
+    await usage.record("ann", "🔥");
+    await usage.record("ann", "🔥");
+    expect(await usage.load("ann")).toEqual(["🔥", "🎉", "❤️", "👍", "😂", "🙏"]);
+    expect(await createReactionUsage(storage).load("ann")).toEqual(["🔥", "🎉", "❤️", "👍", "😂", "🙏"]);
+  });
+
+  it("keeps each person's own, so two people on one phone don't mix", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage, clock());
+    await usage.record("ann", "🎉");
+    expect(await usage.load("ben")).toEqual(DEFAULTS);
+    expect(Object.keys(storage.values)).toEqual(["two42.reactions.ann"]);
+  });
+
+  it("does not lose a count when two reactions are saved at once", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage, clock());
+    await Promise.all([usage.record("ann", "🎉"), usage.record("ann", "🎉"), usage.record("ann", "🔥")]);
+    expect(JSON.parse(storage.values["two42.reactions.ann"]).map((use: unknown[]) => use.slice(0, 2))).toEqual([
+      ["🎉", 2],
+      ["🔥", 1],
+    ]);
+  });
+
+  it("falls back to the defaults when what is saved can't be read", async () => {
+    expect(await createReactionUsage(memory({ "two42.reactions.ann": "{not json" })).load("ann")).toEqual(DEFAULTS);
+    expect(await createReactionUsage(memory({ "two42.reactions.ann": '{"🎉":3}' })).load("ann")).toEqual(DEFAULTS);
+  });
+
+  it("falls back to the defaults, and still counts this launch, when the phone's storage fails", async () => {
+    const failing: KeyValueStorage = {
+      getItem: () => Promise.reject(new Error("locked")),
+      setItem: () => Promise.reject(new Error("locked")),
+      removeItem: () => Promise.reject(new Error("locked")),
+    };
+    const usage = createReactionUsage(failing, clock());
+    expect(await usage.load("ann")).toEqual(DEFAULTS);
+    await usage.record("ann", "🎉");
+    expect((await usage.load("ann"))[0]).toBe("🎉");
+    await expect(usage.forget("ann")).resolves.toBeUndefined();
+    expect(logWarn).toHaveBeenCalledWith(expect.any(String), expect.any(Error), { route: "/reactions" });
+  });
+
+  it("forgets one person and leaves the other", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage, clock());
+    await usage.record("ann", "🎉");
+    await usage.record("ben", "🔥");
+    await usage.forget("ann");
+    expect(await usage.load("ann")).toEqual(DEFAULTS);
+    expect((await usage.load("ben"))[0]).toBe("🔥");
+    expect(Object.keys(storage.values)).toEqual(["two42.reactions.ben"]);
+  });
+});

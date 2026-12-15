@@ -12,6 +12,7 @@ import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
+import { reactionUsage } from "@/ui/reactions/reactionUsage";
 import { Text } from "@/ui/Text";
 
 const ROUTE = "/settings/delete-account";
@@ -44,8 +45,13 @@ function CopyList({ heading, items }: { heading: string; items: string[] }) {
 async function signOutOf(userId: string, deleted: boolean) {
   const now = session.get();
   if (now.status !== "signedIn" || now.userId !== userId) return;
-  if (deleted) await session.forgetHere();
-  else await signOutHere();
+  if (!deleted) {
+    await signOutHere();
+    return;
+  }
+  // What this phone kept for the account goes with it.
+  await reactionUsage.forget(userId);
+  await session.forgetHere();
 }
 
 /** Says what happened, then signs this phone out once the member has read it. */

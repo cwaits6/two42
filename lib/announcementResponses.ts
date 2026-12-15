@@ -1,9 +1,6 @@
 /** The most a comment on an announcement holds, counted in code points as the database counts them. */
 export const ANNOUNCEMENT_COMMENT_MAX = 500;
 
-/** The reactions offered without opening the picker, in the order shown. */
-export const QUICK_REACTIONS = ["👍", "❤️", "🙏", "🎉", "😂"] as const;
-
 // Written as code point ranges, not Unicode property escapes: the phone app's
 // JavaScript engine does not support every property the web's does. Regional
 // indicators and skin tones are left out: alone, neither is an emoji.
@@ -111,20 +108,4 @@ export function toggleReaction(tallies: readonly ReactionTally[], emoji: string)
       t === current ? { ...t, count: t.count - 1, mine: false, names: withoutViewer(t.names) } : t,
     )
     .filter((t) => t.count > 0);
-}
-
-/** The quick reactions, then every other emoji someone used, each with its tally if it has one. */
-export function reactionChoices(tallies: readonly ReactionTally[]): { emoji: string; tally: ReactionTally | null }[] {
-  const quick: readonly string[] = QUICK_REACTIONS;
-  return [
-    ...quick.map((emoji) => ({ emoji, tally: tallies.find((t) => t.emoji === emoji) ?? null })),
-    ...tallies.filter((t) => !quick.includes(t.emoji)).map((tally) => ({ emoji: tally.emoji, tally })),
-  ];
-}
-
-/** "3 reactions", or nothing when there are none. */
-export function reactionTotalLabel(tallies: readonly ReactionTally[]): string {
-  const total = tallies.reduce((sum, t) => sum + t.count, 0);
-  if (total === 0) return "";
-  return total === 1 ? "1 reaction" : `${total} reactions`;
 }

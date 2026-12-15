@@ -2,3 +2,4 @@ announcements|mobile/src/data/announcementWrites*
 announcements|mobile/src/data/announcementResponses*
 announcements|mobile/src/demo/announcementResponses*
 announcements prayer|mobile/src/screens/CommentThread*
+announcements|mobile/src/ui/reactions*

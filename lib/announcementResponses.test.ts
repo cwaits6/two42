@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  QUICK_REACTIONS,
-  reactionChoices,
-  reactionTotalLabel,
-  singleEmoji,
-  tallyReactions,
-  toggleReaction,
-} from "./announcementResponses";
+import { singleEmoji, tallyReactions, toggleReaction } from "./announcementResponses";
+import { DEFAULT_REACTIONS } from "./reactions/mostUsed";
 
 describe("singleEmoji", () => {
-  it.each(["👍", "❤️", "🙏🏽", "👨‍👩‍👧‍👦", "🇺🇸", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "1️⃣", "☀️", " 🎉 ", ...QUICK_REACTIONS])(
+  it.each(["👍", "❤️", "🙏🏽", "👨‍👩‍👧‍👦", "🇺🇸", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "1️⃣", "☀️", " 🎉 ", ...DEFAULT_REACTIONS])(
     "takes %s",
     (emoji) => {
       expect(singleEmoji(emoji)).toBe(emoji.trim());
@@ -75,23 +69,5 @@ describe("toggleReaction", () => {
 
   it("drops an emoji nobody is left on", () => {
     expect(toggleReaction(tallies, "🎉").map((t) => t.emoji)).toEqual(["👍", "🙏"]);
-  });
-});
-
-describe("reactionChoices and reactionTotalLabel", () => {
-  it("lists the quick reactions first, then the other emojis used", () => {
-    const used = [
-      { emoji: "🥳", count: 1, mine: false, names: ["Ben"] },
-      { emoji: "❤️", count: 2, mine: false, names: ["Ben", "Ann"] },
-    ];
-    const choices = reactionChoices(used);
-    expect(choices.map((c) => c.emoji)).toEqual([...QUICK_REACTIONS, "🥳"]);
-    expect(choices.map((c) => c.tally?.count ?? 0)).toEqual([0, 2, 0, 0, 0, 1]);
-    expect(reactionTotalLabel(used)).toBe("3 reactions");
-  });
-
-  it("says nothing of none and counts one in the singular", () => {
-    expect(reactionTotalLabel([])).toBe("");
-    expect(reactionTotalLabel([{ emoji: "👍", count: 1, mine: true, names: ["You"] }])).toBe("1 reaction");
   });
 });
