@@ -1,0 +1,149 @@
+name: Mobile MLS binaries
+
+# The phone app's encryption module (mobile/modules/two42-mls) links a Rust
+# library that is built here, not inside each app build, and committed beside
+# the module. This workflow tests the crate, checks its dependencies for
+# advisories, builds the library for the three iOS and two Android targets,
+# and uploads what it built; the committed copies are taken from that upload.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/modules/two42-mls/rust/**"
+      - "mobile/modules/two42-mls/build-*.sh"
+      - "mobile/modules/two42-mls/*-checksums.sh"
+      - "mobile/modules/two42-mls/checksums.txt"
+      - ".github/workflows/mobile-mls-binaries.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/modules/two42-mls/rust/**"
+      - "mobile/modules/two42-mls/build-*.sh"
+      - "mobile/modules/two42-mls/*-checksums.sh"
+      - "mobile/modules/two42-mls/checksums.txt"
+      - ".github/workflows/mobile-mls-binaries.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-mls-binaries-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_AUDIT_VERSION: 0.23.0
+  # Off until two runners have been seen to build the same bytes as the
+  # committed library; then set it to 1, so a library that does not come from
+  # the committed source fails the job.
+  MLS_CHECKSUMS_STRICT: "0"
+
+defaults:
+  run:
+    working-directory: mobile/modules/two42-mls
+
+jobs:
+  test:
+    name: MLS crate tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml names the compiler; rustup installs it on first use.
+      - name: Format and lint
+        working-directory: mobile/modules/two42-mls/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Scenarios
+        working-directory: mobile/modules/two42-mls/rust
+        run: cargo test --locked
+
+      # The cost of a 50-member group on the runner, for the run's summary.
+      # Named so the step runs with pipefail: a failed test run fails the step
+      # even when grep found its lines.
+      - name: Measurements
+        working-directory: mobile/modules/two42-mls/rust
+        shell: bash
+        run: |
+          {
+            echo '### A 50-member group on this runner'
+            echo '```'
+            cargo test --locked --release --test measure -- --ignored --nocapture | grep -E ' ms| B$'
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      # Each ignored advisory is in the lockfile but not in what the phone
+      # runs; docs/design/MESSAGES-ENCRYPTION.md says why, one by one. Any
+      # other advisory fails the job.
+      - name: Dependency advisories
+        working-directory: mobile/modules/two42-mls/rust
+        run: |
+          cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+          cargo audit \
+            --ignore RUSTSEC-2026-0330 \
+            --ignore RUSTSEC-2026-0331 \
+            --ignore RUSTSEC-2026-0387 \
+            --ignore RUSTSEC-2026-0620
+
+  ios:
+    name: MLS library for iOS
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Keep the committed checksums
+        run: cp checksums.txt "$RUNNER_TEMP/committed-checksums.txt"
+
+      - name: Build
+        run: |
+          started=$(date +%s)
+          ./build-ios.sh
+          echo "iOS build, compiler install included: $(( ($(date +%s) - started) / 60 )) min $(( ($(date +%s) - started) % 60 )) s" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with the committed library
+        run: ./compare-checksums.sh ios/ "$RUNNER_TEMP/committed-checksums.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: two42-mls-ios
+          path: |
+            mobile/modules/two42-mls/ios/Frameworks
+            mobile/modules/two42-mls/checksums.txt
+          if-no-files-found: error
+
+  android:
+    name: MLS library for Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Keep the committed checksums
+        run: cp checksums.txt "$RUNNER_TEMP/committed-checksums.txt"
+
+      - name: Build
+        run: |
+          started=$(date +%s)
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./build-android.sh
+          echo "Android build, compiler install included: $(( ($(date +%s) - started) / 60 )) min $(( ($(date +%s) - started) % 60 )) s" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with the committed library
+        run: ./compare-checksums.sh android/ "$RUNNER_TEMP/committed-checksums.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: two42-mls-android
+          path: |
+            mobile/modules/two42-mls/android/src/main/jniLibs
+            mobile/modules/two42-mls/checksums.txt
+          if-no-files-found: error

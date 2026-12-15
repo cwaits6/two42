@@ -239,6 +239,9 @@ jobs:
       # The fixture backend: a simulator build with no database to sign in to.
       # EAS builds refuse this switch (app.config.ts), so a store build can't carry it.
       EXPO_PUBLIC_DEMO_MODE: "1"
+      # The build below is unsigned (CODE_SIGNING_ALLOWED=NO), so it has no
+      # keychain; the encryption check reports that step unavailable here only.
+      EXPO_PUBLIC_NO_KEYCHAIN: "1"
       EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
       EXPO_PUBLIC_API_URL: https://two42.io

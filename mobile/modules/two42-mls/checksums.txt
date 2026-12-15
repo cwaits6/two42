@@ -1,0 +1,4 @@
+b6b943ccfbcc40341b1040e572d7e67e9a2acff00211d79bf183f8a8b5ffd6f9  android/src/main/jniLibs/arm64-v8a/libtwo42_mls_core.so
+69730f345c33eeb5110c958856e84659863e34e659f210e7a7fd1c825de5742d  android/src/main/jniLibs/x86_64/libtwo42_mls_core.so
+2e7adc063490e37de683d97efe7183e9cafc43857f144269033c6abdb7da834d  ios/Frameworks/Two42MlsCore.xcframework/ios-arm64/libtwo42_mls_core.a
+79c4a9e4d0986e8f8f865ddb78ce3386bc8d6cb7eacf6b1f1d8ac46c0c0a8b47  ios/Frameworks/Two42MlsCore.xcframework/ios-arm64_x86_64-simulator/libtwo42_mls_core.a

@@ -5,6 +5,8 @@ export const SUPABASE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_SUPABASE_PUBLISH
 /** The web app's origin, for API calls and for the pages that stay on the web. */
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === "1";
+/** Set only for the unsigned iOS simulator builds (CI and scripts/ios-local-check.sh), which iOS gives no keychain. */
+export const NO_KEYCHAIN = process.env.EXPO_PUBLIC_NO_KEYCHAIN === "1";
 
 /** Matches the scheme app.config.ts gives each variant. */
 export const APP_SCHEME = process.env.EXPO_PUBLIC_APP_VARIANT === "development" ? "two42-dev" : "two42";
