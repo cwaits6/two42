@@ -27,6 +27,8 @@ type PrayerRow = Pick<
   "id" | "body" | "body_ciphertext" | "author_hash" | "is_anonymous" | "is_answered" | "created_at"
 > & { groups: { name: string } | null };
 
+type AnnouncementEmbed = { group_id: string; title: string; groups: { name: string } | null };
+
 const PROFILE_COLUMNS =
   "first_name, last_name, preferred_name, title, suffix, gender, email, phone, phone_mobile, phone_home, phone_work, " +
   "address_line1, address_line2, city, state, postal_code, birth_month, birth_day, birth_year, " +
@@ -60,7 +62,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions] = await Promise.all([
     service
       .from("group_members")
-      .select("role, joined_at, groups(name)")
+      .select("group_id, role, joined_at, groups(name)")
       .eq("org_id", orgId)
       .eq("profile_id", personId),
     service
@@ -163,7 +165,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     fetchAll((from, to) =>
       service
         .from("announcement_comments")
-        .select("body, created_at, edited_at, announcements(title, groups(name))")
+        .select("body, created_at, edited_at, announcements(group_id, title, groups(name))")
         .eq("org_id", orgId)
         .eq("author_id", personId)
         .order("id")
@@ -172,7 +174,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     fetchAll((from, to) =>
       service
         .from("announcement_reactions")
-        .select("emoji, created_at, announcements(title, groups(name))")
+        .select("emoji, created_at, announcements(group_id, title, groups(name))")
         .eq("org_id", orgId)
         .eq("profile_id", personId)
         .order("id")
@@ -181,6 +183,17 @@ export async function buildAccountExport(orgId: string, personId: string) {
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
+  const memberships = rowsOf<{ group_id: string; role: string; joined_at: string; groups: { name: string } | null }>(
+    groups,
+    "groups",
+  );
+  // A response outlives its writer's membership, but the announcement is the
+  // group's content: once they leave, only their own words go in the file.
+  const currentGroups = new Set(memberships.map((g) => g.group_id));
+  const announcementOf = (a: AnnouncementEmbed | null) =>
+    a && currentGroups.has(a.group_id)
+      ? { group: named(a.groups), announcement: a.title }
+      : { group: null, announcement: null };
   const prayers = [
     ...rowsOf<PrayerRow>(namedPrayers, "prayer requests"),
     ...rowsOf<PrayerRow>(hashedPrayers, "anonymous prayer requests"),
@@ -194,10 +207,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     profile: ownProfile,
     household: rowsOf<Record<string, unknown>>(households, "household")[0] ?? null,
     household_entries: rowsOf<Record<string, unknown>>(entries, "household entries"),
-    groups: rowsOf<{ role: string; joined_at: string; groups: { name: string } | null }>(
-      groups,
-      "groups",
-    ).map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),
+    groups: memberships.map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),
     teams: rowsOf<{ is_leader: boolean; assigned_at: string; teams: { name: string } | null }>(
       teams,
       "teams",
@@ -267,12 +277,11 @@ export async function buildAccountExport(orgId: string, personId: string) {
       body: string;
       created_at: string;
       edited_at: string | null;
-      announcements: { title: string; groups: { name: string } | null } | null;
+      announcements: AnnouncementEmbed | null;
     }>(announcementComments, "announcement comments")
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((c) => ({
-        group: named(c.announcements?.groups),
-        announcement: c.announcements?.title ?? null,
+        ...announcementOf(c.announcements),
         body: c.body,
         posted_at: c.created_at,
         edited_at: c.edited_at,
@@ -280,12 +289,11 @@ export async function buildAccountExport(orgId: string, personId: string) {
     announcement_reactions: rowsOf<{
       emoji: string;
       created_at: string;
-      announcements: { title: string; groups: { name: string } | null } | null;
+      announcements: AnnouncementEmbed | null;
     }>(announcementReactions, "announcement reactions")
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((r) => ({
-        group: named(r.announcements?.groups),
-        announcement: r.announcements?.title ?? null,
+        ...announcementOf(r.announcements),
         emoji: r.emoji,
         reacted_at: r.created_at,
       })),
