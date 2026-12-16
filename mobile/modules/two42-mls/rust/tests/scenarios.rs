@@ -210,6 +210,77 @@ fn a_closed_device_opens_again_from_its_file() {
 }
 
 #[test]
+fn a_store_does_not_open_or_start_through_a_symbolic_link() {
+    let folder = Folder::new("symlink");
+    let elsewhere = Folder::new("symlink-target");
+    let (path, key) = (elsewhere.file("device.store"), store_key());
+    Device::create_in("symlink-owner:phone", &path, &key)
+        .unwrap()
+        .close();
+
+    // SQLite would keep the journal beside the link's target, not in the
+    // folder this path names.
+    let link = folder.file("link.store");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert_eq!(
+        Device::open(&link, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert_eq!(
+        Device::create_in("symlink-other:phone", &link, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+
+    let empty = elsewhere.file("empty.store");
+    let to_empty = folder.file("empty-link.store");
+    std::os::unix::fs::symlink(&empty, &to_empty).unwrap();
+    assert_eq!(
+        Device::create_in("symlink-other:phone", &to_empty, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert_eq!(
+        Device::open(&to_empty, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert!(!std::path::Path::new(&empty).exists());
+
+    // The same while the store is open under its own name.
+    let device = Device::open(&path, &key).unwrap();
+    assert_eq!(
+        Device::open(&link, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    device.close();
+    Device::open(&path, &key).unwrap().close();
+}
+
+#[test]
+fn a_device_gives_the_same_public_key_after_it_is_reopened() {
+    let folder = Folder::new("public-key");
+    let (path, key) = (folder.file("device.store"), store_key());
+    let device = Device::create_in("public-key-owner:phone", &path, &key).unwrap();
+    let public_key = device.public_key().unwrap();
+    // Ed25519, the ciphersuite's signature scheme.
+    assert_eq!(public_key.len(), 32);
+    assert_ne!(
+        Device::create("public-key-other:phone")
+            .public_key()
+            .unwrap(),
+        public_key
+    );
+    device.close();
+
+    let reopened = Device::open(&path, &key).unwrap();
+    assert_eq!(reopened.public_key().unwrap(), public_key);
+    let handle = reopened.0;
+    reopened.close();
+    assert_eq!(
+        request(op::DEVICE_PUBLIC_KEY, &[&handle]).err(),
+        Some(Failure::UnknownDevice as u8)
+    );
+}
+
+#[test]
 fn a_store_in_another_layout_is_left_as_it_was_found() {
     let folder = Folder::new("layout");
     let (path, key) = (folder.file("device.store"), store_key());

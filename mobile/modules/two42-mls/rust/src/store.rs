@@ -135,9 +135,20 @@ fn folder_of(path: &[u8]) -> Option<PathBuf> {
     Some(file_path(path).ok()?.parent()?.to_path_buf())
 }
 
-/// The file at `path`, when there is one.
+/// Whether the last part of `path` is a symbolic link, dangling or not. The
+/// link itself is read, never what it names.
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+}
+
+/// The file at `path`, when there is one. A symbolic link is not a store's
+/// file, so it names none.
 pub fn file_id(path: &[u8]) -> Option<FileId> {
-    let metadata = std::fs::metadata(file_path(path).ok()?).ok()?;
+    let path = file_path(path).ok()?;
+    if is_link(path) {
+        return None;
+    }
+    let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.dev(), metadata.ino()))
 }
 
@@ -203,6 +214,12 @@ impl Store {
             return Err(Failure::BadRequest);
         }
         let path = file_path(path)?;
+        // SQLite follows a link and keeps the journal beside the file it
+        // names, while the folder synced after a late COMMIT failure is this
+        // path's own. A store is opened only under the name of its file.
+        if is_link(path) {
+            return Err(Failure::InvalidState);
+        }
         // This store never uses a write-ahead log, yet SQLite reads one it
         // finds beside a database, whoever wrote it. A store that has one
         // was not left that way by this module.

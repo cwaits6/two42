@@ -66,6 +66,7 @@ pub mod op {
     pub const CREATE_STORE_KEY: u32 = 13;
     pub const MERGE_PENDING_COMMIT: u32 = 14;
     pub const CLEAR_PENDING_COMMIT: u32 = 15;
+    pub const DEVICE_PUBLIC_KEY: u32 = 16;
 }
 
 /// What `PROCESS_MESSAGE` opened.
@@ -158,6 +159,13 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
         (op::CLOSE_DEVICE, [handle]) => {
             devices.open.remove(&handle_of(handle)?);
             Ok(vec![])
+        }
+        (op::DEVICE_PUBLIC_KEY, [handle]) => {
+            let device = devices
+                .open
+                .get(&handle_of(handle)?)
+                .ok_or(Failure::UnknownDevice)?;
+            Ok(vec![device.public_key()])
         }
         (_, [handle, rest @ ..]) => {
             let device = devices

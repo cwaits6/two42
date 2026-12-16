@@ -27,6 +27,7 @@ const OP = {
   createStoreKey: 13,
   mergePendingCommit: 14,
   clearPendingCommit: 15,
+  devicePublicKey: 16,
 } as const;
 
 /** Why a call failed, named after the Rust library's `Failure` numbers. */
@@ -155,6 +156,16 @@ export async function openDevice(store: DeviceStore): Promise<DeviceHandle> {
 /** Drops the device from memory. Everything it changed is already in its store. */
 export async function closeDevice(device: DeviceHandle): Promise<void> {
   await call(OP.closeDevice, [uint32(device)]);
+}
+
+/**
+ * The public half of the device's signature key, which its credential
+ * carries in every group. The server keeps it with the device's row; it
+ * opens nothing.
+ */
+export async function devicePublicKey(device: DeviceHandle): Promise<Uint8Array> {
+  const [key] = await call(OP.devicePublicKey, [uint32(device)]);
+  return key;
 }
 
 /** Key packages others use to add this device to a group; each works once. */

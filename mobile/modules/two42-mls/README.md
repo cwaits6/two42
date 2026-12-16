@@ -6,9 +6,9 @@ module, linked into the app from `mobile/modules/` with no entry in
 `package.json`. The design, the measurements and what the server can see are
 in [`docs/design/MESSAGES-ENCRYPTION.md`](../../../docs/design/MESSAGES-ENCRYPTION.md).
 
-No screen uses it yet. The only caller is the test-only route
+The Messages screens use it through `src/data/messages/`. The test-only route
 `src/app/mls-check.tsx`, which the simulator flow `.maestro/mls.yaml` opens in
-the CI demo build.
+the CI demo build, runs its checks on a device.
 
 ## Layout
 
@@ -30,6 +30,7 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | `createStoreKey()` | A random 32-byte key for a new store |
 | `createDevice(identity, store?)` | Makes this device's credential and signature key. With `store` (`{ path, key }`) its state is the encrypted file at `path`, an absolute path or a `file://` URI of one; without, it lives in memory until it is closed |
 | `openDevice(store)`, `closeDevice(device)` | Carry a device across app restarts |
+| `devicePublicKey(device)` | The public half of the device's signature key, for the server's row of the device |
 | `createKeyPackages(device, count)` | Key packages others add this device with; each works once |
 | `createGroup(device, groupId)` | Starts a group with this device as its only member |
 | `addMembers(device, groupId, keyPackages)` | Stages an add. Returns the `commit` for the group and the `welcome` for the added devices |
@@ -60,9 +61,13 @@ conversation and no other's.
   opened while the phone is locked.
 - One file is one device, open once: `createDevice` on a file that holds a
   device throws `store_exists`, and opening a file that is already open
-  throws `store_in_use`, under another spelling of its path or a link to it
-  too. A file with a second hard link does not open (`invalid_state`): a
+  throws `store_in_use`, under another spelling of its path or a hard link to
+  it too. A file with a second hard link does not open (`invalid_state`): a
   journal left by a crash is found only under the name it was opened by.
+- A path whose last part is a symbolic link does not open or create
+  (`invalid_state`), dangling or not. The link is never followed: SQLite
+  would keep the journal beside the file the link names, in a folder other
+  than the one the path is in.
 - `openDevice` throws `invalid_state` for a missing or damaged file and for a
   wrong key, with nothing to tell them apart.
 - `storage` means the store could not be read or written; the same call can

@@ -208,6 +208,10 @@ impl Device {
         request(op::CLOSE_DEVICE, &[&self.0]).unwrap();
     }
 
+    pub fn public_key(&self) -> Result<Vec<u8>, u8> {
+        Ok(request(op::DEVICE_PUBLIC_KEY, &[&self.0])?.remove(0))
+    }
+
     pub fn key_package(&self) -> Vec<u8> {
         request(op::CREATE_KEY_PACKAGES, &[&self.0, &1u32.to_be_bytes()])
             .unwrap()

@@ -222,6 +222,12 @@ impl Device {
         result
     }
 
+    /// The public half of the key this device signs with: what its
+    /// credential carries in every group, and nothing secret.
+    pub fn public_key(&self) -> Vec<u8> {
+        self.signer.to_public_vec()
+    }
+
     fn credential_with_key(&self) -> CredentialWithKey {
         CredentialWithKey {
             credential: BasicCredential::new(self.identity.clone()).into(),
