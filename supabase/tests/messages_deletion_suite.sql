@@ -18,7 +18,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(51);
+select plan(55);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -325,6 +325,14 @@ select is(pg_temp.queued('lee'), array['remove:chat:lee_lost', 'remove:gc:lee_lo
 select is(
   pg_temp.attempt(pg_temp.fx('lee'), format('select public.device_remove(%L)', pg_temp.fx('lee_lost'))),
   'MS006', 'removing it again finds nothing');
+select is(
+  pg_temp.ask(pg_temp.fx('lee'), format('select public.message_report(%L, %L)', pg_temp.fx('l1'), 'what I said')),
+  'MS005', 'with the device gone, its owner still can''t report what it sent');
+insert into fx select 'report_lost', pg_temp.setup('mem',
+  format('select public.message_report(%L, %L)', pg_temp.fx('l1'), 'what lee said'))::uuid;
+select is(
+  (select pg_temp.name_of(sender_profile_id) from public.reported_messages where id = pg_temp.fx('report_lost')),
+  'lee', 'and someone else''s report of it still names who sent it');
 
 -- ── Deleting a person ───────────────────────────────────────────────────────
 create temp table sent_before on commit drop as
@@ -425,6 +433,17 @@ select is(
   'reports about rows they sent stay, with no sender named');
 select is((select created_by from public.conversations where id = pg_temp.fx('chat')), null,
   'a chat they started stays, with no starter');
+select is(
+  (select row(count(*) filter (where profile_id = pg_temp.fx('gone')),
+              count(*) filter (where message_id = pg_temp.fx('m1') and profile_id = pg_temp.fx('mem')))::text
+     from public.mls_message_senders where org_id = pg_temp.fx('org')),
+  row(0, 1)::text, 'who sent each of their rows is forgotten with their account, and nobody else''s');
+insert into fx select 'report_after', pg_temp.setup('lee',
+  format('select public.message_report(%L, %L)', pg_temp.fx('g3'), 'what gone said in the chat'))::uuid;
+select is(
+  (select row(pg_temp.name_of(reporter_id), sender_profile_id)::text
+     from public.reported_messages where id = pg_temp.fx('report_after')),
+  row('lee', null::uuid)::text, 'a row they sent can still be reported after their account is deleted');
 
 -- Their photo files
 select is(
@@ -442,7 +461,7 @@ select is(
   (select array_agg(k order by k) from unnest(array[
     pg_temp.key('org', 'gc', 'gone.bin'), pg_temp.key('org', 'dm', 'gone.bin')]) k),
   'each waits in storage_cleanup_pending, under their church, until its file is removed');
-select is((select count(*)::int from public.storage_cleanup_pending where org_id <> pg_temp.fx('org')), 0,
+select is((select count(*)::int from public.storage_cleanup_pending where org_id = pg_temp.fx('other_org')), 0,
   'and no other church gets a pending key');
 
 -- What the conversations are told
@@ -478,7 +497,8 @@ delete from public.teams where id = pg_temp.fx('t');
 select is(pg_temp.holds('tc'), '0,f,f,f',
   'deleting a team deletes its chat, with its rows, queued changes and reports');
 select is(
-  (select array_agg(row(org_id, object_key)::text order by object_key) from public.storage_cleanup_pending),
+  (select array_agg(row(org_id, object_key)::text order by object_key) from public.storage_cleanup_pending
+    where org_id in (pg_temp.fx('org'), pg_temp.fx('other_org'))),
   (select array_agg(row(pg_temp.fx('org'), k)::text order by k) from unnest(array[
     pg_temp.key('org', 'gc', 'gone.bin'), pg_temp.key('org', 'dm', 'gone.bin'),
     pg_temp.key('org', 'tc', 'mem.bin')]) k),

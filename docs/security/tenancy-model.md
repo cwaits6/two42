@@ -1009,9 +1009,12 @@ device uploaded before, claimed or not, is not stored again). The rules:
   `conversation_add_members()`, a group's or team's through their own tables.
   Every refusal is the same `MS003`, so it says nothing about the
   conversation, the person or their devices.
-- **Not drainable.** One claimer gets at most two packages a day for the same
-  device and conversation (one to use, one to retry with), and at most 1,000
-  an hour in all.
+- **Not drainable by one member.** One claimer gets at most two packages a
+  day for the same device and conversation (one to use, one to retry with),
+  at most 20 a day for the same device across every conversation they share
+  with its owner, and at most 1,000 an hour in all. So one member takes at
+  most a fifth of a device's 100; several members together can take the rest,
+  which the owner's phone restores by uploading more.
 
 MLS does not check that a credential's identity is true. What makes a claimed
 package belong to the person is that the server handed it out for a device it
@@ -1022,7 +1025,10 @@ authenticated; the phones show who is in a conversation from the group itself.
 `mls_messages` is one log per conversation. No client role has INSERT, UPDATE
 or DELETE on it; rows are written only by two definer functions, each of which
 resolves the org from the caller's profile, checks the device is the caller's
-and that they can post, and then locks the `conversations` row:
+and that they can post, and then locks the `conversations` row. The locks
+come in the order a device's removal takes them, the device rows first (the
+sender's, and each welcome's recipient), then the person's sender lock, then
+the conversation, so a send and a removal never wait on each other:
 
 - `mls_message_send()` stores an application message or a proposal.
 - `conversation_commit()` stores a commit, the welcome for each device it adds,
@@ -1054,6 +1060,13 @@ Removing a device clears the sender of its rows, so a trigger first records in
 per-person limit counts that number for the next minute. Without it, removing
 a device and registering another would start the limit again. The table holds
 a person, a number and a time, and no client role reads or writes it.
+
+`mls_message_send()` also records the sending person in
+`mls_message_senders`, which keeps them after the device is removed, so
+`message_report()` still refuses a person's report of their own message. The
+row goes with the person's account, so a message from a deleted account can
+still be reported. It is org-owned, with the restrictive isolation policy and
+no permissive one: no client role reads or writes it.
 
 The server cannot read a commit, so it cannot check that a commit does what
 the membership says. It decides who may post and who receives; the phones
@@ -1181,8 +1194,9 @@ returns is still ciphertext.
 
 `delete_person()` deletes the person's devices, and with them their key
 packages and any welcome waiting for them. The rows their devices sent stay:
-the foreign key clears `sender_device_id`, and a phone shows a row with no
-sender as from a deleted member. Their removal is queued in each conversation
+the foreign key clears `sender_device_id`, the profile's cascade deletes their
+`mls_message_senders` rows, and a phone shows a row with no sender as from a
+deleted member. Their removal is queued in each conversation
 they were in. It finds the files they uploaded by Storage's own `owner_id`,
 returns the keys as `message_photo_keys`, which `deletePerson()` removes from
 `message-photos` through `removeMessagePhotoObjects()`, and their conversation
@@ -1203,7 +1217,8 @@ and a check constraint keeps each key under its row's `org_id` prefix.
 
 A row goes only once Storage confirms its file removed:
 `removeMessagePhotoObjects()` deletes the rows of the files it removed, and the
-nightly `clean-up-expired-data` job removes the rest per church, at most 1,000
+nightly `clean-up-expired-data` job removes the rest per church, a suspended
+church included, at most 1,000
 keys per call and never a key outside `<org_id>/messages/`, and deletes the
 rows Storage confirmed. Because `remove()` reports only the files it removed,
 the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes

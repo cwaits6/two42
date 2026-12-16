@@ -291,6 +291,8 @@ begin
   insert into public.mls_messages (org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext)
     values (_org, _conversation, 1, _device, 'application', 0, convert_to(_tag || ' sealed', 'utf8'))
     returning id into _message;
+  insert into public.mls_message_senders (org_id, message_id, conversation_id, profile_id)
+    values (_org, _message, _conversation, _owner);
   insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
     values (_org, _conversation, 'add', _second);
   insert into public.reported_messages (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text)
@@ -500,7 +502,8 @@ begin
                          'supper_reminder_passes', 'supper_reminder_sends',
                          'announcement_push_sends', 'announcement_comment_push_sends',
                          'member_account_requests', 'queued_emails',
-                         'key_packages', 'storage_cleanup_pending', 'removed_device_sends') then
+                         'key_packages', 'storage_cleanup_pending', 'removed_device_sends',
+                         'mls_message_senders') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -513,7 +516,7 @@ begin
       -- supper_reminder_sends / announcement_push_sends /
       -- announcement_comment_push_sends / member_account_requests /
       -- queued_emails / key_packages / storage_cleanup_pending /
-      -- removed_device_sends): a privilege
+      -- removed_device_sends / mls_message_senders): a privilege
       -- denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing

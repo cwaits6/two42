@@ -253,6 +253,27 @@ create index mls_messages_recipient_device_idx on public.mls_messages (recipient
   where recipient_device_id is not null;
 create index mls_messages_org_id_idx on public.mls_messages (org_id);
 
+-- sender_device_id clears when the device is removed, but a report still has
+-- to tell a person's own message from someone else's while their account exists.
+create table public.mls_message_senders (
+  message_id uuid primary key,
+  org_id uuid not null default public.app_current_org_id()
+    references public.organizations (id) on delete cascade,
+  conversation_id uuid not null,
+  profile_id uuid not null,
+  constraint mls_message_senders_message_fkey
+    foreign key (message_id, conversation_id, org_id)
+    references public.mls_messages (id, conversation_id, org_id) on delete cascade,
+  constraint mls_message_senders_profile_fkey
+    foreign key (profile_id, org_id) references public.profiles (id, org_id) on delete cascade
+);
+
+comment on table public.mls_message_senders is
+  'Who sent each application message and proposal, kept when the sending device is removed and deleted with the sender''s account. Written by mls_message_send(), read by message_report(). No client role reads or writes it.';
+
+create index mls_message_senders_profile_idx on public.mls_message_senders (profile_id, org_id);
+create index mls_message_senders_org_id_idx on public.mls_message_senders (org_id);
+
 create table public.conversation_pending_changes (
   id uuid primary key default gen_random_uuid(),
   org_id uuid not null default public.app_current_org_id()
@@ -284,7 +305,7 @@ create table public.reported_messages (
   conversation_id uuid not null,
   -- Null once the reporter's account is deleted: the report stays.
   reporter_id uuid,
-  -- Who sent the row, read from its sender device when the report is made.
+  -- Who sent the row, read from mls_message_senders when the report is made.
   sender_profile_id uuid,
   -- The reporter's phone's copy of what the message said. The server cannot
   -- check it against the ciphertext.
@@ -529,6 +550,7 @@ alter table public.conversation_members enable row level security;
 alter table public.devices enable row level security;
 alter table public.key_packages enable row level security;
 alter table public.mls_messages enable row level security;
+alter table public.mls_message_senders enable row level security;
 alter table public.conversation_pending_changes enable row level security;
 alter table public.reported_messages enable row level security;
 alter table public.blocked_people enable row level security;
@@ -536,9 +558,9 @@ alter table public.storage_cleanup_pending enable row level security;
 alter table public.removed_device_sends enable row level security;
 
 revoke all on public.conversations, public.conversation_members, public.devices,
-  public.key_packages, public.mls_messages, public.conversation_pending_changes,
-  public.reported_messages, public.blocked_people, public.storage_cleanup_pending,
-  public.removed_device_sends
+  public.key_packages, public.mls_messages, public.mls_message_senders,
+  public.conversation_pending_changes, public.reported_messages, public.blocked_people,
+  public.storage_cleanup_pending, public.removed_device_sends
   from anon, authenticated;
 
 grant select on public.conversations to authenticated;
@@ -617,6 +639,12 @@ create policy "People in a conversation can view its rows" on public.mls_message
          or recipient_device_id in (
            select d.id from public.devices d where d.profile_id = (select auth.uid())))
   );
+
+-- No permissive policy: only the definer functions touch this table.
+create policy "org isolation" on public.mls_message_senders
+  as restrictive for all to anon, authenticated
+  using      (org_id = (select public.app_request_org_id()))
+  with check (org_id = (select public.app_request_org_id()));
 
 create policy "org isolation" on public.conversation_pending_changes
   as restrictive for all to anon, authenticated
@@ -1416,7 +1444,7 @@ end;
 $$;
 
 comment on function public.device_remove(uuid) is
-  'Removes one of the caller''s own devices, such as a lost phone. Its key packages and any welcome waiting for it go with it, the rows it sent stay with no sender, and its removal is queued in each conversation the person is in. Works with Messages off. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006).';
+  'Removes one of the caller''s own devices, such as a lost phone. Its key packages and any welcome waiting for it go with it, the rows it sent stay with no sender device, and its removal is queued in each conversation the person is in. Works with Messages off. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006).';
 
 revoke execute on function public.device_remove(uuid) from public, anon;
 grant execute on function public.device_remove(uuid) to authenticated;
@@ -1541,10 +1569,15 @@ begin
       and d.profile_id = _profile_id
       and (_device_id is null or d.id = _device_id)
       -- Two a day for one device in one conversation: one to use and one to
-      -- retry with, so a member can't drain someone's supply by asking again.
+      -- retry with. Twenty a day for one device across all conversations, so
+      -- a member who shares many with someone takes at most a fifth of the
+      -- device's 100.
       and (select count(*) from public.key_packages k
             where k.org_id = _org and k.device_id = d.id and k.claimed_by = _me
               and k.claimed_for_conversation = _conversation_id and k.claimed_at >= _cutoff) < 2
+      and (select count(*) from public.key_packages k
+            where k.org_id = _org and k.device_id = d.id and k.claimed_by = _me
+              and k.claimed_at >= _cutoff) < 20
     order by d.id
   loop
     select k.id into _package
@@ -1570,14 +1603,39 @@ end;
 $$;
 
 comment on function public.key_packages_claim(uuid, uuid, uuid) is
-  'Hands the caller one unclaimed key package for each device of a person (or for the one named device), so the caller''s phone can add them to the conversation. Each package is handed out once, ever; a device with none left is left out. Allowed only when the caller can post in the conversation and the person can read it, so server membership is written before anyone can claim (MS003, the same answer for every refusal). Tenant anchor: auth.uid()''s own profile; the conversation, the person and every device and package must be in that org. MS002 past 1000 claims in an hour, and a call that reaches 1000 stops there; a third claim in a day for the same device and conversation returns nothing for it.';
+  'Hands the caller one unclaimed key package for each device of a person (or for the one named device), so the caller''s phone can add them to the conversation. Each package is handed out once, ever; a device with none left is left out. Allowed only when the caller can post in the conversation and the person can read it, so server membership is written before anyone can claim (MS003, the same answer for every refusal). Tenant anchor: auth.uid()''s own profile; the conversation, the person and every device and package must be in that org. MS002 past 1000 claims in an hour, and a call that reaches 1000 stops there; a third claim in a day for the same device and conversation, or a twenty-first for the same device across all conversations, returns nothing for it.';
 
 revoke execute on function public.key_packages_claim(uuid, uuid, uuid) from public, anon;
 grant execute on function public.key_packages_claim(uuid, uuid, uuid) to authenticated;
 
 -- ── 8. The ordered log ────────────────────────────────────────────────────
 -- Not SECURITY DEFINER and executable by no client role: runs only inside the
--- two definer functions below, after each has locked the conversation.
+-- two definer functions below, which take the locks first.
+--
+-- Their order is the one a device's removal takes: the device row, then the
+-- sender lock, then the conversation, which the removal's queued changes
+-- reference. Taken in any other order, a send and a removal can each wait on
+-- the other. The sender lock is held to the end of the transaction, so a
+-- second connection waits for it and then counts what the first one sent.
+create function public.mls_send_lock(_org uuid, _me uuid, _device_ids uuid[]) returns void
+  language plpgsql
+  set search_path = ''
+as $$
+begin
+  perform 1 from public.devices d
+  where d.org_id = _org and d.id = any (_device_ids)
+  order by d.id
+  for key share;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.mls_messages:sender:' || _me::text, 0));
+end;
+$$;
+
+comment on function public.mls_send_lock(uuid, uuid, uuid[]) is
+  'Takes a key share lock on each named device row in _org, then the person''s sender lock, in the order device removal takes them; the caller locks the conversation after.';
+
+revoke execute on function public.mls_send_lock(uuid, uuid, uuid[]) from public, anon, authenticated;
+
 create function public.mls_send_allowed(_org uuid, _me uuid, _device_id uuid) returns void
   language plpgsql
   set search_path = ''
@@ -1592,10 +1650,6 @@ begin
     raise exception 'that isn''t one of your devices' using errcode = 'MS003';
   end if;
 
-  -- Held to the end of the transaction: a second connection waits here, and
-  -- then counts what the first one sent.
-  perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('public.mls_messages:sender:' || _me::text, 0));
   -- A variable, not the expression: clock_timestamp() is volatile, so only a
   -- value fixed before the query bounds the index range.
   _cutoff := pg_catalog.clock_timestamp() - interval '60 seconds';
@@ -1617,7 +1671,7 @@ end;
 $$;
 
 comment on function public.mls_send_allowed(uuid, uuid, uuid) is
-  'Raises MS003 unless the device is the person''s in _org, and MS002 once the device has stored 120 rows, or the person 240 across their devices, in the last 60 seconds; what a device stored in the minute before it was removed counts against the person for a minute after. Welcomes are not counted. Every reaction, edit, Seen and Typing… is a row, which is why the numbers are this high.';
+  'Run under mls_send_lock(). Raises MS003 unless the device is the person''s in _org, and MS002 once the device has stored 120 rows, or the person 240 across their devices, in the last 60 seconds; what a device stored in the minute before it was removed counts against the person for a minute after. Welcomes are not counted. Every reaction, edit, Seen and Typing… is a row, which is why the numbers are this high.';
 
 revoke execute on function public.mls_send_allowed(uuid, uuid, uuid) from public, anon, authenticated;
 
@@ -1651,6 +1705,11 @@ begin
      or not public.can_post_conversation(_conversation_id) then
     raise exception 'you can''t post in this conversation' using errcode = 'MS003';
   end if;
+
+  perform public.mls_send_lock(_org, _me, array[_device_id]);
+  -- After the device, as delete_person() goes: the sender row's foreign key
+  -- needs the profile.
+  perform 1 from public.profiles p where p.id = _me and p.org_id = _org for key share;
 
   -- The lock is what orders the conversation: one writer at a time takes the
   -- next sequence number.
@@ -1686,8 +1745,11 @@ begin
   end if;
 
   _seq := _seq + 1;
+  _id := coalesce(_id, gen_random_uuid());
   insert into public.mls_messages (id, org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext)
-  values (coalesce(_id, gen_random_uuid()), _org, _conversation_id, _seq, _device_id, _content_type, _epoch, _ciphertext);
+  values (_id, _org, _conversation_id, _seq, _device_id, _content_type, _epoch, _ciphertext);
+  insert into public.mls_message_senders (message_id, org_id, conversation_id, profile_id)
+  values (_id, _org, _conversation_id, _me);
 
   update public.conversations c set last_seq = _seq
   where c.id = _conversation_id and c.org_id = _org;
@@ -1739,6 +1801,9 @@ begin
      or not public.can_post_conversation(_conversation_id) then
     raise exception 'you can''t post in this conversation' using errcode = 'MS003';
   end if;
+
+  -- Each welcome's foreign key needs its device row, as the commit's needs the sender's.
+  perform public.mls_send_lock(_org, _me, _device_id || coalesce(_welcome_device_ids, '{}'));
 
   select c.epoch, c.last_seq into _current, _seq
   from public.conversations c
@@ -1889,9 +1954,9 @@ declare
   _clean_note text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
   _id uuid;
 begin
-  select m.conversation_id, m.content_type, d.profile_id into _conversation, _type, _sender
+  select m.conversation_id, m.content_type, s.profile_id into _conversation, _type, _sender
   from public.mls_messages m
-  left join public.devices d on d.id = m.sender_device_id and d.org_id = m.org_id
+  left join public.mls_message_senders s on s.message_id = m.id and s.org_id = m.org_id
   where m.id = _message_id and m.org_id = _org
   for key share of m;
   if not found or not public.conversation_reader(_conversation, _me) then
@@ -1919,7 +1984,7 @@ end;
 $$;
 
 comment on function public.message_report(uuid, text, text) is
-  'Reports a message the caller can read and didn''t send, with the copy of its text their phone opened; a second report of the same message by the same person returns the first. That copy is the one place the server holds message text, and the server cannot check it against the ciphertext. A row whose sender is gone can still be reported. Tenant anchor: auth.uid()''s own profile; the message must be in that org and readable by them (MS006). MS005 for their own message, a row that isn''t an application message, missing or over-long text, or an over-long note.';
+  'Reports a message the caller can read and didn''t send, with the copy of its text their phone opened; a second report of the same message by the same person returns the first. That copy is the one place the server holds message text, and the server cannot check it against the ciphertext. The sender is read from mls_message_senders, so removing the sending device doesn''t make a person''s own message reportable by them; a row whose sender''s account is deleted can still be reported. Tenant anchor: auth.uid()''s own profile; the message must be in that org and readable by them (MS006). MS005 for their own message, a row that isn''t an application message, missing or over-long text, or an over-long note.';
 
 revoke execute on function public.message_report(uuid, text, text) from public, anon;
 grant execute on function public.message_report(uuid, text, text) to authenticated;
@@ -2034,14 +2099,15 @@ as $$
 $$;
 
 comment on function public.storage_cleanup_pending_settle(uuid) is
-  'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it with an org id from listActiveOrgs().';
+  'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it for every church, suspended ones included, with an org id from its organizations row.';
 
 revoke execute on function public.storage_cleanup_pending_settle(uuid) from public, anon, authenticated;
 grant execute on function public.storage_cleanup_pending_settle(uuid) to service_role;
 
 -- ── 12. Deleting a person ─────────────────────────────────────────────────
 -- The rows their devices sent stay, with no sender: the foreign key clears
--- sender_device_id when a device goes. The photo files they uploaded go, so
+-- sender_device_id when a device goes, and mls_message_senders goes with the
+-- profile. The photo files they uploaded go, so
 -- the keys are returned for the caller to remove, apart from photo_keys, which
 -- are in another bucket.
 create or replace function public.delete_person(
@@ -2223,6 +2289,9 @@ begin
   -- The profile's cascade would take these too; done here so each is a
   -- statement of this function and scoped to the church. Devices go first,
   -- while the memberships that say which conversations to tell still exist.
+  -- All are locked before any goes: the first to go takes the sender lock, and
+  -- a send that holds another of the rows would then wait on it.
+  perform 1 from public.devices d where d.org_id = _org and d.profile_id = _person_id order by d.id for update;
   delete from public.devices d where d.org_id = _org and d.profile_id = _person_id;
   delete from public.conversation_members cm where cm.org_id = _org and cm.profile_id = _person_id;
   delete from public.blocked_people b
@@ -2278,4 +2347,4 @@ end;
 $$;
 
 comment on function public.delete_person(uuid, uuid, uuid[], uuid[]) is
-  'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos; only the message_photo_keys are also recorded in storage_cleanup_pending, until each file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender; their conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
+  'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos; only the message_photo_keys are also recorded in storage_cleanup_pending, until each file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender, and mls_message_senders no longer names them; their conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';

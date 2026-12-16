@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(155);
+select plan(161);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -188,6 +188,12 @@ select is(
 select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
      from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = 'mls_message_senders'),
+  'conversation_id uuid, message_id uuid, org_id uuid, profile_id uuid',
+  'mls_message_senders holds ids only');
+select is(
+  (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
+     from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'conversation_pending_changes'),
   'change text, conversation_id uuid, created_at timestamp with time zone, device_id uuid, id uuid, '
   || 'org_id uuid, profile_id uuid',
@@ -220,7 +226,8 @@ select is(
      from information_schema.columns c
     where c.table_schema = 'public'
       and c.table_name in ('conversations', 'conversation_members', 'devices', 'key_packages', 'mls_messages',
-                           'conversation_pending_changes', 'blocked_people', 'removed_device_sends')
+                           'mls_message_senders', 'conversation_pending_changes', 'blocked_people',
+                           'removed_device_sends')
       and c.data_type not in ('uuid', 'bigint', 'integer', 'boolean', 'timestamp with time zone', 'bytea')),
   'conversation_pending_changes.change, conversations.direct_key, conversations.kind, mls_messages.content_type',
   'the only text columns outside reports are kind, content type, change and the direct message''s pair of ids');
@@ -306,6 +313,8 @@ select is(pg_temp.ask(pg_temp.fx('lee'), format('select public.key_packages_rema
   '0', 'nobody else can');
 select is(pg_temp.ask(pg_temp.fx('mem'), 'select count(*) from public.key_packages'),
   '42501', 'no client reads the key_packages table, its owner included');
+select is(pg_temp.ask(pg_temp.fx('mem'), 'select count(*) from public.mls_message_senders'),
+  '42501', 'no client reads who sent each row');
 select is(pg_temp.ask(pg_temp.fx('bob'), format(
   'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('bob_1'), 'd1', 'hex')),
   '1', 'another church''s member has a supply of their own');
@@ -341,8 +350,8 @@ select ok(
       and position('pg_advisory_xact_lock' in prosrc) < position('for update skip locked' in prosrc)
      from pg_proc where oid = 'public.key_packages_claim(uuid, uuid, uuid)'::regprocedure),
   'a claim asks again, after taking the claimer''s lock, whether the caller can post and the person can read');
-select is((select count(*) from public.key_packages where claimed_at is not null), 0::bigint,
-  'every refusal left the packages unclaimed');
+select is((select count(*) from public.key_packages where claimed_at is not null and device_id in (select id from fx)),
+  0::bigint, 'every refusal left the packages unclaimed');
 
 -- What each claim returned, to compare with what the table says went out.
 create temp table claimed (n int primary key, got text) on commit drop;
@@ -386,13 +395,13 @@ select is(
   'a1,a2,a3,a5,b1', 'the claims returned five different packages between them');
 select is(
   (select string_agg(encode(key_package, 'hex'), ',' order by encode(key_package, 'hex'))
-     from public.key_packages where claimed_at is not null),
+     from public.key_packages where claimed_at is not null and device_id in (select id from fx)),
   'a1,a2,a3,a5,b1', 'across every claim, each package went out exactly once');
 
 -- The hourly limit, with one claim left: tia has claimed 1, and 998 more are
--- written as hers for some other conversation.
+-- written as hers, from another device, for some other conversation.
 insert into public.key_packages (org_id, device_id, key_package, claimed_at, claimed_by, claimed_for_conversation)
-select pg_temp.fx('org'), pg_temp.fx('mem_2'), int4send(n), now(), pg_temp.fx('tia'), gen_random_uuid()
+select pg_temp.fx('org'), pg_temp.fx('out_1'), int4send(n), now(), pg_temp.fx('tia'), gen_random_uuid()
 from generate_series(1, 998) n;
 select is(
   pg_temp.ask(pg_temp.fx('mem'), format(
@@ -403,10 +412,37 @@ select is(
 select is(pg_temp.claim('tia', 'gc', 'mem'), '1',
   'a claim for two devices with one left in the hour gets one package, not two');
 select is(pg_temp.claim('tia', 'gc', 'mem'), 'MS002', 'and the next claim is refused');
+delete from public.key_packages where device_id = pg_temp.fx('out_1');
+
+-- The limit across conversations: 20 of lee's device's packages are written as
+-- claimed by tia today, for other conversations they share.
+insert into public.key_packages (org_id, device_id, key_package, claimed_at, claimed_by, claimed_for_conversation)
+select pg_temp.fx('org'), pg_temp.fx('lee_1'), int4send(n), now(), pg_temp.fx('tia'), gen_random_uuid()
+from generate_series(1, 20) n;
+select is(pg_temp.ask(pg_temp.fx('lee'), format(
+  'select public.key_packages_upload(%L, array[decode(%L, %L)])', pg_temp.fx('lee_1'), 'c1', 'hex')),
+  '1', 'a device has a package to give');
+select is(pg_temp.claim('tia', 'gc', 'lee'), '0',
+  'a member who took 20 of a device''s packages today gets none for it in another conversation');
+select is(pg_temp.claim('mem', 'gc', 'lee'), '1', 'while another member still can');
 delete from public.key_packages
- where device_id = pg_temp.fx('mem_2') and claimed_for_conversation <> pg_temp.fx('gc');
+ where device_id = pg_temp.fx('lee_1') and claimed_for_conversation <> pg_temp.fx('gc');
 
 -- ── The ordered log ─────────────────────────────────────────────────────────
+-- A device's removal locks its row and then waits for the sender lock, so a
+-- writer that took the sender lock first and then needed the row would
+-- deadlock with it. One session can't race two, so this reads the order.
+select ok(
+  (select position('for key share' in prosrc) between 1 and position('pg_advisory_xact_lock' in prosrc)
+     from pg_proc where oid = 'public.mls_send_lock(uuid, uuid, uuid[])'::regprocedure)
+  and (select position('mls_send_lock(' in prosrc) between 1 and position('for update' in prosrc)
+         and prosrc like '%mls_send_lock(_org, _me, _device_id || coalesce(_welcome_device_ids%'
+     from pg_proc where oid = 'public.conversation_commit(uuid, uuid, bigint, bytea, uuid[], bytea[], uuid[])'::regprocedure)
+  and (select position('mls_send_lock(' in prosrc) between 1 and position('for update' in prosrc)
+     from pg_proc where oid = 'public.mls_message_send(uuid, uuid, text, bigint, bytea, uuid)'::regprocedure)
+  and (select prosrc not like '%pg_advisory_xact_lock%'
+     from pg_proc where oid = 'public.mls_send_allowed(uuid, uuid, uuid)'::regprocedure),
+  'a send or commit locks its device rows, then the sender lock, then the conversation');
 select is((select epoch::text || ':' || last_seq::text from public.conversations where id = pg_temp.fx('gc')),
   '0:0', 'a conversation starts at epoch 0 with no rows');
 select is(pg_temp.send('out', 'out_1', 'gc', 0), 'MS003', 'a person outside the conversation can''t post to it');
@@ -566,7 +602,8 @@ select is(
   (select count(*) filter (where conversation_id = pg_temp.fx('gc') and change = 'add'
                              and profile_id = pg_temp.fx('tia') and device_id is not null)::text
           || ' of ' || count(*)::text
-     from public.conversation_pending_changes),
+     from public.conversation_pending_changes
+    where org_id in (pg_temp.fx('org'), pg_temp.fx('other_org'))),
   '5 of 5',
   'a first commit queues an add for each device it carried no welcome for, and nothing else is queued so far');
 delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('tia');

@@ -44,6 +44,7 @@ The left column, table by table:
 | `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen |
 | `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
 | `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored |
+| `mls_message_senders` | who sent each message, kept when the device is removed and deleted with their account, so a person can't report their own message; no client reads it |
 | `conversation_pending_changes` | conversation, add or remove, the person and device it is about |
 | `removed_device_sends` | for a minute after a device is removed: its owner, how many rows it stored in its last minute, and when it was removed |
 | `blocked_people` | who blocked whom, and when |
@@ -388,7 +389,10 @@ its own.
 once, to someone who can post in a conversation the device's owner can read.
 There is no last-resort package: a device with none left can't be added until
 it uploads more. One member can claim at most two a day for the same device
-and conversation, so nobody can drain a supply by asking again.
+and conversation, and at most 20 a day for the same device across all
+conversations, so asking again, or asking in each of many shared
+conversations, takes at most a fifth of a device's supply. Several members
+together can still take it all; the owner's phone then uploads more.
 
 **Removal.** The server queues it and the next member device to come online
 commits it: when someone leaves a group, team or chat, when an account is
@@ -445,8 +449,13 @@ fails must leave the group at the state last saved.
 5. **A conversation nobody can commit to.** If every device that holds a
    conversation's keys is gone, nobody can add the people who remain. Decide
    how such a conversation starts again.
-6. **Learning of a new conversation.** A phone subscribes to the topics of the
-   conversations it knows. Decide how it hears of one it was just added to.
+6. **Learning of a new conversation.** A phone listens on its person's own
+   topic, which also carries the broadcast for the welcome that adds it, so it
+   hears of a conversation it has not opened once a welcome for it is stored.
+   Until then, for example before the conversation's first commit, the
+   conversation is in `conversation_list()` but nothing is broadcast. Decide
+   what a phone shows for a conversation it is listed in and has no welcome
+   for yet.
 7. **Padding.** Whether to pad messages so their exact length is hidden, and
    to what block size.
 8. **History.** A device added today cannot open yesterday's messages; MLS

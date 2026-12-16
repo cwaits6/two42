@@ -1421,6 +1421,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"mls_message_senders": {
+                  Row: {
+                    "conversation_id": string,"message_id": string,"org_id": string,"profile_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conversation_id": string,"message_id": string,"org_id"?: string,"profile_id": string
+                  }
+                  Update: {
+                    "conversation_id"?: string,"message_id"?: string,"org_id"?: string,"profile_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "mls_message_senders_message_fkey"
+      columns: ["message_id","conversation_id","org_id"]
+isOneToOne: false
+      referencedRelation: "mls_messages"
+      referencedColumns: ["id","conversation_id","org_id"]
+    },{
+      foreignKeyName: "mls_message_senders_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mls_message_senders_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "mls_message_senders_profile_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"mls_messages": {
                   Row: {
                     "ciphertext": string,"content_type": string,"conversation_id": string,"created_at": string,"epoch": number,"id": string,"org_id": string,"recipient_device_id": string | null,"sender_device_id": string | null,"seq": number
@@ -3898,6 +3936,9 @@ isOneToOne: false
                            },
 "mls_send_allowed":
 { Args: { "_device_id": string,"_me": string,"_org": string }; Returns: undefined
+                           },
+"mls_send_lock":
+{ Args: { "_device_ids": (string)[],"_me": string,"_org": string }; Returns: undefined
                            },
 "my_group_permissions":
 { Args: { "_org_id": string }; Returns: {
