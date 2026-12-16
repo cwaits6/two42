@@ -36,7 +36,8 @@ has not been told and fetched the same bytes within a second. It also checks
 that the server gave the row a later sequence number, that the broadcast
 carries the conversation id and the sequence number and nothing else, that
 someone outside the group is refused the receiver's channel and told nothing
-on their own, and that a broadcast a client sends itself reaches nobody. Other
+on their own, and that a broadcast a client sends itself is refused by the
+server, over the socket and over REST, and reaches nobody. Other
 people may send in the same chat meanwhile: every check follows the sequence
 number this run's send returned.
 

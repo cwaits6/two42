@@ -5,7 +5,8 @@
 // device, within a second; the broadcast must carry the conversation's id and
 // a sequence number and nothing else; someone outside the group must be
 // refused that topic and be told nothing on their own; and a broadcast a
-// client sends itself must reach nobody. Other people may be sending in the
+// client sends itself must be refused by the server, over the socket and over
+// REST, and reach nobody. Other people may be sending in the
 // same chat, so every check follows the sequence number this run's send got.
 //
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY='YOUR_LOCAL_PUBLISHABLE_KEY' \
@@ -103,7 +104,9 @@ try {
     .eq("group_id", GROUP_B)
     .single();
   if (conversationError) throw new Error(`the sender can't see the group's chat: ${conversationError.message}`);
-  const options = { config: { private: true, broadcast: { self: true } } };
+  // ack, so the server answers each send: a refusal comes back as an error,
+  // which a dropped connection never does.
+  const options = { config: { private: true, broadcast: { self: true, ack: true } } };
   const sent = randomBytes(341);
 
   // Every rows broadcast for this chat, with when it arrived, so the checks
@@ -131,7 +134,18 @@ try {
   const intruderStatus = await join(outsider.client.channel(`messages:${receiver.id}`, options));
   check(intruderStatus === "CHANNEL_ERROR", "and is refused the member's channel", intruderStatus);
 
-  await receiverChannel.send({ type: "broadcast", event: "forged", payload: { text: "not through the table" } });
+  // Asked only while the socket is up: send() falls back to REST without one.
+  const forgeable = receiverChannel.state === "joined" && receiver.client.realtime.isConnected();
+  check(forgeable, "the member's channel is joined before they try to send on it", receiverChannel.state);
+  const forgedOverSocket = forgeable
+    ? await receiverChannel.send({ type: "broadcast", event: "forged", payload: { text: "not through the table" } })
+    : "not sent";
+  check(forgedOverSocket === "error", "the server refuses a broadcast a client sends on its own topic", forgedOverSocket);
+  const forgedOverRest = await receiverChannel.httpSend("forged", { text: "not through the table" }).then(
+    () => "accepted",
+    (error) => error.message,
+  );
+  check(/unauthori[sz]ed/i.test(forgedOverRest), "and refuses it over REST as unauthorized", forgedOverRest);
 
   const sentAt = performance.now();
   const { data: seq, error: sendError } = await sender.client.rpc("mls_message_send", {
