@@ -15,6 +15,8 @@ export IPHONEOS_DEPLOYMENT_TARGET=16.4
 # the same bytes.
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 export RUSTFLAGS="--remap-path-prefix=$PWD/rust=/two42-mls --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup"
+# The same for SQLCipher, the one part of the library that is C.
+export CFLAGS="-ffile-prefix-map=$PWD/rust=/two42-mls -ffile-prefix-map=$cargo_home=/cargo"
 
 for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
   (cd rust && cargo build --release --locked --lib --target "$target")

@@ -16,7 +16,18 @@ openmls = "=0.9.2"
 openmls_rust_crypto = "=0.6.0"
 openmls_traits = "=0.6.0"
 openmls_basic_credential = "=0.6.0"
-openmls_memory_storage = "=0.6.0"
+openmls_sqlite_storage = "=0.3.0"
+serde = "1"
+serde_json = "1"
+zeroize = "1"
+
+# SQLCipher's cipher code is the platform's: CommonCrypto on Apple targets,
+# and OpenSSL, built from source with the crate, everywhere else.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rusqlite = { version = "0.37", features = ["bundled-sqlcipher"] }
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+rusqlite = { version = "0.37", features = ["bundled-sqlcipher-vendored-openssl"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.21", default-features = false }

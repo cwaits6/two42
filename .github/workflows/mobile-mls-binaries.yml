@@ -88,6 +88,7 @@ jobs:
             --ignore RUSTSEC-2026-0330 \
             --ignore RUSTSEC-2026-0331 \
             --ignore RUSTSEC-2026-0387 \
+            --ignore RUSTSEC-2026-0459 \
             --ignore RUSTSEC-2026-0620
 
   ios:

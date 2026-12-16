@@ -1,0 +1,280 @@
+//! Where a device's state is kept: OpenMLS's own SQLite storage provider on
+//! a SQLCipher database. A device the app keeps has a file, encrypted with a
+//! key the app holds in the keychain; one that only lives for a test has a
+//! database in memory, through the same code.
+//!
+//! No cipher code is written here. The page encryption is SQLCipher's and the
+//! tables and statements are the provider's; this module opens the database,
+//! hands it the key and brackets each operation in a transaction.
+
+use std::path::Path;
+
+use openmls_rust_crypto::RustCrypto;
+use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
+use openmls_traits::OpenMlsProvider;
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use zeroize::Zeroizing;
+
+use crate::{Failure, Outcome};
+
+pub const KEY_LENGTH: usize = 32;
+
+/// Raise it when the device table changes shape; a file written by a newer
+/// layout is refused, not guessed at.
+const LAYOUT: i64 = 1;
+
+/// How the provider turns OpenMLS's values into the bytes of a row.
+#[derive(Default)]
+pub struct JsonCodec;
+
+impl Codec for JsonCodec {
+    type Error = serde_json::Error;
+
+    fn to_vec<T: serde::Serialize>(value: &T) -> Result<Vec<u8>, Self::Error> {
+        serde_json::to_vec(value)
+    }
+
+    fn from_slice<T: serde::de::DeserializeOwned>(slice: &[u8]) -> Result<T, Self::Error> {
+        serde_json::from_slice(slice)
+    }
+}
+
+pub type Storage<'a> = SqliteStorageProvider<JsonCodec, &'a Connection>;
+
+/// OpenMLS's default crypto over the store, for the length of one operation.
+pub struct Provider<'a> {
+    crypto: &'a RustCrypto,
+    storage: Storage<'a>,
+}
+
+impl<'a> OpenMlsProvider for Provider<'a> {
+    type CryptoProvider = RustCrypto;
+    type RandProvider = RustCrypto;
+    type StorageProvider = Storage<'a>;
+
+    fn storage(&self) -> &Self::StorageProvider {
+        &self.storage
+    }
+
+    fn crypto(&self) -> &Self::CryptoProvider {
+        self.crypto
+    }
+
+    fn rand(&self) -> &Self::RandProvider {
+        self.crypto
+    }
+}
+
+pub struct Store {
+    connection: Connection,
+    path: Option<Vec<u8>>,
+}
+
+/// The identity and the signature public key of the device a store holds.
+pub struct StoredDevice {
+    pub identity: Vec<u8>,
+    pub signature_public_key: Vec<u8>,
+}
+
+fn file_path(path: &[u8]) -> Outcome<&Path> {
+    match std::str::from_utf8(path) {
+        Ok(path) if !path.is_empty() => Ok(Path::new(path)),
+        _ => Err(Failure::BadRequest),
+    }
+}
+
+impl Store {
+    pub fn in_memory() -> Outcome<Self> {
+        let connection = Connection::open_in_memory().map_err(|_| Failure::Storage)?;
+        Self::prepare(connection, None)
+    }
+
+    /// Opens the file at `path`, making it when it is not there yet.
+    pub fn create(path: &[u8], key: &[u8]) -> Outcome<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+        let connection = Self::unlock(path, key, flags, Failure::Storage)?;
+        Self::prepare(connection, Some(path.to_vec()))
+    }
+
+    /// Opens a file that is already there. A missing file, a damaged one and
+    /// a wrong key all fail the same way.
+    pub fn open(path: &[u8], key: &[u8]) -> Outcome<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+        let connection = Self::unlock(path, key, flags, Failure::InvalidState)?;
+        Self::prepare(connection, Some(path.to_vec())).map_err(|_| Failure::InvalidState)
+    }
+
+    fn unlock(path: &[u8], key: &[u8], flags: OpenFlags, unopened: Failure) -> Outcome<Connection> {
+        if key.len() != KEY_LENGTH {
+            return Err(Failure::BadRequest);
+        }
+        let path = file_path(path)?;
+        // This store never uses a write-ahead log, yet SQLite reads one it
+        // finds beside a database, whoever wrote it. A store that has one
+        // was not left that way by this module.
+        let mut log = path.as_os_str().to_owned();
+        log.push("-wal");
+        if Path::new(&log).exists() {
+            return Err(Failure::InvalidState);
+        }
+        // Without SQLITE_OPEN_URI the path is only ever a file name. The
+        // devices map's lock already serializes every call on a connection.
+        let connection = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|_| unopened)?;
+        // The raw-key form: the key is already random, so SQLCipher uses it
+        // as it is and derives nothing from a passphrase.
+        let mut literal = Zeroizing::new(String::with_capacity(3 + 2 * KEY_LENGTH));
+        literal.push_str("x'");
+        for byte in key {
+            literal.push(char::from_digit(u32::from(byte >> 4), 16).ok_or(Failure::Internal)?);
+            literal.push(char::from_digit(u32::from(byte & 15), 16).ok_or(Failure::Internal)?);
+        }
+        literal.push('\'');
+        connection
+            .pragma_update(None, "key", literal.as_str())
+            .map_err(|_| Failure::InvalidState)?;
+        // SQLCipher checks the key on the first page it reads, not when the
+        // key is set.
+        connection
+            .query_row("SELECT count(*) FROM sqlite_master", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .map_err(|_| Failure::InvalidState)?;
+        Ok(connection)
+    }
+
+    fn prepare(mut connection: Connection, path: Option<Vec<u8>>) -> Outcome<Self> {
+        // A send must be on disk before its ciphertext leaves the call: a
+        // write lost after it would hand out the same message key twice.
+        connection
+            .pragma_update(None, "synchronous", "FULL")
+            .map_err(|_| Failure::Storage)?;
+        // A replaced or deleted secret is overwritten, not left readable in
+        // a free page of the file for whoever later holds the key.
+        connection
+            .pragma_update(None, "secure_delete", "ON")
+            .map_err(|_| Failure::Storage)?;
+        SqliteStorageProvider::<JsonCodec, &mut Connection>::new(&mut connection)
+            .run_migrations()
+            .map_err(|_| Failure::Storage)?;
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS two42_device (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    layout INTEGER NOT NULL,
+                    identity BLOB NOT NULL,
+                    signature_public_key BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS two42_staged_commits (
+                    group_id BLOB PRIMARY KEY,
+                    digest BLOB NOT NULL
+                )",
+            )
+            .map_err(|_| Failure::Storage)?;
+        Ok(Self { connection, path })
+    }
+
+    /// The file this store is, or none for one in memory.
+    pub fn path(&self) -> Option<&[u8]> {
+        self.path.as_deref()
+    }
+
+    pub fn provider<'a>(&'a self, crypto: &'a RustCrypto) -> Provider<'a> {
+        Provider {
+            crypto,
+            storage: SqliteStorageProvider::new(&self.connection),
+        }
+    }
+
+    pub fn device(&self) -> Outcome<Option<StoredDevice>> {
+        let row = self
+            .connection
+            .query_row(
+                "SELECT layout, identity, signature_public_key FROM two42_device WHERE id = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|_| Failure::InvalidState)?;
+        match row {
+            None => Ok(None),
+            Some((LAYOUT, identity, signature_public_key)) => Ok(Some(StoredDevice {
+                identity,
+                signature_public_key,
+            })),
+            Some(_) => Err(Failure::InvalidState),
+        }
+    }
+
+    pub fn set_device(&self, device: &StoredDevice) -> Outcome<()> {
+        self.connection
+            .execute(
+                "INSERT INTO two42_device (id, layout, identity, signature_public_key)
+                 VALUES (1, ?, ?, ?)",
+                (LAYOUT, &device.identity, &device.signature_public_key),
+            )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    /// Remembers which commit is staged in a group, by its digest.
+    pub fn set_staged_commit(&self, group_id: &[u8], digest: &[u8]) -> Outcome<()> {
+        self.connection
+            .execute(
+                "INSERT OR REPLACE INTO two42_staged_commits (group_id, digest) VALUES (?, ?)",
+                (group_id, digest),
+            )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn staged_commit(&self, group_id: &[u8]) -> Outcome<Option<Vec<u8>>> {
+        self.connection
+            .query_row(
+                "SELECT digest FROM two42_staged_commits WHERE group_id = ?",
+                [group_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn forget_staged_commit(&self, group_id: &[u8]) -> Outcome<()> {
+        self.connection
+            .execute(
+                "DELETE FROM two42_staged_commits WHERE group_id = ?",
+                [group_id],
+            )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    /// Whether a transaction is open on the connection.
+    pub fn in_transaction(&self) -> bool {
+        !self.connection.is_autocommit()
+    }
+
+    pub fn begin(&self) -> Outcome<()> {
+        self.run("BEGIN IMMEDIATE")
+    }
+
+    pub fn commit(&self) -> Outcome<()> {
+        self.run("COMMIT")
+    }
+
+    pub fn rollback(&self) -> Outcome<()> {
+        self.run("ROLLBACK")
+    }
+
+    fn run(&self, statement: &str) -> Outcome<()> {
+        self.connection
+            .execute_batch(statement)
+            .map_err(|_| Failure::Storage)
+    }
+}

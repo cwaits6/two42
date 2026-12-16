@@ -1,6 +1,9 @@
 mod common;
 
-use common::{group_of, request, Device, APPLICATION, COMMIT, OWN, REMOVED};
+use common::{
+    assert_only_message_keys_moved, assert_same_rows, connect, group_of, request, rows, store_key,
+    Device, Folder, APPLICATION, COMMIT, OWN, REMOVED,
+};
 use two42_mls_core::{op, Failure};
 
 #[test]
@@ -169,35 +172,556 @@ fn a_second_device_of_the_same_person_joins_as_a_second_member() {
 }
 
 #[test]
-fn an_exported_state_opens_again_with_its_keys_and_groups() {
-    let group = b"export";
-    let devices = group_of(group, 2, "export");
-    let (a, b) = (&devices[0], &devices[1]);
+fn a_closed_device_opens_again_from_its_file() {
+    let group = b"reopen";
+    let folder = Folder::new("reopen");
+    let (path, key) = (folder.file("b.store"), store_key());
+    let a = Device::create("reopen-0:phone");
+    let b = Device::create_in("reopen-1:phone", &path, &key).unwrap();
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    b.join(&welcome).unwrap();
     let unused_key_package = b.key_package();
+    b.close();
 
-    let state = b.export();
-    assert_eq!(state, b.export(), "the same state exports the same bytes");
-    let restored = Device::open(&state).unwrap();
-
-    let message = a.encrypt(group, b"after the restore").unwrap();
+    let reopened = Device::open(&path, &key).unwrap();
+    let message = a.encrypt(group, b"after the restart").unwrap();
     assert_eq!(
-        restored.process(group, &message).unwrap().plaintext,
-        b"after the restore"
+        reopened.process(group, &message).unwrap().plaintext,
+        b"after the restart"
     );
-    let reply = restored
+    let reply = reopened
         .encrypt(group, b"signed with the stored key")
         .unwrap();
-    assert_eq!(a.process(group, &reply).unwrap().sender, b"export-1:phone");
+    assert_eq!(a.process(group, &reply).unwrap().sender, b"reopen-1:phone");
 
-    // A key package made before the export still has its private half.
-    let other = b"export-other";
+    // A key package made before the restart still has its private half.
+    let other = b"reopen-other";
     a.create_group(other);
     let (_, welcome) = a.add(other, &[unused_key_package]);
-    assert_eq!(Device::open(&state).unwrap().join(&welcome).unwrap(), other);
+    assert_eq!(reopened.join(&welcome).unwrap(), other);
+}
 
-    for bad in [&b""[..], b"not a state", &state[..state.len() / 2]] {
-        assert_eq!(Device::open(bad).err(), Some(Failure::InvalidState as u8));
+#[test]
+fn a_store_opens_only_with_its_key_and_holds_one_device() {
+    let folder = Folder::new("key");
+    let (path, key) = (folder.file("device.store"), store_key());
+    assert_eq!(key.len(), 32);
+    assert_ne!(key, store_key());
+
+    let device = Device::create_in("key-owner:phone", &path, &key).unwrap();
+    device.create_group(b"key-group-id");
+    // One file, one open device: a second would keep its own copy of each
+    // group in memory.
+    assert_eq!(
+        Device::open(&path, &key).err(),
+        Some(Failure::StoreInUse as u8)
+    );
+    device.close();
+
+    assert_eq!(
+        Device::create_in("key-other:phone", &path, &key).err(),
+        Some(Failure::StoreExists as u8)
+    );
+    assert_eq!(
+        Device::open(&path, &store_key()).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert_eq!(
+        Device::open(&folder.file("missing.store"), &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert_eq!(
+        Device::open(&path, &key[..31]).err(),
+        Some(Failure::BadRequest as u8)
+    );
+
+    // Nothing a person or the app named is readable in the file.
+    let file = std::fs::read(&path).unwrap();
+    for plain in [
+        &b"key-owner:phone"[..],
+        b"key-group-id",
+        b"SQLite format 3",
+        b"openmls_group_data",
+    ] {
+        assert!(!file.windows(plain.len()).any(|window| window == plain));
     }
+
+    let mut damaged = file.clone();
+    for byte in &mut damaged[1024..1040] {
+        *byte ^= 0xff;
+    }
+    let damaged_path = folder.file("damaged.store");
+    std::fs::write(&damaged_path, damaged).unwrap();
+    assert_eq!(
+        Device::open(&damaged_path, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+
+    // A file with the right key and no device in it is not a device's store.
+    let empty_path = folder.file("empty.store");
+    connect(&empty_path, &key)
+        .execute_batch("CREATE TABLE unrelated (id INTEGER)")
+        .unwrap();
+    assert_eq!(
+        Device::open(&empty_path, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+
+    // The module never makes a write-ahead log, so one beside a store was
+    // put there by something else, and is not read.
+    let log = format!("{path}-wal");
+    std::fs::write(&log, b"not ours").unwrap();
+    assert_eq!(
+        Device::open(&path, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    std::fs::remove_file(&log).unwrap();
+
+    let reopened = Device::open(&path, &key).unwrap();
+    assert_eq!(reopened.members(b"key-group-id"), ["key-owner:phone"]);
+}
+
+#[test]
+fn a_staged_commit_changes_nothing_until_it_is_merged() {
+    let group = b"staged";
+    let devices = group_of(group, 3, "staged");
+    let (a, b, c) = (&devices[0], &devices[1], &devices[2]);
+    let newcomer = Device::create("staged-new:phone");
+    let epoch = b
+        .process(group, &a.encrypt(group, b"before").unwrap())
+        .unwrap()
+        .epoch;
+
+    let (commit, welcome) = a.stage_add(group, &[newcomer.key_package()]).unwrap();
+    assert_eq!(a.members(group).len(), 3);
+    // Nothing else can be staged or sent until this commit is settled.
+    assert_eq!(
+        a.stage_remove(group, &["staged-2:phone"]).err(),
+        Some(Failure::PendingCommit as u8)
+    );
+    assert_eq!(
+        a.stage_add(group, &[Device::create("staged-x:phone").key_package()])
+            .err(),
+        Some(Failure::PendingCommit as u8)
+    );
+    assert_eq!(
+        a.encrypt(group, b"too early").err(),
+        Some(Failure::PendingCommit as u8)
+    );
+    // The device still opens what the others send in the epoch it is in.
+    let message = b.encrypt(group, b"while staged").unwrap();
+    let opened = a.process(group, &message).unwrap();
+    assert_eq!(opened.plaintext, b"while staged");
+    assert_eq!(opened.epoch, epoch);
+
+    // The server accepts the commit: the others apply it and the sender merges.
+    assert_eq!(b.process(group, &commit).unwrap().epoch, epoch + 1);
+    assert_eq!(c.process(group, &commit).unwrap().epoch, epoch + 1);
+    newcomer.join(&welcome).unwrap();
+    assert_eq!(a.merge(group), Ok(epoch + 1));
+    assert_eq!(a.members(group).len(), 4);
+    assert_eq!(a.merge(group).err(), Some(Failure::NoPendingCommit as u8));
+
+    let message = a.encrypt(group, b"after the merge").unwrap();
+    for device in [b, c, &newcomer] {
+        assert_eq!(
+            device.process(group, &message).unwrap().plaintext,
+            b"after the merge"
+        );
+    }
+
+    let commit = a.stage_remove(group, &["staged-new:phone"]).unwrap();
+    assert_eq!(a.members(group).len(), 4);
+    assert_eq!(a.merge(group), Ok(epoch + 2));
+    assert_eq!(a.members(group).len(), 3);
+    assert_eq!(newcomer.process(group, &commit).unwrap().kind, REMOVED);
+}
+
+#[test]
+fn a_cleared_commit_leaves_the_group_as_it_was() {
+    let group = b"cleared";
+    let folder = Folder::new("cleared");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("cleared-0:phone", &path, &key).unwrap();
+    let b = Device::create("cleared-1:phone");
+    let c = Device::create("cleared-2:phone");
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package(), c.key_package()]);
+    b.join(&welcome).unwrap();
+    c.join(&welcome).unwrap();
+    let message = b.encrypt(group, b"settled").unwrap();
+    a.process(group, &message).unwrap();
+    c.process(group, &message).unwrap();
+
+    // Clearing when nothing is staged is a retry of a clear that already
+    // happened, and changes nothing either.
+    let before = rows(&path, &key);
+    a.clear(group).unwrap();
+    assert_same_rows(&rows(&path, &key), &before);
+
+    let newcomer = Device::create("cleared-new:phone");
+    a.stage_add(group, &[newcomer.key_package()]).unwrap();
+    assert_ne!(rows(&path, &key), before, "the staged commit was not saved");
+    a.clear(group).unwrap();
+    assert_only_message_keys_moved(&rows(&path, &key), &before);
+
+    a.stage_remove(group, &["cleared-2:phone"]).unwrap();
+    assert_ne!(rows(&path, &key), before);
+    a.clear(group).unwrap();
+    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_eq!(a.members(group).len(), 3);
+
+    // Both stage in one epoch; the server takes b's and refuses a's.
+    let late = Device::create("cleared-late:phone");
+    let (winner, welcome) = b.stage_add(group, &[late.key_package()]).unwrap();
+    a.stage_remove(group, &["cleared-2:phone"]).unwrap();
+    b.merge(group).unwrap();
+    a.clear(group).unwrap();
+    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_eq!(a.process(group, &winner).unwrap().kind, COMMIT);
+    c.process(group, &winner).unwrap();
+    late.join(&welcome).unwrap();
+    assert_eq!(a.members(group).len(), 4);
+
+    let message = b.encrypt(group, b"after the refusal").unwrap();
+    assert_eq!(
+        a.process(group, &message).unwrap().plaintext,
+        b"after the refusal"
+    );
+    // The change that was refused is made again, on the commit that won.
+    let commit = a.remove(group, &["cleared-2:phone"]).unwrap();
+    assert_eq!(b.process(group, &commit).unwrap().kind, COMMIT);
+    assert_eq!(c.process(group, &commit).unwrap().kind, REMOVED);
+    let message = a.encrypt(group, b"and on").unwrap();
+    assert_eq!(b.process(group, &message).unwrap().plaintext, b"and on");
+    assert_eq!(late.process(group, &commit).unwrap().kind, COMMIT);
+    assert_eq!(late.process(group, &message).unwrap().plaintext, b"and on");
+}
+
+#[test]
+fn another_devices_commit_drops_the_staged_one() {
+    let group = b"lost";
+    let folder = Folder::new("lost");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("lost-0:phone", &path, &key).unwrap();
+    let b = Device::create("lost-1:phone");
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    b.join(&welcome).unwrap();
+
+    let late = Device::create("lost-late:phone");
+    let (winner, _) = b.stage_add(group, &[late.key_package()]).unwrap();
+    b.merge(group).unwrap();
+    a.stage_add(group, &[Device::create("lost-x:phone").key_package()])
+        .unwrap();
+    // The device hears of the winning commit before it is told its own was
+    // refused. Applying the winner settles it.
+    assert_eq!(a.process(group, &winner).unwrap().kind, COMMIT);
+    assert_eq!(a.merge(group).err(), Some(Failure::NoPendingCommit as u8));
+    a.clear(group).unwrap();
+    assert_eq!(a.members(group).len(), 3);
+
+    // Nothing of the dropped commit is left to find after a restart either.
+    a.close();
+    let a = Device::open(&path, &key).unwrap();
+    assert_eq!(a.merge(group).err(), Some(Failure::NoPendingCommit as u8));
+    let message = a.encrypt(group, b"caught up").unwrap();
+    assert_eq!(b.process(group, &message).unwrap().plaintext, b"caught up");
+    let (commit, _) = a.add(group, &[Device::create("lost-y:phone").key_package()]);
+    assert_eq!(b.process(group, &commit).unwrap().kind, COMMIT);
+}
+
+#[test]
+fn a_pending_commit_survives_a_restart() {
+    let group = b"restart";
+    let folder = Folder::new("restart");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("restart-0:phone", &path, &key).unwrap();
+    let b = Device::create("restart-1:phone");
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    b.join(&welcome).unwrap();
+
+    // The app stopped before it heard the server accept the commit.
+    let first = Device::create("restart-2:phone");
+    let (commit, welcome) = a.stage_add(group, &[first.key_package()]).unwrap();
+    a.close();
+    let a = Device::open(&path, &key).unwrap();
+    assert_eq!(
+        a.encrypt(group, b"still staged").err(),
+        Some(Failure::PendingCommit as u8)
+    );
+    a.merge(group).unwrap();
+    b.process(group, &commit).unwrap();
+    first.join(&welcome).unwrap();
+    assert_eq!(a.members(group).len(), 3);
+
+    // Stopped again, and this time the server had refused it.
+    let before = rows(&path, &key);
+    a.stage_remove(group, &["restart-2:phone"]).unwrap();
+    a.close();
+    let a = Device::open(&path, &key).unwrap();
+    a.clear(group).unwrap();
+    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_eq!(a.members(group).len(), 3);
+
+    // Stopped a third time; the commit comes back in the catch-up, which
+    // merges it.
+    let commit = a.stage_remove(group, &["restart-2:phone"]).unwrap();
+    a.close();
+    let a = Device::open(&path, &key).unwrap();
+    let epoch = b.process(group, &commit).unwrap().epoch;
+    // A changed copy of it is not the commit that was staged.
+    let mut changed = commit.clone();
+    *changed.last_mut().unwrap() ^= 0x01;
+    let ignored = a.process(group, &changed).unwrap();
+    assert_eq!((ignored.kind, ignored.epoch), (OWN, epoch - 1));
+    let merged = a.process(group, &commit).unwrap();
+    assert_eq!((merged.kind, merged.epoch), (OWN, epoch));
+    assert_eq!(a.members(group).len(), 2);
+    let message = a.encrypt(group, b"settled").unwrap();
+    assert_eq!(b.process(group, &message).unwrap().plaintext, b"settled");
+    assert!(first.process(group, &commit).is_ok());
+    assert!(first.process(group, &message).is_err());
+}
+
+/// The group id column of each table that has one, as the store writes it.
+const GROUP_TABLES: [&str; 4] = [
+    "openmls_group_data",
+    "openmls_own_leaf_nodes",
+    "openmls_proposals",
+    "openmls_epoch_keys_pairs",
+];
+const OTHER_TABLES: [&str; 6] = [
+    "openmls_encryption_keys",
+    "openmls_key_packages",
+    "openmls_psks",
+    "openmls_signature_keys",
+    "two42_device",
+    "two42_staged_commits",
+];
+
+#[test]
+fn a_send_or_an_opened_message_writes_only_its_own_conversation() {
+    let (one, two) = (&b"separate-one"[..], &b"separate-two"[..]);
+    let folder = Folder::new("separate");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("separate-0:phone", &path, &key).unwrap();
+    let b = Device::create("separate-1:phone");
+    let watcher = connect(&path, &key);
+    let group_ids = |watcher: &rusqlite::Connection| -> Vec<Vec<u8>> {
+        watcher
+            .prepare("SELECT DISTINCT group_id FROM openmls_group_data")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    a.create_group(one);
+    let stored_one = group_ids(&watcher).remove(0);
+    a.create_group(two);
+    for group in [one, two] {
+        let (_, welcome) = a.add(group, &[b.key_package()]);
+        b.join(&welcome).unwrap();
+    }
+    assert_eq!(group_ids(&watcher).len(), 2);
+
+    // Every write to the store from here on is written down, with the group
+    // it belongs to.
+    let mut log = String::from("CREATE TABLE written (place TEXT, group_id BLOB);");
+    for table in GROUP_TABLES {
+        for (event, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
+            log += &format!(
+                "CREATE TRIGGER \"log_{table}_{event}\" AFTER {event} ON \"{table}\" BEGIN
+                   INSERT INTO written VALUES ('{table}', {row}.group_id);
+                 END;"
+            );
+        }
+    }
+    for table in OTHER_TABLES {
+        for event in ["INSERT", "UPDATE", "DELETE"] {
+            log += &format!(
+                "CREATE TRIGGER \"log_{table}_{event}\" AFTER {event} ON \"{table}\" BEGIN
+                   INSERT INTO written VALUES ('{table}', NULL);
+                 END;"
+            );
+        }
+    }
+    watcher.execute_batch(&log).unwrap();
+    let written = |watcher: &rusqlite::Connection| -> Vec<(String, Option<Vec<u8>>)> {
+        let found = watcher
+            .prepare("SELECT place, group_id FROM written")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        watcher.execute_batch("DELETE FROM written").unwrap();
+        found
+    };
+    let other_group = |watcher: &rusqlite::Connection| -> Vec<String> {
+        let mut statement = watcher
+            .prepare("SELECT data_type, hex(group_data) FROM openmls_group_data WHERE group_id <> ? ORDER BY data_type")
+            .unwrap();
+        let found = statement
+            .query_map([&stored_one], |row| {
+                Ok(format!(
+                    "{} {}",
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?
+                ))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found
+    };
+    let untouched = other_group(&watcher);
+    assert!(!untouched.is_empty());
+
+    let sent = a.encrypt(one, b"in the first conversation").unwrap();
+    let after_send = written(&watcher);
+    assert!(!after_send.is_empty(), "the send saved nothing");
+    for (place, group_id) in &after_send {
+        assert_eq!(group_id.as_ref(), Some(&stored_one), "a send wrote {place}");
+    }
+    assert_eq!(other_group(&watcher), untouched);
+
+    b.process(one, &sent).unwrap();
+    let reply = b.encrypt(one, b"a reply").unwrap();
+    assert_eq!(a.process(one, &reply).unwrap().plaintext, b"a reply");
+    let after_open = written(&watcher);
+    assert!(!after_open.is_empty(), "the opened message saved nothing");
+    for (place, group_id) in &after_open {
+        assert_eq!(
+            group_id.as_ref(),
+            Some(&stored_one),
+            "an open wrote {place}"
+        );
+    }
+    assert_eq!(other_group(&watcher), untouched);
+
+    // The second conversation carries on from what was saved for it.
+    let message = b.encrypt(two, b"in the second").unwrap();
+    assert_eq!(
+        a.process(two, &message).unwrap().plaintext,
+        b"in the second"
+    );
+}
+
+#[test]
+fn a_failed_write_leaves_the_last_saved_state() {
+    let group = b"failed-write";
+    let folder = Folder::new("failed-write");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("failed-write-0:phone", &path, &key).unwrap();
+    let b = Device::create("failed-write-1:phone");
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    b.join(&welcome).unwrap();
+    let newcomer = Device::create("failed-write-2:phone");
+    let (commit, _) = a.stage_add(group, &[newcomer.key_package()]).unwrap();
+
+    // With a commit staged: a merge that cannot be written.
+    let saved = rows(&path, &key);
+    let breaker = connect(&path, &key);
+    let refuse = "CREATE TRIGGER refuse BEFORE INSERT ON openmls_group_data
+                  BEGIN SELECT RAISE(ABORT, 'no room'); END";
+    breaker.execute_batch(refuse).unwrap();
+    assert_eq!(a.merge(group).err(), Some(Failure::Storage as u8));
+    breaker.execute_batch("DROP TRIGGER refuse").unwrap();
+    assert_same_rows(&rows(&path, &key), &saved);
+    assert_eq!(a.members(group).len(), 2);
+    assert_eq!(a.merge(group).map(|_| ()), Ok(()));
+    b.process(group, &commit).unwrap();
+    assert_eq!(a.members(group).len(), 3);
+
+    // A message that cannot be saved as opened, and a send that cannot be
+    // saved as sent.
+    let incoming = b.encrypt(group, b"opens on the second try").unwrap();
+    let saved = rows(&path, &key);
+    breaker.execute_batch(refuse).unwrap();
+    assert_eq!(
+        a.process(group, &incoming).err(),
+        Some(Failure::Storage as u8)
+    );
+    assert_eq!(
+        a.encrypt(group, b"not sent").err(),
+        Some(Failure::Storage as u8)
+    );
+    breaker.execute_batch("DROP TRIGGER refuse").unwrap();
+    assert_same_rows(&rows(&path, &key), &saved);
+
+    assert_eq!(
+        a.process(group, &incoming).unwrap().plaintext,
+        b"opens on the second try"
+    );
+    let sent = a.encrypt(group, b"sent").unwrap();
+    assert_eq!(b.process(group, &sent).unwrap().plaintext, b"sent");
+
+    // The same after a restart: the file holds what the replies reported.
+    a.close();
+    let a = Device::open(&path, &key).unwrap();
+    let sent = a.encrypt(group, b"sent again").unwrap();
+    assert_eq!(b.process(group, &sent).unwrap().plaintext, b"sent again");
+}
+
+#[test]
+fn an_interrupted_write_leaves_the_last_saved_state() {
+    let group = b"interrupted";
+    let folder = Folder::new("interrupted");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("interrupted-0:phone", &path, &key).unwrap();
+    let b = Device::create("interrupted-1:phone");
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    b.join(&welcome).unwrap();
+    a.close();
+    let saved = rows(&path, &key);
+    let saved_file = std::fs::read(&path).unwrap();
+
+    // A write that got as far as changing pages of the file and never
+    // committed: the file and its journal are copied as power loss would
+    // leave them.
+    let writer = connect(&path, &key);
+    writer.pragma_update(None, "cache_size", 1).unwrap();
+    writer
+        .execute_batch(
+            "BEGIN IMMEDIATE;
+             UPDATE openmls_group_data SET group_data = randomblob(length(group_data) + 4096);
+             DELETE FROM openmls_signature_keys;",
+        )
+        .unwrap();
+    let journal = format!("{path}-journal");
+    assert!(std::fs::metadata(&journal).unwrap().len() > 0);
+    assert_ne!(
+        std::fs::read(&path).unwrap(),
+        saved_file,
+        "no page of the file was changed"
+    );
+    let crashed = folder.file("crashed.store");
+    std::fs::copy(&path, &crashed).unwrap();
+    std::fs::copy(&journal, format!("{crashed}-journal")).unwrap();
+    drop(writer);
+
+    let a = Device::open(&crashed, &key).unwrap();
+    let message = b.encrypt(group, b"after the crash").unwrap();
+    assert_eq!(
+        a.process(group, &message).unwrap().plaintext,
+        b"after the crash"
+    );
+    a.close();
+
+    // The copy rolled back to exactly what the original had saved.
+    let untouched = folder.file("untouched.store");
+    std::fs::write(&untouched, &saved_file).unwrap();
+    assert_same_rows(&rows(&untouched, &key), &saved);
+    let a = Device::open(&untouched, &key).unwrap();
+    a.process(group, &message).unwrap();
+    a.close();
+    assert_same_rows(&rows(&crashed, &key), &rows(&untouched, &key));
 }
 
 #[test]
@@ -205,7 +729,7 @@ fn bad_requests_fail_with_a_code() {
     let device = Device::create("codes:phone");
     let missing = 0xffff_fff0u32.to_be_bytes();
     assert_eq!(
-        request(op::EXPORT_STATE, &[&missing]).err(),
+        request(op::GROUP_MEMBERS, &[&missing, b"codes"]).err(),
         Some(Failure::UnknownDevice as u8)
     );
     assert_eq!(
@@ -236,6 +760,32 @@ fn bad_requests_fail_with_a_code() {
     assert_eq!(
         request(99, &[&device.0]).err(),
         Some(Failure::BadRequest as u8)
+    );
+    // The number of the removed export operation is not reused.
+    assert_eq!(
+        request(3, &[&device.0]).err(),
+        Some(Failure::BadRequest as u8)
+    );
+    assert_eq!(
+        device.merge(b"codes").err(),
+        Some(Failure::NoPendingCommit as u8)
+    );
+    assert_eq!(
+        device.clear(b"nowhere").err(),
+        Some(Failure::UnknownGroup as u8)
+    );
+    assert_eq!(
+        Device::create_in("codes-2:phone", "", &store_key()).err(),
+        Some(Failure::BadRequest as u8)
+    );
+    assert_eq!(
+        Device::create_in(
+            "codes-2:phone",
+            "/nowhere/at/all/device.store",
+            &store_key()
+        )
+        .err(),
+        Some(Failure::Storage as u8)
     );
     assert_eq!(
         two42_mls_core::call(op::CREATE_DEVICE, &[0, 0, 0, 9, 1]),
