@@ -1,0 +1,124 @@
+# Signs in to the demo build as EMAIL, the church admin, and walks the Members list of Church
+# admin: invites someone new, opens Import members and Files, exports the members to the share
+# sheet, and last opens the Delete account review for a member and cancels at the alert.
+# church-admin.yaml walks Requests and one member's page; the two are separate flows because one
+# flow has to finish inside run-flow.sh's time limit. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 60000
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "profile-church-admin"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-church-admin"
+- extendedWaitUntil:
+    visible:
+      id: "admin-members"
+    timeout: 10000
+- tapOn:
+    id: "admin-members"
+- extendedWaitUntil:
+    visible: "Invited \\(\\d+\\)"
+    timeout: 30000
+- tapOn: "Add"
+- tapOn: "Invite member"
+- extendedWaitUntil:
+    visible:
+      id: "invite-email"
+    timeout: 10000
+- tapOn: "Send invite"
+- extendedWaitUntil:
+    visible: "Enter an email address."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-1-invite-errors
+- tapOn:
+    id: "invite-email"
+- inputText: "sky.newcomb@example.test"
+- tapOn:
+    id: "invite-first-name"
+- inputText: "Sky"
+- tapOn:
+    id: "invite-last-name"
+- inputText: "Newcomb"
+- tapOn: "Send invite"
+- extendedWaitUntil:
+    visible: "Invite sent to sky.newcomb@example.test."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-invite-sent
+- tapOn: "Cancel"
+- tapOn: "Add"
+- tapOn: "Import members"
+- extendedWaitUntil:
+    visible:
+      id: "import-choose"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-3-import-members
+# Files opening proves the document picker is in the native build.
+- tapOn:
+    id: "import-choose"
+- extendedWaitUntil:
+    visible: "Recents|Browse|Shared"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3b-document-picker
+- swipe:
+    direction: DOWN
+    duration: 400
+- extendedWaitUntil:
+    visible:
+      id: "import-choose"
+    timeout: 10000
+- tapOn: "Cancel"
+- tapOn: "Export members"
+# The share sheet names the file the demo exports.
+- extendedWaitUntil:
+    visible: "members-hillside-church.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-export-share-sheet
+# The share sheet has no close button; a tap above it closes it.
+- tapOn:
+    point: "50%,25%"
+- extendedWaitUntil:
+    notVisible: "Save to Files"
+    timeout: 10000
+# The Delete account review reads what goes and stays; the flow stops at the system alert.
+- scrollUntilVisible:
+    element:
+      id: "member-menu-a0000000-0000-0000-0000-000000000111"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "member-menu-a0000000-0000-0000-0000-000000000111"
+- tapOn: "Delete account"
+- extendedWaitUntil:
+    visible: "What goes"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-5-delete-review
+- scrollUntilVisible:
+    element:
+      id: "delete-member-confirm"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "delete-member-confirm"
+- extendedWaitUntil:
+    visible: "This permanently deletes them from the church, and you can't undo it."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-6-delete-confirm
+- tapOn: "Cancel"

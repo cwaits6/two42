@@ -12,9 +12,10 @@ appId: app.two42.mobile
       id: "sign-in-email"
     timeout: 60000
 - runFlow:
-    file: open-link.yaml
+    file: open-first-link.yaml
     env:
       LINK: "two42://mls-check"
+      ARRIVED: "Encryption check"
 - extendedWaitUntil:
     visible:
       id: "mls-check-result"

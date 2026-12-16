@@ -1,0 +1,24 @@
+# Opens LINK, the first link a flow opens, and answers iOS's "Open in “two42”?"
+# prompt until ARRIVED, a text on the screen the link opens, shows. Only a
+# flow's first link can bring the prompt, not always, and on a slow Mac well
+# after the link is opened, so it is neither required nor looked for once.
+# The prompt belongs to the system, not the app, so a relaunch with clearState
+# leaves it on screen and every later flow fails behind it.
+appId: app.two42.mobile
+---
+- openLink: ${LINK}
+- repeat:
+    times: 30
+    while:
+      notVisible: ${ARRIVED}
+    commands:
+      - extendedWaitUntil:
+          visible: "Open in .two42.\\?"
+          timeout: 3000
+          optional: true
+      - runFlow:
+          when:
+            visible: "Open in .two42.\\?"
+          commands:
+            - tapOn: "Open"
+- assertNotVisible: "Open in .two42.\\?"

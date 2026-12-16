@@ -1,12 +1,11 @@
-# Signs in to the demo build as EMAIL and walks the first half of Church admin. ROLE is "member",
-# "leader" or "admin". The church admin opens Requests from Home's To do and approves and declines
-# an access request, then from the profile menu's Church admin row finds a person waiting for
-# approval in Members, approves them, edits their email, invites someone new, opens Import members
-# and Files, and exports the members to the share sheet, and last opens the Delete account review
-# for a member and cancels at the alert. A member and a leader find no church requests in To do
-# and no Church admin row. church-admin-groups.yaml walks Groups, Households, Usage and Church
-# settings as the church admin; the two are separate flows because one flow has to finish inside
-# run-flow.sh's time limit. SHOT names the screenshots.
+# Signs in to the demo build as EMAIL and walks Church admin's requests and one member's page.
+# ROLE is "member", "leader" or "admin". The church admin opens Requests from Home's To do and
+# approves and declines an access request, then from the profile menu's Church admin row finds a
+# person waiting for approval in Members, opens their page, makes them a church admin and edits
+# their email. A member and a leader find no church requests in To do and no Church admin row.
+# church-admin-members.yaml walks the rest of Members, and church-admin-groups.yaml Groups,
+# Households, Usage and Church settings, as the church admin; they are separate flows because one
+# flow has to finish inside run-flow.sh's time limit. SHOT names the screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -170,94 +169,5 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Piper Pendingly.*"
           timeout: 30000
-      # Search hides the header's +. The search bar's X is read "Close" or "Cancel", by iOS version.
+      # The search bar's X is read "Close" or "Cancel", by iOS version.
       - tapOn: "Close|Cancel"
-      - tapOn: "Add"
-      - tapOn: "Invite member"
-      - extendedWaitUntil:
-          visible:
-            id: "invite-email"
-          timeout: 10000
-      - tapOn: "Send invite"
-      - extendedWaitUntil:
-          visible: "Enter an email address."
-          timeout: 10000
-      - takeScreenshot: ${SHOT}-12-invite-errors
-      - tapOn:
-          id: "invite-email"
-      - inputText: "sky.newcomb@example.test"
-      - tapOn:
-          id: "invite-first-name"
-      - inputText: "Sky"
-      - tapOn:
-          id: "invite-last-name"
-      - inputText: "Newcomb"
-      - tapOn: "Send invite"
-      - extendedWaitUntil:
-          visible: "Invite sent to sky.newcomb@example.test."
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-13-invite-sent
-      - tapOn: "Cancel"
-      - tapOn: "Add"
-      - tapOn: "Import members"
-      - extendedWaitUntil:
-          visible:
-            id: "import-choose"
-          timeout: 10000
-      - takeScreenshot: ${SHOT}-14-import-members
-      # Files opening proves the document picker is in the native build.
-      - tapOn:
-          id: "import-choose"
-      - extendedWaitUntil:
-          visible: "Recents|Browse|Shared"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-14b-document-picker
-      - swipe:
-          direction: DOWN
-          duration: 400
-      - extendedWaitUntil:
-          visible:
-            id: "import-choose"
-          timeout: 10000
-      - tapOn: "Cancel"
-      - tapOn: "Export members"
-      # The share sheet names the file the demo exports.
-      - extendedWaitUntil:
-          visible: "members-hillside-church.*"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-15-export-share-sheet
-      # The share sheet has no close button; a tap above it closes it.
-      - tapOn:
-          point: "50%,25%"
-      - extendedWaitUntil:
-          notVisible: "Save to Files"
-          timeout: 10000
-      # The Delete account review reads what goes and stays; the flow stops at the system alert.
-      - scrollUntilVisible:
-          element:
-            id: "member-menu-a0000000-0000-0000-0000-000000000111"
-          direction: DOWN
-          timeout: 60000
-          visibilityPercentage: 100
-          centerElement: true
-      - tapOn:
-          id: "member-menu-a0000000-0000-0000-0000-000000000111"
-      - tapOn: "Delete account"
-      - extendedWaitUntil:
-          visible: "What goes"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-16-delete-review
-      - scrollUntilVisible:
-          element:
-            id: "delete-member-confirm"
-          direction: DOWN
-          timeout: 60000
-          visibilityPercentage: 100
-          centerElement: true
-      - tapOn:
-          id: "delete-member-confirm"
-      - extendedWaitUntil:
-          visible: "This permanently deletes them from the church, and you can't undo it."
-          timeout: 10000
-      - takeScreenshot: ${SHOT}-17-delete-confirm
-      - tapOn: "Cancel"
