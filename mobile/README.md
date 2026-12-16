@@ -82,9 +82,12 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
 `.github/workflows/mobile.yml` runs the same checks on Linux, for a change
 under `mobile/`, to the workflow itself, or anywhere under the folders the app
 copies from or compares itself with: `app/`, `components/`, `lib/` and
-`supabase/functions/_shared/`, and `supabase/seed.sql`. The folders are listed
-whole, so a new copy of a web file needs no line in the workflow. A change
-under those folders alone starts only the Linux checks.
+`supabase/functions/_shared/`, `supabase/seed.sql` and
+`.release-please-manifest.json`. The folders are listed whole, so a new copy
+of a web file needs no line in the workflow. A change to those paths alone
+starts only the Linux checks, on a pull request and on `main`: only the Jest
+tests read them, and nothing the simulator app is built from or its flows run
+does.
 
 On every push to a pull request that changes something under `mobile/` (or
 the workflow itself), it also runs a short simulator smoke test on macOS
@@ -153,7 +156,25 @@ job builds the app (the `xcodebuild` arguments in the workflow), raise
 
 ### Which flows run when
 
-The flows run in groups. Three are built into `.maestro/run-devices.sh`:
+A macOS job starts only for one of these:
+
+- **A pull request, or a push to `main`, that changes a file under `mobile/`
+  or `.github/workflows/mobile.yml`.** The Linux job "Mobile app changes"
+  lists the changed paths and decides (`APP_PATHS` in the workflow, checked
+  by `scripts/paths-changed.test.sh`). A change to web files alone, or to
+  `docs-site/`, starts no macOS job, and the smoke test is skipped, which
+  counts as passing. If the changed paths cannot be listed, the macOS job
+  runs.
+- **The `ios-screenshots` label** added to a pull request.
+- **The full run**: nightly, by hand, and before a TestFlight build.
+
+`.github/workflows/mobile-mls-binaries.yml` follows the same rule for the
+encryption library: its macOS job builds the iOS library when the Rust crate,
+`build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow changes,
+and a change to `build-android.sh` alone starts none.
+
+Which flows a pull request's macOS job then runs depends on the paths it
+changes. The flows run in groups. Three are built into `.maestro/run-devices.sh`:
 
 | Group | Flow | Signed in as |
 | --- | --- | --- |

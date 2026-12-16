@@ -2,5 +2,5 @@
   "title": "Develop",
   "description": "For contributors",
   "root": true,
-  "pages": ["index", "local-workflow", "contributor-docs"]
+  "pages": ["index", "local-workflow", "ci", "contributor-docs"]
 }
