@@ -164,10 +164,13 @@ nor any state is ever written to a plain file or to AsyncStorage.
   write was lost would later use the same message key again. A commit can
   report a failure after it is already saved (SQLite deletes the journal,
   then syncs the folder), so each transaction that writes also adds one to a
-  count in the file; when the commit fails, the count is read back, and a
-  commit that was saved returns its result instead of an error. Otherwise an
-  opened message would be saved as used up while its text was never
-  returned.
+  count in the file; when the commit fails, the count is read back, and the
+  module syncs the folder itself. A commit that is saved and synced returns
+  its result. One that is in the file but could not be synced could still be
+  rolled back by power loss: an opened message returns its text anyway (if
+  it is rolled back, it opens again), and every other call, a send above all,
+  fails as `storage`, so no ciphertext leaves under a message key that could
+  be handed out again.
 - **This device only.** The key is stored as
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`: readable after the phone's first
   unlock, so a push can be opened while it is locked, and never copied by a
