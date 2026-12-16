@@ -921,6 +921,315 @@ functions iterate org → group (→ team) with an explicit `group_id` /
 `team_id` on every query; the recipient resolver drops an RSVP from someone
 who has since left the group.
 
+## Messages
+
+Conversations and everything hanging off them
+(`20261231000000_encrypted_messages.sql`) are org-owned tables like any other:
+each has `org_id` with the fail-closed default, the restrictive isolation
+policy, and composite foreign keys. Three things are particular to them: the
+within-org boundary, that two of the three surfaces enforcing it sit outside
+`public`, and that the server stores what is sent as ciphertext it has no key
+for. What the server can and cannot see is in
+[`docs/design/MESSAGES-ENCRYPTION.md`](../design/MESSAGES-ENCRYPTION.md).
+
+Encryption is not a tenant boundary. Which church a conversation belongs to
+and who may read its rows are decided here, by `org_id` and row security,
+whether or not anyone can open the bytes.
+
+### Who can read a conversation
+
+One function decides: `conversation_reader(_conversation_id, _profile_id)`.
+Clients ask it through `can_read_conversation(_conversation_id)`, which passes
+`auth.uid()`. It is true when the church's **Messages** setting is on, the
+person is not pending, their profile is in the conversation's org, and:
+
+| Kind | Who |
+|---|---|
+| `direct`, `chat` | a `conversation_members` row with no `left_at` |
+| `group` | a current `group_members` row, and the group's chat switch on |
+| `team` | a current `team_members` row, and the team's chat switch on |
+
+Group and team access is **computed, not copied**. A group chat has no member
+list of its own: the check reads `group_members` every time, so removing a
+person from the group ends their reading and posting in the same transaction.
+A `conversation_members` row in a group or team chat holds only that person's
+read point and mute and grants nothing.
+
+`can_post_conversation()` adds one rule: in a direct message, neither person
+has blocked the other.
+
+A direct message or chat is only ever created by `conversation_start_direct()`
+and `conversation_start_chat()`, and people are only added by
+`conversation_add_members()`. All three require the caller and every person
+they bring in to be approved members with an account who share at least one
+group, with no block either way. `conversation_add_members()` checks only the
+people the call adds: someone named who is already in the chat is skipped,
+neither checked nor refused, and the call succeeds without changing their row.
+A refusal gives one error for every reason, so it does not say which. A chat
+holds at most 100 people.
+
+A church admin has no standing access to a conversation they are not in. They
+see reports (`reported_messages`), each with the readable copy the reporter's
+phone sent. A leader of a group sees reports on that group's chat only.
+
+A person reads only their own `conversation_members` row. Nobody reads another
+person's read point from the server: Seen is an encrypted row like any other.
+
+With **Messages** off (`organizations.messages_enabled`, the default) every
+conversation is hidden, and a trigger on `mls_messages` refuses inserts for
+every role, the service key included.
+
+### Devices and key packages
+
+A person's phone is a `devices` row: an id the phone chose and the public key
+of its MLS credential. Each device is a member of the MLS group in its own
+right. `device_register()` resolves the org from the caller's profile, refuses
+a pending person and a church with Messages off, and holds a person to five
+devices. A device id that exists is never re-pointed: registering it again
+succeeds only for its owner with the same key. A person reads only their own
+rows.
+
+To add a device to a conversation, another device needs one of its **key
+packages**: one-time public material the device uploads in batches
+(`key_packages_upload()`, at most 100 unclaimed per device; a package the
+device uploaded before, claimed or not, is not stored again). The rules:
+
+- **No client reads `key_packages`.** It has the restrictive isolation policy
+  and no permissive one, and no table grant. An owner counts their own supply
+  with `key_packages_remaining()`.
+- **Claimable once.** `key_packages_claim(_conversation_id, _profile_id)`
+  returns one unclaimed package for each of the person's devices and stamps it
+  claimed in the same statement, under `for update skip locked`, so two claims
+  never get the same package. There is no last-resort package: a device with
+  none left is left out until it uploads more.
+- **Only by someone allowed to add that person.** The caller must be able to
+  post in the named conversation, and the person must be able to read it, both
+  by `conversation_reader()`. Server membership is therefore written first:
+  a chat's members through `conversation_start_chat()` or
+  `conversation_add_members()`, a group's or team's through their own tables.
+  Every refusal is the same `MS003`, so it says nothing about the
+  conversation, the person or their devices.
+- **Not drainable by one member.** One claimer gets at most two packages a
+  day for the same device and conversation (one to use, one to retry with),
+  at most 20 a day for the same device across every conversation they share
+  with its owner, and at most 1,000 an hour in all. So one member takes at
+  most a fifth of a device's 100; several members together can take the rest,
+  which the owner's phone restores by uploading more.
+
+MLS does not check that a credential's identity is true. What makes a claimed
+package belong to the person is that the server handed it out for a device it
+authenticated; the phones show who is in a conversation from the group itself.
+
+### The ordered log
+
+`mls_messages` is one log per conversation. No client role has INSERT, UPDATE
+or DELETE on it; rows are written only by two definer functions, each of which
+resolves the org from the caller's profile, checks the device is the caller's
+and that they can post, and then locks the `conversations` row. The locks
+come in the order a device's removal takes them, the device rows first (the
+sender's, and each welcome's recipient), then the person's sender lock, then
+the conversation, so a send and a removal never wait on each other:
+
+- `mls_message_send()` stores an application message or a proposal.
+- `conversation_commit()` stores a commit, the welcome for each device it adds,
+  and deletes the pending changes it carries, in one transaction, then moves
+  the conversation to the next epoch.
+
+Under that lock the function takes `seq = conversations.last_seq + 1`, so
+sequence numbers only increase and never tie, and compares the epoch the row was
+made in with `conversations.epoch`. **A row for any other epoch is refused**
+(`MS008`) and stores nothing. Two devices that commit at once both made their
+commit in the same epoch; the first to take the lock wins and the second is
+told to apply the winner's and try again. Application rows are held to the
+same rule, so a phone catches up before it sends.
+
+Sequence numbers give the order, not a count. A device never sees the
+welcomes addressed to other devices, and removing a device deletes the
+welcomes addressed to it without renumbering anything, so both the rows a
+device can fetch and the rows kept have gaps. A phone pages with `_after_seq`
+and never waits for a particular number to arrive.
+
+A welcome is addressed to one device (`recipient_device_id`), and that device
+must belong to someone who can read the conversation. The SELECT policy shows
+a welcome row only to the recipient device's owner; `mls_messages_fetch()`
+narrows it further to the asking device.
+
+A per-device and a per-person rate limit run in both functions (`MS002`).
+Removing a device clears the sender of its rows, so a trigger first records in
+`removed_device_sends` how many rows it stored in the last minute, and the
+per-person limit counts that number for the next minute. Without it, removing
+a device and registering another would start the limit again. The table holds
+a person, a number and a time, and no client role reads or writes it.
+
+`mls_message_send()` also records the sending person in
+`mls_message_senders`, which keeps them after the device is removed, so
+`message_report()` still refuses a person's report of their own message. The
+row goes with the person's account, so a message from a deleted account can
+still be reported. It is org-owned, with the restrictive isolation policy and
+no permissive one: no client role reads or writes it.
+
+The server cannot read a commit, so it cannot check that a commit does what
+the membership says. It decides who may post and who receives; the phones
+decide who holds keys.
+
+### Membership the server changes
+
+When someone joins or leaves a group or team, is added to or leaves a chat, or
+registers or removes a device, a trigger writes a row to
+`conversation_pending_changes` for each conversation that has had its first
+commit. The next member device to come online commits the change and names the
+rows in `conversation_commit()`, which deletes them. A membership row moved in
+place to another group, team or person queues a remove for the old one and an
+add for the new.
+
+Before the first commit nothing is queued: whoever makes it adds everyone who
+is in the conversation then. Someone can join, or register a phone, while that
+commit is being prepared, so `conversation_commit()` queues an add for every
+device of a current reader that a first commit carries no welcome for, apart
+from the committing device. The triggers take a share lock on a conversation
+still at epoch 0, so a change waits for a first commit that is being stored
+and lands either in that commit's check or in the queue.
+
+**Access never waits for that commit.** `conversation_reader()` reads current
+membership, so a removed person's table reads, posts, key-package claims and
+photo reads are refused in the transaction that removed them, and the next row
+stored is not broadcast to them. A key-package claim asks again after it takes
+the claimer's lock, so one that queued behind the same person's earlier claim
+doesn't act on a check made before the removal. Two things already handed out
+outlive it: a signed photo URL works until it expires, and a broadcast already
+sent stays sent (see "Realtime" and "Photos" below). Until a device commits
+the removal, their phone still holds keys for the epoch, but the server gives
+it no new rows to open.
+
+`profile_id` and `device_id` on that table carry no foreign key, on purpose: a
+removal has to outlive the person and the device it names.
+
+### Realtime: a policy no lint reads
+
+New rows reach open screens over Supabase Realtime. Each person has one
+private topic, `messages:<profile_id>`, and every conversation they can read
+is announced there. The Realtime service decides who may join a private topic
+by asking row security on `realtime.messages`: it sets `realtime.topic` to the
+topic and tries a read and a write as the client.
+
+The service asks only when a channel is joined, and caches the answer for as
+long as the channel stays open. That is why the topic names a person and not
+a conversation: a person never stops being themself, and losing access to a
+conversation is handled where the broadcast is sent, on every insert, not
+where the channel was joined.
+
+`realtime.messages` is in the `realtime` schema. `schema_tenancy_lint.sql` is
+scoped to `public` and the service-role guard reads TypeScript, so **neither
+sees this policy**. `supabase/tests/messages_realtime_suite.sql` is its only
+proof; a change to it needs a matching change there.
+
+```sql
+create policy "People can receive on their own topic" on realtime.messages
+  for select to authenticated
+  using (
+    extension = 'broadcast'
+    and topic = (select realtime.topic())
+    and topic = 'messages:' || (select auth.uid())::text
+  );
+```
+
+- It is the only policy. There is **no insert policy**, so no client can send
+  a broadcast or a presence row on any topic, and no presence at all: Typing…
+  and Seen are encrypted rows in the log.
+- There is no policy for `anon`.
+- Only the exact lower-case form of the caller's own id matches, so any other
+  topic, a conversation's id included, joins nothing and raises nothing.
+- Phones must subscribe with `config: { private: true }`. A public channel of
+  the same name is not checked against this policy, and nothing from the
+  database is sent to it: the trigger sends private broadcasts only.
+
+**Who is told.** A statement trigger on `mls_messages` asks
+`conversation_readers()` for everyone who can read the conversation at that
+moment, by the same `conversation_reader()` every other check uses, and sends
+one broadcast, event `rows`, to each of their topics. Someone who left a
+group, a team or a chat, was made pending, or whose church or group turned
+chat off, is not a reader, so the next row is not announced to them even if
+their channel has stayed open since before. `conversation_readers()` is
+executable by no client role, since it lists who reads a conversation.
+
+**What is broadcast.** The payload is the conversation id and the highest
+sequence number just stored, and nothing else (Realtime adds an id of its own
+for the broadcast). The rows are read from the table, where row security
+decides on every read. Never add anything to this payload.
+
+### Photos: storage policies no lint reads
+
+A photo is encrypted on the phone with a key of its own, and the ciphertext is
+uploaded to a private bucket, `message-photos`, at
+`<org_id>/messages/<conversation_id>/<file>`. The key travels inside the
+encrypted message, so the server holds a file it cannot open and no row that
+names it. The bucket takes `application/octet-stream` only. It cannot share
+the `avatars` bucket: that bucket's read policy lets every member of a church
+read any key under the church's prefix, and permissive policies add up.
+
+The restrictive "org isolation" policy on `storage.objects` already pins the
+first segment for every bucket. Three policies scoped to
+`bucket_id = 'message-photos'` add the rest, each requiring the second segment
+to be `messages` and exactly three folder segments:
+
+| Command | Who |
+|---|---|
+| SELECT | someone who can read the conversation named by the third segment |
+| INSERT | someone who can post in that conversation |
+| DELETE | the file's uploader |
+
+Storage's `remove()` needs both SELECT and DELETE on the object, so an
+uploader who can no longer read the conversation cannot remove a file through
+the request client. There is no UPDATE policy, so a file is never replaced in
+place.
+
+As with realtime, **nothing lints these**: `storage.objects` is outside
+`public`. `supabase/tests/messages_storage_suite.sql` proves that no key lands
+outside `<org_id>/messages/<conversation_id>/` and that nobody outside a
+conversation reads its files. A signed URL minted while a person could read a
+file stays valid until it expires (`SIGNED_URL_TTL_SECONDS`, one hour); what it
+returns is still ciphertext.
+
+### Deleting a person
+
+`delete_person()` deletes the person's devices, and with them their key
+packages and any welcome waiting for them. The rows their devices sent stay:
+the foreign key clears `sender_device_id`, the profile's cascade deletes their
+`mls_message_senders` rows, and a phone shows a row with no sender as from a
+deleted member. Their removal is queued in each conversation
+they were in. It finds the files they uploaded by Storage's own `owner_id`,
+returns the keys as `message_photo_keys`, which `deletePerson()` removes from
+`message-photos` through `removeMessagePhotoObjects()`, and their conversation
+rows and blocks go. A report they filed stays with no reporter, and a report
+on something they sent stays with no sender.
+`supabase/tests/messages_deletion_suite.sql` pins each of these.
+
+### Pending file removals
+
+Once a person or a conversation is gone, nothing else names their files, so
+the key is kept where a retry can find it. `delete_person()` writes each of
+the person's files to `storage_cleanup_pending` in the same transaction, with
+the org resolved from the target's own profile, and a before-delete trigger on
+`conversations` does the same for every file under a conversation that is
+deleted with its group or team. The table is org-owned with the restrictive
+isolation policy and no permissive policy: no client role reads or writes it,
+and a check constraint keeps each key under its row's `org_id` prefix.
+
+A row goes only once Storage confirms its file removed:
+`removeMessagePhotoObjects()` deletes the rows of the files it removed, and the
+nightly `clean-up-expired-data` job removes the rest per church, a suspended
+church included, at most 1,000
+keys per call and never a key outside `<org_id>/messages/`, and deletes the
+rows Storage confirmed. Because `remove()` reports only the files it removed,
+the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
+the church's rows whose file is already gone, for example one its uploader
+removed. It also deletes a row whose key holds a file stored after the row was
+written: that is someone's new upload under the same key, and the job removes
+by key, so the row must not outlive the file it was for. When that call fails
+the job removes nothing for that church in that run. Every one of those service-role chains filters on `org_id`; see
+[`service-role-inventory.md`](service-role-inventory.md), "Pending file
+removals".
+
 ## Storage tenancy
 
 `storage.objects` has no `org_id` column, so the first path segment of the
@@ -933,6 +1242,7 @@ avatars/       <org_id>/profiles/<profile_id>/avatar.jpg
                <org_id>/family-members/<family_member_id>/avatar.jpg
                <org_id>/families/<family_id>/photo.jpg
 event-images/  <org_id>/events/<event_id>/<name>.jpg
+message-photos/ <org_id>/messages/<conversation_id>/<file>
 ```
 
 `storage.foldername(name)` returns the folder segments excluding the
@@ -1214,7 +1524,22 @@ table exemptions (`organizations`, `platform_admins`) are structural, not
 data, and the composite-FK check names no exemption beyond that stray
 table's own FK.
 
+The lint reads the `public` schema only. Policies on `realtime.messages` and
+`storage.objects` are outside it, and no other check reads them: see
+"Messages" and "Storage tenancy" above for the pgTAP suites that stand in.
+
 ## Known limits (accepted, tracked)
+
+- The server cannot read a commit, so it cannot check that the devices a
+  commit adds or removes are the ones server membership names. A removed
+  person's phone keeps the keys of the epoch it was removed in until a member
+  device commits the removal; the server gives it no rows from then on.
+- A reported message's text is the reporter's phone's copy. The server cannot
+  check it against the ciphertext.
+- A file in `message-photos` that no message points to any more, such as one
+  whose message its sender deleted without the phone removing the file, stays
+  stored until its uploader's account or its conversation is deleted. It is
+  ciphertext, and its key was only ever inside the conversation.
 
 - `feedback` and the giving key in `site_settings` stay org-level by
   decision: product feedback is about the app and read by org admins, and

@@ -1,8 +1,8 @@
 -- push_devices and the functions the phone app registers a phone through.
 -- Pins the grants, that the org and person come from the caller's own
 -- profile, that a member sees and changes only their own phones, that a
--- token moves to whoever signs in on the phone next, and that the record of
--- announcement pushes is service key only.
+-- token moves to whoever signs in on the phone next with every switch back
+-- on, and that the record of announcement pushes is service key only.
 --
 -- Orgs are provisioned fresh; this suite never touches the seeded org.
 --
@@ -11,7 +11,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(42);
 
 do $$
 declare
@@ -123,10 +123,13 @@ select is(
   pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$),
   'ok:1', 'a member registers a phone');
 select is(
-  (select row(org_id, profile_id, platform, event_reminders, announcements)::text
+  (select row(org_id, profile_id, platform, event_reminders, announcements, messages)::text
      from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
-  row(current_setting('push.org_a')::uuid, current_setting('push.member_a')::uuid, 'ios', true, true)::text,
-  'the phone carries the caller''s own org and person, with both switches on');
+  row(current_setting('push.org_a')::uuid, current_setting('push.member_a')::uuid, 'ios', true, true, true)::text,
+  'the phone carries the caller''s own org and person, with every switch on');
+select col_default_is('public', 'push_devices', 'messages', 'true',
+  'message notifications are on unless the phone says otherwise');
+select col_not_null('public', 'push_devices', 'messages', 'and the switch is never unset');
 
 do $do$ begin perform pg_temp.run_as(current_setting('push.member_a2'), $$select public.register_push_device('ExponentPushToken[phone-a2]', 'android')$$); end $do$;
 do $do$ begin perform pg_temp.run_as(current_setting('push.member_b'), $$select public.register_push_device('ExponentPushToken[phone-b]', 'ios')$$); end $do$;
@@ -151,6 +154,14 @@ select is(
   'ok:1', 'a member switches off event reminders on their own phone');
 select is(
   pg_temp.run_as(current_setting('push.member_a'),
+    $$update public.push_devices set messages = false where expo_push_token = 'ExponentPushToken[phone-a]'$$),
+  'ok:1', 'and message notifications');
+select is(
+  pg_temp.run_as(current_setting('push.member_a'),
+    $$update public.push_devices set messages = false where expo_push_token in ('ExponentPushToken[phone-a2]', 'ExponentPushToken[phone-b]')$$),
+  'ok:0', 'a member cannot switch off message notifications on anyone else''s phone');
+select is(
+  pg_temp.run_as(current_setting('push.member_a'),
     $$update public.push_devices set announcements = false where expo_push_token = 'ExponentPushToken[phone-a2]'$$),
   'ok:0', 'a member cannot change another member''s switches');
 select is(
@@ -158,8 +169,8 @@ select is(
     $$update public.push_devices set announcements = false where expo_push_token = 'ExponentPushToken[phone-b]'$$),
   'ok:0', 'a member cannot change another church''s switches');
 select is(
-  (select announcements from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a2]')
-    and (select announcements from public.push_devices where expo_push_token = 'ExponentPushToken[phone-b]'),
+  (select bool_and(announcements and messages) from public.push_devices
+    where expo_push_token in ('ExponentPushToken[phone-a2]', 'ExponentPushToken[phone-b]')),
   true, 'the other phones'' switches are unchanged');
 select is(
   pg_temp.run_as(current_setting('push.member_a'),
@@ -178,21 +189,27 @@ select is(
 
 -- ── A token that moves ──────────────────────────────────────────────────────
 
+-- Every switch off, so keeping each and turning each back on both show.
+select is(
+  pg_temp.run_as(current_setting('push.member_a'),
+    $$update public.push_devices set announcements = false where expo_push_token = 'ExponentPushToken[phone-a]'$$),
+  'ok:1', 'the member switches off announcements on their own phone too');
 select is(
   pg_temp.run_as(current_setting('push.member_a'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$),
   'ok:1', 'the member registers the same phone again');
 select is(
-  (select event_reminders from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
-  false, 'registering again on the same phone keeps the member''s switches');
+  (select row(event_reminders, announcements, messages)::text
+     from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
+  row(false, false, false)::text, 'registering again on the same phone keeps each switch as the member set it');
 
 select is(
   pg_temp.run_as(current_setting('push.member_a2'), $$select public.register_push_device('ExponentPushToken[phone-a]', 'ios')$$),
   'ok:1', 'another member signs in on the same phone');
 select is(
-  (select row(profile_id, event_reminders, announcements)::text
+  (select row(profile_id, event_reminders, announcements, messages)::text
      from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
-  row(current_setting('push.member_a2')::uuid, true, true)::text,
-  'the token moves to the new person with both switches back on');
+  row(current_setting('push.member_a2')::uuid, true, true, true)::text,
+  'the token moves to the new person with every switch back on');
 select is((select count(*)::int from public.push_devices where expo_push_token = 'ExponentPushToken[phone-a]'),
   1, 'the token is still one row');
 select is(pg_temp.visible_tokens(current_setting('push.member_a')), '',

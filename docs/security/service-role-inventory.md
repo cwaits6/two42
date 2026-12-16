@@ -587,7 +587,7 @@ own `org_id`. No client or job can call it.
 
 `delete_person(_person_id, _org_id, _anonymous_request_ids, _hidden_comment_ids)`
 (first `20261113000000_delete_person.sql`; the current body is in
-`20261129000000_prayer_comments.sql`) runs every database step of deleting a
+`20261231000000_encrypted_messages.sql`) runs every database step of deleting a
 person in one transaction: refusing a platform operator and the last church
 admin, serving dates, sign-up records, household entries, and the
 `auth.users` row, which cascades to the profile, through it to the person's
@@ -632,6 +632,23 @@ compared with it, and a mismatch gets the same `AD001` as nobody at all. Every
 statement filters on that org, except the writes to `auth.users` and the read of
 `storage.objects`, which have no `org_id` and are keyed on the target's own id
 and on row ids already scoped to the org.
+
+The rows the person's devices sent stay, as ciphertext: the function deletes
+their `devices`, which clears `mls_messages.sender_device_id` through its
+foreign key, and the profile's cascade deletes their `mls_message_senders`
+rows; deleting the devices takes their key packages and any welcome waiting for them, and
+the `devices` and membership triggers queue their removal in each conversation
+they were in. It returns as `message_photo_keys` every object in
+`message-photos` they uploaded under the org's `messages/` prefix, found by
+Storage's `owner_id` since no row names a file, and records each key in
+`storage_cleanup_pending` with the target's org; `deletePerson()` removes those
+files through `removeMessagePhotoObjects()`, and the nightly
+`clean-up-expired-data` job retries any it could not (see "Pending file
+removals"). `photo_keys` stay the `avatars` bucket's. Their
+`conversation_members` and `blocked_people` rows are deleted, each filtered on
+the org. A report they filed stays with `reporter_id` cleared, and a report on
+something they sent with `sender_profile_id` cleared. Pinned by
+`supabase/tests/messages_deletion_suite.sql`.
 
 **Its owner needs `DELETE` on `auth.users`.** `postgres` holds it through a grant
 in Supabase's own database image
@@ -1447,16 +1464,20 @@ pinned by `supabase/tests/create_own_household_suite.sql`.
 (`supabase/migrations/20261218000000_push_devices.sql`) are how the phone app
 records and forgets a phone's Expo push token on `push_devices`. Members have
 no INSERT or DELETE grant on the table, only SELECT of their own rows and
-UPDATE of the `event_reminders` and `announcements` columns on them, so every
-other write goes through these two.
+UPDATE of the `event_reminders`, `announcements` and `messages` columns on
+them, so every other write goes through these two.
 
 Tenant anchor: the caller's own `profiles` row (`auth.uid()`), which resolves
 the org and the person; no parameter names either, and the only
 caller-supplied values are the token and the platform, both checked by the
 table (`23514`). A caller with no profile is refused (`42501`).
-`register_push_device` upserts on the token, which is unique: a token already
-on file is one phone that someone else signed in on, so it moves to the
-caller's person and org and both switches go back on. `unregister_push_device`
+`register_push_device` upserts on the token, which is unique. A token the same
+person registers again keeps every switch as it was, `messages` included, so
+registering again never resets a preference. A token on file for someone else
+is one phone that another person signed in on: it moves to the caller's person
+and org and every switch goes back on (the current body, with the `messages`
+switch, is in `20261231000000_encrypted_messages.sql`).
+`unregister_push_device`
 deletes only a row carrying the caller's own `profile_id` and org.
 `search_path = ''`; EXECUTE revoked from `public, anon` and granted to
 `authenticated` only. Neither is called from the web app, so the guard has
@@ -1875,6 +1896,138 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 `supabase/tests/church_records_household_anniversary_suite.sql` and
 `tenancy_leak_suite.sql` prove another church's pending clears are unread.
 
+## Messages — definer-function bypass surfaces
+
+Every Messages `SECURITY DEFINER` function that
+`supabase/migrations/20261231000000_encrypted_messages.sql` adds, listed in
+this section. None of these is called from the web app, so the guard has
+nothing to check; the phone app will call them. Each has `search_path = ''`
+and schema-qualifies everything. The boundary they share: none of these takes
+the org as a parameter. It comes from the conversation's own row, a changed
+row's own `org_id`, or `auth.uid()`'s own profile, and every other row is
+matched to it before a write.
+
+None of them is handed, stores or returns anything a person wrote, with one
+exception: `message_report()` takes the reporter's readable copy of a message.
+What each table holds is in
+[`docs/design/MESSAGES-ENCRYPTION.md`](../design/MESSAGES-ENCRYPTION.md).
+
+The same migration also replaces two functions inventoried in their own
+sections, and neither statement above covers them: `delete_person()` (see
+"Person deletion RPC"), which the web app calls through `deletePerson()` and
+which takes `_org_id`, only compared with the target profile's org; and
+`register_push_device()` (see "Phone registration RPCs"). It also adds
+`storage_cleanup_pending_settle(_org_id)`, which is `SECURITY INVOKER` and for
+the service role only (see "Pending file removals" below).
+
+**Access helpers.** `conversation_reader(_conversation_id, _profile_id)` is the
+one decision of who can read a conversation (rules in
+[`tenancy-model.md`](tenancy-model.md), "Messages"). Tenant anchor: the
+`conversations` row's `org_id`, which the person's profile must share. It
+answers for any person, so EXECUTE is revoked from `public, anon,
+authenticated`: it runs only inside the functions below.
+`can_read_conversation(_conversation_id)` and
+`can_post_conversation(_conversation_id)` call it with `auth.uid()`; the second
+also refuses a direct message where either person has blocked the other.
+`can_review_reports(_conversation_id)` is true for a church admin, or a leader
+of the group for a group chat, with the conversation required to be in the
+caller's org. These three are granted to `authenticated` only and are what the
+table policies and the `message-photos` storage policies ask.
+`conversation_readers(_conversation_id)` lists every person
+`conversation_reader()` admits, for the broadcast trigger; it names who reads a
+conversation, so EXECUTE is revoked from `public, anon, authenticated` too.
+Tenant anchor: the `conversations` row's `org_id`, which every membership row
+it reads must share. The `realtime.messages` policy asks none of these: it
+admits a person to their own topic only (see "Triggers" below).
+
+**Triggers** (EXECUTE revoked from every client role):
+
+| Function | On | Does | Tenant anchor |
+|---|---|---|---|
+| `conversation_for_group_or_team()` | `groups`, `teams` insert | makes the group's or team's chat | the new row's `org_id` |
+| `mls_messages_before_insert()` | `mls_messages` insert | refuses while Messages is off (`MS001`), for every role; stamps `created_at` | the new row's `org_id` |
+| `mls_messages_broadcast()` | `mls_messages` insert, per statement | broadcasts the conversation id and the highest sequence number stored to the topic `messages:<profile_id>` of each person `conversation_readers()` returns at that moment, and nothing else | the inserted rows' `org_id` and `conversation_id` |
+| `conversation_members_clamp_read_point()` | `conversation_members` insert, update of `last_read_seq` | holds the read point between 0 and the conversation's `last_seq` | the row's `org_id`, which the conversation must share |
+| `conversation_membership_changed()` | `group_members` insert, delete and update of `group_id` or `profile_id`; `team_members` insert, delete and update of `team_id` or `profile_id`; `conversation_members` insert, delete and update of `left_at` | queues an add or a remove in `conversation_pending_changes` for the group's chat, the team's chat, or the direct message or chat, once it has its first commit; a row moved in place queues a remove for the old chat and an add for the new | the changed row's `org_id`, which the conversation must share |
+| `device_changed()` | `devices` insert, delete | queues an add or a remove of that device in each conversation its owner is in that has its first commit | the device row's `org_id`, which each conversation must share |
+| `device_keep_send_count()` | `devices` delete | records in `removed_device_sends` how many rows the device stored in the last 60 seconds, for its owner's send limit, and clears that person's older records | the device row's `org_id`, which the person and the counted rows must share |
+| `conversation_queue_photo_cleanup()` | `conversations` delete | records every file under `<org_id>/messages/<conversation_id>/` in `storage_cleanup_pending`, unless the church itself is being deleted | the conversation row's `org_id`, which is also the key prefix |
+
+`mls_messages_broadcast()` is definer because no client role has an INSERT
+policy on `realtime.messages`, and `realtime.send()` turns a refused insert
+into a warning: as invoker it would deliver nothing and fail nothing. It
+chooses the readers on every insert because the Realtime service checks a
+channel only when it is joined: a topic per conversation would keep reaching
+someone who left until they reconnected. Its payload holds no ciphertext, no
+device and no person.
+
+**Functions the phone calls** (EXECUTE revoked from `public, anon`, granted to
+`authenticated`). Each starts from `messages_caller_org()`: the caller's own
+profile, refused when missing or pending (`MS003`), and when Messages is off
+for the calls marked † (`MS001`). Two do not, and refuse nothing:
+`conversation_people()` asks `conversation_reader()` with `auth.uid()`, which
+already leaves out a pending caller and a church with Messages off, and
+returns no rows for either; `key_packages_remaining()` checks only that the
+device is `auth.uid()`'s and returns its count whether or not Messages is on
+or its owner is pending, since it hands out no package.
+
+| Function | Who | Checks before writing |
+|---|---|---|
+| `conversation_start_direct(_other)` † | an approved member | the other person is an approved member with an account in the caller's org, shares a group with them, no block either way (`MS004`); one direct message per pair, under an advisory lock |
+| `conversation_start_chat(_member_ids)` † | an approved member | every listed person passes the same check; 1 to 99 others. Takes no name |
+| `conversation_add_members(_conversation_id, _member_ids)` † | someone in the chat | the conversation is a chat in the caller's org; every listed person not already in the chat passes the same check, and one already in it is skipped, neither checked nor refused; at most 100 people |
+| `conversation_leave(_conversation_id)` | the caller, for their own row | a chat in the caller's org |
+| `conversation_people(_conversation_id)` | someone in a direct message or chat | returns profile ids only |
+| `team_chat_set(_team_id, _on)` | a team lead, someone with the teams permission in the team's group, or a church admin | the team is in the caller's org |
+| `device_register(_device_id, _credential_key)` † | an approved member, for themself | the device id is new, or already theirs with the same key (`MS005` otherwise, one answer for both); at most five devices, under an advisory lock |
+| `device_remove(_device_id)` | the device's owner | the device is theirs, in the caller's org (`MS006`) |
+| `key_packages_upload(_device_id, _key_packages)` † | the device's owner | the device is theirs, in the caller's org; each package at most 4,096 bytes; at most 100 unclaimed; a package the device uploaded before is skipped, claimed or not |
+| `key_packages_remaining(_device_id)` | the device's owner | counts only when the device is `auth.uid()`'s; returns a number, never a package |
+| `key_packages_claim(_conversation_id, _profile_id, _device_id)` † | someone who can post in the conversation | the conversation is in the caller's org, the caller can post in it, and the named person can read it, by `conversation_reader()` (`MS003`, one answer for every refusal), asked again after taking the claimer's lock; each package is stamped claimed as it is returned, under `for update skip locked`; at most two a day for one device and conversation, 20 a day for one device across all conversations, 1,000 an hour in all (`MS002`), and a call that reaches 1,000 stops there |
+| `mls_message_send(_conversation_id, _device_id, _content_type, _epoch, _ciphertext, _id)` † | someone who can post in the conversation, from their own device | the conversation is in the caller's org and they can post (`MS003`); then, under a key share lock on the device row, the sender lock and a lock on the `conversations` row, in the order a device's removal takes them: the device is theirs, the rate limit (`MS002`), the epoch is the conversation's current one (`MS008`); assigns the next sequence number and records the caller in `mls_message_senders` |
+| `conversation_commit(_conversation_id, _device_id, _epoch, _commit, _welcome_device_ids, _welcomes, _settles)` † | the same | the same, with the key share lock also on each welcome's device row, and each welcome's device is in the caller's org and belongs to someone who can read the conversation (`MS004`); deletes only pending changes of that conversation and org; a conversation's first commit queues an add for each device of a current reader in that org it carries no welcome for |
+| `message_report(_message_id, _text, _note)` † | someone who can read the message and didn't send it | the row is an application message in the caller's org and readable by them (`MS006`); the sender is read from `mls_message_senders`, so it stays known after the sending device is removed; stores the reporter's copy of the text |
+| `report_dismiss(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org |
+
+`conversation_list()` and `mls_messages_fetch()` are `SECURITY INVOKER`: they
+read `conversations`, `conversation_members`, `mls_messages` and `devices`
+through their policies. `messages_caller_org()`, `messageable_people()` and
+`mls_send_lock()` and `mls_send_allowed()` are not definer and executable by no client role; they
+run only inside the functions above.
+
+Proof: `supabase/tests/messages_access_suite.sql` (access by kind, the switch,
+starting and adding, blocks, reports), `messages_delivery_suite.sql` (devices,
+key packages, the ordered log, welcomes, pending changes, the rate limit and
+the column list of every table), `messages_realtime_suite.sql` (the
+`realtime.messages` policy, who is told and what is broadcast), `messages_storage_suite.sql`
+(the storage policies and the pending file removals) and
+`messages_deletion_suite.sql` (`delete_person()`, `device_remove()` and
+deleting a conversation).
+
+### Pending file removals
+
+`storage_cleanup_pending` holds the key of each stored file nobody can use any
+more: `delete_person()` writes one for each file the person uploaded to
+`message-photos`, with the org it resolved from the target's own profile, and
+`conversation_queue_photo_cleanup()` one for each file of a conversation that
+is being deleted, with the conversation row's org. A row goes only once
+Storage confirms its file removed, so a Storage failure or a lost response
+after the commit leaves the key to retry. The table has the restrictive
+isolation policy and no permissive policy, and every grant to `anon` and
+`authenticated` is revoked: only the service role and those two functions
+touch it. A check constraint keeps every key under its row's `org_id` prefix.
+
+Three service-role surfaces clear it, each filtered on an `org_id` from a
+validated anchor: `removeMessagePhotoObjects()` in `lib/storage/delete.ts` (see
+"Lib helpers"), the nightly `clean-up-expired-data` job (see "Edge Functions"),
+and `storage_cleanup_pending_settle(_org_id)`, which the job calls with an id
+from `listSweepOrgs()` to delete the church's rows whose file is already gone,
+since Storage's `remove()` reports only the files it removed, or was stored
+again after the row was written. That function is
+`SECURITY INVOKER`, `search_path = ''`, EXECUTE revoked from `public, anon,
+authenticated` and granted to `service_role` only. Pinned by
+`messages_storage_suite.sql` and `messages_deletion_suite.sql`.
+
 ## App routes and pages (36 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |
@@ -1928,7 +2081,7 @@ column below describes what a regression would cost, not a pending work item.
 | `lib/account/deletion.ts` | `deletePerson(orgId, personId, actorId?)` and `loadDeletionSummary(orgId, personId, viewer)` — the one path that deletes a person, from `DELETE /api/account` (themself) and `DELETE /api/admin/members/[id]` (a church admin). `delete_person()` is granted only to `service_role`. After it commits, and after the response, the team-lead notices read other people's rows. The confirmation reads a person's leaders and refusal flags, and their fund and household outcomes from `person_deletion_outcomes()` (granted only to `service_role`), which RLS would refuse a church admin or a member. Before the RPC it reads the church's hashed anonymous prayer requests and passes the ids whose author hash matches the person, since no foreign key reaches them, plus the ids of the person's anonymous requests not yet hashed, which the backfill could hash between that read and the profile cascade. It reads the church's hidden-name prayer comments the same way and passes the ids whose writer hash matches. Without the prayer keys, or on a failed read, the deletion fails rather than leave them | A wrong org would delete a person in another church, or show a church admin group content from it; a wrong id list would delete someone else's anonymous request or comment | `orgId` comes from the caller's own RLS-scoped profile (`currentPerson()` or `requireOrgAdmin()`), never the request, and `delete_person()` compares it with the target's own row. A self-delete's `personId` is the session's user id. Every read filters `org_id` except `platform_admins`, which has none and is keyed on a target already read inside the org. A church admin's summary carries counts, not fund or group names |
 | `lib/account/export.ts` | `buildAccountExport(orgId, personId)` — a person's own download. An anonymous prayer request stores no author, only a hash, so it is matched to the person here by recomputing the hash over the church's hashed rows, and its text opened with the prayer key; a hidden-name prayer comment the same way, by its writer hash; memberships and RSVPs in groups the person has left aren't RLS-readable either | A dropped filter would put another person's data in the file | `orgId` and `personId` come from `currentPerson()`, the session and its RLS-scoped profile, never the request. Every chain filters `org_id` and this person, the household id read off their own profile row, or, for `access_requests`, the address on that row, matched exactly and case-insensitively. Unclaimed household entries are the one place other people appear, with their names and birth dates, because nothing records who typed them; entries claimed by someone else are excluded, and no other selected column names anyone else |
 | `lib/prayer/board.ts` | `readPrayerBoard({ orgId, groupId, viewerId, keys })` — the group's prayer wall and its comments, opened, for the web prayer page (`app/g/[groupId]/prayer/page.tsx`) and the phone app's `GET /g/[groupId]/prayer/requests`. Reads the private comments the database can't judge. Comment text is sealed, and every comment the database can judge is read on the request client, under the `prayer_comments` read policy that also applies the request's audience. Whether a private comment written under a hidden name, or posted on an anonymous request, reaches the viewer depends on hashes only the server can compute, so those alone are read here; `openComments()` in `lib/prayer/commentThread.ts` drops every comment the viewer may not read before its text is opened, and writer ids never leave the server | Caller's own RLS-scoped profile (`profiles.org_id`), and a group the page (`requireActiveGroup()`) or the route (`prayerWriter()`, which 404s a non-member) checked the caller belongs to; the request ids are the wall rows the request client returned in the same render, so the database already decided the viewer can read each request | `prayer_comments` via `readHashOnlyPrivateComments(service, profile.org_id, …)`: `.eq("org_id")`, `.eq("only_asker", true)` and `.in("request_id", <the wall's ids>)`, with `writer_id is null` or the request anonymous; nothing is read when the wall is empty. Writer names are then read on the request client, so the profiles read policy decides which names show |
-| `lib/storage/delete.ts` | `removeAvatarObjects(orgId, keys)` — removes a deleted person's photos after `delete_person()` commits. There is no browser session by then, and a key from before org partitioning is unreachable by every RLS-constrained client | The client ignores the org partition on `storage.objects`, so a wrong key would remove another church's object. The guard flags this chain, since it is rooted at a service client, but its marker only records the reason and no check can see the key's value | The module owns its client and accepts none. `orgId` comes from the caller's validated anchor, and a key under another org is refused and reported as still stored. The keys come from `delete_person()`, which finds them from row ids it has already scoped to the org, never from a stored URL column the row's owner can write. This and the operator script are the only service-role `.storage.from(` call sites |
+| `lib/storage/delete.ts` | `removeAvatarObjects(orgId, keys)` and `removeMessagePhotoObjects(orgId, keys)`, one client call between them — remove a deleted person's photos from `avatars` and their message photos from `message-photos` after `delete_person()` commits, at most 1,000 keys per `remove()` call, then delete the `storage_cleanup_pending` row of each message photo Storage confirmed removed. There is no browser session by then, and a key from before org partitioning is unreachable by every RLS-constrained client | The client ignores the org partition on `storage.objects`, so a wrong key would remove another church's object. The guard flags this chain, since it is rooted at a service client, but its marker only records the reason and no check can see the key's value | The module owns its client and accepts none. `orgId` comes from the caller's validated anchor, and a key under another org is refused and reported as still stored; in `message-photos` any key not under `<orgId>/messages/` is refused. The keys come from `delete_person()`, which finds them from row ids it has already scoped to the org, never from a stored URL column the row's owner can write. The `storage_cleanup_pending` delete filters on `org_id = orgId` and the bucket, and names only keys Storage reported removed. This, the operator script and the nightly `clean-up-expired-data` job are the only service-role `message-photos` removal sites |
 | `lib/email/identity.ts` | `resolveEmailBranding(orgId)` — `orgId` is **required** — reads `organizations.branding` for callers that hold an explicit org id but no request-scoped session (e.g. `lib/serving/server.ts`, invoked from HMAC-signed link flows), and a second, org-scoped read of `org_email_domains` to resolve the per-org `From:` address. The link origin (`EmailBranding.baseUrl`) is the app's one canonical host, `siteConfig.url`, and needs no read. The genuinely request-scoped case is the separately named `resolveRequestEmailBranding()`: it resolves the org id via `resolveRequestOrgId()` on the cookie-bound request client, then runs the same service-role `org_email_domains` read for it — it has no live caller today and exists so that path must be typed out, never reached by omitting an argument | A missing filter on either table would leak another org's branding or sending domain into an email | The `organizations` read's `.eq("id", orgId)` and the `org_email_domains` read's `.eq("org_id", orgId)` are the only tenant boundaries, both mandatory; `orgId` is always either the caller's already-authorized id or the value `resolveRequestOrgId()` resolves for the current request — never a header, never a body field. `SENDING_DOMAIN` additionally gates the stored domain value itself (with `status = 'verified'`) before it can reach a `From:` header — see AGENTS.md's injection-boundary list. Branding on the request-scoped path still comes from the request-scoped client, so RLS applies — but that resolves to the *request* org, which can differ from the row's org, so any caller holding an authorized `org_id` must pass it. |
 | `lib/groups/inviteLookup.ts` | `loadGroupInvite(token, route)` — the group invite link's row, read before login by the join page (`app/join/[token]/page.tsx`) and by the phone app's preview (`GET /api/join/[token]`); no session exists, and a signed-in member's group policies cannot see the invite before they join | The `group_invites` row looked up by `token` alone (unscoped — the row is what resolves the org, `// org-anchor:` on the chain), only for a well-formed uuid. A regression that read any other org-owned table here without the row's `org_id` would cross tenants for anyone holding a link | `group_invite_uses` count `.eq("invite_id", id).eq("org_id", org_id)`; the `groups` / `organizations` embeds ride the row's own FKs. Fails closed: a lookup error is `error` ("Couldn't load this invite."), no row or a dead link is `invalid` (the one invalid message). `groupInviteViewer()` decides the signed-in step from rows the caller read on its request client and takes no client |
 | `lib/households/inviteLookup.ts` | `loadHouseholdInvite(token, route)` — the household invite link's row, read before login by the household join page (`app/join/family/[token]/page.tsx`) and by the phone app's preview (`POST /api/family-invites/preview`); no session exists | The `family_invites` row looked up by `token` alone (unscoped — the row is what resolves the org, `// org-anchor:` on the chain), only for a well-formed uuid. A regression that read any other org-owned table here without the row's `org_id` would cross tenants for anyone holding a link | The `family_members` / `family_units` embeds ride the row's own composite FKs. Fails closed: a lookup error is `error`, no row and an accepted invite are both `invalid`. Each caller reads the viewer's own `profiles` row on its request client and decides with `householdInviteVerdict()` |
@@ -2069,7 +2222,7 @@ the reminder's own idempotency key. The reminder is then settled as sent.
 | `supabase/functions/send-event-reminders/index.ts` | Cron job; reads events and sends reminders with no user session | Reminder fan-out iterates all rows across orgs | Refuses any caller but a service key. **Implemented (Phase 3, #212):** iterates active orgs via `_shared/orgs.ts`, every query filtered on `org_id`, per-org failures isolated so one org cannot suppress another's send. **Dates mode:** events read on `org_id`, the dates due worked out in pure code, and each date's recipients chosen and claimed in `event_reminder_claim()` with `_org_id` from the same iteration; per-event failures in `failedItems[]`. **Deploy-window mode** (a body with no mode): org → group iteration, events on `group_id`, recipients gated on current group membership, per-group failures in `failedItems[]`. **Branding (CWA-56, #322):** `organizations.branding` rides along on the already-org-anchored `listActiveOrgs()` select — no new service-role call site, no new unscoped query — and is validated by `_shared/branding.ts` (a mirror of `lib/branding.ts` + `lib/email/identity.ts`) before reaching any CSS or RFC 5322 sink. **Link origin:** every link is built on the one canonical host (the `SITE_URL` function secret) — no query. **Time zone:** `organizations.timezone` rides along on the same `listActiveOrgs()` select and formats the reminder's event time |
 | `supabase/functions/send-serving-reminders/index.ts` | Cron job; reads serving signups and emails assignees with no user session | Same as `send-event-reminders` | Refuses any caller but a service key. **Implemented (Phase 3, #212):** same per-org iteration and `org_id` filters; `resolveCanSign` org-scoped; `serving_broadcasts` audit rows stamped with the processed row's org, not a constant. **Branding (CWA-56, #322):** same `listActiveOrgs()` ride-along, validated by `_shared/branding.ts`. **Link origin:** the same canonical `SITE_URL`, threaded into every cancel/signup/team-page link. **Per-team isolation (CWA-50, #316):** a failing team is recorded in the run summary's `failedItems[]` keyed by `team_id` — ids, never org-defined team names, in operator diagnostics. **Group scope:** the link mode is per group (`group_settings` through `_shared/groups.ts`), every `serving_*` query is on `team_id`, and links open `/g/<group_id>/serving/<team_id>` |
 | `supabase/functions/send-announcement-pushes/index.ts` | Cron job; pushes each new announcement to the phones of its group's members and queues its email, pushes each new comment on an announcement to the person who wrote the announcement, then sends what is due in `queued_emails`, with no user session. Sends with `EXPO_ACCESS_TOKEN` when the secret is set, and through Resend with `RESEND_API_KEY` | A dropped filter would push or email one church's announcement to another church's members, tell one church's member about a comment in another, or send one church's queued email to another church's members | Refuses any caller but a service key. Iterates active orgs through `forEachOrg()`; the announcements, `group_members` and `profiles` reads are each `.eq("org_id", org.id)`, the claim and `queued_emails` inserts carry the same `org_id`, and the `push_devices` read and delete in `_shared/expo-push.ts` filter on it too. The comment run in `_shared/announcement-comment-pushes.ts` reads `announcement_comments`, `group_members` and `profiles` each `.eq("org_id", org.id)`, reaches the announcement only as an embed of that org-filtered comment, and claims in `announcement_comment_push_sends` with the same `org_id`. Every `queued_emails` read, claim, update and delete in `_shared/email-queue.ts` is `.eq("org_id", org.id)`. The only announcement details pushed are its title, its group's name and its ids; a comment's push carries the announcement's title and ids and never the comment's text; the email carries its title and body |
-| `supabase/functions/clean-up-expired-data/index.ts` | Cron job; deletes expired requests, invites, feedback, serving, event and supper reminder passes older than 35 days (through `serving_reminder_passes_prune()`, `event_reminder_passes_prune()` and `supper_reminder_passes_prune()`, at most 500 per call, their sends through the foreign key), usage counts older than 13 months (through `usage_counts_prune()`, the same way) and, for a church that opted in, prayer requests, with no user session | A delete missing its filter removes another church's data for good | Refuses any caller but a service key. Iterates active orgs, one org-filtered delete per rule, failures isolated per step and per org. The rules and their boundaries are unit-tested in `tests/retention_test.ts` and `tests/cleanup_test.ts` |
+| `supabase/functions/clean-up-expired-data/index.ts` | Cron job; deletes expired requests, invites, feedback, serving, event and supper reminder passes older than 35 days (through `serving_reminder_passes_prune()`, `event_reminder_passes_prune()` and `supper_reminder_passes_prune()`, at most 500 per call, their sends through the foreign key), usage counts older than 13 months (through `usage_counts_prune()`, the same way) and, for a church that opted in, prayer requests, with no user session. Then removes the files `storage_cleanup_pending` lists from `message-photos`, at most 1,000 per call and 10 calls per church, and deletes the row of each file Storage confirmed removed, after `storage_cleanup_pending_settle()` clears the rows whose file is already gone | A delete missing its filter removes another church's data for good; a key from another church sent to Storage removes another church's file | Refuses any caller but a service key. Iterates active orgs, one org-filtered delete per rule, failures isolated per step and per org. The storage sweep iterates every org from `listSweepOrgs()`, suspended ones included, since a suspension never pauses deleting data, and reads and deletes `storage_cleanup_pending` with `org_id` and the bucket on every chain, passes `_org_id` to the settle, and sends Storage only keys under `<orgId>/messages/`. The rules and their boundaries are unit-tested in `tests/retention_test.ts`, `tests/cleanup_test.ts` and `tests/storage_cleanup_test.ts` |
 | `supabase/functions/send-supper-reminders/index.ts` | Cron job; emails each Supper club table the day before its supper, with no user session | The email carries the host's address, so a recipient from the wrong table or church would learn a home address | Refuses any caller but a service key. Iterates active orgs through `forEachOrg()`; `_shared/supper-reminders.ts` reads `group_settings` (Supper club on), `supper_rotations` (published) and `suppers` in a UTC window, each `.eq("org_id", org.id)` — the `suppers` read is pinned as a Tier A fan-out. Recipients come only from `supper_reminder_claim()`, called with the same `_org_id`, which reads the seats of that supper's table in that org. The email's details (`supper_seats`, `supper_party_members`, `profiles`, `supper_replies`, `supper_party_addresses`, and `supper_contributions` when the rotation's bring list is on) are each `.eq("org_id", org.id)` and keyed on the claimed supper. Settles `supper_reminder_sends` on `org_id` plus its key. Links use `SITE_URL` only. Pure due-date logic in `_shared/supper-reminder-due.ts` |
 | `supabase/functions/refresh-church-records/index.ts` | Nightly; copies details from each connected church's records into two42 and lists people for review, with no user session. Needs `RECORDS_KEY_SECRET` (and `RECORDS_KEY_SECRET_PREVIOUS` during a rotation) in the function's secrets to open each church's key; without it the run does nothing | A dropped filter would copy one church's people into another's profiles, or open a church's key for another | Refuses any caller but a service key. Before opening any key, `assertAddressGuard()` proves the runtime refuses a loopback address, or the run stops. Iterates active orgs through `forEachOrg()`; reads `records_connections` `.eq("org_id", org.id)` and opens the key with `openKey(secrets, org.id, …)`, which fails for a key sealed for another church. `refreshOrg()` (`_shared/records-refresh.ts`) filters every read on `org_id` and carries it on every write, and copies through `records_apply_copy()` with `_org_id` bound to the same `org.id`; photos go to `<org.id>/profiles/<profile>/records-photo.jpg` and an added child's to `<org.id>/family-members/<id>/records-photo.jpg` (`_shared/records-photo.ts`). Households are written only through the service-key household functions with `_org_id` bound to the same `org.id`. Nothing read from the records is logged; the response names failed orgs by id only |
 

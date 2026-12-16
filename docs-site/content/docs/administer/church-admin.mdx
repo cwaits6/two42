@@ -16,6 +16,7 @@ sources:
   - "components/giving/GivingSettings.tsx"
   - "components/admin/TimezoneSettings.tsx"
   - "components/admin/PrayerRetentionSettings.tsx"
+  - "components/admin/MessagesSettings.tsx"
   - "lib/prayer/retention.ts"
   - "lib/prayer/orgRetention.ts"
   - "supabase/functions/_shared/retention.ts"
@@ -95,6 +96,14 @@ The age counts from the day a request was posted, so editing a request or markin
 Choosing a period asks you to confirm first. That night, every prayer request in the church older than the period is permanently deleted, along with its prayer responses. Deleted prayer requests can't be brought back.
 </Callout>
 
+### Messages
+
+**Messages**. Lets members send direct messages and use chats in the phone app. When off, nobody can send a message. It starts off, and stays off until a church admin turns it on.
+
+Messages are end-to-end encrypted: only the phones of the people in a conversation can read what is sent in it. two42 and church admins can't read a message, see a photo or a reaction, or see what a chat is called. two42 does store who is in each conversation and when each message was sent. When a member reports a message, their phone sends a readable copy of it with the report, for church admins and, in a group chat, that group's leaders.
+
+The switch is here ahead of the Messages screens, which the phone app doesn't have yet. Turning it on changes nothing members can see until it does.
+
 ## Read usage counts
 
 **Usage** shows, for the whole church, how often each kind of page was opened and how often one showed an error, in two lists: **Most opened pages** and **Pages with errors**. Choose **Last 7 days**, **Last 30 days** or **Last 90 days**.
@@ -111,6 +120,6 @@ Counts are per day for the whole church. They record the kind of page only, neve
 
 The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order. All six open in the app.
 
-**Church settings** in the app has the same settings, in the same order, and each saves as soon as you change it, the same as on the web: a change in the app shows on the web and the other way round. **Time zone** opens a list with a search bar, United States zones first; choosing one saves it and goes back. Choosing a prayer request period asks you to confirm first, in the same words as the web. A setting that can't be saved goes back to what it was, and the app says so. **Invite links**, **Role changes**, the email sending domain and church records stay on the web.
+**Church settings** in the app has the same settings, in the same order, and each saves as soon as you change it, the same as on the web: a change in the app shows on the web and the other way round. **Time zone** opens a list with a search bar, United States zones first; choosing one saves it and goes back. Choosing a prayer request period asks you to confirm first, in the same words as the web. A setting that can't be saved goes back to what it was, and the app says so. **Invite links**, **Role changes**, **Messages**, the email sending domain and church records stay on the web.
 
 **Usage** in the app shows the same two lists, with **Last 7 days**, **Last 30 days** and **Last 90 days** at the top. See [iPhone app](/docs/run/iphone-app#church-admin).
