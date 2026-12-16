@@ -181,7 +181,7 @@ export async function commentWriterNames(client: SupabaseClient, orgId: string, 
   return error ? { data: null, error } : { data: data ?? [], error: null };
 }
 
-export type HashedCommentRow = SealedCommentRow & { prayer_requests: { groups: { name: string } | null } | null };
+export type HashedCommentRow = SealedCommentRow & { prayer_requests: { group_id: string; groups: { name: string } | null } | null };
 
 /**
  * The person's hidden-name comments, which no foreign key ties to them: every
@@ -196,7 +196,7 @@ export async function hashedCommentsOf(client: SupabaseClient, orgId: string, pe
     let query = client
       .from("prayer_comments")
       .select(
-        "id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at, prayer_requests(groups(name))",
+        "id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at, prayer_requests(group_id, groups(name))",
       )
       .eq("org_id", orgId)
       .is("writer_id", null);

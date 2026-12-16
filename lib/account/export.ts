@@ -10,7 +10,8 @@
  * household entries name anyone else, with their details, since nothing records
  * who typed them.
  * Nothing else selected does: no co-attendees of a serving date, no one else's
- * RSVPs, and no one who prayed for a request.
+ * RSVPs, and no one who prayed for a request. What a group wrote, such as an
+ * event's title or its own name, is included only for a group they are in now.
  */
 import type { PostgrestError } from "@supabase/supabase-js";
 import { decryptBody } from "@/lib/prayer/crypto";
@@ -24,7 +25,7 @@ import { rowsOf } from "./rows";
 
 type PrayerRow = Pick<
   Tables<"prayer_requests">,
-  "id" | "body" | "body_ciphertext" | "author_hash" | "is_anonymous" | "is_answered" | "created_at"
+  "id" | "group_id" | "body" | "body_ciphertext" | "author_hash" | "is_anonymous" | "is_answered" | "created_at"
 > & { groups: { name: string } | null };
 
 type AnnouncementEmbed = { group_id: string; title: string; groups: { name: string } | null };
@@ -60,24 +61,29 @@ export async function buildAccountExport(orgId: string, personId: string) {
   const { family_id: familyId, ...ownProfile } = profile;
 
   const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions] = await Promise.all([
-    service
-      .from("group_members")
-      .select("group_id, role, joined_at, groups(name)")
-      .eq("org_id", orgId)
-      .eq("profile_id", personId),
+    // Paged: a membership cut off at the row cap would read as a group they left.
+    fetchAll((from, to) =>
+      service
+        .from("group_members")
+        .select("group_id, role, joined_at, groups(name)")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("group_id")
+        .range(from, to),
+    ),
     service
       .from("team_members")
-      .select("is_leader, assigned_at, teams(name)")
+      .select("is_leader, assigned_at, teams(group_id, name)")
       .eq("org_id", orgId)
       .eq("profile_id", personId),
     service
       .from("rsvps")
-      .select("status, occurrence_date, created_at, events(title, start_time)")
+      .select("status, occurrence_date, created_at, events(group_id, title, start_time)")
       .eq("org_id", orgId)
       .eq("user_id", personId),
     service
       .from("serving_signup_attendees")
-      .select("serving_signups(service_date, teams(name))")
+      .select("serving_signups(service_date, teams(group_id, name))")
       .eq("org_id", orgId)
       .eq("profile_id", personId),
     // All columns: the app deploys before the migration that adds the sealed
@@ -92,7 +98,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       service
         .from("prayer_comments")
         .select(
-          "id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at, prayer_requests(groups(name))",
+          "id, request_id, body_ciphertext, only_asker, hide_name, writer_id, writer_hash, created_at, prayer_requests(group_id, groups(name))",
         )
         .eq("org_id", orgId)
         .eq("writer_id", personId)
@@ -103,7 +109,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     hashedCommentsOf(service, orgId, personId, keys),
     service
       .from("giving_funds")
-      .select("name, description, is_active, retire_on, groups(name), giving_fund_methods(method, custom_handle)")
+      .select("group_id, name, description, is_active, retire_on, groups(name), giving_fund_methods(method, custom_handle)")
       .eq("org_id", orgId)
       .eq("steward_id", personId)
       .order("name"),
@@ -146,7 +152,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
       service
         .from("supper_party_members")
         .select(
-          "supper_parties(status, can_host, seats, kids_welcome, access_notes, pets, supper_rotations(title), supper_party_addresses(address_line1, address_line2, city, state, postal_code), supper_party_notes(food_notes))",
+          "supper_parties(group_id, status, can_host, seats, kids_welcome, access_notes, pets, supper_rotations(title), supper_party_addresses(address_line1, address_line2, city, state, postal_code), supper_party_notes(food_notes))",
         )
         .eq("org_id", orgId)
         .eq("profile_id", personId)
@@ -156,7 +162,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     fetchAll((from, to) =>
       service
         .from("supper_replies")
-        .select("status, updated_at, suppers(starts_at)")
+        .select("status, updated_at, suppers(group_id, starts_at)")
         .eq("org_id", orgId)
         .eq("profile_id", personId)
         .order("supper_id")
@@ -187,11 +193,14 @@ export async function buildAccountExport(orgId: string, personId: string) {
     groups,
     "groups",
   );
-  // A response outlives its writer's membership, but the announcement is the
-  // group's content: once they leave, only their own words go in the file.
+  // A person's entries outlive their membership, but a title or a name is the
+  // group's content: once they leave, only their own words, answers and dates
+  // go in the file. A row with no group to check counts as a group they left.
   const currentGroups = new Set(memberships.map((g) => g.group_id));
+  const inCurrentGroup = (row: { group_id?: string } | null | undefined): boolean =>
+    typeof row?.group_id === "string" && currentGroups.has(row.group_id);
   const announcementOf = (a: AnnouncementEmbed | null) =>
-    a && currentGroups.has(a.group_id)
+    inCurrentGroup(a) && a
       ? { group: named(a.groups), announcement: a.title }
       : { group: null, announcement: null };
   const prayers = [
@@ -208,24 +217,29 @@ export async function buildAccountExport(orgId: string, personId: string) {
     household: rowsOf<Record<string, unknown>>(households, "household")[0] ?? null,
     household_entries: rowsOf<Record<string, unknown>>(entries, "household entries"),
     groups: memberships.map((g) => ({ group: named(g.groups), role: g.role, joined_at: g.joined_at })),
-    teams: rowsOf<{ is_leader: boolean; assigned_at: string; teams: { name: string } | null }>(
+    teams: rowsOf<{ is_leader: boolean; assigned_at: string; teams: { group_id: string; name: string } | null }>(
       teams,
       "teams",
-    ).map((t) => ({ team: named(t.teams), is_team_lead: t.is_leader, joined_at: t.assigned_at })),
+    ).map((t) => ({
+      team: inCurrentGroup(t.teams) ? named(t.teams) : null,
+      is_team_lead: t.is_leader,
+      joined_at: t.assigned_at,
+    })),
     rsvps: rowsOf<{
       status: string;
       occurrence_date: string;
       created_at: string;
-      events: { title: string; start_time: string } | null;
+      events: { group_id: string; title: string; start_time: string } | null;
     }>(rsvps, "rsvps").map((r) => ({
-      event: r.events?.title ?? null,
-      event_starts_at: r.events?.start_time ?? null,
+      event: inCurrentGroup(r.events) ? (r.events?.title ?? null) : null,
+      event_starts_at: inCurrentGroup(r.events) ? (r.events?.start_time ?? null) : null,
       date: r.occurrence_date,
       status: r.status,
       answered_at: r.created_at,
     })),
     supper_club_sign_ups: rowsOf<{
       supper_parties: {
+        group_id: string;
         status: string;
         can_host: boolean;
         seats: number | null;
@@ -239,7 +253,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
         supper_party_notes: { food_notes: string }[];
       } | null;
     }>(supperParties, "Supper club sign-ups").map(({ supper_parties: p }) => ({
-      rotation: p?.supper_rotations?.title ?? null,
+      rotation: inCurrentGroup(p) ? (p?.supper_rotations?.title ?? null) : null,
       status: p?.status ?? null,
       can_host: p?.can_host ?? null,
       seats: p?.seats ?? null,
@@ -249,25 +263,25 @@ export async function buildAccountExport(orgId: string, personId: string) {
       address: p?.supper_party_addresses[0] ?? null,
       food_notes: p?.supper_party_notes[0]?.food_notes ?? null,
     })),
-    supper_club_replies: rowsOf<{ status: string; updated_at: string; suppers: { starts_at: string } | null }>(
+    supper_club_replies: rowsOf<{ status: string; updated_at: string; suppers: { group_id: string; starts_at: string } | null }>(
       supperReplies,
       "Supper club replies",
-    ).map((r) => ({ supper_starts_at: r.suppers?.starts_at ?? null, status: r.status, answered_at: r.updated_at })),
+    ).map((r) => ({ supper_starts_at: inCurrentGroup(r.suppers) ? (r.suppers?.starts_at ?? null) : null, status: r.status, answered_at: r.updated_at })),
     serving_turns: rowsOf<{
-      serving_signups: { service_date: string; teams: { name: string } | null } | null;
+      serving_signups: { service_date: string; teams: { group_id: string; name: string } | null } | null;
     }>(serving, "serving turns").map((s) => ({
-      team: named(s.serving_signups?.teams),
+      team: inCurrentGroup(s.serving_signups?.teams) ? named(s.serving_signups?.teams) : null,
       date: s.serving_signups?.service_date ?? null,
     })),
     prayer_requests: prayers.map((p) => ({
-      group: named(p.groups),
+      group: inCurrentGroup(p) ? named(p.groups) : null,
       body: p.body_ciphertext ? decryptBody(keys, orgId, p.id, p.body_ciphertext) : p.body,
       anonymous: p.is_anonymous,
       answered: p.is_answered,
       posted_at: p.created_at,
     })),
     prayer_comments: comments.map((c) => ({
-      group: named(c.prayer_requests?.groups),
+      group: inCurrentGroup(c.prayer_requests) ? named(c.prayer_requests?.groups) : null,
       body: decryptBody(keys, orgId, c.id, c.body_ciphertext),
       only_the_person_who_asked: c.only_asker,
       name_hidden: c.hide_name,
@@ -298,6 +312,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
         reacted_at: r.created_at,
       })),
     funds_you_receive: rowsOf<{
+      group_id: string;
       name: string;
       description: string | null;
       is_active: boolean;
@@ -305,9 +320,9 @@ export async function buildAccountExport(orgId: string, personId: string) {
       groups: { name: string } | null;
       giving_fund_methods: { method: string; custom_handle: string }[] | null;
     }>(funds, "funds").map((f) => ({
-      fund: f.name,
-      group: named(f.groups),
-      description: f.description,
+      fund: inCurrentGroup(f) ? f.name : null,
+      group: inCurrentGroup(f) ? named(f.groups) : null,
+      description: inCurrentGroup(f) ? f.description : null,
       active: f.is_active,
       retire_on: f.retire_on,
       payment_methods: (f.giving_fund_methods ?? []).map((m) => ({

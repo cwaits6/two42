@@ -28,6 +28,7 @@ function sealed(id: string, author: string, text: string, created_at: string) {
     is_anonymous: true,
     is_answered: false,
     created_at,
+    group_id: "g-grace",
     groups: { name: "Grace" },
   };
 }
@@ -49,21 +50,21 @@ function setup() {
       { org_id: ORG, profile_id: "ben", group_id: "g-bens", role: "member", joined_at: "t", groups: { name: "Bens" } },
     ],
     team_members: [
-      { org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t", teams: { name: "Set-up" } },
+      { org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t", teams: { group_id: "g-grace", name: "Set-up" } },
     ],
     rsvps: [
-      { org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-11-08", created_at: "t", events: { title: "Picnic", start_time: "s" } },
-      { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", created_at: "t", events: { title: "Picnic", start_time: "s" } },
-      { org_id: ORG, user_id: "ben", status: "no", created_at: "t", events: { title: "Bens event", start_time: "s" } },
+      { org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-11-08", created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
+      { org_id: ORG, user_id: "ada", status: "maybe", occurrence_date: "2026-11-15", created_at: "t", events: { group_id: "g-grace", title: "Picnic", start_time: "s" } },
+      { org_id: ORG, user_id: "ben", status: "no", created_at: "t", events: { group_id: "g-grace", title: "Bens event", start_time: "s" } },
     ],
     serving_signup_attendees: [
-      { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { name: "Set-up" } } },
-      { org_id: ORG, profile_id: "ben", serving_signups: { service_date: "2026-12-01", teams: { name: "Set-up" } } },
+      { org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-11-01", teams: { group_id: "g-grace", name: "Set-up" } } },
+      { org_id: ORG, profile_id: "ben", serving_signups: { service_date: "2026-12-01", teams: { group_id: "g-grace", name: "Set-up" } } },
     ],
     giving_funds: [
-      { org_id: ORG, steward_id: "ada", name: "Mission trip", description: "Summer", is_active: true, retire_on: null, groups: { name: "Grace" }, giving_fund_methods: [{ method: "venmo", custom_handle: "@ada" }] },
-      { org_id: ORG, steward_id: "ben", co_steward_id: "ada", name: "Bens fund", groups: { name: "Grace" }, giving_fund_methods: [{ method: "venmo", custom_handle: "@bens-handle" }] },
-      { org_id: OTHER_ORG, steward_id: "ada", name: "Far fund", groups: { name: "Far" }, giving_fund_methods: [] },
+      { org_id: ORG, steward_id: "ada", group_id: "g-grace", name: "Mission trip", description: "Summer", is_active: true, retire_on: null, groups: { name: "Grace" }, giving_fund_methods: [{ method: "venmo", custom_handle: "@ada" }] },
+      { org_id: ORG, steward_id: "ben", co_steward_id: "ada", group_id: "g-grace", name: "Bens fund", groups: { name: "Grace" }, giving_fund_methods: [{ method: "venmo", custom_handle: "@bens-handle" }] },
+      { org_id: OTHER_ORG, steward_id: "ada", group_id: "g-far", name: "Far fund", groups: { name: "Far" }, giving_fund_methods: [] },
     ],
     feedback: [
       { org_id: ORG, profile_id: "ada", type: "idea", message: "Her idea", created_at: "t" },
@@ -87,6 +88,7 @@ function setup() {
         org_id: ORG,
         profile_id: "ada",
         supper_parties: {
+          group_id: "g-grace",
           status: "signed_up",
           can_host: true,
           seats: 6,
@@ -98,17 +100,17 @@ function setup() {
           supper_party_notes: [{ food_notes: "No nuts" }],
         },
       },
-      { org_id: ORG, profile_id: "ben", supper_parties: { status: "signed_up", supper_rotations: { title: "Bens rotation" }, supper_party_addresses: [], supper_party_notes: [{ food_notes: "Bens notes" }] } },
+      { org_id: ORG, profile_id: "ben", supper_parties: { group_id: "g-grace", status: "signed_up", supper_rotations: { title: "Bens rotation" }, supper_party_addresses: [], supper_party_notes: [{ food_notes: "Bens notes" }] } },
     ],
     supper_replies: [
-      { org_id: ORG, profile_id: "ada", status: "going", updated_at: "t", suppers: { starts_at: "2027-01-09T00:00:00Z" } },
-      { org_id: ORG, profile_id: "ben", status: "not_going", updated_at: "t", suppers: { starts_at: "2027-02-06T00:00:00Z" } },
+      { org_id: ORG, profile_id: "ada", status: "going", updated_at: "t", suppers: { group_id: "g-grace", starts_at: "2027-01-09T00:00:00Z" } },
+      { org_id: ORG, profile_id: "ben", status: "not_going", updated_at: "t", suppers: { group_id: "g-grace", starts_at: "2027-02-06T00:00:00Z" } },
     ],
     prayer_requests: [
-      { id: "p1", org_id: ORG, author_id: "ada", body: "By name", is_anonymous: false, is_answered: false, created_at: "t4", groups: { name: "Grace" } },
-      { id: "p2", org_id: ORG, author_id: "ada", body: "Quietly", is_anonymous: true, is_answered: true, created_at: "t2", groups: { name: "Grace" } },
-      { id: "p3", org_id: ORG, author_id: "ben", body: "Bens request", is_anonymous: true, is_answered: false, created_at: "t", groups: { name: "Grace" } },
-      { id: "p4", org_id: OTHER_ORG, author_id: "ada", body: "Other church", is_anonymous: false, is_answered: false, created_at: "t", groups: { name: "Far" } },
+      { id: "p1", org_id: ORG, group_id: "g-grace", author_id: "ada", body: "By name", is_anonymous: false, is_answered: false, created_at: "t4", groups: { name: "Grace" } },
+      { id: "p2", org_id: ORG, group_id: "g-grace", author_id: "ada", body: "Quietly", is_anonymous: true, is_answered: true, created_at: "t2", groups: { name: "Grace" } },
+      { id: "p3", org_id: ORG, group_id: "g-grace", author_id: "ben", body: "Bens request", is_anonymous: true, is_answered: false, created_at: "t", groups: { name: "Grace" } },
+      { id: "p4", org_id: OTHER_ORG, group_id: "g-far", author_id: "ada", body: "Other church", is_anonymous: false, is_answered: false, created_at: "t", groups: { name: "Far" } },
       sealed("p5", "ada", "Sealed and hers", "t3"),
       sealed("p6", "ben", "Bens sealed request", "t5"),
     ],
@@ -147,7 +149,7 @@ function comment(id: string, writer: string, text: string, created_at: string, o
     only_asker: opts.privately ?? false,
     hide_name: opts.by === "hash",
     created_at,
-    prayer_requests: { groups: { name: "Grace" } },
+    prayer_requests: { group_id: "g-grace", groups: { name: "Grace" } },
   };
 }
 
@@ -221,6 +223,174 @@ describe("buildAccountExport", () => {
     expect(data?.announcement_reactions[1]).toMatchObject({ group: "Grace", announcement: "Picnic" });
     const text = JSON.stringify(data);
     for (const theirs of ["Retreat sign-ups", "Old group"]) expect(text).not.toContain(theirs);
+  });
+
+  describe("for a group they have left", () => {
+    const LEFT = "g-old";
+    const GROUPS_WORDS = ["Old group", "Old picnic", "old-event-start", "Old team", "Old rotation", "Old fund", "Old fund's purpose"];
+    const withoutTheGroups = (data: unknown) => {
+      const text = JSON.stringify(data);
+      for (const theirs of GROUPS_WORDS) expect(text).not.toContain(theirs);
+    };
+
+    it("keeps an RSVP's date, answer and time, without the event's title or start", async () => {
+      const { tables } = setup();
+      tables.rsvps.push({ org_id: ORG, user_id: "ada", status: "no", occurrence_date: "2026-10-04", created_at: "t9", events: { group_id: LEFT, title: "Old picnic", start_time: "old-event-start" } });
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.rsvps[2]).toEqual({ event: null, event_starts_at: null, date: "2026-10-04", status: "no", answered_at: "t9" });
+      expect(data?.rsvps[0]).toMatchObject({ event: "Picnic", event_starts_at: "s" });
+      withoutTheGroups(data);
+    });
+
+    it("keeps a prayer request's words, by name or anonymous, without the group's name", async () => {
+      const { tables } = setup();
+      tables.prayer_requests.push(
+        { id: "p7", org_id: ORG, group_id: LEFT, author_id: "ada", body: "From before", is_anonymous: false, is_answered: true, created_at: "t8", groups: { name: "Old group" } },
+        { ...sealed("p8", "ada", "Sealed from before", "t9"), group_id: LEFT, groups: { name: "Old group" } },
+      );
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.prayer_requests.slice(0, 2)).toEqual([
+        { group: null, body: "Sealed from before", anonymous: true, answered: false, posted_at: "t9" },
+        { group: null, body: "From before", anonymous: false, answered: true, posted_at: "t8" },
+      ]);
+      expect(data?.prayer_requests[2]).toMatchObject({ group: "Grace", body: "By name" });
+      withoutTheGroups(data);
+    });
+
+    it("keeps a comment on a prayer request, named or hidden-name, without the group's name", async () => {
+      const { tables } = setup();
+      const onOldRequest = { prayer_requests: { group_id: LEFT, groups: { name: "Old group" } } };
+      tables.prayer_comments.push(
+        { ...comment("c6", "ada", "Praying, by name", "t8", { by: "name" }), ...onOldRequest },
+        { ...comment("c7", "ada", "Praying, name hidden", "t9", { by: "hash" }), ...onOldRequest },
+      );
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.prayer_comments.slice(0, 2)).toEqual([
+        { group: null, body: "Praying, name hidden", only_the_person_who_asked: false, name_hidden: true, posted_at: "t9" },
+        { group: null, body: "Praying, by name", only_the_person_who_asked: false, name_hidden: false, posted_at: "t8" },
+      ]);
+      expect(data?.prayer_comments[2]).toMatchObject({ group: "Grace" });
+      withoutTheGroups(data);
+    });
+
+    it("keeps a serving turn's date, without the team's name", async () => {
+      const { tables } = setup();
+      tables.serving_signup_attendees.push({ org_id: ORG, profile_id: "ada", serving_signups: { service_date: "2026-09-06", teams: { group_id: LEFT, name: "Old team" } } });
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.serving_turns).toEqual([
+        { team: "Set-up", date: "2026-11-01" },
+        { team: null, date: "2026-09-06" },
+      ]);
+      withoutTheGroups(data);
+    });
+
+    it("keeps a Supper club sign-up's answers, address and food notes, and a reply, without the rotation's title", async () => {
+      const { tables } = setup();
+      tables.supper_party_members.push({
+        org_id: ORG,
+        profile_id: "ada",
+        supper_parties: {
+          group_id: LEFT,
+          status: "withdrawn",
+          can_host: false,
+          seats: null,
+          kids_welcome: null,
+          access_notes: "Side door",
+          pets: null,
+          supper_rotations: { title: "Old rotation" },
+          supper_party_addresses: [{ address_line1: "2 Oak Road", address_line2: null, city: "Shelbyville", state: null, postal_code: null }],
+          supper_party_notes: [{ food_notes: "Vegetarian" }],
+        },
+      });
+      tables.supper_replies.push({ org_id: ORG, profile_id: "ada", status: "not_going", updated_at: "t9", suppers: { group_id: LEFT, starts_at: "2026-06-06T00:00:00Z" } });
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.supper_club_sign_ups[1]).toEqual({
+        rotation: null,
+        status: "withdrawn",
+        can_host: false,
+        seats: null,
+        kids_welcome: null,
+        access_notes: "Side door",
+        pets: null,
+        address: { address_line1: "2 Oak Road", address_line2: null, city: "Shelbyville", state: null, postal_code: null },
+        food_notes: "Vegetarian",
+      });
+      expect(data?.supper_club_sign_ups[0]).toMatchObject({ rotation: "Spring suppers" });
+      expect(data?.supper_club_replies[1]).toEqual({ supper_starts_at: null, status: "not_going", answered_at: "t9" });
+      withoutTheGroups(data);
+    });
+
+    it("keeps when they joined a team, without the team's name", async () => {
+      const { tables } = setup();
+      tables.team_members.push({ org_id: ORG, profile_id: "ada", is_leader: true, assigned_at: "t9", teams: { group_id: LEFT, name: "Old team" } });
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.teams).toEqual([
+        { team: "Set-up", is_team_lead: false, joined_at: "t" },
+        { team: null, is_team_lead: true, joined_at: "t9" },
+      ]);
+      withoutTheGroups(data);
+    });
+
+    it("keeps their payment methods on a fund, without the fund's name, description or group", async () => {
+      const { tables } = setup();
+      tables.giving_funds.push({ org_id: ORG, steward_id: "ada", group_id: LEFT, name: "Old fund", description: "Old fund's purpose", is_active: false, retire_on: "2026-08-01", groups: { name: "Old group" }, giving_fund_methods: [{ method: "venmo", custom_handle: "@ada-old" }] });
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.funds_you_receive[1]).toEqual({
+        fund: null,
+        group: null,
+        description: null,
+        active: false,
+        retire_on: "2026-08-01",
+        payment_methods: [{ method: "venmo", handle: "@ada-old" }],
+      });
+      expect(data?.funds_you_receive[0]).toMatchObject({ fund: "Mission trip", group: "Grace" });
+      withoutTheGroups(data);
+    });
+
+    it("treats a row that names no group as one they have left", async () => {
+      const { tables } = setup();
+      tables.rsvps.push({ org_id: ORG, user_id: "ada", status: "yes", occurrence_date: "2026-10-11", created_at: "t9", events: { title: "Old picnic", start_time: "old-event-start" } });
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.rsvps[2]).toMatchObject({ event: null, event_starts_at: null, date: "2026-10-11" });
+    });
+  });
+
+  it("still counts a group past the first page of memberships as a current one", async () => {
+    const { tables } = setup();
+    for (let i = 0; i < 1000; i++) {
+      tables.group_members.push({ org_id: ORG, profile_id: "ada", group_id: `g-${i}`, role: "member", joined_at: "t", groups: { name: `Group ${i}` } });
+    }
+    tables.team_members.push({ org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t9", teams: { group_id: "g-999", name: "Late team" } });
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.groups).toHaveLength(1001);
+    expect(data?.teams[1]).toMatchObject({ team: "Late team" });
+  });
+
+  it("reads no table beyond the ones the sections already read", async () => {
+    const { client } = setup();
+    const from = vi.spyOn(client, "from");
+    await buildAccountExport(ORG, "ada");
+    const reads = from.mock.calls.map(([table]) => table);
+    // Distinct tables: a paged read asks for a table more than once.
+    expect([...new Set(reads)].sort()).toEqual([
+      "access_requests",
+      "announcement_comments",
+      "announcement_reactions",
+      "family_members",
+      "family_units",
+      "feedback",
+      "giving_funds",
+      "group_members",
+      "group_requests",
+      "prayer_comments",
+      "prayer_requests",
+      "profiles",
+      "rsvps",
+      "serving_signup_attendees",
+      "supper_party_members",
+      "supper_replies",
+      "team_members",
+    ]);
   });
 
   it("finds their anonymous requests past the first page of the church's", async () => {
