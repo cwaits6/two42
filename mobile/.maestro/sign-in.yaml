@@ -10,6 +10,8 @@
 # Each attempt restarts the app, without reinstalling it, so both fields start
 # empty: a tap can leave the cursor mid-address, and eraseText deletes only
 # what is left of it.
+# The field checks read EMAIL as a pattern: an address with a character that
+# means something in one, such as +, would never match.
 appId: app.two42.mobile
 ---
 - launchApp:
