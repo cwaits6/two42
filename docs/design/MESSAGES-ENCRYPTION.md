@@ -154,12 +154,16 @@ nor any state is ever written to a plain file or to AsyncStorage.
   secrets of its own conversation and nothing of any other; a test logs every
   row written and checks it.
 - **A call is one transaction.** Each call to the module begins a
-  transaction, and commits it before it returns. When a call fails, for any
-  reason, the transaction is rolled back and the group is dropped from
-  memory, to be read again from the file. So memory is never ahead of what is
-  saved, and a failed or interrupted write leaves the last saved state: tests
-  refuse a write midway, and copy a file with its journal as a power loss
-  would leave them, and in both the device carries on from the state before.
+  transaction, and commits it before it returns. When a call fails, the
+  group is dropped from memory, to be read again from the file, so memory is
+  never ahead of what is saved. A failure before the commit rolls the
+  transaction back, and a failed or interrupted write leaves the last saved
+  state: tests refuse a write midway, and copy a file with its journal as a
+  power loss would leave them, and in both the device carries on from the
+  state before. The one exception is a change that is in the file but could
+  not be synced (below): it stays in the file, and a call other than an
+  opened message still returns `storage`, so a retry runs against the saved
+  change.
   A write is synced to disk before the call returns, because a send whose
   write was lost would later use the same message key again. A commit can
   report a failure after it is already saved (SQLite deletes the journal,
