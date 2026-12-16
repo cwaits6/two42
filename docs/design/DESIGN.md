@@ -72,7 +72,7 @@ The website and the iPhone app each have an **Appearance** setting with **System
 Both use one dark palette:
 
 - Dark grounds are neutral: near-black and greys with no color cast. The dark palette is not the light one inverted.
-- Clay and Marigold are the same fills in both modes, and in dark they are the only color on the page besides errors and success. They appear only where they mean something: main buttons, the selected tab, your own messages, links, birthdays and what's new. Text and tints have their own dark values.
+- Clay and Marigold are the same fills in both modes, and in dark they are the only color on the page besides a group's color, errors and success. They appear only where they mean something: main buttons, the selected tab, your own messages, links, birthdays and what's new. Text and tints have their own dark values.
 - A group's color is chosen by a leader and is the same in both modes.
 
 Each token has a light and a dark value. The app's `mobile/src/theme/palette.ts` holds them and must match this table; the contrast each dark pair is held to is in [IPHONE-APP.md](IPHONE-APP.md).
