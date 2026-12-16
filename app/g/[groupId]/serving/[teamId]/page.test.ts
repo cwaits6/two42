@@ -1,17 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { orderOf, pagedTestClient, rowsOf } from "@/lib/supabase/pagedTestClient";
 import { teamServiceDates, todayIn } from "@/lib/serving/dates";
 
 const ZONE = "America/New_York";
 const supabase = vi.hoisted(() => ({ current: null as unknown }));
+const viewer = vi.hoisted(() => ({ role: "leader", permissions: ["teams"] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => supabase.current,
   createServiceClient: async () => ({}),
 }));
 vi.mock("@/lib/supabase/current-user", () => ({ getOptionalUser: async () => ({ id: "me" }) }));
-// A leader, so the page reads the roster and the group's people to add.
+// A leader unless a test says otherwise, so the page reads the roster and the group's people to add.
 vi.mock("@/lib/groups/server", () => ({
-  requireActiveGroup: async () => ({ id: "group", name: "Group", color: "", role: "leader", permissions: ["teams"] }),
+  requireActiveGroup: async () => ({ id: "group", name: "Group", color: "", ...viewer }),
 }));
 vi.mock("@/lib/groups/prayerTeam", () => ({ getPrayerTeam: async () => null }));
 vi.mock("@/lib/serving/server", () => ({ findSpouse: async () => null }));
@@ -28,6 +29,7 @@ const { default: ServingSchedulePage } = await import("./page");
 const { ServingSchedule } = await import("@/components/serving/ServingSchedule");
 const { ServingHistory } = await import("@/components/serving/ServingHistory");
 const { TeamRoster } = await import("@/components/serving/TeamRoster");
+const { TeamMemberList } = await import("@/components/serving/TeamMemberList");
 
 type Element = { type?: unknown; props?: Record<string, unknown> };
 
@@ -48,6 +50,75 @@ const signup = (id: string, service_date: string) => ({
   created_by: "me",
   assigned_by: null,
   serving_signup_attendees: [],
+});
+
+const SINGLES = {
+  profiles: { id: "me", org_id: "org", role: "member", family_id: null, relationship: null },
+  teams: { id: "team", name: "Greeters", description: null, color: null },
+  serving_team_settings: { team_id: "team", enabled: true, schedule: "rolling", window_weeks: 8 },
+  team_members: { is_leader: false },
+};
+const named = (id: string, first_name: string, over: Record<string, unknown> = {}) => ({
+  ...person(id),
+  first_name,
+  last_name: "Mockingham",
+  ...over,
+});
+const ROSTER = [
+  { is_leader: false, profiles: named("henry", "Henry", { family_id: "f1", relationship: "primary" }) },
+  { is_leader: true, profiles: named("chloe", "Chloe", { family_id: "f1", relationship: "spouse" }) },
+  { is_leader: false, profiles: named("kid", "Kit", { family_id: "f1", relationship: "child" }) },
+  { is_leader: false, profiles: named("peer", "Pat", { role: "pending" }) },
+  { is_leader: false, profiles: null },
+];
+
+async function render(tables: Record<string, unknown[]>) {
+  const fake = pagedTestClient({ singles: SINGLES, rpcs: { serving_team_email_count: 3 }, tables });
+  supabase.current = fake.client;
+  const elements = elementsIn(await ServingSchedulePage({ params: Promise.resolve({ groupId: "group", teamId: "team" }) }));
+  return { fake, propsOf: (component: unknown) => elements.find((element) => element.type === component)?.props };
+}
+
+describe("ServingSchedulePage for someone who fills the team's dates", () => {
+  it("offers each team member's spouse on the team, and the rest of the group apart from the team", async () => {
+    const { propsOf } = await render({
+      team_members: ROSTER,
+      group_members: [...ROSTER, { profiles: named("isaac", "Isaac", { last_name: "Seedly" }) }],
+      serving_signups: [],
+    });
+    const schedule = propsOf(ServingSchedule) as {
+      teamMembers: { id: string; spouse?: { id: string; coupleName: string } }[];
+      groupMembers: { id: string; name: string }[];
+    };
+    expect(schedule.teamMembers.map((m) => [m.id, m.spouse?.id])).toEqual([
+      ["chloe", "henry"],
+      ["henry", "chloe"],
+      ["kid", undefined],
+    ]);
+    expect(schedule.teamMembers[1].spouse?.coupleName).toBe("Henry & Chloe Mockingham");
+    expect(schedule.groupMembers).toMatchObject([{ id: "isaac", name: "Isaac Seedly" }]);
+    expect(propsOf(TeamMemberList)).toBeUndefined();
+  });
+});
+
+describe("ServingSchedulePage for a member", () => {
+  afterEach(() => Object.assign(viewer, { role: "leader", permissions: ["teams"] }));
+
+  it("lists the team's members to read, lead first, and reads nobody else in the group", async () => {
+    Object.assign(viewer, { role: "member", permissions: [] });
+    const { fake, propsOf } = await render({ team_members: ROSTER, serving_signups: [] });
+    const list = propsOf(TeamMemberList) as { members: { id: string; is_leader: boolean }[] };
+    expect(list.members.map((m) => [m.id, m.is_leader])).toEqual([
+      ["chloe", true],
+      ["henry", false],
+      ["kid", false],
+    ]);
+    expect(fake.readsOf("group_members")).toHaveLength(0);
+    expect(propsOf(TeamRoster)).toBeUndefined();
+    const schedule = propsOf(ServingSchedule) as { teamMembers?: unknown; groupMembers?: unknown };
+    expect(schedule.teamMembers).toBeUndefined();
+    expect(schedule.groupMembers).toBeUndefined();
+  });
 });
 
 describe("ServingSchedulePage", () => {

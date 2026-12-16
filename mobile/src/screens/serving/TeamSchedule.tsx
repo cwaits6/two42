@@ -25,6 +25,7 @@ import { ownDateAction } from "./signupChoices";
 import { teamPageTools } from "./teamManage";
 import { teamPageNotice } from "./teamNotices";
 import { TeamDot } from "./TeamList";
+import { TeamPeopleSection } from "./TeamPeopleSection";
 import { TeamRosterSection } from "./TeamRosterSection";
 
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
@@ -382,6 +383,9 @@ export function TeamSchedule({
           askSpouse
           reread={reread}
         />
+      ) : null}
+      {!page.canManage || (rosterRead && !tools.canManageRoster) ? (
+        <TeamPeopleSection teamId={teamId} reread={reread} />
       ) : null}
       {page.signUpsOn ? <History history={page.history} /> : null}
     </>

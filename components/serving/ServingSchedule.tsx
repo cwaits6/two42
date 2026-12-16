@@ -23,7 +23,7 @@ import type {
   WithoutAccountErrors,
 } from "@/components/directory/roster/MemberWithoutAccountFields";
 import { AssignDialog, type AssignableMember } from "./AssignDialog";
-import { addSomeoneNew, assignToDate } from "./addSomeoneNew";
+import { addSomeoneNew, addToTeamThenDate, assignToDate } from "./addSomeoneNew";
 import { SignupChoices, signupTitle, type SignupChoice } from "./SignupChoices";
 
 export interface ScheduleEntry {
@@ -84,6 +84,8 @@ interface ServingScheduleProps {
   canAssign?: boolean;
   /** The team's members, passed only with canAssign. */
   teamMembers?: AssignableMember[];
+  /** The group's members who are not on the team, passed only with canAssign. */
+  groupMembers?: AssignableMember[];
   /**
    * With canAssign, the viewer may also add someone new to the group: the
    * Directory's Add member check. Needs groupId and groupName.
@@ -114,6 +116,7 @@ export function ServingSchedule({
   canManage,
   canAssign = false,
   teamMembers = [],
+  groupMembers = [],
   canAddNew = false,
   groupId,
   groupName,
@@ -199,17 +202,26 @@ export function ServingSchedule({
     router.refresh();
   }
 
-  async function assign(profileId: string) {
+  async function assign(profileIds: string[], joinTeam?: AssignableMember) {
     if (!assigning) return;
     const { date, entry } = assigning;
+    const input = { teamId, teamName, date, signupId: entry?.id };
     setBusy(true);
-    const error = await assignToDate({ teamId, date, signupId: entry?.id }, profileId);
+    const result = joinTeam
+      ? await addToTeamThenDate(input, joinTeam)
+      : { joined: false, error: await assignToDate(input, profileIds) };
     setBusy(false);
-    if (error) {
-      toast.error(error);
+    if (result.error) {
+      toast.error(result.error);
+      // On the team but not the date: the list behind the dialog is out of date, so it closes.
+      if (result.joined) setAssigning(null);
     } else {
-      const name = teamMembers.find((m) => m.id === profileId)?.name;
-      toast.success(name ? `${name} is serving on ${short(date)}.` : "Saved.");
+      const first = joinTeam ?? teamMembers.find((m) => m.id === profileIds[0]);
+      const serving =
+        profileIds.length === 2 && first?.spouse
+          ? `${first.spouse.coupleName} are serving`
+          : first && `${first.name} is serving`;
+      toast.success(serving ? `${serving} on ${short(date)}.` : "Saved.");
       setAssigning(null);
     }
     router.refresh();
@@ -444,7 +456,9 @@ export function ServingSchedule({
           dateLabel={formatServingDate(assigning.date, today)}
           teamName={teamName}
           members={teamMembers}
-          currentId={assigning.entry?.attendeeIds.length === 1 ? assigning.entry.attendeeIds[0] : null}
+          others={groupMembers}
+          groupName={groupName}
+          currentIds={assigning.entry?.attendeeIds}
           busy={busy}
           onSave={assign}
           onClose={() => setAssigning(null)}

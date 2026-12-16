@@ -24,10 +24,10 @@ export interface AddSomeoneNewInput {
   invite: boolean;
 }
 
-/** Puts a team member on a date: the request Who's serving? sends. */
+/** Puts a team member, or a couple on the team, on a date: the request Who's serving? sends. */
 export async function assignToDate(
   input: { teamId: string; date: string; signupId?: string },
-  profileId: string,
+  profileIds: string[],
 ): Promise<string | null> {
   const changing = Boolean(input.signupId);
   const action = changing ? "change who's serving" : "add them to the date";
@@ -37,8 +37,8 @@ export async function assignToDate(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         changing
-          ? { signupId: input.signupId, profileId }
-          : { teamId: input.teamId, serviceDate: input.date, profileId },
+          ? { signupId: input.signupId, profileIds }
+          : { teamId: input.teamId, serviceDate: input.date, profileIds },
       ),
     });
     if (res.ok) return null;
@@ -46,6 +46,29 @@ export async function assignToDate(
   } catch {
     return failureMessage(action, "network");
   }
+}
+
+/**
+ * Adds someone in the group to the team, then puts them on the date: the two
+ * requests the app already makes, in order, so each keeps its own checks.
+ * A date that fails leaves them on the team, and the message says so.
+ */
+export async function addToTeamThenDate(
+  input: { teamId: string; teamName: string; date: string; signupId?: string },
+  person: { id: string; name: string },
+  steps: Pick<AddSomeoneNewSteps, "joinTeam" | "assign"> = STEPS,
+): Promise<{ joined: boolean; error: string | null }> {
+  const teamError = await steps.joinTeam(
+    { id: person.id, name: person.name },
+    { id: input.teamId, name: input.teamName },
+    true,
+  );
+  if (teamError) return { joined: false, error: teamError };
+  const dateError = await steps.assign(input, [person.id]);
+  return {
+    joined: true,
+    error: dateError ? `Added ${person.name} to ${input.teamName}, but the date wasn't saved: ${dateError}` : null,
+  };
 }
 
 export interface AddSomeoneNewSteps {
@@ -94,7 +117,7 @@ export async function addSomeoneNew(
     return { ok: false, step: "team", profileId, message: withRefusal(`Added ${name} to ${input.groupName}. ${teamError}`) };
   }
 
-  const dateError = await steps.assign(input, profileId);
+  const dateError = await steps.assign(input, [profileId]);
   if (dateError) {
     return {
       ok: false,

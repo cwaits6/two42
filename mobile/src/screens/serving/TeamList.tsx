@@ -1,16 +1,18 @@
 import { Icon } from "@/ui/Icon";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { ServingRosterMember } from "@/data/servingBackend";
 import { colorOrDefault } from "@/shared/groups";
-import { personInitials, personName } from "@/shared/servingDisplay";
+import { personInitials } from "@/shared/servingDisplay";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
+import { Button } from "@/ui/Button";
 import { Card, PressableCard } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
-import type { ServingList, TeamCard } from "./servingList";
+import { CARD_AVATARS, EMPTY_ROSTER, leadLine, peopleCount, rosterSummary, type ServingList, type TeamCard } from "./servingList";
+import { TeamPeople } from "./TeamPeople";
 
 /** A team's color; the group's default when a team was saved without one. */
 export function TeamDot({ color }: { color: string | null }) {
@@ -27,38 +29,58 @@ function TeamLead() {
   );
 }
 
-/** Who is on a team, shown to everyone who can open Serving. */
-function Roster({ members }: { members: ServingRosterMember[] }) {
+/** Who is on a team, at one height however many people it has. */
+function RosterSummary({ card }: { card: TeamCard }) {
+  const { members } = card;
   if (members.length === 0) {
     return (
       <Text variant="callout" color={colors.muted}>
-        No one is on this team yet.
+        {EMPTY_ROSTER}
       </Text>
     );
   }
+  const lead = leadLine(members);
   return (
-    <View style={styles.roster}>
-      {members.map((m) => (
-        <View key={m.id} style={styles.chip}>
-          <Avatar initials={personInitials(m)} size={28} photo={m.avatar_url} />
-          <Text variant="callout" style={styles.chipName}>
-            {personName(m)}
-          </Text>
-          {m.is_leader ? (
-            <Text variant="caption" color={colors.marigoldText}>
-              Team lead
-            </Text>
-          ) : null}
+    <View style={styles.summary}>
+      <View style={styles.count}>
+        <View style={styles.avatars} testID={`serving-team-avatars-${card.id}`}>
+          {members.slice(0, CARD_AVATARS).map((m, i) => (
+            <View key={m.id} style={[styles.avatar, i > 0 && styles.overlap]}>
+              <Avatar initials={personInitials(m)} size={28} photo={m.avatar_url} />
+            </View>
+          ))}
         </View>
-      ))}
+        <Text variant="callout" color={colors.muted}>
+          {peopleCount(members.length)}
+        </Text>
+      </View>
+      {lead ? (
+        <Text variant="callout" color={colors.muted} numberOfLines={1}>
+          {lead}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
-/** The roster as the card's label reads it: a card that opens is one element, so its names are not reached one by one. */
-function rosterLabel(card: TeamCard): string[] {
-  if (card.members.length > 0) return card.members.map((m) => (m.is_leader ? `${personName(m)}, Team lead` : personName(m)));
-  return card.showEmptyRoster ? ["No one is on this team yet."] : [];
+/** Every name, for a card that opens nothing: there is no team page to find them on. */
+function ShowAll({ card }: { card: TeamCard }) {
+  const [open, setOpen] = useState(false);
+  const label = open ? "Show less" : "Show all";
+  return (
+    <>
+      <Button
+        kind="plain"
+        label={label}
+        accessibilityLabel={`${label}, ${card.name}`}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={styles.showAll}
+        testID={`serving-team-show-all-${card.id}`}
+      />
+      {open ? <TeamPeople members={card.members} /> : null}
+    </>
+  );
 }
 
 function Team({ card, selected, onOpen }: { card: TeamCard; selected: boolean; onOpen: (teamId: string) => void }) {
@@ -79,7 +101,8 @@ function Team({ card, selected, onOpen }: { card: TeamCard; selected: boolean; o
         </View>
         {card.opens ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
       </AdaptiveRow>
-      {card.members.length > 0 || card.showEmptyRoster ? <Roster members={card.members} /> : null}
+      {card.members.length > 0 || card.showEmptyRoster ? <RosterSummary card={card} /> : null}
+      {!card.opens && card.members.length > 0 ? <ShowAll card={card} /> : null}
     </>
   );
   if (!card.opens) return <Card testID={`serving-team-${card.id}`}>{body}</Card>;
@@ -87,7 +110,7 @@ function Team({ card, selected, onOpen }: { card: TeamCard; selected: boolean; o
     <PressableCard
       testID={`serving-team-${card.id}`}
       selected={selected}
-      accessibilityLabel={[card.name, card.lead ? "Team lead" : null, ...card.lines, ...rosterLabel(card)].filter(Boolean).join(", ")}
+      accessibilityLabel={[card.name, card.lead ? "Team lead" : null, ...card.lines, ...rosterSummary(card)].filter(Boolean).join(", ")}
       onPress={() => onOpen(card.id)}
     >
       {body}
@@ -149,22 +172,12 @@ const styles = StyleSheet.create({
   head: { gap: space.md },
   text: { ...adaptiveText, gap: 2 },
   title: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  roster: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm },
-  chip: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space.sm,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    backgroundColor: colors.paper,
-    paddingVertical: space.xs,
-    paddingLeft: space.xs,
-    paddingRight: space.md,
-    maxWidth: "100%",
-  },
-  chipName: { flexShrink: 1 },
+  summary: { gap: 2, marginTop: space.sm },
+  count: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+  avatars: { flexDirection: "row" },
+  avatar: { borderRadius: 16, borderWidth: 2, borderColor: colors.card },
+  overlap: { marginLeft: -10 },
+  showAll: { alignSelf: "flex-start", marginLeft: -space.sm },
   section: { gap: space.md },
   sectionTitle: { paddingHorizontal: space.xs },
 });

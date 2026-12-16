@@ -42,7 +42,8 @@ appId: app.two42.mobile
           id: "serving-team-settings"
       - assertNotVisible:
           id: "serving-email-team"
-      - assertNotVisible: "Team members"
+      - assertNotVisible:
+          id: "roster-add"
       - takeScreenshot: ${SHOT}-1-team-as-member
 - runFlow:
     when:
