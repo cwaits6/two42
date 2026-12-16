@@ -19,7 +19,7 @@ export default function PrayerRequest() {
   const { state, reload, updateData } = useLoad(
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
-    "/g/[groupId]/prayer/[id]",
+    "/g/[groupId]/group/prayer/[id]",
   );
   const rows = state.status === "ready" ? state.data.requests : [];
   const comments = state.status === "ready" ? state.data.comments : null;

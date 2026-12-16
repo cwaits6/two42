@@ -5,7 +5,8 @@ import { useCallback, useEffect } from "react";
 import { GroupContext } from "@/member/GroupContext";
 import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
-import { activeGroup } from "@/services";
+import { markMessagesChanged, useMessagesEnabled } from "@/screens/messages/messagesState";
+import { activeGroup, backend } from "@/services";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -22,6 +23,13 @@ export default function GroupTabs() {
   const segments: string[] = useSegments();
   const inTabs = segments.includes("g");
   const onCalendar = segments.includes("calendar");
+  const inConversation = segments.includes("messages") && segments.includes("[conversationId]");
+  const messagesOn = useMessagesEnabled(viewer);
+
+  useEffect(() => {
+    if (!viewer || !messagesOn) return;
+    return backend.watchMessages(viewer, markMessagesChanged);
+  }, [viewer, messagesOn]);
 
   useEffect(() => {
     // A notification can open another of the member's groups; it becomes the active one.
@@ -64,7 +72,8 @@ export default function GroupTabs() {
 
   return (
     <GroupContext.Provider value={{ viewer, group }}>
-      <NativeTabs tintColor={colors.clayText} minimizeBehavior="onScrollDown">
+      {/* A conversation fills the screen, with its text box where the tab bar was. */}
+      <NativeTabs tintColor={colors.clayText} minimizeBehavior="onScrollDown" hidden={inConversation}>
         <NativeTabs.Trigger name="(home)" testID="tab-home">
           <NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
@@ -73,13 +82,9 @@ export default function GroupTabs() {
           <NativeTabs.Trigger.Icon {...tabIcon("calendar")} />
           <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="prayer" testID="tab-prayer">
-          {/* Praying hands with the symbol's sparkle layer left out; scripts/app-images.swift draws them. */}
-          <NativeTabs.Trigger.Icon
-            src={{ default: require("../../../../../assets/tabs/prayer.png"), selected: require("../../../../../assets/tabs/prayer-selected.png") }}
-            renderingMode="template"
-          />
-          <NativeTabs.Trigger.Label>Prayer</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger name="messages" hidden={!messagesOn} testID="tab-messages">
+          <NativeTabs.Trigger.Icon {...tabIcon("message", "messageFilled")} />
+          <NativeTabs.Trigger.Label>Messages</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="directory" testID="tab-directory">
           <NativeTabs.Trigger.Icon {...tabIcon("people", "peopleFilled")} />

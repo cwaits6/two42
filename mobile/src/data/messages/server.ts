@@ -1,0 +1,379 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { logWarn } from "@/log";
+import { displayName } from "@/shared/names";
+
+import { fromBytea, toBytea } from "./identity";
+import type { ChatPerson } from "./types";
+
+/** The route every Messages log line carries. Nothing of a message is ever logged: an error gives up its code only. */
+export const MESSAGES_ROUTE = "/g/[groupId]/messages";
+
+export type ServerRow = {
+  id: string;
+  seq: number;
+  senderDeviceId: string | null;
+  type: "application" | "commit" | "welcome" | "proposal";
+  /** The epoch the row was made in; for a welcome, the epoch it joins. */
+  epoch: number;
+  bytes: Uint8Array;
+  at: string;
+};
+
+export type Listed = { id: string; kind: "direct" | "chat"; epoch: number; lastSeq: number; createdBy: string | null };
+
+export type PendingChange = { id: string; change: "add" | "remove"; profileId: string; deviceId: string | null };
+
+/**
+ * `epoch`: the conversation moved on, so catch up and make it again.
+ * `refused`: the server will not take it from this person or device.
+ * `failed`: no answer, or one that says nothing; the same call can be made again.
+ */
+export type Stored = { ok: true; seq: number } | { ok: false; why: "epoch" | "refused" | "failed" };
+
+export type Claimed = { deviceId: string; keyPackage: Uint8Array };
+
+/** Everything Messages asks of the server. Each call runs as the signed-in member. */
+export type MessagesServer = {
+  enabled(orgId: string): Promise<boolean>;
+  list(orgId: string): Promise<Listed[] | null>;
+  people(conversationId: string): Promise<string[] | null>;
+  startDirect(otherId: string): Promise<string | null>;
+  startChat(memberIds: string[]): Promise<string | null>;
+  leave(conversationId: string): Promise<boolean>;
+  registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
+  removeDevice(deviceId: string): Promise<void>;
+  uploadKeyPackages(deviceId: string, keyPackages: Uint8Array[]): Promise<boolean>;
+  keyPackagesRemaining(deviceId: string): Promise<number | null>;
+  ownDeviceIds(orgId: string, profileId: string): Promise<string[] | null>;
+  claim(conversationId: string, profileId: string, deviceId?: string): Promise<Claimed[] | null>;
+  send(conversationId: string, deviceId: string, epoch: number, ciphertext: Uint8Array, id: string | null): Promise<Stored>;
+  commit(
+    conversationId: string,
+    deviceId: string,
+    epoch: number,
+    commit: Uint8Array,
+    welcomeDeviceIds: string[],
+    welcome: Uint8Array | null,
+    settles: string[],
+  ): Promise<Stored>;
+  fetch(conversationId: string, deviceId: string, afterSeq: number, limit: number): Promise<ServerRow[] | null>;
+  pendingChanges(orgId: string, conversationId: string): Promise<PendingChange[] | null>;
+  /** The people with these ids the member may read; someone missing has no account any more. */
+  profiles(orgId: string, ids: string[]): Promise<Map<string, ChatPerson> | null>;
+  messageable(orgId: string, profileId: string): Promise<ChatPerson[] | null>;
+  /** Listens on the member's own topic. `onRows` gets the conversation that has new rows. Returns the stop. */
+  subscribe(profileId: string, onRows: (conversationId: string) => void): () => void;
+};
+
+type Failure = { code?: string } | null;
+
+const REFUSALS = new Set(["MS001", "MS003", "MS004", "MS005", "MS006"]);
+
+function why(error: Failure): "epoch" | "refused" | "failed" {
+  if (error?.code === "MS008") return "epoch";
+  return error?.code && REFUSALS.has(error.code) ? "refused" : "failed";
+}
+
+function warn(what: string, error: unknown, step: string): void {
+  logWarn(what, error, { route: MESSAGES_ROUTE, step });
+}
+
+type NameRow = {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  preferred_name: string | null;
+  suffix: string | null;
+  avatar_url: string | null;
+};
+
+const NAME_COLUMNS = "id, first_name, last_name, preferred_name, suffix, avatar_url";
+
+function person(row: NameRow): ChatPerson {
+  return {
+    id: row.id,
+    name: displayName(row),
+    firstName: row.preferred_name?.trim() || row.first_name?.trim() || displayName(row),
+    photo: row.avatar_url,
+    deleted: false,
+  };
+}
+
+const ROW_TYPES = new Set(["application", "commit", "welcome", "proposal"]);
+
+export function createMessagesServer(client: SupabaseClient): MessagesServer {
+  return {
+    async enabled(orgId) {
+      const { data, error } = await client.from("organizations").select("messages_enabled").eq("id", orgId).maybeSingle();
+      if (error) warn("Messages setting read failed", error, "organizations");
+      return (data as { messages_enabled?: boolean } | null)?.messages_enabled === true;
+    },
+
+    async list(orgId) {
+      const [listed, made] = await Promise.all([
+        client.rpc("conversation_list"),
+        client.from("conversations").select("id, created_by").eq("org_id", orgId).in("kind", ["direct", "chat"]),
+      ]);
+      if (listed.error || made.error) {
+        warn("Conversations read failed", listed.error ?? made.error, "conversation_list");
+        return null;
+      }
+      const makers = new Map(((made.data ?? []) as { id: string; created_by: string | null }[]).map((c) => [c.id, c.created_by]));
+      const rows = (listed.data ?? []) as { conversation_id: string; kind: string; epoch: number; last_seq: number }[];
+      // A group's or a team's chat is listed too; this phone opens direct messages and chats.
+      return rows.flatMap((r) =>
+        r.kind === "direct" || r.kind === "chat"
+          ? [
+              {
+                id: r.conversation_id,
+                kind: r.kind,
+                epoch: Number(r.epoch),
+                lastSeq: Number(r.last_seq),
+                createdBy: makers.get(r.conversation_id) ?? null,
+              },
+            ]
+          : [],
+      );
+    },
+
+    async people(conversationId) {
+      const { data, error } = await client.rpc("conversation_people", { _conversation_id: conversationId });
+      if (error) {
+        warn("Conversation people read failed", error, "conversation_people");
+        return null;
+      }
+      return ((data ?? []) as unknown[]).filter((id): id is string => typeof id === "string");
+    },
+
+    async startDirect(otherId) {
+      const { data, error } = await client.rpc("conversation_start_direct", { _other: otherId });
+      if (error) warn("Direct message not started", error, "conversation_start_direct");
+      return typeof data === "string" ? data : null;
+    },
+
+    async startChat(memberIds) {
+      const { data, error } = await client.rpc("conversation_start_chat", { _member_ids: memberIds });
+      if (error) warn("Chat not started", error, "conversation_start_chat");
+      return typeof data === "string" ? data : null;
+    },
+
+    async leave(conversationId) {
+      const { error } = await client.rpc("conversation_leave", { _conversation_id: conversationId });
+      // Nothing to leave is someone who already left.
+      if (error && error.code !== "MS006") {
+        warn("Chat not left", error, "conversation_leave");
+        return false;
+      }
+      return true;
+    },
+
+    async registerDevice(deviceId, credentialKey) {
+      const { error } = await client.rpc("device_register", {
+        _device_id: deviceId,
+        _credential_key: toBytea(credentialKey),
+      });
+      if (error) warn("Device not registered", error, "device_register");
+      return !error;
+    },
+
+    async removeDevice(deviceId) {
+      const { error } = await client.rpc("device_remove", { _device_id: deviceId });
+      if (error && error.code !== "MS006") warn("Device not removed", error, "device_remove");
+    },
+
+    async uploadKeyPackages(deviceId, keyPackages) {
+      const { error } = await client.rpc("key_packages_upload", {
+        _device_id: deviceId,
+        _key_packages: keyPackages.map(toBytea),
+      });
+      if (error) warn("Key packages not uploaded", error, "key_packages_upload");
+      return !error;
+    },
+
+    async keyPackagesRemaining(deviceId) {
+      const { data, error } = await client.rpc("key_packages_remaining", { _device_id: deviceId });
+      if (error) {
+        warn("Key package count failed", error, "key_packages_remaining");
+        return null;
+      }
+      return typeof data === "number" ? data : null;
+    },
+
+    async ownDeviceIds(orgId, profileId) {
+      const { data, error } = await client.from("devices").select("id").eq("org_id", orgId).eq("profile_id", profileId);
+      if (error) {
+        warn("Devices read failed", error, "devices");
+        return null;
+      }
+      return ((data ?? []) as { id: string }[]).map((d) => d.id);
+    },
+
+    async claim(conversationId, profileId, deviceId) {
+      const { data, error } = await client.rpc("key_packages_claim", {
+        _conversation_id: conversationId,
+        _profile_id: profileId,
+        ...(deviceId ? { _device_id: deviceId } : {}),
+      });
+      if (error) {
+        warn("Key packages not claimed", error, "key_packages_claim");
+        return null;
+      }
+      return ((data ?? []) as { device_id: string; key_package: unknown }[]).flatMap((row) => {
+        const keyPackage = fromBytea(row.key_package);
+        return keyPackage ? [{ deviceId: row.device_id, keyPackage }] : [];
+      });
+    },
+
+    async send(conversationId, deviceId, epoch, ciphertext, id) {
+      const { data, error } = await client.rpc("mls_message_send", {
+        _conversation_id: conversationId,
+        _device_id: deviceId,
+        _content_type: "application",
+        _epoch: epoch,
+        _ciphertext: toBytea(ciphertext),
+        ...(id ? { _id: id } : {}),
+      });
+      if (error || data === null || data === undefined) {
+        if (error?.code !== "MS008") warn("Message not stored", error, "mls_message_send");
+        return { ok: false, why: why(error) };
+      }
+      return { ok: true, seq: Number(data) };
+    },
+
+    async commit(conversationId, deviceId, epoch, commit, welcomeDeviceIds, welcome, settles) {
+      const { data, error } = await client.rpc("conversation_commit", {
+        _conversation_id: conversationId,
+        _device_id: deviceId,
+        _epoch: epoch,
+        _commit: toBytea(commit),
+        _welcome_device_ids: welcomeDeviceIds,
+        // One welcome opens for every device the commit adds; each gets its own row.
+        _welcomes: welcome ? welcomeDeviceIds.map(() => toBytea(welcome)) : [],
+        _settles: settles,
+      });
+      if (error || data === null || data === undefined) {
+        if (error?.code !== "MS008") warn("Commit not stored", error, "conversation_commit");
+        return { ok: false, why: why(error) };
+      }
+      return { ok: true, seq: Number(data) };
+    },
+
+    async fetch(conversationId, deviceId, afterSeq, limit) {
+      const { data, error } = await client.rpc("mls_messages_fetch", {
+        _conversation_id: conversationId,
+        _device_id: deviceId,
+        _after_seq: afterSeq,
+        _limit: limit,
+      });
+      if (error) {
+        warn("Messages fetch failed", error, "mls_messages_fetch");
+        return null;
+      }
+      type Raw = { id: string; seq: number; sender_device_id: string | null; content_type: string; epoch: number; ciphertext: unknown; created_at: string };
+      return ((data ?? []) as Raw[]).flatMap((r) => {
+        const bytes = fromBytea(r.ciphertext);
+        if (!bytes || !ROW_TYPES.has(r.content_type)) return [];
+        return [
+          {
+            id: r.id,
+            seq: Number(r.seq),
+            senderDeviceId: r.sender_device_id,
+            type: r.content_type as ServerRow["type"],
+            epoch: Number(r.epoch),
+            bytes,
+            at: r.created_at,
+          },
+        ];
+      });
+    },
+
+    async pendingChanges(orgId, conversationId) {
+      const { data, error } = await client
+        .from("conversation_pending_changes")
+        .select("id, change, profile_id, device_id")
+        .eq("org_id", orgId)
+        .eq("conversation_id", conversationId)
+        .order("created_at")
+        .order("id");
+      if (error) {
+        warn("Pending changes read failed", error, "conversation_pending_changes");
+        return null;
+      }
+      type Raw = { id: string; change: string; profile_id: string; device_id: string | null };
+      return ((data ?? []) as Raw[]).flatMap((r) =>
+        r.change === "add" || r.change === "remove"
+          ? [{ id: r.id, change: r.change, profileId: r.profile_id, deviceId: r.device_id }]
+          : [],
+      );
+    },
+
+    async profiles(orgId, ids) {
+      const found = new Map<string, ChatPerson>();
+      if (ids.length === 0) return found;
+      const { data, error } = await client.from("profiles_directory").select(NAME_COLUMNS).eq("org_id", orgId).in("id", ids);
+      if (error) {
+        warn("Conversation names read failed", error, "profiles_directory");
+        return null;
+      }
+      for (const row of (data ?? []) as unknown as NameRow[]) found.set(row.id, person(row));
+      return found;
+    },
+
+    async messageable(orgId, profileId) {
+      const mine = await client.from("group_members").select("group_id").eq("org_id", orgId).eq("profile_id", profileId);
+      if (mine.error) {
+        warn("Own groups read failed", mine.error, "group_members");
+        return null;
+      }
+      const groupIds = ((mine.data ?? []) as { group_id: string }[]).map((g) => g.group_id);
+      if (groupIds.length === 0) return [];
+      const theirs = await client.from("group_members").select("profile_id").eq("org_id", orgId).in("group_id", groupIds);
+      if (theirs.error) {
+        warn("Group members read failed", theirs.error, "group_members");
+        return null;
+      }
+      const ids = [...new Set(((theirs.data ?? []) as { profile_id: string }[]).map((m) => m.profile_id))].filter(
+        (id) => id !== profileId,
+      );
+      if (ids.length === 0) return [];
+      // The server decides again when a conversation starts; this is only who to offer.
+      const { data, error } = await client
+        .from("profiles_directory")
+        .select(NAME_COLUMNS)
+        .eq("org_id", orgId)
+        .eq("has_login", true)
+        .in("role", ["member", "admin"])
+        .in("id", ids)
+        .order("last_name")
+        .order("first_name")
+        .order("id");
+      if (error) {
+        warn("People to message read failed", error, "profiles_directory");
+        return null;
+      }
+      return ((data ?? []) as unknown as NameRow[]).map(person);
+    },
+
+    subscribe(profileId, onRows) {
+      let stopped = false;
+      const channel = client
+        .channel(`messages:${profileId}`, { config: { private: true } })
+        .on("broadcast", { event: "rows" }, (message: { payload?: { conversation_id?: unknown } }) => {
+          const id = message.payload?.conversation_id;
+          if (!stopped && typeof id === "string") onRows(id);
+        });
+      // A private topic is joined with the member's own token.
+      void client.realtime
+        .setAuth()
+        .then(() => {
+          if (!stopped) channel.subscribe();
+        })
+        .catch((error: unknown) => warn("Live messages not joined", error, "realtime"));
+      return () => {
+        stopped = true;
+        void client.removeChannel(channel);
+      };
+    },
+  };
+}

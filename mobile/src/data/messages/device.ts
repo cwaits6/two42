@@ -1,0 +1,138 @@
+import { logWarn } from "@/log";
+
+import type { MessageFiles } from "./files";
+import { identityOf } from "./identity";
+import { MESSAGES_ROUTE, type MessagesServer } from "./server";
+
+/** A device the MLS module has open; the number means nothing outside it. */
+export type Handle = number;
+
+export type Processed = {
+  kind: "application" | "commit" | "proposal" | "removed" | "own";
+  epoch: bigint;
+  senderIdentity: Uint8Array;
+  plaintext: Uint8Array;
+};
+
+/** The calls of `modules/two42-mls` that Messages makes. */
+export type Mls = {
+  createStoreKey(): Promise<Uint8Array>;
+  createDevice(identity: Uint8Array, store: { path: string; key: Uint8Array }): Promise<Handle>;
+  openDevice(store: { path: string; key: Uint8Array }): Promise<Handle>;
+  closeDevice(device: Handle): Promise<void>;
+  devicePublicKey(device: Handle): Promise<Uint8Array>;
+  createKeyPackages(device: Handle, count: number): Promise<Uint8Array[]>;
+  createGroup(device: Handle, groupId: Uint8Array): Promise<void>;
+  addMembers(device: Handle, groupId: Uint8Array, keyPackages: readonly Uint8Array[]): Promise<{ commit: Uint8Array; welcome: Uint8Array }>;
+  removeMembers(device: Handle, groupId: Uint8Array, identities: readonly Uint8Array[]): Promise<{ commit: Uint8Array }>;
+  mergePendingCommit(device: Handle, groupId: Uint8Array, commit: Uint8Array): Promise<bigint>;
+  clearPendingCommit(device: Handle, groupId: Uint8Array, commit: Uint8Array | null): Promise<void>;
+  joinFromWelcome(device: Handle, welcome: Uint8Array): Promise<Uint8Array>;
+  encrypt(device: Handle, groupId: Uint8Array, plaintext: Uint8Array): Promise<Uint8Array>;
+  processMessage(device: Handle, groupId: Uint8Array, message: Uint8Array): Promise<Processed>;
+  groupMembers(device: Handle, groupId: Uint8Array): Promise<Uint8Array[]>;
+  saveState(name: string, bytes: Uint8Array): Promise<void>;
+  loadState(name: string): Promise<Uint8Array | null>;
+  deleteState(name: string): Promise<void>;
+};
+
+/** The module's failure code, and nothing else of the error. */
+export function mlsCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : "unknown";
+}
+
+export type OpenDevice = { handle: Handle; deviceId: string };
+
+/** A first upload, and what a top-up brings the supply back to. The server holds at most 100 unclaimed. */
+export const KEY_PACKAGE_BATCH = 50;
+/** Under this many left, the phone uploads more. */
+export const KEY_PACKAGE_LOW = 20;
+
+/** Where the store's key is kept in the keychain: one per person. */
+export function storeKeyName(profileId: string): string {
+  return `msg-${profileId}`;
+}
+
+function warn(what: string, error: unknown, step: string): void {
+  logWarn(what, { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step });
+}
+
+/**
+ * Opens this phone's device for the person, making it the first time: its
+ * id, the key of its store, its credential, its registration and a batch of
+ * key packages. Each step leaves a record the next run picks up from, so a
+ * phone that stopped midway finishes rather than starting a second device.
+ *
+ * A key with no files is a reinstalled app: iOS keeps the keychain and
+ * deletes the files. The old device can never be opened again, so the key is
+ * deleted and the phone registers as a new device.
+ *
+ * Null when the phone couldn't be made ready; the same call can be made again.
+ */
+export async function openOrCreateDevice(
+  profileId: string,
+  deps: { mls: Mls; files: MessageFiles; server: MessagesServer; newId: () => string },
+): Promise<OpenDevice | null> {
+  const { mls, files, server } = deps;
+  const keyName = storeKeyName(profileId);
+  try {
+    await files.prepare();
+    let record = await files.device();
+    let key = await mls.loadState(keyName);
+    const stored = await files.storeExists();
+
+    if (record && key && stored) {
+      try {
+        const handle = await mls.openDevice({ path: files.storePath(), key });
+        return await ready(handle, record);
+      } catch (error) {
+        if (mlsCode(error) !== "invalid_state") throw error;
+        // A store that will not open has no way back: its keys are in it.
+        warn("Messages store would not open", error, "open_device");
+      }
+    }
+
+    if (!record || !key || stored) {
+      // Anything short of a record, a key and no store yet is a device that can't be finished.
+      if (record?.registered) await server.removeDevice(record.deviceId);
+      await files.wipe();
+      await mls.deleteState(keyName);
+      await files.prepare();
+      record = { deviceId: deps.newId(), registered: false };
+      await files.saveDevice(record);
+      key = await mls.createStoreKey();
+      await mls.saveState(keyName, key);
+    }
+
+    const handle = await mls.createDevice(identityOf(profileId, record.deviceId), { path: files.storePath(), key });
+    return await ready(handle, record);
+  } catch (error) {
+    warn("Messages setup failed", error, "device_setup");
+    return null;
+  }
+
+  async function ready(handle: Handle, record: { deviceId: string; registered: boolean }): Promise<OpenDevice | null> {
+    if (!record.registered) {
+      const registered =
+        (await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle))) &&
+        (await server.uploadKeyPackages(record.deviceId, await mls.createKeyPackages(handle, KEY_PACKAGE_BATCH)));
+      if (!registered) {
+        await mls.closeDevice(handle);
+        return null;
+      }
+      await files.saveDevice({ deviceId: record.deviceId, registered: true });
+    } else {
+      // Asked again on each open, so a phone the server forgot is known to it again.
+      await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle));
+      await topUp(handle, record.deviceId);
+    }
+    return { handle, deviceId: record.deviceId };
+  }
+
+  async function topUp(handle: Handle, deviceId: string): Promise<void> {
+    const left = await server.keyPackagesRemaining(deviceId);
+    if (left === null || left >= KEY_PACKAGE_LOW) return;
+    await server.uploadKeyPackages(deviceId, await mls.createKeyPackages(handle, KEY_PACKAGE_BATCH - left));
+  }
+}

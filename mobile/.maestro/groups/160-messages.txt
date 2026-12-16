@@ -1,0 +1,6 @@
+# The Messages list, a conversation with a send, a retry and a reaction, a chat
+# and its details, New message, and Message on a Directory entry.
+full|messages-member|messages.yaml|member
+pr|messages-leader|messages.yaml|leader
+full|messages-church-admin|messages.yaml|admin
+dark

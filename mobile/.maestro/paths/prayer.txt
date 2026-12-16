@@ -1,1 +1,2 @@
 prayer|mobile/src/data/prayerBoard*
+prayer|mobile/src/app/(member)/g/*/group/prayer/*

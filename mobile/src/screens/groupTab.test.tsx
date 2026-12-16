@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
-import Group, { opensGroupSettings, settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
+import Group, { opensGroupSettings, prayerDetail, settingsDetail } from "@/app/(member)/g/[groupId]/group/index";
 import ProfileMenu from "@/app/(member)/profile/index";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -19,15 +19,18 @@ jest.mock("expo-router", () => {
     useFocusEffect: () => {},
   };
 });
+// The image exists at 2x and 3x only, which Metro resolves and Jest does not.
+jest.mock("../../assets/tabs/prayer.png", () => 1, { virtual: true });
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/services", () => ({
-  backend: { waitingJoinRequests: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), churchRequestsWaiting: jest.fn() },
+  backend: { waitingJoinRequests: jest.fn(), newPrayerCount: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), churchRequestsWaiting: jest.fn() },
 }));
 jest.mock("@/shared/openWeb", () => ({ HELP_URL: "https://docs.two42.io", openWeb: jest.fn() }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer }));
 
 const waiting = jest.mocked(backend.waitingJoinRequests);
+const newPrayers = jest.mocked(backend.newPrayerCount);
 const servingOffered = jest.mocked(backend.servingOffered);
 const supperClubEnabled = jest.mocked(backend.supperClubEnabled);
 
@@ -65,6 +68,7 @@ async function renderGroup(role: Viewer["role"], isLeader: boolean) {
 beforeEach(() => {
   jest.clearAllMocks();
   waiting.mockResolvedValue(0);
+  newPrayers.mockResolvedValue(0);
   servingOffered.mockResolvedValue(false);
   supperClubEnabled.mockResolvedValue(false);
 });
@@ -73,7 +77,7 @@ describe("the Group tab", () => {
   it("shows a member the group's pages under its name, and nothing of their own account", async () => {
     await renderGroup("member", false);
     expect(screen.getByText("GROUP A")).toBeTruthy();
-    expect(rows()).toEqual(["Announcements", "Lessons", "Give", "About"]);
+    expect(rows()).toEqual(["Prayer", "Announcements", "Lessons", "Give", "About"]);
     expect(screen.queryByText("LEADER")).toBeNull();
     expect(waiting).not.toHaveBeenCalled();
   });
@@ -99,7 +103,7 @@ describe("the Group tab", () => {
     supperClubEnabled.mockResolvedValue(true);
     await renderGroup("member", false);
     await screen.findByLabelText("Serving");
-    expect(rows()).toEqual(["Announcements", "Lessons", "Serving", "Supper club", "Give", "About"]);
+    expect(rows()).toEqual(["Prayer", "Announcements", "Lessons", "Serving", "Supper club", "Give", "About"]);
     expect(supperClubEnabled).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
     await fireEvent.press(screen.getByTestId("group-serving"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving");
@@ -112,6 +116,22 @@ describe("the Group tab", () => {
     await renderGroup("member", false);
     await screen.findByLabelText("Supper club");
     expect(rows()).not.toContain("Serving");
+  });
+
+  it("opens Prayer from its first row, with the number of new requests", async () => {
+    newPrayers.mockResolvedValue(2);
+    await renderGroup("member", false);
+    expect(await screen.findByLabelText("Prayer, 2 new")).toBeTruthy();
+    expect(newPrayers).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
+    await fireEvent.press(screen.getByTestId("group-prayer"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/group/prayer");
+  });
+
+  it("keeps the Prayer row, with no number, when the requests couldn't be counted", async () => {
+    newPrayers.mockResolvedValue(null);
+    await renderGroup("member", false);
+    await waitFor(() => expect(newPrayers).toHaveBeenCalled());
+    expect(rows()[0]).toBe("Prayer");
   });
 
   it("opens Announcements in the app", async () => {
@@ -148,6 +168,16 @@ describe("settingsDetail", () => {
     [1, "1 waiting"],
   ])("for %s waiting says %s", (count, text) => {
     expect(settingsDetail(count)).toBe(text);
+  });
+});
+
+describe("prayerDetail", () => {
+  it.each([
+    [0, null],
+    [null, null],
+    [3, "3 new"],
+  ])("for %s new says %s", (count, text) => {
+    expect(prayerDetail(count)).toBe(text);
   });
 });
 

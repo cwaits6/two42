@@ -21,6 +21,7 @@ import { TabHeader } from "@/screens/TabHeader";
 import { GroupRoster, GroupsView, rosterPeople } from "@/screens/GroupsView";
 import { managedGroup, PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
+import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
 import { scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { saveContact } from "@/screens/saveContact";
@@ -66,6 +67,7 @@ export default function Directory() {
   const [gender, setGender] = useState<GenderFilter>("all");
   const chosenFilter = useStore(directoryFilter);
   const router = useRouter();
+  const messagePerson = useMessagePerson();
   const { state, controls, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
   // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
   // again each minute, on return, and on a pull to refresh; it changes only when the day does.
@@ -356,6 +358,7 @@ export default function Directory() {
                     controls={controls}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveContact}
+                    onMessage={messagePerson(openPerson.id)}
                   />
                 </DetailPane>
               ) : openHousehold ? (

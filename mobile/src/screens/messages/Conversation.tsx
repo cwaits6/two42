@@ -1,0 +1,277 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View, type FlatListInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import type { ChatMessage, ChatPerson, ConversationView, OpenConversation } from "@/data/messages/types";
+import { DELETED_MEMBER } from "@/data/messages/types";
+import type { Viewer } from "@/data/types";
+import { useStore } from "@/shared/store";
+import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
+import { Icon } from "@/ui/Icon";
+import { pageStyles } from "@/ui/Screen";
+import { Text } from "@/ui/Text";
+
+import { Composer } from "./Composer";
+import { notJoinedLine } from "./listRows";
+import { MessageActions } from "./MessageActions";
+import { MessageBubble } from "./MessageBubble";
+import { personById } from "./people";
+import { buildTimeline, timeLabel } from "./timeline";
+
+// The system's navigation bar, which content scrolls under; an upside-down list takes no automatic inset for it.
+const HEADER_BAR = 44;
+const AT_END_OFFSET = 40;
+
+/** "Typing…" in a direct message; the first names in a chat. */
+export function typingLine(view: Pick<ConversationView, "kind" | "typing">): string | null {
+  if (view.typing.length === 0) return null;
+  if (view.kind === "direct") return "Typing…";
+  if (view.typing.length === 1) return `${view.typing[0]} is typing…`;
+  return `${view.typing.slice(0, -1).join(", ")} and ${view.typing[view.typing.length - 1]} are typing…`;
+}
+
+function senderName(people: readonly ChatPerson[], message: ChatMessage): string {
+  if (message.mine) return "You";
+  return personById(people, message.senderId)?.name ?? DELETED_MEMBER;
+}
+
+/** The lines at the very top of a conversation, shown once everything older is on screen. */
+function TopLines({ view }: { view: ConversationView }) {
+  return (
+    <View style={styles.topLines}>
+      <View style={styles.system} testID="conversation-encrypted">
+        <Icon name="lock" size={12} tintColor={colors.muted} />
+        <Text variant="caption" color={colors.muted}>
+          Messages are end-to-end encrypted
+        </Text>
+      </View>
+      {view.joinedLate ? (
+        <Text variant="caption" color={colors.muted} style={styles.center}>
+          Messages before you joined aren’t shown
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function Conversation({ viewer, conversation }: { viewer: Viewer; conversation: OpenConversation }) {
+  const view = useStore(conversation);
+  const insets = useSafeAreaInsets();
+  const list = useRef<FlatListInstance>(null);
+  // Held from when the conversation opened, so the line stays while the person reads past it.
+  const [openedUnread] = useState(view.firstUnreadId);
+  const [now] = useState(() => new Date());
+  const [heldId, setHeldId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [reacting, setReacting] = useState(false);
+  const retried = useRef(new Set<string>());
+  const atEnd = useRef(true);
+  const focused = useRef(false);
+
+  const zone = viewer.timeZone;
+  // Newest first, because the list is drawn upside down to rest at its end.
+  const items = useMemo(
+    () => buildTimeline(view.messages, { zone, now, firstUnreadId: openedUnread }).reverse(),
+    [view.messages, zone, now, openedUnread],
+  );
+  const held = heldId ? (view.messages.find((m) => m.id === heldId) ?? null) : null;
+  const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
+
+  const readIfAtEnd = useCallback(() => {
+    if (atEnd.current && focused.current) conversation.markRead();
+  }, [conversation]);
+
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      readIfAtEnd();
+      return () => {
+        focused.current = false;
+      };
+    }, [readIfAtEnd]),
+  );
+  const newest = view.messages[view.messages.length - 1]?.id;
+  useEffect(() => {
+    readIfAtEnd();
+  }, [newest, readIfAtEnd]);
+
+  // A message is sent again once per tap: the guard lifts when it is seen to have left Not sent.
+  useEffect(
+    () =>
+      conversation.subscribe(() => {
+        for (const id of retried.current) {
+          if (conversation.get().messages.find((m) => m.id === id)?.status !== "failed") retried.current.delete(id);
+        }
+      }),
+    [conversation],
+  );
+
+  const unreadIndex = openedUnread ? items.findIndex((item) => item.kind === "new") : -1;
+  const scrolledToUnread = useRef(false);
+  function showUnread() {
+    if (scrolledToUnread.current || unreadIndex < 0) return;
+    scrolledToUnread.current = true;
+    atEnd.current = unreadIndex < 3;
+    list.current?.scrollToIndex({ index: unreadIndex, viewPosition: 0.5, animated: false });
+  }
+
+  function retry(id: string) {
+    if (retried.current.has(id)) return;
+    retried.current.add(id);
+    conversation.retry(id);
+  }
+
+  async function react(messageId: string, emoji: string) {
+    setReacting(true);
+    const result = await conversation.react(messageId, emoji).catch(() => ({ ok: false as const, message: "Couldn’t save your reaction. Try again." }));
+    setReacting(false);
+    if (!result.ok) Alert.alert("Reaction not saved", result.message);
+    return result;
+  }
+
+  async function send(text: string, mentions: string[]) {
+    if (!editing) {
+      conversation.send(text, mentions);
+      list.current?.scrollToOffset({ offset: 0, animated: true });
+      return;
+    }
+    setEditingId(null);
+    const result = await conversation.edit(editing.id, text, mentions);
+    if (!result.ok) Alert.alert("Message not changed", result.message);
+  }
+
+  async function remove(id: string) {
+    setHeldId(null);
+    const result = await conversation.remove(id);
+    if (!result.ok) Alert.alert("Message not deleted", result.message);
+  }
+
+  const typing = typingLine(view);
+
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={pageStyles.page}>
+      <FlatList
+        ref={list}
+        inverted
+        style={styles.list}
+        contentContainerStyle={styles.content}
+        data={items}
+        keyExtractor={(item) => item.key}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        onLayout={showUnread}
+        onScrollToIndexFailed={({ averageItemLength, index }) => {
+          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+        }}
+        onScroll={(event) => {
+          const wasAtEnd = atEnd.current;
+          atEnd.current = event.nativeEvent.contentOffset.y <= AT_END_OFFSET;
+          if (atEnd.current && !wasAtEnd) readIfAtEnd();
+        }}
+        scrollEventThrottle={100}
+        onEndReached={() => {
+          if (view.hasOlder) void conversation.loadOlder();
+        }}
+        onEndReachedThreshold={0.4}
+        ListEmptyComponent={
+          view.notJoinedFor ? (
+            // Drawn upside down with the list, so turned back over.
+            <View style={styles.empty}>
+              <Text variant="body" color={colors.muted} style={styles.center}>
+                {notJoinedLine(view.notJoinedFor)}
+              </Text>
+            </View>
+          ) : undefined
+        }
+        ListFooterComponent={
+          <View style={{ paddingTop: insets.top + HEADER_BAR }}>{view.hasOlder ? null : <TopLines view={view} />}</View>
+        }
+        renderItem={({ item }) => {
+          if (item.kind === "day") {
+            return (
+              <Text variant="label" color={colors.subtle} style={styles.divider} accessibilityRole="header">
+                {item.label}
+              </Text>
+            );
+          }
+          if (item.kind === "new") {
+            return (
+              <Text variant="label" color={colors.clayText} style={styles.divider} testID="conversation-new">
+                New messages
+              </Text>
+            );
+          }
+          const { message } = item;
+          return (
+            <View>
+              {item.time ? (
+                <Text variant="caption" color={colors.muted} style={styles.time}>
+                  {item.time}
+                </Text>
+              ) : null}
+              <MessageBubble
+                message={message}
+                senderName={senderName(view.people, message)}
+                showSender={view.kind === "chat" && item.startsRun}
+                time={timeLabel(message.at, zone)}
+                mentionable={view.people}
+                waitingFor={view.waitingFor}
+                seen={view.kind === "direct" && view.seenId === message.id}
+                onLongPress={() => setHeldId(message.id)}
+                onRetry={() => retry(message.id)}
+                onReact={(emoji) => void react(message.id, emoji)}
+              />
+            </View>
+          );
+        }}
+      />
+      {typing ? (
+        <Text variant="caption" color={colors.muted} style={styles.typing} accessibilityLiveRegion="polite" testID="conversation-typing">
+          {typing}
+        </Text>
+      ) : null}
+      <View style={{ paddingBottom: Math.max(insets.bottom, space.sm) }}>
+        <View style={styles.readable}>
+          <Composer
+            key={editing?.id ?? "new"}
+            people={view.people}
+            editing={editing ? { text: editing.text } : null}
+            onSend={(text, mentions) => void send(text, mentions)}
+            onCancelEdit={() => setEditingId(null)}
+            onTyping={() => conversation.typing()}
+          />
+        </View>
+      </View>
+      <MessageActions
+        message={held}
+        viewerId={viewer.userId}
+        busy={reacting}
+        onReact={async (emoji) => {
+          const result = await react(held!.id, emoji);
+          if (result.ok) setHeldId(null);
+          return result;
+        }}
+        onEdit={() => {
+          setEditingId(heldId);
+          setHeldId(null);
+        }}
+        onDelete={() => (heldId ? void remove(heldId) : undefined)}
+        onClose={() => setHeldId(null)}
+      />
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { flex: 1 },
+  content: { paddingHorizontal: space.lg, paddingVertical: space.sm, width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center" },
+  readable: { width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center" },
+  topLines: { alignItems: "center", gap: space.xs, paddingVertical: space.lg },
+  system: { flexDirection: "row", alignItems: "center", gap: space.xs },
+  center: { textAlign: "center" },
+  divider: { textAlign: "center", paddingVertical: space.md },
+  time: { textAlign: "center", paddingTop: space.sm, paddingBottom: space.xs },
+  typing: { paddingHorizontal: space.xl, paddingTop: space.xs },
+  empty: { paddingVertical: space.xxl, paddingHorizontal: space.lg },
+});

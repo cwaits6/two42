@@ -1,6 +1,6 @@
 # two42 for iPhone
 
-The member app: Home, Calendar, Prayer, Directory and Group for the groups a
+The member app: Home, Calendar, Messages, Directory and Group for the groups a
 member belongs to. It is an Expo (React Native) app that talks to the same
 Supabase backend as the web app, signed in as the member, so row-level
 security decides what it can read. Group settings, church admin and operator
@@ -714,12 +714,12 @@ To add an icon:
 `src/ui/iconUse.test.ts` fails a toolbar or tab that names a symbol itself,
 which lint can't see because the router takes those names with no import.
 
-The Prayer tab's icon is a drawn image (below), the same on both platforms.
+The Group tab's Prayer row uses a drawn image (below), the same on both platforms.
 
 ## Drawn images
 
 `scripts/app-images.swift` draws the images no SF Symbol gives as is: the
-Prayer tab's praying hands without sparkles (`assets/tabs/`, template PNGs at
+Prayer row's praying hands without sparkles (`assets/tabs/`, template PNGs at
 @2x and @3x from `hands.sparkles` and `hands.sparkles.fill` with palette colors
 black and clear, the sparkles being the symbol's second layer) and the demo
 backend's two stand-in photos. To draw them again, on a Mac:

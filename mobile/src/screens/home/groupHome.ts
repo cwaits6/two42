@@ -511,7 +511,7 @@ export function newTiles(
         at: p.answered_at,
         body: p.body,
         name: p.is_anonymous ? null : prayerAuthorLabel(p),
-        open: { app: `/g/${groupId}/prayer` },
+        open: { app: `/g/${groupId}/group/prayer`, anchored: true },
       }),
     ),
     ...joinedTiles(roster, people, cutoff, ctx),

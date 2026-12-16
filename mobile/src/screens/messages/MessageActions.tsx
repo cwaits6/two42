@@ -1,0 +1,84 @@
+import { Alert, Modal, Pressable, StyleSheet, View } from "react-native";
+
+import type { WriteResult } from "@/data/backend";
+import type { ChatMessage } from "@/data/messages/types";
+import { colors, radius, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { ReactionRow } from "@/ui/reactions/ReactionRow";
+import { Text } from "@/ui/Text";
+
+/**
+ * What press and hold on a message opens: the quick reactions with + for any
+ * emoji and, on the viewer's own message, Edit and Delete.
+ */
+export function MessageActions({
+  message,
+  viewerId,
+  busy,
+  onReact,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  /** The message held; null keeps the sheet closed. */
+  message: ChatMessage | null;
+  viewerId: string;
+  busy: boolean;
+  onReact: (emoji: string) => Promise<WriteResult>;
+  onEdit: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const own = !!message && message.mine && !message.deleted;
+  // An edit or a delete names a row the server has; one still on its way has none yet.
+  const settled = message?.status === "sent";
+  return (
+    <Modal visible={!!message} transparent animationType="fade" onRequestClose={onClose} accessibilityViewIsModal>
+      {message ? (
+        <View style={styles.fill}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.backdrop} testID="message-actions-close" />
+          <View style={styles.sheet} testID="message-actions">
+            <Text variant="callout" color={colors.subtle} numberOfLines={2}>
+              {message.text}
+            </Text>
+            <ReactionRow tallies={message.reactions} personId={viewerId} busy={busy} onToggle={onReact} />
+            {own ? (
+              <View style={styles.buttons}>
+                <Button kind="secondary" label="Edit" disabled={!settled} onPress={onEdit} style={styles.button} testID="message-edit" />
+                <Button
+                  kind="danger"
+                  label="Delete"
+                  disabled={!settled}
+                  onPress={() =>
+                    Alert.alert("Delete this message?", "It is deleted for everyone in the conversation.", [
+                      { text: "Cancel", style: "cancel" },
+                      { text: "Delete", style: "destructive", onPress: onDelete },
+                    ])
+                  }
+                  style={styles.button}
+                  testID="message-delete"
+                />
+              </View>
+            ) : null}
+            <Button kind="plain" label="Close" onPress={onClose} />
+          </View>
+        </View>
+      ) : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, justifyContent: "flex-end" },
+  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
+  sheet: {
+    gap: space.lg,
+    padding: space.xl,
+    paddingBottom: space.xxl,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    backgroundColor: colors.paper,
+  },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  button: { flexGrow: 1 },
+});

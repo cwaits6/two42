@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 import { createAccount } from "@/auth/account";
+import { forgetMessagesOnSignOut } from "@/auth/forgetMessages";
 import { forgetOnSignOut } from "@/auth/forgetOnSignOut";
 import { createSessionStore } from "@/auth/session";
 import { DEMO_MODE, RESET_REDIRECT } from "@/config";
@@ -30,7 +31,13 @@ export const pushDevices = created.push;
 
 export const session = createSessionStore(backend.auth, {
   redirectTo: RESET_REDIRECT,
-  beforeSignOut: () => unregisterThisDevice(pushDevices),
+  beforeSignOut: async () => {
+    const stopped = await unregisterThisDevice(pushDevices);
+    // While still signed in, so the server forgets this phone's Messages device too.
+    const state = session.get();
+    if (state.status === "signedIn") await backend.forgetMessages(state.userId).catch(() => undefined);
+    return stopped;
+  },
   forgetDevice: forgetThisDevice,
 });
 
@@ -47,3 +54,5 @@ export const activeGroup = createActiveGroupStore({
 });
 
 forgetOnSignOut(session, activeGroup);
+
+forgetMessagesOnSignOut(session, (profileId) => backend.forgetMessages(profileId));

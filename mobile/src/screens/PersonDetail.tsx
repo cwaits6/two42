@@ -72,6 +72,7 @@ export function PersonDetail({
   controls,
   onEdit,
   onSaveContact,
+  onMessage,
 }: {
   person: DirectoryPerson;
   household: DirectoryHouseholdFull | null;
@@ -80,6 +81,8 @@ export function PersonDetail({
   controls: LiveControls | null;
   onEdit?: () => void;
   onSaveContact?: (person: DirectoryPerson) => void;
+  /** Starts a direct message with them; left out when the viewer can't message this person. */
+  onMessage?: () => void;
 }) {
   const mobile = person.phone_mobile;
   const callable = mobile ?? person.phone_home ?? person.phone_work;
@@ -138,6 +141,7 @@ export function PersonDetail({
       ) : null}
 
       <View style={styles.actions}>
+        {onMessage ? <Button label="Message" onPress={onMessage} style={styles.action} testID="person-message" /> : null}
         {callable ? <Button kind="secondary" label="Call" onPress={call(callable)} style={styles.action} /> : null}
         {mobile ? (
           <Button kind="secondary" label="Text" onPress={() => Linking.openURL(`sms:${dialable(mobile)}`)} style={styles.action} />

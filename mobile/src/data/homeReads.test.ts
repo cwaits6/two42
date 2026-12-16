@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ReadError } from "./backend";
-import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts, type HomeSources } from "./homeReads";
+import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readNewPrayerCount, readOpenPrayerCounts, type HomeSources } from "./homeReads";
 import type { DirectoryHouseholdFull, DirectoryPerson, PrayerWallRow, Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1", timeZone: "America/New_York" } as Viewer;
@@ -356,6 +356,28 @@ describe("readOpenPrayerCounts", () => {
     });
     const failing = stubClient(() => ({ data: null, error: { code: "500" } }));
     await expect(readOpenPrayerCounts(failing.client, viewer, ["a"])).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
+describe("readNewPrayerCount", () => {
+  it("counts the group's open requests of the last 14 days in the database, never reading their text", async () => {
+    const { client, chains } = stubClient(() => ({ data: null, count: 3 }));
+    expect(await readNewPrayerCount(client, viewer, "a", new Date("2026-03-15T00:00:00.000Z"))).toBe(3);
+    expect(chains[0]).toEqual({
+      table: "prayer_wall",
+      calls: [
+        ["select", "id", { count: "exact", head: true }],
+        ["eq", "org_id", "o1"],
+        ["eq", "group_id", "a"],
+        ["eq", "is_answered", false],
+        ["gte", "created_at", "2026-03-01T00:00:00.000Z"],
+      ],
+    });
+  });
+
+  it("is null when the count failed, so the row shows no number", async () => {
+    const failing = stubClient(() => ({ data: null, error: { code: "500" } }));
+    expect(await readNewPrayerCount(failing.client, viewer, "a")).toBeNull();
   });
 });
 

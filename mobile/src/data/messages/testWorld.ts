@@ -1,0 +1,431 @@
+import type { Viewer } from "@/data/types";
+
+import type { Mls, Processed } from "./device";
+import { memoryFolder } from "./files";
+import { createMessages, type Foreground } from "./index";
+import type { Claimed, Listed, MessagesServer, PendingChange, ServerRow, Stored } from "./server";
+import type { ChatPerson } from "./types";
+
+// A server and an MLS module for unit tests. The server keeps the rules of the
+// real one that the engine leans on: one ordered log per conversation, a send
+// or a commit refused unless made in the current epoch, a welcome returned
+// only to its device, key packages handed out once, and changes queued once a
+// conversation has its first commit. The module keeps the state machine of the
+// real one (stage, then merge or clear; a message opens once) with no
+// cryptography: a "ciphertext" is a tagged envelope the test can tell from
+// plaintext only by its tag.
+
+const enc = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const dec = (bytes: Uint8Array): Record<string, unknown> => JSON.parse(new TextDecoder().decode(bytes));
+const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+export class FakeMlsError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+type Group = { epoch: number; members: string[]; staged: { commit: string; members: string[] } | null };
+type Device = { identity: string; groups: Map<string, Group>; opened: Set<string>; open: boolean };
+
+/** `onStore` is told the path of each store file made, as the real module makes a file there. */
+export function fakeMls(onStore: (path: string) => void = () => undefined) {
+  const stores = new Map<string, Device>();
+  const handles: Device[] = [];
+  const keychain = new Map<string, Uint8Array>();
+  let nonce = 0;
+
+  const device = (handle: number) => {
+    const d = handles[handle];
+    if (!d?.open) throw new FakeMlsError("unknown_device");
+    return d;
+  };
+  const group = (handle: number, groupId: Uint8Array) => {
+    const g = device(handle).groups.get(text(groupId));
+    if (!g) throw new FakeMlsError("unknown_group");
+    return g;
+  };
+
+  const mls: Mls = {
+    createStoreKey: async () => new Uint8Array(32).fill(7),
+    async createDevice(identity, store) {
+      if (stores.has(store.path)) throw new FakeMlsError("store_exists");
+      const d: Device = { identity: text(identity), groups: new Map(), opened: new Set(), open: true };
+      stores.set(store.path, d);
+      onStore(store.path);
+      return handles.push(d) - 1;
+    },
+    async openDevice(store) {
+      const d = stores.get(store.path);
+      if (!d) throw new FakeMlsError("invalid_state");
+      if (d.open) throw new FakeMlsError("store_in_use");
+      d.open = true;
+      return handles.push(d) - 1;
+    },
+    async closeDevice(handle) {
+      device(handle).open = false;
+    },
+    devicePublicKey: async (handle) => enc({ key: device(handle).identity }),
+    async createKeyPackages(handle, count) {
+      const { identity } = device(handle);
+      return Array.from({ length: count }, () => enc({ kp: identity, n: (nonce += 1) }));
+    },
+    async createGroup(handle, groupId) {
+      const d = device(handle);
+      if (d.groups.has(text(groupId))) throw new FakeMlsError("group_exists");
+      d.groups.set(text(groupId), { epoch: 0, members: [d.identity], staged: null });
+    },
+    async addMembers(handle, groupId, keyPackages) {
+      const g = group(handle, groupId);
+      if (g.staged) throw new FakeMlsError("pending_commit");
+      const added = keyPackages.map((kp) => dec(kp).kp as string);
+      const members = [...g.members, ...added];
+      const commit = enc({ t: "commit", gid: text(groupId), from: g.epoch, members, n: (nonce += 1) });
+      g.staged = { commit: text(commit), members };
+      return { commit, welcome: enc({ t: "welcome", gid: text(groupId), epoch: g.epoch + 1, members, n: nonce }) };
+    },
+    async removeMembers(handle, groupId, identities) {
+      const g = group(handle, groupId);
+      if (g.staged) throw new FakeMlsError("pending_commit");
+      const out = new Set(identities.map(text));
+      const members = g.members.filter((m) => !out.has(m));
+      const commit = enc({ t: "commit", gid: text(groupId), from: g.epoch, members, n: (nonce += 1) });
+      g.staged = { commit: text(commit), members };
+      return { commit };
+    },
+    async mergePendingCommit(handle, groupId, commit) {
+      const g = group(handle, groupId);
+      if (g.staged?.commit !== text(commit)) throw new FakeMlsError("no_pending_commit");
+      g.members = g.staged.members;
+      g.staged = null;
+      g.epoch += 1;
+      return BigInt(g.epoch);
+    },
+    async clearPendingCommit(handle, groupId, commit) {
+      const g = group(handle, groupId);
+      if (commit === null || g.staged?.commit === text(commit)) g.staged = null;
+    },
+    async joinFromWelcome(handle, welcome) {
+      const d = device(handle);
+      const w = dec(welcome);
+      if (w.t !== "welcome" || !(w.members as string[]).includes(d.identity)) throw new FakeMlsError("invalid_welcome");
+      const existing = d.groups.get(w.gid as string);
+      if (existing?.members.includes(d.identity)) throw new FakeMlsError("group_exists");
+      d.groups.set(w.gid as string, { epoch: w.epoch as number, members: w.members as string[], staged: null });
+      return new TextEncoder().encode(w.gid as string);
+    },
+    async encrypt(handle, groupId, plaintext) {
+      const d = device(handle);
+      const g = group(handle, groupId);
+      if (g.staged) throw new FakeMlsError("pending_commit");
+      return enc({ t: "sealed", gid: text(groupId), epoch: g.epoch, from: d.identity, body: Array.from(plaintext), n: (nonce += 1) });
+    },
+    async processMessage(handle, groupId, message): Promise<Processed> {
+      const d = device(handle);
+      const g = group(handle, groupId);
+      const m = dec(message);
+      const none = new Uint8Array();
+      if (m.gid !== text(groupId)) throw new FakeMlsError("invalid_message");
+      if (m.t === "commit") {
+        if (m.from !== g.epoch) throw new FakeMlsError("invalid_message");
+        const own = g.staged?.commit === text(message);
+        g.staged = null;
+        g.members = m.members as string[];
+        g.epoch += 1;
+        if (!g.members.includes(d.identity)) {
+          d.groups.delete(text(groupId));
+          return { kind: "removed", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
+        }
+        return { kind: own ? "own" : "commit", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
+      }
+      if (m.t !== "sealed" || m.epoch !== g.epoch) throw new FakeMlsError("invalid_message");
+      if (m.from === d.identity) return { kind: "own", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
+      // A message opens once.
+      if (d.opened.has(String(m.n))) throw new FakeMlsError("invalid_message");
+      d.opened.add(String(m.n));
+      return {
+        kind: "application",
+        epoch: BigInt(g.epoch),
+        senderIdentity: new TextEncoder().encode(m.from as string),
+        plaintext: new Uint8Array(m.body as number[]),
+      };
+    },
+    groupMembers: async (handle, groupId) => group(handle, groupId).members.map((m) => new TextEncoder().encode(m)),
+    async saveState(name, bytes) {
+      keychain.set(name, bytes);
+    },
+    loadState: async (name) => keychain.get(name) ?? null,
+    async deleteState(name) {
+      keychain.delete(name);
+    },
+  };
+  return { mls, keychain, stores };
+}
+
+type Conversation = {
+  id: string;
+  kind: "direct" | "chat";
+  createdBy: string;
+  members: Set<string>;
+  epoch: number;
+  rows: (ServerRow & { recipient: string | null })[];
+  pending: PendingChange[];
+};
+
+/** One church's Messages tables, shared by every phone in a test. */
+export function fakeChurch(people: Record<string, { first: string; last: string }>) {
+  const conversations = new Map<string, Conversation>();
+  const devices = new Map<string, { profileId: string; key: Uint8Array; packages: Uint8Array[] }>();
+  const topics = new Map<string, Set<(conversationId: string) => void>>();
+  let ids = 0;
+  const calls: string[] = [];
+  const newId = () => `c0000000-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`;
+
+  function tell(c: Conversation) {
+    for (const member of c.members) for (const listener of topics.get(member) ?? []) listener(c.id);
+  }
+
+  function store(c: Conversation, row: Omit<ServerRow, "seq" | "at"> & { recipient: string | null }): number {
+    const seq = (c.rows[c.rows.length - 1]?.seq ?? 0) + 1;
+    c.rows.push({ ...row, seq, at: new Date(Date.UTC(2026, 11, 16, 12, 0, seq)).toISOString() });
+    return seq;
+  }
+
+  /** The server as one signed-in member's phone reaches it. `online.value = false` drops every call. */
+  function serverFor(profileId: string) {
+    const online = { value: true };
+    /** Stores what was sent and then loses the answer, once. */
+    const loseNextAnswer = { value: false };
+    const mine = (c: Conversation | undefined): c is Conversation => !!c && c.members.has(profileId);
+    const server: MessagesServer = {
+      enabled: async () => online.value,
+      async list() {
+        if (!online.value) return null;
+        return [...conversations.values()].filter(mine).map(
+          (c): Listed => ({ id: c.id, kind: c.kind, epoch: c.epoch, lastSeq: c.rows[c.rows.length - 1]?.seq ?? 0, createdBy: c.createdBy }),
+        );
+      },
+      async people(id) {
+        const c = conversations.get(id);
+        return online.value && mine(c) ? [...c.members] : null;
+      },
+      async startDirect(other) {
+        if (!online.value || !people[other]) return null;
+        const existing = [...conversations.values()].find((c) => c.kind === "direct" && c.members.has(other) && c.members.has(profileId));
+        if (existing) return existing.id;
+        const id = newId();
+        conversations.set(id, { id, kind: "direct", createdBy: profileId, members: new Set([profileId, other]), epoch: 0, rows: [], pending: [] });
+        return id;
+      },
+      async startChat(memberIds) {
+        if (!online.value) return null;
+        const id = newId();
+        conversations.set(id, { id, kind: "chat", createdBy: profileId, members: new Set([profileId, ...memberIds]), epoch: 0, rows: [], pending: [] });
+        return id;
+      },
+      async leave(id) {
+        const c = conversations.get(id);
+        if (!online.value || !mine(c)) return false;
+        c.members.delete(profileId);
+        if (c.epoch > 0) c.pending.push({ id: newId(), change: "remove", profileId, deviceId: null });
+        return true;
+      },
+      async registerDevice(deviceId, key) {
+        if (!online.value) return false;
+        calls.push("device_register");
+        if (devices.has(deviceId)) return devices.get(deviceId)!.profileId === profileId;
+        devices.set(deviceId, { profileId, key, packages: [] });
+        for (const c of conversations.values()) {
+          if (c.members.has(profileId) && c.epoch > 0) c.pending.push({ id: newId(), change: "add", profileId, deviceId });
+        }
+        return true;
+      },
+      async removeDevice(deviceId) {
+        if (!online.value || devices.get(deviceId)?.profileId !== profileId) return;
+        devices.delete(deviceId);
+        for (const c of conversations.values()) {
+          if (c.members.has(profileId) && c.epoch > 0) c.pending.push({ id: newId(), change: "remove", profileId, deviceId });
+        }
+      },
+      async uploadKeyPackages(deviceId, keyPackages) {
+        const d = devices.get(deviceId);
+        if (!online.value || d?.profileId !== profileId) return false;
+        d.packages.push(...keyPackages);
+        return true;
+      },
+      async keyPackagesRemaining(deviceId) {
+        return online.value ? (devices.get(deviceId)?.packages.length ?? 0) : null;
+      },
+      async ownDeviceIds() {
+        return online.value ? [...devices].filter(([, d]) => d.profileId === profileId).map(([id]) => id) : null;
+      },
+      async claim(id, person, deviceId) {
+        const c = conversations.get(id);
+        if (!online.value || !mine(c) || !c.members.has(person)) return null;
+        calls.push("key_packages_claim");
+        const out: Claimed[] = [];
+        for (const [dId, d] of devices) {
+          if (d.profileId !== person || (deviceId && dId !== deviceId)) continue;
+          const keyPackage = d.packages.shift();
+          if (keyPackage) out.push({ deviceId: dId, keyPackage });
+        }
+        return out;
+      },
+      async send(id, deviceId, epoch, ciphertext, rowId): Promise<Stored> {
+        const c = conversations.get(id);
+        if (!online.value) return { ok: false, why: "failed" };
+        if (!mine(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
+        const existing = rowId ? c.rows.find((r) => r.id === rowId) : undefined;
+        if (existing) return { ok: true, seq: existing.seq };
+        if (epoch !== c.epoch) return { ok: false, why: "epoch" };
+        const seq = store(c, { id: rowId ?? newId(), senderDeviceId: deviceId, type: "application", epoch, bytes: ciphertext, recipient: null });
+        tell(c);
+        if (loseNextAnswer.value) {
+          loseNextAnswer.value = false;
+          return { ok: false, why: "failed" };
+        }
+        return { ok: true, seq };
+      },
+      async commit(id, deviceId, epoch, commit, welcomeDeviceIds, welcome, settles): Promise<Stored> {
+        const c = conversations.get(id);
+        if (!online.value) return { ok: false, why: "failed" };
+        if (!mine(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
+        if (epoch !== c.epoch) return { ok: false, why: "epoch" };
+        const seq = store(c, { id: newId(), senderDeviceId: deviceId, type: "commit", epoch, bytes: commit, recipient: null });
+        for (const to of welcomeDeviceIds) {
+          store(c, { id: newId(), senderDeviceId: deviceId, type: "welcome", epoch: epoch + 1, bytes: welcome!, recipient: to });
+        }
+        if (c.epoch === 0) {
+          for (const [dId, d] of devices) {
+            if (dId !== deviceId && !welcomeDeviceIds.includes(dId) && c.members.has(d.profileId)) {
+              c.pending.push({ id: newId(), change: "add", profileId: d.profileId, deviceId: dId });
+            }
+          }
+        }
+        c.epoch = epoch + 1;
+        c.pending = c.pending.filter((p) => !settles.includes(p.id));
+        tell(c);
+        if (loseNextAnswer.value) {
+          loseNextAnswer.value = false;
+          return { ok: false, why: "failed" };
+        }
+        return { ok: true, seq };
+      },
+      async fetch(id, deviceId, afterSeq, limit) {
+        const c = conversations.get(id);
+        if (!online.value || !mine(c)) return null;
+        return c.rows.filter((r) => r.seq > afterSeq && (r.type !== "welcome" || r.recipient === deviceId)).slice(0, limit);
+      },
+      async pendingChanges(_org, id) {
+        const c = conversations.get(id);
+        return online.value && mine(c) ? [...c.pending] : null;
+      },
+      async profiles(_org, wanted) {
+        if (!online.value) return null;
+        const found = new Map<string, ChatPerson>();
+        for (const id of wanted) {
+          const p = people[id];
+          if (p) found.set(id, { id, name: `${p.first} ${p.last}`, firstName: p.first, photo: null, deleted: false });
+        }
+        return found;
+      },
+      async messageable() {
+        return online.value
+          ? Object.entries(people)
+              .filter(([id]) => id !== profileId)
+              .map(([id, p]) => ({ id, name: `${p.first} ${p.last}`, firstName: p.first, photo: null, deleted: false }))
+          : null;
+      },
+      subscribe(topic, onRows) {
+        const listeners = topics.get(topic) ?? new Set();
+        topics.set(topic, listeners);
+        listeners.add(onRows);
+        return () => listeners.delete(onRows);
+      },
+    };
+    return { server, online, loseNextAnswer };
+  }
+
+  return { conversations, devices, topics, calls, people, serverFor, deleteAccount: (id: string) => delete people[id] };
+}
+
+export type Church = ReturnType<typeof fakeChurch>;
+
+/** One phone: its own MLS module, keychain and folder, signed in as one member. */
+export function phone(church: Church, profileId: string, seed: number) {
+  const folder = memoryFolder();
+  const { mls, keychain, stores } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
+  const { server, online, loseNextAnswer } = church.serverFor(profileId);
+  let ids = 0;
+  let active = true;
+  const listeners = new Set<(active: boolean) => void>();
+  const foreground: Foreground = {
+    active: () => active,
+    listen(onChange) {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+  };
+  const clock = { now: new Date(Date.UTC(2026, 11, 16, 12, 0, 0)) };
+  const timers: { run: () => void; at: number }[] = [];
+  const viewer = {
+    userId: profileId,
+    orgId: "0f000000-0000-4000-8000-000000000001",
+    role: "member",
+    setupCompleted: true,
+    firstName: church.people[profileId]?.first ?? null,
+    preferredName: null,
+    lastName: church.people[profileId]?.last ?? null,
+    suffix: null,
+    timeZone: "America/New_York",
+    churchName: "Sample Church",
+  } as Viewer;
+  const start = () =>
+    createMessages({
+      server,
+      mls,
+      folder,
+      foreground,
+      newId: () => `${String(seed).padStart(8, "0")}-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
+      now: () => clock.now,
+      later: (run, ms) => {
+        const timer = { run, at: clock.now.getTime() + ms };
+        timers.push(timer);
+        return () => void timers.splice(timers.indexOf(timer), 1);
+      },
+    });
+  return {
+    viewer,
+    mls,
+    keychain,
+    stores,
+    folder,
+    online,
+    loseNextAnswer,
+    clock,
+    /** A new app process on the same phone: the folder, keychain and MLS store stay. */
+    restart() {
+      for (const d of stores.values()) d.open = false;
+      return start();
+    },
+    start,
+    setActive(next: boolean) {
+      active = next;
+      for (const listener of listeners) listener(next);
+    },
+    advance(ms: number) {
+      clock.now = new Date(clock.now.getTime() + ms);
+      for (const timer of [...timers]) {
+        if (timer.at <= clock.now.getTime()) {
+          timers.splice(timers.indexOf(timer), 1);
+          timer.run();
+        }
+      }
+    },
+  };
+}
+
+/** Lets every queued step of every phone finish. */
+export async function settled(): Promise<void> {
+  for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+}

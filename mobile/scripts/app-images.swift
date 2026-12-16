@@ -1,5 +1,5 @@
 // Draws the images the app bundles that no SF Symbol gives as is:
-//   assets/tabs/prayer*.png   the Prayer tab's praying hands, without the sparkles
+//   assets/tabs/prayer*.png   Prayer's praying hands, without the sparkles
 //   assets/demo/person-*.png  stand-in photos for the demo backend's people
 // Run from mobile/ on a Mac (no Simulator needed): swift scripts/app-images.swift
 import AppKit

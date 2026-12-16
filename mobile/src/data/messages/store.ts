@@ -1,0 +1,316 @@
+import type { ReactionInUse } from "@/shared/reactionUsage";
+
+import type { Body } from "./content";
+import type { ChatMessage, MessageStatus } from "./types";
+
+/** A message as this phone keeps it. `seq` is the server's number once it is stored there. */
+export type StoredMessage = {
+  id: string;
+  sender: string;
+  text: string;
+  mentions: string[];
+  at: string;
+  seq: number | null;
+  edited: boolean;
+  deleted: boolean;
+  status: MessageStatus;
+  /** Who reacted with each emoji, oldest first. */
+  reactions: Record<string, string[]>;
+};
+
+/** Where this phone stands in the conversation's MLS group. */
+export type GroupState = {
+  /** The group's id as text; null while this phone is in no group for the conversation. */
+  groupId: string | null;
+  epoch: number;
+  /** A commit this phone staged and has not heard the server's answer for. */
+  staged: boolean;
+};
+
+export const NO_GROUP: GroupState = { groupId: null, epoch: 0, staged: false };
+
+/**
+ * Everything this phone keeps for one conversation: one file. Opened messages
+ * live only here, since a message opens once and the server holds ciphertext.
+ */
+export type ConversationFile = {
+  v: 1;
+  kind: "direct" | "chat";
+  /** Sent messages by sequence number, then those not stored on the server yet, oldest first. */
+  messages: StoredMessage[];
+  /** The newest server row this phone has dealt with. */
+  cursor: number;
+  /** The conversation's epoch on the server, as far as this phone has seen. 0 until its first commit. */
+  serverEpoch: number;
+  /** The newest row the viewer has read. */
+  readSeq: number;
+  group: GroupState;
+  /** Rows were stored before this phone held keys, so it can't open them. */
+  joinedLate: boolean;
+  name: string | null;
+  /** A chat name the others haven't been sent yet: one the viewer chose, or the current one after people were added. */
+  nameToSend: string | null;
+  /** The newest message each other person has seen, by their id. */
+  seen: Record<string, string>;
+  /** The message the viewer last told the others they had seen. */
+  seenSent: string | null;
+  /** Rows that would not open. A count only: nothing of a row is kept. */
+  unopened: number;
+  firstSeenAt: string;
+};
+
+export function emptyConversation(kind: "direct" | "chat", now: string): ConversationFile {
+  return {
+    v: 1,
+    kind,
+    messages: [],
+    cursor: 0,
+    serverEpoch: 0,
+    readSeq: 0,
+    group: { ...NO_GROUP },
+    joinedLate: false,
+    name: null,
+    nameToSend: null,
+    seen: {},
+    seenSent: null,
+    unopened: 0,
+    firstSeenAt: now,
+  };
+}
+
+function isMessage(value: unknown): value is StoredMessage {
+  if (typeof value !== "object" || value === null) return false;
+  const m = value as Partial<StoredMessage>;
+  return (
+    typeof m.id === "string" &&
+    typeof m.sender === "string" &&
+    typeof m.text === "string" &&
+    Array.isArray(m.mentions) &&
+    typeof m.at === "string" &&
+    (m.seq === null || typeof m.seq === "number") &&
+    typeof m.status === "string" &&
+    typeof m.reactions === "object" &&
+    m.reactions !== null
+  );
+}
+
+/** A saved file, or null when it is not one this version wrote. */
+export function parseConversation(raw: string | null): ConversationFile | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const f = parsed as Partial<ConversationFile>;
+  if (
+    f.v !== 1 ||
+    (f.kind !== "direct" && f.kind !== "chat") ||
+    !Array.isArray(f.messages) ||
+    !f.messages.every(isMessage) ||
+    typeof f.cursor !== "number" ||
+    typeof f.readSeq !== "number" ||
+    typeof f.group !== "object" ||
+    f.group === null ||
+    typeof f.firstSeenAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    v: 1,
+    kind: f.kind,
+    messages: f.messages,
+    cursor: f.cursor,
+    serverEpoch: typeof f.serverEpoch === "number" ? f.serverEpoch : 0,
+    readSeq: f.readSeq,
+    group: {
+      groupId: typeof f.group.groupId === "string" ? f.group.groupId : null,
+      epoch: typeof f.group.epoch === "number" ? f.group.epoch : 0,
+      staged: f.group.staged === true,
+    },
+    joinedLate: f.joinedLate === true,
+    name: typeof f.name === "string" ? f.name : null,
+    nameToSend: typeof f.nameToSend === "string" ? f.nameToSend : null,
+    seen: typeof f.seen === "object" && f.seen !== null ? f.seen : {},
+    seenSent: typeof f.seenSent === "string" ? f.seenSent : null,
+    unopened: typeof f.unopened === "number" ? f.unopened : 0,
+    firstSeenAt: f.firstSeenAt,
+  };
+}
+
+function place(messages: StoredMessage[], message: StoredMessage): void {
+  if (message.seq === null) {
+    messages.push(message);
+    return;
+  }
+  let at = messages.length;
+  while (at > 0) {
+    const before = messages[at - 1];
+    if (before.seq !== null && before.seq < message.seq) break;
+    at -= 1;
+  }
+  messages.splice(at, 0, message);
+}
+
+/** Where an opened row came from. `sender` is a person's id. */
+export type Origin = { id: string; sender: string; at: string; seq: number | null };
+
+/**
+ * Applies one opened body. An edit, a delete or a reaction counts only from
+ * someone entitled to it: a message is changed by its sender alone. Returns
+ * whether anything a screen shows changed.
+ */
+export function applyBody(file: ConversationFile, origin: Origin, body: Body): boolean {
+  const target = "target" in body ? file.messages.find((m) => m.id === body.target) : undefined;
+  switch (body.k) {
+    case "text": {
+      if (file.messages.some((m) => m.id === origin.id)) return false;
+      place(file.messages, {
+        id: origin.id,
+        sender: origin.sender,
+        text: body.text,
+        mentions: body.mentions,
+        at: origin.at,
+        seq: origin.seq,
+        edited: false,
+        deleted: false,
+        status: "sent",
+        reactions: {},
+      });
+      return true;
+    }
+    case "edit":
+      if (!target || target.sender !== origin.sender || target.deleted) return false;
+      target.text = body.text;
+      target.mentions = body.mentions;
+      target.edited = true;
+      return true;
+    case "delete":
+      if (!target || target.sender !== origin.sender || target.deleted) return false;
+      target.text = "";
+      target.mentions = [];
+      target.deleted = true;
+      target.reactions = {};
+      return true;
+    case "reaction": {
+      if (!target || target.deleted) return false;
+      const who = target.reactions[body.emoji] ?? [];
+      const has = who.includes(origin.sender);
+      if (has === body.on) return false;
+      const next = body.on ? [...who, origin.sender] : who.filter((id) => id !== origin.sender);
+      if (next.length > 0) target.reactions[body.emoji] = next;
+      else delete target.reactions[body.emoji];
+      return true;
+    }
+    case "seen":
+      if (!target || file.seen[origin.sender] === body.target) return false;
+      file.seen[origin.sender] = body.target;
+      return true;
+    case "name":
+      if (file.kind !== "chat" || file.name === body.name) return false;
+      file.name = body.name;
+      return true;
+    case "typing":
+      return false;
+  }
+}
+
+/** The viewer's own message, shown before the server has it. */
+export function addOwn(file: ConversationFile, id: string, sender: string, text: string, mentions: string[], at: string): void {
+  file.messages.push({ id, sender, text, mentions, at, seq: null, edited: false, deleted: false, status: "sending", reactions: {} });
+}
+
+export function setStatus(file: ConversationFile, id: string, status: MessageStatus): boolean {
+  const message = file.messages.find((m) => m.id === id);
+  if (!message || message.seq !== null || message.status === status) return false;
+  message.status = status;
+  return true;
+}
+
+/** The server stored the viewer's message under this number. */
+export function markSent(file: ConversationFile, id: string, seq: number, at: string | null): boolean {
+  const index = file.messages.findIndex((m) => m.id === id);
+  if (index < 0 || file.messages[index].seq !== null) return false;
+  const [message] = file.messages.splice(index, 1);
+  message.seq = seq;
+  message.status = "sent";
+  if (at) message.at = at;
+  place(file.messages, message);
+  return true;
+}
+
+/** The viewer's messages still to send, oldest first. A failed one waits for its own retry. */
+export function unsent(file: ConversationFile): StoredMessage[] {
+  return file.messages.filter((m) => m.seq === null && (m.status === "sending" || m.status === "waiting"));
+}
+
+function isUnread(file: ConversationFile, message: StoredMessage, selfId: string): boolean {
+  return message.seq !== null && message.seq > file.readSeq && message.sender !== selfId && !message.deleted;
+}
+
+/** Worked out here: the server's newest sequence number also counts reactions, Seen and commits. */
+export function unreadCount(file: ConversationFile, selfId: string): number {
+  return file.messages.filter((m) => isUnread(file, m, selfId)).length;
+}
+
+export function firstUnreadId(file: ConversationFile, selfId: string): string | null {
+  return file.messages.find((m) => isUnread(file, m, selfId))?.id ?? null;
+}
+
+/** Marks everything read. Returns the newest message from someone else, to tell them it was seen. */
+export function markAllRead(file: ConversationFile, selfId: string): { changed: boolean; newestOther: string | null } {
+  let newest = file.readSeq;
+  let newestOther: string | null = null;
+  for (const m of file.messages) {
+    if (m.seq === null) continue;
+    newest = Math.max(newest, m.seq);
+    if (m.sender !== selfId) newestOther = m.id;
+  }
+  const changed = newest !== file.readSeq;
+  file.readSeq = newest;
+  return { changed, newestOther };
+}
+
+/** In a direct message: the viewer's newest message at or before what the other person has seen. */
+export function seenId(file: ConversationFile, selfId: string): string | null {
+  if (file.kind !== "direct") return null;
+  let upTo = 0;
+  for (const [person, target] of Object.entries(file.seen)) {
+    if (person === selfId) continue;
+    const seq = file.messages.find((m) => m.id === target)?.seq ?? 0;
+    upTo = Math.max(upTo, seq);
+  }
+  let found: string | null = null;
+  for (const m of file.messages) {
+    if (m.seq !== null && m.seq <= upTo && m.sender === selfId && !m.deleted) found = m.id;
+  }
+  return found;
+}
+
+export function newest(file: ConversationFile): StoredMessage | null {
+  return file.messages[file.messages.length - 1] ?? null;
+}
+
+/** A stored message as a screen shows it. `nameOf` gives "You" for the viewer. */
+export function toChatMessage(message: StoredMessage, selfId: string, nameOf: (id: string) => string): ChatMessage {
+  const reactions: ReactionInUse[] = Object.entries(message.reactions).map(([emoji, who]) => ({
+    emoji,
+    count: who.length,
+    mine: who.includes(selfId),
+    names: who.map(nameOf),
+  }));
+  return {
+    id: message.id,
+    senderId: message.sender,
+    mine: message.sender === selfId,
+    text: message.text,
+    mentions: message.mentions,
+    at: message.at,
+    edited: message.edited,
+    deleted: message.deleted,
+    status: message.status,
+    reactions,
+  };
+}

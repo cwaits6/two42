@@ -1,0 +1,429 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Alert } from "react-native";
+
+import type { ChatMessage, ChatPerson, ConversationRow, ConversationView, OpenConversation } from "@/data/messages/types";
+import type { GroupMembership, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { backend } from "@/services";
+import { DEFAULT_REACTIONS } from "@/shared/reactionUsage";
+import { createStore } from "@/shared/store";
+
+import { ChatDetails } from "./ChatDetails";
+import { Conversation, typingLine } from "./Conversation";
+import { MessageActions } from "./MessageActions";
+import { MessagesList } from "./MessagesList";
+import { NewMessage } from "./NewMessage";
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+
+jest.mock("expo-router", () => {
+  const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, {
+    Button: ({ children, onPress, disabled }: { children?: string; onPress?: () => void; disabled?: boolean }) => {
+      const { Pressable, Text } = jest.requireActual("react-native");
+      return children ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`header ${children}`} disabled={disabled} onPress={onPress}>
+          <Text>{children}</Text>
+        </Pressable>
+      ) : null;
+    },
+    View: () => null,
+  });
+  return {
+    Stack: { Screen: () => null, Toolbar, SearchBar: () => null },
+    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(run, [run]),
+  };
+});
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock("@/ui/Avatar", () => ({ Avatar: () => null }));
+jest.mock("@/ui/Icon", () => ({ Icon: () => null }));
+jest.mock("@/ui/reactions/reactionUsage", () => ({
+  reactionUsage: {
+    held: () => null,
+    heldSkinTone: () => null,
+    load: async () => ["❤️", "👍", "😂", "🙏", "😮", "😢"],
+    skinTone: async () => 0,
+    record: jest.fn(async () => {}),
+  },
+}));
+jest.mock("@/services", () => ({
+  backend: {
+    setUpMessages: jest.fn(),
+    conversations: jest.fn(),
+    messageablePeople: jest.fn(),
+    startDirect: jest.fn(),
+    startChat: jest.fn(),
+    leaveChat: jest.fn(),
+  },
+}));
+
+const setUp = jest.mocked(backend.setUpMessages);
+const conversations = jest.mocked(backend.conversations);
+const messageable = jest.mocked(backend.messageablePeople);
+const startDirect = jest.mocked(backend.startDirect);
+const startChat = jest.mocked(backend.startChat);
+const leaveChat = jest.mocked(backend.leaveChat);
+
+const viewer: Viewer = {
+  userId: "me",
+  orgId: "o1",
+  role: "member",
+  setupCompleted: true,
+  firstName: "Henry",
+  preferredName: null,
+  lastName: "Mockingham",
+  suffix: null,
+  timeZone: "America/Chicago",
+  churchName: "Sample Organization",
+};
+const group: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+
+const person = (id: string, name: string, deleted = false): ChatPerson => ({ id, name, firstName: name.split(" ")[0], photo: null, deleted });
+const ann = person("ann", "Ann Lee");
+const bo = person("bo", "Bo Reyes");
+
+const row = (more: Partial<ConversationRow>): ConversationRow => ({
+  id: "c1",
+  kind: "direct",
+  title: "Ann Lee",
+  people: [ann],
+  preview: "See you there",
+  at: new Date().toISOString(),
+  unread: 0,
+  notJoinedFor: null,
+  ...more,
+});
+
+const message = (id: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
+  id,
+  senderId: "ann",
+  mine: false,
+  text: `text ${id}`,
+  mentions: [],
+  at: "2026-03-05T15:00:00Z",
+  edited: false,
+  deleted: false,
+  status: "sent",
+  reactions: [],
+  ...more,
+});
+
+const view = (more: Partial<ConversationView> = {}): ConversationView => ({
+  id: "c1",
+  kind: "direct",
+  title: "Ann Lee",
+  name: null,
+  people: [ann],
+  messages: [],
+  hasOlder: false,
+  firstUnreadId: null,
+  joinedLate: false,
+  waitingFor: null,
+  notJoinedFor: null,
+  seenId: null,
+  typing: [],
+  ...more,
+});
+
+function open(initial: ConversationView) {
+  const store = createStore(initial);
+  const conversation = {
+    get: store.get,
+    subscribe: store.subscribe,
+    loadOlder: jest.fn(async () => {}),
+    send: jest.fn(),
+    retry: jest.fn(),
+    edit: jest.fn(async () => ({ ok: true as const })),
+    remove: jest.fn(async () => ({ ok: true as const })),
+    react: jest.fn(async () => ({ ok: true as const })),
+    markRead: jest.fn(),
+    typing: jest.fn(),
+    close: jest.fn(),
+  } satisfies OpenConversation;
+  return { conversation, set: store.set };
+}
+
+const inGroup = (children: React.ReactNode) => <GroupContext.Provider value={{ viewer, group }}>{children}</GroupContext.Provider>;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  setUp.mockResolvedValue({ ok: true });
+});
+
+describe("the Messages list", () => {
+  it("sets this phone up, then lists each conversation with its newest message and unread count", async () => {
+    conversations.mockResolvedValue([row({ unread: 2 }), row({ id: "c2", kind: "chat", title: "Meal train", people: [ann, bo], preview: "Bo: I have Wednesday." })]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+    expect(setUp).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("See you there")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getByText("Meal train")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("messages-row-c2"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c2");
+  });
+
+  it("says whose phone a conversation waits on while this phone isn't in it", async () => {
+    conversations.mockResolvedValue([row({ preview: null, notJoinedFor: "Ann" })]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Messages will appear when Ann is next in the app")).toBeTruthy();
+  });
+
+  it("offers New message when there are no conversations", async () => {
+    conversations.mockResolvedValue([]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("No messages yet.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("New message"));
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/new");
+  });
+
+  it("reads no conversations when this phone couldn't be set up, and tries again on request", async () => {
+    setUp.mockResolvedValueOnce({ ok: false, message: "Couldn’t set up Messages on this phone." });
+    conversations.mockResolvedValue([]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Couldn’t set up Messages on this phone.")).toBeTruthy();
+    expect(conversations).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("No messages yet.")).toBeTruthy();
+    expect(setUp).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a conversation", () => {
+  it("says once, at the top, that messages are end-to-end encrypted", async () => {
+    const { conversation } = open(view({ messages: [message("m1"), message("m2")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getAllByText("Messages are end-to-end encrypted")).toHaveLength(1);
+    expect(screen.queryByText("Messages before you joined aren’t shown")).toBeNull();
+  });
+
+  it("keeps the encrypted line back until the oldest messages are on screen", async () => {
+    const { conversation } = open(view({ messages: [message("m1")], hasOlder: true }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.queryByText("Messages are end-to-end encrypted")).toBeNull();
+  });
+
+  it("says earlier messages aren't shown on a phone that joined late", async () => {
+    const { conversation } = open(view({ messages: [message("m1")], joinedLate: true }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Messages before you joined aren’t shown")).toBeTruthy();
+  });
+
+  it("says whose phone it waits on while this phone isn't in the conversation", async () => {
+    const { conversation } = open(view({ notJoinedFor: "Ann" }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Messages will appear when Ann is next in the app")).toBeTruthy();
+  });
+
+  it("shows Sending…, the wait for the other phone, and Seen under the viewer's own messages", async () => {
+    const { conversation } = open(
+      view({
+        waitingFor: "Ann",
+        seenId: "m1",
+        messages: [
+          message("m1", { mine: true, senderId: "me" }),
+          message("m2", { mine: true, senderId: "me", status: "sending" }),
+          message("m3", { mine: true, senderId: "me", status: "waiting" }),
+        ],
+      }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Sending…")).toBeTruthy();
+    expect(screen.getByText("Waiting for Ann to open Messages")).toBeTruthy();
+    expect(screen.getAllByText("Seen")).toHaveLength(1);
+  });
+
+  it("sends a failed message again once per tap on Not sent", async () => {
+    const { conversation, set } = open(view({ messages: [message("m1", { mine: true, senderId: "me", status: "failed" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByText("Not sent. Tap to try again"));
+    await fireEvent.press(screen.getByText("Not sent. Tap to try again"));
+    expect(conversation.retry).toHaveBeenCalledTimes(1);
+    expect(conversation.retry).toHaveBeenCalledWith("m1");
+
+    await act(async () => set(view({ messages: [message("m1", { mine: true, senderId: "me", status: "sending" })] })));
+    await act(async () => set(view({ messages: [message("m1", { mine: true, senderId: "me", status: "failed" })] })));
+    await fireEvent.press(screen.getByText("Not sent. Tap to try again"));
+    expect(conversation.retry).toHaveBeenCalledTimes(2);
+  });
+
+  it("names a sender whose account is gone Deleted member, in a chat", async () => {
+    const { conversation } = open(view({ kind: "chat", title: "Meal train", name: "Meal train", people: [ann], messages: [message("m1", { senderId: "gone" }), message("m2")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Deleted member")).toBeTruthy();
+    expect(screen.getByText("Ann Lee")).toBeTruthy();
+  });
+
+  it("shows a deleted message as Message deleted and an edited one as Edited", async () => {
+    const { conversation } = open(view({ messages: [message("m1", { deleted: true, text: "" }), message("m2", { edited: true })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Message deleted")).toBeTruthy();
+    expect(screen.getByText("Edited")).toBeTruthy();
+  });
+
+  it("sends what is typed with the people it mentions, and tells the others the viewer is typing", async () => {
+    const { conversation } = open(view({ messages: [message("m1")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByTestId("composer-send").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(screen.getByTestId("composer-input"), "Thanks @Ann Lee ");
+    expect(conversation.typing).toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("composer-send"));
+    expect(conversation.send).toHaveBeenCalledWith("Thanks @Ann Lee", ["ann"]);
+  });
+
+  it("offers the conversation's people for an open @ and puts the chosen name in the text", async () => {
+    const { conversation } = open(view({ kind: "chat", title: "Meal train", people: [ann, bo], messages: [] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.changeText(screen.getByTestId("composer-input"), "@bo");
+    await fireEvent.press(screen.getByLabelText("Mention Bo Reyes"));
+    expect(screen.getByTestId("composer-input").props.value).toBe("@Bo Reyes ");
+  });
+
+  it("marks the conversation read when it opens at its end, and again when a message arrives", async () => {
+    const { conversation, set } = open(view({ messages: [message("m1")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(conversation.markRead).toHaveBeenCalled();
+    conversation.markRead.mockClear();
+    await act(async () => set(view({ messages: [message("m1"), message("m2")] })));
+    expect(conversation.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the reactions on press and hold, and edits the viewer's own message through the text box", async () => {
+    const { conversation } = open(view({ messages: [message("m1", { mine: true, senderId: "me", text: "See you at six" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-m1"), "longPress");
+    expect(screen.getByTestId("message-actions")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("message-edit"));
+    expect(screen.getByText("Editing message")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("composer-input"), "See you at seven");
+    await fireEvent.press(screen.getByTestId("composer-send"));
+    expect(conversation.edit).toHaveBeenCalledWith("m1", "See you at seven", []);
+    expect(conversation.send).not.toHaveBeenCalled();
+  });
+
+  it("words Typing… by who is typing", () => {
+    expect(typingLine({ kind: "direct", typing: [] })).toBeNull();
+    expect(typingLine({ kind: "direct", typing: ["Ann"] })).toBe("Typing…");
+    expect(typingLine({ kind: "chat", typing: ["Ann"] })).toBe("Ann is typing…");
+    expect(typingLine({ kind: "chat", typing: ["Ann", "Bo"] })).toBe("Ann and Bo are typing…");
+  });
+});
+
+describe("press and hold on a message", () => {
+  const actions = (held: ChatMessage, handlers: Partial<Parameters<typeof MessageActions>[0]> = {}) => (
+    <MessageActions
+      message={held}
+      viewerId="me"
+      busy={false}
+      onReact={jest.fn(async () => ({ ok: true as const }))}
+      onEdit={jest.fn()}
+      onDelete={jest.fn()}
+      onClose={jest.fn()}
+      {...handlers}
+    />
+  );
+
+  it("shows six quick reactions and + for any emoji", async () => {
+    const onReact = jest.fn(async () => ({ ok: true as const }));
+    await render(actions(message("m1"), { onReact }));
+    for (const emoji of DEFAULT_REACTIONS) expect(await screen.findByTestId(`reaction-${emoji}`)).toBeTruthy();
+    expect(screen.getByLabelText(/emoji/i)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("reaction-👍"));
+    expect(onReact).toHaveBeenCalledWith("👍");
+  });
+
+  it("offers Edit and Delete on the viewer's own message only", async () => {
+    await render(actions(message("m1")));
+    expect(screen.queryByTestId("message-edit")).toBeNull();
+    expect(screen.queryByTestId("message-delete")).toBeNull();
+  });
+
+  it("deletes the viewer's own message only after the alert is confirmed", async () => {
+    const onDelete = jest.fn();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(actions(message("m1", { mine: true, senderId: "me" }), { onDelete }));
+    await fireEvent.press(screen.getByTestId("message-delete"));
+    expect(onDelete).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0][2]!;
+    buttons.find((button) => button.text === "Delete")!.onPress!();
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+});
+
+describe("New message", () => {
+  beforeEach(() => messageable.mockResolvedValue([ann, bo]));
+
+  it("starts a direct message with the one person chosen", async () => {
+    startDirect.mockResolvedValue({ ok: true, conversationId: "c9" });
+    await render(inGroup(<NewMessage />));
+    await fireEvent.press(await screen.findByTestId("new-message-person-ann"));
+    expect(screen.queryByLabelText("Chat name")).toBeNull();
+    await fireEvent.press(screen.getByTestId("new-message-start"));
+    await screen.findByText("Start message");
+    expect(startDirect).toHaveBeenCalledWith(viewer, "ann");
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c9");
+  });
+
+  it("asks for a name before it starts a chat with several people", async () => {
+    startChat.mockResolvedValue({ ok: true, conversationId: "c10" });
+    await render(inGroup(<NewMessage />));
+    await fireEvent.press(await screen.findByTestId("new-message-person-ann"));
+    await fireEvent.press(screen.getByTestId("new-message-person-bo"));
+    await fireEvent.press(screen.getByTestId("new-message-start"));
+    expect(startChat).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("Chat name"), " Meal train ");
+    await fireEvent.press(screen.getByTestId("new-message-start"));
+    await screen.findByText("Start chat");
+    expect(startChat).toHaveBeenCalledWith(viewer, ["ann", "bo"], "Meal train");
+    expect(startDirect).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c10");
+  });
+
+  it("shows a refusal as it is and stays on the form", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    startDirect.mockResolvedValue({ ok: false, message: "That person can’t be messaged." });
+    await render(inGroup(<NewMessage />));
+    await fireEvent.press(await screen.findByTestId("new-message-person-ann"));
+    await fireEvent.press(screen.getByTestId("new-message-start"));
+    await screen.findByText("Start message");
+    expect(alert).toHaveBeenCalledWith("Message not started", "That person can’t be messaged.");
+    expect(mockBack).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+});
+
+describe("a conversation's details", () => {
+  it("lists the people, a deleted member as such, and says it is end-to-end encrypted", async () => {
+    const { conversation } = open(view({ kind: "chat", title: "Meal train", name: "Meal train", people: [ann, person("gone", "Deleted member", true)] }));
+    await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={jest.fn()} />);
+    expect(screen.getByText("Henry Mockingham (you)")).toBeTruthy();
+    expect(screen.getByText("Ann Lee")).toBeTruthy();
+    expect(screen.getByText("Deleted member")).toBeTruthy();
+    expect(screen.getByText(/^End-to-end encrypted/)).toBeTruthy();
+  });
+
+  it("has no Leave chat in a direct message", async () => {
+    const { conversation } = open(view());
+    await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={jest.fn()} />);
+    expect(screen.queryByTestId("details-leave")).toBeNull();
+  });
+
+  it("leaves a chat only after the alert that says its messages go from this phone", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    leaveChat.mockResolvedValue({ ok: true });
+    const onLeft = jest.fn();
+    const { conversation } = open(view({ kind: "chat", title: "Meal train", name: "Meal train" }));
+    await render(<ChatDetails viewer={viewer} conversation={conversation} onLeft={onLeft} />);
+    await fireEvent.press(screen.getByTestId("details-leave"));
+    expect(leaveChat).not.toHaveBeenCalled();
+    const [title, body, buttons] = alert.mock.calls[0];
+    expect(title).toBe("Leave Meal train?");
+    expect(body).toMatch(/deleted/);
+    await act(async () => buttons!.find((button) => button.text === "Leave chat")!.onPress!());
+    expect(leaveChat).toHaveBeenCalledWith(viewer, "c1");
+    expect(onLeft).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+});

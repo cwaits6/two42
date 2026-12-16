@@ -1,0 +1,86 @@
+import { useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
+
+import type { ConversationView, OpenConversation } from "@/data/messages/types";
+import type { Viewer } from "@/data/types";
+import { backend } from "@/services";
+import { displayName, initials } from "@/shared/names";
+import { useStore } from "@/shared/store";
+import { colors, space } from "@/theme/tokens";
+import { Avatar } from "@/ui/Avatar";
+import { Icon } from "@/ui/Icon";
+import { Row, RowGroup } from "@/ui/Row";
+import { Text } from "@/ui/Text";
+
+import { markMessagesChanged } from "./messagesState";
+import { nameInitials } from "./people";
+
+const LEAVE_FAILED = "Couldn’t leave the chat. Check your connection and try again.";
+
+export function leaveTitle(view: Pick<ConversationView, "name">): string {
+  return view.name ? `Leave ${view.name}?` : "Leave this chat?";
+}
+
+/** Who is in the conversation, that it is encrypted, and Leave chat for a chat. */
+export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; conversation: OpenConversation; onLeft: () => void }) {
+  const view = useStore(conversation);
+  const [leaving, setLeaving] = useState(false);
+  const own = { first_name: viewer.firstName, preferred_name: viewer.preferredName, last_name: viewer.lastName, suffix: viewer.suffix };
+
+  async function leave() {
+    setLeaving(true);
+    const result = await backend.leaveChat(viewer, view.id).catch(() => ({ ok: false as const, message: LEAVE_FAILED }));
+    setLeaving(false);
+    if (!result.ok) {
+      Alert.alert("Still in the chat", result.message);
+      return;
+    }
+    markMessagesChanged();
+    onLeft();
+  }
+
+  return (
+    <View style={styles.stack}>
+      {view.name ? <Text variant="title">{view.name}</Text> : null}
+      <View style={styles.encrypted} testID="details-encrypted">
+        <Icon name="lock" size={16} tintColor={colors.subtle} />
+        <Text variant="callout" color={colors.subtle} style={styles.grow}>
+          End-to-end encrypted. Only the people here can read these messages.
+        </Text>
+      </View>
+      <RowGroup title={view.kind === "chat" ? "Chat members" : "People"}>
+        <Row label={`${displayName(own)} (you)`} leading={<Avatar initials={initials(own)} size={40} photo={viewer.avatarUrl} />} />
+        {view.people.map((person) => (
+          <Row
+            key={person.id}
+            label={person.name}
+            leading={<Avatar initials={person.deleted ? "" : nameInitials(person.name)} size={40} photo={person.photo} />}
+            testID={`details-person-${person.id}`}
+          />
+        ))}
+      </RowGroup>
+      {view.kind === "chat" ? (
+        <RowGroup>
+          <Row
+            label="Leave chat"
+            destructive
+            disabled={leaving}
+            onPress={() =>
+              Alert.alert(leaveTitle(view), "You stop getting its messages, and the ones on this phone are deleted.", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Leave chat", style: "destructive", onPress: () => void leave() },
+              ])
+            }
+            testID="details-leave"
+          />
+        </RowGroup>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: space.lg },
+  encrypted: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  grow: { flex: 1 },
+});

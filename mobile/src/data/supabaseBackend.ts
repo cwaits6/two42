@@ -26,7 +26,7 @@ import {
   setPrayerAnswered,
 } from "./prayerBoard";
 import { readDirectory, readDirectoryGroups, readGroupRoster } from "./directoryReads";
-import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readOpenPrayerCounts } from "./homeReads";
+import { readAnnouncementCounts, readDiscoveryOn, readGroupHome, readNewPrayerCount, readOpenPrayerCounts } from "./homeReads";
 import {
   clearClaimedBirthday,
   hasOpenInvite,
@@ -77,6 +77,7 @@ import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
+import { createSupabaseMessages } from "./messages/supabase";
 import { createSupabaseWebSignIn } from "@/auth/webSignIn";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
@@ -717,6 +718,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     },
     announcementCounts: (viewer, groupIds) => readAnnouncementCounts(client, viewer, groupIds),
     openPrayerCounts: (viewer, groupIds) => readOpenPrayerCounts(client, viewer, groupIds),
+
+    newPrayerCount: (viewer, groupId) => readNewPrayerCount(client, viewer, groupId),
     discoveryOn: (viewer) => readDiscoveryOn(client, viewer),
     give: (viewer, group) => readGive(client, viewer, group),
     findHouseholds: (lastName) => findHouseholds(client, lastName),
@@ -813,5 +816,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseChurchAdmin(client),
     ...createSupabaseChurchHouseholds(client),
     ...createSupabaseChurchSettings(client),
+    ...createSupabaseMessages(client),
   };
 }
