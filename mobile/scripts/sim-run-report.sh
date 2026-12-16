@@ -5,7 +5,9 @@
 # is not filed again, so the watch and the run's own report job can both see
 # the same failure without saying it twice.
 #   run RUN_ID     reports a full run that ended without passing, listing the
-#                  jobs that failed, timed out or were cancelled.
+#                  jobs that failed, timed out or were cancelled. A Mac job
+#                  GitHub never gave a runner is left out: sim-run-retry.sh
+#                  runs it again and reports it after its last attempt.
 #   note KEY       reports the text on standard input under KEY.
 # Needs GH_REPO and ASSIGNEE, and gh signed in (GH_TOKEN in a workflow). With
 # DRY_RUN=1 it prints the gh commands that would write and writes nothing.
@@ -13,6 +15,7 @@
 #        sim-run-report.sh note KEY <BODY
 set -euo pipefail
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 TITLE="An iPhone simulator run failed or never started"
 
 fail_usage() {
@@ -75,16 +78,30 @@ case "${1:-}" in
     [ $# -eq 2 ] || fail_usage "run takes a run id"
     run_id=$2
     run=$(gh api "repos/$GH_REPO/actions/runs/$run_id" \
-      --jq '"\(.html_url)\t\(.event)\t\(.head_sha[0:8])\t\(.head_branch)"')
-    IFS=$'\t' read -r url event sha branch <<<"$run"
+      --jq '"\(.html_url)\t\(.event)\t\(.head_sha[0:8])\t\(.head_branch)\t\(.run_attempt // 1)"')
+    IFS=$'\t' read -r url event sha branch attempt <<<"$run"
     jobs=$(gh api "repos/$GH_REPO/actions/runs/$run_id/jobs" --paginate \
       --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
-        | "- \(.name): \(.conclusion | sub("_"; " "))"')
-    file "run:$run_id:failed" "The full simulator run at $url ($event on $branch, commit $sha) ended without passing.
+        | "\(.id // 0)\t- \(.name): \(.conclusion | sub("_"; " "))"')
+    # A lookup that fails leaves every job in the report.
+    never=$("$HERE/sim-run-retry.sh" --never-started "$run_id") || never=
+    if [ -n "$never" ]; then
+      jobs=$(awk -F'\t' 'NR == FNR { skip[$1] = 1; next } !($1 in skip)' <(echo "$never") <(echo "$jobs"))
+      if [ -z "$jobs" ]; then
+        echo "run $run_id: only Mac jobs GitHub never gave a runner did not pass; the retry reports those"
+        exit 0
+      fi
+    fi
+    jobs=$(cut -f2- <<<"$jobs")
+    # Each attempt gets its own key, or a part sim-run-retry.sh ran again and
+    # that then failed would match the first attempt's report and go unsaid.
+    key="run:$run_id:failed"
+    [ "$attempt" = 1 ] || key="run:$run_id:attempt-$attempt:failed"
+    file "$key" "The full simulator run at $url ($event on $branch, commit $sha) ended without passing.
 
 ${jobs:-No job is marked failed; the run page says what stopped it.}
 
-Each part's log names the flows that failed, and its \`mobile-screenshots-N\` artifact has the screens. A part that was cancelled or timed out can be run again with **Re-run failed jobs** on the run page."
+Each part's log names the flows that failed, and its \`mobile-screenshots-N\` artifact has the screens. A part that timed out, or was cancelled after it started, can be run again with **Re-run failed jobs** on the run page; one GitHub never gave a Mac is run again automatically and reported if that does not help."
     ;;
   note)
     [ $# -eq 2 ] || fail_usage "note takes a key"

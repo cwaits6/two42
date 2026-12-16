@@ -322,6 +322,12 @@ GitHub starts this repository's scheduled runs late, often by many hours, and
 can skip one. A run waiting for a macOS runner is not stuck: GitHub sometimes
 has none free for hours, and a part's time limit starts only when it gets one.
 
+A Mac job GitHub cancels before its first step ran, because no runner took
+it, is run again automatically by `.github/workflows/mac-job-retry.yml`
+(`scripts/sim-run-retry.sh`), up to three attempts a run. If the third
+attempt still gets no Mac, it is reported on the simulator run issue below.
+A job that ran and failed is never run again automatically.
+
 A published release builds for TestFlight only after a full run of the
 release commit has passed, every part and the checks job.
 `mobile-testflight.yml` first looks for one (a nightly or by-hand run of that
