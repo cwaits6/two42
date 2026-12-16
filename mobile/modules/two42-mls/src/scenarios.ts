@@ -3,19 +3,22 @@
 // whole group; the texts are fixed strings, never anything a person typed.
 import {
   addMembers,
+  clearPendingCommit,
   closeDevice,
   createDevice,
   createGroup,
   createKeyPackages,
+  createStoreKey,
   encrypt,
-  exportState,
   groupMembers,
   joinFromWelcome,
+  mergePendingCommit,
   MlsError,
   openDevice,
   processMessage,
   removeMembers,
   type DeviceHandle,
+  type DeviceStore,
 } from "./Two42Mls";
 import { deleteState, loadState, saveState } from "./secureState";
 
@@ -38,12 +41,24 @@ export type Measurements = {
   catchUpMessages: number;
   catchUpMs: number;
   secondDeviceJoinMs: number;
-  stateBytes: number;
-  /** 1 when the state went through the keychain and back, 0 when this build has no keychain. */
+  /** A send and an opened message for a member whose state is an encrypted file. */
+  storedSendMs: number;
+  storedOpenMs: number;
+  /** The store file of one member of the 50-member group. */
+  storeBytes: number;
+  /** 1 when the store key went through the keychain and back, 0 when this build has no keychain. */
   secureStorage: number;
-  saveStateMs: number;
-  loadStateMs: number;
+  saveKeyMs: number;
+  loadKeyMs: number;
 };
+
+/**
+ * `folder` is an empty folder for the scenarios' store files, which the
+ * caller removes afterwards; `sizeOf` reads a file's size there. `noKeychain`
+ * is true only in a build known to have no keychain, where the secure
+ * storage step may report itself unavailable.
+ */
+export type Options = { noKeychain: boolean; folder: string; sizeOf?: (path: string) => number };
 
 export type Report = { passed: boolean; scenarios: ScenarioResult[]; measurements: Partial<Measurements> };
 
@@ -68,6 +83,26 @@ async function keyPackage(device: DeviceHandle): Promise<Uint8Array> {
   return (await createKeyPackages(device, 1))[0];
 }
 
+async function failsWith(code: MlsError["code"], work: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await work();
+    return false;
+  } catch (error) {
+    return error instanceof MlsError && error.code === code;
+  }
+}
+
+/** An add the server accepted: staged, then merged. */
+async function addAndMerge(
+  device: DeviceHandle,
+  group: Uint8Array,
+  keyPackages: Uint8Array[],
+): Promise<{ commit: Uint8Array; welcome: Uint8Array }> {
+  const staged = await addMembers(device, group, keyPackages);
+  await mergePendingCommit(device, group);
+  return staged;
+}
+
 async function failsToOpen(device: DeviceHandle, group: Uint8Array, message: Uint8Array): Promise<boolean> {
   try {
     await processMessage(device, group, message);
@@ -77,21 +112,29 @@ async function failsToOpen(device: DeviceHandle, group: Uint8Array, message: Uin
   }
 }
 
-type Create = (identity: string) => Promise<DeviceHandle>;
+type Create = (identity: string, store?: DeviceStore) => Promise<DeviceHandle>;
+type Reopen = (store: DeviceStore) => Promise<DeviceHandle>;
 
 /**
- * Runs a scenario with a `create` that remembers each device it makes, and
- * closes them all when the scenario ends, passed or failed. Closing a device
- * a scenario already closed does nothing.
+ * Runs a scenario with a `create` and a `reopen` that remember each device
+ * they make, and closes them all when the scenario ends, passed or failed.
+ * Closing a device a scenario already closed does nothing.
  */
-async function withDevices(work: (create: Create) => Promise<void>): Promise<void> {
+async function withDevices(work: (create: Create, reopen: Reopen) => Promise<void>): Promise<void> {
   const made: DeviceHandle[] = [];
   try {
-    await work(async (identity) => {
-      const device = await createDevice(bytes(identity));
-      made.push(device);
-      return device;
-    });
+    await work(
+      async (identity, store) => {
+        const device = await createDevice(bytes(identity), store);
+        made.push(device);
+        return device;
+      },
+      async (store) => {
+        const device = await openDevice(store);
+        made.push(device);
+        return device;
+      },
+    );
   } finally {
     // One close that fails must not leave the rest open.
     for (const device of made) await closeDevice(device).catch(() => undefined);
@@ -106,7 +149,7 @@ async function groupOf(create: Create, group: Uint8Array, size: number, prefix: 
   if (size > 1) {
     const keyPackages: Uint8Array[] = [];
     for (const device of devices.slice(1)) keyPackages.push(await keyPackage(device));
-    const { welcome } = await addMembers(devices[0], group, keyPackages);
+    const { welcome } = await addAndMerge(devices[0], group, keyPackages);
     for (const device of devices.slice(1)) await joinFromWelcome(device, welcome);
   }
   return devices;
@@ -138,9 +181,9 @@ async function exchange(): Promise<void> {
 
 const ROUNDS = 5;
 
-async function fiftyMembers(measurements: Partial<Measurements>, noKeychain: boolean): Promise<void> {
+async function fiftyMembers(measurements: Partial<Measurements>, options: Options): Promise<void> {
   const group = bytes("check-fifty");
-  await withDevices(async (create) => {
+  await withDevices(async (create, reopen) => {
     const [devices, buildGroupMs] = await timed(() => groupOf(create, group, 50, "fifty"));
     expect((await groupMembers(devices[0], group)).length === 50, "the group does not have 50 members");
     const add: number[] = [];
@@ -157,6 +200,7 @@ async function fiftyMembers(measurements: Partial<Measurements>, noKeychain: boo
       add.push(added[1]);
       measurements.addCommitBytes = added[0].commit.length;
       measurements.welcomeBytes = added[0].welcome.length;
+      await mergePendingCommit(devices[0], group);
       const processed = await timed(() => processMessage(devices[1], group, added[0].commit));
       expect(processed[0].kind === "commit", "a member did not apply the add");
       commit.push(processed[1]);
@@ -167,6 +211,7 @@ async function fiftyMembers(measurements: Partial<Measurements>, noKeychain: boo
       const removed = await timed(() => removeMembers(devices[0], group, [bytes(identity)]));
       remove.push(removed[1]);
       measurements.removeCommitBytes = removed[0].commit.length;
+      await mergePendingCommit(devices[0], group);
       for (const device of devices.slice(1)) await processMessage(device, group, removed[0].commit);
       expect((await processMessage(newcomer, group, removed[0].commit)).kind === "removed", "the removed member was not told");
 
@@ -198,27 +243,45 @@ async function fiftyMembers(measurements: Partial<Measurements>, noKeychain: boo
       openMs: median(open),
     } satisfies Partial<Measurements>);
 
-    // The state the app would keep for one member of this group.
-    const state = await exportState(devices[1]);
-    measurements.stateBytes = state.length;
-    const restored = await openDevice(state);
-    try {
-      const after = await encrypt(devices[0], group, bytes("after the restore"));
-      expect(text((await processMessage(restored, group, after)).plaintext) === "after the restore", "the restored device did not open a message");
-    } finally {
-      await closeDevice(restored);
+    // One more member, whose state is an encrypted file as the app's is.
+    const store = { path: `${options.folder}/fifty.store`, key: await createStoreKey() };
+    const stored = await create("fifty-stored:phone", store);
+    const joining = await addAndMerge(devices[0], group, [await keyPackage(stored)]);
+    await processMessage(devices[1], group, joining.commit);
+    await joinFromWelcome(stored, joining.welcome);
+    const storedSend: number[] = [];
+    const storedOpen: number[] = [];
+    for (let round = 0; round < ROUNDS; round++) {
+      const sent = await timed(() => encrypt(stored, group, plaintext));
+      storedSend.push(sent[1]);
+      await processMessage(devices[1], group, sent[0]);
+      const reply = await encrypt(devices[1], group, plaintext);
+      const opened = await timed(() => processMessage(stored, group, reply));
+      expect(opened[0].kind === "application", "the member with a store did not open a message");
+      storedOpen.push(opened[1]);
     }
-    await keepInSecureStorage(state, measurements, noKeychain);
+    Object.assign(measurements, {
+      storedSendMs: median(storedSend),
+      storedOpenMs: median(storedOpen),
+    } satisfies Partial<Measurements>);
+
+    await closeDevice(stored);
+    if (options.sizeOf) measurements.storeBytes = options.sizeOf(store.path);
+    const restored = await reopen(store);
+    const after = await encrypt(devices[0], group, bytes("after the restart"));
+    expect(text((await processMessage(restored, group, after)).plaintext) === "after the restart", "the reopened device did not open a message");
+    await keepInSecureStorage(store.key, measurements, options.noKeychain);
   });
 }
 
 /**
- * Through the keychain and back. iOS gives an unsigned app no keychain, so in
- * the unsigned simulator build alone a failed first write is reported as
- * secure storage unavailable; in any other build it fails the scenario.
+ * The store key through the keychain and back. iOS gives an unsigned app no
+ * keychain, so in the unsigned simulator build alone a failed first write is
+ * reported as secure storage unavailable; in any other build it fails the
+ * scenario.
  */
 async function keepInSecureStorage(
-  state: Uint8Array,
+  key: Uint8Array,
   measurements: Partial<Measurements>,
   noKeychain: boolean,
 ): Promise<void> {
@@ -231,12 +294,12 @@ async function keepInSecureStorage(
     }
     await deleteState("check-probe");
   }
-  const [, saveStateMs] = await timed(() => saveState("check", state));
-  const [loaded, loadStateMs] = await timed(() => loadState("check"));
+  const [, saveKeyMs] = await timed(() => saveState("check", key));
+  const [loaded, loadKeyMs] = await timed(() => loadState("check"));
   await deleteState("check");
-  Object.assign(measurements, { secureStorage: 1, saveStateMs, loadStateMs });
-  expect(loaded !== null && loaded.length === state.length && loaded.every((byte, at) => byte === state[at]), "the saved state did not come back");
-  expect((await loadState("check")) === null, "the deleted state is still saved");
+  Object.assign(measurements, { secureStorage: 1, saveKeyMs, loadKeyMs });
+  expect(loaded !== null && loaded.length === key.length && loaded.every((byte, at) => byte === key[at]), "the saved key did not come back");
+  expect((await loadState("check")) === null, "the deleted key is still saved");
 }
 
 const CATCH_UP_COMMITS = 20;
@@ -250,7 +313,7 @@ async function offlineCatchUp(measurements: Partial<Measurements>): Promise<void
     const queue: { kind: "commit" | "application"; plaintext: string; message: Uint8Array }[] = [];
     for (let round = 0; round < CATCH_UP_COMMITS; round++) {
       const newcomer = await create(`offline-late-${round}:phone`);
-      const { commit, welcome } = await addMembers(a, group, [await keyPackage(newcomer)]);
+      const { commit, welcome } = await addAndMerge(a, group, [await keyPackage(newcomer)]);
       for (const device of [b, ...late]) await processMessage(device, group, commit);
       await joinFromWelcome(newcomer, welcome);
       late.push(newcomer);
@@ -293,12 +356,12 @@ async function secondDevice(measurements: Partial<Measurements>): Promise<void> 
     const benPhone = await create("ben:phone");
     const anaTablet = await create("ana:tablet");
     await createGroup(anaPhone, group);
-    const first = await addMembers(anaPhone, group, [await keyPackage(benPhone)]);
+    const first = await addAndMerge(anaPhone, group, [await keyPackage(benPhone)]);
     await joinFromWelcome(benPhone, first.welcome);
 
     const tabletKeyPackage = await keyPackage(anaTablet);
     const [, joinMs] = await timed(async () => {
-      const { commit, welcome } = await addMembers(benPhone, group, [tabletKeyPackage]);
+      const { commit, welcome } = await addAndMerge(benPhone, group, [tabletKeyPackage]);
       await processMessage(anaPhone, group, commit);
       await joinFromWelcome(anaTablet, welcome);
     });
@@ -316,12 +379,92 @@ async function secondDevice(measurements: Partial<Measurements>): Promise<void> 
   });
 }
 
+async function refusedChange(folder: string): Promise<void> {
+  const group = bytes("check-refused");
+  await withDevices(async (create, reopen) => {
+    const store = { path: `${folder}/refused.store`, key: await createStoreKey() };
+    const a = await create("refused-0:phone", store);
+    const b = await create("refused-1:phone");
+    const c = await create("refused-2:phone");
+    await createGroup(a, group);
+    const first = await addAndMerge(a, group, [await keyPackage(b), await keyPackage(c)]);
+    await joinFromWelcome(b, first.welcome);
+    await joinFromWelcome(c, first.welcome);
+
+    // Both stage in the same epoch. The server stores b's and refuses a's.
+    const late = await create("refused-late:phone");
+    const won = await addMembers(b, group, [await keyPackage(late)]);
+    await removeMembers(a, group, [bytes("refused-2:phone")]);
+    expect((await groupMembers(a, group)).length === 3, "a staged removal changed the group before it was merged");
+    expect(await failsWith("pending_commit", () => encrypt(a, group, bytes("too early"))), "a message was sent over a staged commit");
+    await mergePendingCommit(b, group);
+    await clearPendingCommit(a, group);
+    expect(await failsWith("no_pending_commit", () => mergePendingCommit(a, group)), "the refused commit was still staged");
+    expect((await processMessage(a, group, won.commit)).kind === "commit", "the device did not apply the commit that won");
+    await processMessage(c, group, won.commit);
+    await joinFromWelcome(late, won.welcome);
+    expect((await groupMembers(a, group)).length === 4, "the device does not see the member the winning commit added");
+
+    const fromB = await encrypt(b, group, bytes("after the refusal"));
+    expect(text((await processMessage(a, group, fromB)).plaintext) === "after the refusal", "the device did not open a message after the refusal");
+    const fromA = await encrypt(a, group, bytes("still here"));
+    for (const device of [b, c, late]) {
+      expect(text((await processMessage(device, group, fromA)).plaintext) === "still here", "the group did not open the device's next message");
+    }
+
+    // The same change again, and the app stops before it hears the answer.
+    // The commit comes back in the catch-up after the restart and is merged.
+    const again = await removeMembers(a, group, [bytes("refused-2:phone")]);
+    await closeDevice(a);
+    const restarted = await reopen(store);
+    expect((await groupMembers(restarted, group)).length === 4, "a staged removal changed the group across a restart");
+    const merged = await processMessage(restarted, group, again.commit);
+    expect(merged.kind === "own" && (await groupMembers(restarted, group)).length === 3, "the device did not merge its own commit when it came back");
+    await processMessage(b, group, again.commit);
+    expect((await processMessage(c, group, again.commit)).kind === "removed", "the removed member was not told");
+    const last = await encrypt(restarted, group, bytes("settled"));
+    expect(text((await processMessage(b, group, last)).plaintext) === "settled", "the group did not open a message after the merge");
+  });
+}
+
+async function separateConversations(folder: string): Promise<void> {
+  const [one, two] = [bytes("check-separate-one"), bytes("check-separate-two")];
+  await withDevices(async (create, reopen) => {
+    const store = { path: `${folder}/separate.store`, key: await createStoreKey() };
+    const a = await create("separate-0:phone", store);
+    const b = await create("separate-1:phone");
+    for (const group of [one, two]) {
+      await createGroup(a, group);
+      const { welcome } = await addAndMerge(a, group, [await keyPackage(b)]);
+      await joinFromWelcome(b, welcome);
+    }
+    expect(await failsWith("store_in_use", () => openDevice(store)), "one store opened as two devices");
+
+    // Only the first conversation is used before the restart; both carry on
+    // after it from what was saved for each.
+    const sent = await encrypt(a, one, bytes("before the restart"));
+    expect(text((await processMessage(b, one, sent)).plaintext) === "before the restart", "the message did not open");
+    await closeDevice(a);
+
+    const wrongKey = { path: store.path, key: await createStoreKey() };
+    expect(await failsWith("invalid_state", () => openDevice(wrongKey)), "the store opened with another key");
+    expect(await failsWith("store_exists", () => createDevice(bytes("separate-2:phone"), store)), "a second device was made in the store");
+
+    const restarted = await reopen(store);
+    for (const [group, words] of [[one, "to the first"], [two, "to the second"]] as const) {
+      const message = await encrypt(b, group, bytes(words));
+      expect(text((await processMessage(restarted, group, message)).plaintext) === words, "a conversation did not carry on after the restart");
+      const reply = await encrypt(restarted, group, bytes(`reply ${words}`));
+      expect(text((await processMessage(b, group, reply)).plaintext) === `reply ${words}`, "a reply did not open after the restart");
+    }
+  });
+}
+
 /**
  * Runs every scenario. A failure is reported by its fixed description, never
- * with message bytes. `noKeychain` is true only in a build known to have no
- * keychain, where the secure storage step may report itself unavailable.
+ * with message bytes.
  */
-export async function runScenarios({ noKeychain }: { noKeychain: boolean }): Promise<Report> {
+export async function runScenarios(options: Options): Promise<Report> {
   const measurements: Partial<Measurements> = {};
   const scenarios: ScenarioResult[] = [];
   const run = async (name: string, work: () => Promise<void>) => {
@@ -333,8 +476,10 @@ export async function runScenarios({ noKeychain }: { noKeychain: boolean }): Pro
     }
   };
   await run("Two devices exchange messages; a changed one fails", exchange);
-  await run("A 50-member group adds, removes and sends", () => fiftyMembers(measurements, noKeychain));
+  await run("A 50-member group adds, removes and sends", () => fiftyMembers(measurements, options));
   await run("An offline device catches up in order", () => offlineCatchUp(measurements));
   await run("A second device of one person joins as a member", () => secondDevice(measurements));
+  await run("A change the server refuses is taken back", () => refusedChange(options.folder));
+  await run("Each conversation's state is saved on its own", () => separateConversations(options.folder));
   return { passed: scenarios.every((scenario) => scenario.passed), scenarios, measurements };
 }

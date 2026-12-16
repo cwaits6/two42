@@ -111,12 +111,13 @@ single function, bytes in and bytes out, to Swift (a C function) and Kotlin
 (JNI). The Swift and Kotlin modules only pass the bytes along, and a
 TypeScript wrapper frames each request. The calls are the ones the app needs
 and no others: create this device's credential and key packages, create a
-group, add and remove members, join from a welcome, encrypt, open a message
-or apply a commit, list a group's members, and export or reopen a device's
-state.
+group, stage an add or a removal and then merge or clear it, join from a
+welcome, encrypt, open a message or apply a commit, list a group's members,
+make the key of a device's store, and open or close a device.
 
 No cryptography is written here. Every key, signature, encryption and check
-is OpenMLS's, through its `openmls_rust_crypto` provider. Nothing in the
+is OpenMLS's, through its `openmls_rust_crypto` provider, and the encryption
+of a device's stored state is SQLCipher's (see "Key storage"). Nothing in the
 crate, the native modules or the wrapper logs, and a failure crosses to
 JavaScript as a short code with no bytes of a key, message or state.
 
@@ -137,32 +138,55 @@ libcrux later changes one type in the crate and nothing in the app.
 
 ## Key storage
 
-A device's private keys and its groups' state are one exported blob. The app
+A device's private keys and its groups' state are rows in one encrypted
+database file. The key that opens the file is 32 random bytes, and the app
 keeps it with `expo-secure-store`: in the iOS keychain, and on Android in
-storage encrypted with a key held by the Android Keystore. It is never
-written to a plain file or to AsyncStorage.
+storage encrypted with a key held by the Android Keystore. Neither the key
+nor any state is ever written to a plain file or to AsyncStorage.
 
-- **This device only.** Items are stored as
+- **The file.** A SQLCipher database, written by OpenMLS's own SQLite storage
+  provider. Every page is encrypted and authenticated with the key, the
+  rollback journal included, so the file shows no table, no group id and no
+  identity. The module makes the key from OpenMLS's random source and hands
+  it to SQLCipher as a raw key; no passphrase is stretched into one.
+- **One conversation at a time.** The provider keeps a group's values in rows
+  keyed by the group's id. A send or an opened message writes the message
+  secrets of its own conversation and nothing of any other; a test logs every
+  row written and checks it.
+- **A call is one transaction.** Each call to the module begins a
+  transaction, and commits it before it returns. When a call fails, for any
+  reason, the transaction is rolled back and the group is dropped from
+  memory, to be read again from the file. So memory is never ahead of what is
+  saved, and a failed or interrupted write leaves the last saved state: tests
+  refuse a write midway, and copy a file with its journal as a power loss
+  would leave them, and in both the device carries on from the state before.
+  A write is synced to disk before the call returns, because a send whose
+  write was lost would later use the same message key again.
+- **This device only.** The key is stored as
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`: readable after the phone's first
   unlock, so a push can be opened while it is locked, and never copied by a
   backup or to a new phone. A restored copy would be a second phone running
   the same MLS state, which breaks the group for both. A new phone is a new
   device: it makes its own keys and is added to each conversation.
-- **Small items.** The blob is split into items of 1,800 characters, and a
-  manifest names the current set and every set still to be deleted, so a
-  save that is cut short leaves the previous state readable and a later
-  save or delete removes what it left.
-- **Reinstall.** iOS keeps keychain items when an app is deleted, so a
-  reinstall can find an old state; Android does not. Whether a reinstall
-  reuses it or starts a new device is still open.
+- **Where the file goes.** The module takes a path and the app chooses it:
+  Application Support, left out of backups. The module needs two things of
+  that folder: the phone never clears it on its own, so not the cache folder,
+  and it can be read after the first unlock.
+- **One file, one device, open once.** The module refuses to make a second
+  device in a file and to open a file that is already open, since two copies
+  of a group in memory would each hand out the same message keys.
+- **Reinstall.** iOS keeps keychain items when an app is deleted and deletes
+  the app's files, so a reinstalled app can find a key with no file to open;
+  Android keeps neither. What a reinstalled app does is still open.
 
-The blob is large for a keychain: about 59 KB for one member of a 50-member
-group, which is 44 items. On a simulator build signed so that it has a
-keychain, saving it took 72 ms and reading it back 33 ms, and it came back
-byte for byte. (The simulator build CI uses is unsigned and has no keychain,
-so the flow there reports this step as unavailable and checks the rest.) That is workable for the
-trial, and the first thing to change before a screen uses it: see "What is
-still open".
+The key is 32 bytes, one small keychain item. The file for one member of a
+50-member group is 217,088 bytes. On an Apple M1 Max outside the simulator,
+with the state in a file, a send takes 0.7 ms and an opened message 0.7 ms,
+against 0.07 ms for each with the state in memory: nearly all of it is the
+synced write. Staging an add takes 1.9 ms and clearing it 0.7 ms. (The
+simulator build CI uses is unsigned and has no keychain, so the flow there
+reports the keychain step as unavailable and checks the rest, the encrypted
+file included.)
 
 ## Building the Rust library
 
@@ -184,7 +208,7 @@ toolchain folder and an empty build folder:
 
 | | (a) built ahead, committed | (b) compiled in every build |
 | --- | --- | --- |
-| Added to each app build | Nothing to compile; the linker reads a 4.8 MB library | 27 s to install the compiler and its targets, then 92 s to compile for an iPhone, or 85 s for the simulator on an Apple chip: about two minutes |
+| Added to each app build | Nothing to compile; the linker reads a 4.8 MB library (9.8 MB since the encrypted store) | 27 s to install the compiler and its targets, then 92 s to compile for an iPhone, or 85 s for the simulator on an Apple chip: about two minutes |
 | Paid once per crate change | All five targets: about 90 s for each of the three iOS targets, and 53 s and 43 s for the two Android ones | Nothing |
 | Added to the repository | 20.2 MB of libraries, about 8.1 MB as git stores them, per crate change | Nothing |
 | Needs on the build machine | Nothing | `rustup`, network access to crates.io, and for Android the NDK's linker |
@@ -213,7 +237,12 @@ the runner's figure for the same work.
 
 What (a) costs: the committed libraries add about 8 MB to the repository
 each time the crate or OpenMLS changes, and a crate change needs a workflow
-run before the app can use it. The workflow compares what it builds with the
+run before the app can use it. That figure is from before the encrypted
+store. SQLCipher is now compiled into every library, and OpenSSL into the
+Android ones, which have no system cipher library to call: the four files are
+50.2 MB on disk, up from 20.2 MB, and on the same Mac the three iOS targets
+build in about two minutes together and the two Android ones, OpenSSL
+included, in about two and a half. The workflow compares what it builds with the
 committed checksums and reports a difference; that report becomes a failure
 once two machines have been seen to build the same bytes. So far the
 committed libraries were built on one Mac, where two builds a day apart came
@@ -264,6 +293,15 @@ For comparison, the crate's own measurement on the same Mac outside the
 simulator (`cargo test --release --test measure -- --ignored --nocapture`):
 add 1.7 ms, remove 1.4 ms, send 0.05 ms, the same sizes to within a few bytes.
 
+These tables were measured before a device's state moved into an encrypted
+file. The devices in them are kept in memory, as the scenarios' devices still
+are, so the times stand; the fifth scenario is now a device closed and
+reopened from its file, and the route runs two more: a change the server
+refuses is taken back, and each conversation's state is saved on its own.
+"Key storage" has what a file adds to a send and an opened message. The app
+size and cold start below have not been measured again with SQLCipher in the
+library.
+
 ### App size
 
 Unsigned device Release builds of `main` and of this branch, each zipped as an
@@ -301,7 +339,8 @@ accepted truncated or empty tags), three medium, two low, two informational.
 Six are marked mitigated, one informational finding (unbounded allocations)
 is risk accepted, and one low finding is acknowledged and not fixed: a failed
 storage write can leave a group's in-memory state ahead of what was stored.
-That one matters here; see the first decision below.
+That one matters here, and the module closes it for itself: see "What the
+module decided".
 
 **Release cadence.** Releases on crates.io: 0.6.0 in September 2024, 0.7.0 in
 July 2025, 0.8.0 in February 2026, 0.9.0 in August 2026, 0.9.2 on 22 October
@@ -332,8 +371,8 @@ allocation in the external-commit builder. The module never builds an
 external commit; re-read the issue before any feature does.
 
 **Dependency advisories.** `cargo audit` on the committed lockfile reports
-four, none in code a phone runs for this ciphersuite. The workflow ignores
-exactly these four and fails on any other:
+five, none of which the module can be made to reach. The workflow ignores
+exactly these five and fails on any other:
 
 | Advisory | Crate | Why it does not apply |
 | --- | --- | --- |
@@ -341,18 +380,25 @@ exactly these four and fails on any other:
 | [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620) | `curve25519-dalek` 4.1.3 | Only its AVX-512 backend, which in 4.1.3 exists only on x86-64 built with a nightly compiler. Phones are ARM and the library is built with a pinned stable compiler |
 | [RUSTSEC-2026-0387](https://github.com/RustCrypto/crypto-bigint/pull/1365) | `crypto-bigint` 0.5.5 | Timing leaks in big-integer arithmetic used by the P-256 and P-384 suites. Ciphersuite 1 uses X25519 and Ed25519, which do not go through it |
 
+| [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459) | `libsqlite3-sys` 0.35.0 (the bundled SQLite 3.46.1, under SQLCipher 4.6.1) | SQLite can return stale memory of its own process to a query when it opens a database beside a write-ahead log (`-wal`) file that someone crafted. The module never turns write-ahead logging on, and refuses to open a store that has a `-wal` file beside it, so no such file is read. A database file not written with the store's key fails page authentication on its first read. And what a query returns goes only to OpenMLS inside the same process; no call hands a row back. No release of the crate fixes it for SQLCipher: the advisory says the SQLCipher build of the patched release is still affected |
+
 `cargo audit` also warns that `proc-macro-error2` is unmaintained
 ([RUSTSEC-2026-0173](https://rustsec.org/advisories/RUSTSEC-2026-0173)); it runs
 only while compiling and is not in the library.
 
-The last two are compiled into the library even though this suite does not
-reach them. They go away when `openmls_rust_crypto` moves to the patched
-crates.
+The `curve25519-dalek` and `crypto-bigint` ones are compiled into the library
+even though this suite does not reach them. They go away when
+`openmls_rust_crypto` moves to the patched crates. The SQLite one goes away
+when `openmls_sqlite_storage` allows a `rusqlite` whose SQLCipher is patched;
+re-read it at each OpenMLS move.
 
 **Licences.** OpenMLS is MIT. The crates compiled into the library are MIT or
 Apache-2.0, except the dalek crates and `subtle` (BSD-3-Clause) and `hpke-rs`
 with its two companion crates (MPL-2.0). MPL-2.0 allows linking into the app
 unchanged; the app's licence notices need to list these when Messages ships.
+The encrypted store adds SQLCipher (a BSD-style licence that asks for its
+notice in the app), SQLite (public domain), `rusqlite` and `refinery` (MIT),
+and, in the Android libraries only, OpenSSL (Apache-2.0).
 
 **Verdict.** OpenMLS meets every bar set for this trial: it builds for all
 five targets, the four scenarios pass on the simulator, no published advisory
@@ -361,8 +407,9 @@ dependency, and the costs are small (1.05 MB of IPA, no measurable cold-start
 change, single-digit milliseconds for a 50-member group). The alternative,
 mls-rs, is not recommended: nothing found here calls for it, and it has no
 independent audit. Two things are not proven and are carried forward: the
-crypto and storage providers were outside the audit, and the scenarios have
-not run on an Android emulator or on a phone.
+crypto and storage providers were outside the audit, the SQLite provider the
+module now uses included, and the scenarios have not run on an Android
+emulator or on a phone.
 
 ## What the foundation decided
 
@@ -425,48 +472,97 @@ removed still counts against its owner for a minute after.
 ciphertext; the key travels inside the message. The server has a file and no
 row that names it.
 
+## What the module decided
+
+**Where the state lives.** One random key in the keychain or Keystore, and
+the state in an encrypted database file written one conversation at a time;
+"Key storage" has the detail. The library is SQLCipher 4.6.1, through
+`rusqlite`, under `openmls_sqlite_storage`, the SQLite storage provider the
+OpenMLS project publishes for this OpenMLS release. Why that and not a file
+per conversation sealed with an AEAD from the RustCrypto crates:
+
+- Nothing of the storage is ours. The tables, statements and migrations are
+  OpenMLS's, the page encryption (AES-256 in CBC mode with an HMAC-SHA512 over
+  each page) is SQLCipher's, and the primitives under it are the platform's:
+  CommonCrypto on iOS, OpenSSL on Android. The other way needed a storage
+  provider, a file format, a nonce scheme and an atomic file replace written
+  here, which is the code this project should not be writing.
+- "A failed write leaves the last saved state" is a property of a SQLite
+  transaction, tested for decades, not of rename-and-sync code of ours.
+- SQLCipher is open source, widely deployed in phone apps for exactly this,
+  and keeps to SQLite's file format.
+
+What it costs: C in every library build, OpenSSL built into the Android
+libraries and into the Linux test job, libraries about twice the size, the
+`refinery` migration crate in the dependency tree, and one advisory against
+the bundled SQLite that has no fixed release for SQLCipher (the table under
+"Dependency advisories" says why it is not reached). Like every storage
+provider, it was outside the OpenMLS audit.
+
+This is also where the audit's storage finding is handled. OpenMLS changes a
+group in memory and then writes it, and reports some failed writes as other
+errors. The module does not rely on which: every call is one transaction,
+and any failure rolls it back and reads the group again from the file before
+it is next used.
+
+**Stage, then merge.** Adding or removing a device stages a commit and
+returns it; the group does not change. The phone sends the commit and then
+merges it, if the server stored it, or clears it, if the server refused it
+because another device's commit was stored for that epoch first. A staged
+commit is saved like everything else, so it survives the app stopping before
+the answer arrives: after a restart the phone fetches what the server stored,
+and the module merges the staged commit when it comes back and drops it when
+another device's commit does. The module knows its own commit by a SHA-256
+digest of the exact bytes it staged, because a device cannot open a message
+it sent and the sender named on a message is not proven until it is opened.
+While a commit is staged the module refuses to stage another or to encrypt a
+message; OpenMLS itself would allow the message.
+
+A cleared commit leaves the group as it was: the same members, epoch, tree and
+secrets, and nothing staged. A test compares every row of the store before
+staging and after clearing. One value differs, and has to: the commit was
+encrypted before it was sent, so the key that encrypted it is used up in the
+device's own message keys for that epoch. Putting that key back would encrypt
+the next commit with the key and nonce of the refused one, which the server
+has already seen. The encrypted file itself also differs after any write,
+since SQLCipher gives a page a new IV each time it is written.
+
+The phone must clear only a commit the server is known to have refused. If
+it clears one the server stored, the keys of the next epoch are gone and the
+device has to be added to the conversation again.
+
 ## What is still open
 
-1. **Where the state lives.** One member's state for a 50-member group is
-about 59 KB, and the module exports all of a device's groups as one blob that
-is rewritten after every change. That does not scale to many conversations.
-The likely shape is one random key in the keychain or Keystore and the state
-in an encrypted database file, written per group. That needs a storage
-provider for OpenMLS and an audited encryption library, not code of our own,
-and it is also where the audit's storage finding is handled: a write that
-fails must leave the group at the state last saved.
-2. **Stage, then merge.** The module applies an add or remove to the sender's
-   group at once. The server now refuses a commit that lost the race, so the
-   module needs the two-step form (stage, then merge or clear) before a screen
-   sends one.
-3. **Checking a commit.** The server cannot read a commit, so it cannot check
+1. **Checking a commit.** The server cannot read a commit, so it cannot check
    that a commit adds and removes the devices server membership names. Decide
    whether phones check each commit against the pending changes the server
    lists before applying it.
-4. **Key package refill and lifetime.** When a phone uploads more, and how
+2. **Key package refill and lifetime.** When a phone uploads more, and how
    long a package lives (OpenMLS's default is about three months). The server
    keeps claimed and unclaimed packages until their device goes.
-5. **A conversation nobody can commit to.** If every device that holds a
+3. **A conversation nobody can commit to.** If every device that holds a
    conversation's keys is gone, nobody can add the people who remain. Decide
    how such a conversation starts again.
-6. **Learning of a new conversation.** A phone listens on its person's own
+4. **Learning of a new conversation.** A phone listens on its person's own
    topic, which also carries the broadcast for the welcome that adds it, so it
    hears of a conversation it has not opened once a welcome for it is stored.
    Until then, for example before the conversation's first commit, the
    conversation is in `conversation_list()` but nothing is broadcast. Decide
    what a phone shows for a conversation it is listed in and has no welcome
    for yet.
-7. **Padding.** Whether to pad messages so their exact length is hidden, and
+5. **Padding.** Whether to pad messages so their exact length is hidden, and
    to what block size.
-8. **History.** A device added today cannot open yesterday's messages; MLS
+6. **History.** A device added today cannot open yesterday's messages; MLS
    gives it keys from the epoch it joins. Decide what a second phone shows on
    first sign-in.
-9. **Photo files nobody points to.** A file whose message was deleted stays
+7. **Photo files nobody points to.** A file whose message was deleted stays
    stored unless the phone removes it; only its uploader can. Files go for
    certain when the uploader's account or the conversation is deleted.
-10. **Push.** A notification can carry no text from the server. Decide what
-    the phone is sent and what it writes itself.
-11. **Reinstall.** Whether a reinstalled app on iOS reuses the state it finds
-    in the keychain or registers as a new device.
-12. **Moving to OpenMLS 0.10** when it is released, before Messages ships
-    rather than after.
+8. **Push.** A notification can carry no text from the server. Decide what
+   the phone is sent and what it writes itself.
+9. **Reinstall.** A reinstalled app on iOS finds the store's key in the
+   keychain and no file for it to open. Decide whether it deletes the key and
+   registers as a new device, which is all it can do, at first launch or at
+   sign-in.
+10. **Moving to OpenMLS 0.10** when it is released, before Messages ships
+    rather than after. It brings a newer storage provider and SQLite.

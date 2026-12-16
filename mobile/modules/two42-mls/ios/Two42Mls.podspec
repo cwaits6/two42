@@ -17,6 +17,8 @@ Pod::Spec.new do |s|
   # as a source of this pod.
   s.source_files = 'src/**/*.{h,m,swift}'
   s.vendored_frameworks = 'Frameworks/Two42MlsCore.xcframework'
+  # SQLCipher, inside the Rust library, draws its random bytes from Security.
+  s.frameworks = 'Security', 'CoreFoundation'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'SWIFT_COMPILATION_MODE' => 'wholemodule'
