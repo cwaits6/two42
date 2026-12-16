@@ -17,8 +17,11 @@
 -- Runs in CI via `supabase test db` against an ephemeral, isolated Postgres.
 
 begin;
+-- Repeatable read, so the broadcasts counted below are this transaction's own
+-- even on a shared stack where another session is writing.
+set transaction isolation level repeatable read;
 create extension if not exists pgtap with schema extensions;
-select plan(91);
+select plan(92);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -373,17 +376,20 @@ select ok(
   'the broadcast trigger sends to conversation_readers(), and never to a conversation''s topic');
 
 -- ── What the trigger broadcasts ─────────────────────────────────────────────
--- realtime.send() stamps its row with the present, so these need a partition
--- for today: there on a fresh database and wherever the service runs.
-create function pg_temp.today_has_partition() returns boolean language sql stable as $$
-  select exists (
+-- realtime.send() stamps its row with the present and turns a failed insert
+-- into a warning, so without a partition for today every check below would see
+-- nothing. A fresh database has one, made with it, as does any stack whose
+-- Realtime service runs; this suite can't make one, so it fails instead.
+select ok(
+  exists (
     select 1 from pg_inherits i join pg_class c on c.oid = i.inhrelid
     where i.inhparent = 'realtime.messages'::regclass
       and pg_get_expr(c.relpartbound, c.oid)
-          like 'FOR VALUES FROM (''' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD') || ' 00:00:00'')%');
-$$;
+          like 'FOR VALUES FROM (''' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD') || ' 00:00:00'')%'),
+  'realtime.messages has a partition for today, so the trigger''s broadcasts are stored');
 
--- Everything written to realtime.messages from here on is the trigger's.
+-- Everything written to realtime.messages from here on is the trigger's: the
+-- transaction is repeatable read, so nothing another session writes is seen.
 create temp table realtime_before on commit drop as select id from realtime.messages;
 create function pg_temp.broadcasts() returns setof realtime.messages language sql stable as $$
   select m.* from realtime.messages m where m.id not in (select id from realtime_before);
@@ -420,49 +426,41 @@ select is(
     pg_temp.fx('gc'), pg_temp.fx('d_mem'), 'application', (select bytes from sent where key = 'm1'), pg_temp.fx('m1'))),
   '1', 'a group member''s device sends a row, which takes sequence number 1');
 
-select case when pg_temp.today_has_partition() then is(
+select is(
   pg_temp.told(), 'lee:1,mem:1,tim:1',
-  'sending one row writes one broadcast to each reader''s own topic, and to no one else''s')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  'sending one row writes one broadcast to each reader''s own topic, and to no one else''s');
+select is(
   (select count(*)::int from pg_temp.broadcasts()), 3,
-  'and nothing else to realtime.messages')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  'and nothing else to realtime.messages');
+select is(
   (select count(*)::int from pg_temp.broadcasts()
     where extension = 'broadcast' and event = 'rows' and private is true),
-  3, 'each a private broadcast named rows')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  3, 'each a private broadcast named rows');
+select is(
   (select array_agg(distinct k order by k) from pg_temp.broadcasts() m, jsonb_object_keys(m.payload) k),
   array['conversation_id', 'id', 'seq'],
-  'its payload holds the conversation, the sequence number and Realtime''s own id, and no other key')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  'its payload holds the conversation, the sequence number and Realtime''s own id, and no other key');
+select is(
   (select array_agg(distinct (payload ->> 'conversation_id') || '/' || (payload ->> 'seq')) from pg_temp.broadcasts()),
   array[pg_temp.fx('gc') || '/' || (select seq from public.mls_messages where id = pg_temp.fx('m1'))],
-  'the conversation is the row''s and the sequence number is the row''s')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then ok(
+  'the conversation is the row''s and the sequence number is the row''s');
+select ok(
   (select bool_and((payload ->> 'id') = id::text and (payload ->> 'id') <> pg_temp.fx('m1')::text
       and to_jsonb(m)::text not like '%' || pg_temp.fx('m1') || '%')
      from pg_temp.broadcasts() m),
-  'the id in each payload is the broadcast''s own: the stored row''s id appears nowhere')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then ok(
+  'the id in each payload is the broadcast''s own: the stored row''s id appears nowhere');
+select ok(
   (select bool_and(to_jsonb(m)::text not like '%' || convert_from(s.bytes, 'UTF8') || '%'
       and to_jsonb(m)::text not ilike '%' || encode(s.bytes, 'hex') || '%'
       and to_jsonb(m)::text not like '%' || encode(s.bytes, 'base64') || '%'
       and m.binary_payload is null)
      from pg_temp.broadcasts() m, sent s where s.key = 'm1'),
-  'the ciphertext appears nowhere in them, as text, hex or base64')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then ok(
+  'the ciphertext appears nowhere in them, as text, hex or base64');
+select ok(
   (select bool_and(m.payload::text not like '%' || pg_temp.fx('d_mem') || '%'
       and m.payload::text not like '%' || pg_temp.fx('mem') || '%')
      from pg_temp.broadcasts() m),
-  'nor does the device that sent it, or the person')
-  else skip('no partition of realtime.messages for today') end;
+  'nor does the device that sent it, or the person');
 
 select is(
   pg_temp.ask('mem', format('select public.conversation_commit(%L, %L, 0, %L, %L, %L)',
@@ -476,11 +474,10 @@ select is(
   array['1 application', '2 commit', '3 welcome', '4 welcome'], 'the conversation''s log holds all four rows in order');
 
 -- The commit is one insert and the two welcomes another, so two broadcasts each.
-select case when pg_temp.today_has_partition() then is(
+select is(
   pg_temp.told(), 'lee:1,lee:2,lee:4,mem:1,mem:2,mem:4,tim:1,tim:2,tim:4',
-  'one broadcast for each insert statement and reader: the two welcomes share one, carrying the higher number')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  'one broadcast for each insert statement and reader: the two welcomes share one, carrying the higher number');
+select is(
   (select count(*)::int from pg_temp.broadcasts() m
     where not coalesce(m.topic = any (array[pg_temp.topic('lee'), pg_temp.topic('mem'), pg_temp.topic('tim')]), false)
        or m.extension is distinct from 'broadcast' or m.event is distinct from 'rows' or m.private is not true
@@ -488,30 +485,25 @@ select case when pg_temp.today_has_partition() then is(
           is distinct from array['conversation_id', 'id', 'seq']
        or (m.payload ->> 'conversation_id') is distinct from pg_temp.fx('gc')::text
        or m.binary_payload is not null),
-  0, 'every broadcast is on a reader''s topic with the same three keys, the conversation''s id and no binary payload')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  0, 'every broadcast is on a reader''s topic with the same three keys, the conversation''s id and no binary payload');
+select is(
   (select count(*)::int from pg_temp.broadcasts() m, fx f
     where f.key in ('d_mem', 'd_lee1', 'd_lee2') and m.payload::text like '%' || f.id || '%'),
-  0, 'no broadcast names a device or a welcome''s recipient')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  0, 'no broadcast names a device or a welcome''s recipient');
+select is(
   (select count(*)::int from pg_temp.broadcasts() m, public.mls_messages r
     where r.conversation_id = pg_temp.fx('gc') and to_jsonb(m)::text like '%' || r.id || '%'),
-  0, 'or the id of a stored row')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  0, 'or the id of a stored row');
+select is(
   (select count(*)::int from pg_temp.broadcasts() m, sent s
     where to_jsonb(m)::text like '%' || convert_from(s.bytes, 'UTF8') || '%'
        or to_jsonb(m)::text ilike '%' || encode(s.bytes, 'hex') || '%'
        or to_jsonb(m)::text like '%' || encode(s.bytes, 'base64') || '%'),
-  0, 'or any byte of the commit or of a welcome')
-  else skip('no partition of realtime.messages for today') end;
+  0, 'or any byte of the commit or of a welcome');
 
-select case when pg_temp.today_has_partition() then is(
+select is(
   pg_temp.receives('lee', pg_temp.topic('lee'), null, 'broadcast', 'rows'), '3',
-  'a member of the group receives the trigger''s broadcasts on their own topic')
-  else skip('no partition of realtime.messages for today') end;
+  'a member of the group receives the trigger''s broadcasts on their own topic');
 select is(
   pg_temp.receives('out', pg_temp.topic('out'), null, 'broadcast', 'rows')
   || pg_temp.receives('ann', pg_temp.topic('ann'), null, 'broadcast', 'rows')
@@ -532,23 +524,20 @@ select is(
   pg_temp.ask('mem', format('select public.mls_message_send(%L, %L, %L, 1, %L)',
     pg_temp.fx('gc'), pg_temp.fx('d_mem'), 'application', (select bytes from sent where key = 'm2'))),
   '5', 'after tim leaves the group, a member sends the next row');
-select case when pg_temp.today_has_partition() then is(
+select is(
   pg_temp.told(), 'lee:1,lee:2,lee:4,lee:5,mem:1,mem:2,mem:4,mem:5,tim:1,tim:2,tim:4',
-  'it reaches the readers still there and not tim, whose topic got nothing after leaving')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
+  'it reaches the readers still there and not tim, whose topic got nothing after leaving');
+select is(
   pg_temp.receives('tim', pg_temp.topic('tim'), null, 'broadcast', 'rows'), '3',
-  'what tim''s open channel holds ends at the last row before they left')
-  else skip('no partition of realtime.messages for today') end;
+  'what tim''s open channel holds ends at the last row before they left');
 
 update public.organizations set messages_enabled = false where id = pg_temp.fx('org');
 select is(
   pg_temp.ask('mem', format('select public.mls_message_send(%L, %L, %L, 1, %L)',
     pg_temp.fx('gc'), pg_temp.fx('d_mem'), 'application', (select bytes from sent where key = 'm1'))),
   'MS001', 'Messages off for the church: a send is refused');
-select case when pg_temp.today_has_partition() then is(
-  (select count(*)::int from pg_temp.broadcasts()), 11, 'and broadcasts nothing')
-  else skip('no partition of realtime.messages for today') end;
+select is(
+  (select count(*)::int from pg_temp.broadcasts()), 11, 'and broadcasts nothing');
 update public.organizations set messages_enabled = true where id = pg_temp.fx('org');
 
 -- ── Functions no client runs ────────────────────────────────────────────────
