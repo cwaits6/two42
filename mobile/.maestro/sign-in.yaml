@@ -2,10 +2,16 @@
 # sign-in screen has closed; the calling flow waits for its own first screen.
 # Next and Go on the keyboard: at the largest text size the keyboard covers
 # the password field and the Sign in button.
-# Characters typed while focus moves from Email to Password are sometimes
-# lost or land in Email, and the sign-in then fails. Each attempt restarts the
-# app, without reinstalling it, so both fields start empty: a tap can leave
-# the cursor mid-address, and eraseText deletes only what is left of it.
+# The first key after a launch makes iOS build the keyboard, which can take
+# over a second on a slow Mac. Text sent meanwhile arrives in one burst, faster
+# than the field can follow, and characters are lost or land in the other
+# field. So each field gets its first character alone, and the rest once the
+# field shows it; the field is then checked before the keyboard's Next or Go.
+# Each attempt restarts the app, without reinstalling it, so both fields start
+# empty: a tap can leave the cursor mid-address, and eraseText deletes only
+# what is left of it.
+# The field checks read EMAIL as a pattern: an address with a character that
+# means something in one, such as +, would never match.
 appId: app.two42.mobile
 ---
 - launchApp:
@@ -16,13 +22,47 @@ appId: app.two42.mobile
     commands:
       - launchApp:
           stopApp: true
+      # A link prompt an earlier flow left unanswered belongs to iOS, outlives
+      # the relaunch and covers this screen.
+      - runFlow:
+          when:
+            visible: "Open in .two42.\\?"
+          commands:
+            - tapOn: "Cancel"
       - tapOn:
           id: "sign-in-email"
-      - inputText: ${EMAIL}
+      - inputText: ${EMAIL.slice(0, 1)}
+      - extendedWaitUntil:
+          visible:
+            id: "sign-in-email"
+            text: ${EMAIL.slice(0, 1)}
+          timeout: 15000
+      - inputText: ${EMAIL.slice(1)}
+      - extendedWaitUntil:
+          visible:
+            id: "sign-in-email"
+            text: ${EMAIL}
+          timeout: 15000
       - pressKey: Enter
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - inputText: "password123"
+      # iOS reports no focus for a field; the keyboard's return key reads Go
+      # only once Password has it.
+      - extendedWaitUntil:
+          visible:
+            id: "Go"
+          timeout: 15000
+      - inputText: "p"
+      # A password field reads as one dot for each character.
+      - extendedWaitUntil:
+          visible:
+            id: "sign-in-password"
+            text: "."
+          timeout: 15000
+      - inputText: "assword123"
+      - extendedWaitUntil:
+          visible:
+            id: "sign-in-password"
+            text: ".{11}"
+          timeout: 15000
       - pressKey: Enter
       - extendedWaitUntil:
           notVisible:
