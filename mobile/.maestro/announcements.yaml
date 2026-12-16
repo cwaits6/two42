@@ -51,6 +51,26 @@ appId: app.two42.mobile
           visible: ".*Ava Sampleton, Noah Sampleton, You"
           timeout: 10000
       - takeScreenshot: ${SHOT}-1a-reacted
+      # + opens every emoji; the search field's own text would also match the name, so tap by id.
+      - tapOn: "React with another emoji"
+      - extendedWaitUntil:
+          visible:
+            id: "emoji-search"
+          timeout: 10000
+      - tapOn:
+          id: "emoji-search"
+      - inputText: "party popper"
+      - extendedWaitUntil:
+          visible:
+            id: "emoji-🎉"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1a-emoji-picker
+      - tapOn:
+          id: "emoji-🎉"
+      - extendedWaitUntil:
+          visible: "🎉 1, remove your reaction"
+          timeout: 10000
+      - assertVisible: "5 reactions"
       - scrollUntilVisible:
           element:
             id: "announcement-comment-post"

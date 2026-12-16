@@ -3,10 +3,10 @@
 import { useMemo, useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { ReactionRow } from "@/components/announcements/ReactionRow";
 import { CommentForm } from "@/components/comments/CommentForm";
 import { CommentThread } from "@/components/comments/CommentThread";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ReactionRow } from "@/components/reactions/ReactionRow";
 import { Button } from "@/components/ui/button";
 import {
   ANNOUNCEMENT_COMMENT_MAX,
@@ -52,13 +52,14 @@ export function AnnouncementResponses({
   const editSession = useRef(0);
   const [deleting, setDeleting] = useState<AnnouncementCommentView | null>(null);
 
-  async function toggle(raw: string) {
+  /** True once this call added or removed the reaction; false when it was already there. */
+  async function toggle(raw: string): Promise<boolean> {
     const emoji = singleEmoji(raw);
     if (!emoji) {
       toast.error("That emoji can't be used as a reaction. Choose another.");
-      return;
+      return false;
     }
-    if (reacting) return;
+    if (reacting) return false;
     const mine = reactions.some((t) => t.emoji === emoji && t.mine);
     setReacting(true);
     try {
@@ -77,14 +78,17 @@ export function AnnouncementResponses({
             .select("id");
       if ((error && !(error.code === ALREADY_THERE && !mine)) || (!error && !data?.length)) {
         toast.error(failureMessage(mine ? "remove your reaction" : "add your reaction"));
-        return;
+        return false;
       }
       setReactions((current) => {
         const stillMine = current.some((t) => t.emoji === emoji && t.mine);
         return stillMine === mine ? toggleReaction(current, emoji) : current;
       });
+      // Another tab already added it and counted it toward most used.
+      return !error;
     } catch {
       toast.error(failureMessage(mine ? "remove your reaction" : "add your reaction", "network"));
+      return false;
     } finally {
       setReacting(false);
     }
@@ -162,7 +166,7 @@ export function AnnouncementResponses({
 
   return (
     <section aria-label={`Reactions and comments on ${announcementTitle}`} className="mt-6 border-t border-border pt-4">
-      <ReactionRow tallies={reactions} busy={reacting} onToggle={toggle} />
+      <ReactionRow tallies={reactions} personId={viewerId} busy={reacting} onToggle={toggle} />
       <CommentThread
         className="mt-4"
         comments={comments.map((c) => ({

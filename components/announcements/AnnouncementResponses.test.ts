@@ -34,7 +34,7 @@ const render = (canDeleteAny: boolean, view = initial) =>
 const count = (html: string, text: string) => html.split(text).length - 1;
 
 describe("AnnouncementResponses", () => {
-  it("shows each quick reaction and each emoji in use, with counts and which are the viewer's", () => {
+  it("shows the reaction row and each emoji in use, with counts and which are the viewer's", () => {
     const html = render(false);
     expect(html).toContain('aria-pressed="true" aria-label="👍 2, remove your reaction"');
     expect(html).toContain('aria-pressed="false" aria-label="🥳 1, add your reaction"');

@@ -3,6 +3,7 @@ import { Alert } from "react-native";
 
 import { ReadError } from "@/data/backend";
 import { backend } from "@/services";
+import { reactionUsage } from "@/ui/reactions/reactionUsage";
 import type { AnnouncementResponsesView } from "@/shared/announcementResponses";
 
 import { AnnouncementResponses } from "./AnnouncementResponses";
@@ -16,6 +17,16 @@ jest.mock("@/services", () => ({
     addAnnouncementComment: jest.fn(),
     saveAnnouncementComment: jest.fn(),
     deleteAnnouncementComment: jest.fn(),
+  },
+}));
+jest.mock("@/ui/reactions/reactionUsage", () => ({
+  reactionUsage: {
+    held: jest.fn(() => null),
+    load: jest.fn(async () => ["❤️", "👍", "😂", "🙏", "😮", "😢"]),
+    record: jest.fn(async () => undefined),
+    heldSkinTone: jest.fn(() => null),
+    skinTone: jest.fn(async () => 0),
+    setSkinTone: jest.fn(async () => undefined),
   },
 }));
 jest.mock("@/member/GroupContext", () => ({
@@ -56,7 +67,7 @@ beforeEach(() => {
 });
 
 describe("AnnouncementResponses", () => {
-  it("shows the quick reactions, the other emojis in use, their counts and which are the viewer's", async () => {
+  it("shows the reaction row, the other emojis in use, their counts and which are the viewer's", async () => {
     await show();
     expect(screen.getByLabelText("👍 2, add your reaction").props.accessibilityState).toMatchObject({ selected: false });
     expect(screen.getByLabelText("🥳 1, remove your reaction").props.accessibilityState).toMatchObject({ selected: true });
@@ -91,20 +102,17 @@ describe("AnnouncementResponses", () => {
     expect(screen.getByLabelText("👍 2, add your reaction")).toBeTruthy();
   });
 
-  it("takes any one emoji from the keyboard, and nothing else", async () => {
+  it("adds an emoji chosen in the picker, and counts it toward the viewer's most used", async () => {
     api.setAnnouncementReaction.mockResolvedValue({ ok: true });
     await show();
+    expect(screen.queryByLabelText("Emoji")).toBeNull();
     await fireEvent.press(screen.getByLabelText("React with another emoji"));
-    await fireEvent.changeText(screen.getByLabelText("Emoji"), "see you");
-    await fireEvent.press(screen.getByText("React"));
-    expect(screen.getByText("Choose one emoji.")).toBeTruthy();
-    expect(api.setAnnouncementReaction).not.toHaveBeenCalled();
-
-    await fireEvent.changeText(screen.getByLabelText("Emoji"), "🙌");
-    await fireEvent.press(screen.getByText("React"));
+    await fireEvent.changeText(await screen.findByLabelText("Search emoji"), "raising hands");
+    await fireEvent.press(await screen.findByLabelText("raising hands"));
     expect(api.setAnnouncementReaction).toHaveBeenCalledWith(expect.anything(), "a1", "🙌", true);
     expect(await screen.findByLabelText("🙌 1, remove your reaction")).toBeTruthy();
-    expect(screen.queryByLabelText("Emoji")).toBeNull();
+    expect(screen.queryByLabelText("Search emoji")).toBeNull();
+    await waitFor(() => expect(reactionUsage.record).toHaveBeenCalledWith("me", "🙌"));
   });
 
   it("lists who reacted, by emoji, when the total is opened", async () => {

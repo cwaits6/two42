@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { readdirSync, readFileSync } from "fs";
 import { pathToFileURL } from "url";
 import { Alert, type AlertButton } from "react-native";
@@ -14,6 +14,7 @@ import { backend, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
 import { appearance } from "@/theme/appearanceChoice";
+import { reactionUsage } from "@/ui/reactions/reactionUsage";
 
 import { settingsNotice } from "./settingsNotice";
 import { shareDataFile } from "./shareDataFile";
@@ -59,6 +60,7 @@ jest.mock("@/services", () => ({
   pushDevices: null,
 }));
 jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn(async () => undefined) }));
+jest.mock("@/ui/reactions/reactionUsage", () => ({ reactionUsage: { forget: jest.fn(async () => undefined) } }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "u1", orgId: "o1", role: "member" }) }));
 jest.mock("@/push/notifications", () => ({
   permission: jest.fn(async () => "undetermined"),
@@ -87,6 +89,7 @@ const mocked = jest.mocked(backend);
 const forgetHere = jest.mocked(session.forgetHere);
 const sessionNow = jest.mocked(session.get);
 const signOut = jest.mocked(signOutHere);
+const forgetUsage = jest.mocked(reactionUsage.forget);
 const share = jest.mocked(shareDataFile);
 const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 
@@ -270,6 +273,15 @@ describe("Delete my account", () => {
     expect(forgetHere).toHaveBeenCalledTimes(1);
   });
 
+  it("removes the deleted account's most-used emoji from this phone", async () => {
+    mocked.deletionReview.mockResolvedValue(REVIEW);
+    mocked.deleteOwnAccount.mockResolvedValue({ kind: "deleted", notice: null });
+    await render(<DeleteAccount />);
+    await fireEvent.press(await screen.findByTestId("delete-account-confirm"));
+    await pressAlert("Delete my account");
+    await waitFor(() => expect(forgetUsage).toHaveBeenCalledWith("u1"));
+  });
+
   it("says which photos are still stored before signing out", async () => {
     mocked.deletionReview.mockResolvedValue(REVIEW);
     mocked.deleteOwnAccount.mockResolvedValue({ kind: "deleted", notice: "2 photos are still stored." });
@@ -291,6 +303,7 @@ describe("Delete my account", () => {
     expect(await screen.findByText(NETWORK_ERROR)).toBeTruthy();
     expect(mocked.deleteOwnAccount).toHaveBeenCalledTimes(1);
     expect(forgetHere).not.toHaveBeenCalled();
+    expect(forgetUsage).not.toHaveBeenCalled();
     expect(screen.getByTestId("delete-account-confirm")).toBeTruthy();
   });
 
