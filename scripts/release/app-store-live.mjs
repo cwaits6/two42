@@ -192,7 +192,7 @@ async function deployRuns(github, target) {
       finishedAt: Date.parse(run.updated_at),
       startedAt: Date.parse(run.created_at),
     };
-    if (entry.tag === target && run.status === "completed") {
+    if (target !== null && entry.tag === target && run.status === "completed") {
       const { jobs } = await github(`/actions/runs/${run.id}/jobs?per_page=100`);
       entry.web = webResult(jobs);
     }
