@@ -206,8 +206,10 @@ impl Store {
     fn prepare(mut connection: Connection, file: Option<FileId>) -> Outcome<Self> {
         // A send must be on disk before its ciphertext leaves the call: a
         // write lost after it would hand out the same message key twice.
+        // EXTRA, not FULL: FULL leaves the journal's removal unsynced, and a
+        // journal that power loss brings back rolls the write back.
         connection
-            .pragma_update(None, "synchronous", "FULL")
+            .pragma_update(None, "synchronous", "EXTRA")
             .map_err(|_| Failure::Storage)?;
         // A replaced or deleted secret is overwritten, not left readable in
         // a free page of the file for whoever later holds the key.
