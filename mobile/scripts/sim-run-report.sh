@@ -78,8 +78,8 @@ case "${1:-}" in
     [ $# -eq 2 ] || fail_usage "run takes a run id"
     run_id=$2
     run=$(gh api "repos/$GH_REPO/actions/runs/$run_id" \
-      --jq '"\(.html_url)\t\(.event)\t\(.head_sha[0:8])\t\(.head_branch)"')
-    IFS=$'\t' read -r url event sha branch <<<"$run"
+      --jq '"\(.html_url)\t\(.event)\t\(.head_sha[0:8])\t\(.head_branch)\t\(.run_attempt // 1)"')
+    IFS=$'\t' read -r url event sha branch attempt <<<"$run"
     jobs=$(gh api "repos/$GH_REPO/actions/runs/$run_id/jobs" --paginate \
       --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
         | "\(.id // 0)\t- \(.name): \(.conclusion | sub("_"; " "))"')
@@ -93,7 +93,11 @@ case "${1:-}" in
       fi
     fi
     jobs=$(cut -f2- <<<"$jobs")
-    file "run:$run_id:failed" "The full simulator run at $url ($event on $branch, commit $sha) ended without passing.
+    # Each attempt gets its own key, or a part sim-run-retry.sh ran again and
+    # that then failed would match the first attempt's report and go unsaid.
+    key="run:$run_id:failed"
+    [ "$attempt" = 1 ] || key="run:$run_id:attempt-$attempt:failed"
+    file "$key" "The full simulator run at $url ($event on $branch, commit $sha) ended without passing.
 
 ${jobs:-No job is marked failed; the run page says what stopped it.}
 

@@ -9,8 +9,9 @@
 # one, the jobs still without a Mac are filed on the simulator run issue
 # through sim-run-report.sh, once.
 # A pull request's run is left alone when no open pull request has its commit
-# as its tip any more: running it again would test a commit nobody waits on
-# and, through the workflow's concurrency group, cancel the newer run.
+# as its tip any more, and a push run when its branch has moved on: running it
+# again would test a commit nobody waits on and, through the workflow's
+# concurrency group, cancel the newer run.
 #   RUN_ID                  runs the never-started Mac jobs again, or reports.
 #   --never-started RUN_ID  only prints them, "<job id><tab><name>" a line.
 # Needs GH_REPO, gh signed in (GH_TOKEN in a workflow) and, to report,
@@ -81,14 +82,20 @@ if [ -z "$never" ]; then
 fi
 
 run=$(gh api "repos/$GH_REPO/actions/runs/$run_id" \
-  --jq '[.event, .head_sha, (.run_attempt | tostring), .html_url, .name] | @tsv')
-IFS=$'\t' read -r event sha attempt url workflow <<<"$run"
+  --jq '[.event, .head_sha, (.run_attempt | tostring), .html_url, .name, .head_branch] | @tsv')
+IFS=$'\t' read -r event sha attempt url workflow branch <<<"$run"
 
 if [ "$event" = pull_request ]; then
   open=$(gh api "repos/$GH_REPO/pulls?state=open&per_page=100" --paginate \
     --jq ".[] | select(.head.sha == \"$sha\") | .number")
   if [ -z "$open" ]; then
     echo "run $run_id: no open pull request has ${sha:0:8} as its tip any more; left alone"
+    exit 0
+  fi
+elif [ "$event" = push ]; then
+  tip=$(gh api "repos/$GH_REPO/branches/$branch" --jq '.commit.sha')
+  if [ "$tip" != "$sha" ]; then
+    echo "run $run_id: $branch has moved on from ${sha:0:8}; left alone"
     exit 0
   fi
 fi

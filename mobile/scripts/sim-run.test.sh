@@ -58,6 +58,7 @@ case "$1 $2" in
       */actions/workflows/mobile-testflight.yml/runs*) answer testflight-runs.json empty-runs.json ;;
       */actions/runs/*/jobs) id=${2%/jobs}; answer "jobs-${id##*/}.json" ;;
       */actions/runs/*) answer "run-${2##*/}.json" ;;
+      */branches/*) answer "branch-${2##*/}.json" ;;
       */commits/*/pulls) id=${2%/pulls}; answer "pulls-${id##*/}.json" empty-list.json ;;
       *) echo "gh stand-in: unknown endpoint $2" >&2; exit 1 ;;
     esac
@@ -217,6 +218,20 @@ annotation 141 "$NOT_ACQUIRED"
 check "a real failure beside a never-started job is still reported" 1 "$(grep -c 'part 2 of 2: failure' "$FIX/writes" || true)"
 check "the report leaves the never-started job to the retry" 0 "$(grep -c 'part 1 of 2' "$FIX/writes" || true)"
 
+fresh report-retried-attempt
+echo '[{"number": 7, "title": "An iPhone simulator run failed or never started"}]' >"$FIX/issues.json"
+echo '{"body": "b", "comments": [{"body": "x <!-- sim-run-report: run:14:failed -->"}],
+       "assignees": [{"login": "owner-login"}]}' >"$FIX/issue-7.json"
+run_json 14 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-14.json"
+attempt 14 2
+full_jobs 14 <<JOBS
+143|$(part 1 2)|timed_out|r1|macos-26|9
+142|$(part 2 2)|failure|r2|macos-26|9
+JOBS
+"$HERE/sim-run-report.sh" run 14 >/dev/null
+check "attempt 2 failure is reported after attempt 1 report exists" 1 "$(grep -c '^issue comment 7 .*part 1 of 2: timed out' "$FIX/writes" || true)"
+check "the attempt 2 report carries its own key" 1 "$(grep -c 'sim-run-report: run:14:attempt-2:failed' "$FIX/writes" || true)"
+
 fresh report-annotations-error
 run_json 15 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-15.json"
 full_jobs 15 <<JOBS
@@ -356,6 +371,21 @@ annotation 2081 "$NOT_ACQUIRED"
 echo '[{"number": 9, "head": {"sha": "newer"}}]' >"$FIX/open-pulls.json"
 "$HERE/sim-run-retry.sh" 208 >/dev/null
 check "a pull request that has moved on or closed is left alone" 0 "$(writes)"
+
+fresh retry-push-superseded
+run_json 210 push completed cancelled 2026-12-08T06:00:00Z main sha210 >"$FIX/run-210.json"
+attempt 210 1
+full_jobs 210 <<JOBS
+2101|Build the iOS library|cancelled||macos-26|0
+JOBS
+annotation 2101 "$NOT_ACQUIRED"
+echo '{"commit": {"sha": "newer"}}' >"$FIX/branch-main.json"
+"$HERE/sim-run-retry.sh" 210 >/dev/null
+check "a push run whose branch has moved on is left alone" 0 "$(writes)"
+echo '{"commit": {"sha": "sha210"}}' >"$FIX/branch-main.json"
+"$HERE/sim-run-retry.sh" 210 >/dev/null
+check "a push run still at its branch's tip is run again" \
+  "api -X POST repos/owner/repo/actions/runs/210/rerun-failed-jobs" "$(cat "$FIX/writes")"
 
 fresh retry-dry
 run_json 209 schedule completed cancelled 2026-12-08T06:00:00Z >"$FIX/run-209.json"
