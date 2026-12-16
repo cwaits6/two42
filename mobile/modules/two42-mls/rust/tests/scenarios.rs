@@ -437,25 +437,32 @@ fn a_cleared_commit_leaves_the_group_as_it_was() {
     a.clear(group).unwrap();
     assert_same_rows(&rows(&path, &key), &before);
 
+    // Each clear is checked against the rows just before its own commit was
+    // staged, so an earlier commit's used-up key cannot stand in for it.
     let newcomer = Device::create("cleared-new:phone");
     a.stage_add(group, &[newcomer.key_package()]).unwrap();
-    assert_ne!(rows(&path, &key), before, "the staged commit was not saved");
+    let staged = rows(&path, &key);
+    assert_ne!(staged, before, "the staged commit was not saved");
     a.clear(group).unwrap();
-    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_only_message_keys_moved(&rows(&path, &key), &before, &staged);
 
+    let before = rows(&path, &key);
     a.stage_remove(group, &["cleared-2:phone"]).unwrap();
-    assert_ne!(rows(&path, &key), before);
+    let staged = rows(&path, &key);
+    assert_ne!(staged, before);
     a.clear(group).unwrap();
-    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_only_message_keys_moved(&rows(&path, &key), &before, &staged);
     assert_eq!(a.members(group).len(), 3);
 
     // Both stage in one epoch; the server takes b's and refuses a's.
     let late = Device::create("cleared-late:phone");
     let (winner, welcome) = b.stage_add(group, &[late.key_package()]).unwrap();
+    let before = rows(&path, &key);
     let refused = a.stage_remove(group, &["cleared-2:phone"]).unwrap();
+    let staged = rows(&path, &key);
     b.merge(group, &winner).unwrap();
     a.clear_commit(group, &refused).unwrap();
-    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_only_message_keys_moved(&rows(&path, &key), &before, &staged);
     assert_eq!(a.process(group, &winner).unwrap().kind, COMMIT);
     c.process(group, &winner).unwrap();
     late.join(&welcome).unwrap();
@@ -561,9 +568,10 @@ fn a_pending_commit_survives_a_restart() {
     let before = rows(&path, &key);
     a.stage_remove(group, &["restart-2:phone"]).unwrap();
     a.close();
+    let staged = rows(&path, &key);
     let a = Device::open(&path, &key).unwrap();
     a.clear(group).unwrap();
-    assert_only_message_keys_moved(&rows(&path, &key), &before);
+    assert_only_message_keys_moved(&rows(&path, &key), &before, &staged);
     assert_eq!(a.members(group).len(), 3);
 
     // Stopped a third time; the commit comes back in the catch-up, which

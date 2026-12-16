@@ -70,7 +70,7 @@ impl<'a> OpenMlsProvider for Provider<'a> {
 /// (a lock, the disk, memory, a permission) is `Storage`, which the caller
 /// may try again; anything else means the file is not a store this key
 /// opens.
-fn unreadable(error: &rusqlite::Error) -> Failure {
+pub(crate) fn unreadable(error: &rusqlite::Error) -> Failure {
     use rusqlite::ErrorCode::{
         CannotOpen, DatabaseBusy, DatabaseLocked, DiskFull, FileLockingProtocolFailed,
         OperationInterrupted, OutOfMemory, PermissionDenied, ReadOnly, SystemIoFailure,

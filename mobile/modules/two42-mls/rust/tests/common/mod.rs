@@ -306,13 +306,20 @@ pub fn group_of(group: &[u8], size: usize, prefix: &str) -> Vec<Device> {
     devices
 }
 
+fn message_secrets(rows: &Rows) -> Vec<&Vec<Value>> {
+    rows.iter()
+        .flat_map(|(table, rows)| rows.iter().filter(|row| is_message_secrets(table, row)))
+        .collect()
+}
+
 /// What a staged and then dropped commit may leave behind, and nothing
 /// else: the commit was encrypted, so the key that encrypted it is used up
-/// in the device's tree of message keys for the epoch. Members, epoch, tree,
-/// the group's secrets and the pending commit are as they were.
+/// in the device's tree of message keys for the epoch, exactly as staging
+/// left it. Members, epoch, tree, the group's secrets and the pending commit
+/// are as they were before staging.
 #[track_caller]
-pub fn assert_only_message_keys_moved(found: &Rows, expected: &Rows) {
-    let changed = differences(found, expected);
+pub fn assert_only_message_keys_moved(found: &Rows, before_staging: &Rows, staged: &Rows) {
+    let changed = differences(found, before_staging);
     assert!(!changed.is_empty(), "the commit's key was put back");
     for place in changed {
         assert!(
@@ -320,4 +327,8 @@ pub fn assert_only_message_keys_moved(found: &Rows, expected: &Rows) {
             "{place} changed"
         );
     }
+    assert!(
+        message_secrets(found) == message_secrets(staged),
+        "dropping the commit used up more message keys"
+    );
 }

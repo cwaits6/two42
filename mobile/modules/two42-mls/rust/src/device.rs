@@ -6,12 +6,13 @@ use std::collections::HashMap;
 
 use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
 use openmls::prelude::*;
-use openmls_basic_credential::SignatureKeyPair;
+use openmls_basic_credential::{SignatureKeyPair, StorageId};
 use openmls_rust_crypto::RustCrypto;
 use openmls_traits::random::OpenMlsRand;
+use openmls_traits::storage::StorageProvider as _;
 use openmls_traits::types::HashType;
 
-use crate::store::{FileId, Provider, Store, StoredDevice, KEY_LENGTH};
+use crate::store::{unreadable, FileId, Provider, Store, StoredDevice, KEY_LENGTH};
 use crate::{kind, Failure, Outcome};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -77,6 +78,15 @@ fn digest(provider: &Provider, message: &[u8]) -> Outcome<Vec<u8>> {
         .map_err(|_| Failure::Internal)
 }
 
+/// The key `openmls_basic_credential` stores a signature key pair under, a
+/// copy of its private `id`; recheck it when that crate's pin moves.
+fn signer_storage_id(public_key: &[u8]) -> Vec<u8> {
+    let mut id = public_key.to_vec();
+    id.extend_from_slice(b"RustCryptoSignatureKey");
+    id.extend_from_slice(&(CIPHERSUITE.signature_algorithm() as u16).to_be_bytes());
+    id
+}
+
 fn loaded<'g>(
     groups: &'g mut HashMap<Vec<u8>, MlsGroup>,
     provider: &Provider,
@@ -84,7 +94,7 @@ fn loaded<'g>(
 ) -> Outcome<&'g mut MlsGroup> {
     if !groups.contains_key(group_id) {
         let group = MlsGroup::load(provider.storage(), &GroupId::from_slice(group_id))
-            .map_err(|_| Failure::InvalidState)?
+            .map_err(|error| unreadable(&error))?
             .ok_or(Failure::UnknownGroup)?;
         groups.insert(group_id.to_vec(), group);
     }
@@ -139,12 +149,16 @@ impl Device {
         let store = Store::open(path, key)?;
         let crypto = RustCrypto::default();
         let stored = store.device()?.ok_or(Failure::InvalidState)?;
-        let signer = SignatureKeyPair::read(
-            store.provider(&crypto).storage(),
-            &stored.signature_public_key,
-            CIPHERSUITE.signature_algorithm(),
-        )
-        .ok_or(Failure::InvalidState)?;
+        // `SignatureKeyPair::read` turns a failed read into "no key", which
+        // would report a passing I/O error as a damaged store.
+        let signer: SignatureKeyPair = store
+            .provider(&crypto)
+            .storage()
+            .signature_key_pair(&StorageId::from(signer_storage_id(
+                &stored.signature_public_key,
+            )))
+            .map_err(|error| unreadable(&error))?
+            .ok_or(Failure::InvalidState)?;
         Ok(Self {
             identity: stored.identity,
             signer,
@@ -405,10 +419,11 @@ impl Device {
         let group_id = processed.unverified_group_info().group_id().to_vec();
         // A group this device was removed from stays in its store, and a
         // welcome back into it takes its place. One it is still in is kept.
-        let removed = matches!(
-            loaded(&mut self.groups, &provider, &group_id),
-            Ok(group) if !group.is_active()
-        );
+        let removed = match loaded(&mut self.groups, &provider, &group_id) {
+            Ok(group) => !group.is_active(),
+            Err(Failure::UnknownGroup) => false,
+            Err(failure) => return Err(failure),
+        };
         let mut builder = JoinBuilder::new(&provider, processed);
         if removed {
             builder = builder.replace_old_group();
