@@ -22,6 +22,18 @@ remap="--remap-path-prefix=$PWD/rust=/two42-mls --remap-path-prefix=$cargo_home=
 export RUSTFLAGS="$remap -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$host/bin/aarch64-linux-android$api-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$host/bin/x86_64-linux-android$api-clang"
+# SQLCipher and the OpenSSL it encrypts with are C, compiled with the crate
+# by the NDK's own compiler. OpenSSL's build finds that compiler on PATH.
+export ANDROID_NDK_ROOT="$ndk"
+export PATH="$host/bin:$PATH"
+c_remap="-ffile-prefix-map=$PWD/rust=/two42-mls -ffile-prefix-map=$cargo_home=/cargo"
+for target in aarch64-linux-android x86_64-linux-android; do
+  name=${target//-/_}
+  export "CC_$name=$host/bin/$target$api-clang"
+  export "AR_$name=$host/bin/llvm-ar"
+  export "RANLIB_$name=$host/bin/llvm-ranlib"
+  export "CFLAGS_$name=$c_remap"
+done
 
 build() {
   local target=$1 abi=$2

@@ -1,4 +1,4 @@
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
@@ -13,9 +13,38 @@ import { runScenarios, type Report } from "../../modules/two42-mls/src/scenarios
 // other, so a screen opened while a run is going waits for that run.
 let inFlight: Promise<Report> | null = null;
 
+function failed(name: string): Report {
+  return { passed: false, scenarios: [{ name, passed: false }], measurements: {} };
+}
+
+// The scenarios' store files live here for the length of a run. Emptied
+// first, so a run that was cut short does not fail the next one.
+async function runInScratchFolder(): Promise<Report> {
+  const folder = new Directory(Paths.document, "mls-check-stores");
+  try {
+    if (folder.exists) folder.delete();
+    folder.create();
+  } catch {
+    return failed("The scratch folder is writable");
+  }
+  try {
+    return await runScenarios({
+      noKeychain: NO_KEYCHAIN && Platform.OS === "ios",
+      folder: folder.uri.replace(/\/+$/, ""),
+      sizeOf: (path) => new File(path).size,
+    });
+  } finally {
+    try {
+      folder.delete();
+    } catch {
+      // The next run empties it.
+    }
+  }
+}
+
 function runOnce(): Promise<Report> {
-  inFlight ??= runScenarios({ noKeychain: NO_KEYCHAIN && Platform.OS === "ios" })
-    .catch((): Report => ({ passed: false, scenarios: [{ name: "The module loads", passed: false }], measurements: {} }))
+  inFlight ??= runInScratchFolder()
+    .catch(() => failed("The module loads"))
     .then((result) => {
       try {
         // Read back with `xcrun simctl get_app_container` when measuring.

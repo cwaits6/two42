@@ -14,11 +14,11 @@ the CI demo build.
 
 | Path | What it is |
 | --- | --- |
-| `rust/` | The crate `two42-mls-core`: every OpenMLS call, behind one function that takes bytes and returns bytes |
+| `rust/` | The crate `two42-mls-core`: every OpenMLS call and the encrypted store a device's state is kept in, behind one function that takes bytes and returns bytes |
 | `ios/src/Two42MlsModule.swift`, `android/src/main/java/` | Pass one request to that function and its reply back; nothing else |
 | `ios/Frameworks/`, `android/src/main/jniLibs/` | The crate, built ahead of time and committed |
 | `src/Two42Mls.ts` | The typed API; frames each request and reads each reply |
-| `src/secureState.ts` | Keeps a device's state in the keychain (iOS) or Keystore-encrypted storage (Android) |
+| `src/secureState.ts` | Keeps the key of a device's store in the keychain (iOS) or Keystore-encrypted storage (Android) |
 | `src/scenarios.ts` | The checks and timings the test-only route runs on a device |
 
 ## API
@@ -27,25 +27,84 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 
 | Call | Does |
 | --- | --- |
-| `createDevice(identity)` | Makes this device's credential and signature key |
+| `createStoreKey()` | A random 32-byte key for a new store |
+| `createDevice(identity, store?)` | Makes this device's credential and signature key. With `store` (`{ path, key }`) its state is the encrypted file at `path`, an absolute path or a `file://` URI of one; without, it lives in memory until it is closed |
+| `openDevice(store)`, `closeDevice(device)` | Carry a device across app restarts |
 | `createKeyPackages(device, count)` | Key packages others add this device with; each works once |
 | `createGroup(device, groupId)` | Starts a group with this device as its only member |
-| `addMembers(device, groupId, keyPackages)` | Returns the `commit` for the group and the `welcome` for the added devices |
-| `removeMembers(device, groupId, identities)` | Returns the `commit` |
+| `addMembers(device, groupId, keyPackages)` | Stages an add. Returns the `commit` for the group and the `welcome` for the added devices |
+| `removeMembers(device, groupId, identities)` | Stages a removal. Returns the `commit` |
+| `mergePendingCommit(device, groupId, commit)` | Applies the staged commit, after the server stored it. Returns the new epoch |
+| `clearPendingCommit(device, groupId, commit)` | Drops the staged commit, after the server refused it |
 | `joinFromWelcome(device, welcome)` | Joins the group and returns its id. A device removed from a group can join it again; one still in it cannot |
 | `encrypt(device, groupId, plaintext)` | Returns the ciphertext to send |
 | `processMessage(device, groupId, message)` | Opens a message or applies a commit, in delivery order |
 | `groupMembers(device, groupId)` | The identities in the group, for choosing whom to remove |
-| `exportState(device)`, `openDevice(state)`, `closeDevice(device)` | Carry a device across app restarts |
-| `saveState(name, state)`, `loadState(name)`, `deleteState(name)` | Keep an exported state in secure storage |
+| `saveState(name, bytes)`, `loadState(name)`, `deleteState(name)` | Keep a store's key in secure storage |
 
-A failed call throws `MlsError` with a `code` and nothing else. The exported
-state holds private keys: keep it only through `saveState`, and never log it
-or a message.
+A failed call throws `MlsError` with a `code` and nothing else. Never log a
+store's key or a message.
 
-`addMembers` and `removeMembers` apply their commit to the sender's own group
-at once. When messages are delivered through the server, a commit the server
-refuses has to be dropped instead; that change belongs with the delivery work.
+### Where a device's state is kept
+
+A device's private keys and its groups are rows in one SQLCipher database
+file, written by OpenMLS's own SQLite storage provider. The file is encrypted
+with a random key from `createStoreKey`, and the key is kept only through
+`saveState`. Each call runs in one transaction: when it returns, what it
+changed is on disk, and when it throws, nothing was changed, in the file or
+in memory. A send or an opened message writes the rows of its own
+conversation and no other's.
+
+- Put the file where the phone never clears it on its own (never the cache
+  folder) and where it can be read after the first unlock, so a push can be
+  opened while the phone is locked.
+- One file is one device, open once: `createDevice` on a file that holds a
+  device throws `store_exists`, and opening a file that is already open
+  throws `store_in_use`, under another spelling of its path or a link to it
+  too. A file with a second hard link does not open (`invalid_state`): a
+  journal left by a crash is found only under the name it was opened by.
+- `openDevice` throws `invalid_state` for a missing or damaged file and for a
+  wrong key, with nothing to tell them apart.
+- `storage` means the store could not be read or written; the same call can
+  be made again.
+- A message opens once. `processMessage` uses up the message's key in the
+  same transaction, so the same bytes throw `invalid_message` from then on,
+  after a restart too. Save the returned plaintext before asking the server
+  for more; an app that stops between the two has lost that message's text.
+
+### Stage, then merge or clear
+
+`addMembers` and `removeMembers` change nothing in the sender's group. They
+stage a commit and return it for the server:
+
+- The server stored it: `mergePendingCommit` with that commit.
+- The server refused it, because another device's commit was stored for that
+  epoch first: `clearPendingCommit` with that commit, then `processMessage`
+  with the commit that won, and stage the change again if it is still wanted.
+  `processMessage` with another device's commit also drops the staged one, so
+  the two can come in either order.
+- The app stopped before it heard: the staged commit is still there after
+  `openDevice`. Fetch what the server stored. If the staged commit is in it,
+  `processMessage` merges it and returns `own` with the new epoch; if another
+  device's commit is, that drops it.
+
+Clear only a commit the server is known to have refused. A device that clears
+a commit the server stored has thrown away the keys of the next epoch and has
+to be added to the group again. While a commit is staged, `addMembers`,
+`removeMembers` and `encrypt` throw `pending_commit`.
+
+Both calls name the commit the server answered for, and settle only that one.
+An answer can come after its commit was already settled, by the commit that
+won or by its own copy from the server, and after another was staged; then
+`mergePendingCommit` throws `no_pending_commit` and `clearPendingCommit` does
+nothing. `clearPendingCommit` with `null` drops whichever commit is staged,
+for one whose bytes are gone with the app that staged it.
+
+A cleared commit leaves the group as it was: the same members, epoch and
+secrets, and nothing staged. One thing is not put back, on purpose. The commit
+was encrypted, so the key that encrypted it is used up in the device's own
+message keys for that epoch; the next commit or message uses the next key.
+Putting it back would encrypt two different commits with one key.
 
 ## Rebuilding the libraries
 
@@ -68,12 +127,19 @@ The app build never compiles Rust. After a change under `rust/`:
 `./build-ios.sh` (needs Xcode) and `./build-android.sh` (needs the Android NDK)
 do the same build on a Mac, for trying a change before pushing. `rustup` is
 the only other tool; `rust/rust-toolchain.toml` names the compiler and targets.
+The crate compiles SQLCipher, which is C: for iOS with Xcode's compiler
+against the system's CommonCrypto, and for Android with the NDK's compiler
+against OpenSSL, which is built from source in the same step and needs `perl`
+and `make`. `cargo test` on a Linux machine builds that OpenSSL too.
 
 ## Moving to a newer OpenMLS
 
 The five `openmls*` crates are pinned to exact versions in `rust/Cargo.toml`
 and every dependency in `rust/Cargo.lock`. To move: change the pins together,
-run `cargo update`, read the release notes for storage changes (a device's
-saved state is OpenMLS's own stored values; a release that changes their
-layout needs its migration run when the state is opened), run the checks, and
-rebuild the libraries as above.
+`openmls_sqlite_storage` and the `rusqlite` line it needs included, run
+`cargo update`, and read the release notes for storage changes. A device's
+store is OpenMLS's own tables, and the storage provider's migrations run
+every time a store is opened, so a release that changes the tables brings its
+own migration; check that a store written by the old version still opens
+(copy one from a simulator before moving) and that the values inside the rows
+still read. Then run the checks and rebuild the libraries as above.

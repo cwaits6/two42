@@ -1,7 +1,8 @@
 //! The OpenMLS calls the two42 phone app makes, behind one function that
 //! takes bytes and returns bytes. Every cryptographic step is OpenMLS's or
-//! its default provider's; this crate only frames requests and keeps the
-//! devices a process has open.
+//! its default provider's, and a device's state is kept by OpenMLS's SQLite
+//! storage provider in a SQLCipher database; this crate only frames
+//! requests, opens that database and keeps the devices a process has open.
 //!
 //! Nothing here logs, and an error leaves as a code alone, never as bytes of
 //! a key, a message or a state.
@@ -10,6 +11,7 @@ mod device;
 mod ffi;
 #[cfg(target_os = "android")]
 mod jni;
+mod store;
 mod wire;
 
 use std::collections::HashMap;
@@ -33,6 +35,16 @@ pub enum Failure {
     InvalidState = 8,
     GroupExists = 9,
     Mls = 10,
+    /// A commit is staged in the group; merge or clear it first.
+    PendingCommit = 11,
+    /// Nothing is staged in the group, or not the commit that was named.
+    NoPendingCommit = 12,
+    /// The store could not be read or written. Nothing changed.
+    Storage = 13,
+    /// The file already holds a device.
+    StoreExists = 14,
+    /// The file is the store of a device this process already has open.
+    StoreInUse = 15,
     Internal = 255,
 }
 
@@ -42,7 +54,6 @@ pub type Outcome<T> = Result<T, Failure>;
 pub mod op {
     pub const CREATE_DEVICE: u32 = 1;
     pub const OPEN_DEVICE: u32 = 2;
-    pub const EXPORT_STATE: u32 = 3;
     pub const CLOSE_DEVICE: u32 = 4;
     pub const CREATE_KEY_PACKAGES: u32 = 5;
     pub const CREATE_GROUP: u32 = 6;
@@ -52,6 +63,9 @@ pub mod op {
     pub const ENCRYPT: u32 = 10;
     pub const PROCESS_MESSAGE: u32 = 11;
     pub const GROUP_MEMBERS: u32 = 12;
+    pub const CREATE_STORE_KEY: u32 = 13;
+    pub const MERGE_PENDING_COMMIT: u32 = 14;
+    pub const CLEAR_PENDING_COMMIT: u32 = 15;
 }
 
 /// What `PROCESS_MESSAGE` opened.
@@ -114,13 +128,31 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
         vec![handle.to_be_bytes().to_vec()]
     };
 
+    // Two connections to one file would each keep their own copy of a
+    // group in memory, and the second to send would reuse a message key.
+    // The file is known by what it is, not by how its path was spelled, so
+    // a link to it or another spelling is the same file.
+    let unused = |devices: &Devices, path: &[u8]| match store::file_id(path) {
+        Some(file) if devices.open.values().any(|d| d.file() == Some(file)) => {
+            Err(Failure::StoreInUse)
+        }
+        _ => Ok(()),
+    };
+
     match (op, fields.as_slice()) {
+        (op::CREATE_STORE_KEY, []) => Ok(vec![device::create_store_key()?]),
         (op::CREATE_DEVICE, [identity]) => {
-            let device = Device::create(identity)?;
+            let device = Device::create(identity, None)?;
             Ok(insert(&mut devices, device))
         }
-        (op::OPEN_DEVICE, [state]) => {
-            let device = Device::open(state)?;
+        (op::CREATE_DEVICE, [identity, path, key]) => {
+            unused(&devices, path)?;
+            let device = Device::create(identity, Some((path, key)))?;
+            Ok(insert(&mut devices, device))
+        }
+        (op::OPEN_DEVICE, [path, key]) => {
+            unused(&devices, path)?;
+            let device = Device::open(path, key)?;
             Ok(insert(&mut devices, device))
         }
         (op::CLOSE_DEVICE, [handle]) => {
@@ -132,8 +164,16 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
                 .open
                 .get_mut(&handle_of(handle)?)
                 .ok_or(Failure::UnknownDevice)?;
-            match (op, rest) {
-                (op::EXPORT_STATE, []) => Ok(vec![device.export_state()?]),
+            // Every operation but these two names its group first.
+            let group_id = match op {
+                op::CREATE_KEY_PACKAGES | op::JOIN_FROM_WELCOME => None,
+                _ => rest.first().map(Vec::as_slice),
+            };
+            // An opened message whose save is only in doubt still returns its
+            // text: if power loss rolls it back, it opens again. A send,
+            // a staged commit or anything else is refused instead.
+            let keep_unsynced = op == op::PROCESS_MESSAGE;
+            device.transaction(group_id, keep_unsynced, |device| match (op, rest) {
                 (op::CREATE_KEY_PACKAGES, [count]) => {
                     device.create_key_packages(handle_of(count)? as usize)
                 }
@@ -147,6 +187,18 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
                 }
                 (op::REMOVE_MEMBERS, [group_id, identities @ ..]) if !identities.is_empty() => {
                     Ok(vec![device.remove_members(group_id, identities)?])
+                }
+                (op::MERGE_PENDING_COMMIT, [group_id, commit]) => Ok(vec![device
+                    .merge_pending_commit(group_id, commit)?
+                    .to_be_bytes()
+                    .to_vec()]),
+                (op::CLEAR_PENDING_COMMIT, [group_id]) => {
+                    device.clear_pending_commit(group_id, None)?;
+                    Ok(vec![])
+                }
+                (op::CLEAR_PENDING_COMMIT, [group_id, commit]) => {
+                    device.clear_pending_commit(group_id, Some(commit))?;
+                    Ok(vec![])
                 }
                 (op::JOIN_FROM_WELCOME, [welcome]) => Ok(vec![device.join_from_welcome(welcome)?]),
                 (op::ENCRYPT, [group_id, plaintext]) => {
@@ -163,7 +215,7 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
                 }
                 (op::GROUP_MEMBERS, [group_id]) => device.group_members(group_id),
                 _ => Err(Failure::BadRequest),
-            }
+            })
         }
         _ => Err(Failure::BadRequest),
     }

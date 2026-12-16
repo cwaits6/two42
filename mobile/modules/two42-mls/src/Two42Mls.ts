@@ -15,7 +15,6 @@ function library(): NativeMls {
 const OP = {
   createDevice: 1,
   openDevice: 2,
-  exportState: 3,
   closeDevice: 4,
   createKeyPackages: 5,
   createGroup: 6,
@@ -25,6 +24,9 @@ const OP = {
   encrypt: 10,
   processMessage: 11,
   groupMembers: 12,
+  createStoreKey: 13,
+  mergePendingCommit: 14,
+  clearPendingCommit: 15,
 } as const;
 
 /** Why a call failed, named after the Rust library's `Failure` numbers. */
@@ -39,6 +41,11 @@ const FAILURES = {
   8: "invalid_state",
   9: "group_exists",
   10: "mls_failure",
+  11: "pending_commit",
+  12: "no_pending_commit",
+  13: "storage",
+  14: "store_exists",
+  15: "store_in_use",
   255: "internal",
 } as const;
 
@@ -76,7 +83,8 @@ export type ProcessedMessage = {
   /**
    * `application` carries `plaintext`. `commit` changed the group's members
    * or keys. `removed` is a commit that removed this device, which can open
-   * nothing sent after it. `own` is this device's own message handed back.
+   * nothing sent after it. `own` is this device's own message or commit
+   * handed back.
    */
   kind: (typeof KINDS)[keyof typeof KINDS];
   /** The group's epoch once the message is applied. */
@@ -87,32 +95,64 @@ export type ProcessedMessage = {
 };
 
 /**
+ * Where a device's state is kept: an encrypted file, and the key that opens
+ * it. `path` is an absolute file path or a `file://` URI of one, in a folder
+ * the phone never clears on its own and that is readable after the first
+ * unlock. `key` comes from `createStoreKey` and is kept only through
+ * `saveState`.
+ */
+export type DeviceStore = { path: string; key: Uint8Array };
+
+// A `file://` URI names a file on this phone when its host is empty or
+// `localhost`; the path starts at the slash after the host.
+function localPath(uri: string): string {
+  const rest = uri.slice("file://".length);
+  const slash = rest.indexOf("/");
+  const host = slash < 0 ? rest : rest.slice(0, slash);
+  if (slash < 0 || (host !== "" && host !== "localhost")) throw new MlsError("bad_request");
+  try {
+    return decodeURIComponent(rest.slice(slash));
+  } catch {
+    throw new MlsError("bad_request");
+  }
+}
+
+function storeFields(store: DeviceStore): Uint8Array[] {
+  const path = store.path.startsWith("file://") ? localPath(store.path) : store.path;
+  return [new TextEncoder().encode(path), store.key];
+}
+
+/** A random key for a new store. Keep it with `saveState`; without it the store cannot be opened. */
+export async function createStoreKey(): Promise<Uint8Array> {
+  const [key] = await call(OP.createStoreKey, []);
+  return key;
+}
+
+/**
  * Makes this device's credential and signature key under `identity`, which
  * every member of a group it joins can read. The app names a device by its
  * person and device ids, so two devices of one person are two members.
+ *
+ * With `store`, the device's state is the encrypted file there, saved by
+ * every call that changes it; `store_exists` when the file already holds a
+ * device. Without it the device lives in memory and is gone when closed.
  */
-export async function createDevice(identity: Uint8Array): Promise<DeviceHandle> {
-  const [handle] = await call(OP.createDevice, [identity]);
-  return readUint32(handle) as DeviceHandle;
-}
-
-/** Opens a device from what `exportState` returned. */
-export async function openDevice(state: Uint8Array): Promise<DeviceHandle> {
-  const [handle] = await call(OP.openDevice, [state]);
+export async function createDevice(identity: Uint8Array, store?: DeviceStore): Promise<DeviceHandle> {
+  const [handle] = await call(OP.createDevice, store ? [identity, ...storeFields(store)] : [identity]);
   return readUint32(handle) as DeviceHandle;
 }
 
 /**
- * Everything the device needs to carry on after the app restarts: its
- * private keys and every group's state. Keep it only in secure storage
- * (`secureState.ts`), and save it after each call that changes it.
+ * Opens the device a store holds. Throws `invalid_state` for a missing or
+ * damaged file or a wrong key, and `store_in_use` while the same file is
+ * open as another device.
  */
-export async function exportState(device: DeviceHandle): Promise<Uint8Array> {
-  const [state] = await call(OP.exportState, [uint32(device)]);
-  return state;
+export async function openDevice(store: DeviceStore): Promise<DeviceHandle> {
+  const [handle] = await call(OP.openDevice, storeFields(store));
+  return readUint32(handle) as DeviceHandle;
 }
 
-/** Drops the device from memory. Export its state first. */
+/** Drops the device from memory. Everything it changed is already in its store. */
 export async function closeDevice(device: DeviceHandle): Promise<void> {
   await call(OP.closeDevice, [uint32(device)]);
 }
@@ -127,8 +167,11 @@ export async function createGroup(device: DeviceHandle, groupId: Uint8Array): Pr
 }
 
 /**
- * Adds one member per key package. `commit` goes to the devices already in
- * the group and `welcome` to the ones added.
+ * Stages an add of one member per key package. `commit` goes to the server
+ * for the devices already in the group and `welcome` for the ones added. The
+ * group does not change until `mergePendingCommit`; until the commit is
+ * merged or cleared, `addMembers`, `removeMembers` and `encrypt` throw
+ * `pending_commit`.
  */
 export async function addMembers(
   device: DeviceHandle,
@@ -139,7 +182,10 @@ export async function addMembers(
   return { commit, welcome };
 }
 
-/** Removes the devices with these identities. `commit` goes to every device, the removed ones included. */
+/**
+ * Stages the removal of the devices with these identities, the same way.
+ * `commit` goes to every device, the removed ones included.
+ */
 export async function removeMembers(
   device: DeviceHandle,
   groupId: Uint8Array,
@@ -147,6 +193,40 @@ export async function removeMembers(
 ): Promise<{ commit: Uint8Array }> {
   const [commit] = await call(OP.removeMembers, [uint32(device), groupId, ...identities]);
   return { commit };
+}
+
+/**
+ * Applies the staged commit, once the server has stored it, and returns the
+ * group's new epoch. `commit` is the commit the server stored. Throws
+ * `no_pending_commit` when it is not the one staged: nothing is, or the
+ * answer came after that commit was settled and another was staged.
+ */
+export async function mergePendingCommit(
+  device: DeviceHandle,
+  groupId: Uint8Array,
+  commit: Uint8Array,
+): Promise<bigint> {
+  const [epoch] = await call(OP.mergePendingCommit, [uint32(device), groupId, commit]);
+  return new DataView(epoch.buffer, epoch.byteOffset, epoch.byteLength).getBigUint64(0);
+}
+
+/**
+ * Drops the staged commit, once the server has refused it. The group is as
+ * it was before the commit was staged. Only for a commit the server is known
+ * to have refused: a device that clears a commit the server stored can no
+ * longer follow the group.
+ *
+ * `commit` is the commit the server refused. Does nothing when it is not the
+ * one staged, so an answer that comes late never drops a later commit. Pass
+ * `null` to drop whichever commit is staged, for a commit whose bytes are
+ * gone: staged before a restart and not among what the server stored.
+ */
+export async function clearPendingCommit(
+  device: DeviceHandle,
+  groupId: Uint8Array,
+  commit: Uint8Array | null,
+): Promise<void> {
+  await call(OP.clearPendingCommit, commit ? [uint32(device), groupId, commit] : [uint32(device), groupId]);
 }
 
 /** Joins the group a welcome invites this device to, and returns its id. */
@@ -163,7 +243,12 @@ export async function encrypt(device: DeviceHandle, groupId: Uint8Array, plainte
 /**
  * Opens a commit or a message from the group, in the order the server
  * delivered them. Throws `invalid_message` for one that was changed, is out
- * of order, or is not for this device.
+ * of order, or is not for this device, and `storage` when it could not be
+ * saved as opened, in which case it opens again later.
+ *
+ * Another device's commit also drops a commit staged here, which the server
+ * can no longer accept. The commit staged here, handed back by the server,
+ * is merged: `own`, with the new epoch.
  */
 export async function processMessage(
   device: DeviceHandle,
