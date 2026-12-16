@@ -176,8 +176,11 @@ nor any state is ever written to a plain file or to AsyncStorage.
   device in a file and to open a file that is already open, since two copies
   of a group in memory would each hand out the same message keys. It knows
   an open file by its device and inode numbers, so another spelling of the
-  path or a link to the file is refused too. A path has to be absolute:
-  SQLite reads some other names as a database in memory or as a URI.
+  path or a link to the file is refused too. A file with a second hard link
+  does not open at all: SQLite finds the journal of a write cut short by the
+  name the file was opened under, and could miss it under the other name. A
+  path has to be absolute: SQLite reads some other names as a database in
+  memory or as a URI.
 - **Reinstall.** iOS keeps keychain items when an app is deleted and deletes
   the app's files, so a reinstalled app can find a key with no file to open;
   Android keeps neither. What a reinstalled app does is still open.

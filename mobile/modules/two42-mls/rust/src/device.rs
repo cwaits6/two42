@@ -296,11 +296,13 @@ impl Device {
         }
         let (commit, welcome, _) = group
             .add_members(&provider, &self.signer, &key_packages)
+            // Staging a commit that is already built fails only on a write:
+            // OpenMLS reports a failed write of the message secrets, made
+            // while it encrypts the commit, as a library error.
             .map_err(|error| match error {
-                AddMembersError::StorageError(_)
-                | AddMembersError::CommitBuilderStageError(
-                    CommitBuilderStageError::KeyStoreError(_),
-                ) => Failure::Storage,
+                AddMembersError::StorageError(_) | AddMembersError::CommitBuilderStageError(_) => {
+                    Failure::Storage
+                }
                 _ => Failure::Mls,
             })?;
         let commit = message_bytes(&commit)?;
@@ -339,11 +341,10 @@ impl Device {
         }
         let (commit, _, _) = group
             .remove_members(&provider, &self.signer, &leaves)
+            // As in `add_members`: staging fails only on a write.
             .map_err(|error| match error {
                 RemoveMembersError::StorageError(_)
-                | RemoveMembersError::CommitBuilderStageError(
-                    CommitBuilderStageError::KeyStoreError(_),
-                ) => Failure::Storage,
+                | RemoveMembersError::CommitBuilderStageError(_) => Failure::Storage,
                 _ => Failure::Mls,
             })?;
         let commit = message_bytes(&commit)?;
@@ -472,8 +473,13 @@ impl Device {
         let group = loaded(&mut self.groups, &provider, group_id)?;
         let processed = group
             .process_message(&provider, protocol_message)
+            // OpenMLS reports a failed read of this device's own epoch keys
+            // as a missing key; nothing in the message can cause it.
             .map_err(|error| match error {
-                ProcessMessageError::StorageError(_) => Failure::Storage,
+                ProcessMessageError::StorageError(_)
+                | ProcessMessageError::InvalidCommit(StageCommitError::MissingDecryptionKey) => {
+                    Failure::Storage
+                }
                 _ => Failure::InvalidMessage,
             })?;
         let sender_identity = identity_of(processed.credential())?;

@@ -40,7 +40,10 @@ impl Folder {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let path = std::env::temp_dir().join(unique);
-        std::fs::create_dir_all(&path).unwrap();
+        // One left by an earlier run under the same process id is that
+        // run's, and would hand this test its old store files.
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir(&path).unwrap();
         Self(path)
     }
 

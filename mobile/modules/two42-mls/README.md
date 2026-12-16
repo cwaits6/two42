@@ -61,7 +61,8 @@ conversation and no other's.
 - One file is one device, open once: `createDevice` on a file that holds a
   device throws `store_exists`, and opening a file that is already open
   throws `store_in_use`, under another spelling of its path or a link to it
-  too.
+  too. A file with a second hard link does not open (`invalid_state`): a
+  journal left by a crash is found only under the name it was opened by.
 - `openDevice` throws `invalid_state` for a missing or damaged file and for a
   wrong key, with nothing to tell them apart.
 - `storage` means the store could not be read or written; the same call can

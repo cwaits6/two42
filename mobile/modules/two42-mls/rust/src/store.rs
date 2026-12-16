@@ -192,10 +192,17 @@ impl Store {
         if Path::new(&log).exists() {
             return Err(Failure::InvalidState);
         }
+        let metadata = std::fs::metadata(path);
         let missing = matches!(
-            std::fs::metadata(path),
+            &metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound
         );
+        // SQLite finds a hot journal by the name a database was opened
+        // under, so a file with a second name could be opened under the
+        // other one after a crash and skip the rollback of a cut-short write.
+        if matches!(&metadata, Ok(metadata) if metadata.nlink() != 1) {
+            return Err(Failure::InvalidState);
+        }
         if missing && !flags.contains(OpenFlags::SQLITE_OPEN_CREATE) {
             return Err(Failure::InvalidState);
         }

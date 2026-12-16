@@ -270,6 +270,14 @@ fn a_store_opens_only_with_its_key_and_holds_one_device() {
         );
     }
     device.close();
+    // A crash's journal is found by the name the store was opened under, so
+    // a store with a second name opens under neither.
+    for name in [&path, &link] {
+        assert_eq!(
+            Device::open(name, &key).err(),
+            Some(Failure::InvalidState as u8)
+        );
+    }
     std::fs::remove_file(&link).unwrap();
     Device::open(&respelled, &key).unwrap().close();
 
@@ -336,11 +344,14 @@ fn a_store_opens_only_with_its_key_and_holds_one_device() {
     // the same open works once it can be.
     let readable = std::fs::metadata(&path).unwrap().permissions();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-    assert_eq!(
-        Device::open(&path, &key).err(),
-        Some(Failure::Storage as u8)
-    );
+    // A runner that can read any file (root, or CAP_DAC_OVERRIDE) has
+    // nothing to check here.
+    let blocked = std::fs::File::open(&path).is_err();
+    let refused = blocked.then(|| Device::open(&path, &key).err());
     std::fs::set_permissions(&path, readable).unwrap();
+    if let Some(refused) = refused {
+        assert_eq!(refused, Some(Failure::Storage as u8));
+    }
 
     // The module never makes a write-ahead log, so one beside a store was
     // put there by something else, and is not read.
@@ -895,10 +906,11 @@ fn bad_requests_fail_with_a_code() {
             Some(Failure::BadRequest as u8)
         );
     }
+    let folder = Folder::new("codes");
     assert_eq!(
         Device::create_in(
             "codes-2:phone",
-            "/nowhere/at/all/device.store",
+            &folder.file("not-made/device.store"),
             &store_key()
         )
         .err(),
