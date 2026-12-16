@@ -1,5 +1,7 @@
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
+
 use common::{
     assert_only_message_keys_moved, assert_same_rows, connect, group_of, request, rows, store_key,
     Device, Folder, APPLICATION, COMMIT, OWN, REMOVED,
@@ -293,6 +295,16 @@ fn a_store_opens_only_with_its_key_and_holds_one_device() {
         .map(Result::unwrap)
         .collect();
     assert_eq!(tables, ["unrelated"]);
+
+    // A store that could not be read this time is not reported as damaged:
+    // the same open works once it can be.
+    let readable = std::fs::metadata(&path).unwrap().permissions();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(
+        Device::open(&path, &key).err(),
+        Some(Failure::Storage as u8)
+    );
+    std::fs::set_permissions(&path, readable).unwrap();
 
     // The module never makes a write-ahead log, so one beside a store was
     // put there by something else, and is not read.

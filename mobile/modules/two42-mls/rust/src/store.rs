@@ -66,6 +66,32 @@ impl<'a> OpenMlsProvider for Provider<'a> {
     }
 }
 
+/// What a refused read says about the store. Only a failure that can pass
+/// (a lock, the disk, memory, a permission) is `Storage`, which the caller
+/// may try again; anything else means the file is not a store this key
+/// opens.
+fn unreadable(error: &rusqlite::Error) -> Failure {
+    use rusqlite::ErrorCode::{
+        CannotOpen, DatabaseBusy, DatabaseLocked, DiskFull, FileLockingProtocolFailed,
+        OperationInterrupted, OutOfMemory, PermissionDenied, ReadOnly, SystemIoFailure,
+    };
+    match error.sqlite_error_code() {
+        Some(
+            CannotOpen
+            | DatabaseBusy
+            | DatabaseLocked
+            | DiskFull
+            | FileLockingProtocolFailed
+            | OperationInterrupted
+            | OutOfMemory
+            | PermissionDenied
+            | ReadOnly
+            | SystemIoFailure,
+        ) => Failure::Storage,
+        _ => Failure::InvalidState,
+    }
+}
+
 /// Which file a store is, however its path was spelled: the device and
 /// inode numbers.
 pub type FileId = (u64, u64);
@@ -105,30 +131,33 @@ impl Store {
     /// Opens the file at `path`, making it when it is not there yet.
     pub fn create(path: &[u8], key: &[u8]) -> Outcome<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
-        let connection = Self::unlock(path, key, flags, Failure::Storage)?;
+        let connection = Self::unlock(path, key, flags)?;
         let file = file_id(path).ok_or(Failure::Storage)?;
         Self::prepare(connection, Some(file))
     }
 
     /// Opens a file that is already there. A missing file, a damaged one and
-    /// a wrong key all fail the same way.
+    /// a wrong key all fail the same way; a file that could not be read this
+    /// time fails as `Storage`.
     pub fn open(path: &[u8], key: &[u8]) -> Outcome<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
-        let connection = Self::unlock(path, key, flags, Failure::InvalidState)?;
-        let file = file_id(path).ok_or(Failure::InvalidState)?;
+        let connection = Self::unlock(path, key, flags)?;
+        let file = file_id(path).ok_or(Failure::Storage)?;
         // Checked before anything is written: a file that is not a device's
         // store, or is one in a newer layout, is left as it was found.
         let layout =
             connection.query_row("SELECT layout FROM two42_device WHERE id = 1", [], |row| {
                 row.get::<_, i64>(0)
             });
-        if !matches!(layout, Ok(LAYOUT)) {
-            return Err(Failure::InvalidState);
+        match layout {
+            Ok(LAYOUT) => {}
+            Ok(_) => return Err(Failure::InvalidState),
+            Err(error) => return Err(unreadable(&error)),
         }
-        Self::prepare(connection, Some(file)).map_err(|_| Failure::InvalidState)
+        Self::prepare(connection, Some(file))
     }
 
-    fn unlock(path: &[u8], key: &[u8], flags: OpenFlags, unopened: Failure) -> Outcome<Connection> {
+    fn unlock(path: &[u8], key: &[u8], flags: OpenFlags) -> Outcome<Connection> {
         if key.len() != KEY_LENGTH {
             return Err(Failure::BadRequest);
         }
@@ -141,10 +170,17 @@ impl Store {
         if Path::new(&log).exists() {
             return Err(Failure::InvalidState);
         }
+        let missing = matches!(
+            std::fs::metadata(path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        );
+        if missing && !flags.contains(OpenFlags::SQLITE_OPEN_CREATE) {
+            return Err(Failure::InvalidState);
+        }
         // The devices map's lock already serializes every call on a
         // connection.
         let connection = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .map_err(|_| unopened)?;
+            .map_err(|_| Failure::Storage)?;
         // The raw-key form: the key is already random, so SQLCipher uses it
         // as it is and derives nothing from a passphrase.
         let mut literal = Zeroizing::new(String::with_capacity(3 + 2 * KEY_LENGTH));
@@ -156,14 +192,14 @@ impl Store {
         literal.push('\'');
         connection
             .pragma_update(None, "key", literal.as_str())
-            .map_err(|_| Failure::InvalidState)?;
+            .map_err(|error| unreadable(&error))?;
         // SQLCipher checks the key on the first page it reads, not when the
         // key is set.
         connection
             .query_row("SELECT count(*) FROM sqlite_master", [], |row| {
                 row.get::<_, i64>(0)
             })
-            .map_err(|_| Failure::InvalidState)?;
+            .map_err(|error| unreadable(&error))?;
         Ok(connection)
     }
 
@@ -225,7 +261,7 @@ impl Store {
                 },
             )
             .optional()
-            .map_err(|_| Failure::InvalidState)?;
+            .map_err(|error| unreadable(&error))?;
         match row {
             None => Ok(None),
             Some((LAYOUT, identity, signature_public_key)) => Ok(Some(StoredDevice {
