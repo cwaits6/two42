@@ -75,7 +75,8 @@ describe("demo fixtures", () => {
   it("hold the account the simulator flow signs in with", () => {
     const read = (name: string) => readFileSync(new URL(`../../.maestro/${name}`, `file://${__filename}`), "utf8");
     const email = read("tabs.yaml").match(/^\s*EMAIL: (\S+)$/m)?.[1];
-    const password = read("sign-in.yaml").match(/inputText: "([^"]*)"/)?.[1];
+    // The flow types the password in parts: its first character, then the rest.
+    const password = [...read("sign-in.yaml").matchAll(/inputText: "([^"]*)"/g)].map((m) => m[1]).join("");
     expect(DEMO_PEOPLE.map((p) => p.email)).toContain(email);
     expect(password).toBe(SEED_PASSWORD);
     expect(SEED).toContain(`crypt('${SEED_PASSWORD}'`);

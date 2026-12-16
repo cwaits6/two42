@@ -365,7 +365,8 @@ describe("demo first-time setup", () => {
   it("holds the account the setup flow signs in with", () => {
     const read = (name: string) => readFileSync(new URL(`../../.maestro/${name}`, `file://${__filename}`), "utf8");
     const email = read("setup.yaml").match(/^\s*EMAIL: (\S+)$/m)?.[1];
-    const password = read("sign-in.yaml").match(/inputText: "([^"]*)"/)?.[1];
+    // The flow types the password in parts: its first character, then the rest.
+    const password = [...read("sign-in.yaml").matchAll(/inputText: "([^"]*)"/g)].map((m) => m[1]).join("");
     expect(email).toBe(DEMO_SETUP_MEMBER.email);
     expect(password).toBe(SEED_PASSWORD);
   });
