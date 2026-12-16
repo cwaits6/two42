@@ -3,7 +3,7 @@
 // write a row for each file nobody can use any more, in the same transaction,
 // and a row goes only once Storage confirms
 // its file removed. The job runs on the service key, so the org_id predicate on
-// each chain is the tenant boundary, bound to an id from listActiveOrgs(), and
+// each chain is the tenant boundary, bound to an id from listSweepOrgs(), and
 // a key outside that church's messages/ prefix is never sent to Storage.
 //
 // Deliberately free of any @supabase/supabase-js import so it can be unit
@@ -47,6 +47,26 @@ export interface StorageCleanupClient {
       remove(keys: string[]): PromiseLike<{ data: Array<{ name: string }> | null; error: QueryError }>;
     };
   };
+}
+
+export interface SweepOrgListClient {
+  from(table: "organizations"): {
+    select(columns: "id"): {
+      order(column: "id"): PromiseLike<{ data: Array<{ id: string }> | null; error: QueryError }>;
+    };
+  };
+}
+
+/**
+ * Every church, suspended ones included: a suspension pauses what a church
+ * sends, never the removal of files nobody can use. Throws on failure, so an
+ * error never looks like a run with nothing to do.
+ */
+export async function listSweepOrgs(client: SweepOrgListClient): Promise<string[]> {
+  const { data, error } = await client.from("organizations").select("id").order("id");
+  if (error) logError("organizations query failed", error, { step: stepOf("storage sweep orgs") });
+  if (error) throw new Error(`Failed to list organizations: ${error.message}`);
+  return (data ?? []).map((org) => org.id);
 }
 
 export interface OrgSweepResult {

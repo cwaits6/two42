@@ -6,8 +6,10 @@ import { logged } from "./logged.ts";
 import {
   MAX_BATCHES,
   REMOVE_BATCH,
+  listSweepOrgs,
   type StorageCleanupClient,
   summarizeStorageSweep,
+  type SweepOrgListClient,
   sweepOrgStorage,
   sweepOrgsStorage,
 } from "../_shared/storage-cleanup.ts";
@@ -240,4 +242,39 @@ Deno.test("runs each church and summarizes, with any failure listed", async () =
     summarizeStorageSweep([{ orgId: ORG, removed: 0, settled: 0, failures: [{ step: "s", error: "e" }] }]),
     { removed: 0, settled: 0, failed: [{ org: ORG, step: "s", error: "e" }] },
   );
+});
+
+function orgList(result: { data: Array<{ id: string }> | null; error: { message: string } | null }) {
+  const calls: string[] = [];
+  const client = {
+    from(table: string) {
+      calls.push(`from:${table}`);
+      return {
+        select(columns: string) {
+          calls.push(`select:${columns}`);
+          return {
+            order(column: string) {
+              calls.push(`order:${column}`);
+              return Promise.resolve(result);
+            },
+          };
+        },
+      };
+    },
+  } as unknown as SweepOrgListClient;
+  return { client, calls };
+}
+
+Deno.test("the sweep lists every church with no status filter, so a suspended church's files are still removed", async () => {
+  const { client, calls } = orgList({ data: [{ id: ORG }, { id: OTHER_ORG }], error: null });
+  assertEquals(await listSweepOrgs(client), [ORG, OTHER_ORG]);
+  assertEquals(calls, ["from:organizations", "select:id", "order:id"]);
+});
+
+Deno.test("a failed church list throws rather than sweeping nothing", async () => {
+  const { client } = orgList({ data: null, error: { message: "refused" } });
+  let threw = false;
+  const lines = await logged(() => listSweepOrgs(client).catch(() => { threw = true; }));
+  assertEquals(threw, true);
+  assertEquals(lines.length, 1);
 });
