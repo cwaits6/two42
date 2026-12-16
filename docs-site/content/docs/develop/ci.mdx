@@ -49,7 +49,7 @@ GitHub's macOS runners are few, and a job can wait a long time for one. A macOS 
 - The full simulator run: nightly, by hand, and before each TestFlight build.
 - A change to the encryption library's Rust crate or its iOS build, as in the table above.
 
-A pull request that changes only web files (`app/`, `components/`, `lib/`) or `docs-site/` starts no macOS job. "Mobile iOS simulator smoke test" is skipped for it. If the changed paths cannot be listed, the macOS job runs.
+A pull request that changes only web files (`app/`, `components/`, `lib/`) or `docs-site/` starts no macOS job. "Mobile iOS simulator smoke test" is skipped for it. If the changed paths cannot be listed, or one of them has a character outside ASCII, the macOS job runs.
 
 The rule is `mobile/scripts/paths-changed.sh`, and `mobile/scripts/paths-changed.test.sh` checks it against the paths each workflow names. Which simulator flows a change to `mobile/` runs is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "Which flows run when".
 

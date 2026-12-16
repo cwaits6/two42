@@ -5,7 +5,8 @@
 # against the whole path, and its * also matches a slash, so mobile/* is
 # everything under mobile/.
 # Prints true or false. A missing FILE prints true: when the change could not
-# be listed, the job runs.
+# be listed, the job runs. So does a path git wrote in quotes, which it does
+# for one with a character outside ASCII: its escaped form matches no pattern.
 # Usage: paths-changed.sh FILE PATTERN...
 set -euo pipefail
 
@@ -22,6 +23,12 @@ if [ ! -f "$file" ]; then
 fi
 
 while IFS= read -r path || [ -n "$path" ]; do
+  case "$path" in
+    '"'*)
+      echo true
+      exit 0
+      ;;
+  esac
   for pattern in "$@"; do
     # shellcheck disable=SC2254 # the pattern is meant to be matched as one
     case "$path" in

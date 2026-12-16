@@ -54,6 +54,10 @@ expect true mobile.yml APP mobile/.maestro/tabs.yaml
 expect true mobile.yml APP .github/workflows/mobile.yml
 expect true mobile.yml APP app/g/page.tsx lib/names.ts mobile/src/shared/names.ts
 
+# Git writes a path with a character outside ASCII in quotes, escaped.
+expect true mobile.yml APP '"mobile/assets/caf\303\251.png"'
+expect true mobile.yml APP app/g/page.tsx '"docs-site/public/caf\303\251.png"'
+
 MLS=mobile/modules/two42-mls
 expect false mobile-mls-binaries.yml IOS "$MLS/build-android.sh"
 expect true mobile-mls-binaries.yml IOS "$MLS/build-ios.sh"
@@ -63,6 +67,8 @@ expect true mobile-mls-binaries.yml IOS "$MLS/compare-checksums.sh"
 expect true mobile-mls-binaries.yml IOS "$MLS/checksums.txt"
 expect true mobile-mls-binaries.yml IOS .github/workflows/mobile-mls-binaries.yml
 expect true mobile-mls-binaries.yml IOS "$MLS/build-android.sh" "$MLS/rust/build.rs"
+
+expect true mobile-mls-binaries.yml IOS "\"$MLS/rust/src/caf\\303\\251.rs\""
 
 expect false mobile-mls-binaries.yml ANDROID "$MLS/build-ios.sh"
 expect true mobile-mls-binaries.yml ANDROID "$MLS/build-android.sh"

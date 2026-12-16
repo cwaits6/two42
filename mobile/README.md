@@ -163,8 +163,8 @@ A macOS job starts only for one of these:
   lists the changed paths and decides (`APP_PATHS` in the workflow, checked
   by `scripts/paths-changed.test.sh`). A change to web files alone, or to
   `docs-site/`, starts no macOS job, and the smoke test is skipped, which
-  counts as passing. If the changed paths cannot be listed, the macOS job
-  runs.
+  counts as passing. If the changed paths cannot be listed, or one of them
+  has a character outside ASCII, the macOS job runs.
 - **The `ios-screenshots` label** added to a pull request.
 - **The full run**: nightly, by hand, and before a TestFlight build.
 
