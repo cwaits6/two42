@@ -122,9 +122,18 @@ else
   # "Re-run failed jobs" would also run again the jobs that ran and did not
   # pass, so each never-started job is asked for by itself. GitHub may refuse
   # the second while the first is going; the run's next completion comes back
-  # here for it.
+  # here for it. If GitHub refuses them all, no attempt follows to come back
+  # here, so the retry fails where someone sees it.
+  accepted=0
   while IFS=$'\t' read -r id name; do
-    write api -X POST "repos/$GH_REPO/actions/jobs/$id/rerun" ||
+    if write api -X POST "repos/$GH_REPO/actions/jobs/$id/rerun"; then
+      accepted=$((accepted + 1))
+    else
       echo "run $run_id: GitHub refused to run \"$name\" again now"
+    fi
   done <<<"$never"
+  if [ "$accepted" -eq 0 ]; then
+    echo "::error::run $run_id: GitHub refused every re-run; run them again by hand from $url" >&2
+    exit 1
+  fi
 fi

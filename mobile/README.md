@@ -86,27 +86,11 @@ copies from or compares itself with: `app/`, `components/`, `lib/` and
 whole, so a new copy of a web file needs no line in the workflow. A change
 under those folders alone starts only the Linux checks.
 
-A pull request that changes something under `mobile/` (or the workflow
-itself) also gets a short simulator smoke test: a Release build of the app
-for the iOS Simulator and the Maestro flows from `.maestro/` the change calls
-for, on a standard iPhone (iPhone 17, or the closest there is). Where it runs
-depends on where the pull request comes from:
-
-- **A branch of this repository: on a maintainer's Mac.** `npm run ios:check`
-  runs it and posts the result on the commit it tested as the commit status
-  **iOS simulator (local)**, passed or failed, with the flow groups it ran
-  (see "Check it on the Simulator before pushing"). GitHub starts no Mac job
-  for these pull requests: "Mobile app changes", the simulator jobs and
-  "Mobile iOS simulator smoke test" show as skipped. GitHub's hosted Macs are
-  often short of machines, and a job that waits fifteen minutes and is then
-  cancelled says nothing about the change.
-- **A fork: on GitHub's macOS runners**, on every push, as described below.
-  The Mac never runs a fork's code by itself. A maintainer who has read the
-  change may check the pull request out (`gh pr checkout <number>`) and run
-  `npm run ios:check`, which posts the same status on the fork's commit.
-
-Neither result is a required check. On GitHub's runners (see "Which build a
-pull request gets"):
+On every push to a pull request that changes something under `mobile/` (or
+the workflow itself), it also runs a short simulator smoke test on macOS
+runners: a Release build of the app for the iOS Simulator (see "Which build a
+pull request gets") and the Maestro flows from `.maestro/` the change calls
+for, on a standard iPhone (iPhone 17, or the closest the runner has).
 
 - **One job or three.** Up to six flow runs go in one job, "Mobile iOS
   simulator flows". More than six are split into three jobs that run at once,
@@ -118,14 +102,11 @@ pull request gets"):
   of three its own `mobile-screenshots-K`.
 
 Each flow is stopped after ten minutes and counted as failed. A newer push
-cancels the run still going for the push before it. On a fork's pull request,
-adding the `ios-screenshots` label starts a run too, even when it changes
+cancels the run still going for the push before it. Adding the
+`ios-screenshots` label starts a run too, even when the pull request changes
 only web files. A push to such a pull request starts none until the label is
-added again; one that changes the app needs no label. On a pull request from
-a branch of this repository the label starts no Mac job.
-
-A Mac job GitHub cancels before its first step, because no runner took it, is
-run again automatically (see "When one fails").
+added again; one that changes the app needs no label. It is not a required
+check.
 
 ### Which build a pull request gets
 
@@ -332,18 +313,20 @@ about 14 flow runs and a limit of 150 minutes, and uploads its own
 
 | Run | When | What it does |
 | --- | --- | --- |
-| Smoke test, local | `npm run ios:check` on a pushed commit of a branch of this repository | The flows the change calls for, one iPhone, on a maintainer's Mac; posts the status **iOS simulator (local)**; not required to merge |
-| Smoke test, GitHub | Every push to a fork's pull request that changes the app | The same flows, in one job or three at once on GitHub's Macs; not required to merge, and it keeps going after the pull request merges |
+| Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone, in one job or three at once; not required to merge, and it keeps going after the pull request merges |
 | Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows |
 | Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Tabs and setup on every shape, every flow on the standard iPhone, in five parts |
 | Watch | Every four hours (`41 */4 * * *` UTC) | Looks over recent runs and reports the ones below |
-| Mac job retry | When a Mobile, Mobile TestFlight or Mobile MLS binaries run ends cancelled or failed | Runs again the Mac jobs GitHub never gave a runner, three attempts a run in all |
 
 GitHub starts this repository's scheduled runs late, often by many hours, and
 can skip one. A run waiting for a macOS runner is not stuck: GitHub sometimes
 has none free for hours, and a part's time limit starts only when it gets one.
-More often GitHub gives up after about fifteen minutes and cancels the job
-before a step runs; the retry below handles that.
+
+A Mac job GitHub cancels before its first step ran, because no runner took
+it, is run again automatically by `.github/workflows/mac-job-retry.yml`
+(`scripts/sim-run-retry.sh`), up to three attempts a run. If the third
+attempt still gets no Mac, it is reported on the simulator run issue below.
+A job that ran and failed is never run again automatically.
 
 A published release builds for TestFlight only after a full run of the
 release commit has passed, every part and the checks job.
@@ -360,26 +343,10 @@ build, and each run is reported once. It gets:
 
 - a full run that failed, timed out or was cancelled, once every part has
   ended, naming the parts (`scripts/sim-run-report.sh`);
-- a Mac job GitHub gave no runner in any of a run's three attempts
-  (`scripts/sim-run-retry.sh`);
 - from the watch (`scripts/sim-run-watch.sh`): a run on `main` GitHub created
   but never gave a job, a full run with a part still waiting for a Mac after
   four hours or unfinished after ten, no scheduled full run in 36 hours, and
   a merged pull request whose simulator run on its merged commit failed.
-
-**Mac jobs that never start are retried.** When a run of Mobile, Mobile
-TestFlight or Mobile MLS binaries ends, `.github/workflows/mac-job-retry.yml`
-looks for Mac jobs GitHub cancelled before their first step: no step, no
-runner, and GitHub's note "The job was not acquired by Runner" on the job. It
-runs those again, and the jobs that wait on them, without anyone asking. A
-run gets three attempts in all; if the third still has such a job, it is
-filed on the issue and left for a person. A job that ran and failed, timed
-out or was cancelled part-way is never run again automatically: that is a
-result. Neither is a job a newer push cancelled, or one on a pull request
-that has since moved on or closed. To try it on a finished run without
-changing anything: Actions › Mac job retry › Run workflow with the run's id
-and "dry run" ticked. It works for a fork's pull request too, and it only
-reads the run through GitHub's API; it never checks out the pull request.
 
 The watch reads only the Mobile workflow's runs. A full run that a TestFlight
 build starts reports its own failures, but one GitHub never starts, or leaves
@@ -394,8 +361,7 @@ What to do:
    jobs, and `mobile-screenshots` when it ran in one.
 2. A flow that failed on a real change: fix it in a pull request, and run
    `npm run ios:check -- <groups>` on a Mac first.
-3. A part that timed out, was cancelled after it started, or got no Mac in
-   three attempts: **Re-run failed jobs** on the run
+3. A part that timed out or was cancelled: **Re-run failed jobs** on the run
    page runs only those parts again, and on a pull request the smoke test's
    one result with them. A part still waiting for a Mac has not
    failed, and its time limit has not started, so let it wait; to give up on
@@ -420,9 +386,7 @@ with "skip simulator" ticked
 `npm run ios:check` runs the pull request's smoke test on this Mac: the tab
 flow and the flow groups you name, once each, as a leader, at the default
 text size in light mode, on a fresh standard iPhone simulator it creates and
-deletes again. For a pull request from a branch of this repository it is the
-simulator result: when the flows have run, it posts the commit status
-**iOS simulator (local)** on the commit it tested.
+deletes again.
 
 ```bash
 cd mobile
@@ -448,34 +412,6 @@ to a package with native code, `app.config.ts` or the `scripts` in
 the minutes each step took, the flows it ran, and the result; put those in
 the pull request's description. Screenshots and Maestro's output land in
 `build/ios-check/run`. One check runs at a time on a Mac.
-
-### The status it posts
-
-The last line says what was posted, or `not posting the status:` and why.
-The status is `success` or `failure` on the commit `HEAD` was when the check
-began, and its description names the flow groups run, such as
-"Passed: tabs account people". A newer run on the same commit replaces it; a
-new commit has no status until the check runs on it. It is posted
-(`scripts/ios-check-status.sh`) only when the result belongs to what the pull
-request holds:
-
-- **The working tree is clean**, when the check begins and when it ends.
-  Uncommitted or untracked files mean the app tested is not the commit's.
-- **`HEAD` has not moved** while the check ran.
-- **The commit is pushed**: it is the tip of a branch on `origin`, or of a
-  pull request there (which is how a fork's commit counts after
-  `gh pr checkout`).
-- **The flows cover the change.** With no group named, the check chooses the
-  flows from the commit's changed paths exactly as a GitHub run would, so it
-  always covers. With groups named, they must include every flow those paths
-  call for; `-- all` always does. A narrower run still prints its result, but
-  posts nothing and names the flows left out.
-
-A check that stops before the flows run, such as a failed build, posts
-nothing. `IOS_CHECK_STATUS=off npm run ios:check` runs the check and never
-posts. Posting uses the `gh` login on the Mac, which needs write access to
-the repository; nothing else is sent to GitHub, and the Mac is not a GitHub
-runner.
 
 It needs:
 

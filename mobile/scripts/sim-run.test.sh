@@ -43,7 +43,11 @@ case "$1 $2" in
     { printf '%s' "$*" | tr '\n' ' '; echo; } >>"$FIX/writes"
     ;;
   "api -X")
-    [ ! -f "$FIX/post.fail" ] || { echo "gh: HTTP 403 for $4" >&2; exit 1; }
+    # post.fail refuses every write, or only those whose path holds its text.
+    if [ -f "$FIX/post.fail" ] && { [ ! -s "$FIX/post.fail" ] || grep -qF -- "$4" "$FIX/post.fail"; }; then
+      echo "gh: HTTP 403 for $4" >&2
+      exit 1
+    fi
     echo "$*" >>"$FIX/writes"
     ;;
   api*)
@@ -315,10 +319,18 @@ check "beside a job that failed, only the never-started jobs are run again, each
   "api -X POST repos/owner/repo/actions/jobs/2061/rerun api -X POST repos/owner/repo/actions/jobs/2063/rerun" \
   "$(tr '\n' ' ' <"$FIX/writes" | sed 's/ $//')"
 : >"$FIX/writes"
-touch "$FIX/post.fail"
+echo "repos/owner/repo/actions/jobs/2061/rerun" >"$FIX/post.fail"
 code=0
 "$HERE/sim-run-retry.sh" 206 >/dev/null 2>&1 || code=$?
-check "a re-run GitHub refuses does not fail the retry" 0 "$code"
+check "a re-run GitHub refuses does not fail the retry while another was accepted" 0 "$code"
+check "the accepted re-run is still asked for" \
+  "api -X POST repos/owner/repo/actions/jobs/2063/rerun" "$(cat "$FIX/writes")"
+: >"$FIX/writes"
+: >"$FIX/post.fail"
+code=0
+"$HERE/sim-run-retry.sh" 206 >/dev/null 2>&1 || code=$?
+check "the retry fails when GitHub refuses every re-run" 1 "$code"
+rm "$FIX/post.fail"
 
 fresh retry-fork-pull-request
 run_json 207 pull_request completed failure 2026-12-08T06:00:00Z feature sha207 >"$FIX/run-207.json"

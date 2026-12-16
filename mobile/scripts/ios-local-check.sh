@@ -7,10 +7,6 @@
 # as a leader, at the default text size in light mode, and deletes it. With
 # no group named, the paths this branch changes against origin/main, committed
 # or not, choose them, by the same table as a pull request.
-# When the flows have run, scripts/ios-check-status.sh posts the result as the
-# commit status "iOS simulator (local)" on the commit HEAD was when the check
-# began, or says why it does not; IOS_CHECK_STATUS=off skips that. A check
-# that stops before the flows posts nothing.
 # Needs Xcode, jq, and openjdk@21 from Homebrew. Screenshots land in
 # build/ios-check/run/screenshots.
 set -euo pipefail
@@ -76,12 +72,6 @@ export EXPO_PUBLIC_NO_KEYCHAIN=1
 export EXPO_PUBLIC_SUPABASE_URL=https://example.supabase.co
 export EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder
 export EXPO_PUBLIC_API_URL=https://two42.io
-
-# Taken before anything is built, so the status names what was tested even if
-# the checkout changes while the flows run.
-tested_sha=$(git rev-parse HEAD)
-dirty_at_start=
-[ -z "$(git -C "$(git rev-parse --show-toplevel)" status --porcelain)" ] || dirty_at_start=1
 
 [ -d node_modules ] || npm ci
 step "npm ci"
@@ -168,15 +158,9 @@ printf '%s' "$steps"
 printf '%-28s %d:%02d\n' total $((total / 60)) $((total % 60))
 grep -E '^flows:|retrying|failed' "$out/run/devices.txt" || true
 if [ "$failed" = 0 ]; then
-  result=passed
   echo "result: passed"
 else
-  result=failed
   echo "result: failed; Maestro's output is in $out/run"
 fi
 echo "Screenshots: $out/run/screenshots"
-if [ "${IOS_CHECK_STATUS:-}" != off ]; then
-  IOS_CHECK_DIRTY_AT_START=$dirty_at_start scripts/ios-check-status.sh "$tested_sha" "$result" "$out" "$@" ||
-    echo "not posting the status: scripts/ios-check-status.sh stopped early"
-fi
 exit "$failed"
