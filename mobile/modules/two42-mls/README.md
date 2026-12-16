@@ -66,6 +66,10 @@ conversation and no other's.
   wrong key, with nothing to tell them apart.
 - `storage` means the store could not be read or written; the same call can
   be made again.
+- A message opens once. `processMessage` uses up the message's key in the
+  same transaction, so the same bytes throw `invalid_message` from then on,
+  after a restart too. Save the returned plaintext before asking the server
+  for more; an app that stops between the two has lost that message's text.
 
 ### Stage, then merge or clear
 

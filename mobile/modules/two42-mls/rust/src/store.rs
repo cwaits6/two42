@@ -133,6 +133,28 @@ impl Store {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
         let connection = Self::unlock(path, key, flags)?;
         let file = file_id(path).ok_or(Failure::Storage)?;
+        // Checked before anything is written, as in `open`: a file that
+        // already holds a device, in any layout, is left as it was found.
+        let table = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'two42_device'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|error| unreadable(&error))?;
+        if table != 0 {
+            let layout = connection
+                .query_row("SELECT layout FROM two42_device WHERE id = 1", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .optional()
+                .map_err(|error| unreadable(&error))?;
+            match layout {
+                None => {}
+                Some(LAYOUT) => return Err(Failure::StoreExists),
+                Some(_) => return Err(Failure::InvalidState),
+            }
+        }
         Self::prepare(connection, Some(file))
     }
 

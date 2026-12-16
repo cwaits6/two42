@@ -47,6 +47,11 @@ fn two_devices_exchange_messages_and_a_tampered_one_fails() {
         b.process(group, &sent).unwrap().plaintext,
         b"do not change me"
     );
+    // Opening it used up its key, so the same bytes do not open again.
+    assert_eq!(
+        b.process(group, &sent).err(),
+        Some(Failure::InvalidMessage as u8)
+    );
 }
 
 #[test]
@@ -202,6 +207,37 @@ fn a_closed_device_opens_again_from_its_file() {
     a.create_group(other);
     let (_, welcome) = a.add(other, &[unused_key_package]);
     assert_eq!(reopened.join(&welcome).unwrap(), other);
+}
+
+#[test]
+fn a_store_in_another_layout_is_left_as_it_was_found() {
+    let folder = Folder::new("layout");
+    let (path, key) = (folder.file("device.store"), store_key());
+    Device::create_in("layout-owner:phone", &path, &key)
+        .unwrap()
+        .close();
+    let tables = || -> Vec<String> {
+        let connection = connect(&path, &key);
+        let mut statement = connection
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap();
+        let names = statement.query_map([], |row| row.get(0)).unwrap();
+        names.map(Result::unwrap).collect()
+    };
+    connect(&path, &key)
+        .execute_batch("UPDATE two42_device SET layout = 2; DROP TABLE two42_staged_commits")
+        .unwrap();
+    let found = tables();
+
+    assert_eq!(
+        Device::create_in("layout-other:phone", &path, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert_eq!(
+        Device::open(&path, &key).err(),
+        Some(Failure::InvalidState as u8)
+    );
+    assert_eq!(tables(), found);
 }
 
 #[test]
