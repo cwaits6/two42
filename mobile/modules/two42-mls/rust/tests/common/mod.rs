@@ -75,11 +75,15 @@ pub fn connect(path: &str, key: &[u8]) -> rusqlite::Connection {
 pub type Rows = Vec<(String, Vec<Vec<Value>>)>;
 
 /// Every row of every table in a store, in an order that does not depend on
-/// when a row was written.
+/// when a row was written. Leaves out the count of saved transactions, which
+/// every write moves.
 pub fn rows(path: &str, key: &[u8]) -> Rows {
     let connection = connect(path, key);
     let tables: Vec<String> = connection
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .prepare(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'table' AND name <> 'two42_commits' ORDER BY name",
+        )
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()

@@ -161,7 +161,13 @@ nor any state is ever written to a plain file or to AsyncStorage.
   refuse a write midway, and copy a file with its journal as a power loss
   would leave them, and in both the device carries on from the state before.
   A write is synced to disk before the call returns, because a send whose
-  write was lost would later use the same message key again.
+  write was lost would later use the same message key again. A commit can
+  report a failure after it is already saved (SQLite deletes the journal,
+  then syncs the folder), so each transaction that writes also adds one to a
+  count in the file; when the commit fails, the count is read back, and a
+  commit that was saved returns its result instead of an error. Otherwise an
+  opened message would be saved as used up while its text was never
+  returned.
 - **This device only.** The key is stored as
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`: readable after the phone's first
   unlock, so a push can be opened while it is locked, and never copied by a

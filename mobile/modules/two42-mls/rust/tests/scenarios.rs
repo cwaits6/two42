@@ -730,6 +730,37 @@ fn a_send_or_an_opened_message_writes_only_its_own_conversation() {
     );
 }
 
+/// A failed COMMIT is checked against this count to tell whether it was
+/// saved after all, so every saved write has to move it and nothing else may.
+#[test]
+fn each_saved_write_is_counted_once() {
+    let group = b"counted";
+    let folder = Folder::new("counted");
+    let (path, key) = (folder.file("a.store"), store_key());
+    let a = Device::create_in("counted-0:phone", &path, &key).unwrap();
+    let b = Device::create("counted-1:phone");
+    let count = || -> i64 {
+        connect(&path, &key)
+            .query_row("SELECT count FROM two42_commits", [], |row| row.get(0))
+            .unwrap()
+    };
+    let created = count();
+    assert_eq!(created, 1);
+    a.create_group(group);
+    let (_, welcome) = a.add(group, &[b.key_package()]);
+    b.join(&welcome).unwrap();
+    let written = count();
+    assert_eq!(written, created + 3);
+
+    a.members(group);
+    a.clear(group).unwrap();
+    assert_eq!(count(), written, "a call that saved nothing was counted");
+    let sent = a.encrypt(group, b"counted").unwrap();
+    assert_eq!(count(), written + 1);
+    b.process(group, &sent).unwrap();
+    assert_eq!(count(), written + 1);
+}
+
 #[test]
 fn a_failed_write_leaves_the_last_saved_state() {
     let group = b"failed-write";

@@ -7,6 +7,7 @@
 //! tables and statements are the provider's; this module opens the database,
 //! hands it the key and brackets each operation in a transaction.
 
+use std::cell::Cell;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -99,6 +100,9 @@ pub type FileId = (u64, u64);
 pub struct Store {
     connection: Connection,
     file: Option<FileId>,
+    /// The connection's count of changed rows when the open transaction
+    /// began, to know at its end whether it wrote anything.
+    changes_at_begin: Cell<u64>,
 }
 
 /// The identity and the signature public key of the device a store holds.
@@ -259,10 +263,19 @@ impl Store {
                 CREATE TABLE IF NOT EXISTS two42_staged_commits (
                     group_id BLOB PRIMARY KEY,
                     digest BLOB NOT NULL
-                )",
+                );
+                CREATE TABLE IF NOT EXISTS two42_commits (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    count INTEGER NOT NULL
+                );
+                INSERT OR IGNORE INTO two42_commits (id, count) VALUES (1, 0)",
             )
             .map_err(|_| Failure::Storage)?;
-        Ok(Self { connection, file })
+        Ok(Self {
+            connection,
+            file,
+            changes_at_begin: Cell::new(0),
+        })
     }
 
     /// The file this store is, or none for one in memory.
@@ -352,11 +365,44 @@ impl Store {
     }
 
     pub fn begin(&self) -> Outcome<()> {
-        self.run("BEGIN IMMEDIATE")
+        self.run("BEGIN IMMEDIATE")?;
+        self.changes_at_begin.set(self.connection.total_changes());
+        Ok(())
     }
 
+    /// A COMMIT can fail after its change is already on disk: SQLite deletes
+    /// the journal, then syncs the folder, and reports a failed sync. So a
+    /// transaction that wrote anything also counts itself, and a failed
+    /// COMMIT whose count is on disk afterwards is the success it was; a
+    /// message reported unopened but saved as opened could never be opened.
     pub fn commit(&self) -> Outcome<()> {
-        self.run("COMMIT")
+        let wrote = self.connection.total_changes() != self.changes_at_begin.get();
+        let count = if wrote {
+            self.connection
+                .execute(
+                    "UPDATE two42_commits SET count = count + 1 WHERE id = 1",
+                    [],
+                )
+                .map_err(|_| Failure::Storage)?;
+            Some(self.commits()?)
+        } else {
+            None
+        };
+        match (self.run("COMMIT"), count) {
+            (Ok(()), _) => Ok(()),
+            (Err(_), Some(count)) if !self.in_transaction() && self.commits() == Ok(count) => {
+                Ok(())
+            }
+            (Err(failure), _) => Err(failure),
+        }
+    }
+
+    fn commits(&self) -> Outcome<i64> {
+        self.connection
+            .query_row("SELECT count FROM two42_commits WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .map_err(|_| Failure::Storage)
     }
 
     pub fn rollback(&self) -> Outcome<()> {
