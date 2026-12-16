@@ -1,0 +1,93 @@
+name: Release web when the app is live
+
+# Releases the website for the iPhone version that is live on the App Store.
+# Does nothing unless the APP_STORE_GATE variable is `on`.
+#
+# Every 15 minutes, and whenever the relay at /api/release/app-store receives
+# Apple's signed "version is live" webhook. Neither names a tag: the check
+# asks the App Store Connect API which version of this app is live, and that
+# answer alone picks the release. It then starts Deploy release for that tag
+# with `part: web`. A tag whose website is already live, or was released once
+# by this check, is not released again. See scripts/README.md.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# One check at a time, so the webhook and the schedule cannot both start a
+# release. A check that arrives during another waits for it and then sees
+# the run it started.
+concurrency:
+  group: app-store-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check which iPhone version is live
+    # Skipped outright while the gate is off, which also keeps the schedule
+    # quiet on a fork that has not set it up.
+    if: vars.APP_STORE_GATE == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Holds the App Store Connect key. Only main may use it, so no pull
+    # request workflow can read it.
+    environment: production-checks
+    permissions:
+      contents: read
+      # Starts Deploy release, which accepts only an existing release tag.
+      actions: write
+    outputs:
+      live: ${{ steps.check.outputs.live }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Release the website for the live version
+        id: check
+        env:
+          APP_STORE_GATE: ${{ vars.APP_STORE_GATE }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          PRODUCTION_APP_URL: ${{ vars.PRODUCTION_APP_URL || 'https://app.two42.io' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/app-store-live.mjs
+
+  # Off until the Google Play account exists: set the GOOGLE_PLAY_RELEASE
+  # variable to `on` then. Moves the Android build named for the live iPhone
+  # version from the internal testing track to production. A build already
+  # there is left alone, so each scheduled run is the retry of the last.
+  android:
+    name: Release the Android app
+    needs: check
+    if: vars.GOOGLE_PLAY_RELEASE == 'on' && needs.check.outputs.live != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-checks
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Promote the build from internal testing to production
+        env:
+          VERSION: ${{ needs.check.outputs.live }}
+          GOOGLE_PLAY_PACKAGE: ${{ vars.GOOGLE_PLAY_PACKAGE }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/release/play-promote.mjs "$VERSION"

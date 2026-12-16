@@ -26,6 +26,39 @@ keeps responses for 6 hours, so the schedule can't be stretched; set
 hours are copied from the cron schedules, so a schedule change needs a matching
 change in the function.
 
+## `release/` — release the website when the iPhone version is live
+
+Three scripts the release workflows run. None takes a secret on the command
+line, and each prints versions, tags and HTTP statuses only, because the logs
+are public. The flow is described on the docs site's Deploy page ("Hold the
+website for the App Store").
+
+- `release/mobile-changed.mjs <from tag> <to tag>` prints `changed` when
+  anything under `mobile/` differs between two release tags, else `same`. The
+  line release-please rewrites in `mobile/app.config.ts` is ignored, since it
+  differs in every release. **Deploy release** runs it to decide whether a
+  release's website waits.
+
+  ```bash
+  node scripts/release/mobile-changed.mjs v0.39.0 v0.40.0
+  ```
+
+- `release/app-store-live.mjs` is run by
+  `.github/workflows/app-store-release.yml` every 15 minutes, and when the
+  relay at `/api/release/app-store` receives Apple's webhook, in the
+  `production-checks` environment. It asks the App Store Connect API which
+  iPhone version of this app is live (the app id is
+  `submit.production.ios.ascAppId` in `mobile/eas.json`), reads the version
+  production's website runs from `/api/version`, and starts **Deploy release**
+  with `part: web` for the newest release tag whose `mobile/` matches the live
+  version. The rules are in `decide()`: nothing without a matching tag, never
+  an older release, nothing while a deploy run is queued or running, and one
+  release per tag. It does nothing unless `APP_STORE_GATE` is `on`.
+- `release/play-promote.mjs <version>` moves the Android build named for a
+  version from Google Play's internal testing track to production. The
+  workflow runs it only when `GOOGLE_PLAY_RELEASE` is `on`, which it is not
+  yet. It has not run against a real Play account.
+
 ## `check-live-message.mjs` — does a row reach another member's device live?
 
 Runs against a **local** stack with the seed applied (it refuses any other

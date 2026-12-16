@@ -12,6 +12,7 @@ sources:
   - "scripts/reseal-records-keys.mjs"
   - "lib/serving/links.ts"
   - "app/.well-known/apple-app-site-association/route.ts"
+  - "app/api/release/app-store/route.ts"
   - "lib/serving/config.ts"
   - "lib/email/domainCap.ts"
   - "components/GoogleMapsScript.tsx"
@@ -88,6 +89,16 @@ Keep two copies of each prayer key outside the host. Text sealed with a lost bod
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
 | `APPLE_TEAM_ID` | server | no | The ten-character Apple Developer team id that signs the iPhone app. With it, the canonical host serves `/.well-known/apple-app-site-association`, so invite, account setup, event, announcement and serving links open the iPhone app when it is installed. Unset, that file is a 404 and every link opens the web. Set it on production only; it is not a secret. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app). |
+
+### Website release
+
+Only for [holding the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store), and only on production. With any of the three unset, `/api/release/app-store` answers 503 and starts nothing; the check every 15 minutes still runs.
+
+| Variable | Kind | Required | What it does, and what breaks without it |
+|---|---|---|---|
+| `APP_STORE_WEBHOOK_SECRET` | secret | no | The secret set on the webhook in App Store Connect (`openssl rand -hex 32`). The route refuses every request not signed with it. |
+| `RELEASE_DISPATCH_TOKEN` | secret | no | A fine-grained GitHub token limited to this repository, with **Actions: read and write** only. The route uses it to start the **Release web when the app is live** workflow, and for nothing else. |
+| `RELEASE_DISPATCH_REPOSITORY` | server | no | The repository that workflow is in, as `owner/name`. Not a secret. |
 
 ### Maps
 

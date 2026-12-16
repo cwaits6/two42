@@ -24,6 +24,8 @@ sources:
   - "lib/versionCheck.ts"
   - "components/layout/VersionCheck.tsx"
   - "app/api/version/route.ts"
+  - "app/api/release/app-store/route.ts"
+  - "scripts/release/**"
   - "docs-site/scripts/build-versions.mjs"
   - "docs-site/lib/versions.ts"
   - "docs-site/components/site-footer.tsx"
@@ -88,7 +90,7 @@ A tab left open keeps running the build it loaded. Each open tab asks `/api/vers
 
 The page never reloads by itself, so nobody loses a form they are part-way through. A check that fails, as when the person is offline, shows nothing.
 
-This works on any host. Each build carries an id: `APP_VERSION_ID` when you set it for the build, else the deployment id when Vercel runs the build, else the commit it was built from, else Next.js's own build id ([Build values](/docs/run/environment#build-values)). `/api/version` returns only that id, to anyone, and reads no database. Two things follow:
+This works on any host. Each build carries an id: `APP_VERSION_ID` when you set it for the build, else the deployment id when Vercel runs the build, else the commit it was built from, else Next.js's own build id ([Build values](/docs/run/environment#build-values)). `/api/version` returns only that id and the version the build shows, to anyone, and reads no database. Two things follow:
 
 - Building the same commit again, for example after changing only a host variable, gives the same id, so no tab is prompted. Set a different `APP_VERSION_ID` for that build if it should be. A build Vercel runs itself is the exception: every deployment there has its own id, so each one prompts open tabs unless the builds share an `APP_VERSION_ID`.
 - With more than one server behind one address, build once and run that build on all of them. Servers built separately from a folder with no git checkout and no `APP_VERSION_ID` each get their own id, and tabs would be prompted as requests move between them.
@@ -147,7 +149,7 @@ A person can always keep what they typed instead of picking a suggestion.
 
 ## Deploy from GitHub Actions
 
-This repository deploys only from GitHub Actions. Pull requests get no deployment: CI builds the app and the docs site, and the ZAP baseline scan runs against a local build. A push to `main` deploys staging, and only a release deploys production. A fork can use the same workflows with its own projects and secrets.
+This repository deploys only from GitHub Actions. Pull requests get no deployment: CI builds the app and the docs site, and the ZAP baseline scan runs against a local build. A push to `main` deploys staging, and only a release deploys production. Production's website can wait for the iPhone app of the same release to be live on the App Store ([Hold the website for the App Store](#hold-the-website-for-the-app-store)). A fork can use the same workflows with its own projects and secrets.
 
 ### Staging
 
@@ -178,7 +180,49 @@ When both succeed, `vercel promote` puts the new app on the production domains, 
 
 Any other build, such as `npm run dev` or a local `npm run build`, shows `dev`.
 
-The run's summary names the tag, the commit and the addresses.
+The run's summary names the tag, the commit and the addresses. Each run is named for its tag and what it deployed, such as "Deploy v0.34.0 (everything)".
+
+### Hold the website for the App Store
+
+A release changes the website at once, but its iPhone build reaches people only after Apple's review. With the `APP_STORE_GATE` repository variable set to `on`, a release whose iPhone app changed keeps its website back until that version is live on the App Store. Unset, every release deploys everything at once, as described above.
+
+With the gate on, merging the release pull request is still the only step:
+
+1. **Deploy release** deploys the migrations and the edge functions, as always. Migrations only add, so the website and the iPhone app people already have keep working.
+2. It then compares everything under `mobile/` in the new tag with the tag production's website is running, which it reads from `/api/version`. The version line release-please rewrites in `mobile/app.config.ts` is ignored.
+   - Nothing changed: the website and the docs site deploy in the same run.
+   - Something changed, or the running version could not be read: the run ends there, and its summary says the website is waiting for the App Store version. Production keeps the release before it. Staging already has the new one, from the push to `main`.
+3. **Release web when the app is live** ([`.github/workflows/app-store-release.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/app-store-release.yml)) asks the App Store Connect API which iPhone version is live, every 15 minutes, and at once when Apple's webhook arrives. When that version is newer than the website, it starts **Deploy release** for the tag with **part** set to `web`, which builds and deploys the app and the docs site from that tag.
+
+Sending the build to App Review is not part of this: submit the version in App Store Connect once the build is in TestFlight ([iPhone app](/docs/run/iphone-app#when-a-new-build-is-made)). The website follows whenever Apple reports the version as **Ready for Distribution**, whether it was released by hand or automatically after approval.
+
+What the check does and does not do:
+
+- The tag comes only from Apple's answer about this app, whose id is `submit.production.ios.ascAppId` in `mobile/eas.json`. A version with no matching `v<version>` tag releases nothing.
+- A release that changed nothing under `mobile/`, cut while a version was in review, goes out together with that version: the check releases the newest tag whose `mobile/` matches the live version.
+- It never puts an older release back, and does nothing while any **Deploy release** run is queued or running.
+- It releases a tag once. If that run fails, the check fails for the next hour, so GitHub emails the maintainer, and it does not try again. After a rollback it does not put the newer release back. In both cases use [Deploy web now](#release-the-website-now).
+- A `web` run deploys no migrations or functions. It first confirms, with `supabase db push --dry-run`, that production already has the tag's migrations, and stops if any is pending.
+
+#### The webhook
+
+The webhook only saves the wait for the next scheduled check. Apple posts each change of an app version's status to `/api/release/app-store` on the app. That route:
+
+1. Checks the `x-apple-signature` header, an HMAC-SHA256 of the body keyed with `APP_STORE_WEBHOOK_SECRET`, before reading anything else. A request with no signature, a wrong one, or one made with another webhook's secret gets a 401.
+2. Answers 200 and does nothing for a signed delivery that is not a version becoming **Ready for Distribution**.
+3. Otherwise starts **Release web when the app is live** on `main`, with no inputs.
+
+Nothing in the request names a release, so a forged or repeated delivery can at most start a check that finds nothing to do. The route reads no database. Without its three variables it answers 503, which is the case on staging and on any other build ([Environment variables](/docs/run/environment#website-release)).
+
+### Release the website now
+
+For a build Apple rejected, a missed check, or a website that should not wait: Actions → **Deploy web now** → Run workflow, from `main`, with the release tag, such as `v0.34.0`. It starts **Deploy release** for that tag with **part** set to `web`. It works whether the gate is on or off, and only for a tag that exists.
+
+### Android
+
+Written and switched off until there is a Google Play account. When the `GOOGLE_PLAY_RELEASE` repository variable is `on`, each check that finds an iPhone version live also moves the Android build of the same version from Google Play's internal testing track to production (`scripts/release/play-promote.mjs`). It looks for the internal release named for the version, such as "42 (0.34.0)", and does nothing when production already has that build or a newer one, so the next check is the retry when the build is not uploaded yet.
+
+Google reviews a build when it is sent to production, so the Android app follows the iPhone app by Google's review time. The Play Developer API has no call for the **Publish changes** button of managed publishing, so managed publishing stays off and the build waits in internal testing instead. Nothing uploads an Android build to internal testing yet; that comes with the Android app.
 
 ### Docs for older releases
 
@@ -196,7 +240,7 @@ The site keeps the newest 25 older releases. To keep a different number, set the
 
 ### Put an older release back
 
-Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", and enter the tag to deploy. An older tag puts that version of the app, the functions and the docs site back. The docs come back as that tag had them, listing only the releases before it. A release from before the app and the docs showed their version skips the check that the build shows it. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
+Under Actions → Deploy release → Run workflow, choose the newest release tag under "Use workflow from", enter the tag to deploy, and leave **part** on `everything`. An older tag puts that version of the app, the functions and the docs site back. The docs come back as that tag had them, listing only the releases before it. A release from before the app and the docs showed their version skips the check that the build shows it. Migrations don't roll back: when the database already holds migrations newer than the tag, the run skips `db push` and says so. Before going back past a release with a migration, read its notes: an older app may not work with the newer schema. The app from before the release that seals prayer text, for one, can't post prayer requests once its migration is applied ([Upgrading](/docs/run/upgrading)).
 
 ### Set it up
 
@@ -205,7 +249,7 @@ Under the repository's Settings → Environments, create three environments.
 | Environment | Who can use it | Secrets | Variables |
 |---|---|---|---|
 | `staging` | any branch, since the pull request checks read it | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the staging project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | `STAGING_ALIAS`, such as `your-app-staging.vercel.app` |
-| `production-checks` | `main` only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and a `SUPABASE_ACCESS_TOKEN` for the production project limited to Project Settings read and Database read, for the scheduled-jobs check ([Edge functions](/docs/run/edge-functions)) | none |
+| `production-checks` | `main` only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, and a `SUPABASE_ACCESS_TOKEN` for the production project limited to Project Settings read and Database read, for the scheduled-jobs check ([Edge functions](/docs/run/edge-functions)); with the App Store gate, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_PRIVATE_KEY` ([below](#set-up-the-app-store-gate)) | none |
 | `production` | `v*` tags only | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_ACCESS_TOKEN` for the production project; `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; `VERCEL_DOCS_PROJECT_ID` for the docs site | optional `PRODUCTION_APP_URL`, `PRODUCTION_LANDING_URL`, `PRODUCTION_DOCS_URL`, shown in the run's summary (the docs build also uses `PRODUCTION_DOCS_URL` for its canonical addresses and sitemap; robots.txt allows crawling only at the address in `docs-site/lib/build-info.mjs`); optional `DOCS_MAX_VERSIONS` |
 
 Use a separate Supabase access token for each project, limited to that project. The repository also needs `APP_CLIENT_ID` and `APP_PRIVATE_KEY` for a GitHub App that commits the schema dump and lets release-please's release start **Deploy release**.
@@ -220,6 +264,21 @@ Then:
 6. After the first staging deploy, create the staging project's [Vault secrets](/docs/run/edge-functions#create-the-vault-secrets), then [add the first church admin](#add-the-first-church-admin) with an address and password used nowhere else, and add test people and groups through the app. `supabase/seed.sql` refuses to run there: it holds well-known development logins and runs only on the local stack.
 
 `vercel deploy --prebuilt` gives the build none of Vercel's system variables, so nothing the app reads at build time may depend on them. The workflows pass the values the builds need instead ([Build values](/docs/run/environment#build-values)).
+
+### Set up the App Store gate
+
+Optional. Leave `APP_STORE_GATE` unset and every release deploys everything at once.
+
+1. In App Store Connect, under Users and Access → Integrations → App Store Connect API, create a team key that can read the app's versions, and download its `.p8` file. Add three secrets to the `production-checks` environment: `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and `APP_STORE_CONNECT_PRIVATE_KEY` holding the whole `.p8` file.
+2. Create a fine-grained GitHub token limited to this repository, with **Actions: read and write** and nothing else. Set it on the app's host, in production only, as `RELEASE_DISPATCH_TOKEN`, with `RELEASE_DISPATCH_REPOSITORY` set to the repository, such as `your-name/two42`.
+3. Generate a webhook secret (`openssl rand -hex 32`) and set it in the same place as `APP_STORE_WEBHOOK_SECRET`.
+4. Release once, so production runs a build with the route and those variables.
+5. In App Store Connect, add a webhook for the app with the address `https://app.your.domain/api/release/app-store`, the same secret, and the app version status event. Send a test delivery: it should be answered 200.
+6. Set the repository variable `APP_STORE_GATE` to `on`. If production is not at `https://app.two42.io`, also set `PRODUCTION_APP_URL` as a repository variable, so the check on `main` reads it as well as the `production` environment.
+
+Steps 2, 3 and 5 are the webhook, and can be left out: the check every 15 minutes works without it.
+
+Turn the gate on only once production runs a release that has it. Until then `/api/version` names no version, and every release would wait. For Android, later: the repository variables `GOOGLE_PLAY_RELEASE` (`on`) and `GOOGLE_PLAY_PACKAGE` (the app's package name), and the secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` on `production-checks`, holding the key file of a service account that may release to production in the Play Console.
 
 On pull requests the **Supabase** workflow lints the migrations against staging and lists what a merge would push, without changing anything. The workflows don't set the function secrets or the Vault secrets. Set those yourself once per project, as above.
 

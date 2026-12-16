@@ -6,10 +6,19 @@ name: Deploy release
 # release-please publishes the release with an App token, which is what lets
 # `release: published` start this workflow.
 #
+# With the APP_STORE_GATE variable set to `on`, a release that changes
+# anything under mobile/ deploys its migrations and functions and leaves the
+# website on the release before it. "Release web when the app is live"
+# (app-store-release.yml) starts this workflow again with `part: web` once
+# Apple reports that version live, and "Deploy web now" does the same by hand.
+#
 # Run by hand to re-deploy a release or put an older one back. Choose the
 # newest release tag under "Use workflow from" (the production environment
 # accepts only v* tags) and enter the tag to deploy. An older tag puts that
 # version of the app, functions and docs back; migrations don't roll back.
+
+# scripts/release/app-store-live.mjs reads the tag back out of this name.
+run-name: Deploy ${{ github.event.release.tag_name || inputs.tag }} (${{ inputs.part || 'everything' }})
 
 on:
   release:
@@ -20,6 +29,13 @@ on:
         description: "Release tag to deploy, such as v1.2.3"
         required: true
         type: string
+      part:
+        description: "everything: migrations, functions, app and docs. web: the app and docs only"
+        type: choice
+        options:
+          - everything
+          - web
+        default: everything
 
 permissions: {}
 
@@ -44,6 +60,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       sha: ${{ steps.tag.outputs.sha }}
       newest: ${{ steps.tag.outputs.newest }}
+      part: ${{ steps.tag.outputs.part }}
     steps:
       - name: Check the tag
         env:
@@ -68,7 +85,12 @@ jobs:
         id: tag
         env:
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          PART: ${{ inputs.part || 'everything' }}
         run: |
+          if [ "$PART" != "everything" ] && [ "$PART" != "web" ]; then
+            echo "::error::'$PART' is not a part this workflow deploys."
+            exit 1
+          fi
           if ! sha=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}"); then
             echo "::error::No tag $TAG in the repository."
             exit 1
@@ -80,12 +102,76 @@ jobs:
             echo "tag=$TAG"
             echo "sha=$sha"
             echo "newest=$is_newest"
+            echo "part=$PART"
           } >> "$GITHUB_OUTPUT"
-          echo "Deploying $TAG ($sha). Newest release: $newest."
+          echo "Deploying $TAG ($sha), part: $PART. Newest release: $newest."
+
+  # Decides whether this run puts the website live or leaves it for the run
+  # that follows the App Store.
+  gate:
+    name: Decide when the website goes live
+    needs: resolve
+    if: needs.resolve.outputs.part == 'everything'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # For the PRODUCTION_APP_URL variable, which lives on this environment.
+    environment: production
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.gate.outputs.web }}
+    steps:
+      # The run's own ref, not the tag being deployed: an older tag put back
+      # by hand may not have the script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: vars.APP_STORE_GATE == 'on' && github.event_name == 'release'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: vars.APP_STORE_GATE == 'on' && github.event_name == 'release'
+        with:
+          node-version: 26
+
+      - name: Compare the phone app with the one production was released with
+        id: gate
+        env:
+          GATE: ${{ vars.APP_STORE_GATE }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          APP_URL: ${{ vars.PRODUCTION_APP_URL || 'https://app.two42.io' }}
+        run: |
+          set -euo pipefail
+          decide() {
+            echo "web=$1" >> "$GITHUB_OUTPUT"
+            echo "::notice::$2"
+            exit 0
+          }
+          if [ "$GATE" != "on" ]; then
+            decide now "APP_STORE_GATE is not on: the website deploys with the release."
+          fi
+          # A run started by hand is a re-deploy or a rollback, and means now.
+          if [ "$EVENT" != "release" ]; then
+            decide now "Started by hand: the website deploys in this run."
+          fi
+          deployed=$(curl --fail --silent --show-error --max-time 20 --retry 3 "$APP_URL/api/version" | jq -r '.version // empty' || true)
+          if ! [[ "$deployed" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            decide wait "Could not read the version production is running, so the website waits for the App Store version."
+          fi
+          if ! git rev-parse --verify --quiet "refs/tags/v$deployed^{commit}" > /dev/null; then
+            decide wait "Production runs $deployed, which has no release tag, so the website waits for the App Store version."
+          fi
+          if [ "$(node scripts/release/mobile-changed.mjs "v$deployed" "$TAG")" = "same" ]; then
+            decide now "Nothing under mobile/ changed since v$deployed: the website deploys with the release."
+          fi
+          decide wait "The phone app changed since v$deployed: the website waits until iPhone version ${TAG#v} is live on the App Store."
 
   migrate:
     name: Migrate production and deploy its functions
     needs: resolve
+    if: needs.resolve.outputs.part == 'everything'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -137,11 +223,68 @@ jobs:
       - name: Deploy edge functions
         run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes --yes
 
+  # A web-only run deploys no migrations or functions: started for an older
+  # tag, it would put older functions back over a newer release's. It only
+  # confirms that the release's own run already migrated.
+  schema:
+    name: Check production has this release's migrations
+    needs: resolve
+    if: needs.resolve.outputs.part == 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Link to the production Supabase project
+        run: npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      # A dry run changes nothing. It passes only on the CLI's own "up to
+      # date" line, so a reworded message stops the run instead of passing it.
+      - name: Check no migration is pending
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          NEWEST: ${{ needs.resolve.outputs.newest }}
+        run: |
+          set -uo pipefail
+          output=$(npx supabase db push --remote --dry-run 2>&1)
+          status=$?
+          printf '%s\n' "$output"
+          if [ "$status" -eq 0 ] && grep -qF "Remote database is up to date." <<< "$output"; then
+            echo "Production has every migration in $TAG."
+          elif [ "$status" -ne 0 ] && [ "$NEWEST" != "true" ] && grep -qF "Remote migration versions not found in local migrations directory." <<< "$output"; then
+            echo "::notice::The database holds migrations newer than $TAG, from a later release."
+          else
+            echo "::error::Production does not have $TAG's migrations, so its website did not go live. Run Deploy release for $TAG with part: everything."
+            exit 1
+          fi
+
   # Runs alongside migrate. --skip-domain keeps the new deployment off the
   # production domains until the promote job, after migrate succeeds.
   app:
     name: Build the app for production
-    needs: resolve
+    needs: [resolve, gate]
+    # gate is skipped on a web-only run, and a skipped need skips the job
+    # unless the condition says otherwise.
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      (needs.resolve.outputs.part == 'web' || needs.gate.outputs.web == 'now')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -197,7 +340,12 @@ jobs:
 
   promote:
     name: Put the new app live
-    needs: [resolve, migrate, app]
+    needs: [resolve, migrate, schema, app]
+    # Exactly one of migrate and schema runs, and it must have succeeded.
+    if: >-
+      !cancelled() && needs.app.result == 'success' &&
+      ((needs.resolve.outputs.part == 'everything' && needs.migrate.result == 'success') ||
+      (needs.resolve.outputs.part == 'web' && needs.schema.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -218,6 +366,7 @@ jobs:
   docs:
     name: Deploy the docs site to production
     needs: [resolve, promote]
+    if: ${{ !cancelled() && needs.promote.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -282,7 +431,7 @@ jobs:
 
   summary:
     name: Summary
-    needs: [resolve, migrate, app, promote, docs]
+    needs: [resolve, gate, migrate, schema, app, promote, docs]
     if: always() && needs.resolve.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -294,6 +443,9 @@ jobs:
         env:
           TAG: ${{ needs.resolve.outputs.tag }}
           SHA: ${{ needs.resolve.outputs.sha }}
+          PART: ${{ needs.resolve.outputs.part }}
+          WEB: ${{ needs.gate.outputs.web }}
+          SCHEMA_RESULT: ${{ needs.schema.result }}
           MIGRATED: ${{ needs.migrate.outputs.migrated }}
           MIGRATE_RESULT: ${{ needs.migrate.result }}
           APP_RESULT: ${{ needs.app.result }}
@@ -312,15 +464,25 @@ jobs:
             echo
             echo "| Step | Result |"
             echo "|---|---|"
-            if [ "$MIGRATED" = "false" ]; then
+            if [ "$PART" = "web" ]; then
+              echo "| Migrations already in production (none deployed by this run) | $SCHEMA_RESULT |"
+            elif [ "$MIGRATED" = "false" ]; then
               echo "| Functions (migrations skipped: the database holds newer ones) | $MIGRATE_RESULT |"
             else
               echo "| Migrations and functions | $MIGRATE_RESULT |"
             fi
-            echo "| App build | $APP_RESULT |"
-            echo "| App live | $PROMOTE_RESULT |"
-            echo "| Docs site | $DOCS_RESULT |"
+            if [ "$WEB" = "wait" ]; then
+              echo "| Website | waiting for the App Store version |"
+            else
+              echo "| App build | $APP_RESULT |"
+              echo "| App live | $PROMOTE_RESULT |"
+              echo "| Docs site | $DOCS_RESULT |"
+            fi
             echo
+            if [ "$WEB" = "wait" ]; then
+              echo "The website stays on the release before this one until iPhone version ${TAG#v} is live on the App Store. **Release web when the app is live** checks every 15 minutes. To release it sooner, run **Deploy web now** with $TAG."
+              echo
+            fi
             echo "- App: $APP_URL"
             echo "- Public pages: $LANDING_URL"
             echo "- Docs: $DOCS_URL"
