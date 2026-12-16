@@ -1,0 +1,2 @@
+update|mobile/src/update/*
+update|mobile/src/app/update-check.tsx

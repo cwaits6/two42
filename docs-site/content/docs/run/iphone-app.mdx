@@ -3,6 +3,9 @@ title: iPhone app
 description: Where each area of the iPhone app is, how a new build reaches TestFlight, and how testers install it.
 sources:
   - "mobile/eas.json"
+  - "mobile/src/app/_layout.tsx"
+  - "mobile/src/update/**"
+  - "lib/appVersion/**"
   - "mobile/src/app/(member)/g/[groupId]/prayer/**"
   - "mobile/src/screens/PrayerActions.tsx"
   - "mobile/app.config.ts"
@@ -401,6 +404,14 @@ To build something that hasn't been released yet, such as a pull request's branc
 3. Pick the branch and click **Run workflow**.
 
 The run's log links to the build on Expo, where you can follow it. A build from an unreleased branch still uses production, so a screen that depends on a change production doesn't have yet won't work until that change is released.
+
+## When a version is no longer supported
+
+Installed versions of the app keep working after a release. The app asks the web app for the oldest version it still supports each time it opens or comes back to the foreground, with no sign-in. A version below it shows one screen in place of the app, "To keep using two42, update to the latest version", with a button to the App Store. [Update the app](/docs/use/updating-the-app) is the page for members.
+
+Nothing in the database or the environment sets that version, and there's nothing to switch on. It is `lib/appVersion/minimum.json` in the repository, served at `/api/app-version`, and it changes only in a release that removes something older versions of the app use. Every other release leaves it alone, and nobody sees the screen.
+
+If the app can't read the answer, because the phone is offline or the web app is down, it carries on as normal.
 
 ## Add a tester
 

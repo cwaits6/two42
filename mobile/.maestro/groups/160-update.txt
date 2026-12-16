@@ -1,0 +1,3 @@
+# The update screen an unsupported version shows in place of the app.
+pr|update|update.yaml|
+helper|open-first-link.yaml

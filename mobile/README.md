@@ -815,6 +815,23 @@ production value, because the Associated Domains entitlement is built from it.
 `expo-updates`, so JavaScript-only changes can reach installed builds without a
 new TestFlight build.
 
+## Minimum supported version
+
+The app asks the web app for `/api/app-version` at launch and each time it
+returns to the foreground, with no session. Below its platform's minimum,
+`UpdateGate` (`src/update/`, mounted once in `src/app/_layout.tsx`) shows only
+the update screen in place of the navigator. If the read fails for any reason
+the app carries on as it was: a failed read never shows the screen and never
+takes it away.
+
+The minimums live in the web app, in `lib/appVersion/minimum.json`, and only a
+pull request that removes something an installed version uses raises one:
+[`docs/contributing/database-changes.md`](../docs/contributing/database-changes.md).
+
+The demo build asks no server. Its test-only screen, `two42://update-check`,
+makes the check answer "too old" so `.maestro/update.yaml` can see the screen;
+relaunch the app to clear it.
+
 ## Upgrading the Expo SDK
 
 The app stays on the newest stable Expo SDK. Expo ships a new SDK every two to

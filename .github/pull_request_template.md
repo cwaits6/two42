@@ -26,6 +26,7 @@ What was added or run.
 ## Schema change
 
 - [ ] This is the only open branch adding migrations
-- [ ] Additive, or sequenced expand → app → contract (say which step this is)
+- [ ] Additive, or sequenced add → move → remove (say which step this is): `docs/contributing/database-changes.md`
+- [ ] Removes or renames something an installed app version uses? This PR raises `lib/appVersion/minimum.json` to the first version that no longer uses it, or says here why no supported version does
 - [ ] pgTAP coverage added or updated; `schema_tenancy_lint.sql` passes
 - [ ] `lib/supabase/database.types.ts` regenerated with `npm run db:types`
