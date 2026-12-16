@@ -90,7 +90,12 @@ const ANDROID: readonly Release[] = [
   [34, 0, 15],
   [33, 0, 14],
   [31, 0, 13.1],
-  [0, 0, 13],
+  [30, 0, 13],
+  [29, 0, 12],
+  [28, 0, 11],
+  [26, 0, 5],
+  [25, 0, 4],
+  [0, 0, 3],
 ];
 
 /** The newest Emoji version the running OS can draw. `version` is `Platform.Version`. */

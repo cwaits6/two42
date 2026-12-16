@@ -85,6 +85,15 @@ describe("recordUse", () => {
     expect(usage.map((u) => u[0])).toContain(many[29]);
     expect(usage.map((u) => u[0])).not.toContain(many[0]);
   });
+
+  it("keeps a new emoji even when every kept one has been used more", () => {
+    const many = Array.from({ length: 24 }, (_, i) => String.fromCodePoint(0x1f600 + i));
+    let usage = use([...many, ...many]);
+    for (let i = 0; i < 3; i++) usage = recordUse(usage, "🎉", 5000 + i);
+    expect(usage).toHaveLength(24);
+    expect(usage[0]).toEqual(["🎉", 3, 5002]);
+    expect(usage.map((u) => u[0])).not.toContain(many[0]);
+  });
 });
 
 describe("usageKey", () => {

@@ -43,7 +43,7 @@ export function ReactionRow({
   personId: string;
   /** A reaction is being saved; the row holds still until it returns. */
   busy: boolean;
-  /** Adds the viewer's reaction, or removes it if they have one. Resolves true once saved. */
+  /** Adds the viewer's reaction, or removes it if they have one. Resolves true once this call saved a change. */
   onToggle: (emoji: string) => Promise<boolean>;
 }) {
   const [picking, setPicking] = useState(false);

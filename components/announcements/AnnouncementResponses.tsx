@@ -52,7 +52,7 @@ export function AnnouncementResponses({
   const editSession = useRef(0);
   const [deleting, setDeleting] = useState<AnnouncementCommentView | null>(null);
 
-  /** True once the reaction is added or removed. */
+  /** True once this call added or removed the reaction; false when it was already there. */
   async function toggle(raw: string): Promise<boolean> {
     const emoji = singleEmoji(raw);
     if (!emoji) {
@@ -84,7 +84,8 @@ export function AnnouncementResponses({
         const stillMine = current.some((t) => t.emoji === emoji && t.mine);
         return stillMine === mine ? toggleReaction(current, emoji) : current;
       });
-      return true;
+      // Another tab already added it and counted it toward most used.
+      return !error;
     } catch {
       toast.error(failureMessage(mine ? "remove your reaction" : "add your reaction", "network"));
       return false;

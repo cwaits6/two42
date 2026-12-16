@@ -110,6 +110,18 @@ describe("most-used emoji kept on the phone", () => {
     expect(await loading).toEqual(DEFAULTS);
     expect(usage.held("ann")).toEqual(DEFAULTS);
   });
+
+  it("keeps nothing for a forgotten person from a reaction that finishes saving afterwards", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage, clock());
+    await usage.record("ann", "🎉");
+    await usage.forget("ann");
+    await usage.record("ann", "🔥");
+    await usage.setSkinTone("ann", 4);
+    expect(storage.values).toEqual({});
+    expect(usage.held("ann")).toEqual(DEFAULTS);
+    expect(usage.heldSkinTone("ann")).toBe(0);
+  });
 });
 
 describe("the skin tone kept on the phone", () => {

@@ -130,7 +130,11 @@ describe("newestEmojiVersion", () => {
     ["ios", "13.0", 13],
     ["android", 36, 16],
     ["android", 34, 15],
-    ["android", 29, 13],
+    ["android", 31, 13.1],
+    ["android", 30, 13],
+    ["android", 29, 12],
+    ["android", 27, 5],
+    ["android", 24, 3],
     ["web", "1", 13],
     ["ios", "unknown", 13],
   ] as const)("on %s %s is Emoji %s", (os, version, expected) => {

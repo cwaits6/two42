@@ -60,7 +60,9 @@ export const serializeUsage = (usage: ReactionUsage): string => JSON.stringify(u
 export function recordUse(usage: ReactionUsage, emoji: string, now: number): ReactionUsage {
   const before = usage.find((use) => use[0] === emoji);
   const used: ReactionUse = [emoji, (before?.[1] ?? 0) + 1, now];
-  return [...usage.filter((use) => use !== before), used].sort(byUse).slice(0, KEPT);
+  // The one just used always stays, or a new emoji could never be counted twice once every place is taken.
+  const others = usage.filter((use) => use !== before).sort(byUse).slice(0, KEPT - 1);
+  return [...others, used].sort(byUse);
 }
 
 /** The row's emoji: the person's most used, then the defaults they haven't displaced. */

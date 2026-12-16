@@ -21,7 +21,7 @@ export type ReactionUsageStore = {
   skinTone(personId: string): Promise<SkinTone>;
   /** Keeps the skin tone the person chose. */
   setSkinTone(personId: string, tone: SkinTone): Promise<void>;
-  /** Removes what this phone kept for the person. */
+  /** Removes what this phone kept for the person, and keeps nothing more for them this launch. */
   forget(personId: string): Promise<void>;
 };
 
@@ -32,6 +32,8 @@ export const skinToneKey = (personId: string): string => `two42.reactions.skinTo
 export function createReactionUsage(storage: KeyValueStorage, now: () => number = Date.now): ReactionUsageStore {
   const known = new Map<string, ReactionUsage>();
   const tones = new Map<string, SkinTone>();
+  // A reaction still saving when the account was deleted must not write the person back.
+  const forgotten = new Set<string>();
   // Writes run one after another: two started together would each count from the same read.
   let writing: Promise<void> = Promise.resolve();
   const inTurn = (write: () => Promise<void>) => (writing = writing.then(write));
@@ -74,6 +76,7 @@ export function createReactionUsage(storage: KeyValueStorage, now: () => number 
       return readTone(personId);
     },
     setSkinTone(personId, tone) {
+      if (forgotten.has(personId)) return Promise.resolve();
       tones.set(personId, tone);
       return inTurn(async () => {
         try {
@@ -93,6 +96,7 @@ export function createReactionUsage(storage: KeyValueStorage, now: () => number 
     },
     record(personId, emoji) {
       return inTurn(async () => {
+        if (forgotten.has(personId)) return;
         const usage = recordUse(await read(personId), emoji, now());
         known.set(personId, usage);
         try {
@@ -104,6 +108,7 @@ export function createReactionUsage(storage: KeyValueStorage, now: () => number 
       });
     },
     forget(personId) {
+      forgotten.add(personId);
       return inTurn(async () => {
         // Held as empty, not dropped: a read still pending would otherwise bring the saved row back.
         known.set(personId, []);
