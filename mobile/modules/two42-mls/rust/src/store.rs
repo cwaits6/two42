@@ -9,7 +9,7 @@
 
 use std::cell::Cell;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use openmls_rust_crypto::RustCrypto;
 use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
@@ -93,6 +93,15 @@ pub(crate) fn unreadable(error: &rusqlite::Error) -> Failure {
     }
 }
 
+/// How a transaction's COMMIT ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Saved {
+    /// On disk.
+    Synced,
+    /// In the file, but power loss could still roll it back.
+    Unsynced,
+}
+
 /// Which file a store is, however its path was spelled: the device and
 /// inode numbers.
 pub type FileId = (u64, u64);
@@ -100,6 +109,8 @@ pub type FileId = (u64, u64);
 pub struct Store {
     connection: Connection,
     file: Option<FileId>,
+    /// The folder the file is in, to sync after a COMMIT that failed late.
+    folder: Option<PathBuf>,
     /// The connection's count of changed rows when the open transaction
     /// began, to know at its end whether it wrote anything.
     changes_at_begin: Cell<u64>,
@@ -120,6 +131,10 @@ fn file_path(path: &[u8]) -> Outcome<&Path> {
     }
 }
 
+fn folder_of(path: &[u8]) -> Option<PathBuf> {
+    Some(file_path(path).ok()?.parent()?.to_path_buf())
+}
+
 /// The file at `path`, when there is one.
 pub fn file_id(path: &[u8]) -> Option<FileId> {
     let metadata = std::fs::metadata(file_path(path).ok()?).ok()?;
@@ -129,7 +144,7 @@ pub fn file_id(path: &[u8]) -> Option<FileId> {
 impl Store {
     pub fn in_memory() -> Outcome<Self> {
         let connection = Connection::open_in_memory().map_err(|_| Failure::Storage)?;
-        Self::prepare(connection, None)
+        Self::prepare(connection, None, None)
     }
 
     /// Opens the file at `path`, making it when it is not there yet.
@@ -159,7 +174,7 @@ impl Store {
                 Some(_) => return Err(Failure::InvalidState),
             }
         }
-        Self::prepare(connection, Some(file))
+        Self::prepare(connection, Some(file), folder_of(path))
     }
 
     /// Opens a file that is already there. A missing file, a damaged one and
@@ -180,7 +195,7 @@ impl Store {
             Ok(_) => return Err(Failure::InvalidState),
             Err(error) => return Err(unreadable(&error)),
         }
-        Self::prepare(connection, Some(file))
+        Self::prepare(connection, Some(file), folder_of(path))
     }
 
     fn unlock(path: &[u8], key: &[u8], flags: OpenFlags) -> Outcome<Connection> {
@@ -236,7 +251,11 @@ impl Store {
         Ok(connection)
     }
 
-    fn prepare(mut connection: Connection, file: Option<FileId>) -> Outcome<Self> {
+    fn prepare(
+        mut connection: Connection,
+        file: Option<FileId>,
+        folder: Option<PathBuf>,
+    ) -> Outcome<Self> {
         // A send must be on disk before its ciphertext leaves the call: a
         // write lost after it would hand out the same message key twice.
         // EXTRA, not FULL: FULL leaves the journal's removal unsynced, and a
@@ -274,6 +293,7 @@ impl Store {
         Ok(Self {
             connection,
             file,
+            folder,
             changes_at_begin: Cell::new(0),
         })
     }
@@ -373,9 +393,11 @@ impl Store {
     /// A COMMIT can fail after its change is already on disk: SQLite deletes
     /// the journal, then syncs the folder, and reports a failed sync. So a
     /// transaction that wrote anything also counts itself, and a failed
-    /// COMMIT whose count is on disk afterwards is the success it was; a
-    /// message reported unopened but saved as opened could never be opened.
-    pub fn commit(&self) -> Outcome<()> {
+    /// COMMIT whose count is in the file afterwards was saved. Until the
+    /// folder is synced, though, power loss can bring the journal back and
+    /// roll the change back, so the folder is synced again here, and a save
+    /// that still is not known to be on disk is `Saved::Unsynced`.
+    pub fn commit(&self) -> Outcome<Saved> {
         let wrote = self.connection.total_changes() != self.changes_at_begin.get();
         let count = if wrote {
             self.connection
@@ -389,9 +411,18 @@ impl Store {
             None
         };
         match (self.run("COMMIT"), count) {
-            (Ok(()), _) => Ok(()),
+            (Ok(()), _) => Ok(Saved::Synced),
             (Err(_), Some(count)) if !self.in_transaction() && self.commits() == Ok(count) => {
-                Ok(())
+                let synced = self.folder.as_ref().is_some_and(|folder| {
+                    std::fs::File::open(folder)
+                        .and_then(|folder| folder.sync_all())
+                        .is_ok()
+                });
+                Ok(if synced {
+                    Saved::Synced
+                } else {
+                    Saved::Unsynced
+                })
             }
             (Err(failure), _) => Err(failure),
         }

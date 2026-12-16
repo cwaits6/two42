@@ -169,7 +169,11 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
                 op::CREATE_KEY_PACKAGES | op::JOIN_FROM_WELCOME => None,
                 _ => rest.first().map(Vec::as_slice),
             };
-            device.transaction(group_id, |device| match (op, rest) {
+            // An opened message whose save is only in doubt still returns its
+            // text: if power loss rolls it back, it opens again. A send,
+            // a staged commit or anything else is refused instead.
+            let keep_unsynced = op == op::PROCESS_MESSAGE;
+            device.transaction(group_id, keep_unsynced, |device| match (op, rest) {
                 (op::CREATE_KEY_PACKAGES, [count]) => {
                     device.create_key_packages(handle_of(count)? as usize)
                 }

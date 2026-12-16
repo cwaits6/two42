@@ -12,7 +12,7 @@ use openmls_traits::random::OpenMlsRand;
 use openmls_traits::storage::StorageProvider as _;
 use openmls_traits::types::HashType;
 
-use crate::store::{unreadable, FileId, Provider, Store, StoredDevice, KEY_LENGTH};
+use crate::store::{unreadable, FileId, Provider, Saved, Store, StoredDevice, KEY_LENGTH};
 use crate::{kind, Failure, Outcome};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -129,7 +129,9 @@ impl Device {
             })?;
             Ok(signer)
         })();
-        let signer = match made.and_then(|signer| store.commit().map(|()| signer)) {
+        // A device whose save may not be on disk is still returned: if power
+        // loss rolls it back, the file no longer opens and a new one is made.
+        let signer = match made.and_then(|signer| store.commit().map(|_| signer)) {
             Ok(signer) => signer,
             Err(failure) => {
                 let _ = store.rollback();
@@ -175,10 +177,14 @@ impl Device {
 
     /// Runs `work` in one transaction of the store: saved before this
     /// returns, or not at all. `group_id` names the one group `work` can
-    /// change, when there is one.
+    /// change, when there is one. `keep_unsynced` returns the result of a
+    /// save that is in the file but not known to be on disk; leave it off
+    /// for anything that hands out what a message key encrypted, since power
+    /// loss could roll the key back and it would be used again.
     pub fn transaction<T>(
         &mut self,
         group_id: Option<&[u8]>,
+        keep_unsynced: bool,
         work: impl FnOnce(&mut Self) -> Outcome<T>,
     ) -> Outcome<T> {
         // Only a panic inside an earlier operation leaves one open.
@@ -193,7 +199,12 @@ impl Device {
         // write as something else.
         let ended = !self.store.in_transaction();
         let result = match result {
-            Ok(value) => self.store.commit().map(|()| value),
+            Ok(value) => match self.store.commit() {
+                Ok(Saved::Synced) => Ok(value),
+                Ok(Saved::Unsynced) if keep_unsynced => Ok(value),
+                Ok(Saved::Unsynced) => Err(Failure::Storage),
+                Err(failure) => Err(failure),
+            },
             Err(_) if ended => Err(Failure::Storage),
             Err(failure) => Err(failure),
         };
