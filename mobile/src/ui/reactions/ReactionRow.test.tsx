@@ -15,6 +15,12 @@ jest.mock("./loadEmoji", () => ({
       emoji: [
         { emoji: "🎉", name: "party popper", search: "party popper" },
         { emoji: "🥳", name: "partying face", search: "partying face" },
+        {
+          emoji: "🙌",
+          name: "raising hands",
+          search: "raising hands",
+          skins: { 4: { emoji: "🙌🏾", name: "raising hands: medium-dark skin tone" } },
+        },
       ],
     },
   ],
@@ -137,6 +143,23 @@ describe("ReactionRow", () => {
     await waitFor(() => expect(screen.queryByLabelText("Search emoji")).toBeNull());
     expect(onToggle).not.toHaveBeenCalled();
     expect(storage.values).toEqual({});
+  });
+
+  it("keeps the skin tone chosen in the picker, and counts the exact emoji chosen in it", async () => {
+    const storage = memory();
+    await show(createReactionUsage(storage));
+    await fireEvent.press(screen.getByLabelText("React with another emoji"));
+    await fireEvent.press(await screen.findByLabelText("Medium-dark skin tone"));
+    await fireEvent.press(screen.getByLabelText("raising hands: medium-dark skin tone"));
+    expect(onToggle).toHaveBeenCalledWith("🙌🏾");
+    await waitFor(() => expect(JSON.parse(storage.values["two42.reactions.ann"])[0].slice(0, 2)).toEqual(["🙌🏾", 1]));
+    expect(storage.values["two42.reactions.skinTone.ann"]).toBe("4");
+
+    await screen.unmount();
+    await show(createReactionUsage(storage));
+    await fireEvent.press(screen.getByLabelText("React with another emoji"));
+    expect((await screen.findByLabelText("Medium-dark skin tone")).props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("raising hands: medium-dark skin tone")).toBeTruthy();
   });
 
   it("has no field for typing an emoji", async () => {

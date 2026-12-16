@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import { EmojiPicker } from "./EmojiPicker";
-import type { EmojiCategory } from "./emojiList";
+import type { EmojiCategory, SkinTone } from "./emojiList";
 
 const one = (emoji: string, name: string, tags = "") => ({ emoji, name, search: `${name} ${tags}`.toLowerCase() });
 
@@ -13,13 +13,37 @@ const categories: EmojiCategory[] = [
     emoji: [one("😀", "grinning face", "happy"), one("❤️", "red heart", "love")],
   },
   { key: "activities", name: "Activities", icon: "⚽", emoji: [one("🎉", "party popper", "celebrate"), one("⚽", "soccer ball")] },
+  {
+    key: "people-body",
+    name: "People & body",
+    icon: "👋",
+    emoji: [
+      {
+        ...one("👍", "thumbs up", "yes"),
+        skins: {
+          1: { emoji: "👍🏻", name: "thumbs up: light skin tone" },
+          3: { emoji: "👍🏽", name: "thumbs up: medium skin tone" },
+        },
+      },
+    ],
+  },
 ];
 
 const onSelect = jest.fn();
 const onClose = jest.fn();
+const onSkinToneChange = jest.fn();
 
-async function open(load: () => Promise<EmojiCategory[]> = async () => categories) {
-  await render(<EmojiPicker open onClose={onClose} onSelect={onSelect} load={load} />);
+async function open(load: () => Promise<EmojiCategory[]> = async () => categories, skinTone: SkinTone = 0) {
+  await render(
+    <EmojiPicker
+      open
+      onClose={onClose}
+      onSelect={onSelect}
+      skinTone={skinTone}
+      onSkinToneChange={onSkinToneChange}
+      load={load}
+    />,
+  );
 }
 
 const flat = (style: unknown) => Object.assign({}, ...[style].flat(4).filter(Boolean));
@@ -28,7 +52,16 @@ beforeEach(() => jest.clearAllMocks());
 
 describe("EmojiPicker", () => {
   it("shows nothing until it is opened", async () => {
-    await render(<EmojiPicker open={false} onClose={onClose} onSelect={onSelect} load={async () => categories} />);
+    await render(
+      <EmojiPicker
+        open={false}
+        onClose={onClose}
+        onSelect={onSelect}
+        skinTone={0}
+        onSkinToneChange={onSkinToneChange}
+        load={async () => categories}
+      />,
+    );
     expect(screen.queryByText("React with an emoji")).toBeNull();
     expect(screen.queryByLabelText("Search emoji")).toBeNull();
   });
@@ -78,6 +111,49 @@ describe("EmojiPicker", () => {
     await open();
     await fireEvent.press(await screen.findByLabelText("red heart"));
     expect(onSelect).toHaveBeenCalledWith("❤️");
+  });
+
+  it("offers the default skin tone and five others, each named for VoiceOver, the chosen one selected", async () => {
+    await open(undefined, 3);
+    const names = [
+      "Default skin tone",
+      "Light skin tone",
+      "Medium-light skin tone",
+      "Medium skin tone",
+      "Medium-dark skin tone",
+      "Dark skin tone",
+    ];
+    for (const name of names) {
+      const button = await screen.findByLabelText(name);
+      expect(button.props.accessibilityState).toMatchObject({ selected: name === "Medium skin tone" });
+      const style = flat(button.props.style);
+      expect(style.minHeight).toBeGreaterThanOrEqual(44);
+      expect(style.minWidth).toBeGreaterThanOrEqual(44);
+    }
+    await fireEvent.press(screen.getByLabelText("Dark skin tone"));
+    expect(onSkinToneChange).toHaveBeenCalledWith(5);
+  });
+
+  it("shows and hands back each emoji in the chosen tone, browsing and searching, and the rest as they are", async () => {
+    await open(undefined, 3);
+    await fireEvent.press(await screen.findByLabelText("People & body"));
+    await fireEvent.press(screen.getByLabelText("thumbs up: medium skin tone"));
+    expect(onSelect).toHaveBeenLastCalledWith("👍🏽");
+
+    await fireEvent.changeText(screen.getByLabelText("Search emoji"), "thumbs");
+    expect(screen.getByText("👍🏽")).toBeTruthy();
+    expect(screen.queryByText("👍")).toBeNull();
+
+    await fireEvent.changeText(screen.getByLabelText("Search emoji"), "party");
+    await fireEvent.press(screen.getByLabelText("party popper"));
+    expect(onSelect).toHaveBeenLastCalledWith("🎉");
+  });
+
+  it("falls back to the plain emoji when it has no variant in the chosen tone", async () => {
+    await open(undefined, 5);
+    await fireEvent.press(await screen.findByLabelText("People & body"));
+    await fireEvent.press(screen.getByLabelText("thumbs up"));
+    expect(onSelect).toHaveBeenLastCalledWith("👍");
   });
 
   it("closes from its Close button", async () => {

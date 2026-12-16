@@ -8,6 +8,7 @@ import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
 import { EmojiPicker } from "./EmojiPicker";
+import type { SkinTone } from "./emojiList";
 import { reactionUsage } from "./reactionUsage";
 import type { ReactionUsageStore } from "./reactionUsageStore";
 
@@ -36,12 +37,16 @@ export function ReactionRow({
   const [listing, setListing] = useState(false);
   // Read once per mount, so a chip never moves while the row is on screen.
   const [row, setRow] = useState(() => usage.held(personId) ?? reactionRow([]));
+  const [tone, setTone] = useState<SkinTone>(() => usage.heldSkinTone(personId) ?? 0);
   const total = reactionTotalLabel(tallies);
 
   useEffect(() => {
     let live = true;
     void usage.load(personId).then((saved) => {
       if (live) setRow(saved);
+    });
+    void usage.skinTone(personId).then((saved) => {
+      if (live) setTone(saved);
     });
     return () => {
       live = false;
@@ -94,6 +99,11 @@ export function ReactionRow({
       <EmojiPicker
         open={picking}
         onClose={() => setPicking(false)}
+        skinTone={tone}
+        onSkinToneChange={(chosen) => {
+          setTone(chosen);
+          void usage.setSkinTone(personId, chosen);
+        }}
         onSelect={(emoji) => {
           setPicking(false);
           // Choosing one the viewer already used would remove it.

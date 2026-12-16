@@ -24,6 +24,9 @@ jest.mock("@/ui/reactions/reactionUsage", () => ({
     held: jest.fn(() => null),
     load: jest.fn(async () => ["❤️", "👍", "😂", "🙏", "😮", "😢"]),
     record: jest.fn(async () => undefined),
+    heldSkinTone: jest.fn(() => null),
+    skinTone: jest.fn(async () => 0),
+    setSkinTone: jest.fn(async () => undefined),
   },
 }));
 jest.mock("@/member/GroupContext", () => ({

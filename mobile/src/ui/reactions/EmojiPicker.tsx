@@ -6,7 +6,7 @@ import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
 
-import { searchEmoji, type EmojiCategory, type PickerEmoji } from "./emojiList";
+import { inTone, searchEmoji, SKIN_TONES, type EmojiCategory, type PickerEmoji, type SkinTone } from "./emojiList";
 import { loadEmoji } from "./loadEmoji";
 
 const GLYPH_SIZE = 28;
@@ -24,11 +24,16 @@ export function EmojiPicker({
   open,
   onClose,
   onSelect,
+  skinTone,
+  onSkinToneChange,
   load = loadEmoji,
 }: {
   open: boolean;
   onClose: () => void;
   onSelect: (emoji: string) => void;
+  /** Applied to every emoji that comes in skin tones. */
+  skinTone: SkinTone;
+  onSkinToneChange: (tone: SkinTone) => void;
   load?: () => Promise<EmojiCategory[]>;
 }) {
   return (
@@ -40,7 +45,9 @@ export function EmojiPicker({
       accessibilityViewIsModal
     >
       {/* Mounted only while open, so the search and category start fresh each time. */}
-      {open ? <Sheet onClose={onClose} onSelect={onSelect} load={load} /> : null}
+      {open ? (
+        <Sheet onClose={onClose} onSelect={onSelect} tone={skinTone} onTone={onSkinToneChange} load={load} />
+      ) : null}
     </Modal>
   );
 }
@@ -48,10 +55,14 @@ export function EmojiPicker({
 function Sheet({
   onClose,
   onSelect,
+  tone,
+  onTone,
   load,
 }: {
   onClose: () => void;
   onSelect: (emoji: string) => void;
+  tone: SkinTone;
+  onTone: (tone: SkinTone) => void;
   load: () => Promise<EmojiCategory[]>;
 }) {
   const window = useWindowDimensions();
@@ -81,8 +92,11 @@ function Sheet({
   const category = categories?.find((c) => c.key === chosen) ?? categories?.[0] ?? null;
   const searching = query.trim().length > 0;
   const shown = useMemo<PickerEmoji[]>(
-    () => (!categories ? [] : searching ? searchEmoji(categories, query) : (category?.emoji ?? [])),
-    [categories, category, searching, query],
+    () =>
+      (!categories ? [] : searching ? searchEmoji(categories, query) : (category?.emoji ?? [])).map((e) =>
+        inTone(e, tone),
+      ),
+    [categories, category, searching, query, tone],
   );
 
   const cell = Math.max(MIN_TARGET + 4, Math.ceil(GLYPH_SIZE * Math.min(window.fontScale, GLYPH_MAX_SCALE)) + space.lg);
@@ -110,6 +124,25 @@ function Sheet({
           testID="emoji-search"
         />
       </View>
+      {categories ? (
+        <View style={styles.tones} testID="emoji-skin-tones">
+          {SKIN_TONES.map((choice) => (
+            <Pressable
+              key={choice.tone}
+              accessibilityRole="button"
+              accessibilityLabel={choice.name}
+              accessibilityState={{ selected: choice.tone === tone }}
+              onPress={() => onTone(choice.tone)}
+              style={({ pressed }) => [styles.category, choice.tone === tone && styles.categoryOn, pressed && styles.dim]}
+              testID={`emoji-skin-tone-${choice.tone}`}
+            >
+              <Text variant="body" maxFontSizeMultiplier={GLYPH_MAX_SCALE}>
+                {choice.swatch}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {categories && !searching ? (
         <View>
           <ScrollView
@@ -218,6 +251,13 @@ const styles = StyleSheet.create({
   title: { flexShrink: 1 },
   search: { paddingHorizontal: GUTTER, paddingBottom: space.sm },
   categories: { gap: space.xs, paddingHorizontal: GUTTER, paddingBottom: space.sm },
+  tones: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space.xs,
+    paddingHorizontal: GUTTER,
+    paddingBottom: space.sm,
+  },
   category: {
     minHeight: MIN_TARGET,
     minWidth: MIN_TARGET,

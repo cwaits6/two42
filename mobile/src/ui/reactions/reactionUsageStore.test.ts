@@ -111,3 +111,34 @@ describe("most-used emoji kept on the phone", () => {
     expect(usage.held("ann")).toEqual(DEFAULTS);
   });
 });
+
+describe("the skin tone kept on the phone", () => {
+  it("is the default until the person chooses one, and keeps their choice after a relaunch", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage);
+    expect(usage.heldSkinTone("ann")).toBeNull();
+    expect(await usage.skinTone("ann")).toBe(0);
+    await usage.setSkinTone("ann", 3);
+    expect(usage.heldSkinTone("ann")).toBe(3);
+    expect(await createReactionUsage(storage).skinTone("ann")).toBe(3);
+    expect(await createReactionUsage(storage).skinTone("ben")).toBe(0);
+  });
+
+  it("falls back to the default when what is saved can't be read", async () => {
+    const key = "two42.reactions.skinTone.ann";
+    for (const raw of ["9", "medium", "{}"]) expect(await createReactionUsage(memory({ [key]: raw })).skinTone("ann")).toBe(0);
+    const failing: KeyValueStorage = { ...memory(), getItem: () => Promise.reject(new Error("locked")) };
+    expect(await createReactionUsage(failing).skinTone("ann")).toBe(0);
+    expect(logWarn).toHaveBeenCalledWith(expect.any(String), expect.any(Error), { route: "/reactions" });
+  });
+
+  it("is forgotten with the person's most-used emoji", async () => {
+    const storage = memory();
+    const usage = createReactionUsage(storage, clock());
+    await usage.record("ann", "🎉");
+    await usage.setSkinTone("ann", 5);
+    await usage.forget("ann");
+    expect(storage.values).toEqual({});
+    expect(await usage.skinTone("ann")).toBe(0);
+  });
+});

@@ -4,7 +4,14 @@ import messages from "emojibase-data/en/messages.json";
 import { singleEmoji } from "@/shared/announcementResponses";
 import { DEFAULT_REACTIONS } from "@/shared/reactionUsage";
 
-import { buildEmojiCategories, newestEmojiVersion, searchEmoji, type EmojiEntry } from "./emojiList";
+import {
+  buildEmojiCategories,
+  inTone,
+  newestEmojiVersion,
+  parseSkinTone,
+  searchEmoji,
+  type EmojiEntry,
+} from "./emojiList";
 
 const entries = data as readonly EmojiEntry[];
 const all = buildEmojiCategories(entries, messages.groups, 17);
@@ -51,6 +58,44 @@ describe("the picker's emoji list", () => {
     expect(emoji().some((e) => e.emoji === "🫨")).toBe(true);
     expect(emoji(older).some((e) => e.emoji === "🫨")).toBe(false);
     expect(emoji(older).some((e) => e.emoji === "👍")).toBe(true);
+  });
+});
+
+describe("skin tones", () => {
+  const thumbsUp = () => emoji().find((e) => e.emoji === "👍")!;
+
+  it("keeps each emoji's variant in every tone, named for the tone", () => {
+    expect(thumbsUp().skins?.[3]).toEqual({ emoji: "👍🏽", name: "thumbs up: medium skin tone" });
+    expect(Object.keys(thumbsUp().skins ?? {})).toEqual(["1", "2", "3", "4", "5"]);
+    expect(emoji().find((e) => e.emoji === "🎉")?.skins).toBeUndefined();
+  });
+
+  it("offers each variant as the chosen tone, in its category and in search", () => {
+    expect(inTone(thumbsUp(), 3)).toMatchObject({ emoji: "👍🏽", name: "thumbs up: medium skin tone" });
+    expect(inTone(thumbsUp(), 0).emoji).toBe("👍");
+    expect(searchEmoji(all, "thumbs up").map((e) => inTone(e, 3).emoji)).toContain("👍🏽");
+    const party = emoji().find((e) => e.emoji === "🎉")!;
+    expect(inTone(party, 3)).toBe(party);
+  });
+
+  it("checks each variant as it checks the emoji: one storable emoji the phone can draw", () => {
+    const variants = emoji().flatMap((e) => Object.values(e.skins ?? {}).map((skin) => skin.emoji));
+    expect(variants.length).toBeGreaterThan(1000);
+    expect(variants.filter((v) => singleEmoji(v) !== v)).toEqual([]);
+    // Handshake in one tone arrived in Emoji 14; the plain handshake is older.
+    const handshake = (categories: typeof all) => emoji(categories).find((e) => e.emoji === "🤝");
+    expect(handshake(all)?.skins?.[3]?.emoji).toBe("🤝🏽");
+    expect(handshake(buildEmojiCategories(entries, messages.groups, 13.1))?.skins).toBeUndefined();
+  });
+
+  it("leaves out variants that mix two tones", () => {
+    const handshake = emoji().find((e) => e.emoji === "🤝")!;
+    expect(Object.values(handshake.skins ?? {}).map((skin) => skin.emoji)).toEqual(["🤝🏻", "🤝🏼", "🤝🏽", "🤝🏾", "🤝🏿"]);
+  });
+
+  it("reads a stored tone, and falls back to the default for anything else", () => {
+    expect(parseSkinTone("3")).toBe(3);
+    for (const raw of [null, undefined, "", "0", "6", "-1", "3.0", " 3", "medium"]) expect(parseSkinTone(raw)).toBe(0);
   });
 });
 

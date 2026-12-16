@@ -7,7 +7,34 @@ export type PickerEmoji = {
   name: string;
   /** Name and keywords, lower case. */
   search: string;
+  /** The emoji in each skin tone it comes in, by tone; only the tones the phone can draw. */
+  skins?: Partial<Record<Tone, { emoji: string; name: string }>>;
 };
+
+/** A skin tone the picker can apply: 0 is the default yellow, 1 to 5 light to dark. */
+export type SkinTone = 0 | 1 | 2 | 3 | 4 | 5;
+type Tone = Exclude<SkinTone, 0>;
+
+/** Each choice of skin tone with its name, for VoiceOver, and a hand drawn in it. */
+export const SKIN_TONES: readonly { tone: SkinTone; name: string; swatch: string }[] = [
+  { tone: 0, name: "Default skin tone", swatch: "✋" },
+  { tone: 1, name: "Light skin tone", swatch: "✋🏻" },
+  { tone: 2, name: "Medium-light skin tone", swatch: "✋🏼" },
+  { tone: 3, name: "Medium skin tone", swatch: "✋🏽" },
+  { tone: 4, name: "Medium-dark skin tone", swatch: "✋🏾" },
+  { tone: 5, name: "Dark skin tone", swatch: "✋🏿" },
+];
+
+/** The stored skin tone, or the default when it is missing or not one this app writes. */
+export function parseSkinTone(raw: string | null | undefined): SkinTone {
+  return raw === "1" || raw === "2" || raw === "3" || raw === "4" || raw === "5" ? (Number(raw) as SkinTone) : 0;
+}
+
+/** The emoji in the chosen tone, or as it is when it has no variant in that tone. */
+export function inTone(emoji: PickerEmoji, tone: SkinTone): PickerEmoji {
+  const skin = tone === 0 ? undefined : emoji.skins?.[tone];
+  return skin ? { ...emoji, emoji: skin.emoji, name: skin.name } : emoji;
+}
 
 export type EmojiCategory = {
   key: string;
@@ -25,6 +52,8 @@ export type EmojiEntry = {
   group?: number;
   order?: number;
   version: number;
+  /** Two tones mixed in one emoji, as some couples are, is an array; the picker offers one tone at a time. */
+  skins?: readonly { emoji: string; label: string; version: number; tone?: number | readonly number[] }[];
 };
 
 export type EmojiGroupMessage = { key: string; message: string; order: number };
@@ -73,6 +102,12 @@ export function newestEmojiVersion(os: string, version: string | number): number
   return (row ?? table[table.length - 1])[2];
 }
 
+// The phone can draw it, and a reaction can store it as one emoji.
+const offerable = (e: { emoji: string; version: number }, newest: number) =>
+  e.version <= newest && singleEmoji(e.emoji) === e.emoji;
+
+const isTone = (tone: unknown): tone is Tone => tone === 1 || tone === 2 || tone === 3 || tone === 4 || tone === 5;
+
 const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -92,17 +127,25 @@ export function buildEmojiCategories(
   }
   for (const entry of [...entries].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const category = entry.group === undefined ? undefined : categories.get(entry.group);
-    if (!category || entry.version > newest || singleEmoji(entry.emoji) !== entry.emoji) continue;
+    if (!category || !offerable(entry, newest)) continue;
+    const skins: NonNullable<PickerEmoji["skins"]> = {};
+    for (const skin of entry.skins ?? []) {
+      if (isTone(skin.tone) && offerable(skin, newest)) skins[skin.tone] = { emoji: skin.emoji, name: skin.label };
+    }
     category.emoji.push({
       emoji: entry.emoji,
       name: entry.label,
       search: [entry.label, ...(entry.tags ?? [])].join(" ").toLowerCase(),
+      ...(Object.keys(skins).length > 0 ? { skins } : {}),
     });
   }
   return [...categories.values()].filter((category) => category.emoji.length > 0);
 }
 
-/** Every emoji whose name or keywords hold each word typed, names that match first. */
+/**
+ * Every emoji whose name or keywords hold each word typed, names that match first.
+ * Matches the emoji's own name, so a search finds it whatever tone is chosen.
+ */
 export function searchEmoji(categories: readonly EmojiCategory[], query: string): PickerEmoji[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
