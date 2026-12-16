@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Checks live delivery of Messages on a local Supabase stack with the seed
 // applied: a row one member's device sends must reach another member's open
-// channel, and be fetched by their device, within a second; the broadcast must
-// carry the conversation's id and a sequence number and nothing else; someone
-// outside the group must be refused the channel; and a broadcast a client
-// sends itself must reach nobody.
+// channel, their own topic messages:<profile_id>, and be fetched by their
+// device, within a second; the broadcast must carry the conversation's id and
+// a sequence number and nothing else; someone outside the group must be
+// refused that topic and be told nothing on their own; and a broadcast a
+// client sends itself must reach nobody. Other people may be sending in the
+// same chat, so every check follows the sequence number this run's send got.
 //
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY='YOUR_LOCAL_PUBLISHABLE_KEY' \
 //     node scripts/check-live-message.mjs
@@ -101,44 +103,33 @@ try {
     .eq("group_id", GROUP_B)
     .single();
   if (conversationError) throw new Error(`the sender can't see the group's chat: ${conversationError.message}`);
-  const topic = `conversation:${conversation.id}`;
-  const options = { config: { private: true } };
+  const options = { config: { private: true, broadcast: { self: true } } };
   const sent = randomBytes(341);
 
-  let receivedAt = 0;
-  let fetched;
-  let payloadKeys;
-  let payloadSeq;
+  // Every rows broadcast for this chat, with when it arrived, so the checks
+  // below can pick out the one for this run's own row.
+  const told = [];
+  const outsiderTold = [];
   let forged = false;
+  const forRows = (list) => ({ payload }) => {
+    if (payload?.conversation_id === conversation.id) list.push({ payload, at: performance.now() });
+  };
 
   const receiverChannel = receiver.client
-    .channel(topic, options)
-    .on("broadcast", { event: "rows" }, async ({ payload }) => {
-      if (payload.conversation_id !== conversation.id || payload.seq <= conversation.last_seq) return;
-      // `id` is the Realtime service's own id for the broadcast.
-      payloadKeys = Object.keys(payload).filter((name) => name !== "id").sort().join(",");
-      payloadSeq = payload.seq;
-      // The broadcast says rows exist; the device fetches them from the table.
-      const { data } = await receiver.client.rpc("mls_messages_fetch", {
-        _conversation_id: conversation.id,
-        _device_id: receiver.device,
-        _after_seq: conversation.last_seq,
-      });
-      fetched = data;
-      receivedAt = performance.now();
-    })
+    .channel(`messages:${receiver.id}`, options)
+    .on("broadcast", { event: "rows" }, forRows(told))
     .on("broadcast", { event: "forged" }, () => {
       forged = true;
     });
-  const senderChannel = sender.client.channel(topic, options).on("broadcast", { event: "forged" }, () => {
-    forged = true;
-  });
+  const outsiderChannel = outsider.client
+    .channel(`messages:${outsider.id}`, options)
+    .on("broadcast", { event: "rows" }, forRows(outsiderTold));
 
-  check((await join(receiverChannel)) === "SUBSCRIBED", "a member of the group joins the chat's private channel");
-  check((await join(senderChannel)) === "SUBSCRIBED", "a second member joins it");
+  check((await join(receiverChannel)) === "SUBSCRIBED", "a member of the group joins their own private channel");
+  check((await join(outsiderChannel)) === "SUBSCRIBED", "someone outside the group joins theirs");
 
-  const outsiderStatus = await join(outsider.client.channel(topic, options));
-  check(outsiderStatus === "CHANNEL_ERROR", "someone outside the group is refused the channel", outsiderStatus);
+  const intruderStatus = await join(outsider.client.channel(`messages:${receiver.id}`, options));
+  check(intruderStatus === "CHANNEL_ERROR", "and is refused the member's channel", intruderStatus);
 
   await receiverChannel.send({ type: "broadcast", event: "forged", payload: { text: "not through the table" } });
 
@@ -151,29 +142,46 @@ try {
     _ciphertext: hex(sent),
   });
   if (sendError) throw new Error(`the send failed: ${sendError.message}`);
-  check(seq === conversation.last_seq + 1, "the server gives the row the next sequence number", `seq ${seq}`);
+  check(seq > conversation.last_seq, "the server gives the row a later sequence number", `seq ${seq}`);
 
-  for (let waited = 0; !receivedAt && waited < 5000; waited += 20) await wait(20);
-  const delay = receivedAt - sentAt;
-  check(Boolean(receivedAt), "the row reaches the other member's open channel");
+  // One broadcast per stored statement, so this run's row has one of its own.
+  const ours = () => told.find(({ payload }) => payload.seq === seq);
+  for (let waited = 0; !ours() && waited < 5000; waited += 20) await wait(20);
+  const notice = ours();
+  let fetched;
+  let fetchedAt = 0;
+  if (notice) {
+    // The broadcast says rows exist; the device fetches them from the table.
+    const { data } = await receiver.client.rpc("mls_messages_fetch", {
+      _conversation_id: conversation.id,
+      _device_id: receiver.device,
+      _after_seq: seq - 1,
+    });
+    fetched = data;
+    fetchedAt = performance.now();
+  }
+  const delay = fetchedAt - sentAt;
+  check(Boolean(notice), "the row reaches the other member's open channel");
   check(
-    receivedAt > 0 && delay <= LIMIT_MS,
+    fetchedAt > 0 && delay <= LIMIT_MS,
     `it is broadcast and fetched within ${LIMIT_MS} ms`,
-    receivedAt ? `${Math.round(delay)} ms` : "never",
+    fetchedAt ? `${Math.round(delay)} ms` : "never",
   );
   const row = fetched?.find((candidate) => candidate.seq === seq);
   check(
     row?.ciphertext === hex(sent) && row?.sender_device_id === sender.device && row?.content_type === "application",
     "the other member's device fetches the same bytes, from the sender's device",
   );
+  // `id` is the Realtime service's own id for the broadcast.
+  const payloadKeys = notice ? Object.keys(notice.payload).filter((name) => name !== "id").sort().join(",") : undefined;
   check(
     payloadKeys === "conversation_id,seq",
     "the broadcast carries the conversation id and the sequence number, nothing else",
     payloadKeys ?? "no broadcast",
   );
-  check(payloadSeq === seq, "the sequence number it carries is the sent row's", `seq ${payloadSeq}`);
 
   await wait(300);
+  check(outsiderTold.length === 0, "someone outside the group is told nothing about the chat");
   check(!forged, "a broadcast a client sends itself reaches nobody");
 } finally {
   for (const person of [sender, receiver]) {

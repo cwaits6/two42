@@ -617,8 +617,9 @@ select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select concat_ws(''/'', kind, coalesce(other_profile_id::text, ''nobody''))
    from public.conversation_list() where conversation_id = %L', pg_temp.fx('chat'))),
   'chat/nobody', 'a chat is listed with no other person');
-select is(pg_temp.ask(pg_temp.fx('out'), 'select string_agg(group_id::text, '','') from public.conversation_list()'),
-  pg_temp.fx('h')::text, 'someone in another group lists only that group''s chat');
+select is(pg_temp.ask(pg_temp.fx('out'), 'select array_agg(conversation_id order by conversation_id)::text from public.conversation_list()'),
+  array[(select c.id from public.conversations c where c.group_id = pg_temp.fx('h'))]::text,
+  'someone in another group lists only that group''s chat');
 select is(pg_temp.ask(pg_temp.fx('ann'), 'select count(*) from public.conversation_list()'),
   '0', 'a church admin in no group lists nothing');
 select is(pg_temp.ask(pg_temp.fx('pen'), 'select count(*) from public.conversation_list()'),

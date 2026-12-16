@@ -371,8 +371,10 @@ are in [`docs/security/tenancy-model.md`](../security/tenancy-model.md),
 "Messages".
 
 **One ordered log per conversation.** Every row gets its sequence number from
-the server, under a lock on the conversation, so there are no gaps and no
-ties. A commit is taken only when it was made in the conversation's current
+the server, under a lock on the conversation, so numbers only increase and
+never tie. They are not gap-free: a device never sees welcomes addressed to
+another device, and removing a device deletes the welcomes addressed to it, so
+a phone pages by sequence number and never waits for a missing one. A commit is taken only when it was made in the conversation's current
 epoch; one made in any other is refused and stores nothing, and the device
 applies the commit that won and tries again. Application messages are held to
 the same rule, so a phone always catches up before it sends. A commit, its
@@ -401,9 +403,14 @@ welcome for, so someone who joined while it was being prepared is not left
 out.
 
 **Live delivery.** A trigger broadcasts the conversation id and the newest
-sequence number on the private topic `conversation:<id>`, and devices fetch
-the rows. Typing… and Seen are encrypted application messages, so nothing
-about them is broadcast or stored apart from the row.
+sequence number to each person who can read the conversation at that moment,
+on their own private topic `messages:<profile_id>`, and devices fetch the rows.
+The readers are chosen on every insert, so someone who leaves stops being told
+at once, even with a channel still open. One channel per person also carries
+the broadcast for the welcome that adds a phone to a conversation it has not
+opened yet. Typing… and Seen are
+encrypted application messages, so nothing about them is broadcast or stored
+apart from the row.
 
 **Rate limit.** 120 rows a minute for a device and 240 for a person, welcomes
 not counted. Every reaction, edit, Seen and Typing… is a row, which is why the

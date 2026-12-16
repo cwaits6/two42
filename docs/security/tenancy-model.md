@@ -960,10 +960,13 @@ has blocked the other.
 
 A direct message or chat is only ever created by `conversation_start_direct()`
 and `conversation_start_chat()`, and people are only added by
-`conversation_add_members()`. All three require the caller and every other
-person to be approved members with an account who share at least one group,
-with no block either way. A refusal gives one error for every reason, so it
-does not say which. A chat holds at most 100 people.
+`conversation_add_members()`. All three require the caller and every person
+they bring in to be approved members with an account who share at least one
+group, with no block either way. `conversation_add_members()` checks only the
+people the call adds: someone named who is already in the chat is skipped,
+neither checked nor refused, and the call succeeds without changing their row.
+A refusal gives one error for every reason, so it does not say which. A chat
+holds at most 100 people.
 
 A church admin has no standing access to a conversation they are not in. They
 see reports (`reported_messages`), each with the readable copy the reporter's
@@ -1027,12 +1030,18 @@ and that they can post, and then locks the `conversations` row:
   the conversation to the next epoch.
 
 Under that lock the function takes `seq = conversations.last_seq + 1`, so
-sequence numbers have no gaps and no ties, and compares the epoch the row was
+sequence numbers only increase and never tie, and compares the epoch the row was
 made in with `conversations.epoch`. **A row for any other epoch is refused**
 (`MS008`) and stores nothing. Two devices that commit at once both made their
 commit in the same epoch; the first to take the lock wins and the second is
 told to apply the winner's and try again. Application rows are held to the
 same rule, so a phone catches up before it sends.
+
+Sequence numbers give the order, not a count. A device never sees the
+welcomes addressed to other devices, and removing a device deletes the
+welcomes addressed to it without renumbering anything, so both the rows a
+device can fetch and the rows kept have gaps. A phone pages with `_after_seq`
+and never waits for a particular number to arrive.
 
 A welcome is addressed to one device (`recipient_device_id`), and that device
 must belong to someone who can read the conversation. The SELECT policy shows
@@ -1069,20 +1078,32 @@ still at epoch 0, so a change waits for a first commit that is being stored
 and lands either in that commit's check or in the queue.
 
 **Access never waits for that commit.** `conversation_reader()` reads current
-membership, so a removed person's reads, posts, key-package claims, topic and
-photos are refused in the transaction that removed them. Until a device
-commits the removal, their phone still holds keys for the epoch, but the
-server gives it no new rows to open.
+membership, so a removed person's table reads, posts, key-package claims and
+photo reads are refused in the transaction that removed them, and the next row
+stored is not broadcast to them. A key-package claim asks again after it takes
+the claimer's lock, so one that queued behind the same person's earlier claim
+doesn't act on a check made before the removal. Two things already handed out
+outlive it: a signed photo URL works until it expires, and a broadcast already
+sent stays sent (see "Realtime" and "Photos" below). Until a device commits
+the removal, their phone still holds keys for the epoch, but the server gives
+it no new rows to open.
 
 `profile_id` and `device_id` on that table carry no foreign key, on purpose: a
 removal has to outlive the person and the device it names.
 
 ### Realtime: a policy no lint reads
 
-New rows reach open screens over Supabase Realtime, on the private topic
-`conversation:<conversation_id>`. The Realtime service decides who may join a
-private topic by asking row security on `realtime.messages`: it sets
-`realtime.topic` to the topic and tries a read and a write as the client.
+New rows reach open screens over Supabase Realtime. Each person has one
+private topic, `messages:<profile_id>`, and every conversation they can read
+is announced there. The Realtime service decides who may join a private topic
+by asking row security on `realtime.messages`: it sets `realtime.topic` to the
+topic and tries a read and a write as the client.
+
+The service asks only when a channel is joined, and caches the answer for as
+long as the channel stays open. That is why the topic names a person and not
+a conversation: a person never stops being themself, and losing access to a
+conversation is handled where the broadcast is sent, on every insert, not
+where the channel was joined.
 
 `realtime.messages` is in the `realtime` schema. `schema_tenancy_lint.sql` is
 scoped to `public` and the service-role guard reads TypeScript, so **neither
@@ -1090,12 +1111,12 @@ sees this policy**. `supabase/tests/messages_realtime_suite.sql` is its only
 proof; a change to it needs a matching change there.
 
 ```sql
-create policy "People in a conversation can receive on its topic" on realtime.messages
+create policy "People can receive on their own topic" on realtime.messages
   for select to authenticated
   using (
     extension = 'broadcast'
     and topic = (select realtime.topic())
-    and (select public.can_read_conversation(public.conversation_topic_id((select realtime.topic()))))
+    and topic = 'messages:' || (select auth.uid())::text
   );
 ```
 
@@ -1103,20 +1124,25 @@ create policy "People in a conversation can receive on its topic" on realtime.me
   a broadcast or a presence row on any topic, and no presence at all: Typing…
   and Seen are encrypted rows in the log.
 - There is no policy for `anon`.
-- `conversation_topic_id()` returns null for anything that is not
-  `conversation:<uuid>`, so a malformed topic joins nothing and raises nothing.
+- Only the exact lower-case form of the caller's own id matches, so any other
+  topic, a conversation's id included, joins nothing and raises nothing.
 - Phones must subscribe with `config: { private: true }`. A public channel of
   the same name is not checked against this policy, and nothing from the
   database is sent to it: the trigger sends private broadcasts only.
 
-**What is broadcast.** A statement trigger on `mls_messages` sends one
-broadcast per conversation, event `rows`, whose payload is the conversation id
-and the highest sequence number just stored, and nothing else (Realtime adds
-an id of its own for the broadcast). The service checks a client when it joins
-and not on every message, so a channel that was open before a person left a
-group keeps receiving until it reconnects. What reaches them is that the
-conversation has new rows; the rows are read from the table, where row
-security decides on every read. Never add anything to this payload.
+**Who is told.** A statement trigger on `mls_messages` asks
+`conversation_readers()` for everyone who can read the conversation at that
+moment, by the same `conversation_reader()` every other check uses, and sends
+one broadcast, event `rows`, to each of their topics. Someone who left a
+group, a team or a chat, was made pending, or whose church or group turned
+chat off, is not a reader, so the next row is not announced to them even if
+their channel has stayed open since before. `conversation_readers()` is
+executable by no client role, since it lists who reads a conversation.
+
+**What is broadcast.** The payload is the conversation id and the highest
+sequence number just stored, and nothing else (Realtime adds an id of its own
+for the broadcast). The rows are read from the table, where row security
+decides on every read. Never add anything to this payload.
 
 ### Photos: storage policies no lint reads
 
@@ -1489,11 +1515,6 @@ The lint reads the `public` schema only. Policies on `realtime.messages` and
 
 ## Known limits (accepted, tracked)
 
-- A realtime channel is checked when it is joined. A person removed from a
-  group stops reading its chat from the tables at once, but a channel they
-  already had open keeps receiving broadcasts until it reconnects. A
-  broadcast carries a conversation id and a sequence number, so what reaches
-  them is that something was sent, and nothing of it.
 - The server cannot read a commit, so it cannot check that the devices a
   commit adds or removes are the ones server membership names. A removed
   person's phone keeps the keys of the epoch it was removed in until a member

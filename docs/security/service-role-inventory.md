@@ -1931,8 +1931,13 @@ also refuses a direct message where either person has blocked the other.
 `can_review_reports(_conversation_id)` is true for a church admin, or a leader
 of the group for a group chat, with the conversation required to be in the
 caller's org. These three are granted to `authenticated` only and are what the
-table policies, the `realtime.messages` policy and the `message-photos`
-storage policies ask.
+table policies and the `message-photos` storage policies ask.
+`conversation_readers(_conversation_id)` lists every person
+`conversation_reader()` admits, for the broadcast trigger; it names who reads a
+conversation, so EXECUTE is revoked from `public, anon, authenticated` too.
+Tenant anchor: the `conversations` row's `org_id`, which every membership row
+it reads must share. The `realtime.messages` policy asks none of these: it
+admits a person to their own topic only (see "Triggers" below).
 
 **Triggers** (EXECUTE revoked from every client role):
 
@@ -1940,7 +1945,7 @@ storage policies ask.
 |---|---|---|---|
 | `conversation_for_group_or_team()` | `groups`, `teams` insert | makes the group's or team's chat | the new row's `org_id` |
 | `mls_messages_before_insert()` | `mls_messages` insert | refuses while Messages is off (`MS001`), for every role; stamps `created_at` | the new row's `org_id` |
-| `mls_messages_broadcast()` | `mls_messages` insert, per statement | broadcasts the conversation id and the highest sequence number stored to `conversation:<id>`, and nothing else | the inserted rows' `org_id` and `conversation_id` |
+| `mls_messages_broadcast()` | `mls_messages` insert, per statement | broadcasts the conversation id and the highest sequence number stored to the topic `messages:<profile_id>` of each person `conversation_readers()` returns at that moment, and nothing else | the inserted rows' `org_id` and `conversation_id` |
 | `conversation_members_clamp_read_point()` | `conversation_members` insert, update of `last_read_seq` | holds the read point between 0 and the conversation's `last_seq` | the row's `org_id`, which the conversation must share |
 | `conversation_membership_changed()` | `group_members` insert, delete and update of `group_id` or `profile_id`; `team_members` insert, delete and update of `team_id` or `profile_id`; `conversation_members` insert, delete and update of `left_at` | queues an add or a remove in `conversation_pending_changes` for the group's chat, the team's chat, or the direct message or chat, once it has its first commit; a row moved in place queues a remove for the old chat and an add for the new | the changed row's `org_id`, which the conversation must share |
 | `device_changed()` | `devices` insert, delete | queues an add or a remove of that device in each conversation its owner is in that has its first commit | the device row's `org_id`, which each conversation must share |
@@ -1949,20 +1954,27 @@ storage policies ask.
 
 `mls_messages_broadcast()` is definer because no client role has an INSERT
 policy on `realtime.messages`, and `realtime.send()` turns a refused insert
-into a warning: as invoker it would deliver nothing and fail nothing. Its
-payload holds no ciphertext, no device and no person, because an open channel
-keeps receiving after its owner loses access.
+into a warning: as invoker it would deliver nothing and fail nothing. It
+chooses the readers on every insert because the Realtime service checks a
+channel only when it is joined: a topic per conversation would keep reaching
+someone who left until they reconnected. Its payload holds no ciphertext, no
+device and no person.
 
 **Functions the phone calls** (EXECUTE revoked from `public, anon`, granted to
 `authenticated`). Each starts from `messages_caller_org()`: the caller's own
 profile, refused when missing or pending (`MS003`), and when Messages is off
-for the calls marked † (`MS001`).
+for the calls marked † (`MS001`). Two do not, and refuse nothing:
+`conversation_people()` asks `conversation_reader()` with `auth.uid()`, which
+already leaves out a pending caller and a church with Messages off, and
+returns no rows for either; `key_packages_remaining()` checks only that the
+device is `auth.uid()`'s and returns its count whether or not Messages is on
+or its owner is pending, since it hands out no package.
 
 | Function | Who | Checks before writing |
 |---|---|---|
 | `conversation_start_direct(_other)` † | an approved member | the other person is an approved member with an account in the caller's org, shares a group with them, no block either way (`MS004`); one direct message per pair, under an advisory lock |
 | `conversation_start_chat(_member_ids)` † | an approved member | every listed person passes the same check; 1 to 99 others. Takes no name |
-| `conversation_add_members(_conversation_id, _member_ids)` † | someone in the chat | the conversation is a chat in the caller's org; every listed person passes the same check; at most 100 people |
+| `conversation_add_members(_conversation_id, _member_ids)` † | someone in the chat | the conversation is a chat in the caller's org; every listed person not already in the chat passes the same check, and one already in it is skipped, neither checked nor refused; at most 100 people |
 | `conversation_leave(_conversation_id)` | the caller, for their own row | a chat in the caller's org |
 | `conversation_people(_conversation_id)` | someone in a direct message or chat | returns profile ids only |
 | `team_chat_set(_team_id, _on)` | a team lead, someone with the teams permission in the team's group, or a church admin | the team is in the caller's org |
@@ -1970,7 +1982,7 @@ for the calls marked † (`MS001`).
 | `device_remove(_device_id)` | the device's owner | the device is theirs, in the caller's org (`MS006`) |
 | `key_packages_upload(_device_id, _key_packages)` † | the device's owner | the device is theirs, in the caller's org; each package at most 4,096 bytes; at most 100 unclaimed; a package the device uploaded before is skipped, claimed or not |
 | `key_packages_remaining(_device_id)` | the device's owner | counts only when the device is `auth.uid()`'s; returns a number, never a package |
-| `key_packages_claim(_conversation_id, _profile_id, _device_id)` † | someone who can post in the conversation | the conversation is in the caller's org, the caller can post in it, and the named person can read it, by `conversation_reader()` (`MS003`, one answer for every refusal); each package is stamped claimed as it is returned, under `for update skip locked`; at most two a day for one device and conversation, 1,000 an hour in all (`MS002`), and a call that reaches 1,000 stops there |
+| `key_packages_claim(_conversation_id, _profile_id, _device_id)` † | someone who can post in the conversation | the conversation is in the caller's org, the caller can post in it, and the named person can read it, by `conversation_reader()` (`MS003`, one answer for every refusal), asked again after taking the claimer's lock; each package is stamped claimed as it is returned, under `for update skip locked`; at most two a day for one device and conversation, 1,000 an hour in all (`MS002`), and a call that reaches 1,000 stops there |
 | `mls_message_send(_conversation_id, _device_id, _content_type, _epoch, _ciphertext, _id)` † | someone who can post in the conversation, from their own device | the conversation is in the caller's org and they can post (`MS003`); then, under a lock on the `conversations` row: the device is theirs, the rate limit (`MS002`), the epoch is the conversation's current one (`MS008`); assigns the next sequence number |
 | `conversation_commit(_conversation_id, _device_id, _epoch, _commit, _welcome_device_ids, _welcomes, _settles)` † | the same | the same, and each welcome's device is in the caller's org and belongs to someone who can read the conversation (`MS004`); deletes only pending changes of that conversation and org; a conversation's first commit queues an add for each device of a current reader in that org it carries no welcome for |
 | `message_report(_message_id, _text, _note)` † | someone who can read the message and whose device didn't send it | the row is an application message in the caller's org and readable by them (`MS006`); stores the reporter's copy of the text |
@@ -1986,7 +1998,7 @@ Proof: `supabase/tests/messages_access_suite.sql` (access by kind, the switch,
 starting and adding, blocks, reports), `messages_delivery_suite.sql` (devices,
 key packages, the ordered log, welcomes, pending changes, the rate limit and
 the column list of every table), `messages_realtime_suite.sql` (the
-`realtime.messages` policy and what is broadcast), `messages_storage_suite.sql`
+`realtime.messages` policy, who is told and what is broadcast), `messages_storage_suite.sql`
 (the storage policies and the pending file removals) and
 `messages_deletion_suite.sql` (`delete_person()`, `device_remove()` and
 deleting a conversation).

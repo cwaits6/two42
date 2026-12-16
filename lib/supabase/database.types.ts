@@ -3660,14 +3660,14 @@ isOneToOne: false
 "conversation_reader":
 { Args: { "_conversation_id": string,"_profile_id": string }; Returns: boolean
                            },
+"conversation_readers":
+{ Args: { "_conversation_id": string }; Returns: string[]
+                           },
 "conversation_start_chat":
 { Args: { "_member_ids": (string)[] }; Returns: string
                            },
 "conversation_start_direct":
 { Args: { "_other": string }; Returns: string
-                           },
-"conversation_topic_id":
-{ Args: { "_topic": string }; Returns: string
                            },
 "create_own_household":
 { Args: { "_family_name": string }; Returns: string

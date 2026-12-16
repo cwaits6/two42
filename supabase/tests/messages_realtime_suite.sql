@@ -2,10 +2,12 @@
 -- reads. It asks the policy the way the Realtime service does when a client
 -- joins a private channel: realtime.topic is set to the channel's topic, then
 -- a read and a write of a broadcast row and of a presence row are tried as
--- that client. A person receives broadcast only on the topic of a conversation
--- they can read, receives no presence, and sends nothing anywhere. It also
--- proves what the trigger on mls_messages broadcasts: that a conversation has
--- rows up to a sequence number, and nothing a row holds.
+-- that client. A person receives broadcast only on their own topic,
+-- messages:<profile_id>, receives no presence, and sends nothing anywhere. It
+-- also proves who the trigger on mls_messages tells, which is decided on every
+-- insert, so someone who has left is told nothing more even with a channel
+-- still open; and what it says: that a conversation has rows up to a sequence
+-- number, and nothing a row holds.
 --
 -- Run locally (rollback-safe, never mutates the shared local stack):
 --
@@ -16,7 +18,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(103);
+select plan(91);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -135,15 +137,20 @@ begin
   return r;
 end $$;
 
-create function pg_temp.topic(_conversation text) returns text language sql stable as $$
+-- A person's own topic, and the old per-conversation form, which admits nobody.
+create function pg_temp.topic(_who text) returns text language sql stable as $$
+  select 'messages:' || pg_temp.fx(_who)::text;
+$$;
+create function pg_temp.conversation_topic(_conversation text) returns text language sql stable as $$
   select 'conversation:' || pg_temp.fx(_conversation)::text;
 $$;
 
--- The person's reads of the group chat, the team chat, the direct message and
--- the chat, in that order, each on its own topic.
-create function pg_temp.receives_each(_who text) returns text language sql as $$
-  select pg_temp.receives(_who, pg_temp.topic('gc')) || pg_temp.receives(_who, pg_temp.topic('tc'))
-      || pg_temp.receives(_who, pg_temp.topic('dm')) || pg_temp.receives(_who, pg_temp.topic('ch'));
+-- conversation_readers() of a conversation, as a sorted list of fixture names.
+create function pg_temp.readers(_conversation text) returns text language sql as $$
+  select coalesce(string_agg(f.key, ',' order by f.key), '')
+  from public.conversation_readers(pg_temp.fx(_conversation)) r
+  join fx f on f.id = r
+  where f.key in ('ann', 'lee', 'mem', 'gil', 'tim', 'pen', 'out', 'bob');
 $$;
 
 -- ── Fixture ─────────────────────────────────────────────────────────────────
@@ -196,19 +203,20 @@ insert into fx select 'dm', pg_temp.ask('mem',
 insert into fx select 'ch', pg_temp.ask('mem',
   format('select public.conversation_start_chat(%L)', array[pg_temp.fx('lee'), pg_temp.fx('gil')]))::uuid;
 
--- Topics that name no conversation. The upper-case one is the group chat's id,
--- which the member below can read in its canonical form.
+-- Topics that are not exactly the member's own. The upper-case one is mem's
+-- own id, in a form the policy doesn't take.
 create temp table odd_topics (label text primary key, topic text not null) on commit drop;
 grant select on odd_topics to authenticated, anon;
 insert into odd_topics values
-  ('a conversation topic with no uuid', 'conversation:not-a-uuid'),
-  ('a conversation topic with nothing after the colon', 'conversation:'),
-  ('an upper-case uuid', 'conversation:' || upper(pg_temp.fx('gc')::text)),
-  ('a uuid with something after it', pg_temp.topic('gc') || 'x'),
-  ('a uuid with a space before it', 'conversation: ' || pg_temp.fx('gc')::text),
-  ('an upper-case prefix', 'Conversation:' || pg_temp.fx('gc')::text),
-  ('another prefix', 'room:' || pg_temp.fx('gc')::text),
-  ('a bare conversation id', pg_temp.fx('gc')::text),
+  ('a topic with no uuid', 'messages:not-a-uuid'),
+  ('a topic with nothing after the colon', 'messages:'),
+  ('an upper-case uuid', 'messages:' || upper(pg_temp.fx('mem')::text)),
+  ('a uuid with something after it', pg_temp.topic('mem') || 'x'),
+  ('a uuid with a space before it', 'messages: ' || pg_temp.fx('mem')::text),
+  ('an upper-case prefix', 'Messages:' || pg_temp.fx('mem')::text),
+  ('another prefix', 'room:' || pg_temp.fx('mem')::text),
+  ('a bare profile id', pg_temp.fx('mem')::text),
+  ('a conversation''s topic', pg_temp.conversation_topic('gc')),
   ('an empty topic', '');
 
 -- What the service writes before it asks: one broadcast and one presence row
@@ -216,7 +224,10 @@ insert into odd_topics values
 insert into realtime.messages (topic, extension, event, private, inserted_at)
 select t.topic, e, 'suite', true, pg_temp.partition_time()
 from (
-  select pg_temp.topic(c) as topic from (values ('gc'), ('hc'), ('bgc'), ('tc'), ('dm'), ('ch')) v (c)
+  select pg_temp.topic(k) as topic
+  from (values ('ann'), ('lee'), ('mem'), ('gil'), ('tim'), ('pen'), ('out'), ('bob')) v (k)
+  union all
+  select pg_temp.conversation_topic(c) from (values ('gc'), ('hc'), ('bgc'), ('tc'), ('dm'), ('ch')) v (c)
   union all select topic from odd_topics
 ) t, (values ('broadcast'), ('presence')) x (e);
 
@@ -234,144 +245,132 @@ select ok(
   'the read policy names broadcast and not presence');
 
 -- ── Receiving on a topic ────────────────────────────────────────────────────
-select is(pg_temp.receives('mem', pg_temp.topic('gc')), '1', 'a group member receives on the group chat''s topic');
-select is(pg_temp.receives('lee', pg_temp.topic('gc')), '1', 'and so does its leader');
-select is(pg_temp.receives('out', pg_temp.topic('gc')), '0', 'someone outside the group doesn''t');
-select is(pg_temp.receives('ann', pg_temp.topic('gc')), '0', 'nor a church admin who isn''t in the group');
-select is(pg_temp.receives('pen', pg_temp.topic('gc')), '0', 'nor a pending person in the group');
-select is(pg_temp.receives('bob', pg_temp.topic('gc')), '0', 'nor another church''s member');
-select is(pg_temp.receives('anon', pg_temp.topic('gc')), '0', 'nor someone not signed in');
+select is(
+  pg_temp.receives('mem', pg_temp.topic('mem')) || pg_temp.receives('lee', pg_temp.topic('lee'))
+  || pg_temp.receives('ann', pg_temp.topic('ann')) || pg_temp.receives('out', pg_temp.topic('out'))
+  || pg_temp.receives('bob', pg_temp.topic('bob')),
+  '11111', 'each signed-in person receives on their own topic, in either church');
+select is(pg_temp.receives('pen', pg_temp.topic('pen')), '1',
+  'a pending person joins theirs too: nothing is ever sent to it, since the trigger tells readers only');
+select is(pg_temp.receives('mem', pg_temp.topic('lee')), '0', 'a person doesn''t receive on someone else''s topic');
+select is(pg_temp.receives('lee', pg_temp.topic('mem')), '0', 'even someone they share every conversation with');
+select is(pg_temp.receives('ann', pg_temp.topic('mem')), '0', 'nor does a church admin on a member''s');
+select is(pg_temp.receives('bob', pg_temp.topic('mem')), '0', 'nor another church''s member');
+select is(pg_temp.receives('mem', pg_temp.topic('bob')), '0', 'nor a member on another church''s member''s');
+select is(pg_temp.receives('anon', pg_temp.topic('mem')), '0', 'nor someone not signed in');
 
-select is(pg_temp.receives('mem', pg_temp.topic('tc')), '1', 'a team member receives on the team chat''s topic');
-select is(pg_temp.receives('lee', pg_temp.topic('tc')), '0', 'a member of the group who isn''t on the team doesn''t');
-select is(pg_temp.receives('ann', pg_temp.topic('tc')), '0', 'nor a church admin who isn''t on the team');
-select is(pg_temp.receives('bob', pg_temp.topic('tc')), '0', 'nor another church''s member');
-select is(pg_temp.receives('anon', pg_temp.topic('tc')), '0', 'nor someone not signed in');
-
-select is(pg_temp.receives('lee', pg_temp.topic('dm')) || pg_temp.receives('mem', pg_temp.topic('dm')), '11',
-  'both people receive on their direct message''s topic');
-select is(pg_temp.receives('gil', pg_temp.topic('dm')), '0', 'a third person doesn''t');
-select is(pg_temp.receives('ann', pg_temp.topic('dm')), '0', 'nor a church admin');
-select is(pg_temp.receives('bob', pg_temp.topic('dm')), '0', 'nor another church''s member');
-select is(pg_temp.receives('anon', pg_temp.topic('dm')), '0', 'nor someone not signed in');
-
-select is(pg_temp.receives('gil', pg_temp.topic('ch')), '1', 'a person in a chat receives on its topic');
-select is(pg_temp.receives('tim', pg_temp.topic('ch')), '0', 'someone who isn''t in the chat doesn''t');
-select is(pg_temp.receives('ann', pg_temp.topic('ch')), '0', 'nor a church admin');
-select is(pg_temp.receives('bob', pg_temp.topic('ch')), '0', 'nor another church''s member');
-select is(pg_temp.receives('anon', pg_temp.topic('ch')), '0', 'nor someone not signed in');
-
-select is(pg_temp.receives('bob', pg_temp.topic('bgc')), '1', 'another church''s member receives on their own group chat''s topic');
-select is(pg_temp.receives('mem', pg_temp.topic('bgc')), '0', 'which nobody in this church does');
+select is(
+  pg_temp.receives('mem', pg_temp.conversation_topic('gc')) || pg_temp.receives('mem', pg_temp.conversation_topic('tc'))
+  || pg_temp.receives('mem', pg_temp.conversation_topic('dm')) || pg_temp.receives('mem', pg_temp.conversation_topic('ch')),
+  '0000', 'a conversation''s own topic admits nobody, even a person who can read it');
 
 -- ── The row's own topic is pinned ───────────────────────────────────────────
-select is(pg_temp.receives('mem', pg_temp.topic('gc'), pg_temp.topic('dm')), '0',
-  'joined to the group chat, a person is shown no row of their direct message, which they can also read');
-select is(pg_temp.receives('mem', pg_temp.topic('dm'), pg_temp.topic('gc')), '0', 'nor the other way round');
-select is(pg_temp.receives('mem', pg_temp.topic('gc'), pg_temp.topic('hc')), '0',
-  'joined to a topic they can read, a person is shown no row of a conversation they can''t');
-select is(pg_temp.receives('out', pg_temp.topic('hc'), pg_temp.topic('gc')), '0', 'whichever of the two they are in');
-select is(pg_temp.receives('mem', pg_temp.topic('gc'), pg_temp.topic('bgc')), '0', 'nor a row of another church''s');
-select is(pg_temp.receives('mem', pg_temp.topic('hc'), pg_temp.topic('gc')), '0',
-  'joined to a topic they can''t read, a person is shown no row of one they can');
-select is(pg_temp.receives('mem', null, pg_temp.topic('gc')), '0', 'no topic set: nothing is readable');
+select is(pg_temp.receives('mem', pg_temp.topic('mem'), pg_temp.topic('lee')), '0',
+  'joined to their own topic, a person is shown no row of someone else''s');
+select is(pg_temp.receives('mem', pg_temp.topic('mem'), pg_temp.topic('bob')), '0', 'nor of another church''s');
+select is(pg_temp.receives('mem', pg_temp.topic('mem'), pg_temp.conversation_topic('gc')), '0',
+  'nor of a conversation''s topic');
+select is(pg_temp.receives('mem', pg_temp.topic('lee'), pg_temp.topic('mem')), '0',
+  'joined to someone else''s topic, a person is shown no row of their own');
+select is(pg_temp.receives('mem', null, pg_temp.topic('mem')), '0', 'no topic set: nothing is readable');
 select is(
   pg_temp.ask('mem', 'select count(*) from realtime.messages where event = ''suite'''),
   '0', 'no topic set: a read of the whole table returns nothing');
 
--- ── Topics that name no conversation ────────────────────────────────────────
+-- ── Topics that are not a person's own ──────────────────────────────────────
 select is(pg_temp.receives('mem', o.topic), '0', o.label || ' admits nobody and raises nothing')
 from odd_topics o order by o.label;
-select is(pg_temp.receives('anon', 'conversation:not-a-uuid') || pg_temp.receives('anon', ''), '00',
+select is(pg_temp.receives('anon', 'messages:not-a-uuid') || pg_temp.receives('anon', ''), '00',
   'nor do they admit someone not signed in');
 
 -- ── Presence ────────────────────────────────────────────────────────────────
 select is(
-  pg_temp.receives('mem', pg_temp.topic('gc'), null, 'presence')
-  || pg_temp.receives('mem', pg_temp.topic('tc'), null, 'presence')
-  || pg_temp.receives('lee', pg_temp.topic('dm'), null, 'presence')
-  || pg_temp.receives('gil', pg_temp.topic('ch'), null, 'presence'),
-  '0000', 'nobody in a conversation reads a presence row on its topic');
+  pg_temp.receives('mem', pg_temp.topic('mem'), null, 'presence')
+  || pg_temp.receives('lee', pg_temp.topic('lee'), null, 'presence')
+  || pg_temp.receives('bob', pg_temp.topic('bob'), null, 'presence'),
+  '000', 'nobody reads a presence row on their own topic');
 select is(
-  pg_temp.receives('out', pg_temp.topic('gc'), null, 'presence')
-  || pg_temp.receives('ann', pg_temp.topic('gc'), null, 'presence')
-  || pg_temp.receives('bob', pg_temp.topic('gc'), null, 'presence')
-  || pg_temp.receives('anon', pg_temp.topic('gc'), null, 'presence'),
-  '0000', 'nor does anybody outside it');
+  pg_temp.receives('lee', pg_temp.topic('mem'), null, 'presence')
+  || pg_temp.receives('ann', pg_temp.topic('mem'), null, 'presence')
+  || pg_temp.receives('anon', pg_temp.topic('mem'), null, 'presence'),
+  '000', 'nor on anybody else''s');
 
 -- ── Sending ─────────────────────────────────────────────────────────────────
-select is(pg_temp.sends('mem', pg_temp.topic('gc'), 'broadcast'), '42501',
-  'a group member can''t send broadcast on the group chat''s topic');
-select is(pg_temp.sends('mem', pg_temp.topic('gc'), 'presence'), '42501', 'or presence');
-select is(pg_temp.sends('lee', pg_temp.topic('gc'), 'broadcast') || pg_temp.sends('lee', pg_temp.topic('gc'), 'presence'),
-  '4250142501', 'nor can its leader');
-select is(pg_temp.sends('mem', pg_temp.topic('tc'), 'broadcast') || pg_temp.sends('mem', pg_temp.topic('tc'), 'presence'),
-  '4250142501', 'a team member can''t send broadcast or presence on the team chat''s topic');
-select is(pg_temp.sends('lee', pg_temp.topic('dm'), 'broadcast') || pg_temp.sends('lee', pg_temp.topic('dm'), 'presence'),
-  '4250142501', 'nor a person on their direct message''s topic');
-select is(pg_temp.sends('gil', pg_temp.topic('ch'), 'broadcast') || pg_temp.sends('gil', pg_temp.topic('ch'), 'presence'),
-  '4250142501', 'nor a person on their chat''s topic');
-select is(pg_temp.sends('out', pg_temp.topic('gc'), 'broadcast') || pg_temp.sends('out', pg_temp.topic('gc'), 'presence'),
-  '4250142501', 'someone outside the group can''t send on its topic');
-select is(pg_temp.sends('ann', pg_temp.topic('gc'), 'broadcast') || pg_temp.sends('ann', pg_temp.topic('gc'), 'presence'),
-  '4250142501', 'nor a church admin');
-select is(pg_temp.sends('pen', pg_temp.topic('gc'), 'broadcast') || pg_temp.sends('pen', pg_temp.topic('gc'), 'presence'),
+select is(pg_temp.sends('mem', pg_temp.topic('mem'), 'broadcast'), '42501',
+  'a person can''t send broadcast on their own topic');
+select is(pg_temp.sends('mem', pg_temp.topic('mem'), 'presence'), '42501', 'or presence');
+select is(pg_temp.sends('lee', pg_temp.topic('mem'), 'broadcast') || pg_temp.sends('lee', pg_temp.topic('mem'), 'presence'),
+  '4250142501', 'nor on someone else''s');
+select is(pg_temp.sends('ann', pg_temp.topic('mem'), 'broadcast') || pg_temp.sends('ann', pg_temp.topic('mem'), 'presence'),
+  '4250142501', 'nor can a church admin');
+select is(pg_temp.sends('pen', pg_temp.topic('pen'), 'broadcast') || pg_temp.sends('pen', pg_temp.topic('pen'), 'presence'),
   '4250142501', 'nor a pending person');
-select is(pg_temp.sends('bob', pg_temp.topic('gc'), 'broadcast') || pg_temp.sends('bob', pg_temp.topic('gc'), 'presence'),
+select is(pg_temp.sends('bob', pg_temp.topic('mem'), 'broadcast') || pg_temp.sends('bob', pg_temp.topic('mem'), 'presence'),
   '4250142501', 'nor another church''s member');
-select is(pg_temp.sends('anon', pg_temp.topic('gc'), 'broadcast') || pg_temp.sends('anon', pg_temp.topic('gc'), 'presence'),
+select is(pg_temp.sends('anon', pg_temp.topic('mem'), 'broadcast') || pg_temp.sends('anon', pg_temp.topic('mem'), 'presence'),
   '4250142501', 'nor someone not signed in');
-select is(pg_temp.sends('mem', pg_temp.topic('gc'), 'broadcast', pg_temp.topic('dm'))
-  || pg_temp.sends('mem', pg_temp.topic('gc'), 'presence', pg_temp.topic('dm')),
+select is(pg_temp.sends('mem', pg_temp.conversation_topic('gc'), 'broadcast')
+  || pg_temp.sends('mem', pg_temp.conversation_topic('gc'), 'presence'),
+  '4250142501', 'nor anyone on a conversation''s topic');
+select is(pg_temp.sends('mem', pg_temp.topic('mem'), 'broadcast', pg_temp.topic('lee'))
+  || pg_temp.sends('mem', pg_temp.topic('mem'), 'presence', pg_temp.topic('lee')),
   '4250142501', 'joined to one topic, a person can''t write a row of another');
 select is(pg_temp.sends('mem', 'anything', 'broadcast') || pg_temp.sends('mem', 'anything', 'presence')
-  || pg_temp.sends('mem', 'conversation:not-a-uuid', 'broadcast') || pg_temp.sends('mem', '', 'presence'),
+  || pg_temp.sends('mem', 'messages:not-a-uuid', 'broadcast') || pg_temp.sends('mem', '', 'presence'),
   '42501425014250142501', 'no topic at all takes a row from a client');
 select is(
-  pg_temp.attempt('mem', format('update realtime.messages set payload = ''{"seq": 99}'' where topic = %L', pg_temp.topic('gc'))),
+  pg_temp.attempt('mem', format('update realtime.messages set payload = ''{"seq": 99}'' where topic = %L', pg_temp.topic('mem'))),
   'rows:0', 'and a client changes no row that is there');
 
+-- ── Who is told: the readers, now ───────────────────────────────────────────
+select is(pg_temp.readers('gc'), 'gil,lee,mem,tim',
+  'the group chat''s readers are its members, leader included, and not the pending one');
+select is(pg_temp.readers('tc'), 'mem,tim', 'the team chat''s are the team''s members');
+select is(pg_temp.readers('dm'), 'lee,mem', 'a direct message''s are its two people');
+select is(pg_temp.readers('ch'), 'gil,lee,mem', 'a chat''s are the people in it');
+select is(pg_temp.readers('hc'), 'out', 'another group''s chat is its own members'' only');
+select is(pg_temp.readers('bgc'), 'bob', 'and another church''s is theirs');
+
 -- ── Access ends with membership ─────────────────────────────────────────────
-select is(pg_temp.receives('gil', pg_temp.topic('ch')), '1', 'before leaving the chat, a person receives on its topic');
 select is(pg_temp.attempt('gil', format('select public.conversation_leave(%L)', pg_temp.fx('ch'))), 'rows:1',
-  'they leave the chat');
-select is(pg_temp.receives('gil', pg_temp.topic('ch')), '0', 'and no longer receive on it');
-select is(pg_temp.receives('mem', pg_temp.topic('ch')), '1', 'the people still in it do');
+  'gil leaves the chat');
+select is(pg_temp.readers('ch'), 'lee,mem', 'and is no longer one of its readers, in the same transaction');
 
-select is(pg_temp.receives('tim', pg_temp.topic('tc')), '1', 'before leaving the team, a person receives on its topic');
 delete from public.team_members where team_id = pg_temp.fx('t') and profile_id = pg_temp.fx('tim');
-select is(pg_temp.receives('tim', pg_temp.topic('tc')), '0', 'having left the team, they don''t');
-select is(pg_temp.receives('tim', pg_temp.topic('gc')), '1', 'and still receive on the group chat''s');
+select is(pg_temp.readers('tc'), 'mem', 'someone who leaves the team is no longer a reader of its chat');
+select is(pg_temp.readers('gc'), 'gil,lee,mem,tim', 'and still reads the group''s');
 
-select is(pg_temp.receives('gil', pg_temp.topic('gc')), '1', 'before leaving the group, a member receives on its topic');
 delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('gil');
-select is(pg_temp.receives('gil', pg_temp.topic('gc')), '0', 'having left the group, they don''t');
+select is(pg_temp.readers('gc'), 'lee,mem,tim', 'someone who leaves the group is no longer a reader of its chat');
 
 update public.profiles set role = 'pending' where id = pg_temp.fx('lee');
-select is(pg_temp.receives('lee', pg_temp.topic('dm')) || pg_temp.receives('lee', pg_temp.topic('ch')), '00',
-  'a person made pending stops receiving on their direct message and their chat');
+select is(pg_temp.readers('dm') || '/' || pg_temp.readers('ch') || '/' || pg_temp.readers('gc'),
+  'mem/mem/mem,tim', 'a person made pending is a reader of nothing');
 update public.profiles set role = 'member' where id = pg_temp.fx('lee');
 
 -- ── Access ends with each switch ────────────────────────────────────────────
-select is(pg_temp.receives_each('mem'), '1111',
-  'a person in a group chat, a team chat, a direct message and a chat receives on all four');
-
 update public.organizations set messages_enabled = false where id = pg_temp.fx('org');
-select is(pg_temp.receives_each('mem'), '0000', 'Messages off for the church: nobody receives on any topic');
-select is(pg_temp.receives('bob', pg_temp.topic('bgc')), '1', 'another church is untouched by it');
+select is(pg_temp.readers('gc') || pg_temp.readers('tc') || pg_temp.readers('dm') || pg_temp.readers('ch'), '',
+  'Messages off for the church: no conversation has a reader');
+select is(pg_temp.readers('bgc'), 'bob', 'another church is untouched by it');
 update public.organizations set messages_enabled = true where id = pg_temp.fx('org');
 
 insert into public.group_settings (group_id, org_id, chat_enabled)
 values (pg_temp.fx('g'), pg_temp.fx('org'), false)
 on conflict (group_id) do update set chat_enabled = false;
-select is(pg_temp.receives_each('mem'), '0111', 'the group''s chat off: nobody receives on its topic, and the rest go on');
-select is(pg_temp.receives('lee', pg_temp.topic('gc')), '0', 'its leader included');
+select is(pg_temp.readers('gc') || '/' || pg_temp.readers('tc'), '/mem',
+  'the group''s chat off: it has no reader, and the team''s chat goes on');
 update public.group_settings set chat_enabled = true where group_id = pg_temp.fx('g');
 
 update public.teams set chat_enabled = false where id = pg_temp.fx('t');
-select is(pg_temp.receives_each('mem'), '1011', 'the team''s chat off: nobody receives on its topic, and the rest go on');
+select is(pg_temp.readers('tc') || '/' || pg_temp.readers('gc'), '/lee,mem,tim',
+  'the team''s chat off: it has no reader, and the group''s chat goes on');
 update public.teams set chat_enabled = true where id = pg_temp.fx('t');
-select is(pg_temp.receives_each('mem'), '1111', 'every switch back on: all four again');
+
+select ok(
+  (select prosrc like '%conversation_readers(%' and prosrc not like '%''conversation:''%'
+     from pg_proc where oid = 'public.mls_messages_broadcast()'::regprocedure),
+  'the broadcast trigger sends to conversation_readers(), and never to a conversation''s topic');
 
 -- ── What the trigger broadcasts ─────────────────────────────────────────────
 -- realtime.send() stamps its row with the present, so these need a partition
@@ -389,6 +388,12 @@ create temp table realtime_before on commit drop as select id from realtime.mess
 create function pg_temp.broadcasts() returns setof realtime.messages language sql stable as $$
   select m.* from realtime.messages m where m.id not in (select id from realtime_before);
 $$;
+-- The trigger's broadcasts, as name:seq per topic, sorted.
+create function pg_temp.told() returns text language sql stable as $$
+  select coalesce(string_agg(f.key || ':' || (m.payload ->> 'seq'), ',' order by f.key, (m.payload ->> 'seq')::bigint), '')
+  from pg_temp.broadcasts() m
+  join fx f on m.topic = 'messages:' || f.id::text;
+$$;
 
 create function pg_temp.device(_who text, _key text) returns text language plpgsql as $$
 declare _id uuid := gen_random_uuid(); r text;
@@ -405,6 +410,7 @@ insert into fx values ('m1', gen_random_uuid());
 create temp table sent (key text primary key, bytes bytea not null) on commit drop;
 insert into sent values
   ('m1', convert_to('opaque-application-51c7e2', 'UTF8')),
+  ('m2', convert_to('opaque-application-e40a19', 'UTF8')),
   ('commit', convert_to('opaque-commit-9d04ab', 'UTF8')),
   ('w1', convert_to('opaque-welcome-one-3fe871', 'UTF8')),
   ('w2', convert_to('opaque-welcome-two-b620cd', 'UTF8'));
@@ -415,41 +421,45 @@ select is(
   '1', 'a group member''s device sends a row, which takes sequence number 1');
 
 select case when pg_temp.today_has_partition() then is(
-  (select count(*)::int from pg_temp.broadcasts()), 1,
-  'sending one row writes exactly one row to realtime.messages')
+  pg_temp.told(), 'lee:1,mem:1,tim:1',
+  'sending one row writes one broadcast to each reader''s own topic, and to no one else''s')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
-  (select topic || '/' || extension || '/' || event || '/' || private from pg_temp.broadcasts()),
-  pg_temp.topic('gc') || '/broadcast/rows/true',
-  'a private broadcast named rows, on the conversation''s topic')
+  (select count(*)::int from pg_temp.broadcasts()), 3,
+  'and nothing else to realtime.messages')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
-  (select array_agg(k order by k) from pg_temp.broadcasts() m, jsonb_object_keys(m.payload) k),
+  (select count(*)::int from pg_temp.broadcasts()
+    where extension = 'broadcast' and event = 'rows' and private is true),
+  3, 'each a private broadcast named rows')
+  else skip('no partition of realtime.messages for today') end;
+select case when pg_temp.today_has_partition() then is(
+  (select array_agg(distinct k order by k) from pg_temp.broadcasts() m, jsonb_object_keys(m.payload) k),
   array['conversation_id', 'id', 'seq'],
   'its payload holds the conversation, the sequence number and Realtime''s own id, and no other key')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
-  (select (payload ->> 'conversation_id') || '/' || (payload ->> 'seq') from pg_temp.broadcasts()),
-  pg_temp.fx('gc') || '/' || (select seq from public.mls_messages where id = pg_temp.fx('m1')),
+  (select array_agg(distinct (payload ->> 'conversation_id') || '/' || (payload ->> 'seq')) from pg_temp.broadcasts()),
+  array[pg_temp.fx('gc') || '/' || (select seq from public.mls_messages where id = pg_temp.fx('m1'))],
   'the conversation is the row''s and the sequence number is the row''s')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then ok(
-  (select (payload ->> 'id') = id::text and (payload ->> 'id') <> pg_temp.fx('m1')::text
-      and to_jsonb(m)::text not like '%' || pg_temp.fx('m1') || '%'
+  (select bool_and((payload ->> 'id') = id::text and (payload ->> 'id') <> pg_temp.fx('m1')::text
+      and to_jsonb(m)::text not like '%' || pg_temp.fx('m1') || '%')
      from pg_temp.broadcasts() m),
-  'the id in the payload is the broadcast''s own: the stored row''s id appears nowhere')
+  'the id in each payload is the broadcast''s own: the stored row''s id appears nowhere')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then ok(
-  (select to_jsonb(m)::text not like '%' || convert_from(s.bytes, 'UTF8') || '%'
+  (select bool_and(to_jsonb(m)::text not like '%' || convert_from(s.bytes, 'UTF8') || '%'
       and to_jsonb(m)::text not ilike '%' || encode(s.bytes, 'hex') || '%'
       and to_jsonb(m)::text not like '%' || encode(s.bytes, 'base64') || '%'
-      and m.binary_payload is null
+      and m.binary_payload is null)
      from pg_temp.broadcasts() m, sent s where s.key = 'm1'),
-  'the ciphertext appears nowhere in it, as text, hex or base64')
+  'the ciphertext appears nowhere in them, as text, hex or base64')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then ok(
-  (select to_jsonb(m)::text not like '%' || pg_temp.fx('d_mem') || '%'
-      and to_jsonb(m)::text not like '%' || pg_temp.fx('mem') || '%'
+  (select bool_and(m.payload::text not like '%' || pg_temp.fx('d_mem') || '%'
+      and m.payload::text not like '%' || pg_temp.fx('mem') || '%')
      from pg_temp.broadcasts() m),
   'nor does the device that sent it, or the person')
   else skip('no partition of realtime.messages for today') end;
@@ -465,31 +475,25 @@ select is(
     where conversation_id = pg_temp.fx('gc')),
   array['1 application', '2 commit', '3 welcome', '4 welcome'], 'the conversation''s log holds all four rows in order');
 
--- The commit is one insert and the two welcomes another, so two broadcasts.
+-- The commit is one insert and the two welcomes another, so two broadcasts each.
 select case when pg_temp.today_has_partition() then is(
-  (select array_agg((payload ->> 'seq')::bigint order by (payload ->> 'seq')::bigint) from pg_temp.broadcasts()),
-  array[1, 2, 4]::bigint[],
-  'one broadcast for each insert statement: the two welcomes share one, carrying the higher number')
-  else skip('no partition of realtime.messages for today') end;
-select case when pg_temp.today_has_partition() then is(
-  (select max((payload ->> 'seq')::bigint) from pg_temp.broadcasts()),
-  (select max(seq) from public.mls_messages
-    where conversation_id = pg_temp.fx('gc') and content_type = 'welcome'
-      and recipient_device_id = pg_temp.fx('d_lee2')),
-  'the highest number broadcast is the last welcome''s')
+  pg_temp.told(), 'lee:1,lee:2,lee:4,mem:1,mem:2,mem:4,tim:1,tim:2,tim:4',
+  'one broadcast for each insert statement and reader: the two welcomes share one, carrying the higher number')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
   (select count(*)::int from pg_temp.broadcasts() m
-    where m.topic <> pg_temp.topic('gc') or m.extension <> 'broadcast' or m.event <> 'rows' or m.private is not true
-       or (select array_agg(k order by k) from jsonb_object_keys(m.payload) k) <> array['conversation_id', 'id', 'seq']
-       or m.payload ->> 'conversation_id' <> pg_temp.fx('gc')::text
+    where not coalesce(m.topic = any (array[pg_temp.topic('lee'), pg_temp.topic('mem'), pg_temp.topic('tim')]), false)
+       or m.extension is distinct from 'broadcast' or m.event is distinct from 'rows' or m.private is not true
+       or (select array_agg(k order by k) from jsonb_object_keys(m.payload) k)
+          is distinct from array['conversation_id', 'id', 'seq']
+       or (m.payload ->> 'conversation_id') is distinct from pg_temp.fx('gc')::text
        or m.binary_payload is not null),
-  0, 'every broadcast is on the conversation''s own topic with the same three keys and no binary payload, and no other topic got one')
+  0, 'every broadcast is on a reader''s topic with the same three keys, the conversation''s id and no binary payload')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
   (select count(*)::int from pg_temp.broadcasts() m, fx f
-    where f.key in ('d_mem', 'd_lee1', 'd_lee2', 'mem', 'lee') and to_jsonb(m)::text like '%' || f.id || '%'),
-  0, 'no broadcast names a device, a welcome''s recipient or a person')
+    where f.key in ('d_mem', 'd_lee1', 'd_lee2') and m.payload::text like '%' || f.id || '%'),
+  0, 'no broadcast names a device or a welcome''s recipient')
   else skip('no partition of realtime.messages for today') end;
 select case when pg_temp.today_has_partition() then is(
   (select count(*)::int from pg_temp.broadcasts() m, public.mls_messages r
@@ -505,15 +509,37 @@ select case when pg_temp.today_has_partition() then is(
   else skip('no partition of realtime.messages for today') end;
 
 select case when pg_temp.today_has_partition() then is(
-  pg_temp.receives('lee', pg_temp.topic('gc'), null, 'broadcast', 'rows'), '3',
-  'a member of the group receives the trigger''s broadcasts on its topic')
+  pg_temp.receives('lee', pg_temp.topic('lee'), null, 'broadcast', 'rows'), '3',
+  'a member of the group receives the trigger''s broadcasts on their own topic')
   else skip('no partition of realtime.messages for today') end;
 select is(
-  pg_temp.receives('out', pg_temp.topic('gc'), null, 'broadcast', 'rows')
-  || pg_temp.receives('ann', pg_temp.topic('gc'), null, 'broadcast', 'rows')
-  || pg_temp.receives('bob', pg_temp.topic('gc'), null, 'broadcast', 'rows')
-  || pg_temp.receives('mem', pg_temp.topic('dm'), pg_temp.topic('gc'), 'broadcast', 'rows'),
-  '0000', 'nobody outside it does, and nobody joined to another topic');
+  pg_temp.receives('out', pg_temp.topic('out'), null, 'broadcast', 'rows')
+  || pg_temp.receives('ann', pg_temp.topic('ann'), null, 'broadcast', 'rows')
+  || pg_temp.receives('bob', pg_temp.topic('bob'), null, 'broadcast', 'rows')
+  || pg_temp.receives('pen', pg_temp.topic('pen'), null, 'broadcast', 'rows'),
+  '0000', 'nobody outside the group gets one on their own topic, nor its pending member');
+select is(
+  pg_temp.receives('gil', pg_temp.topic('gil'), null, 'broadcast', 'rows'), '0',
+  'and someone who left the group earlier in the transaction gets none, though their own topic is still theirs');
+select is(
+  pg_temp.receives('mem', pg_temp.topic('mem'), pg_temp.topic('lee'), 'broadcast', 'rows'), '0',
+  'joined to their own topic, a reader is shown none of another reader''s');
+
+-- The case a per-conversation topic could not close: tim's channel is open,
+-- tim leaves, the next row reaches everyone still in the group and not tim.
+delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('tim');
+select is(
+  pg_temp.ask('mem', format('select public.mls_message_send(%L, %L, %L, 1, %L)',
+    pg_temp.fx('gc'), pg_temp.fx('d_mem'), 'application', (select bytes from sent where key = 'm2'))),
+  '5', 'after tim leaves the group, a member sends the next row');
+select case when pg_temp.today_has_partition() then is(
+  pg_temp.told(), 'lee:1,lee:2,lee:4,lee:5,mem:1,mem:2,mem:4,mem:5,tim:1,tim:2,tim:4',
+  'it reaches the readers still there and not tim, whose topic got nothing after leaving')
+  else skip('no partition of realtime.messages for today') end;
+select case when pg_temp.today_has_partition() then is(
+  pg_temp.receives('tim', pg_temp.topic('tim'), null, 'broadcast', 'rows'), '3',
+  'what tim''s open channel holds ends at the last row before they left')
+  else skip('no partition of realtime.messages for today') end;
 
 update public.organizations set messages_enabled = false where id = pg_temp.fx('org');
 select is(
@@ -521,7 +547,7 @@ select is(
     pg_temp.fx('gc'), pg_temp.fx('d_mem'), 'application', (select bytes from sent where key = 'm1'))),
   'MS001', 'Messages off for the church: a send is refused');
 select case when pg_temp.today_has_partition() then is(
-  (select count(*)::int from pg_temp.broadcasts()), 3, 'and broadcasts nothing')
+  (select count(*)::int from pg_temp.broadcasts()), 11, 'and broadcasts nothing')
   else skip('no partition of realtime.messages for today') end;
 update public.organizations set messages_enabled = true where id = pg_temp.fx('org');
 
@@ -530,6 +556,13 @@ select is(
   has_function_privilege('authenticated', 'public.mls_messages_broadcast()', 'execute')::text
   || '/' || has_function_privilege('anon', 'public.mls_messages_broadcast()', 'execute')::text,
   'false/false', 'neither a signed-in person nor anyone else can execute the broadcast trigger''s function');
+select is(
+  has_function_privilege('authenticated', 'public.conversation_readers(uuid)', 'execute')::text
+  || '/' || has_function_privilege('anon', 'public.conversation_readers(uuid)', 'execute')::text,
+  'false/false', 'or conversation_readers(), which lists who reads a conversation');
+select is(
+  pg_temp.ask('mem', format('select count(*) from public.conversation_readers(%L)', pg_temp.fx('gc'))),
+  '42501', 'a member who asks who reads their own group''s chat is refused');
 select is(
   has_function_privilege('authenticated', 'public.conversation_reader(uuid, uuid)', 'execute')::text
   || '/' || has_function_privilege('anon', 'public.conversation_reader(uuid, uuid)', 'execute')::text,

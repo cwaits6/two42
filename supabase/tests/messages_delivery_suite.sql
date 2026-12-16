@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(152);
+select plan(155);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -323,6 +323,24 @@ select is(pg_temp.claim('pen', 'gc', 'mem'), 'MS003', 'a pending person can''t c
 select is(pg_temp.claim('lee', 'gc', 'pen'), 'MS003', 'nobody claims for a pending person');
 select is(pg_temp.claim('lee', 'gc', 'out'), 'MS003', 'nobody claims for someone who isn''t in the conversation');
 select is(pg_temp.claim('lee', 'gc', 'bob'), 'MS003', 'nobody claims for another church''s member');
+
+delete from public.group_members where group_id = pg_temp.fx('g') and profile_id = pg_temp.fx('tia');
+select is(pg_temp.claim('tia', 'gc', 'mem'), 'MS003', 'someone removed from the group can''t claim for its chat');
+select is(pg_temp.claim('lee', 'gc', 'tia'), 'MS003', 'and nobody claims for them');
+insert into public.group_members (org_id, group_id, profile_id, role)
+values (pg_temp.fx('org'), pg_temp.fx('g'), pg_temp.fx('tia'), 'member');
+
+-- A claim that queued behind the same person's earlier claim must not act on
+-- a check made before it waited: one session can't interleave two, so this
+-- reads the order from the function itself.
+select ok(
+  (select substr(prosrc, position('pg_advisory_xact_lock' in prosrc))
+            like '%can_post_conversation(_conversation_id)%'
+      and substr(prosrc, position('pg_advisory_xact_lock' in prosrc))
+            like '%conversation_reader(_conversation_id, _profile_id)%'
+      and position('pg_advisory_xact_lock' in prosrc) < position('for update skip locked' in prosrc)
+     from pg_proc where oid = 'public.key_packages_claim(uuid, uuid, uuid)'::regprocedure),
+  'a claim asks again, after taking the claimer''s lock, whether the caller can post and the person can read');
 select is((select count(*) from public.key_packages where claimed_at is not null), 0::bigint,
   'every refusal left the packages unclaimed');
 
@@ -613,13 +631,21 @@ select is(
 
 -- ── Sending too fast ────────────────────────────────────────────────────────
 -- hc has one member and one device, so its counts are its own. The device has
--- one row there already.
+-- one row there already. pg_temp.now_window() stamps the rows a check should
+-- count, from a sequence number on, and any removed device's count, with the
+-- present, so a slow runner can't let them age out of the minute first.
+create function pg_temp.now_window(_from_seq bigint) returns void language sql as $$
+  update public.mls_messages set created_at = clock_timestamp()
+   where conversation_id = pg_temp.fx('hc') and seq >= _from_seq;
+  update public.removed_device_sends set removed_at = clock_timestamp() where profile_id = pg_temp.fx('out');
+$$;
 do $$
 begin
   perform pg_temp.send('out', 'out_1', 'hc', 0) from generate_series(1, 119);
 end $$;
 select is((select count(*) from public.mls_messages where conversation_id = pg_temp.fx('hc')), 120::bigint,
   'a device stores 120 rows in a minute');
+select pg_temp.now_window(1);
 select is(pg_temp.send('out', 'out_1', 'hc', 0), 'MS002', 'and the next is refused');
 select is(pg_temp.commit('out', 'out_1', 'hc', 0), 'MS002', 'a commit counts against the same limit');
 select is(pg_temp.device('out', 2), '', 'the person registers a second device');
@@ -630,6 +656,7 @@ end $$;
 select is((select count(*) from public.mls_messages where conversation_id = pg_temp.fx('hc')), 240::bigint,
   'a second device has its own 120');
 select is(pg_temp.device('out', 3), '', 'the person registers a third device');
+select pg_temp.now_window(1);
 select is(pg_temp.send('out', 'out_3', 'hc', 0), 'MS002',
   'but a person is held to 240 rows a minute across their devices');
 update public.mls_messages set created_at = created_at - interval '2 minutes'
@@ -641,6 +668,7 @@ do $$
 begin
   perform pg_temp.send('out', 'out_3', 'hc', 0) from generate_series(1, 119);
 end $$;
+select pg_temp.now_window(241);
 select is(pg_temp.ask(pg_temp.fx('out'), format('select public.device_remove(%L)', pg_temp.fx('out_3'))), '',
   'the person removes a device that stored 120 rows this minute');
 select is((select sum(sent) from public.removed_device_sends where profile_id = pg_temp.fx('out')), 120::bigint,
@@ -649,6 +677,7 @@ do $$
 begin
   perform pg_temp.send('out', 'out_2', 'hc', 0) from generate_series(1, 120);
 end $$;
+select pg_temp.now_window(241);
 select is(pg_temp.send('out', 'out_1', 'hc', 0), 'MS002',
   'and still counts against them, so removing a device doesn''t start the limit again');
 update public.removed_device_sends set removed_at = removed_at - interval '2 minutes'

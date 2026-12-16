@@ -14,8 +14,8 @@
 -- removes access at once.
 --
 -- One function, conversation_reader(), decides who can read a conversation.
--- The table policies, the realtime.messages policy and the storage.objects
--- policies all ask it, so the three cannot disagree.
+-- The table policies, the storage.objects policies and the trigger that
+-- chooses who is told of new rows all ask it, so the three cannot disagree.
 --
 -- realtime.messages and storage.objects are outside public: neither
 -- schema_tenancy_lint.sql nor the service-role guard sees their policies.
@@ -214,7 +214,9 @@ create table public.mls_messages (
   org_id uuid not null default public.app_current_org_id()
     references public.organizations (id) on delete cascade,
   conversation_id uuid not null,
-  -- Assigned by the server under a lock on the conversation: no gaps, no ties.
+  -- Assigned by the server under a lock on the conversation: increasing, no
+  -- ties. Not gap-free: a welcome goes with its device, and a device never
+  -- sees welcomes addressed to another.
   seq bigint not null check (seq > 0),
   -- Null once the device is removed or its owner's account is deleted: the row stays.
   sender_device_id uuid,
@@ -430,7 +432,7 @@ as $$
 $$;
 
 comment on function public.can_read_conversation(uuid) is
-  'True when the caller (auth.uid()) can read the conversation, by conversation_reader(). The one question every Messages table policy, the realtime.messages policy and the message-photos storage policies ask.';
+  'True when the caller (auth.uid()) can read the conversation, by conversation_reader(). The one question every Messages table policy and the message-photos storage policies ask.';
 
 revoke execute on function public.can_read_conversation(uuid) from public, anon;
 grant execute on function public.can_read_conversation(uuid) to authenticated;
@@ -459,6 +461,37 @@ comment on function public.can_post_conversation(uuid) is
 revoke execute on function public.can_post_conversation(uuid) from public, anon;
 grant execute on function public.can_post_conversation(uuid) to authenticated;
 
+-- Everyone who can read the conversation now. The candidates are whoever could
+-- be a reader; conversation_reader() then decides, as it does everywhere else.
+create function public.conversation_readers(_conversation_id uuid) returns setof uuid
+  language sql stable security definer
+  set search_path = ''
+as $$
+  select r.profile_id
+  from (
+    select gm.profile_id
+    from public.conversations c
+    join public.group_members gm on gm.group_id = c.group_id and gm.org_id = c.org_id
+    where c.id = _conversation_id and c.kind = 'group'
+    union
+    select tm.profile_id
+    from public.conversations c
+    join public.team_members tm on tm.team_id = c.team_id and tm.org_id = c.org_id
+    where c.id = _conversation_id and c.kind = 'team'
+    union
+    select cm.profile_id
+    from public.conversations c
+    join public.conversation_members cm on cm.conversation_id = c.id and cm.org_id = c.org_id
+    where c.id = _conversation_id and c.kind in ('direct', 'chat') and cm.left_at is null
+  ) r
+  where public.conversation_reader(_conversation_id, r.profile_id);
+$$;
+
+comment on function public.conversation_readers(uuid) is
+  'Every person who can read the conversation now, by conversation_reader(). For the trigger that tells each of them of new rows. Tenant anchor: the conversations row''s org_id, which each membership row must share. No client role may execute it.';
+
+revoke execute on function public.conversation_readers(uuid) from public, anon, authenticated;
+
 -- A uuid, or null for anything else: a policy must never fail on a cast.
 create function public.conversation_id_or_null(_text text) returns uuid
   language sql immutable
@@ -471,18 +504,6 @@ $$;
 
 comment on function public.conversation_id_or_null(text) is
   'The text as a uuid when it is one in lower-case canonical form, else null. Reads no table.';
-
-create function public.conversation_topic_id(_topic text) returns uuid
-  language sql immutable
-  set search_path = ''
-as $$
-  select case
-    when _topic like 'conversation:%' then public.conversation_id_or_null(substr(_topic, 14))
-  end;
-$$;
-
-comment on function public.conversation_topic_id(text) is
-  'The conversation id in a realtime topic named conversation:<id>, else null. Reads no table.';
 
 create function public.can_review_reports(_conversation_id uuid) returns boolean
   language sql stable security definer
@@ -708,10 +729,11 @@ create trigger mls_messages_before_insert
   before insert on public.mls_messages
   for each row execute function public.mls_messages_before_insert();
 
--- What is broadcast says that rows exist, never what they hold: the Realtime
--- service checks who may receive when a channel is joined, so a channel opened
--- before someone left a group goes on receiving until it reconnects. The rows
--- are read from the table, where the policies decide on every read.
+-- What is broadcast says that rows exist, never what they hold. It goes to
+-- each current reader's own topic, chosen here on every insert: the Realtime
+-- service checks a channel only when it is joined, so a topic per conversation
+-- would go on reaching someone who left until they reconnected. The rows are
+-- read from the table, where the policies decide on every read.
 --
 -- SECURITY DEFINER because no client role has an INSERT policy on
 -- realtime.messages, and realtime.send() turns a refused insert into a
@@ -722,6 +744,7 @@ create function public.mls_messages_broadcast() returns trigger
 as $$
 declare
   _row record;
+  _reader uuid;
 begin
   for _row in
     select n.conversation_id, max(n.seq) as seq
@@ -729,18 +752,20 @@ begin
     join public.conversations c on c.id = n.conversation_id and c.org_id = n.org_id
     group by n.conversation_id
   loop
-    perform realtime.send(
-      jsonb_build_object('conversation_id', _row.conversation_id, 'seq', _row.seq),
-      'rows',
-      'conversation:' || _row.conversation_id::text,
-      true);
+    for _reader in select r from public.conversation_readers(_row.conversation_id) as r loop
+      perform realtime.send(
+        jsonb_build_object('conversation_id', _row.conversation_id, 'seq', _row.seq),
+        'rows',
+        'messages:' || _reader::text,
+        true);
+    end loop;
   end loop;
   return null;
 end;
 $$;
 
 comment on function public.mls_messages_broadcast() is
-  'Statement trigger on mls_messages: tells the private realtime topic conversation:<id> that the conversation has rows up to a sequence number. The broadcast carries the conversation id and that number and nothing else. Tenant anchor: the inserted rows'' own org_id and conversation_id; who receives it is decided by the realtime.messages policy.';
+  'Statement trigger on mls_messages: tells each person who can read the conversation at that moment, on their own private realtime topic messages:<profile_id>, that the conversation has rows up to a sequence number. The broadcast carries the conversation id and that number and nothing else. Tenant anchor: the inserted rows'' own org_id and conversation_id; the recipients are conversation_readers() of that conversation.';
 
 revoke execute on function public.mls_messages_broadcast() from public, anon, authenticated;
 
@@ -1494,6 +1519,12 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('public.key_packages:claimer:' || _me::text, 0));
 
+  -- Asked again under the lock: either person may have left while this waited.
+  if not public.can_post_conversation(_conversation_id)
+     or not public.conversation_reader(_conversation_id, _profile_id) then
+    raise exception 'you can''t add that person to this conversation' using errcode = 'MS003';
+  end if;
+
   _cutoff := pg_catalog.clock_timestamp() - interval '1 hour';
   select 1000 - count(*) into _left
   from public.key_packages k
@@ -1925,18 +1956,20 @@ grant execute on function public.report_dismiss(uuid) to authenticated;
 -- ── 10. Realtime ──────────────────────────────────────────────────────────
 -- The Realtime service asks this when a client joins a private channel: it
 -- sets realtime.topic to the channel's topic and tries a read and a write as
--- that client. No lint reads it. The policy also pins the row's own topic, so
--- a person who can read one conversation is never shown a row of another.
+-- that client. No lint reads it. A person joins only their own topic,
+-- messages:<profile_id>, and the policy also pins the row's own topic, so
+-- nobody is shown a row sent to someone else. Which conversations reach a
+-- topic is decided by mls_messages_broadcast() on every insert, not here.
 --
 -- Receive only, and only broadcast. There is no insert policy, so no client
 -- can send on any topic, and no presence: Typing… and Seen are encrypted rows
 -- like any other.
-create policy "People in a conversation can receive on its topic" on realtime.messages
+create policy "People can receive on their own topic" on realtime.messages
   for select to authenticated
   using (
     extension = 'broadcast'
     and topic = (select realtime.topic())
-    and (select public.can_read_conversation(public.conversation_topic_id((select realtime.topic()))))
+    and topic = 'messages:' || (select auth.uid())::text
   );
 
 -- ── 11. Photos ────────────────────────────────────────────────────────────
