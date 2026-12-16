@@ -61,11 +61,16 @@ export async function buildAccountExport(orgId: string, personId: string) {
   const { family_id: familyId, ...ownProfile } = profile;
 
   const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions] = await Promise.all([
-    service
-      .from("group_members")
-      .select("group_id, role, joined_at, groups(name)")
-      .eq("org_id", orgId)
-      .eq("profile_id", personId),
+    // Paged: a membership cut off at the row cap would read as a group they left.
+    fetchAll((from, to) =>
+      service
+        .from("group_members")
+        .select("group_id, role, joined_at, groups(name)")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("group_id")
+        .range(from, to),
+    ),
     service
       .from("team_members")
       .select("is_leader, assigned_at, teams(group_id, name)")

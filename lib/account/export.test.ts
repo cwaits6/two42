@@ -355,12 +355,22 @@ describe("buildAccountExport", () => {
     });
   });
 
-  it("reads memberships once, and no table beyond the ones the sections already read", async () => {
+  it("still counts a group past the first page of memberships as a current one", async () => {
+    const { tables } = setup();
+    for (let i = 0; i < 1000; i++) {
+      tables.group_members.push({ org_id: ORG, profile_id: "ada", group_id: `g-${i}`, role: "member", joined_at: "t", groups: { name: `Group ${i}` } });
+    }
+    tables.team_members.push({ org_id: ORG, profile_id: "ada", is_leader: false, assigned_at: "t9", teams: { group_id: "g-999", name: "Late team" } });
+    const data = await buildAccountExport(ORG, "ada");
+    expect(data?.groups).toHaveLength(1001);
+    expect(data?.teams[1]).toMatchObject({ team: "Late team" });
+  });
+
+  it("reads no table beyond the ones the sections already read", async () => {
     const { client } = setup();
     const from = vi.spyOn(client, "from");
     await buildAccountExport(ORG, "ada");
     const reads = from.mock.calls.map(([table]) => table);
-    expect(reads.filter((table) => table === "group_members")).toHaveLength(1);
     // Distinct tables: a paged read asks for a table more than once.
     expect([...new Set(reads)].sort()).toEqual([
       "access_requests",
