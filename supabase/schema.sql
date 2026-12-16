@@ -215,6 +215,637 @@ COMMENT ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid")
 
 
 
+CREATE OR REPLACE FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.conversation_reader(_conversation_id, auth.uid())
+    and not exists (
+      select 1
+      from public.conversations c
+      join public.conversation_members other
+        on other.conversation_id = c.id and other.org_id = c.org_id and other.profile_id <> auth.uid()
+      join public.blocked_people b
+        on b.org_id = c.org_id
+       and ((b.blocker_id = auth.uid() and b.blocked_id = other.profile_id)
+         or (b.blocker_id = other.profile_id and b.blocked_id = auth.uid()))
+      where c.id = _conversation_id and c.kind = 'direct'
+    );
+$$;
+
+
+ALTER FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") IS 'True when the caller can read the conversation and, in a direct message, neither person has blocked the other. Tenant anchor: the conversations row''s org_id, which conversation_reader() has matched to the caller''s profile.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select public.conversation_reader(_conversation_id, auth.uid());
+$$;
+
+
+ALTER FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid") IS 'True when the caller (auth.uid()) can read the conversation, by conversation_reader(). The one question every Messages table policy and the message-photos storage policies ask.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.conversations c
+    where c.id = _conversation_id
+      and c.org_id = public.app_current_org_id()
+      and (public.is_admin() or (c.kind = 'group' and public.is_group_leader(c.group_id)))
+  );
+$$;
+
+
+ALTER FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") IS 'True when the caller may see reports on messages in the conversation: a church admin, or a leader of the group when it is a group chat. Tenant anchor: the caller''s own org, which the conversation must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _new uuid[];
+  _total integer;
+begin
+  -- Locked so two adds can't both fit under the size cap.
+  perform 1 from public.conversations c
+  where c.id = _conversation_id and c.org_id = _org and c.kind = 'chat'
+  for update;
+  if not found or not public.conversation_reader(_conversation_id, _me) then
+    raise exception 'only someone in a chat can add people to it' using errcode = 'MS003';
+  end if;
+
+  select coalesce(array_agg(distinct t.id), '{}') into _new
+  from unnest(coalesce(_member_ids, '{}')) as t (id)
+  where t.id is not null
+    and not exists (
+      select 1 from public.conversation_members cm
+      where cm.conversation_id = _conversation_id and cm.org_id = _org
+        and cm.profile_id = t.id and cm.left_at is null);
+
+  if cardinality(coalesce(_member_ids, '{}')) < 1
+     or exists (select 1 from unnest(_member_ids) as t (id) where t.id is null) then
+    raise exception 'name at least one person to add' using errcode = 'MS005';
+  end if;
+  if not public.messageable_people(_me, _org, _new) then
+    raise exception 'one of those people can''t be added' using errcode = 'MS004';
+  end if;
+
+  select count(*) into _total
+  from public.conversation_members cm
+  where cm.conversation_id = _conversation_id and cm.org_id = _org and cm.left_at is null;
+  if _total + cardinality(_new) > 100 then
+    raise exception 'a chat holds at most 100 people' using errcode = 'MS005';
+  end if;
+
+  insert into public.conversation_members (conversation_id, org_id, profile_id, added_by)
+  select _conversation_id, _org, p.id, _me from unnest(_new) as p (id)
+  on conflict (conversation_id, profile_id) do update
+    set left_at = null, joined_at = now(), added_by = excluded.added_by;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) IS 'Adds people to a chat the caller is in, or brings back someone who left. Tenant anchor: auth.uid()''s own profile; the chat must be in that org and each person must pass messageable_people() (MS004). MS003 when the caller isn''t in the chat or it isn''t a chat, MS005 past 100 people.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[] DEFAULT '{}'::"uuid"[], "_welcomes" "bytea"[] DEFAULT '{}'::"bytea"[], "_settles" "uuid"[] DEFAULT '{}'::"uuid"[]) RETURNS bigint
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _current bigint;
+  _seq bigint;
+  _commit_seq bigint;
+  _count integer := cardinality(coalesce(_welcome_device_ids, '{}'));
+begin
+  if _epoch is null or _commit is null or octet_length(_commit) not between 1 and 262144
+     or _count <> cardinality(coalesce(_welcomes, '{}'))
+     or _count > 500
+     or exists (
+       select 1 from unnest(_welcome_device_ids, _welcomes) as w (device_id, bytes)
+       where w.device_id is null or w.bytes is null or octet_length(w.bytes) not between 1 and 1048576)
+     or (select count(distinct w) from unnest(_welcome_device_ids) as w) <> _count then
+    raise exception 'send a commit of at most 262144 bytes and one welcome for each new device' using errcode = 'MS005';
+  end if;
+
+  if not exists (
+       select 1 from public.conversations c where c.id = _conversation_id and c.org_id = _org)
+     or not public.can_post_conversation(_conversation_id) then
+    raise exception 'you can''t post in this conversation' using errcode = 'MS003';
+  end if;
+
+  -- Each welcome's foreign key needs its device row, as the commit's needs the sender's.
+  perform public.mls_send_lock(_org, _me, _device_id || coalesce(_welcome_device_ids, '{}'));
+
+  select c.epoch, c.last_seq into _current, _seq
+  from public.conversations c
+  where c.id = _conversation_id and c.org_id = _org
+  for update;
+
+  -- Asked again under the lock: the caller may have left while this waited.
+  if not public.can_post_conversation(_conversation_id) then
+    raise exception 'you can''t post in this conversation' using errcode = 'MS003';
+  end if;
+
+  perform public.mls_send_allowed(_org, _me, _device_id);
+
+  -- Two devices that commit at once both made theirs in the same epoch. The
+  -- first to take the lock wins; the second finds the epoch moved.
+  if _epoch <> _current then
+    raise exception 'the conversation is at a later epoch' using errcode = 'MS008';
+  end if;
+
+  -- A welcome goes only to a device whose owner can read the conversation now.
+  if exists (
+    select 1 from unnest(_welcome_device_ids) as w (device_id)
+    where not exists (
+      select 1 from public.devices d
+      where d.id = w.device_id and d.org_id = _org
+        and public.conversation_reader(_conversation_id, d.profile_id))
+  ) then
+    raise exception 'a welcome names a device that isn''t in this conversation' using errcode = 'MS004';
+  end if;
+
+  _commit_seq := _seq + 1;
+  insert into public.mls_messages (org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext)
+  values (_org, _conversation_id, _commit_seq, _device_id, 'commit', _epoch, _commit);
+
+  insert into public.mls_messages
+    (org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext, recipient_device_id)
+  select _org, _conversation_id, _commit_seq + w.n, _device_id, 'welcome', _epoch + 1, w.bytes, w.device_id
+  from unnest(_welcome_device_ids, _welcomes) with ordinality as w (device_id, bytes, n);
+
+  update public.conversations c
+     set epoch = _epoch + 1, last_seq = _commit_seq + _count
+   where c.id = _conversation_id and c.org_id = _org;
+
+  -- Nothing was queued while the first commit was being made, so a device
+  -- that joined meanwhile is in neither the commit nor the queue. Every
+  -- device the commit can't have added, because it carries no welcome for it,
+  -- is queued here.
+  if _current = 0 then
+    insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id, device_id)
+    select _org, _conversation_id, 'add', d.profile_id, d.id
+    from public.devices d
+    where d.org_id = _org
+      and d.id <> _device_id
+      and d.id <> all (coalesce(_welcome_device_ids, '{}'))
+      and public.conversation_reader(_conversation_id, d.profile_id);
+  end if;
+
+  delete from public.conversation_pending_changes p
+  where p.conversation_id = _conversation_id and p.org_id = _org
+    and p.id = any (coalesce(_settles, '{}'));
+
+  update public.devices d set last_seen_at = now()
+  where d.id = _device_id and d.org_id = _org;
+
+  return _commit_seq;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) IS 'Stores a commit from one of the caller''s devices, the welcome for each device it adds, and deletes the pending changes it carries, in one transaction, and moves the conversation to the next epoch. A conversation''s first commit also queues an add for every device of someone who can read the conversation that it carries no welcome for, apart from the committing device. Accepted only when made in the conversation''s current epoch: a commit for any other is refused (MS008) and stores nothing, so every device applies commits in one order. Returns the commit''s sequence number; the welcomes take the numbers after it. Tenant anchor: auth.uid()''s own profile; the conversation, the device, every welcome''s device and every pending change must be in that org, the caller must be able to post and own the device (MS003), and each welcome''s device must belong to someone who can read the conversation (MS004). MS001 Messages off, MS002 too fast, MS005 bad input.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_for_group_or_team"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_table_name = 'groups' then
+    insert into public.conversations (org_id, kind, group_id) values (new.org_id, 'group', new.id);
+  else
+    insert into public.conversations (org_id, kind, team_id) values (new.org_id, 'team', new.id);
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_for_group_or_team"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_for_group_or_team"() IS 'Trigger on groups and teams: makes the new group''s or team''s chat. Tenant anchor: the new row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_id_or_null"("_text" "text") RETURNS "uuid"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $_$
+  select case
+    when _text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then _text::uuid
+  end;
+$_$;
+
+
+ALTER FUNCTION "public"."conversation_id_or_null"("_text" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_id_or_null"("_text" "text") IS 'The text as a uuid when it is one in lower-case canonical form, else null. Reads no table.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_leave"("_conversation_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org(false);
+begin
+  -- The lock a send or a commit holds, so a leave lands wholly before or after
+  -- each one. Only a member takes it.
+  perform 1
+  from public.conversations c
+  where c.id = _conversation_id and c.org_id = _org and c.kind = 'chat'
+    and exists (
+      select 1 from public.conversation_members cm
+      where cm.conversation_id = c.id and cm.org_id = _org and cm.profile_id = _me and cm.left_at is null)
+  for update;
+
+  update public.conversation_members cm
+     set left_at = now()
+   where cm.conversation_id = _conversation_id
+     and cm.org_id = _org
+     and cm.profile_id = _me
+     and cm.left_at is null
+     and exists (
+       select 1 from public.conversations c
+       where c.id = cm.conversation_id and c.org_id = _org and c.kind = 'chat');
+  if not found then
+    raise exception 'no chat to leave' using errcode = 'MS006';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_leave"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_leave"("_conversation_id" "uuid") IS 'The caller leaves a chat: their row gets a left_at, which ends their access at once and queues their removal for the next commit. Chats only; a group or team chat is left by leaving the group or team. Tenant anchor: auth.uid()''s own profile and row. MS006 when there is nothing to leave.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_list"() RETURNS TABLE("conversation_id" "uuid", "kind" "text", "group_id" "uuid", "team_id" "uuid", "other_profile_id" "uuid", "epoch" bigint, "last_seq" bigint, "last_read_seq" bigint, "muted" boolean)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select c.id, c.kind, c.group_id, c.team_id,
+    case when c.kind = 'direct' then (
+      select p from public.conversation_people(c.id) as p where p <> (select auth.uid()) limit 1
+    ) end,
+    c.epoch, c.last_seq, coalesce(cm.last_read_seq, 0), coalesce(cm.muted, false)
+  from public.conversations c
+  left join public.conversation_members cm
+    on cm.conversation_id = c.id and cm.profile_id = (select auth.uid())
+  order by c.created_at desc, c.id;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_list"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_list"() IS 'The caller''s conversations, each with its epoch, its newest sequence number, and their own read point and mute. No name and no preview: the server has neither. Security invoker: row security on conversations and conversation_members decides what it returns.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_members_clamp_read_point"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _last bigint;
+begin
+  select c.last_seq into _last
+  from public.conversations c
+  where c.id = new.conversation_id and c.org_id = new.org_id;
+  new.last_read_seq := least(greatest(coalesce(new.last_read_seq, 0), 0), coalesce(_last, 0));
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_members_clamp_read_point"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_members_clamp_read_point"() IS 'Trigger on conversation_members: holds last_read_seq between 0 and the conversation''s last_seq. Tenant anchor: the row''s own org_id, which the conversation must share.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_membership_changed"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _kind text;
+  _old_target uuid;
+  _old_profile uuid;
+  _new_target uuid;
+  _new_profile uuid;
+  _row record;
+begin
+  if tg_table_name = 'group_members' then
+    _kind := 'group';
+    if tg_op <> 'INSERT' then _old_target := old.group_id; _old_profile := old.profile_id; end if;
+    if tg_op <> 'DELETE' then _new_target := new.group_id; _new_profile := new.profile_id; end if;
+  elsif tg_table_name = 'team_members' then
+    _kind := 'team';
+    if tg_op <> 'INSERT' then _old_target := old.team_id; _old_profile := old.profile_id; end if;
+    if tg_op <> 'DELETE' then _new_target := new.team_id; _new_profile := new.profile_id; end if;
+  else
+    -- conversation_members. In a group or team chat the row is only a read
+    -- point, and a row with a left_at is someone who is not in the chat.
+    _kind := 'own';
+    if tg_op <> 'INSERT' and old.left_at is null then
+      _old_target := old.conversation_id; _old_profile := old.profile_id;
+    end if;
+    if tg_op <> 'DELETE' and new.left_at is null then
+      _new_target := new.conversation_id; _new_profile := new.profile_id;
+    end if;
+  end if;
+
+  -- A change of role, or of a read point, moves nobody.
+  if _old_target is not distinct from _new_target and _old_profile is not distinct from _new_profile then
+    return null;
+  end if;
+
+  for _row in
+    select v.change, v.org_id, v.target, v.profile_id
+    from (values
+      ('remove', case when tg_op <> 'INSERT' then old.org_id end, _old_target, _old_profile),
+      ('add', case when tg_op <> 'DELETE' then new.org_id end, _new_target, _new_profile)
+    ) as v (change, org_id, target, profile_id)
+    where v.target is not null
+  loop
+    perform 1
+    from public.conversations c
+    join public.organizations o on o.id = c.org_id
+    where c.org_id = _row.org_id
+      and c.epoch = 0
+      and case _kind
+        when 'group' then c.kind = 'group' and c.group_id = _row.target
+        when 'team' then c.kind = 'team' and c.team_id = _row.target
+        else c.kind in ('direct', 'chat') and c.id = _row.target
+      end
+    for share of c;
+
+    insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
+    select c.org_id, c.id, _row.change, _row.profile_id
+    from public.conversations c
+    join public.organizations o on o.id = c.org_id
+    where c.org_id = _row.org_id
+      and c.epoch > 0
+      and case _kind
+        when 'group' then c.kind = 'group' and c.group_id = _row.target
+        when 'team' then c.kind = 'team' and c.team_id = _row.target
+        else c.kind in ('direct', 'chat') and c.id = _row.target
+      end;
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_membership_changed"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_membership_changed"() IS 'Trigger on group_members, team_members and conversation_members: queues an add or a remove in conversation_pending_changes for the group''s chat, the team''s chat, or the direct message or chat, once it has its first commit. A membership row moved to another group, team or person queues a remove for the old one and an add for the new. Tenant anchor: the changed row''s own org_id, which the conversation must share.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_people"("_conversation_id" "uuid") RETURNS SETOF "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select cm.profile_id
+  from public.conversation_members cm
+  join public.conversations c on c.id = cm.conversation_id and c.org_id = cm.org_id
+  where cm.conversation_id = _conversation_id
+    and cm.left_at is null
+    and c.kind in ('direct', 'chat')
+    and public.conversation_reader(_conversation_id, auth.uid());
+$$;
+
+
+ALTER FUNCTION "public"."conversation_people"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_people"("_conversation_id" "uuid") IS 'The people in a direct message or chat, for someone in it; nothing for anyone else, and nothing for a group or team chat, whose people are the group''s or team''s. Returns ids only, never a read point or mute. Tenant anchor: conversation_reader() matches the caller''s org_id to the conversation''s.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_queue_photo_cleanup"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select o.id, 'message-photos', s.name
+  from public.organizations o
+  join storage.objects s
+    on s.bucket_id = 'message-photos'
+   and s.name like o.id::text || '/messages/' || old.id::text || '/%'
+  where o.id = old.org_id
+  on conflict (bucket, object_key) do nothing;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_queue_photo_cleanup"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_queue_photo_cleanup"() IS 'Trigger on conversations: before a conversation is deleted, records each file under <org_id>/messages/<conversation_id>/ in storage_cleanup_pending, unless the church itself is being deleted. Tenant anchor: the conversation row''s own org_id, which is also the key prefix.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1
+    from public.conversations c
+    join public.profiles p on p.id = _profile_id and p.org_id = c.org_id
+    join public.organizations o on o.id = c.org_id
+    where c.id = _conversation_id
+      and p.role <> 'pending'
+      and o.messages_enabled
+      and case c.kind
+        when 'group' then
+          exists (
+            select 1 from public.group_members gm
+            where gm.group_id = c.group_id and gm.org_id = c.org_id and gm.profile_id = p.id)
+          and not exists (
+            select 1 from public.group_settings gs
+            where gs.group_id = c.group_id and gs.org_id = c.org_id and not gs.chat_enabled)
+        when 'team' then
+          exists (
+            select 1 from public.team_members tm
+            join public.teams t on t.id = tm.team_id and t.org_id = tm.org_id
+            where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = p.id
+              and t.chat_enabled)
+        else
+          exists (
+            select 1 from public.conversation_members cm
+            where cm.conversation_id = c.id and cm.org_id = c.org_id and cm.profile_id = p.id
+              and cm.left_at is null)
+      end
+  );
+$$;
+
+
+ALTER FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") IS 'True when the person can read the conversation: Messages is on for the church, they are not pending, their profile is in the conversation''s org, and they are a current member of the group (chat switch on), a current member of the team (chat switch on), or hold a membership row with no left_at in a direct message or chat. Tenant anchor: the conversations row''s org_id. No client role may execute it, since it answers for any person: clients ask can_read_conversation().';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_readers"("_conversation_id" "uuid") RETURNS SETOF "uuid"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select r.profile_id
+  from (
+    select gm.profile_id
+    from public.conversations c
+    join public.group_members gm on gm.group_id = c.group_id and gm.org_id = c.org_id
+    where c.id = _conversation_id and c.kind = 'group'
+    union
+    select tm.profile_id
+    from public.conversations c
+    join public.team_members tm on tm.team_id = c.team_id and tm.org_id = c.org_id
+    where c.id = _conversation_id and c.kind = 'team'
+    union
+    select cm.profile_id
+    from public.conversations c
+    join public.conversation_members cm on cm.conversation_id = c.id and cm.org_id = c.org_id
+    where c.id = _conversation_id and c.kind in ('direct', 'chat') and cm.left_at is null
+  ) r
+  where public.conversation_reader(_conversation_id, r.profile_id);
+$$;
+
+
+ALTER FUNCTION "public"."conversation_readers"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_readers"("_conversation_id" "uuid") IS 'Every person who can read the conversation now, by conversation_reader(). For the trigger that tells each of them of new rows. Tenant anchor: the conversations row''s org_id, which each membership row must share. No client role may execute it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_start_chat"("_member_ids" "uuid"[]) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _others uuid[];
+  _id uuid;
+begin
+  select coalesce(array_agg(distinct t.id), '{}') into _others
+  from unnest(coalesce(_member_ids, '{}')) as t (id)
+  where t.id is distinct from _me;
+
+  if cardinality(_others) < 1 or cardinality(_others) > 99
+     or exists (select 1 from unnest(_member_ids) as t (id) where t.id is null) then
+    raise exception 'a chat needs 1 to 99 other people' using errcode = 'MS005';
+  end if;
+  if not public.messageable_people(_me, _org, _others) then
+    raise exception 'one of those people can''t be added' using errcode = 'MS004';
+  end if;
+
+  insert into public.conversations (org_id, kind, created_by)
+  values (_org, 'chat', _me)
+  returning id into _id;
+  insert into public.conversation_members (conversation_id, org_id, profile_id, added_by)
+  select _id, _org, p.id, _me from unnest(_others || _me) as p (id);
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_start_chat"("_member_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_start_chat"("_member_ids" "uuid"[]) IS 'Starts a chat with the caller and the listed people. Takes no name: the phone sends it encrypted. Tenant anchor: auth.uid()''s own profile; every listed person must pass messageable_people() against that org (MS004). MS005 for no people or more than 99.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."conversation_start_direct"("_other" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _key text;
+  _id uuid;
+begin
+  if _other is null or not public.messageable_people(_me, _org, array[_other]) then
+    raise exception 'that person can''t be messaged' using errcode = 'MS004';
+  end if;
+
+  _key := least(_me::text, _other::text) || ':' || greatest(_me::text, _other::text);
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.conversations:direct:' || _key, 0));
+
+  select c.id into _id
+  from public.conversations c
+  where c.org_id = _org and c.kind = 'direct' and c.direct_key = _key;
+
+  if _id is null then
+    insert into public.conversations (org_id, kind, direct_key, created_by)
+    values (_org, 'direct', _key, _me)
+    returning id into _id;
+    insert into public.conversation_members (conversation_id, org_id, profile_id, added_by)
+    values (_id, _org, _me, _me), (_id, _org, _other, _me);
+  end if;
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_start_direct"("_other" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_start_direct"("_other" "uuid") IS 'Starts the caller''s direct message with another person, or returns the one they already have. Tenant anchor: auth.uid()''s own profile; the other person must be an approved member with an account in that org who shares a group with the caller, with no block either way (MS004). MS001 Messages off, MS003 caller pending.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."create_own_household"("_family_name" "text") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -314,6 +945,7 @@ declare
   _linked_requests uuid[];
   _accepted_tokens uuid[];
   _photo_keys text[];
+  _message_photo_keys text[];
 begin
   select p.org_id, p.role, p.email, p.family_id, p.first_name, p.last_name, p.preferred_name
     into _org, _role, _profile_email, _family, _first_name, _last_name, _preferred_name
@@ -445,6 +1077,31 @@ begin
          or (_household_goes and (o.name like _org || '/families/' || _family || '/%'
                                   or o.name like 'families/' || _family || '/%')));
 
+  -- The encrypted photo files they uploaded. No row names a file, so Storage's
+  -- own record of who uploaded it is what finds them.
+  select coalesce(array_agg(o.name), '{}') into _message_photo_keys
+  from storage.objects o
+  where o.bucket_id = 'message-photos'
+    and o.owner_id = _person_id::text
+    and o.name like _org || '/messages/%';
+
+  -- A retry can't find these once the profile is gone, so they wait here until
+  -- Storage confirms each file removed.
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select _org, 'message-photos', k from unnest(_message_photo_keys) as k
+  on conflict (bucket, object_key) do nothing;
+
+  -- The profile's cascade would take these too; done here so each is a
+  -- statement of this function and scoped to the church. Devices go first,
+  -- while the memberships that say which conversations to tell still exist.
+  -- All are locked before any goes: the first to go takes the sender lock, and
+  -- a send that holds another of the rows would then wait on it.
+  perform 1 from public.devices d where d.org_id = _org and d.profile_id = _person_id order by d.id for update;
+  delete from public.devices d where d.org_id = _org and d.profile_id = _person_id;
+  delete from public.conversation_members cm where cm.org_id = _org and cm.profile_id = _person_id;
+  delete from public.blocked_people b
+  where b.org_id = _org and (b.blocker_id = _person_id or b.blocked_id = _person_id);
+
   -- The foreign key would only unclaim it, leaving them listed in the household.
   delete from public.family_members m where m.org_id = _org and m.id = any (_own_entries);
 
@@ -489,7 +1146,8 @@ begin
     'preferred_name', _preferred_name,
     'email', _profile_email,
     'opened_dates', _opened,
-    'photo_keys', to_jsonb(_photo_keys));
+    'photo_keys', to_jsonb(_photo_keys),
+    'message_photo_keys', to_jsonb(_message_photo_keys));
 end;
 $$;
 
@@ -497,7 +1155,185 @@ $$;
 ALTER FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) IS 'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
+COMMENT ON FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) IS 'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos; only the message_photo_keys are also recorded in storage_cleanup_pending, until each file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender, and mls_message_senders no longer names them; their conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."device_changed"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _device uuid := case when tg_op = 'INSERT' then new.id else old.id end;
+  _profile uuid := case when tg_op = 'INSERT' then new.profile_id else old.profile_id end;
+  _org uuid := case when tg_op = 'INSERT' then new.org_id else old.org_id end;
+begin
+  -- A new device waits for a first commit that is being stored, as a new
+  -- member does. A removed device needs no wait: a welcome addressed to it
+  -- fails on its foreign key.
+  if tg_op = 'INSERT' then
+    perform 1
+    from public.conversations c
+    join public.organizations o on o.id = c.org_id
+    where c.org_id = _org
+      and c.epoch = 0
+      and case c.kind
+        when 'group' then exists (
+          select 1 from public.group_members gm
+          where gm.group_id = c.group_id and gm.org_id = c.org_id and gm.profile_id = _profile)
+        when 'team' then exists (
+          select 1 from public.team_members tm
+          where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = _profile)
+        else exists (
+          select 1 from public.conversation_members cm
+          where cm.conversation_id = c.id and cm.org_id = c.org_id and cm.profile_id = _profile
+            and cm.left_at is null)
+      end
+    for share of c;
+  end if;
+
+  insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id, device_id)
+  select c.org_id, c.id, case when tg_op = 'INSERT' then 'add' else 'remove' end, _profile, _device
+  from public.conversations c
+  join public.organizations o on o.id = c.org_id
+  where c.org_id = _org
+    and c.epoch > 0
+    and case c.kind
+      when 'group' then exists (
+        select 1 from public.group_members gm
+        where gm.group_id = c.group_id and gm.org_id = c.org_id and gm.profile_id = _profile)
+      when 'team' then exists (
+        select 1 from public.team_members tm
+        where tm.team_id = c.team_id and tm.org_id = c.org_id and tm.profile_id = _profile)
+      else exists (
+        select 1 from public.conversation_members cm
+        where cm.conversation_id = c.id and cm.org_id = c.org_id and cm.profile_id = _profile
+          and cm.left_at is null)
+    end;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."device_changed"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."device_changed"() IS 'Trigger on devices: when a person registers or removes a device, queues an add or a remove of that device in every conversation they are in that has its first commit. Tenant anchor: the device row''s own org_id, which each conversation must share.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."device_keep_send_count"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _cutoff timestamptz;
+  _sent integer;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.mls_messages:sender:' || old.profile_id::text, 0));
+  _cutoff := pg_catalog.clock_timestamp() - interval '60 seconds';
+
+  delete from public.removed_device_sends r
+  where r.org_id = old.org_id and r.profile_id = old.profile_id and r.removed_at < _cutoff;
+
+  select count(*) into _sent
+  from public.mls_messages m
+  where m.org_id = old.org_id and m.sender_device_id = old.id
+    and m.content_type <> 'welcome' and m.created_at >= _cutoff;
+
+  -- Through profiles, so a device going with its person writes nothing.
+  if _sent > 0 then
+    insert into public.removed_device_sends (org_id, profile_id, sent)
+    select p.org_id, p.id, _sent
+    from public.profiles p
+    where p.id = old.profile_id and p.org_id = old.org_id;
+  end if;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."device_keep_send_count"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."device_keep_send_count"() IS 'Trigger on devices: before a device is removed, records in removed_device_sends how many rows it stored in the last 60 seconds, so its owner''s send limit still counts them, and clears that person''s older records. Tenant anchor: the device row''s own org_id, which the person and the counted rows must share.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."device_register"("_device_id" "uuid", "_credential_key" "bytea") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _owner uuid;
+  _key bytea;
+begin
+  if _device_id is null or _credential_key is null
+     or octet_length(_credential_key) not between 16 and 1024 then
+    raise exception 'a device needs an id and a credential key' using errcode = 'MS005';
+  end if;
+
+  -- One person's registrations wait on each other, so two can't both fit
+  -- under the cap.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.devices:profile:' || _me::text, 0));
+
+  select d.profile_id, d.credential_key into _owner, _key
+  from public.devices d
+  where d.id = _device_id;
+
+  if found then
+    -- One answer whether the id is another person's or this person's with a
+    -- different key, so the refusal doesn't say whose it is.
+    if _owner <> _me or _key <> _credential_key then
+      raise exception 'that device id is taken' using errcode = 'MS005';
+    end if;
+    update public.devices d set last_seen_at = now()
+    where d.id = _device_id and d.org_id = _org;
+    return;
+  end if;
+
+  if (select count(*) from public.devices d where d.org_id = _org and d.profile_id = _me) >= 5 then
+    raise exception 'a person can have at most five devices' using errcode = 'MS005';
+  end if;
+
+  insert into public.devices (id, org_id, profile_id, credential_key)
+  values (_device_id, _org, _me, _credential_key);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."device_register"("_device_id" "uuid", "_credential_key" "bytea") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."device_register"("_device_id" "uuid", "_credential_key" "bytea") IS 'Registers one of the caller''s phones for Messages, with the public key of its MLS credential, or marks it seen when it is already theirs with that key. Tenant anchor: auth.uid()''s own profile. MS001 Messages off, MS003 caller pending, MS005 for a sixth device, an id that is taken, or a missing or over-long key.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."device_remove"("_device_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org(false);
+begin
+  delete from public.devices d
+  where d.id = _device_id and d.org_id = _org and d.profile_id = _me;
+  if not found then
+    raise exception 'no such device' using errcode = 'MS006';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."device_remove"("_device_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."device_remove"("_device_id" "uuid") IS 'Removes one of the caller''s own devices, such as a lost phone. Its key packages and any welcome waiting for it go with it, the rows it sent stay with no sender device, and its removal is queued in each conversation the person is in. Works with Messages off. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006).';
 
 
 
@@ -2427,6 +3263,167 @@ COMMENT ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_id" 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."key_packages_claim"("_conversation_id" "uuid", "_profile_id" "uuid", "_device_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("device_id" "uuid", "key_package" "bytea")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _cutoff timestamptz;
+  _device record;
+  _package uuid;
+  _left integer;
+begin
+  -- One answer for every refusal: an outsider learns nothing about the
+  -- conversation, the person or their devices.
+  if _conversation_id is null or _profile_id is null
+     or not exists (
+       select 1 from public.conversations c where c.id = _conversation_id and c.org_id = _org)
+     or not public.can_post_conversation(_conversation_id)
+     or not public.conversation_reader(_conversation_id, _profile_id) then
+    raise exception 'you can''t add that person to this conversation' using errcode = 'MS003';
+  end if;
+
+  -- One person's claims wait on each other, so the counts below are exact.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.key_packages:claimer:' || _me::text, 0));
+
+  -- Asked again under the lock: either person may have left while this waited.
+  if not public.can_post_conversation(_conversation_id)
+     or not public.conversation_reader(_conversation_id, _profile_id) then
+    raise exception 'you can''t add that person to this conversation' using errcode = 'MS003';
+  end if;
+
+  _cutoff := pg_catalog.clock_timestamp() - interval '1 hour';
+  select 1000 - count(*) into _left
+  from public.key_packages k
+  where k.org_id = _org and k.claimed_by = _me and k.claimed_at >= _cutoff;
+  if _left <= 0 then
+    raise exception 'too many key packages claimed in an hour' using errcode = 'MS002';
+  end if;
+
+  _cutoff := pg_catalog.clock_timestamp() - interval '24 hours';
+  for _device in
+    select d.id
+    from public.devices d
+    where d.org_id = _org
+      and d.profile_id = _profile_id
+      and (_device_id is null or d.id = _device_id)
+      -- Two a day for one device in one conversation: one to use and one to
+      -- retry with. Twenty a day for one device across all conversations, so
+      -- a member who shares many with someone takes at most a fifth of the
+      -- device's 100.
+      and (select count(*) from public.key_packages k
+            where k.org_id = _org and k.device_id = d.id and k.claimed_by = _me
+              and k.claimed_for_conversation = _conversation_id and k.claimed_at >= _cutoff) < 2
+      and (select count(*) from public.key_packages k
+            where k.org_id = _org and k.device_id = d.id and k.claimed_by = _me
+              and k.claimed_at >= _cutoff) < 20
+    order by d.id
+  loop
+    select k.id into _package
+    from public.key_packages k
+    where k.org_id = _org and k.device_id = _device.id and k.claimed_at is null
+    order by k.created_at, k.id
+    limit 1
+    for update skip locked;
+
+    if found then
+      update public.key_packages k
+         set claimed_at = pg_catalog.clock_timestamp(),
+             claimed_by = _me,
+             claimed_for_conversation = _conversation_id
+       where k.id = _package and k.org_id = _org
+      returning k.device_id, k.key_package into device_id, key_package;
+      return next;
+      _left := _left - 1;
+      exit when _left = 0;
+    end if;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."key_packages_claim"("_conversation_id" "uuid", "_profile_id" "uuid", "_device_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."key_packages_claim"("_conversation_id" "uuid", "_profile_id" "uuid", "_device_id" "uuid") IS 'Hands the caller one unclaimed key package for each device of a person (or for the one named device), so the caller''s phone can add them to the conversation. Each package is handed out once, ever; a device with none left is left out. Allowed only when the caller can post in the conversation and the person can read it, so server membership is written before anyone can claim (MS003, the same answer for every refusal). Tenant anchor: auth.uid()''s own profile; the conversation, the person and every device and package must be in that org. MS002 past 1000 claims in an hour, and a call that reaches 1000 stops there; a third claim in a day for the same device and conversation, or a twenty-first for the same device across all conversations, returns nothing for it.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") RETURNS integer
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select count(*)::integer
+  from public.key_packages k
+  join public.devices d on d.id = k.device_id and d.org_id = k.org_id
+  where k.device_id = _device_id
+    and k.claimed_at is null
+    and d.profile_id = auth.uid();
+$$;
+
+
+ALTER FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") IS 'How many unclaimed key packages one of the caller''s own devices has, so the phone knows when to upload more. 0 for anyone else''s device. Tenant anchor: the device row, which must belong to auth.uid(); key_packages.org_id is joined to that device''s org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _have integer;
+begin
+  -- Locks the device, so two uploads can't both fit under the cap.
+  perform 1 from public.devices d
+  where d.id = _device_id and d.org_id = _org and d.profile_id = _me
+  for update;
+  if not found then
+    raise exception 'no such device' using errcode = 'MS006';
+  end if;
+
+  if cardinality(coalesce(_key_packages, '{}')) < 1
+     or exists (
+       select 1 from unnest(_key_packages) as k (bytes)
+       where k.bytes is null or octet_length(k.bytes) not between 1 and 4096) then
+    raise exception 'send at least one key package, each at most 4096 bytes' using errcode = 'MS005';
+  end if;
+
+  -- A package this device already uploaded is skipped, claimed or not, so
+  -- sending a batch again after a lost answer adds nothing.
+  insert into public.key_packages (org_id, device_id, key_package)
+  select _org, _device_id, k.bytes from unnest(_key_packages) as k (bytes)
+  on conflict do nothing;
+
+  select count(*) into _have
+  from public.key_packages k
+  where k.device_id = _device_id and k.org_id = _org and k.claimed_at is null;
+  if _have > 100 then
+    raise exception 'a device holds at most 100 unclaimed key packages' using errcode = 'MS005';
+  end if;
+
+  update public.devices d set last_seen_at = now()
+  where d.id = _device_id and d.org_id = _org;
+
+  return _have;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) IS 'Adds one-time key packages to one of the caller''s own devices and returns how many it now has unclaimed. A package the device uploaded before, claimed or not, is not stored again, so an upload can be sent twice. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006). MS005 for an empty batch, a package over 4096 bytes, or more than 100 unclaimed.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") RETURNS "void"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -3239,6 +4236,380 @@ ALTER FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid"
 
 
 COMMENT ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") IS 'Opens the request an account holder confirms before a member without an account is joined to their account, unanswerable until member_account_link_arm() sets it live. Moves nothing. Actor from auth.uid(); tenant anchor: the groups row''s org pinned against app_request_org_id(), fail-closed on NULL. The caller must be a church admin, or a leader of the group who also leads or holds Manage members in every other group the member is in; the target a has_login = false member of it, and the account a non-pending has_login profile in the same org. The link lasts 7 days. Raises ML002 (not allowed), ML003 (not such a member), ML004 (not an account in this church) or ML005 (invalid values).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _conversation uuid;
+  _type text;
+  _sender uuid;
+  _clean_text text := nullif(pg_catalog.btrim(coalesce(_text, '')), '');
+  _clean_note text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
+  _id uuid;
+begin
+  select m.conversation_id, m.content_type, s.profile_id into _conversation, _type, _sender
+  from public.mls_messages m
+  left join public.mls_message_senders s on s.message_id = m.id and s.org_id = m.org_id
+  where m.id = _message_id and m.org_id = _org
+  for key share of m;
+  if not found or not public.conversation_reader(_conversation, _me) then
+    raise exception 'no such message' using errcode = 'MS006';
+  end if;
+  if _type <> 'application' or _sender is not distinct from _me
+     or _clean_text is null or char_length(_clean_text) > 4000 or char_length(_clean_note) > 1000 then
+    raise exception 'report someone else''s message, with its text (at most 4000 characters) and a note of at most 1000'
+      using errcode = 'MS005';
+  end if;
+
+  insert into public.reported_messages
+    (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text, note)
+  values (_org, _message_id, _conversation, _me, _sender, _clean_text, _clean_note)
+  on conflict (message_id, reporter_id) do nothing
+  returning id into _id;
+
+  if _id is null then
+    select r.id into _id
+    from public.reported_messages r
+    where r.message_id = _message_id and r.reporter_id = _me and r.org_id = _org;
+  end if;
+  return _id;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") IS 'Reports a message the caller can read and didn''t send, with the copy of its text their phone opened; a second report of the same message by the same person returns the first. That copy is the one place the server holds message text, and the server cannot check it against the ciphertext. The sender is read from mls_message_senders, so removing the sending device doesn''t make a person''s own message reportable by them; a row whose sender''s account is deleted can still be reported. Tenant anchor: auth.uid()''s own profile; the message must be in that org and readable by them (MS006). MS005 for their own message, a row that isn''t an application message, missing or over-long text, or an over-long note.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) RETURNS boolean
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select not exists (
+    select 1 from unnest(_ids) as t (id)
+    where t.id is null
+       or t.id = _me
+       or not exists (
+         select 1 from public.profiles p
+         where p.id = t.id
+           and p.org_id = _org
+           and p.role in ('member', 'admin')
+           and p.has_login
+           and exists (
+             select 1 from public.group_members mine
+             join public.group_members theirs
+               on theirs.group_id = mine.group_id and theirs.org_id = mine.org_id
+             where mine.org_id = _org and mine.profile_id = _me and theirs.profile_id = p.id)
+           and not exists (
+             select 1 from public.blocked_people b
+             where b.org_id = _org
+               and ((b.blocker_id = _me and b.blocked_id = p.id)
+                 or (b.blocker_id = p.id and b.blocked_id = _me)))
+       )
+  );
+$$;
+
+
+ALTER FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) IS 'True when every listed person is an approved member with an account in _org, shares a group with _me, and neither has blocked the other. One answer for every reason, so a refusal doesn''t say which.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."messages_caller_org"("_require_on" boolean DEFAULT true) RETURNS "uuid"
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid;
+  _role text;
+  _on boolean;
+begin
+  select p.org_id, p.role, o.messages_enabled into _org, _role, _on
+  from public.profiles p
+  join public.organizations o on o.id = p.org_id
+  where p.id = auth.uid();
+
+  if _org is null or _role not in ('member', 'admin') then
+    raise exception 'only an approved member can use Messages' using errcode = 'MS003';
+  end if;
+  if _require_on and not _on then
+    raise exception 'Messages is off for this church' using errcode = 'MS001';
+  end if;
+  return _org;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."messages_caller_org"("_require_on" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."messages_caller_org"("_require_on" boolean) IS 'The caller''s org_id, from auth.uid()''s own profile. Raises MS003 for a caller with no profile or still pending, and MS001 when Messages is off and _require_on.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid" DEFAULT NULL::"uuid") RETURNS bigint
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org();
+  _current bigint;
+  _seq bigint;
+  _existing record;
+begin
+  if _content_type is null or _content_type not in ('application', 'proposal')
+     or _epoch is null or _ciphertext is null
+     or octet_length(_ciphertext) not between 1 and 65536 then
+    raise exception 'send an application message or a proposal of at most 65536 bytes' using errcode = 'MS005';
+  end if;
+
+  -- Checked before the lock, so nobody outside a conversation can hold its row.
+  if not exists (
+       select 1 from public.conversations c where c.id = _conversation_id and c.org_id = _org)
+     or not public.can_post_conversation(_conversation_id) then
+    raise exception 'you can''t post in this conversation' using errcode = 'MS003';
+  end if;
+
+  perform public.mls_send_lock(_org, _me, array[_device_id]);
+  -- After the device, as delete_person() goes: the sender row's foreign key
+  -- needs the profile.
+  perform 1 from public.profiles p where p.id = _me and p.org_id = _org for key share;
+
+  -- The lock is what orders the conversation: one writer at a time takes the
+  -- next sequence number.
+  select c.epoch, c.last_seq into _current, _seq
+  from public.conversations c
+  where c.id = _conversation_id and c.org_id = _org
+  for update;
+
+  if _id is not null then
+    select m.seq, m.conversation_id, m.sender_device_id into _existing
+    from public.mls_messages m
+    where m.id = _id;
+    if found then
+      if _existing.conversation_id = _conversation_id and _existing.sender_device_id = _device_id
+         and exists (
+           select 1 from public.devices d
+           where d.id = _device_id and d.org_id = _org and d.profile_id = _me) then
+        return _existing.seq;
+      end if;
+      raise exception 'that id is taken' using errcode = 'MS005';
+    end if;
+  end if;
+
+  -- Asked again under the lock: the caller may have left while this waited.
+  if not public.can_post_conversation(_conversation_id) then
+    raise exception 'you can''t post in this conversation' using errcode = 'MS003';
+  end if;
+
+  perform public.mls_send_allowed(_org, _me, _device_id);
+
+  if _epoch <> _current then
+    raise exception 'the conversation is at a later epoch' using errcode = 'MS008';
+  end if;
+
+  _seq := _seq + 1;
+  _id := coalesce(_id, gen_random_uuid());
+  insert into public.mls_messages (id, org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext)
+  values (_id, _org, _conversation_id, _seq, _device_id, _content_type, _epoch, _ciphertext);
+  insert into public.mls_message_senders (message_id, org_id, conversation_id, profile_id)
+  values (_id, _org, _conversation_id, _me);
+
+  update public.conversations c set last_seq = _seq
+  where c.id = _conversation_id and c.org_id = _org;
+  update public.devices d set last_seen_at = now()
+  where d.id = _device_id and d.org_id = _org;
+
+  return _seq;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") IS 'Stores one application message or proposal from one of the caller''s devices and returns the sequence number the server gave it. Refused unless made in the conversation''s current epoch (MS008), so a phone applies any commit it has missed before it sends. Sending again with the same _id returns the first sequence number. Tenant anchor: auth.uid()''s own profile; the conversation and the device must be in that org, the caller must be able to post in the conversation and own the device (MS003). MS001 Messages off, MS002 too fast, MS005 bad input.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_messages_before_insert"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _on boolean;
+begin
+  select o.messages_enabled into _on from public.organizations o where o.id = new.org_id;
+  if not coalesce(_on, false) then
+    raise exception 'Messages is off for this church' using errcode = 'MS001';
+  end if;
+
+  new.created_at := pg_catalog.clock_timestamp();
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_messages_before_insert"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_messages_before_insert"() IS 'Trigger on mls_messages: refuses an insert while Messages is off for the row''s church (MS001), for every role, and stamps created_at. Tenant anchor: the new row''s own org_id.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_messages_broadcast"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row record;
+  _reader uuid;
+begin
+  for _row in
+    select n.conversation_id, max(n.seq) as seq
+    from inserted n
+    join public.conversations c on c.id = n.conversation_id and c.org_id = n.org_id
+    group by n.conversation_id
+  loop
+    for _reader in select r from public.conversation_readers(_row.conversation_id) as r loop
+      perform realtime.send(
+        jsonb_build_object('conversation_id', _row.conversation_id, 'seq', _row.seq),
+        'rows',
+        'messages:' || _reader::text,
+        true);
+    end loop;
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_messages_broadcast"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_messages_broadcast"() IS 'Statement trigger on mls_messages: tells each person who can read the conversation at that moment, on their own private realtime topic messages:<profile_id>, that the conversation has rows up to a sequence number. The broadcast carries the conversation id and that number and nothing else. Tenant anchor: the inserted rows'' own org_id and conversation_id; the recipients are conversation_readers() of that conversation.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint DEFAULT NULL::bigint, "_before_seq" bigint DEFAULT NULL::bigint, "_limit" integer DEFAULT 100) RETURNS TABLE("id" "uuid", "seq" bigint, "sender_device_id" "uuid", "content_type" "text", "epoch" bigint, "ciphertext" "bytea", "recipient_device_id" "uuid", "created_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  _take integer := least(greatest(coalesce(_limit, 100), 1), 200);
+begin
+  if not exists (
+    select 1 from public.devices d where d.id = _device_id and d.profile_id = (select auth.uid())
+  ) then
+    raise exception 'that isn''t one of your devices' using errcode = 'MS003';
+  end if;
+
+  if _before_seq is not null and _after_seq is null then
+    return query
+    select m.id, m.seq, m.sender_device_id, m.content_type, m.epoch, m.ciphertext,
+           m.recipient_device_id, m.created_at
+    from public.mls_messages m
+    where m.conversation_id = _conversation_id
+      and m.seq < _before_seq
+      and (m.content_type <> 'welcome' or m.recipient_device_id = _device_id)
+    order by m.seq desc
+    limit _take;
+  else
+    return query
+    select m.id, m.seq, m.sender_device_id, m.content_type, m.epoch, m.ciphertext,
+           m.recipient_device_id, m.created_at
+    from public.mls_messages m
+    where m.conversation_id = _conversation_id
+      and m.seq > coalesce(_after_seq, 0)
+      and (_before_seq is null or m.seq < _before_seq)
+      and (m.content_type <> 'welcome' or m.recipient_device_id = _device_id)
+    order by m.seq
+    limit _take;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) IS 'A conversation''s rows for one of the caller''s devices, at most 200: those after a sequence number in order, or, given only _before_seq, the ones before it newest first. A welcome is returned only to the device it is for. Security invoker: row security on mls_messages and devices decides what it can see; MS003 when the device isn''t the caller''s.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_send_allowed"("_org" "uuid", "_me" "uuid", "_device_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _cutoff timestamptz;
+begin
+  if not exists (
+    select 1 from public.devices d
+    where d.id = _device_id and d.org_id = _org and d.profile_id = _me
+  ) then
+    raise exception 'that isn''t one of your devices' using errcode = 'MS003';
+  end if;
+
+  -- A variable, not the expression: clock_timestamp() is volatile, so only a
+  -- value fixed before the query bounds the index range.
+  _cutoff := pg_catalog.clock_timestamp() - interval '60 seconds';
+
+  if (select count(*) from public.mls_messages m
+       where m.org_id = _org and m.sender_device_id = _device_id
+         and m.content_type <> 'welcome' and m.created_at >= _cutoff) >= 120 then
+    raise exception 'this device is sending too fast' using errcode = 'MS002';
+  end if;
+  if (select count(*) from public.mls_messages m
+       join public.devices d on d.id = m.sender_device_id and d.org_id = m.org_id
+       where m.org_id = _org and d.profile_id = _me
+         and m.content_type <> 'welcome' and m.created_at >= _cutoff)
+     + (select coalesce(sum(r.sent), 0) from public.removed_device_sends r
+         where r.org_id = _org and r.profile_id = _me and r.removed_at >= _cutoff) >= 240 then
+    raise exception 'you are sending too fast' using errcode = 'MS002';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_send_allowed"("_org" "uuid", "_me" "uuid", "_device_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_send_allowed"("_org" "uuid", "_me" "uuid", "_device_id" "uuid") IS 'Run under mls_send_lock(). Raises MS003 unless the device is the person''s in _org, and MS002 once the device has stored 120 rows, or the person 240 across their devices, in the last 60 seconds; what a device stored in the minute before it was removed counts against the person for a minute after. Welcomes are not counted. Every reaction, edit, Seen and Typing… is a row, which is why the numbers are this high.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform 1 from public.devices d
+  where d.org_id = _org and d.id = any (_device_ids)
+  order by d.id
+  for key share;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('public.mls_messages:sender:' || _me::text, 0));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) IS 'Takes a key share lock on each named device row in _org, then the person''s sender lock, in the order device removal takes them; the caller locks the conversation after.';
 
 
 
@@ -5561,6 +6932,8 @@ begin
                                then push_devices.event_reminders else true end,
         announcements = case when push_devices.profile_id = excluded.profile_id
                              then push_devices.announcements else true end,
+        messages = case when push_devices.profile_id = excluded.profile_id
+                        then push_devices.messages else true end,
         created_at = case when push_devices.profile_id = excluded.profile_id
                           then push_devices.created_at else now() end;
 end;
@@ -5568,6 +6941,37 @@ $$;
 
 
 ALTER FUNCTION "public"."register_push_device"("p_token" "text", "p_platform" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."report_dismiss"("_report_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org(false);
+  _conversation uuid;
+begin
+  select r.conversation_id into _conversation
+  from public.reported_messages r
+  where r.id = _report_id and r.org_id = _org
+  for update;
+  if not found or not public.can_review_reports(_conversation) then
+    raise exception 'no such report' using errcode = 'MS006';
+  end if;
+
+  update public.reported_messages r
+     set resolved_at = now(), resolved_by = _me, resolution = 'dismissed'
+   where r.id = _report_id and r.org_id = _org and r.resolved_at is null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."report_dismiss"("_report_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") IS 'Closes a report with the message left as it is. For whoever can_review_reports() admits: a church admin, or a leader of the group for a group chat. Tenant anchor: auth.uid()''s own profile; the report must be in that org (MS006).';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) RETURNS "text"
@@ -6949,6 +8353,30 @@ COMMENT ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") RETURNS integer
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  with gone as (
+    delete from public.storage_cleanup_pending p
+    where p.org_id = _org_id
+      and not exists (
+        select 1 from storage.objects o
+        where o.bucket_id = p.bucket and o.name = p.object_key
+          and o.created_at <= p.created_at)
+    returning 1
+  )
+  select count(*)::integer from gone;
+$$;
+
+
+ALTER FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") IS 'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it for every church, suspended ones included, with an org id from its organizations row.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."supper_address_party_ids"() RETURNS "uuid"[]
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -8251,6 +9679,41 @@ $$;
 ALTER FUNCTION "public"."suppers_guard"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.messages_caller_org(false);
+  _group uuid;
+begin
+  select t.group_id into _group
+  from public.teams t
+  where t.id = _team_id and t.org_id = _org
+  for update;
+  if not found then
+    raise exception 'no such team' using errcode = 'MS006';
+  end if;
+  if _on is null then
+    raise exception 'say on or off' using errcode = 'MS005';
+  end if;
+  if not (public.is_admin() or public.is_team_lead(_team_id) or public.has_group_permission(_group, 'teams')) then
+    raise exception 'only a team lead, someone who manages teams or a church admin sets a team''s chat'
+      using errcode = 'MS003';
+  end if;
+
+  update public.teams t set chat_enabled = _on where t.id = _team_id and t.org_id = _org;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) IS 'Turns a team''s chat on or off. For a team lead, someone with the teams permission in its group (leaders included) or a church admin (MS003). Tenant anchor: auth.uid()''s own profile; the team must be in that org (MS006).';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."team_member_requires_group_membership"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -8733,6 +10196,22 @@ CREATE TABLE IF NOT EXISTS "public"."announcements" (
 ALTER TABLE "public"."announcements" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."blocked_people" (
+    "blocker_id" "uuid" NOT NULL,
+    "blocked_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "blocked_people_not_self" CHECK (("blocker_id" <> "blocked_id"))
+);
+
+
+ALTER TABLE "public"."blocked_people" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."blocked_people" IS 'A person another person blocked. Either side''s row stops a new direct message between the two, either of them adding the other to a chat, and posting in their direct message. It does not stop someone else putting both in one chat: refusing that would tell that person a block exists. A person reads only the rows they made.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."calendar_subscription_tokens" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "user_id" "uuid" NOT NULL,
@@ -8759,6 +10238,90 @@ CREATE TABLE IF NOT EXISTS "public"."class_teachers" (
 
 
 ALTER TABLE "public"."class_teachers" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."conversation_members" (
+    "conversation_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "added_by" "uuid",
+    "joined_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "left_at" timestamp with time zone,
+    "last_read_seq" bigint DEFAULT 0 NOT NULL,
+    "muted" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "conversation_members_last_read_seq_check" CHECK (("last_read_seq" >= 0))
+);
+
+
+ALTER TABLE "public"."conversation_members" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."conversation_members" IS 'One person''s row in a conversation: their read point, as a sequence number, and mute. In a direct message or chat a row with no left_at is also what lets them in. In a group or team chat it grants nothing: access there is computed from group_members and team_members. A person reads only their own row.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."conversation_pending_changes" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "change" "text" NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "device_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "conversation_pending_changes_change_check" CHECK (("change" = ANY (ARRAY['add'::"text", 'remove'::"text"])))
+);
+
+
+ALTER TABLE "public"."conversation_pending_changes" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."conversation_pending_changes" IS 'A membership change the server made that no commit carries yet: someone joined or left a group, team or chat, or registered or removed a device. Written by triggers once the conversation has its first commit, and by that first commit for each device it left out; the next member device commits it and conversation_commit() deletes the row. Access never waits for that commit: conversation_reader() is computed from current membership. Readable by whoever can read the conversation.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."conversations" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "kind" "text" NOT NULL,
+    "group_id" "uuid",
+    "team_id" "uuid",
+    "direct_key" "text",
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "epoch" bigint DEFAULT 0 NOT NULL,
+    "last_seq" bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT "conversations_direct_matches_kind" CHECK ((("kind" = 'direct'::"text") = ("direct_key" IS NOT NULL))),
+    CONSTRAINT "conversations_epoch_check" CHECK (("epoch" >= 0)),
+    CONSTRAINT "conversations_group_matches_kind" CHECK ((("kind" = 'group'::"text") = ("group_id" IS NOT NULL))),
+    CONSTRAINT "conversations_kind_check" CHECK (("kind" = ANY (ARRAY['direct'::"text", 'chat'::"text", 'group'::"text", 'team'::"text"]))),
+    CONSTRAINT "conversations_last_seq_check" CHECK (("last_seq" >= 0)),
+    CONSTRAINT "conversations_team_matches_kind" CHECK ((("kind" = 'team'::"text") = ("team_id" IS NOT NULL)))
+);
+
+
+ALTER TABLE "public"."conversations" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."conversations" IS 'A direct message, a chat, a group''s chat or a team''s chat. Holds no name: a chat''s name travels encrypted inside the conversation. Group and team rows are made by a trigger with the group or team; direct messages and chats only by conversation_start_direct() and conversation_start_chat(). epoch and last_seq move only in mls_message_send() and conversation_commit(), under a lock on the row. Who can read one is decided only by conversation_reader().';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."devices" (
+    "id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "credential_key" "bytea" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "devices_credential_key_check" CHECK ((("octet_length"("credential_key") >= 16) AND ("octet_length"("credential_key") <= 1024)))
+);
+
+
+ALTER TABLE "public"."devices" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."devices" IS 'A phone that holds MLS keys for a person: one member of every conversation the person is in. Written only by device_register() and device_remove(); at most five per person. A person reads only their own rows.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."event_calendars" (
@@ -9322,6 +10885,7 @@ CREATE TABLE IF NOT EXISTS "public"."group_settings" (
     "event_reminder_default_days" smallint DEFAULT 1 NOT NULL,
     "supper_club_enabled" boolean DEFAULT false NOT NULL,
     "prayer_team_id" "uuid",
+    "chat_enabled" boolean DEFAULT true NOT NULL,
     CONSTRAINT "group_settings_event_reminder_default_days_check" CHECK (("event_reminder_default_days" = ANY (ARRAY[1, 2, 7]))),
     CONSTRAINT "group_settings_serving_link_mode_check" CHECK (("serving_link_mode" = ANY (ARRAY['signed'::"text", 'login'::"text"])))
 );
@@ -9362,6 +10926,10 @@ COMMENT ON COLUMN "public"."group_settings"."prayer_team_id" IS 'The group''s pr
 
 
 
+COMMENT ON COLUMN "public"."group_settings"."chat_enabled" IS 'The group''s chat switch. A group with no settings row has its chat on.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."groups" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -9389,6 +10957,27 @@ COMMENT ON COLUMN "public"."groups"."is_private" IS 'Hidden from discovery for n
 
 
 COMMENT ON COLUMN "public"."groups"."join_policy" IS 'open: join_group() enrols the caller at once. approval: join_group() files a group_join_requests row for a leader to review. Not consulted while is_private.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."key_packages" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "device_id" "uuid" NOT NULL,
+    "key_package" "bytea" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "claimed_at" timestamp with time zone,
+    "claimed_by" "uuid",
+    "claimed_for_conversation" "uuid",
+    CONSTRAINT "key_packages_claim_matches" CHECK ((("claimed_at" IS NULL) = ("claimed_for_conversation" IS NULL))),
+    CONSTRAINT "key_packages_key_package_check" CHECK ((("octet_length"("key_package") >= 1) AND ("octet_length"("key_package") <= 4096)))
+);
+
+
+ALTER TABLE "public"."key_packages" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."key_packages" IS 'A device''s supply of one-time MLS key packages. Written by key_packages_upload(); handed out once each by key_packages_claim(), only to someone who may post in a conversation the device''s owner can read. No client role reads the table.';
 
 
 
@@ -9443,6 +11032,48 @@ ALTER TABLE "public"."member_without_account_adds" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."member_without_account_adds" IS 'One row while a leader is adding a member without an account: written by the leader under RLS, then matched by id and deleted by handle_new_user() when the server creates the auth user. Normally empty.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."mls_message_senders" (
+    "message_id" "uuid" NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "profile_id" "uuid" NOT NULL
+);
+
+
+ALTER TABLE "public"."mls_message_senders" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."mls_message_senders" IS 'Who sent each application message and proposal, kept when the sending device is removed and deleted with the sender''s account. Written by mls_message_send(), read by message_report(). No client role reads or writes it.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."mls_messages" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "seq" bigint NOT NULL,
+    "sender_device_id" "uuid",
+    "content_type" "text" NOT NULL,
+    "epoch" bigint NOT NULL,
+    "ciphertext" "bytea" NOT NULL,
+    "recipient_device_id" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "mls_messages_ciphertext_check" CHECK ((("octet_length"("ciphertext") >= 1) AND ("octet_length"("ciphertext") <= 1048576))),
+    CONSTRAINT "mls_messages_content_type_check" CHECK (("content_type" = ANY (ARRAY['application'::"text", 'commit'::"text", 'welcome'::"text", 'proposal'::"text"]))),
+    CONSTRAINT "mls_messages_epoch_check" CHECK (("epoch" >= 0)),
+    CONSTRAINT "mls_messages_recipient_only_on_welcome" CHECK ((("content_type" = 'welcome'::"text") OR ("recipient_device_id" IS NULL))),
+    CONSTRAINT "mls_messages_seq_check" CHECK (("seq" > 0)),
+    CONSTRAINT "mls_messages_welcome_has_recipient" CHECK ((("content_type" <> 'welcome'::"text") OR ("recipient_device_id" IS NOT NULL)))
+);
+
+
+ALTER TABLE "public"."mls_messages" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."mls_messages" IS 'One MLS message: an application message (text, a reaction, an edit, a delete, a mention, Seen, Typing…, all indistinguishable here), a commit, a welcome or a proposal. ciphertext is opaque to the server. Written only by mls_message_send() and conversation_commit(), which assign seq; no client role inserts, updates or deletes. Kept until its conversation goes. The unique (conversation_id, seq) index serves rows after and before a sequence number.';
 
 
 
@@ -9519,6 +11150,7 @@ CREATE TABLE IF NOT EXISTS "public"."organizations" (
     "timezone" "text" DEFAULT 'America/New_York'::"text" NOT NULL,
     "prayer_request_retention_months" integer,
     "invite_link_policy" "text" DEFAULT 'join'::"text" NOT NULL,
+    "messages_enabled" boolean DEFAULT false NOT NULL,
     CONSTRAINT "organizations_directory_visibility_check" CHECK (("directory_visibility" = ANY (ARRAY['shared_groups'::"text", 'org'::"text"]))),
     CONSTRAINT "organizations_group_creation_policy_check" CHECK (("group_creation_policy" = ANY (ARRAY['open'::"text", 'approval'::"text", 'admins'::"text"]))),
     CONSTRAINT "organizations_invite_link_policy_check" CHECK (("invite_link_policy" = ANY (ARRAY['join'::"text", 'ask_admin'::"text"]))),
@@ -9554,6 +11186,10 @@ COMMENT ON COLUMN "public"."organizations"."prayer_request_retention_months" IS 
 
 
 COMMENT ON COLUMN "public"."organizations"."invite_link_policy" IS 'What a group invite link does for someone without an account: ''join'' emails the setup link at once, ''ask_admin'' waits for a church admin to approve the request. Enforced by group_invite_redeem().';
+
+
+
+COMMENT ON COLUMN "public"."organizations"."messages_enabled" IS 'Church setting Messages. Off by default. Off hides every conversation and refuses every row, in the policies and in the insert trigger on mls_messages.';
 
 
 
@@ -9712,12 +11348,17 @@ CREATE TABLE IF NOT EXISTS "public"."push_devices" (
     "announcements" boolean DEFAULT true NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "messages" boolean DEFAULT true NOT NULL,
     CONSTRAINT "push_devices_expo_push_token_check" CHECK (("expo_push_token" ~ '^Expo(nent)?PushToken\[[^]]{1,200}\]$'::"text")),
     CONSTRAINT "push_devices_platform_check" CHECK (("platform" = ANY (ARRAY['ios'::"text", 'android'::"text"])))
 );
 
 
 ALTER TABLE "public"."push_devices" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."push_devices"."messages" IS 'This phone''s switch for message notifications.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."queued_emails" (
@@ -10074,6 +11715,50 @@ COMMENT ON TABLE "public"."records_refresh_state" IS 'The church records refresh
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."removed_device_sends" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "profile_id" "uuid" NOT NULL,
+    "sent" integer NOT NULL,
+    "removed_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "removed_device_sends_sent_check" CHECK (("sent" > 0))
+);
+
+
+ALTER TABLE "public"."removed_device_sends" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."removed_device_sends" IS 'How many rows a device stored in the minute before it was removed, counted against its owner''s send limit for the next minute. Holds a person, a number and a time: no device, conversation or message. Written by the trigger on devices, read by mls_send_allowed(), and cleared for a person the next time one of their devices is removed. No client role reads or writes it.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."reported_messages" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "message_id" "uuid" NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "reporter_id" "uuid",
+    "sender_profile_id" "uuid",
+    "reported_text" "text" NOT NULL,
+    "note" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "resolved_at" timestamp with time zone,
+    "resolved_by" "uuid",
+    "resolution" "text",
+    CONSTRAINT "reported_messages_note_check" CHECK (("char_length"("note") <= 1000)),
+    CONSTRAINT "reported_messages_reported_text_check" CHECK ((("char_length"("reported_text") >= 1) AND ("char_length"("reported_text") <= 4000))),
+    CONSTRAINT "reported_messages_resolution_check" CHECK (("resolution" = 'dismissed'::"text")),
+    CONSTRAINT "reported_messages_resolution_matches" CHECK ((("resolved_at" IS NULL) = ("resolution" IS NULL)))
+);
+
+
+ALTER TABLE "public"."reported_messages" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."reported_messages" IS 'A report on a message, and the only place message text is stored readable: reported_text is the copy the reporter''s phone sent. Written only by message_report() and report_dismiss(). Read by the reporter, by church admins, and by the group''s leaders when the message is in a group chat.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."role_changes" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -10264,6 +11949,24 @@ CREATE TABLE IF NOT EXISTS "public"."site_settings" (
 
 
 ALTER TABLE "public"."site_settings" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."storage_cleanup_pending" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "bucket" "text" NOT NULL,
+    "object_key" "text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "storage_cleanup_pending_bucket_check" CHECK (("bucket" = 'message-photos'::"text")),
+    CONSTRAINT "storage_cleanup_pending_key_in_org" CHECK (("object_key" ~~ (("org_id")::"text" || '/%'::"text")))
+);
+
+
+ALTER TABLE "public"."storage_cleanup_pending" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."storage_cleanup_pending" IS 'A stored file nobody can use any more, waiting to be removed from Storage. Written by delete_person() and by the trigger that runs when a conversation is deleted; a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone or replaced by a newer one. Service role only.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."supper_contributions" (
@@ -10688,6 +12391,7 @@ CREATE TABLE IF NOT EXISTS "public"."teams" (
     "is_serving_role" boolean DEFAULT false NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "group_id" "uuid" NOT NULL,
+    "chat_enabled" boolean DEFAULT true NOT NULL,
     CONSTRAINT "teams_name_not_blank" CHECK (("btrim"("name") <> ''::"text"))
 );
 
@@ -10700,6 +12404,10 @@ COMMENT ON TABLE "public"."teams" IS 'A team inside one group (greeters, prayer 
 
 
 COMMENT ON COLUMN "public"."teams"."group_id" IS 'The group this team belongs to. Required: a team never exists outside a group.';
+
+
+
+COMMENT ON COLUMN "public"."teams"."chat_enabled" IS 'The team''s chat switch. A team lead sets it through team_chat_set(), since the update policy on teams admits no team lead.';
 
 
 
@@ -10781,6 +12489,11 @@ ALTER TABLE ONLY "public"."announcements"
 
 
 
+ALTER TABLE ONLY "public"."blocked_people"
+    ADD CONSTRAINT "blocked_people_pkey" PRIMARY KEY ("blocker_id", "blocked_id");
+
+
+
 ALTER TABLE ONLY "public"."calendar_subscription_tokens"
     ADD CONSTRAINT "calendar_subscription_tokens_pkey" PRIMARY KEY ("id");
 
@@ -10803,6 +12516,36 @@ ALTER TABLE ONLY "public"."class_teachers"
 
 ALTER TABLE ONLY "public"."class_teachers"
     ADD CONSTRAINT "class_teachers_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."conversation_members"
+    ADD CONSTRAINT "conversation_members_pkey" PRIMARY KEY ("conversation_id", "profile_id");
+
+
+
+ALTER TABLE ONLY "public"."conversation_pending_changes"
+    ADD CONSTRAINT "conversation_pending_changes_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."devices"
+    ADD CONSTRAINT "devices_id_org_unique" UNIQUE ("id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."devices"
+    ADD CONSTRAINT "devices_pkey" PRIMARY KEY ("id");
 
 
 
@@ -11006,6 +12749,11 @@ ALTER TABLE ONLY "public"."groups"
 
 
 
+ALTER TABLE ONLY "public"."key_packages"
+    ADD CONSTRAINT "key_packages_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."lecture_series"
     ADD CONSTRAINT "lecture_series_id_org_group_unique" UNIQUE ("id", "org_id", "group_id");
 
@@ -11038,6 +12786,26 @@ ALTER TABLE ONLY "public"."member_account_requests"
 
 ALTER TABLE ONLY "public"."member_without_account_adds"
     ADD CONSTRAINT "member_without_account_adds_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."mls_message_senders"
+    ADD CONSTRAINT "mls_message_senders_pkey" PRIMARY KEY ("message_id");
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_conversation_seq_unique" UNIQUE ("conversation_id", "seq");
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_id_conversation_org_unique" UNIQUE ("id", "conversation_id", "org_id");
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_pkey" PRIMARY KEY ("id");
 
 
 
@@ -11246,6 +13014,21 @@ ALTER TABLE ONLY "public"."records_refresh_state"
 
 
 
+ALTER TABLE ONLY "public"."removed_device_sends"
+    ADD CONSTRAINT "removed_device_sends_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_once_per_reporter" UNIQUE ("message_id", "reporter_id");
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."role_changes"
     ADD CONSTRAINT "role_changes_pkey" PRIMARY KEY ("id");
 
@@ -11308,6 +13091,16 @@ ALTER TABLE ONLY "public"."serving_team_settings"
 
 ALTER TABLE ONLY "public"."site_settings"
     ADD CONSTRAINT "site_settings_pkey" PRIMARY KEY ("org_id", "key");
+
+
+
+ALTER TABLE ONLY "public"."storage_cleanup_pending"
+    ADD CONSTRAINT "storage_cleanup_pending_key_unique" UNIQUE ("bucket", "object_key");
+
+
+
+ALTER TABLE ONLY "public"."storage_cleanup_pending"
+    ADD CONSTRAINT "storage_cleanup_pending_pkey" PRIMARY KEY ("id");
 
 
 
@@ -11537,11 +13330,63 @@ CREATE INDEX "announcements_org_id_idx" ON "public"."announcements" USING "btree
 
 
 
+CREATE INDEX "blocked_people_blocked_idx" ON "public"."blocked_people" USING "btree" ("blocked_id", "org_id");
+
+
+
+CREATE INDEX "blocked_people_org_id_idx" ON "public"."blocked_people" USING "btree" ("org_id");
+
+
+
 CREATE INDEX "calendar_subscription_tokens_org_id_idx" ON "public"."calendar_subscription_tokens" USING "btree" ("org_id");
 
 
 
 CREATE INDEX "class_teachers_group_id_idx" ON "public"."class_teachers" USING "btree" ("group_id");
+
+
+
+CREATE INDEX "conversation_members_added_by_idx" ON "public"."conversation_members" USING "btree" ("added_by") WHERE ("added_by" IS NOT NULL);
+
+
+
+CREATE INDEX "conversation_members_org_id_idx" ON "public"."conversation_members" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "conversation_members_profile_idx" ON "public"."conversation_members" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "conversation_pending_changes_conversation_idx" ON "public"."conversation_pending_changes" USING "btree" ("conversation_id", "created_at");
+
+
+
+CREATE INDEX "conversation_pending_changes_org_id_idx" ON "public"."conversation_pending_changes" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "conversations_created_by_idx" ON "public"."conversations" USING "btree" ("created_by") WHERE ("created_by" IS NOT NULL);
+
+
+
+CREATE UNIQUE INDEX "conversations_direct_unique" ON "public"."conversations" USING "btree" ("org_id", "direct_key") WHERE ("kind" = 'direct'::"text");
+
+
+
+CREATE UNIQUE INDEX "conversations_group_unique" ON "public"."conversations" USING "btree" ("org_id", "group_id") WHERE ("kind" = 'group'::"text");
+
+
+
+CREATE UNIQUE INDEX "conversations_team_unique" ON "public"."conversations" USING "btree" ("org_id", "team_id") WHERE ("kind" = 'team'::"text");
+
+
+
+CREATE INDEX "devices_org_id_idx" ON "public"."devices" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "devices_profile_idx" ON "public"."devices" USING "btree" ("profile_id", "org_id");
 
 
 
@@ -11709,6 +13554,22 @@ CREATE INDEX "groups_org_id_idx" ON "public"."groups" USING "btree" ("org_id");
 
 
 
+CREATE INDEX "key_packages_claimed_by_idx" ON "public"."key_packages" USING "btree" ("claimed_by", "claimed_at") WHERE ("claimed_by" IS NOT NULL);
+
+
+
+CREATE UNIQUE INDEX "key_packages_device_package_unique" ON "public"."key_packages" USING "btree" ("device_id", "org_id", "sha256"("key_package"));
+
+
+
+CREATE INDEX "key_packages_org_id_idx" ON "public"."key_packages" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "key_packages_unclaimed_idx" ON "public"."key_packages" USING "btree" ("device_id", "created_at") WHERE ("claimed_at" IS NULL);
+
+
+
 CREATE INDEX "lecture_series_group_id_idx" ON "public"."lecture_series" USING "btree" ("group_id");
 
 
@@ -11766,6 +13627,26 @@ CREATE INDEX "member_without_account_adds_group_id_idx" ON "public"."member_with
 
 
 CREATE INDEX "member_without_account_adds_org_id_idx" ON "public"."member_without_account_adds" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "mls_message_senders_org_id_idx" ON "public"."mls_message_senders" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "mls_message_senders_profile_idx" ON "public"."mls_message_senders" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "mls_messages_org_id_idx" ON "public"."mls_messages" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "mls_messages_recipient_device_idx" ON "public"."mls_messages" USING "btree" ("recipient_device_id") WHERE ("recipient_device_id" IS NOT NULL);
+
+
+
+CREATE INDEX "mls_messages_sender_recent_idx" ON "public"."mls_messages" USING "btree" ("sender_device_id", "created_at") WHERE ("content_type" <> 'welcome'::"text");
 
 
 
@@ -11949,6 +13830,34 @@ CREATE INDEX "records_person_state_profile_id_idx" ON "public"."records_person_s
 
 
 
+CREATE INDEX "removed_device_sends_org_id_idx" ON "public"."removed_device_sends" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "removed_device_sends_profile_idx" ON "public"."removed_device_sends" USING "btree" ("profile_id", "org_id", "removed_at");
+
+
+
+CREATE INDEX "reported_messages_conversation_idx" ON "public"."reported_messages" USING "btree" ("conversation_id");
+
+
+
+CREATE INDEX "reported_messages_open_idx" ON "public"."reported_messages" USING "btree" ("org_id", "created_at" DESC) WHERE ("resolved_at" IS NULL);
+
+
+
+CREATE INDEX "reported_messages_reporter_idx" ON "public"."reported_messages" USING "btree" ("reporter_id") WHERE ("reporter_id" IS NOT NULL);
+
+
+
+CREATE INDEX "reported_messages_resolved_by_idx" ON "public"."reported_messages" USING "btree" ("resolved_by") WHERE ("resolved_by" IS NOT NULL);
+
+
+
+CREATE INDEX "reported_messages_sender_idx" ON "public"."reported_messages" USING "btree" ("sender_profile_id") WHERE ("sender_profile_id" IS NOT NULL);
+
+
+
 CREATE INDEX "role_changes_actor_id_idx" ON "public"."role_changes" USING "btree" ("actor_id");
 
 
@@ -12006,6 +13915,10 @@ CREATE INDEX "serving_signups_service_date_idx" ON "public"."serving_signups" US
 
 
 CREATE INDEX "serving_team_settings_org_id_idx" ON "public"."serving_team_settings" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "storage_cleanup_pending_org_idx" ON "public"."storage_cleanup_pending" USING "btree" ("org_id", "bucket", "created_at");
 
 
 
@@ -12244,6 +14157,26 @@ CREATE OR REPLACE TRIGGER "announcement_comments_mark_edited" BEFORE UPDATE ON "
 
 
 
+CREATE OR REPLACE TRIGGER "conversation_members_clamp_read_point" BEFORE INSERT OR UPDATE OF "last_read_seq" ON "public"."conversation_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_members_clamp_read_point"();
+
+
+
+CREATE OR REPLACE TRIGGER "conversation_members_conversation_change" AFTER INSERT OR DELETE OR UPDATE OF "left_at" ON "public"."conversation_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_membership_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "conversations_queue_photo_cleanup" BEFORE DELETE ON "public"."conversations" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_queue_photo_cleanup"();
+
+
+
+CREATE OR REPLACE TRIGGER "devices_conversation_change" AFTER INSERT OR DELETE ON "public"."devices" FOR EACH ROW EXECUTE FUNCTION "public"."device_changed"();
+
+
+
+CREATE OR REPLACE TRIGGER "devices_keep_send_count" BEFORE DELETE ON "public"."devices" FOR EACH ROW EXECUTE FUNCTION "public"."device_keep_send_count"();
+
+
+
 CREATE OR REPLACE TRIGGER "family_invites_member_without_account_email_lock" BEFORE INSERT OR UPDATE OF "invite_email" ON "public"."family_invites" FOR EACH ROW EXECUTE FUNCTION "public"."member_without_account_email_lock"();
 
 
@@ -12284,6 +14217,10 @@ CREATE OR REPLACE TRIGGER "group_member_permissions_role_change" AFTER INSERT OR
 
 
 
+CREATE OR REPLACE TRIGGER "group_members_conversation_change" AFTER INSERT OR DELETE OR UPDATE OF "group_id", "profile_id" ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_membership_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "group_members_keep_a_leader" BEFORE DELETE OR UPDATE ON "public"."group_members" FOR EACH ROW EXECUTE FUNCTION "public"."group_members_keep_a_leader"();
 
 
@@ -12308,11 +14245,23 @@ CREATE OR REPLACE TRIGGER "group_settings_role_change" AFTER INSERT OR DELETE OR
 
 
 
+CREATE OR REPLACE TRIGGER "groups_conversation" AFTER INSERT ON "public"."groups" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_for_group_or_team"();
+
+
+
 CREATE OR REPLACE TRIGGER "groups_text_length_check" BEFORE INSERT OR UPDATE OF "name", "description" ON "public"."groups" FOR EACH ROW EXECUTE FUNCTION "public"."group_text_length_check"();
 
 
 
 CREATE OR REPLACE TRIGGER "groups_touch_updated_at" BEFORE UPDATE ON "public"."groups" FOR EACH ROW EXECUTE FUNCTION "public"."touch_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "mls_messages_before_insert" BEFORE INSERT ON "public"."mls_messages" FOR EACH ROW EXECUTE FUNCTION "public"."mls_messages_before_insert"();
+
+
+
+CREATE OR REPLACE TRIGGER "mls_messages_broadcast" AFTER INSERT ON "public"."mls_messages" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."mls_messages_broadcast"();
 
 
 
@@ -12500,6 +14449,10 @@ CREATE OR REPLACE TRIGGER "suppers_guard" BEFORE UPDATE ON "public"."suppers" FO
 
 
 
+CREATE OR REPLACE TRIGGER "team_members_conversation_change" AFTER INSERT OR DELETE OR UPDATE OF "team_id", "profile_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_membership_changed"();
+
+
+
 CREATE OR REPLACE TRIGGER "team_members_require_group_membership" BEFORE INSERT OR UPDATE OF "team_id", "profile_id", "org_id" ON "public"."team_members" FOR EACH ROW EXECUTE FUNCTION "public"."team_member_requires_group_membership"();
 
 
@@ -12521,6 +14474,10 @@ CREATE OR REPLACE TRIGGER "team_permissions_role_change_insert" AFTER INSERT ON 
 
 
 CREATE OR REPLACE TRIGGER "team_permissions_role_change_update" AFTER UPDATE ON "public"."team_permissions" REFERENCING OLD TABLE AS "changed_old" NEW TABLE AS "changed_new" FOR EACH STATEMENT EXECUTE FUNCTION "public"."role_change_on_team_permission"();
+
+
+
+CREATE OR REPLACE TRIGGER "teams_conversation" AFTER INSERT ON "public"."teams" FOR EACH ROW EXECUTE FUNCTION "public"."conversation_for_group_or_team"();
 
 
 
@@ -12645,6 +14602,21 @@ ALTER TABLE ONLY "public"."announcements"
 
 
 
+ALTER TABLE ONLY "public"."blocked_people"
+    ADD CONSTRAINT "blocked_people_blocked_fkey" FOREIGN KEY ("blocked_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."blocked_people"
+    ADD CONSTRAINT "blocked_people_blocker_fkey" FOREIGN KEY ("blocker_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."blocked_people"
+    ADD CONSTRAINT "blocked_people_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."calendar_subscription_tokens"
     ADD CONSTRAINT "calendar_subscription_tokens_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
@@ -12667,6 +14639,66 @@ ALTER TABLE ONLY "public"."class_teachers"
 
 ALTER TABLE ONLY "public"."class_teachers"
     ADD CONSTRAINT "class_teachers_profile_id_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversation_members"
+    ADD CONSTRAINT "conversation_members_added_by_fkey" FOREIGN KEY ("added_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("added_by");
+
+
+
+ALTER TABLE ONLY "public"."conversation_members"
+    ADD CONSTRAINT "conversation_members_conversation_fkey" FOREIGN KEY ("conversation_id", "org_id") REFERENCES "public"."conversations"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversation_members"
+    ADD CONSTRAINT "conversation_members_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversation_members"
+    ADD CONSTRAINT "conversation_members_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversation_pending_changes"
+    ADD CONSTRAINT "conversation_pending_changes_conversation_fkey" FOREIGN KEY ("conversation_id", "org_id") REFERENCES "public"."conversations"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversation_pending_changes"
+    ADD CONSTRAINT "conversation_pending_changes_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_created_by_fkey" FOREIGN KEY ("created_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("created_by");
+
+
+
+ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_group_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."conversations"
+    ADD CONSTRAINT "conversations_team_fkey" FOREIGN KEY ("team_id", "org_id") REFERENCES "public"."teams"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."devices"
+    ADD CONSTRAINT "devices_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."devices"
+    ADD CONSTRAINT "devices_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
 
 
 
@@ -13000,6 +15032,21 @@ ALTER TABLE ONLY "public"."groups"
 
 
 
+ALTER TABLE ONLY "public"."key_packages"
+    ADD CONSTRAINT "key_packages_claimed_by_fkey" FOREIGN KEY ("claimed_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("claimed_by");
+
+
+
+ALTER TABLE ONLY "public"."key_packages"
+    ADD CONSTRAINT "key_packages_device_fkey" FOREIGN KEY ("device_id", "org_id") REFERENCES "public"."devices"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."key_packages"
+    ADD CONSTRAINT "key_packages_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."lecture_series"
     ADD CONSTRAINT "lecture_series_group_id_fkey" FOREIGN KEY ("group_id", "org_id") REFERENCES "public"."groups"("id", "org_id") ON DELETE CASCADE;
 
@@ -13067,6 +15114,41 @@ ALTER TABLE ONLY "public"."member_without_account_adds"
 
 ALTER TABLE ONLY "public"."member_without_account_adds"
     ADD CONSTRAINT "member_without_account_adds_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_message_senders"
+    ADD CONSTRAINT "mls_message_senders_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_message_senders"
+    ADD CONSTRAINT "mls_message_senders_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_message_senders"
+    ADD CONSTRAINT "mls_message_senders_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_conversation_fkey" FOREIGN KEY ("conversation_id", "org_id") REFERENCES "public"."conversations"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_recipient_device_fkey" FOREIGN KEY ("recipient_device_id", "org_id") REFERENCES "public"."devices"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."mls_messages"
+    ADD CONSTRAINT "mls_messages_sender_device_fkey" FOREIGN KEY ("sender_device_id", "org_id") REFERENCES "public"."devices"("id", "org_id") ON DELETE SET NULL ("sender_device_id");
 
 
 
@@ -13355,6 +15437,41 @@ ALTER TABLE ONLY "public"."records_refresh_state"
 
 
 
+ALTER TABLE ONLY "public"."removed_device_sends"
+    ADD CONSTRAINT "removed_device_sends_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."removed_device_sends"
+    ADD CONSTRAINT "removed_device_sends_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_reporter_fkey" FOREIGN KEY ("reporter_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("reporter_id");
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_resolved_by_fkey" FOREIGN KEY ("resolved_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("resolved_by");
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_sender_fkey" FOREIGN KEY ("sender_profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("sender_profile_id");
+
+
+
 ALTER TABLE ONLY "public"."role_changes"
     ADD CONSTRAINT "role_changes_actor_id_fkey" FOREIGN KEY ("actor_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("actor_id");
 
@@ -13492,6 +15609,11 @@ ALTER TABLE ONLY "public"."site_settings"
 
 ALTER TABLE ONLY "public"."site_settings"
     ADD CONSTRAINT "site_settings_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."storage_cleanup_pending"
+    ADD CONSTRAINT "storage_cleanup_pending_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
 
 
@@ -14441,6 +16563,48 @@ CREATE POLICY "Party or managers write unavailable dates" ON "public"."supper_pa
 
 
 
+CREATE POLICY "People can add their own row to a conversation they can read" ON "public"."conversation_members" FOR INSERT TO "authenticated" WITH CHECK ((("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND ( SELECT "public"."can_read_conversation"("conversation_members"."conversation_id") AS "can_read_conversation")));
+
+
+
+CREATE POLICY "People can block someone" ON "public"."blocked_people" FOR INSERT TO "authenticated" WITH CHECK (("blocker_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "People can change their own read point and mute" ON "public"."conversation_members" FOR UPDATE TO "authenticated" USING ((("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND ( SELECT "public"."can_read_conversation"("conversation_members"."conversation_id") AS "can_read_conversation"))) WITH CHECK ((("profile_id" = ( SELECT "auth"."uid"() AS "uid")) AND ( SELECT "public"."can_read_conversation"("conversation_members"."conversation_id") AS "can_read_conversation")));
+
+
+
+CREATE POLICY "People can unblock someone" ON "public"."blocked_people" FOR DELETE TO "authenticated" USING (("blocker_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "People can view their own conversation row" ON "public"."conversation_members" FOR SELECT TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "People can view their own devices" ON "public"."devices" FOR SELECT TO "authenticated" USING (("profile_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "People can view who they blocked" ON "public"."blocked_people" FOR SELECT TO "authenticated" USING (("blocker_id" = ( SELECT "auth"."uid"() AS "uid")));
+
+
+
+CREATE POLICY "People in a conversation can view it" ON "public"."conversations" FOR SELECT TO "authenticated" USING (( SELECT "public"."can_read_conversation"("conversations"."id") AS "can_read_conversation"));
+
+
+
+CREATE POLICY "People in a conversation can view its pending changes" ON "public"."conversation_pending_changes" FOR SELECT TO "authenticated" USING (( SELECT "public"."can_read_conversation"("conversation_pending_changes"."conversation_id") AS "can_read_conversation"));
+
+
+
+CREATE POLICY "People in a conversation can view its rows" ON "public"."mls_messages" FOR SELECT TO "authenticated" USING ((( SELECT "public"."can_read_conversation"("mls_messages"."conversation_id") AS "can_read_conversation") AND (("content_type" <> 'welcome'::"text") OR ("recipient_device_id" IN ( SELECT "d"."id"
+   FROM "public"."devices" "d"
+  WHERE ("d"."profile_id" = ( SELECT "auth"."uid"() AS "uid")))))));
+
+
+
 CREATE POLICY "People read the value sources of details they edit" ON "public"."records_field_values" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (("profile_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."is_admin"() AS "is_admin") OR (EXISTS ( SELECT 1
    FROM "public"."profiles" "p"
   WHERE (("p"."id" = "records_field_values"."profile_id") AND ("p"."org_id" = "records_field_values"."org_id") AND ("p"."family_id" IS NOT NULL) AND ("p"."family_id" = ( SELECT "public"."current_family_id"() AS "current_family_id")) AND (("records_field_values"."field" = 'anniversary'::"text") OR ( SELECT "public"."is_household_manager"() AS "is_household_manager"))))))));
@@ -14488,6 +16652,10 @@ CREATE POLICY "Readers of an announcement read its reactions" ON "public"."annou
 CREATE POLICY "Replies read with their supper" ON "public"."supper_replies" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND (EXISTS ( SELECT 1
    FROM "public"."suppers" "d"
   WHERE ("d"."id" = "supper_replies"."supper_id")))));
+
+
+
+CREATE POLICY "Reporters, church admins and group leaders can view reports" ON "public"."reported_messages" FOR SELECT TO "authenticated" USING ((("reporter_id" = ( SELECT "auth"."uid"() AS "uid")) OR ( SELECT "public"."can_review_reports"("reported_messages"."conversation_id") AS "can_review_reports")));
 
 
 
@@ -14614,10 +16782,25 @@ ALTER TABLE "public"."announcement_reactions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."announcements" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."blocked_people" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."calendar_subscription_tokens" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."class_teachers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."conversation_members" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."conversation_pending_changes" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."conversations" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."devices" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."event_calendars" ENABLE ROW LEVEL SECURITY;
@@ -14680,6 +16863,9 @@ ALTER TABLE "public"."group_settings" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."groups" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."key_packages" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."lecture_series" ENABLE ROW LEVEL SECURITY;
 
 
@@ -14690,6 +16876,12 @@ ALTER TABLE "public"."member_account_requests" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."member_without_account_adds" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."mls_message_senders" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."mls_messages" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "org isolation" ON "public"."about_page" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
@@ -14720,11 +16912,31 @@ CREATE POLICY "org isolation" ON "public"."announcements" AS RESTRICTIVE TO "aut
 
 
 
+CREATE POLICY "org isolation" ON "public"."blocked_people" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."calendar_subscription_tokens" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
 CREATE POLICY "org isolation" ON "public"."class_teachers" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."conversation_members" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."conversation_pending_changes" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."conversations" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."devices" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -14808,6 +17020,10 @@ CREATE POLICY "org isolation" ON "public"."groups" AS RESTRICTIVE TO "authentica
 
 
 
+CREATE POLICY "org isolation" ON "public"."key_packages" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."lecture_series" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -14821,6 +17037,14 @@ CREATE POLICY "org isolation" ON "public"."member_account_requests" AS RESTRICTI
 
 
 CREATE POLICY "org isolation" ON "public"."member_without_account_adds" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."mls_message_senders" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."mls_messages" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -14936,6 +17160,14 @@ CREATE POLICY "org isolation" ON "public"."records_refresh_state" AS RESTRICTIVE
 
 
 
+CREATE POLICY "org isolation" ON "public"."removed_device_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."reported_messages" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."role_changes" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -14969,6 +17201,10 @@ CREATE POLICY "org isolation" ON "public"."serving_team_settings" AS RESTRICTIVE
 
 
 CREATE POLICY "org isolation" ON "public"."site_settings" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."storage_cleanup_pending" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -15143,6 +17379,12 @@ ALTER TABLE "public"."records_person_state" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."records_refresh_state" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."removed_device_sends" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."reported_messages" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."role_changes" ENABLE ROW LEVEL SECURITY;
 
 
@@ -15168,6 +17410,9 @@ ALTER TABLE "public"."serving_team_settings" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."site_settings" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."storage_cleanup_pending" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."supper_contributions" ENABLE ROW LEVEL SECURITY;
@@ -15271,6 +17516,102 @@ GRANT ALL ON FUNCTION "public"."can_moderate_prayer_request"("_request_id" "uuid
 
 
 
+REVOKE ALL ON FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_post_conversation"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_read_conversation"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_review_reports"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uuid", "_member_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_for_group_or_team"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_for_group_or_team"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."conversation_id_or_null"("_text" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."conversation_id_or_null"("_text" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_id_or_null"("_text" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_leave"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_leave"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_leave"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_list"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_list"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_list"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_members_clamp_read_point"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_members_clamp_read_point"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_membership_changed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_membership_changed"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_people"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_people"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_people"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_queue_photo_cleanup"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_queue_photo_cleanup"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_reader"("_conversation_id" "uuid", "_profile_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_readers"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_readers"("_conversation_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_start_chat"("_member_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_start_chat"("_member_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_start_chat"("_member_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_start_direct"("_other" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_start_direct"("_other" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_start_direct"("_other" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."create_own_household"("_family_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_own_household"("_family_name" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."create_own_household"("_family_name" "text") TO "service_role";
@@ -15285,6 +17626,28 @@ GRANT ALL ON FUNCTION "public"."current_family_id"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."device_changed"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."device_changed"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."device_keep_send_count"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."device_keep_send_count"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."device_register"("_device_id" "uuid", "_credential_key" "bytea") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."device_register"("_device_id" "uuid", "_credential_key" "bytea") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."device_register"("_device_id" "uuid", "_credential_key" "bytea") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."device_remove"("_device_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."device_remove"("_device_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."device_remove"("_device_id" "uuid") TO "service_role";
 
 
 
@@ -15538,6 +17901,24 @@ REVOKE ALL ON FUNCTION "public"."join_group_apply"("_group_id" "uuid", "_actor_i
 
 
 
+REVOKE ALL ON FUNCTION "public"."key_packages_claim"("_conversation_id" "uuid", "_profile_id" "uuid", "_device_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."key_packages_claim"("_conversation_id" "uuid", "_profile_id" "uuid", "_device_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."key_packages_claim"("_conversation_id" "uuid", "_profile_id" "uuid", "_device_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."member_account_invite_arm"("_request_id" "uuid", "_org_id" "uuid", "_token_hash" "text") TO "service_role";
 
@@ -15627,6 +18008,54 @@ GRANT ALL ON FUNCTION "public"."member_without_account_link_preview"("_token_has
 REVOKE ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id" "uuid", "_profile_id" "uuid", "_account_id" "uuid", "_token_hash" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."messageable_people"("_me" "uuid", "_org" "uuid", "_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."messages_caller_org"("_require_on" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."messages_caller_org"("_require_on" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_messages_before_insert"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_messages_before_insert"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_messages_broadcast"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_messages_broadcast"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_send_allowed"("_org" "uuid", "_me" "uuid", "_device_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_send_allowed"("_org" "uuid", "_me" "uuid", "_device_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_send_lock"("_org" "uuid", "_me" "uuid", "_device_ids" "uuid"[]) TO "service_role";
 
 
 
@@ -15959,6 +18388,12 @@ GRANT ALL ON FUNCTION "public"."register_push_device"("p_token" "text", "p_platf
 
 
 
+REVOKE ALL ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) TO "service_role";
@@ -16070,6 +18505,11 @@ GRANT ALL ON FUNCTION "public"."shares_group_with"("_profile_id" "uuid") TO "ser
 REVOKE ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") TO "service_role";
 
 
 
@@ -16222,6 +18662,12 @@ GRANT ALL ON FUNCTION "public"."suppers_guard"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."team_chat_set"("_team_id" "uuid", "_on" boolean) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."team_member_requires_group_membership"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."team_member_requires_group_membership"() TO "service_role";
 
@@ -16334,6 +18780,19 @@ GRANT ALL ON TABLE "public"."announcements" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."blocked_people" TO "service_role";
+GRANT SELECT,DELETE ON TABLE "public"."blocked_people" TO "authenticated";
+
+
+
+GRANT INSERT("blocker_id") ON TABLE "public"."blocked_people" TO "authenticated";
+
+
+
+GRANT INSERT("blocked_id") ON TABLE "public"."blocked_people" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."calendar_subscription_tokens" TO "anon";
 GRANT ALL ON TABLE "public"."calendar_subscription_tokens" TO "authenticated";
 GRANT ALL ON TABLE "public"."calendar_subscription_tokens" TO "service_role";
@@ -16343,6 +18802,42 @@ GRANT ALL ON TABLE "public"."calendar_subscription_tokens" TO "service_role";
 GRANT ALL ON TABLE "public"."class_teachers" TO "anon";
 GRANT ALL ON TABLE "public"."class_teachers" TO "authenticated";
 GRANT ALL ON TABLE "public"."class_teachers" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."conversation_members" TO "service_role";
+GRANT SELECT ON TABLE "public"."conversation_members" TO "authenticated";
+
+
+
+GRANT INSERT("conversation_id") ON TABLE "public"."conversation_members" TO "authenticated";
+
+
+
+GRANT INSERT("profile_id") ON TABLE "public"."conversation_members" TO "authenticated";
+
+
+
+GRANT INSERT("last_read_seq"),UPDATE("last_read_seq") ON TABLE "public"."conversation_members" TO "authenticated";
+
+
+
+GRANT INSERT("muted"),UPDATE("muted") ON TABLE "public"."conversation_members" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."conversation_pending_changes" TO "service_role";
+GRANT SELECT ON TABLE "public"."conversation_pending_changes" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."conversations" TO "service_role";
+GRANT SELECT ON TABLE "public"."conversations" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."devices" TO "service_role";
+GRANT SELECT ON TABLE "public"."devices" TO "authenticated";
 
 
 
@@ -16693,6 +19188,10 @@ GRANT ALL ON TABLE "public"."groups" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."key_packages" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."lecture_series" TO "anon";
 GRANT ALL ON TABLE "public"."lecture_series" TO "authenticated";
 GRANT ALL ON TABLE "public"."lecture_series" TO "service_role";
@@ -16707,6 +19206,15 @@ GRANT ALL ON TABLE "public"."lectures" TO "service_role";
 
 GRANT ALL ON TABLE "public"."member_without_account_adds" TO "service_role";
 GRANT SELECT,INSERT,DELETE ON TABLE "public"."member_without_account_adds" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."mls_message_senders" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."mls_messages" TO "service_role";
+GRANT SELECT ON TABLE "public"."mls_messages" TO "authenticated";
 
 
 
@@ -16772,6 +19280,10 @@ GRANT SELECT("prayer_request_retention_months"),UPDATE("prayer_request_retention
 
 
 GRANT SELECT("invite_link_policy"),UPDATE("invite_link_policy") ON TABLE "public"."organizations" TO "authenticated";
+
+
+
+GRANT SELECT("messages_enabled"),UPDATE("messages_enabled") ON TABLE "public"."organizations" TO "authenticated";
 
 
 
@@ -16880,6 +19392,10 @@ GRANT UPDATE("event_reminders") ON TABLE "public"."push_devices" TO "authenticat
 
 
 GRANT UPDATE("announcements") ON TABLE "public"."push_devices" TO "authenticated";
+
+
+
+GRANT UPDATE("messages") ON TABLE "public"."push_devices" TO "authenticated";
 
 
 
@@ -17053,6 +19569,15 @@ GRANT ALL ON TABLE "public"."records_refresh_state" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."removed_device_sends" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."reported_messages" TO "service_role";
+GRANT SELECT ON TABLE "public"."reported_messages" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."role_changes" TO "service_role";
 GRANT SELECT ON TABLE "public"."role_changes" TO "authenticated";
 
@@ -17099,6 +19624,10 @@ GRANT ALL ON TABLE "public"."serving_team_settings" TO "service_role";
 GRANT ALL ON TABLE "public"."site_settings" TO "anon";
 GRANT ALL ON TABLE "public"."site_settings" TO "authenticated";
 GRANT ALL ON TABLE "public"."site_settings" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."storage_cleanup_pending" TO "service_role";
 
 
 
