@@ -3,7 +3,9 @@ title: iPhone app
 description: Where each area of the iPhone app is, how a new build reaches TestFlight, and how testers install it.
 sources:
   - "mobile/eas.json"
-  - "mobile/src/app/(member)/g/[groupId]/prayer/**"
+  - "mobile/src/app/(member)/g/[groupId]/group/prayer/**"
+  - "mobile/src/app/(member)/g/[groupId]/messages/**"
+  - "mobile/src/screens/messages/**"
   - "mobile/src/screens/PrayerActions.tsx"
   - "mobile/app.config.ts"
   - "mobile/src/app/+native-intent.tsx"
@@ -87,7 +89,7 @@ The iPhone app is in testing with a closed group through TestFlight, Apple's app
 
 ## Where things are
 
-The app has five tabs at the bottom, the same for everyone: **Home**, **Calendar**, **Prayer**, **Directory** and **Group**.
+The app has tabs at the bottom, the same for everyone in a church: **Home**, **Calendar**, **Messages**, **Directory** and **Group**. **Messages** shows once a church admin has turned Messages on for the church; until then there are four tabs.
 
 The top of each tab's first screen is the same:
 
@@ -137,9 +139,20 @@ A leader of the group, or someone the leader has given **Manage calendar**, adds
 
 Members get the same event reminders whichever one the change was made in. Changing an event sends no email or notification of its own, in the app or on the web.
 
+### Messages
+
+**Messages** lists every direct message and chat you are in, from all of your groups, newest first; it doesn't change when you switch groups. **New message** at the top starts a direct message with one person, or a chat with several people and a name. A person's page in the Directory has **Message**.
+
+- A conversation opens at the first message you haven't read, with older messages loaded from the phone as you scroll up. "Messages are end-to-end encrypted" shows once at its top.
+- Press and hold a message for six emoji and **+**, and on your own message **Edit** and **Delete**.
+- **Sending…**, **Not sent. Tap to try again**, **Seen** in a direct message, and **Typing…** show what is happening to a message.
+- A message to someone whose phone hasn't opened Messages waits on your phone, and is sent the next time your app is open after theirs has.
+
+The first time Messages opens, the app makes this phone's encryption keys and registers the phone; it asks nothing. Opened messages are kept on the phone only, left out of backups, and deleted on sign-out. See [Messages](/docs/use/messages).
+
 ### Prayer
 
-**Prayer** shows the group's requests, newest first, with **All**, **My requests** and **Answered**. **Search requests…** in the header finds a request by its text or by the name on it, as on the web.
+**Prayer** is the first row of the **Group** tab, with the number of open requests posted in the last 14 days. It shows the group's requests, newest first, with **All**, **My requests** and **Answered**. **Search requests…** in the header finds a request by its text or by the name on it, as on the web.
 
 - **What can we pray with you about?** opens **Share a request**. When the group has a prayer team, **Share with** offers **Whole group** or the team by its name. A request for the prayer team always shows your name, so **Share anonymously** is off for it.
 - A request's page has **…** at the top when there's something you can do with it. On your own request it has **Mark answered**, which reads **Answered** once it's marked; choose it again to undo. **Delete request** is there on your own requests, and for leaders and members with **Moderate prayer** on every whole-group request. Deleting asks **Delete this request?** first. On a wide screen, the same **…** is a button beside the request next to the list.

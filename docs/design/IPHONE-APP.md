@@ -45,16 +45,18 @@ The app has five tabs, in this order, the same for everyone:
 |---|---|---|
 | **Home** | The chosen group, or **All groups** for a member of two or more | Where the app opens: what is new and what is next. |
 | **Calendar** | The chosen group's events, or every group's for **All groups** | "When is the next one?" is the most common reason to open the app. |
-| **Prayer** | The chosen group's prayer requests | Requests are posted and checked through the week, and arrive as notifications. |
+| **Messages** | Every direct message and chat from all of the person's groups | Messages are read and answered through the day. |
 | **Directory** | The chosen group's people, with **Show people from** for other groups, All my groups or Everyone | A phone number or address is looked up mid-week. |
 | **Group** | Everything else about the chosen group: its pages and, for leaders, Group settings | One place for the group's less frequent pages, so they never crowd the tabs. |
 
+Messages is off by default for a church. While it is off the Messages tab and the Directory's **Message** button are absent, and four tabs remain: Home, Calendar, Directory and Group.
+
 A tab earns its place by being opened several times a week. Anything opened less often goes in the Group tab, the profile menu or the screen it belongs to.
 
-- **No one rearranges the tabs.** iOS offers tab editing on iPhone only in iPad-style sidebars, and fixed places let help, docs and a person helping someone over the phone say "tap Prayer at the bottom". If usage counts show a tab is in the wrong place, the default changes for everyone. A church that never uses an area may later get a church setting that hides its tab; there is no per-person setting.
+- **No one rearranges the tabs.** iOS offers tab editing on iPhone only in iPad-style sidebars, and fixed places let help, docs and a person helping someone over the phone say "tap Calendar at the bottom". If usage counts show a tab is in the wrong place, the default changes for everyone. A church that never uses an area may later get a church setting that hides its tab; there is no per-person setting.
 - **The tab is labelled Group, never the group's name.** A long name would be cut short, and a label that changes from group to group is harder to learn. The Group tab's page shows the group's name.
-- **Icons** are SF Symbols, the filled variant when the tab is selected: `house`, `calendar`, praying hands, `person.2` and `square.grid.2x2` for Group, the group's pages. `calendar` has no filled variant, so it is the same in both states.
-- **Prayer's icon is praying hands without sparkles.** SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the tab uses that symbol drawn with the second layer left out: template images in `mobile/assets/tabs/`, drawn by `mobile/scripts/app-images.swift`.
+- **Icons** are SF Symbols, the filled variant when the tab is selected: `house`, `calendar`, `message`, `person.2` and `square.grid.2x2` for Group, the group's pages. `calendar` has no filled variant, so it is the same in both states.
+- **Prayer's icon is praying hands without sparkles**, on its row in the Group tab. SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the row uses that symbol drawn with the second layer left out: template images in `mobile/assets/tabs/`, drawn by `mobile/scripts/app-images.swift`.
 - **The tab bar floats** and shrinks on scroll, as in Current iOS look above.
 
 ## Header
@@ -67,22 +69,38 @@ Each tab's first screen has the same header:
 
 Screens further into a tab have a title and a back button, and no group chip or photo.
 
-**What each tab shows for All groups:** Home and Calendar show every group. Choosing All groups from the Calendar tab stays on Calendar; from any other tab it brings Home forward. Calendar's **Showing** row, under the view switch, has a button for each group that hides or shows its events, and **Show all** once any is hidden; the choice holds across Month, Week and List. A row names its group, and an event of another group opens inside the tab with that group's name on it, so the tabs keep the group they show. Prayer stays per group, because a prayer request belongs to one group. Directory has its own **Show people from**. The Group tab shows the last single group chosen, with that group's name at the top of the page, so the person always knows whose pages they are; switching to another group with the chip changes it.
+**What each tab shows for All groups:** Home and Calendar show every group. Choosing All groups from the Calendar tab stays on Calendar; from any other tab it brings Home forward. Calendar's **Showing** row, under the view switch, has a button for each group that hides or shows its events, and **Show all** once any is hidden; the choice holds across Month, Week and List. A row names its group, and an event of another group opens inside the tab with that group's name on it, so the tabs keep the group they show. Messages lists every direct message and chat whichever group is chosen, so it does not change when the group does. Directory has its own **Show people from**. The Group tab shows the last single group chosen, with that group's name at the top of the page, so the person always knows whose pages they are; switching to another group with the chip changes it.
+
+## The Messages tab
+
+Messages is end-to-end encrypted, in the phone apps only; [MESSAGES-ENCRYPTION.md](MESSAGES-ENCRYPTION.md) has how. What the screens do:
+
+- **The list** is the tab's first screen, with the tab header and a **New message** button in it. A row is a direct message or a chat: the other person's photo and name, or the chat's name; the newest message as one line; when it was sent; and the number unread. Unread is counted on the phone, since the server cannot tell a message from a reaction. The first open sets the phone up for Messages and shows the loading state until it has; nothing is asked.
+- **New message** is a modal with **Cancel** and **Start** and the header's search bar. People are rows that check. One person starts a direct message; two or more show a **Chat name** field. A person's page in the Directory has **Message**, which opens the direct message with them.
+- **A conversation** is a pushed page titled with the person's or chat's name, with a button in the header for its details. The tab bar is hidden while a conversation is open, so the composer sits at the bottom of the screen. Messages are bubbles, the person's own on the right in Clay; a chat names each other sender. It opens at the first unread message under a **New messages** line, and loads older messages from the phone on reaching the top. A line marks each day, and a time shows after a 15-minute gap.
+- **System lines** are small, centred and muted, never banners: "Messages are end-to-end encrypted" with a lock, once at the very top; "Messages before you joined aren't shown" under it on a phone that joined later; and "Messages will appear when (first name) is next in the app" for a conversation the phone has not been let into yet.
+- **Under the person's own message:** **Sending…**; **Waiting for (first name) to open Messages** while the other person's phone has not set up Messages; **Not sent. Tap to try again**, which sends once; **Edited**; and, in a direct message, **Seen** under the newest one the other person has read. **Typing…** sits above the composer.
+- **The composer** stays above the keyboard and grows to a few lines. **@** opens the conversation's people above it; a mention shows in bold Clay text.
+- **Press and hold** a message opens a sheet sized to its content: the shared reaction row (`src/ui/reactions/`), six emoji and **+**, and for the person's own message **Edit** and **Delete**. **Delete** confirms in a system alert. Reactions in use sit under the bubble as chips that toggle.
+- **Details** is a pushed page: the "End-to-end encrypted" line with a lock, the people, with "Deleted member" for an account that is gone, and for a chat **Leave chat**, destructive and confirmed in a system alert that says its messages are deleted from the phone.
+
+The app listens for new messages only while it is in front, and catches up each time it returns there. Opened messages are kept in one file per conversation under Application Support, left out of backups, and deleted on sign-out, on leaving a chat and with the account. Nothing a person wrote is ever logged.
 
 ## The Group tab
 
-Rows, in this order, matching the web's page order:
+Rows, in this order. Prayer comes first; the rest match the web's page order:
 
-1. **Announcements**
-2. **Lessons**
-3. **Serving**, for a member on a team or anyone who manages teams
-4. **Supper club**, when the group has it on
-5. **Give**
-6. **About**
+1. **Prayer**, with the number of new requests
+2. **Announcements**
+3. **Lessons**
+4. **Serving**, for a member on a team or anyone who manages teams
+5. **Supper club**, when the group has it on
+6. **Give**
+7. **About**
 
 Then, under a **Leader** heading, for the group's leaders and anyone given Manage members or Manage teams:
 
-7. **Group settings**, with the number of requests to join waiting
+8. **Group settings**, with the number of requests to join waiting
 
 A row whose page is still on the web shows **On the web** and opens it in the in-app browser, signed in as the app's member: `openWeb` asks the web app for a one-time code with the member's access token and opens `/login?from=app#<code>`, the web sign-in page in the mode that trades it for the browser's session and opens the page. The first code for a member in that browser asks **Continue as** their address; signing out of the app ends that browser's session too.
 
@@ -97,6 +115,8 @@ In the Directory, someone who manages members, with one group shown, has **+** (
 **Lessons** is a pushed list, with the lesson beside it from 600 points wide. Whoever manages lessons has **+** in the header, a native menu with **Add lesson** and **Add series**; a **Series** row at the top that pushes every series, with **+** for **Add series** and a **…** button on each for **Add lesson** and **Edit**; and **Needs summary** as a third segment. **Edit** sits beside **View lesson** on Most recent and in a lesson's header, for whoever manages lessons and the lesson's creator. A series' page has a **…** menu in the header with **Edit series** and **Add lesson**. **Add lesson**, **Edit lesson**, **Add series** and **Edit series** are modals with **Cancel** and the action; the lesson form lists the series as rows that check, with **Add series** opening its two fields in place, and **Date** as a switch with the native date picker. **Delete lesson** and **Delete series** end their edit forms and confirm in a system alert.
 
 **About** is a pushed page: the group's name, its summary, **Meeting time and place** when set, and **Leadership**. A leader has **Edit** in the header, which opens **Edit About** as a modal with **Cancel** and **Save** and its own stack: the list, **Add member** with the header's search bar, and one person's **Title** and **Bio** with **Done**. Each Leadership entry has a **…** button for **Edit**, **Move up**, **Move down** and **Remove from page**. The summary is edited as plain text; one that holds formatting is shown read-only there and edited on the web.
+
+**Prayer** is a pushed list of the chosen group's requests, with the header's search bar and the request beside the list on a wide screen. Its row counts the open requests posted in the last 14 days, and shows no number at zero or when they couldn't be counted. Home's Prayer section opens the same pages, with the Group tab's list beneath them.
 
 **Serving** and **Supper club** open in the app. Neither row shows until its own read says the person gets it, and neither holds up the rest of the list.
 
