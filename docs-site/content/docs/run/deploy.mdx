@@ -202,7 +202,7 @@ What the check does and does not do:
 - A release that changed nothing under `mobile/`, cut while a version was in review, goes out together with that version: the check releases the newest tag whose `mobile/` matches the live version.
 - It never puts an older release back, and does nothing while any **Deploy release** run is queued or running.
 - It releases a tag once. If that run fails, the check fails for the next hour, so GitHub emails the maintainer, and it does not try again. After a rollback it does not put the newer release back. In both cases use [Deploy web now](#release-the-website-now).
-- A `web` run deploys no migrations or functions. It first confirms, with `supabase db push --dry-run`, that production already has the tag's migrations, and stops if any is pending.
+- A `web` run deploys no migrations or functions. It first confirms that the last run to deploy them succeeded and was for this tag or a newer one, and, with `supabase db push --dry-run`, that production already has the tag's migrations. It stops if either check fails.
 
 #### The webhook
 

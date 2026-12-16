@@ -28,7 +28,7 @@ change in the function.
 
 ## `release/` — release the website when the iPhone version is live
 
-Three scripts the release workflows run. None takes a secret on the command
+Four scripts the release workflows run. None takes a secret on the command
 line, and each prints versions, tags and HTTP statuses only, because the logs
 are public. The flow is described on the docs site's Deploy page ("Hold the
 website for the App Store").
@@ -54,6 +54,10 @@ website for the App Store").
   version. The rules are in `decide()`: nothing without a matching tag, never
   an older release, nothing while a deploy run is queued or running, and one
   release per tag. It does nothing unless `APP_STORE_GATE` is `on`.
+- `release/backend-deployed.mjs <tag>` passes when the last **Deploy release**
+  run that deployed migrations and edge functions succeeded and was for that
+  tag or a newer one. A `part: web` run starts with it, so a release whose
+  function deploy failed does not get its website.
 - `release/play-promote.mjs <version>` moves the Android build named for a
   version from Google Play's internal testing track to production. The
   workflow runs it only when `GOOGLE_PLAY_RELEASE` is `on`, which it is not

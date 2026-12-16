@@ -61,7 +61,13 @@ async function main() {
   const packageName = process.env.GOOGLE_PLAY_PACKAGE;
   if (!packageName || !/^[A-Za-z][\w.]*$/.test(packageName)) throw new Error("GOOGLE_PLAY_PACKAGE is not set to a package name.");
   if (!process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) throw new Error("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set.");
-  const account = JSON.parse(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
+  let account;
+  try {
+    account = JSON.parse(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
+  } catch {
+    // The parser's own message quotes part of the key.
+    throw new Error("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not valid JSON.");
+  }
 
   const { access_token: accessToken } = await call(
     TOKEN_URL,

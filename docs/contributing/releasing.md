@@ -9,13 +9,13 @@ How a merged change reaches people, and what that means when you write one. The 
 | Any pull request into `main` | Staging: migrations, edge functions and the website. |
 | The release pull request (`chore: release <version>`) | Production: migrations and edge functions at once. The website at once too, unless the release changed the iPhone app. |
 
-Merging the release pull request is the maintainer's only step. Everything after it is a workflow.
+Merging the release pull request is the maintainer's only step for the website. Everything after it is a workflow. When the release changed the iPhone app, the maintainer also submits that version for review in App Store Connect; until Apple reports it live, the website waits.
 
 ## When the iPhone app changed
 
-A release builds the iPhone app from the same tag, but Apple reviews it before anyone can install it. With the App Store gate on, a release that changes anything under `mobile/` leaves production's website on the release before it. The website is released when Apple reports that version live, by **Release web when the app is live**, or by hand with **Deploy web now**.
+A release builds the iPhone app from the same tag, but Apple reviews it before anyone can install it. With the App Store gate on, a release whose `mobile/` differs from the release production's website is running leaves the website on that release. The website is released when Apple reports that version live, by **Release web when the app is live**, or by hand with **Deploy web now**.
 
-A release that changes nothing under `mobile/` deploys its website at once. The version line release-please rewrites in `mobile/app.config.ts` does not count as a change.
+A release whose `mobile/` matches the release production's website is running deploys its website at once. The version line release-please rewrites in `mobile/app.config.ts` does not count as a difference. The comparison is with what production runs, not with the release before: a web-only release cut while an app version is in review waits with it.
 
 ## What this means for a change
 

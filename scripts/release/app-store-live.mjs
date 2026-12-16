@@ -165,7 +165,7 @@ async function readDeployedVersion(appUrl) {
   }
 }
 
-function githubClient({ token, repository }) {
+export function githubClient({ token, repository }) {
   return async (path, init = {}) => {
     const response = await fetch(`https://api.github.com/repos/${repository}${path}`, {
       ...init,

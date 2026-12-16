@@ -225,7 +225,8 @@ jobs:
 
   # A web-only run deploys no migrations or functions: started for an older
   # tag, it would put older functions back over a newer release's. It only
-  # confirms that the release's own run already migrated.
+  # confirms that the release's own run, or a newer release's, already
+  # migrated and deployed the functions.
   schema:
     name: Check production has this release's migrations
     needs: resolve
@@ -235,6 +236,8 @@ jobs:
     environment: production
     permissions:
       contents: read
+      # Reads how earlier Deploy release runs ended.
+      actions: read
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
@@ -250,6 +253,21 @@ jobs:
           node-version: 26
           cache: npm
 
+      # The run's own ref, not the tag being deployed: an older tag may not
+      # have the script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: release-tools
+          persist-credentials: false
+
+      # The dry run below sees migrations only, and a release whose function
+      # deploy failed has them all.
+      - name: Check the last deploy of migrations and functions succeeded
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node release-tools/scripts/release/backend-deployed.mjs "$TAG"
+
       - run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Link to the production Supabase project
@@ -263,8 +281,8 @@ jobs:
           NEWEST: ${{ needs.resolve.outputs.newest }}
         run: |
           set -uo pipefail
-          output=$(npx supabase db push --remote --dry-run 2>&1)
-          status=$?
+          status=0
+          output=$(npx supabase db push --remote --dry-run 2>&1) || status=$?
           printf '%s\n' "$output"
           if [ "$status" -eq 0 ] && grep -qF "Remote database is up to date." <<< "$output"; then
             echo "Production has every migration in $TAG."
@@ -465,7 +483,7 @@ jobs:
             echo "| Step | Result |"
             echo "|---|---|"
             if [ "$PART" = "web" ]; then
-              echo "| Migrations already in production (none deployed by this run) | $SCHEMA_RESULT |"
+              echo "| Migrations and functions already in production (none deployed by this run) | $SCHEMA_RESULT |"
             elif [ "$MIGRATED" = "false" ]; then
               echo "| Functions (migrations skipped: the database holds newer ones) | $MIGRATE_RESULT |"
             else
