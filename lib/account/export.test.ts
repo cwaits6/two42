@@ -103,8 +103,8 @@ function setup() {
       { org_id: ORG, profile_id: "ben", supper_parties: { group_id: "g-grace", status: "signed_up", supper_rotations: { title: "Bens rotation" }, supper_party_addresses: [], supper_party_notes: [{ food_notes: "Bens notes" }] } },
     ],
     supper_replies: [
-      { org_id: ORG, profile_id: "ada", status: "going", updated_at: "t", suppers: { starts_at: "2027-01-09T00:00:00Z" } },
-      { org_id: ORG, profile_id: "ben", status: "not_going", updated_at: "t", suppers: { starts_at: "2027-02-06T00:00:00Z" } },
+      { org_id: ORG, profile_id: "ada", status: "going", updated_at: "t", suppers: { group_id: "g-grace", starts_at: "2027-01-09T00:00:00Z" } },
+      { org_id: ORG, profile_id: "ben", status: "not_going", updated_at: "t", suppers: { group_id: "g-grace", starts_at: "2027-02-06T00:00:00Z" } },
     ],
     prayer_requests: [
       { id: "p1", org_id: ORG, group_id: "g-grace", author_id: "ada", body: "By name", is_anonymous: false, is_answered: false, created_at: "t4", groups: { name: "Grace" } },
@@ -302,7 +302,7 @@ describe("buildAccountExport", () => {
           supper_party_notes: [{ food_notes: "Vegetarian" }],
         },
       });
-      tables.supper_replies.push({ org_id: ORG, profile_id: "ada", status: "not_going", updated_at: "t9", suppers: { starts_at: "2026-06-06T00:00:00Z" } });
+      tables.supper_replies.push({ org_id: ORG, profile_id: "ada", status: "not_going", updated_at: "t9", suppers: { group_id: LEFT, starts_at: "2026-06-06T00:00:00Z" } });
       const data = await buildAccountExport(ORG, "ada");
       expect(data?.supper_club_sign_ups[1]).toEqual({
         rotation: null,
@@ -316,7 +316,7 @@ describe("buildAccountExport", () => {
         food_notes: "Vegetarian",
       });
       expect(data?.supper_club_sign_ups[0]).toMatchObject({ rotation: "Spring suppers" });
-      expect(data?.supper_club_replies[1]).toEqual({ supper_starts_at: "2026-06-06T00:00:00Z", status: "not_going", answered_at: "t9" });
+      expect(data?.supper_club_replies[1]).toEqual({ supper_starts_at: null, status: "not_going", answered_at: "t9" });
       withoutTheGroups(data);
     });
 

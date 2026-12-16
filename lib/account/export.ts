@@ -162,7 +162,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     fetchAll((from, to) =>
       service
         .from("supper_replies")
-        .select("status, updated_at, suppers(starts_at)")
+        .select("status, updated_at, suppers(group_id, starts_at)")
         .eq("org_id", orgId)
         .eq("profile_id", personId)
         .order("supper_id")
@@ -263,10 +263,10 @@ export async function buildAccountExport(orgId: string, personId: string) {
       address: p?.supper_party_addresses[0] ?? null,
       food_notes: p?.supper_party_notes[0]?.food_notes ?? null,
     })),
-    supper_club_replies: rowsOf<{ status: string; updated_at: string; suppers: { starts_at: string } | null }>(
+    supper_club_replies: rowsOf<{ status: string; updated_at: string; suppers: { group_id: string; starts_at: string } | null }>(
       supperReplies,
       "Supper club replies",
-    ).map((r) => ({ supper_starts_at: r.suppers?.starts_at ?? null, status: r.status, answered_at: r.updated_at })),
+    ).map((r) => ({ supper_starts_at: inCurrentGroup(r.suppers) ? (r.suppers?.starts_at ?? null) : null, status: r.status, answered_at: r.updated_at })),
     serving_turns: rowsOf<{
       serving_signups: { service_date: string; teams: { group_id: string; name: string } | null } | null;
     }>(serving, "serving turns").map((s) => ({
