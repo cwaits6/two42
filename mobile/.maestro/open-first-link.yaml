@@ -4,6 +4,9 @@
 # after the link is opened, so it is neither required nor looked for once.
 # The prompt belongs to the system, not the app, so a relaunch with clearState
 # leaves it on screen and every later flow fails behind it.
+# The helper looks for the prompt for 90 seconds, 30 waits of 3 seconds.
+# Maestro takes the time since the last command that can change the screen off
+# every wait, so evalScript, which counts as one, starts each wait whole.
 appId: app.two42.mobile
 ---
 - openLink: ${LINK}
@@ -12,6 +15,7 @@ appId: app.two42.mobile
     while:
       notVisible: ${ARRIVED}
     commands:
+      - evalScript: ${0}
       - extendedWaitUntil:
           visible: "Open in .two42.\\?"
           timeout: 3000
