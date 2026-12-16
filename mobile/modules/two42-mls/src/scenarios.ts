@@ -99,7 +99,7 @@ async function addAndMerge(
   keyPackages: Uint8Array[],
 ): Promise<{ commit: Uint8Array; welcome: Uint8Array }> {
   const staged = await addMembers(device, group, keyPackages);
-  await mergePendingCommit(device, group);
+  await mergePendingCommit(device, group, staged.commit);
   return staged;
 }
 
@@ -200,7 +200,7 @@ async function fiftyMembers(measurements: Partial<Measurements>, options: Option
       add.push(added[1]);
       measurements.addCommitBytes = added[0].commit.length;
       measurements.welcomeBytes = added[0].welcome.length;
-      await mergePendingCommit(devices[0], group);
+      await mergePendingCommit(devices[0], group, added[0].commit);
       const processed = await timed(() => processMessage(devices[1], group, added[0].commit));
       expect(processed[0].kind === "commit", "a member did not apply the add");
       commit.push(processed[1]);
@@ -211,7 +211,7 @@ async function fiftyMembers(measurements: Partial<Measurements>, options: Option
       const removed = await timed(() => removeMembers(devices[0], group, [bytes(identity)]));
       remove.push(removed[1]);
       measurements.removeCommitBytes = removed[0].commit.length;
-      await mergePendingCommit(devices[0], group);
+      await mergePendingCommit(devices[0], group, removed[0].commit);
       for (const device of devices.slice(1)) await processMessage(device, group, removed[0].commit);
       expect((await processMessage(newcomer, group, removed[0].commit)).kind === "removed", "the removed member was not told");
 
@@ -394,12 +394,12 @@ async function refusedChange(folder: string): Promise<void> {
     // Both stage in the same epoch. The server stores b's and refuses a's.
     const late = await create("refused-late:phone");
     const won = await addMembers(b, group, [await keyPackage(late)]);
-    await removeMembers(a, group, [bytes("refused-2:phone")]);
+    const refused = await removeMembers(a, group, [bytes("refused-2:phone")]);
     expect((await groupMembers(a, group)).length === 3, "a staged removal changed the group before it was merged");
     expect(await failsWith("pending_commit", () => encrypt(a, group, bytes("too early"))), "a message was sent over a staged commit");
-    await mergePendingCommit(b, group);
-    await clearPendingCommit(a, group);
-    expect(await failsWith("no_pending_commit", () => mergePendingCommit(a, group)), "the refused commit was still staged");
+    await mergePendingCommit(b, group, won.commit);
+    await clearPendingCommit(a, group, refused.commit);
+    expect(await failsWith("no_pending_commit", () => mergePendingCommit(a, group, refused.commit)), "the refused commit was still staged");
     expect((await processMessage(a, group, won.commit)).kind === "commit", "the device did not apply the commit that won");
     await processMessage(c, group, won.commit);
     await joinFromWelcome(late, won.welcome);

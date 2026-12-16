@@ -144,7 +144,8 @@ fn json_differences(
 pub fn differences(found: &Rows, expected: &Rows) -> Vec<String> {
     assert_eq!(found.len(), expected.len(), "the stores' tables differ");
     let mut inside = Vec::new();
-    for ((table, found), (_, expected)) in found.iter().zip(expected) {
+    for ((table, found), (expected_table, expected)) in found.iter().zip(expected) {
+        assert_eq!(table, expected_table, "the stores' tables differ");
         let extra: Vec<_> = found.iter().filter(|row| !expected.contains(row)).collect();
         let missing: Vec<_> = expected.iter().filter(|row| !found.contains(row)).collect();
         assert_eq!(found.len(), expected.len(), "{table} gained or lost rows");
@@ -229,27 +230,33 @@ impl Device {
         Ok(request(op::REMOVE_MEMBERS, &fields)?.remove(0))
     }
 
-    /// The group's epoch once the staged commit is applied.
-    pub fn merge(&self, group: &[u8]) -> Result<u64, u8> {
-        let reply = request(op::MERGE_PENDING_COMMIT, &[&self.0, group])?;
+    /// The group's epoch once `commit`, the staged commit, is applied.
+    pub fn merge(&self, group: &[u8], commit: &[u8]) -> Result<u64, u8> {
+        let reply = request(op::MERGE_PENDING_COMMIT, &[&self.0, group, commit])?;
         Ok(u64::from_be_bytes(reply[0].as_slice().try_into().unwrap()))
     }
 
+    /// Drops whichever commit is staged.
     pub fn clear(&self, group: &[u8]) -> Result<(), u8> {
         request(op::CLEAR_PENDING_COMMIT, &[&self.0, group]).map(|_| ())
+    }
+
+    /// Drops the staged commit when it is `commit`.
+    pub fn clear_commit(&self, group: &[u8], commit: &[u8]) -> Result<(), u8> {
+        request(op::CLEAR_PENDING_COMMIT, &[&self.0, group, commit]).map(|_| ())
     }
 
     /// An add the server accepted: staged, then merged.
     pub fn add(&self, group: &[u8], key_packages: &[Vec<u8>]) -> (Vec<u8>, Vec<u8>) {
         let staged = self.stage_add(group, key_packages).unwrap();
-        self.merge(group).unwrap();
+        self.merge(group, &staged.0).unwrap();
         staged
     }
 
     /// A removal the server accepted: staged, then merged.
     pub fn remove(&self, group: &[u8], identities: &[&str]) -> Result<Vec<u8>, u8> {
         let commit = self.stage_remove(group, identities)?;
-        self.merge(group).unwrap();
+        self.merge(group, &commit).unwrap();
         Ok(commit)
     }
 

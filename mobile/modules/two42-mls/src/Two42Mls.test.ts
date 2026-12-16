@@ -24,7 +24,9 @@ function replyWith(...fields: Uint8Array[]): void {
 
 function sent(): { op: number; fields: Uint8Array[] } {
   const [op, input] = native.call.mock.calls[native.call.mock.calls.length - 1];
-  return { op, fields: decodeFields(input) ?? [] };
+  const fields = decodeFields(input);
+  if (!fields) throw new Error("the request was not a well-formed frame");
+  return { op, fields };
 }
 
 const device = 7 as DeviceHandle;
@@ -50,6 +52,23 @@ describe("a device's store", () => {
     expect(sent()).toEqual({ op: 1, fields: [bytes("ana:phone"), bytes("/data/My App/mls.store"), key] });
   });
 
+  it("is on this phone when its URI names localhost", async () => {
+    const key = new Uint8Array(32).fill(1);
+    replyWith(uint32(3));
+    await openDevice({ path: "file://localhost/data/mls.store", key });
+    expect(sent()).toEqual({ op: 2, fields: [bytes("/data/mls.store"), key] });
+  });
+
+  it.each(["file://elsewhere/data/mls.store", "file://data", "file:///data/%E0%A4%A/mls.store"])(
+    "is refused as %s, which names no file on this phone",
+    async (path) => {
+      const failure = await openDevice({ path, key: new Uint8Array(32) }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(MlsError);
+      expect((failure as MlsError).code).toBe("bad_request");
+      expect(native.call).not.toHaveBeenCalled();
+    },
+  );
+
   it("is left out for a device kept in memory", async () => {
     replyWith(uint32(4));
     await createDevice(bytes("ana:phone"));
@@ -69,13 +88,19 @@ describe("a staged commit", () => {
     const epoch = new Uint8Array(8);
     new DataView(epoch.buffer).setBigUint64(0, 12n);
     replyWith(epoch);
-    expect(await mergePendingCommit(device, group)).toBe(12n);
-    expect(sent()).toEqual({ op: 14, fields: [uint32(7), group] });
+    expect(await mergePendingCommit(device, group, bytes("commit"))).toBe(12n);
+    expect(sent()).toEqual({ op: 14, fields: [uint32(7), group, bytes("commit")] });
   });
 
-  it("is cleared", async () => {
+  it("is cleared by the commit the server refused", async () => {
     replyWith();
-    await clearPendingCommit(device, group);
+    await clearPendingCommit(device, group, bytes("commit"));
+    expect(sent()).toEqual({ op: 15, fields: [uint32(7), group, bytes("commit")] });
+  });
+
+  it("is cleared whichever it is when its bytes are gone", async () => {
+    replyWith();
+    await clearPendingCommit(device, group, null);
     expect(sent()).toEqual({ op: 15, fields: [uint32(7), group] });
   });
 });

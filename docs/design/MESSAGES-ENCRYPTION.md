@@ -174,7 +174,10 @@ nor any state is ever written to a plain file or to AsyncStorage.
   and it can be read after the first unlock.
 - **One file, one device, open once.** The module refuses to make a second
   device in a file and to open a file that is already open, since two copies
-  of a group in memory would each hand out the same message keys.
+  of a group in memory would each hand out the same message keys. It knows
+  an open file by its device and inode numbers, so another spelling of the
+  path or a link to the file is refused too. A path has to be absolute:
+  SQLite reads some other names as a database in memory or as a URI.
 - **Reinstall.** iOS keeps keychain items when an app is deleted and deletes
   the app's files, so a reinstalled app can find a key with no file to open;
   Android keeps neither. What a reinstalled app does is still open.
@@ -515,6 +518,11 @@ and the module merges the staged commit when it comes back and drops it when
 another device's commit does. The module knows its own commit by a SHA-256
 digest of the exact bytes it staged, because a device cannot open a message
 it sent and the sender named on a message is not proven until it is opened.
+The phone names the commit, by its bytes, when it merges or clears, and the
+module settles only the commit with that digest: an answer that arrives after
+its commit was settled another way, and after a later one was staged, changes
+nothing. A commit staged before a restart, whose bytes the phone no longer
+has, can be cleared without naming it.
 While a commit is staged the module refuses to stage another or to encrypt a
 message; OpenMLS itself would allow the message.
 

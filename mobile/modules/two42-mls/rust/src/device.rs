@@ -11,7 +11,7 @@ use openmls_rust_crypto::RustCrypto;
 use openmls_traits::random::OpenMlsRand;
 use openmls_traits::types::HashType;
 
-use crate::store::{Provider, Store, StoredDevice, KEY_LENGTH};
+use crate::store::{FileId, Provider, Store, StoredDevice, KEY_LENGTH};
 use crate::{kind, Failure, Outcome};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -155,8 +155,8 @@ impl Device {
     }
 
     /// The store's file, or none for a device in memory.
-    pub fn path(&self) -> Option<&[u8]> {
-        self.store.path()
+    pub fn file(&self) -> Option<FileId> {
+        self.store.file()
     }
 
     /// Runs `work` in one transaction of the store: saved before this
@@ -339,11 +339,15 @@ impl Device {
     }
 
     /// Applies the staged commit, once the server has accepted it. Returns
-    /// the group's new epoch.
-    pub fn merge_pending_commit(&mut self, group_id: &[u8]) -> Outcome<u64> {
+    /// the group's new epoch. `commit` is the commit the server answered
+    /// for: an answer that arrives after that commit was settled another way
+    /// must not merge a later one, which the server has not seen.
+    pub fn merge_pending_commit(&mut self, group_id: &[u8], commit: &[u8]) -> Outcome<u64> {
         let provider = self.store.provider(&self.crypto);
         let group = loaded(&mut self.groups, &provider, group_id)?;
-        if group.pending_commit().is_none() {
+        if group.pending_commit().is_none()
+            || self.store.staged_commit(group_id)? != Some(digest(&provider, commit)?)
+        {
             return Err(Failure::NoPendingCommit);
         }
         group
@@ -358,13 +362,20 @@ impl Device {
         Ok(group.epoch().as_u64())
     }
 
-    /// Drops the staged commit, once the server has refused it. A group
-    /// with none is left alone, so a repeated call is safe.
-    pub fn clear_pending_commit(&mut self, group_id: &[u8]) -> Outcome<()> {
+    /// Drops the staged commit, once the server has refused it. With
+    /// `commit`, only that commit: a group with none staged, or with a later
+    /// one, is left alone, so a repeated or late call is safe. Without it,
+    /// whichever commit is staged.
+    pub fn clear_pending_commit(&mut self, group_id: &[u8], commit: Option<&[u8]>) -> Outcome<()> {
         let provider = self.store.provider(&self.crypto);
         let group = loaded(&mut self.groups, &provider, group_id)?;
         if group.pending_commit().is_none() {
             return Ok(());
+        }
+        if let Some(commit) = commit {
+            if self.store.staged_commit(group_id)? != Some(digest(&provider, commit)?) {
+                return Ok(());
+            }
         }
         group
             .clear_pending_commit(provider.storage())

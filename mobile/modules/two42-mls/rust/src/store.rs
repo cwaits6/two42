@@ -7,6 +7,7 @@
 //! tables and statements are the provider's; this module opens the database,
 //! hands it the key and brackets each operation in a transaction.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use openmls_rust_crypto::RustCrypto;
@@ -65,9 +66,13 @@ impl<'a> OpenMlsProvider for Provider<'a> {
     }
 }
 
+/// Which file a store is, however its path was spelled: the device and
+/// inode numbers.
+pub type FileId = (u64, u64);
+
 pub struct Store {
     connection: Connection,
-    path: Option<Vec<u8>>,
+    file: Option<FileId>,
 }
 
 /// The identity and the signature public key of the device a store holds.
@@ -76,11 +81,19 @@ pub struct StoredDevice {
     pub signature_public_key: Vec<u8>,
 }
 
+/// SQLite reads some names as something other than a file: `:memory:`, and
+/// a `file:` URI with its own options. An absolute path is never one of them.
 fn file_path(path: &[u8]) -> Outcome<&Path> {
     match std::str::from_utf8(path) {
-        Ok(path) if !path.is_empty() => Ok(Path::new(path)),
+        Ok(path) if path.starts_with('/') => Ok(Path::new(path)),
         _ => Err(Failure::BadRequest),
     }
+}
+
+/// The file at `path`, when there is one.
+pub fn file_id(path: &[u8]) -> Option<FileId> {
+    let metadata = std::fs::metadata(file_path(path).ok()?).ok()?;
+    Some((metadata.dev(), metadata.ino()))
 }
 
 impl Store {
@@ -93,7 +106,8 @@ impl Store {
     pub fn create(path: &[u8], key: &[u8]) -> Outcome<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
         let connection = Self::unlock(path, key, flags, Failure::Storage)?;
-        Self::prepare(connection, Some(path.to_vec()))
+        let file = file_id(path).ok_or(Failure::Storage)?;
+        Self::prepare(connection, Some(file))
     }
 
     /// Opens a file that is already there. A missing file, a damaged one and
@@ -101,7 +115,17 @@ impl Store {
     pub fn open(path: &[u8], key: &[u8]) -> Outcome<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
         let connection = Self::unlock(path, key, flags, Failure::InvalidState)?;
-        Self::prepare(connection, Some(path.to_vec())).map_err(|_| Failure::InvalidState)
+        let file = file_id(path).ok_or(Failure::InvalidState)?;
+        // Checked before anything is written: a file that is not a device's
+        // store, or is one in a newer layout, is left as it was found.
+        let layout =
+            connection.query_row("SELECT layout FROM two42_device WHERE id = 1", [], |row| {
+                row.get::<_, i64>(0)
+            });
+        if !matches!(layout, Ok(LAYOUT)) {
+            return Err(Failure::InvalidState);
+        }
+        Self::prepare(connection, Some(file)).map_err(|_| Failure::InvalidState)
     }
 
     fn unlock(path: &[u8], key: &[u8], flags: OpenFlags, unopened: Failure) -> Outcome<Connection> {
@@ -117,8 +141,8 @@ impl Store {
         if Path::new(&log).exists() {
             return Err(Failure::InvalidState);
         }
-        // Without SQLITE_OPEN_URI the path is only ever a file name. The
-        // devices map's lock already serializes every call on a connection.
+        // The devices map's lock already serializes every call on a
+        // connection.
         let connection = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .map_err(|_| unopened)?;
         // The raw-key form: the key is already random, so SQLCipher uses it
@@ -143,7 +167,7 @@ impl Store {
         Ok(connection)
     }
 
-    fn prepare(mut connection: Connection, path: Option<Vec<u8>>) -> Outcome<Self> {
+    fn prepare(mut connection: Connection, file: Option<FileId>) -> Outcome<Self> {
         // A send must be on disk before its ciphertext leaves the call: a
         // write lost after it would hand out the same message key twice.
         connection
@@ -171,12 +195,12 @@ impl Store {
                 )",
             )
             .map_err(|_| Failure::Storage)?;
-        Ok(Self { connection, path })
+        Ok(Self { connection, file })
     }
 
     /// The file this store is, or none for one in memory.
-    pub fn path(&self) -> Option<&[u8]> {
-        self.path.as_deref()
+    pub fn file(&self) -> Option<FileId> {
+        self.file
     }
 
     pub fn provider<'a>(&'a self, crypto: &'a RustCrypto) -> Provider<'a> {

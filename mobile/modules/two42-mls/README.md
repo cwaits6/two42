@@ -28,14 +28,14 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | Call | Does |
 | --- | --- |
 | `createStoreKey()` | A random 32-byte key for a new store |
-| `createDevice(identity, store?)` | Makes this device's credential and signature key. With `store` (`{ path, key }`) its state is the encrypted file at `path`; without, it lives in memory until it is closed |
+| `createDevice(identity, store?)` | Makes this device's credential and signature key. With `store` (`{ path, key }`) its state is the encrypted file at `path`, an absolute path or a `file://` URI of one; without, it lives in memory until it is closed |
 | `openDevice(store)`, `closeDevice(device)` | Carry a device across app restarts |
 | `createKeyPackages(device, count)` | Key packages others add this device with; each works once |
 | `createGroup(device, groupId)` | Starts a group with this device as its only member |
 | `addMembers(device, groupId, keyPackages)` | Stages an add. Returns the `commit` for the group and the `welcome` for the added devices |
 | `removeMembers(device, groupId, identities)` | Stages a removal. Returns the `commit` |
-| `mergePendingCommit(device, groupId)` | Applies the staged commit, after the server stored it. Returns the new epoch |
-| `clearPendingCommit(device, groupId)` | Drops the staged commit, after the server refused it |
+| `mergePendingCommit(device, groupId, commit)` | Applies the staged commit, after the server stored it. Returns the new epoch |
+| `clearPendingCommit(device, groupId, commit)` | Drops the staged commit, after the server refused it |
 | `joinFromWelcome(device, welcome)` | Joins the group and returns its id. A device removed from a group can join it again; one still in it cannot |
 | `encrypt(device, groupId, plaintext)` | Returns the ciphertext to send |
 | `processMessage(device, groupId, message)` | Opens a message or applies a commit, in delivery order |
@@ -60,7 +60,8 @@ conversation and no other's.
   opened while the phone is locked.
 - One file is one device, open once: `createDevice` on a file that holds a
   device throws `store_exists`, and opening a file that is already open
-  throws `store_in_use`.
+  throws `store_in_use`, under another spelling of its path or a link to it
+  too.
 - `openDevice` throws `invalid_state` for a missing or damaged file and for a
   wrong key, with nothing to tell them apart.
 - `storage` means the store could not be read or written; the same call can
@@ -71,10 +72,10 @@ conversation and no other's.
 `addMembers` and `removeMembers` change nothing in the sender's group. They
 stage a commit and return it for the server:
 
-- The server stored it: `mergePendingCommit`.
+- The server stored it: `mergePendingCommit` with that commit.
 - The server refused it, because another device's commit was stored for that
-  epoch first: `clearPendingCommit`, then `processMessage` with the commit
-  that won, and stage the change again if it is still wanted.
+  epoch first: `clearPendingCommit` with that commit, then `processMessage`
+  with the commit that won, and stage the change again if it is still wanted.
   `processMessage` with another device's commit also drops the staged one, so
   the two can come in either order.
 - The app stopped before it heard: the staged commit is still there after
@@ -86,6 +87,13 @@ Clear only a commit the server is known to have refused. A device that clears
 a commit the server stored has thrown away the keys of the next epoch and has
 to be added to the group again. While a commit is staged, `addMembers`,
 `removeMembers` and `encrypt` throw `pending_commit`.
+
+Both calls name the commit the server answered for, and settle only that one.
+An answer can come after its commit was already settled, by the commit that
+won or by its own copy from the server, and after another was staged; then
+`mergePendingCommit` throws `no_pending_commit` and `clearPendingCommit` does
+nothing. `clearPendingCommit` with `null` drops whichever commit is staged,
+for one whose bytes are gone with the app that staged it.
 
 A cleared commit leaves the group as it was: the same members, epoch and
 secrets, and nothing staged. One thing is not put back, on purpose. The commit

@@ -37,6 +37,7 @@ pub enum Failure {
     Mls = 10,
     /// A commit is staged in the group; merge or clear it first.
     PendingCommit = 11,
+    /// Nothing is staged in the group, or not the commit that was named.
     NoPendingCommit = 12,
     /// The store could not be read or written. Nothing changed.
     Storage = 13,
@@ -129,12 +130,13 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
 
     // Two connections to one file would each keep their own copy of a
     // group in memory, and the second to send would reuse a message key.
-    let unused = |devices: &Devices, path: &[u8]| {
-        if devices.open.values().any(|d| d.path() == Some(path)) {
+    // The file is known by what it is, not by how its path was spelled, so
+    // a link to it or another spelling is the same file.
+    let unused = |devices: &Devices, path: &[u8]| match store::file_id(path) {
+        Some(file) if devices.open.values().any(|d| d.file() == Some(file)) => {
             Err(Failure::StoreInUse)
-        } else {
-            Ok(())
         }
+        _ => Ok(()),
     };
 
     match (op, fields.as_slice()) {
@@ -182,12 +184,16 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
                 (op::REMOVE_MEMBERS, [group_id, identities @ ..]) if !identities.is_empty() => {
                     Ok(vec![device.remove_members(group_id, identities)?])
                 }
-                (op::MERGE_PENDING_COMMIT, [group_id]) => Ok(vec![device
-                    .merge_pending_commit(group_id)?
+                (op::MERGE_PENDING_COMMIT, [group_id, commit]) => Ok(vec![device
+                    .merge_pending_commit(group_id, commit)?
                     .to_be_bytes()
                     .to_vec()]),
                 (op::CLEAR_PENDING_COMMIT, [group_id]) => {
-                    device.clear_pending_commit(group_id)?;
+                    device.clear_pending_commit(group_id, None)?;
+                    Ok(vec![])
+                }
+                (op::CLEAR_PENDING_COMMIT, [group_id, commit]) => {
+                    device.clear_pending_commit(group_id, Some(commit))?;
                     Ok(vec![])
                 }
                 (op::JOIN_FROM_WELCOME, [welcome]) => Ok(vec![device.join_from_welcome(welcome)?]),

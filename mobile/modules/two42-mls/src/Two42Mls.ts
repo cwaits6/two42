@@ -96,14 +96,29 @@ export type ProcessedMessage = {
 
 /**
  * Where a device's state is kept: an encrypted file, and the key that opens
- * it. `path` is a file path or a `file://` URI, in a folder the phone never
- * clears on its own and that is readable after the first unlock. `key` comes
- * from `createStoreKey` and is kept only through `saveState`.
+ * it. `path` is an absolute file path or a `file://` URI of one, in a folder
+ * the phone never clears on its own and that is readable after the first
+ * unlock. `key` comes from `createStoreKey` and is kept only through
+ * `saveState`.
  */
 export type DeviceStore = { path: string; key: Uint8Array };
 
+// A `file://` URI names a file on this phone when its host is empty or
+// `localhost`; the path starts at the slash after the host.
+function localPath(uri: string): string {
+  const rest = uri.slice("file://".length);
+  const slash = rest.indexOf("/");
+  const host = slash < 0 ? rest : rest.slice(0, slash);
+  if (slash < 0 || (host !== "" && host !== "localhost")) throw new MlsError("bad_request");
+  try {
+    return decodeURIComponent(rest.slice(slash));
+  } catch {
+    throw new MlsError("bad_request");
+  }
+}
+
 function storeFields(store: DeviceStore): Uint8Array[] {
-  const path = store.path.startsWith("file://") ? decodeURIComponent(store.path.slice("file://".length)) : store.path;
+  const path = store.path.startsWith("file://") ? localPath(store.path) : store.path;
   return [new TextEncoder().encode(path), store.key];
 }
 
@@ -182,10 +197,16 @@ export async function removeMembers(
 
 /**
  * Applies the staged commit, once the server has stored it, and returns the
- * group's new epoch. Throws `no_pending_commit` when nothing is staged.
+ * group's new epoch. `commit` is the commit the server stored. Throws
+ * `no_pending_commit` when it is not the one staged: nothing is, or the
+ * answer came after that commit was settled and another was staged.
  */
-export async function mergePendingCommit(device: DeviceHandle, groupId: Uint8Array): Promise<bigint> {
-  const [epoch] = await call(OP.mergePendingCommit, [uint32(device), groupId]);
+export async function mergePendingCommit(
+  device: DeviceHandle,
+  groupId: Uint8Array,
+  commit: Uint8Array,
+): Promise<bigint> {
+  const [epoch] = await call(OP.mergePendingCommit, [uint32(device), groupId, commit]);
   return new DataView(epoch.buffer, epoch.byteOffset, epoch.byteLength).getBigUint64(0);
 }
 
@@ -193,10 +214,19 @@ export async function mergePendingCommit(device: DeviceHandle, groupId: Uint8Arr
  * Drops the staged commit, once the server has refused it. The group is as
  * it was before the commit was staged. Only for a commit the server is known
  * to have refused: a device that clears a commit the server stored can no
- * longer follow the group. Does nothing when no commit is staged.
+ * longer follow the group.
+ *
+ * `commit` is the commit the server refused. Does nothing when it is not the
+ * one staged, so an answer that comes late never drops a later commit. Pass
+ * `null` to drop whichever commit is staged, for a commit whose bytes are
+ * gone: staged before a restart and not among what the server stored.
  */
-export async function clearPendingCommit(device: DeviceHandle, groupId: Uint8Array): Promise<void> {
-  await call(OP.clearPendingCommit, [uint32(device), groupId]);
+export async function clearPendingCommit(
+  device: DeviceHandle,
+  groupId: Uint8Array,
+  commit: Uint8Array | null,
+): Promise<void> {
+  await call(OP.clearPendingCommit, commit ? [uint32(device), groupId, commit] : [uint32(device), groupId]);
 }
 
 /** Joins the group a welcome invites this device to, and returns its id. */

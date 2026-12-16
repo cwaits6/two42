@@ -217,7 +217,23 @@ fn a_store_opens_only_with_its_key_and_holds_one_device() {
         Device::open(&path, &key).err(),
         Some(Failure::StoreInUse as u8)
     );
+    // Another spelling of the path, and a link to the file, are the same file.
+    let respelled = folder.file("./device.store");
+    let link = folder.file("link.store");
+    std::fs::hard_link(&path, &link).unwrap();
+    for alias in [&respelled, &link] {
+        assert_eq!(
+            Device::open(alias, &key).err(),
+            Some(Failure::StoreInUse as u8)
+        );
+        assert_eq!(
+            Device::create_in("key-other:phone", alias, &key).err(),
+            Some(Failure::StoreInUse as u8)
+        );
+    }
     device.close();
+    std::fs::remove_file(&link).unwrap();
+    Device::open(&respelled, &key).unwrap().close();
 
     assert_eq!(
         Device::create_in("key-other:phone", &path, &key).err(),
@@ -260,13 +276,23 @@ fn a_store_opens_only_with_its_key_and_holds_one_device() {
 
     // A file with the right key and no device in it is not a device's store.
     let empty_path = folder.file("empty.store");
-    connect(&empty_path, &key)
+    let empty = connect(&empty_path, &key);
+    empty
         .execute_batch("CREATE TABLE unrelated (id INTEGER)")
         .unwrap();
     assert_eq!(
         Device::open(&empty_path, &key).err(),
         Some(Failure::InvalidState as u8)
     );
+    // And the refused open wrote nothing to it.
+    let tables: Vec<String> = empty
+        .prepare("SELECT name FROM sqlite_master")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(tables, ["unrelated"]);
 
     // The module never makes a write-ahead log, so one beside a store was
     // put there by something else, and is not read.
@@ -319,9 +345,12 @@ fn a_staged_commit_changes_nothing_until_it_is_merged() {
     assert_eq!(b.process(group, &commit).unwrap().epoch, epoch + 1);
     assert_eq!(c.process(group, &commit).unwrap().epoch, epoch + 1);
     newcomer.join(&welcome).unwrap();
-    assert_eq!(a.merge(group), Ok(epoch + 1));
+    assert_eq!(a.merge(group, &commit), Ok(epoch + 1));
     assert_eq!(a.members(group).len(), 4);
-    assert_eq!(a.merge(group).err(), Some(Failure::NoPendingCommit as u8));
+    assert_eq!(
+        a.merge(group, &commit).err(),
+        Some(Failure::NoPendingCommit as u8)
+    );
 
     let message = a.encrypt(group, b"after the merge").unwrap();
     for device in [b, c, &newcomer] {
@@ -333,7 +362,7 @@ fn a_staged_commit_changes_nothing_until_it_is_merged() {
 
     let commit = a.stage_remove(group, &["staged-new:phone"]).unwrap();
     assert_eq!(a.members(group).len(), 4);
-    assert_eq!(a.merge(group), Ok(epoch + 2));
+    assert_eq!(a.merge(group, &commit), Ok(epoch + 2));
     assert_eq!(a.members(group).len(), 3);
     assert_eq!(newcomer.process(group, &commit).unwrap().kind, REMOVED);
 }
@@ -375,9 +404,9 @@ fn a_cleared_commit_leaves_the_group_as_it_was() {
     // Both stage in one epoch; the server takes b's and refuses a's.
     let late = Device::create("cleared-late:phone");
     let (winner, welcome) = b.stage_add(group, &[late.key_package()]).unwrap();
-    a.stage_remove(group, &["cleared-2:phone"]).unwrap();
-    b.merge(group).unwrap();
-    a.clear(group).unwrap();
+    let refused = a.stage_remove(group, &["cleared-2:phone"]).unwrap();
+    b.merge(group, &winner).unwrap();
+    a.clear_commit(group, &refused).unwrap();
     assert_only_message_keys_moved(&rows(&path, &key), &before);
     assert_eq!(a.process(group, &winner).unwrap().kind, COMMIT);
     c.process(group, &winner).unwrap();
@@ -412,20 +441,43 @@ fn another_devices_commit_drops_the_staged_one() {
 
     let late = Device::create("lost-late:phone");
     let (winner, _) = b.stage_add(group, &[late.key_package()]).unwrap();
-    b.merge(group).unwrap();
-    a.stage_add(group, &[Device::create("lost-x:phone").key_package()])
+    b.merge(group, &winner).unwrap();
+    let (dropped, _) = a
+        .stage_add(group, &[Device::create("lost-x:phone").key_package()])
         .unwrap();
     // The device hears of the winning commit before it is told its own was
     // refused. Applying the winner settles it.
     assert_eq!(a.process(group, &winner).unwrap().kind, COMMIT);
-    assert_eq!(a.merge(group).err(), Some(Failure::NoPendingCommit as u8));
-    a.clear(group).unwrap();
+    assert_eq!(
+        a.merge(group, &dropped).err(),
+        Some(Failure::NoPendingCommit as u8)
+    );
+    a.clear_commit(group, &dropped).unwrap();
     assert_eq!(a.members(group).len(), 3);
+
+    // The answer for the dropped commit comes after the next one is staged,
+    // and settles nothing: it is not the commit that is staged now.
+    let (next, _) = a
+        .stage_add(group, &[Device::create("lost-z:phone").key_package()])
+        .unwrap();
+    assert_eq!(
+        a.merge(group, &dropped).err(),
+        Some(Failure::NoPendingCommit as u8)
+    );
+    a.clear_commit(group, &dropped).unwrap();
+    assert_eq!(
+        a.encrypt(group, b"still staged").err(),
+        Some(Failure::PendingCommit as u8)
+    );
+    a.clear_commit(group, &next).unwrap();
 
     // Nothing of the dropped commit is left to find after a restart either.
     a.close();
     let a = Device::open(&path, &key).unwrap();
-    assert_eq!(a.merge(group).err(), Some(Failure::NoPendingCommit as u8));
+    assert_eq!(
+        a.merge(group, &dropped).err(),
+        Some(Failure::NoPendingCommit as u8)
+    );
     let message = a.encrypt(group, b"caught up").unwrap();
     assert_eq!(b.process(group, &message).unwrap().plaintext, b"caught up");
     let (commit, _) = a.add(group, &[Device::create("lost-y:phone").key_package()]);
@@ -452,7 +504,7 @@ fn a_pending_commit_survives_a_restart() {
         a.encrypt(group, b"still staged").err(),
         Some(Failure::PendingCommit as u8)
     );
-    a.merge(group).unwrap();
+    a.merge(group, &commit).unwrap();
     b.process(group, &commit).unwrap();
     first.join(&welcome).unwrap();
     assert_eq!(a.members(group).len(), 3);
@@ -630,11 +682,11 @@ fn a_failed_write_leaves_the_last_saved_state() {
     let refuse = "CREATE TRIGGER refuse BEFORE INSERT ON openmls_group_data
                   BEGIN SELECT RAISE(ABORT, 'no room'); END";
     breaker.execute_batch(refuse).unwrap();
-    assert_eq!(a.merge(group).err(), Some(Failure::Storage as u8));
+    assert_eq!(a.merge(group, &commit).err(), Some(Failure::Storage as u8));
     breaker.execute_batch("DROP TRIGGER refuse").unwrap();
     assert_same_rows(&rows(&path, &key), &saved);
     assert_eq!(a.members(group).len(), 2);
-    assert_eq!(a.merge(group).map(|_| ()), Ok(()));
+    assert_eq!(a.merge(group, &commit).map(|_| ()), Ok(()));
     b.process(group, &commit).unwrap();
     assert_eq!(a.members(group).len(), 3);
 
@@ -767,17 +819,26 @@ fn bad_requests_fail_with_a_code() {
         Some(Failure::BadRequest as u8)
     );
     assert_eq!(
-        device.merge(b"codes").err(),
+        device.merge(b"codes", b"not staged").err(),
         Some(Failure::NoPendingCommit as u8)
     );
     assert_eq!(
         device.clear(b"nowhere").err(),
         Some(Failure::UnknownGroup as u8)
     );
-    assert_eq!(
-        Device::create_in("codes-2:phone", "", &store_key()).err(),
-        Some(Failure::BadRequest as u8)
-    );
+    // Only an absolute path names a store: SQLite would read the others as
+    // a database in memory, or as a URI with options of its own.
+    for path in [
+        "",
+        ":memory:",
+        "file:device.store?mode=memory",
+        "device.store",
+    ] {
+        assert_eq!(
+            Device::create_in("codes-2:phone", path, &store_key()).err(),
+            Some(Failure::BadRequest as u8)
+        );
+    }
     assert_eq!(
         Device::create_in(
             "codes-2:phone",
