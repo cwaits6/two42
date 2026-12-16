@@ -104,7 +104,7 @@ describe("brand text tokens in app/globals.css", () => {
 
 describe("accentOnDark", () => {
   const WHITE = "#FFFFFF";
-  const darkGrounds = ["#1C1611", "#261E18", DARK_ACCENT_GROUND];
+  const darkGrounds = ["#0A0A0B", "#1C1C1E", DARK_ACCENT_GROUND];
 
   it("leaves an accent that already stands out on the dark grounds untouched", () => {
     expect(accentOnDark("#B85C38")).toBe("#B85C38");

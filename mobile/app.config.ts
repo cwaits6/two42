@@ -2,7 +2,7 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 
 // Expo loads this file alone and cannot follow an import into src/, so the
 // palette's values are repeated here; app.config.test.ts fails when they differ.
-const PAPER = { light: "#F4EEE2", dark: "#1C1611" };
+const PAPER = { light: "#F4EEE2", dark: "#0A0A0B" };
 const CLAY = "#B85C38";
 
 /** The build-time switch for the fixture backend used by the simulator checks in CI. */

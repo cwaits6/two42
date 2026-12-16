@@ -213,7 +213,7 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 - **Settings** › **Appearance** offers **System** (the default), **Light** and **Dark**. System follows the phone's Light / Dark setting; Light or Dark overrides the whole app's interface style with `Appearance.setColorScheme` (`src/theme/appearance.ts`), so dynamic colors, the tab bar, sheets, alerts and `useColorScheme()` change together. The choice is kept on the phone and applied before the splash screen hides. Every token has a light and a dark value (`src/theme/palette.ts`) and is an iOS dynamic color, so a screen that uses tokens switches while it is open, without a restart.
 - Headers take the phone's setting too: every stack passes `useStackOptions()` (`src/ui/stackOptions.ts`), because a stack with no header style keeps its bar in Light. Text placed in a header through `Stack.Toolbar.View` (the group chip's name, the profile button's initials) takes its color from `useHeaderColors()` (`src/theme/useHeaderColors.ts`) instead of a token, so it changes when the phone switches while the app is open.
 - A screen never writes a color value. It reads a token, and a new color is added to the palette with both values and a row in the contrast list (`contrastPairs`), which a test checks: 4.5:1 for text, 3:1 for icons and dividers.
-- Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.
+- Dark grounds are neutral: near-black and greys with no color cast, and the dark palette is not the light one inverted.
 - Clay and Marigold are the same fills in both modes. Text and tints have their own dark values.
 - White text goes on a Clay fill or a group's color only (`colors.white`). Text on the chosen segment or day, which is filled with the primary text color, uses `colors.onEspresso`.
 - A group's color is chosen by a leader and is the same in both modes.
@@ -222,33 +222,33 @@ Each token's light and dark value is in DESIGN.md's [Dark mode](DESIGN.md#dark-m
 
 Contrast in dark, each pair measured (WCAG 2 ratio). Text needs 4.5:1; icons and dividers need 3:1:
 
-| Pair | on `paper` | on `card` | on `panel` | on `sunken` / `field` | Floor |
-|---|---|---|---|---|---|
-| `espresso` text | 15.50 | 14.18 | 13.00 | 16.35 | 4.5 |
-| `subtle` text | 10.86 | 9.94 | 9.10 | 11.46 | 4.5 |
-| `muted` text | 8.06 | 7.37 | 6.75 | 8.50 | 4.5 |
-| `clayText` text and tint | 8.62 | 7.88 | 7.22 | 9.09 | 4.5 |
-| `marigoldText` text | 9.63 | 8.81 | 8.07 | 10.15 | 4.5 |
-| `danger` text | 8.75 | 8.01 | 7.34 | 9.23 | 4.5 |
-| `success` text | 9.91 | 9.07 | 8.31 | 10.46 | 4.5 |
-| `clay` as an icon or fill edge | 3.95 | 3.61 | 3.31 | 4.16 | 3 |
-| `marigold` as an icon | 8.31 | 7.60 | 6.96 | 8.76 | 3 |
-| `hairline` divider | 4.03 | 3.69 | 3.38 | 4.25 | 3 |
+| Pair | on `paper` | on `card` | on `panel` | on `sunken` | on `field` | Floor |
+|---|---|---|---|---|---|---|
+| `espresso` text | 17.69 | 15.21 | 13.50 | 18.77 | 16.46 | 4.5 |
+| `subtle` text | 13.01 | 11.18 | 9.93 | 13.80 | 12.10 | 4.5 |
+| `muted` text | 8.27 | 7.11 | 6.31 | 8.77 | 7.69 | 4.5 |
+| `clayText` text and tint | 9.83 | 8.45 | 7.50 | 10.43 | 9.15 | 4.5 |
+| `marigoldText` text | 11.13 | 9.57 | 8.49 | 11.81 | 10.35 | 4.5 |
+| `danger` text | 8.97 | 7.71 | 6.85 | 9.52 | 8.35 | 4.5 |
+| `success` text | 11.44 | 9.84 | 8.73 | 12.14 | 10.64 | 4.5 |
+| `clay` as an icon or fill edge | 4.36 | 3.75 | 3.33 | 4.63 | 4.06 | 3 |
+| `marigold` as an icon | 9.18 | 7.89 | 7.00 | 9.74 | 8.54 | 3 |
+| `hairline` divider | 4.32 | 3.72 | 3.30 | 4.59 | 4.02 | 3 |
 
 | Pair on a fill or tint | Ratio | Floor |
 |---|---|---|
 | `white` on `clay` | 4.54 | 4.5 |
 | `white` on `clayPressed` | 5.38 | 4.5 |
-| `onEspresso` on `espresso` | 15.50 | 4.5 |
-| `clayDeep` on `clayTint` | 9.57 | 4.5 |
-| `clayText` on `clayTint` | 6.16 | 4.5 |
-| `espresso` on `clayTint` | 11.09 | 4.5 |
-| `subtle` on `clayTint` | 7.77 | 4.5 |
-| `muted` on `clayTint` | 5.76 | 4.5 |
-| `danger` on `dangerTint` | 6.83 | 4.5 |
-| `espresso` on `dangerTint` | 12.10 | 4.5 |
-| `success` on `successTint` | 6.86 | 4.5 |
-| `espresso` on `successTint` | 10.73 | 4.5 |
+| `onEspresso` on `espresso` | 17.69 | 4.5 |
+| `clayDeep` on `clayTint` | 10.93 | 4.5 |
+| `clayText` on `clayTint` | 7.27 | 4.5 |
+| `espresso` on `clayTint` | 13.08 | 4.5 |
+| `subtle` on `clayTint` | 9.62 | 4.5 |
+| `muted` on `clayTint` | 6.11 | 4.5 |
+| `danger` on `dangerTint` | 6.90 | 4.5 |
+| `espresso` on `dangerTint` | 13.61 | 4.5 |
+| `success` on `successTint` | 8.21 | 4.5 |
+| `espresso` on `successTint` | 12.69 | 4.5 |
 
 The token names `espresso`, `paper` and `white` describe their light value. The light `hairline` is DESIGN.md's decorative divider and is below 3:1; only its dark value is held to that floor here.
 
