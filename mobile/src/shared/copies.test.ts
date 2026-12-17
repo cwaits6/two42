@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "fs";
 import { pathToFileURL } from "url";
 
-import { unwatched, watchedPathLists } from "../workflowPaths";
+import { startsOnEveryPullRequest, unwatched, watchedPathLists } from "../workflowPaths";
 
 const SRC = new URL("../", pathToFileURL(`${__dirname}/`));
 const REPO = new URL("../../", SRC);
@@ -132,10 +132,11 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/usageKinds.ts": "lib/analytics/recordUsage.ts",
 };
 
-// A new copy needs a row in one of the two lists above and nothing else: the mobile workflow watches
-// app/, components/, lib/ and supabase/functions/_shared/ whole, so a change to an owner under them
-// starts these checks. An owner anywhere else needs its folder added to both of the workflow's
-// `paths:` lists, which the tests below require.
+// A new copy needs a row in one of the two lists above and nothing else: every pull request starts
+// the mobile workflow, and on a push to main it watches app/, components/, lib/ and
+// supabase/functions/_shared/ whole, so a change to an owner under them starts these checks. An
+// owner anywhere else needs its folder added to the workflow's `paths:` list, which the tests
+// below require.
 
 const HEADER = /^\/\/ Copied from (\S+) in the web app; keep the two in step\.\n/;
 
@@ -189,10 +190,10 @@ describe("copies of web-app modules", () => {
     });
   });
 
-  it("watches the same paths on a pull request and on a push to main", () => {
+  it("starts on every pull request, and watches the owners' folders on a push to main", () => {
+    expect(startsOnEveryPullRequest()).toBe(true);
     const lists = watchedPathLists();
-    expect(lists).toHaveLength(2);
-    expect(lists[0]).toEqual(lists[1]);
+    expect(lists).toHaveLength(1);
     expect(lists[0]).toEqual(expect.arrayContaining(["mobile/**", "app/**", "components/**", "lib/**"]));
   });
 
