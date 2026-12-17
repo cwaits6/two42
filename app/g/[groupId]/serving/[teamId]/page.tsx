@@ -454,7 +454,7 @@ export default async function ServingSchedulePage({
         </p>
       )}
 
-      {canManageRoster && rosterUnavailable && (
+      {(canManageRoster ? rosterUnavailable : !!memberError) && (
         <ErrorState thing="the team roster" className="mt-10" />
       )}
 

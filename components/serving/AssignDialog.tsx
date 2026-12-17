@@ -118,11 +118,12 @@ export function AssignDialog({
 
   const pick = (id: string) => {
     const next = members.find((m) => m.id === id);
+    // Keeps a chosen person from the group in view once the search is cleared.
+    if (!next) setShowOthers(true);
     setChoice({ picked: id, who: next?.spouse ? "both" : "one" });
   };
 
   const choosePerson = (person: AssignableMember) => {
-    if (!members.some((m) => m.id === person.id)) setShowOthers(true);
     setQuery("");
     pick(person.id);
     setAdding(false);
