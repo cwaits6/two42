@@ -37,6 +37,11 @@ describe("pickPromotion", () => {
     });
   });
 
+  it("ignores a newer draft on the production track", () => {
+    const production = [release("41 (1.1.0)", ["41"]), release("50 (1.3.0)", ["50"], "draft")];
+    expect(pickPromotion({ version: "1.2.0", internal, production })).toMatchObject({ action: "promote" });
+  });
+
   it("does nothing when internal testing has no build for the version", () => {
     expect(pickPromotion({ version: "1.3.0", internal, production: [] })).toMatchObject({ action: "none" });
     expect(pickPromotion({ version: "1.2.0", internal: undefined, production: [] })).toMatchObject({ action: "none" });

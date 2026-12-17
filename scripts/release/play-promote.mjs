@@ -42,7 +42,14 @@ export function pickPromotion({ version, internal, production }) {
   if (!build) return { action: "none", reason: `No build for ${version} is in internal testing yet.` };
 
   const wanted = build.versionCodes.map(Number);
-  const newestInProduction = Math.max(0, ...(production ?? []).flatMap((release) => release.versionCodes ?? []).map(Number));
+  // A draft on the production track reaches no one, so it does not count.
+  const newestInProduction = Math.max(
+    0,
+    ...(production ?? [])
+      .filter((release) => release.status !== "draft")
+      .flatMap((release) => release.versionCodes ?? [])
+      .map(Number),
+  );
   if (wanted.every((code) => code <= newestInProduction)) {
     return { action: "none", reason: `Production already has the build for ${version}, or a newer one.` };
   }
