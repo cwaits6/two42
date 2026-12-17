@@ -83,6 +83,18 @@ describe("lastBackendDeploy", () => {
     expect(await lastBackendDeploy(github)).toEqual({ tag: "v1.2.0", result: "success" });
   });
 
+  it("reads past the first page, where a late re-run of an old run can sit", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, i) => run(1000 + i, "v1.3.0", "web", "2026-12-03T10:00:00Z"));
+    firstPage[0] = run(2, "v1.3.0", "everything", "2026-12-01T10:10:00Z");
+    const pages = { 1: firstPage, 2: [run(1, "v1.2.0", "everything", "2026-12-04T09:10:00Z")] };
+    const jobs = { 1: backend("failure", "2026-12-04T09:05:00Z"), 2: backend("success", "2026-12-01T10:05:00Z") };
+    const github = async (path) =>
+      path.includes("/jobs")
+        ? { jobs: jobs[/runs\/(\d+)\/jobs/.exec(path)[1]] ?? backend("skipped", null) }
+        : { workflow_runs: pages[/[?&]page=(\d+)/.exec(path)[1]] ?? [] };
+    expect(await lastBackendDeploy(github)).toEqual({ tag: "v1.2.0", result: "failure" });
+  });
+
   it("is null when no run deployed the backend", async () => {
     expect(await lastBackendDeploy(fakeGithub([], {}))).toBeNull();
   });

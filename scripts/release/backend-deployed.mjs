@@ -4,7 +4,7 @@
 // web-only Deploy release run before it puts a website live. See
 // scripts/README.md.
 import { pathToFileURL } from "node:url";
-import { DEPLOY_WORKFLOW, githubClient, tagOfRun } from "./app-store-live.mjs";
+import { githubClient, listDeployRuns, tagOfRun } from "./app-store-live.mjs";
 import { RELEASE_TAG, compareVersions } from "./tags.mjs";
 
 // Job name in the deploy workflow; the test holds it to the workflow file.
@@ -36,11 +36,11 @@ export function backendCovers({ tag, last }) {
 
 /**
  * The deploy run whose backend job finished last, as `{ tag, result }`, or
- * null. A re-run keeps its place in the list, so list order is not enough.
+ * null. A re-run keeps its place in the list, so list order is not enough,
+ * and every page is read: a re-run of an old run can sit past the first.
  */
 export async function lastBackendDeploy(github) {
-  const listed = await github(`/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=100`);
-  const runs = listed.workflow_runs
+  const runs = (await listDeployRuns(github, { all: true }))
     .filter((run) => run.status === "completed" && tagOfRun(run.display_title))
     .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   let last = null;
