@@ -73,7 +73,7 @@ Screens further into a tab have a title and a back button, and no group chip or 
 
 ## The Messages tab
 
-Messages is end-to-end encrypted, in the phone apps only; [MESSAGES-ENCRYPTION.md](MESSAGES-ENCRYPTION.md) has how. What the screens do:
+Messages is end-to-end encrypted, in the phone apps only. two42 still sees who is in a conversation and when each message was sent, never what it says; [MESSAGES-ENCRYPTION.md](MESSAGES-ENCRYPTION.md) has how. What the screens do:
 
 - **The list** is the tab's first screen, with the tab header and a **New message** button in it. A row is a direct message or a chat: the other person's photo and name, or the chat's name; the newest message as one line; when it was sent; and the number unread. Unread is counted on the phone, since the server cannot tell a message from a reaction. The first open sets the phone up for Messages and shows the loading state until it has; nothing is asked.
 - **New message** is a modal with **Cancel** and **Start** and the header's search bar. People are rows that check. One person starts a direct message; two or more show a **Chat name** field. A person's page in the Directory has **Message**, which opens the direct message with them.

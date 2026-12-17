@@ -177,6 +177,19 @@ describe("the demo Messages backend", () => {
     open.close();
   });
 
+  it("stops typing when the conversation is closed before the answer", async () => {
+    const { backend, advance } = setup();
+    const open = await backend.openConversation(viewer, DEMO_CONVERSATIONS.direct);
+    open.send("See you then.", []);
+    advance(300);
+    advance(600);
+    expect(open.get().typing).toEqual(["Ava"]);
+    open.close();
+    const again = await backend.openConversation(viewer, DEMO_CONVERSATIONS.direct);
+    expect(again.get().typing).toEqual([]);
+    again.close();
+  });
+
   it("fails the scripted message, and a retry sends it once", async () => {
     const { backend, advance } = setup();
     const open = await backend.openConversation(viewer, DEMO_CONVERSATIONS.chat);

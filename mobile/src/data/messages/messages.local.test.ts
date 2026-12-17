@@ -173,9 +173,20 @@ describe("Messages against a local stack", () => {
     side.send("Sent once", []);
     await until(() => side.get().messages.some((m) => m.text === "Sent once" && m.status === "sent"), "the send");
     const sent = side.get().messages.find((m) => m.text === "Sent once")!;
-    // The same id again, as a retry after a lost answer would send it.
-    const again = await createMessagesServer(mia.client).send(row.id, randomUUID(), 1, new Uint8Array([1]), sent.id);
-    expect(again.ok).toBe(false);
+    const stored = await admin
+      .from("mls_messages")
+      .select("seq, sender_device_id, epoch, ciphertext")
+      .eq("org_id", mia.viewer.orgId)
+      .eq("id", sent.id)
+      .single();
+    const first = stored.data as { seq: number; sender_device_id: string; epoch: number; ciphertext: string };
+    const bytes = new Uint8Array(Buffer.from(String(first.ciphertext).replace(/^\\x/, ""), "hex"));
+    const server = createMessagesServer(mia.client);
+    // The same send again, as a retry after a lost answer would send it.
+    const again = await server.send(row.id, first.sender_device_id, Number(first.epoch), bytes, sent.id);
+    expect(again).toEqual({ ok: true, seq: Number(first.seq) });
+    const otherDevice = await server.send(row.id, randomUUID(), Number(first.epoch), bytes, sent.id);
+    expect(otherDevice.ok).toBe(false);
     const after = await admin.from("mls_messages").select("id", { count: "exact", head: true }).eq("org_id", mia.viewer.orgId).eq("conversation_id", row.id);
     expect(after.count).toBe((before.count ?? 0) + 1);
   });

@@ -455,9 +455,15 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       close() {
         closed = true;
         // A send on its way still lands; an answer that was coming does not.
+        let cancelled = false;
         for (const timer of [...handle.timers]) {
           timer.cancel();
           if (timer.settles) timer.run();
+          else cancelled = true;
+        }
+        if (cancelled && c.typing.length > 0) {
+          c.typing = [];
+          changed(w, c, me);
         }
         handle.timers.clear();
         c.open.delete(handle);
