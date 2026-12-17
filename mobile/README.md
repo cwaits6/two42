@@ -79,15 +79,14 @@ EXPO_PUBLIC_API_URL=http://localhost:<port> \
   npx jest -c jest.local.config.js
 ```
 
-`.github/workflows/mobile.yml` runs the same checks on Linux, for a change
-under `mobile/`, to the workflow itself, or anywhere under the folders the app
-copies from or compares itself with: `app/`, `components/`, `lib/` and
-`supabase/functions/_shared/`, `supabase/seed.sql` and
-`.release-please-manifest.json`. The folders are listed whole, so a new copy
-of a web file needs no line in the workflow. A change to those paths alone
-starts only the Linux checks, on a pull request and on `main`: only the Jest
-tests read them, and nothing the simulator app is built from or its flows run
-does.
+`.github/workflows/mobile.yml` runs the same checks on Linux on every pull
+request, as the required check "Mobile type check, lint, tests and bundle". On
+`main` they run for a change under `mobile/`, to the workflow itself, or
+anywhere under the folders the app copies from or compares itself with:
+`app/`, `components/`, `lib/` and `supabase/functions/_shared/`,
+`supabase/seed.sql` and `.release-please-manifest.json`. A change to the web
+folders alone starts no macOS job: only the Jest tests read them, and nothing
+the simulator app is built from or its flows run does.
 
 On every push to a pull request that changes something under `mobile/` (or
 the workflow itself), it also runs a short simulator smoke test on macOS

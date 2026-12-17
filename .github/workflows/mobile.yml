@@ -1,29 +1,20 @@
 name: Mobile
 
 # The phone app in mobile/ is its own Expo project; nothing in it reaches the
-# web app's build. Its checks run when it changes, and when anything changes
-# under a folder it copies from or compares itself with: the web-app modules
+# web app's build. On a pull request this workflow always starts, because its
+# Linux checks are required and a required check that never starts would hold
+# the pull request forever; those checks read the web-app modules
 # mobile/src/shared/copies.test.ts lists, the row shapes
 # mobile/src/data/types.test.ts pins, the push sender
 # mobile/src/push/payloads.test.ts reads, the seed the demo data follows, and
-# the release version mobile/app.config.test.ts compares the app's with.
-# The folders are listed whole, so a new copy needs no line here; a change
-# under them alone starts only the Linux checks, never a simulator. The
-# macOS job starts only for a change to APP_PATHS in the app-changes job, on
-# a pull request and on a push to main alike.
+# the release version mobile/app.config.test.ts compares the app's with. On a
+# push to main it starts only for the paths below. The macOS job starts only
+# for a change to APP_PATHS in the app-changes job, on a pull request and on a
+# push to main alike.
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]
-    paths:
-      - "mobile/**"
-      - ".github/workflows/mobile.yml"
-      - "app/**"
-      - "components/**"
-      - "lib/**"
-      - "supabase/functions/_shared/**"
-      - "supabase/seed.sql"
-      - ".release-please-manifest.json"
   push:
     branches: [main]
     paths:
