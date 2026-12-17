@@ -1,0 +1,56 @@
+---
+title: Checks on a pull request
+description: Which checks must pass before a pull request merges, and which jobs run only when a change can affect them.
+sources:
+  - "mobile/scripts/paths-changed.sh"
+  - "mobile/scripts/paths-changed.test.sh"
+---
+
+The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tree/main/.github/workflows). To run a check yourself before pushing, see [Local workflow](/docs/develop/local-workflow).
+
+## Required checks
+
+`main` merges a pull request only when these have passed:
+
+| Check | Workflow |
+| --- | --- |
+| Lint | `test.yml` |
+| Unit tests | `test.yml` |
+| Service-role org_id guard | `test.yml` |
+| Playwright boundaries | `test.yml` |
+| pgTAP tenancy harness (local only) | `supabase.yml` |
+| Edge function unit tests | `supabase.yml` |
+| Docs site build | `docs-site.yml` |
+| trivy / Trivy Filesystem Scan | `trivy.yml` |
+
+These four workflows start on every pull request, whatever it changes. A required check that never starts reports nothing, and the pull request would wait on it forever, so none of them has a path filter. A job that is skipped counts as passing.
+
+Playwright boundaries always starts, then decides by the changed paths whether to run the specs; when it does not, it skips them and passes.
+
+## Jobs that run only when a change can affect them
+
+No required check is in this list, so a pull request never waits on one of these.
+
+| Job | Runs for a change to |
+| --- | --- |
+| iPhone app checks on Linux (`mobile.yml`) | `mobile/`, the workflow, and what the app's tests read: `app/`, `components/`, `lib/`, `supabase/functions/_shared/`, `supabase/seed.sql`, `.release-please-manifest.json` |
+| iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow |
+| Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow |
+| Encryption library for Android (`mobile-mls-binaries.yml`) | the same, with `build-android.sh` in place of `build-ios.sh` |
+| ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
+| Semgrep (`semgrep.yml`) | any code; not `docs/` or Markdown files |
+
+## When the macOS jobs run
+
+GitHub's macOS runners are few, and a job can wait a long time for one. A macOS job starts only for one of these:
+
+- A pull request, or a push to `main`, that changes a file under `mobile/` or `.github/workflows/mobile.yml`. A Linux job, "Mobile app changes", lists the changed paths and decides. On a pull request the macOS jobs run the smoke test; on `main` one job builds the app and saves the caches pull requests restore.
+- The `ios-screenshots` label added to a pull request.
+- The full simulator run: nightly, by hand, and before each TestFlight build.
+- A change to the encryption library's Rust crate or its iOS build, as in the table above.
+
+A pull request that changes only web files (`app/`, `components/`, `lib/`) or `docs-site/` starts no macOS job. "Mobile iOS simulator smoke test" is skipped for it. If the changed paths cannot be listed, or one of them has a character outside ASCII, the macOS job runs.
+
+The rule is `mobile/scripts/paths-changed.sh`, and `mobile/scripts/paths-changed.test.sh` checks it against the paths each workflow names. Which simulator flows a change to `mobile/` runs is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "Which flows run when".
+
+The simulator smoke test is not a required check, but fix a failure before the pull request merges.
