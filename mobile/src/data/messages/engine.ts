@@ -195,10 +195,11 @@ export function createEngine(deps: EngineDeps) {
     if (messages.length === 0) return true;
     const unknown = messages.filter((r) => r.senderDeviceId && (!file.devices[r.senderDeviceId] || file.devices[r.senderDeviceId].gone));
     // A device read earlier in this catch-up can't list one that joined after that read.
-    // A row whose sender the server cleared is believed only from a device read as gone, so read once to learn which are.
-    const cleared = messages.some((r) => r.senderDeviceId === null);
+    // A row whose sender the server cleared is believed only from a device read as gone, and a device listed
+    // at an earlier page's read can be removed before a later page, so such a row needs a read made after it.
     const needed =
-      (file.devicesStale && !read.devices) || (cleared && !read.devices) || unknown.some((r) => !read.devices || r.seq > read.through);
+      (file.devicesStale && !read.devices) ||
+      [...unknown, ...messages.filter((r) => r.senderDeviceId === null)].some((r) => !read.devices || r.seq > read.through);
     if (needed && !(await readDevices(id, file, read, rows[rows.length - 1].seq))) return false;
     const mine = messages.filter((r) => r.senderDeviceId && file.devices[r.senderDeviceId]?.p === profileId && !ownDevices?.has(r.senderDeviceId));
     // Like the devices: a list read earlier in this catch-up can't name a phone of theirs added after it.
@@ -265,7 +266,8 @@ export function createEngine(deps: EngineDeps) {
   }
 
   async function joinedBefore(id: string, file: ConversationFile, sender: string | null): Promise<Uint8Array | null> {
-    const tried = new Set<string>();
+    // A group named after this phone is one it made, which no welcome joins: it is one that lost the first commit.
+    const tried = new Set<string>([device.deviceId]);
     const tryEach = async (deviceIds: Iterable<string>): Promise<Uint8Array | null> => {
       for (const deviceId of deviceIds) {
         if (tried.has(deviceId)) continue;
@@ -336,15 +338,45 @@ export function createEngine(deps: EngineDeps) {
       return true;
     } catch (error) {
       if (mlsCode(error) === "storage") return "retry";
+      if (mine && file.group.staged && row.epoch === file.group.epoch) return mergeOwn(id, file, gid, row.bytes, row.epoch);
       file.unopened += 1;
       warn("Commit would not apply", error, "process_commit", id);
       return false;
     }
   }
 
+  /**
+   * This phone's own staged commit, which the server stored. The module may
+   * have merged it already, by an app that stopped before saving the file.
+   */
+  async function mergeOwn(id: string, file: ConversationFile, gid: Uint8Array, commit: Uint8Array, epoch: number): Promise<Taken> {
+    try {
+      file.group.epoch = Number(await mls.mergePendingCommit(handle, gid, commit));
+    } catch (error) {
+      if (mlsCode(error) === "storage") return "retry";
+      if (mlsCode(error) !== "no_pending_commit") {
+        file.unopened += 1;
+        warn("Commit would not apply", error, "merge_commit", id);
+        return false;
+      }
+      file.group.epoch = epoch + 1;
+    }
+    nameForJoined(file);
+    unstage(file);
+    file.devicesStale = true;
+    return true;
+  }
+
   async function open(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     // This phone can't open what it sent; its text is already here.
-    if (row.senderDeviceId === device.deviceId) return markSent(file, row.id, row.seq, row.at);
+    if (row.senderDeviceId === device.deviceId) {
+      // A change whose send lost its answer: stored after all, so it applies here too.
+      const posted = file.posted[row.id];
+      if (!posted) return markSent(file, row.id, row.seq, row.at);
+      delete file.posted[row.id];
+      applyBody(file, { id: row.id, sender: profileId, at: row.at, seq: row.seq }, posted);
+      return true;
+    }
     const gid = group(file);
     if (!gid || file.group.epoch === 0) {
       file.joinedLate = true;
@@ -460,7 +492,13 @@ export function createEngine(deps: EngineDeps) {
     again: boolean,
   ) {
     if (stored.ok) {
-      file.group.epoch = Number(await mls.mergePendingCommit(handle, gid, commit));
+      try {
+        file.group.epoch = Number(await mls.mergePendingCommit(handle, gid, commit));
+      } catch (error) {
+        // Sent again after a restart: the module merged it before the app stopped, and the file never heard.
+        if (!again || mlsCode(error) !== "no_pending_commit") throw error;
+        file.group.epoch += 1;
+      }
       nameForJoined(file);
       unstage(file);
       file.serverEpoch = Math.max(file.serverEpoch, file.group.epoch);
@@ -684,18 +722,32 @@ export function createEngine(deps: EngineDeps) {
       let behind = false;
       for (const m of unsent(file)) {
         setStatus(file, m.id, "sending");
+        let handed = false;
         const handing = async () => {
+          handed = true;
           if (m.unconfirmed) return;
           m.unconfirmed = true;
-          await save(id, file);
+          try {
+            await save(id, file);
+          } catch (error) {
+            delete m.unconfirmed;
+            throw error;
+          }
         };
-        const stored = await encryptAndStore(id, file, { k: "text", text: m.text, mentions: m.mentions }, m.id, handing);
+        let stored: Stored;
+        try {
+          stored = await encryptAndStore(id, file, { k: "text", text: m.text, mentions: m.mentions }, m.id, handing);
+        } catch (error) {
+          warn("Message not sent", error, "send", id);
+          fail();
+          break;
+        }
         if (stored.ok) {
           markSent(file, m.id, stored.seq, null);
           continue;
         }
-        // Answered: the server stored nothing of it.
-        if (stored.why !== "failed") delete m.unconfirmed;
+        // Answered: the server stored nothing of it. A failure before the send answers nothing of an earlier one.
+        if (handed && stored.why !== "failed") delete m.unconfirmed;
         if (stored.why === "epoch" && attempt < ATTEMPTS - 1) behind = true;
         // One failure holds the rest back too, so they arrive in the order they were written.
         else fail();
@@ -716,12 +768,25 @@ export function createEngine(deps: EngineDeps) {
     const rowId = deps.newId();
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       if (!canSend(file) && !((await ready(id, file, true)) && canSend(file))) return false;
-      const stored = await encryptAndStore(id, file, body, rowId);
+      let handed = false;
+      // Kept by its row id until answered, so a catch-up that finds it stored applies it here.
+      const handing = async () => {
+        handed = true;
+        if (file.posted[rowId]) return;
+        file.posted[rowId] = body;
+        await save(id, file);
+      };
+      const stored = await encryptAndStore(id, file, body, rowId, handing);
       if (stored.ok) {
+        delete file.posted[rowId];
         applyBody(file, { id: rowId, sender: profileId, at: deps.now().toISOString(), seq: stored.seq }, body);
         await save(id, file);
         deps.onChange(id);
         return true;
+      }
+      if (handed && stored.why !== "failed") {
+        delete file.posted[rowId];
+        await save(id, file);
       }
       if (stored.why !== "epoch" || !(await ready(id, file, false))) return false;
     }

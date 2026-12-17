@@ -363,6 +363,20 @@ describe("changing a message whose send had no answer", () => {
     expect(rowsOf(c, id).filter((r) => r.id === message.id)).toHaveLength(1);
   });
 
+  it("applies a deletion here once a catch-up finds the server stored it after a lost answer", async () => {
+    const { ann, annSide, benSide } = await talking();
+    const [first] = annSide.get().messages;
+    ann.setActive(false);
+    ann.loseNextAnswer.value = true;
+    await expect(annSide.remove(first.id)).resolves.toMatchObject({ ok: false });
+    await settled();
+    expect(benSide.get().messages[0].deleted).toBe(true);
+    expect(annSide.get().messages[0].deleted).toBeFalsy();
+    ann.setActive(true);
+    await settled();
+    expect(annSide.get().messages[0].deleted).toBe(true);
+  });
+
   it("changes a message here alone when it was never handed to the server", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);

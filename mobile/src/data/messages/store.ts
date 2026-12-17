@@ -1,6 +1,6 @@
 import type { ReactionInUse } from "@/shared/reactionUsage";
 
-import type { Body } from "./content";
+import { decodeBody, encodeBody, isUuid, type Body } from "./content";
 import type { ChatMessage, MessageStatus } from "./types";
 
 /** A message as this phone keeps it. `seq` is the server's number once it is stored there. */
@@ -77,6 +77,8 @@ export type ConversationFile = {
   devices: Record<string, KnownDevice>;
   /** A commit since the devices were read could have let in a device they don't list. */
   devicesStale: boolean;
+  /** Edits, deletions and reactions handed to the server whose answer hasn't come, by row id. */
+  posted: Record<string, Body>;
 };
 
 export function emptyConversation(kind: "direct" | "chat", now: string): ConversationFile {
@@ -97,6 +99,7 @@ export function emptyConversation(kind: "direct" | "chat", now: string): Convers
     firstSeenAt: now,
     devices: {},
     devicesStale: false,
+    posted: {},
   };
 }
 
@@ -141,6 +144,17 @@ function isMessage(value: unknown): value is StoredMessage {
 }
 
 /** A saved file, or null when it is not one this version wrote. */
+function postedBodies(value: unknown): Record<string, Body> {
+  const kept: Record<string, Body> = {};
+  if (typeof value !== "object" || value === null) return kept;
+  for (const [rowId, raw] of Object.entries(value)) {
+    if (!isUuid(rowId) || typeof raw !== "object" || raw === null) continue;
+    const body = decodeBody(encodeBody(raw as Body));
+    if (body) kept[rowId] = body;
+  }
+  return kept;
+}
+
 export function parseConversation(raw: string | null): ConversationFile | null {
   if (!raw) return null;
   let parsed: unknown;
@@ -186,6 +200,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
     firstSeenAt: f.firstSeenAt,
     devices: knownDevices(f.devices),
     devicesStale: f.devicesStale === true,
+    posted: postedBodies(f.posted),
   };
 }
 
