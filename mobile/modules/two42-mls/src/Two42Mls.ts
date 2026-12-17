@@ -28,6 +28,8 @@ const OP = {
   mergePendingCommit: 14,
   clearPendingCommit: 15,
   devicePublicKey: 16,
+  forgetOpened: 17,
+  keyPackageIdentity: 18,
 } as const;
 
 /** Why a call failed, named after the Rust library's `Failure` numbers. */
@@ -255,7 +257,8 @@ export async function encrypt(device: DeviceHandle, groupId: Uint8Array, plainte
  * Opens a commit or a message from the group, in the order the server
  * delivered them. Throws `invalid_message` for one that was changed, is out
  * of order, or is not for this device, and `storage` when it could not be
- * saved as opened, in which case it opens again later.
+ * saved as opened, in which case it opens again later. A message already
+ * opened returns the same text again until `forgetOpened`.
  *
  * Another device's commit also drops a commit staged here, which the server
  * can no longer accept. The commit staged here, handed back by the server,
@@ -275,6 +278,25 @@ export async function processMessage(
     senderIdentity,
     plaintext,
   };
+}
+
+/**
+ * Drops what the group's opened messages were kept as. Until then the same
+ * bytes given to `processMessage` return the same text, so call it only
+ * once that text is saved.
+ */
+export async function forgetOpened(device: DeviceHandle, groupId: Uint8Array): Promise<void> {
+  await call(OP.forgetOpened, [uint32(device), groupId]);
+}
+
+/**
+ * The identity in a key package's credential, once its signature checks
+ * out: who adding the package adds. Throws `invalid_key_package` for one
+ * that does not check out.
+ */
+export async function keyPackageIdentity(keyPackage: Uint8Array): Promise<Uint8Array> {
+  const [identity] = await call(OP.keyPackageIdentity, [keyPackage]);
+  return identity;
 }
 
 /** The identity of every device in the group, for choosing whom to remove. */

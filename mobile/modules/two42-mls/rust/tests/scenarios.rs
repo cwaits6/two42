@@ -47,10 +47,85 @@ fn two_devices_exchange_messages_and_a_tampered_one_fails() {
         b.process(group, &sent).unwrap().plaintext,
         b"do not change me"
     );
-    // Opening it used up its key, so the same bytes do not open again.
+    // Opening it used up its key; the same bytes return what it opened to
+    // until the app has saved it and forgets it, and then open no more.
+    let again = b.process(group, &sent).unwrap();
+    assert_eq!(
+        (again.kind, again.plaintext, again.sender),
+        (
+            APPLICATION,
+            b"do not change me".to_vec(),
+            b"exchange-0:phone".to_vec()
+        )
+    );
+    b.forget_opened(group).unwrap();
     assert_eq!(
         b.process(group, &sent).err(),
         Some(Failure::InvalidMessage as u8)
+    );
+}
+
+#[test]
+fn an_opened_message_survives_a_stop_before_the_app_saved_it() {
+    let (group, other) = (&b"kept-open"[..], &b"kept-open-other"[..]);
+    let folder = Folder::new("kept-open");
+    let (path, key) = (folder.file("b.store"), store_key());
+    let a = Device::create("kept-open-0:phone");
+    let b = Device::create_in("kept-open-1:phone", &path, &key).unwrap();
+    for group in [group, other] {
+        a.create_group(group);
+        let (_, welcome) = a.add(group, &[b.key_package()]);
+        b.join(&welcome).unwrap();
+    }
+    let first = a.encrypt(group, b"first").unwrap();
+    let second = a.encrypt(group, b"second").unwrap();
+    let elsewhere = a.encrypt(other, b"elsewhere").unwrap();
+    for (group, message) in [(group, &first), (group, &second), (other, &elsewhere)] {
+        b.process(group, message).unwrap();
+    }
+    // The app stops before it writes the text anywhere of its own.
+    b.close();
+
+    let b = Device::open(&path, &key).unwrap();
+    assert_eq!(b.process(group, &second).unwrap().plaintext, b"second");
+    assert_eq!(b.process(group, &first).unwrap().plaintext, b"first");
+    b.forget_opened(group).unwrap();
+    assert_eq!(
+        b.process(group, &first).err(),
+        Some(Failure::InvalidMessage as u8)
+    );
+    // Forgetting one group's leaves another's until it is saved too.
+    assert_eq!(
+        b.process(other, &elsewhere).unwrap().plaintext,
+        b"elsewhere"
+    );
+    // A commit is applied at once, so nothing of one is kept.
+    let (commit, _) = a.add(group, &[Device::create("kept-open-2:phone").key_package()]);
+    assert_eq!(b.process(group, &commit).unwrap().kind, COMMIT);
+    assert_eq!(
+        b.process(group, &commit).err(),
+        Some(Failure::InvalidMessage as u8)
+    );
+}
+
+#[test]
+fn a_key_package_names_the_identity_its_device_signed() {
+    let device = Device::create("named-0:phone");
+    let key_package = device.key_package();
+    assert_eq!(
+        request(op::KEY_PACKAGE_IDENTITY, &[&key_package]).unwrap(),
+        vec![b"named-0:phone".to_vec()]
+    );
+    let mut tampered = key_package.clone();
+    let at = tampered.len() - 1;
+    tampered[at] ^= 0x01;
+    assert_eq!(
+        request(op::KEY_PACKAGE_IDENTITY, &[&tampered]).err(),
+        Some(Failure::InvalidKeyPackage as u8)
+    );
+    assert_eq!(
+        request(op::KEY_PACKAGE_IDENTITY, &[b"not a key package"]).err(),
+        Some(Failure::InvalidKeyPackage as u8)
     );
 }
 

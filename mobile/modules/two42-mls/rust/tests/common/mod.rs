@@ -291,6 +291,10 @@ impl Device {
         })
     }
 
+    pub fn forget_opened(&self, group: &[u8]) -> Result<(), u8> {
+        request(op::FORGET_OPENED, &[&self.0, group]).map(|_| ())
+    }
+
     pub fn members(&self, group: &[u8]) -> Vec<String> {
         request(op::GROUP_MEMBERS, &[&self.0, group])
             .unwrap()

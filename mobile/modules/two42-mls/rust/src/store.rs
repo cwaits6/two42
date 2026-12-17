@@ -17,6 +17,7 @@ use openmls_traits::OpenMlsProvider;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use zeroize::Zeroizing;
 
+use crate::device::Opened;
 use crate::{Failure, Outcome};
 
 pub const KEY_LENGTH: usize = 32;
@@ -304,6 +305,15 @@ impl Store {
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     count INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS two42_opened (
+                    group_id BLOB NOT NULL,
+                    digest BLOB NOT NULL,
+                    kind INTEGER NOT NULL,
+                    epoch INTEGER NOT NULL,
+                    sender_identity BLOB NOT NULL,
+                    plaintext BLOB NOT NULL,
+                    PRIMARY KEY (group_id, digest)
+                );
                 INSERT OR IGNORE INTO two42_commits (id, count) VALUES (1, 0)",
             )
             .map_err(|_| Failure::Storage)?;
@@ -392,6 +402,54 @@ impl Store {
                 "DELETE FROM two42_staged_commits WHERE group_id = ?",
                 [group_id],
             )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    /// What a message opened to, kept in the transaction that used up its
+    /// key, until the app has saved it and forgets it.
+    pub fn opened(&self, group_id: &[u8], digest: &[u8]) -> Outcome<Option<Opened>> {
+        self.connection
+            .query_row(
+                "SELECT kind, epoch, sender_identity, plaintext FROM two42_opened
+                 WHERE group_id = ? AND digest = ?",
+                (group_id, digest),
+                |row| {
+                    Ok(Opened {
+                        kind: row.get(0)?,
+                        epoch: row.get::<_, i64>(1)? as u64,
+                        sender_identity: row.get(2)?,
+                        plaintext: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn set_opened(&self, group_id: &[u8], digest: &[u8], opened: &Opened) -> Outcome<()> {
+        let epoch = i64::try_from(opened.epoch).map_err(|_| Failure::Internal)?;
+        self.connection
+            .execute(
+                "INSERT OR REPLACE INTO two42_opened
+                 (group_id, digest, kind, epoch, sender_identity, plaintext)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    group_id,
+                    digest,
+                    opened.kind,
+                    epoch,
+                    &opened.sender_identity,
+                    &opened.plaintext,
+                ),
+            )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn forget_opened(&self, group_id: &[u8]) -> Outcome<()> {
+        self.connection
+            .execute("DELETE FROM two42_opened WHERE group_id = ?", [group_id])
             .map(|_| ())
             .map_err(|_| Failure::Storage)
     }

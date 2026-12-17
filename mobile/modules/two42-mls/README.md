@@ -40,6 +40,8 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | `joinFromWelcome(device, welcome)` | Joins the group and returns its id. A device removed from a group can join it again; one still in it cannot |
 | `encrypt(device, groupId, plaintext)` | Returns the ciphertext to send |
 | `processMessage(device, groupId, message)` | Opens a message or applies a commit, in delivery order |
+| `forgetOpened(device, groupId)` | Drops the text the group's opened messages are kept as, once the app has saved it |
+| `keyPackageIdentity(keyPackage)` | The identity in a key package's credential, once its signature checks out |
 | `groupMembers(device, groupId)` | The identities in the group, for choosing whom to remove |
 | `saveState(name, bytes)`, `loadState(name)`, `deleteState(name)` | Keep a store's key in secure storage |
 
@@ -72,10 +74,13 @@ conversation and no other's.
   wrong key, with nothing to tell them apart.
 - `storage` means the store could not be read or written; the same call can
   be made again.
-- A message opens once. `processMessage` uses up the message's key in the
-  same transaction, so the same bytes throw `invalid_message` from then on,
-  after a restart too. Save the returned plaintext before asking the server
-  for more; an app that stops between the two has lost that message's text.
+- A message opens once. `processMessage` uses up the message's key and, in
+  the same transaction, keeps what the message opened to in the store. The
+  same bytes return it again, after a restart too, until `forgetOpened` for
+  the group; from then on they throw `invalid_message`. Call `forgetOpened`
+  only after the app has saved the text where it keeps it, so an app that
+  stops in between loses nothing. A commit is applied at once and nothing of
+  it is kept.
 
 ### Stage, then merge or clear
 
