@@ -394,6 +394,8 @@ The choice is saved on the phone, so it is still in place after the app is close
 
 Publishing a release starts a new build, so each build matches what production is running. The build runs on Expo's servers, which sign it and upload it to TestFlight. Allow about 15 to 25 minutes for the build and another 10 to 20 for Apple to process it. TestFlight then shows the new version.
 
+When the App Store gate is on, the website of a release that changed the app waits until that version is live on the App Store, so the web and the app change together ([Hold the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store)). Submitting the version for review in App Store Connect is done by hand.
+
 To build something that hasn't been released yet, such as a pull request's branch:
 
 1. Open the repository on GitHub and go to **Actions**.

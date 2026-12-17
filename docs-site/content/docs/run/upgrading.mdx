@@ -13,7 +13,7 @@ Releases are automated with release-please from conventional commit messages.
 
 - On every push to `main`, the `Release` workflow ([`.github/workflows/release.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/release.yml)) opens or updates a pull request titled `chore: release <version>`, holding the next version and its release notes.
 - Merging that pull request tags the release, as `v<version>`, and publishes it on [GitHub Releases](https://github.com/cwaits6/two42/releases). The notes are added to [`CHANGELOG.md`](https://github.com/cwaits6/two42/blob/main/CHANGELOG.md).
-- Publishing the release deploys it to the hosted service ([Production](/docs/run/deploy#production)).
+- Publishing the release deploys it to the hosted service ([Production](/docs/run/deploy#production)). The website of a release that changes the iPhone app can wait until that version is live on the App Store ([Hold the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store)).
 
 Only `feat`, `fix` and `perf` commits and breaking changes make a release. The changelog lists them under Features, Bug Fixes and Performance, along with dependency updates and reverts; `chore`, `docs`, `ci`, `refactor`, `test`, `build` and `style` commits are left out. The configuration is in [`release-please-config.json`](https://github.com/cwaits6/two42/blob/main/release-please-config.json).
 
