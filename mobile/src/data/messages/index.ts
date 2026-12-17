@@ -225,8 +225,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     let files: MessageFiles;
     if (session?.profileId === profileId) {
       files = session.files;
-      const { device } = session;
+      const { device, engine } = session;
       session = null;
+      await engine.close();
       await mls.closeDevice(device.handle).catch(() => undefined);
     } else {
       files = createMessageFiles(folder, profileId);

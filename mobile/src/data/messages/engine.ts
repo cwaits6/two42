@@ -90,9 +90,20 @@ export function createEngine(deps: EngineDeps) {
   // Conversations whose file failed to save: what they opened is held in memory until a write lands.
   const unsaved = new Set<string>();
 
+  // Set at sign-out: work still waiting on the network must not write a file back after the wipe.
+  let closed = false;
+  const writing = new Set<Promise<void>>();
+
   async function save(id: string, file: ConversationFile): Promise<void> {
+    if (closed) return;
     unsaved.add(id);
-    await files.saveConversation(id, file);
+    const write = files.saveConversation(id, file);
+    writing.add(write);
+    try {
+      await write;
+    } finally {
+      writing.delete(write);
+    }
     unsaved.delete(id);
   }
 
@@ -589,6 +600,12 @@ export function createEngine(deps: EngineDeps) {
     noteEpoch: (id: string, epoch: number) => {
       const file = cache.get(id);
       if (file && epoch > file.serverEpoch) file.serverEpoch = epoch;
+    },
+
+    /** Stops every later file write and waits out the ones already started. */
+    close: async () => {
+      closed = true;
+      await Promise.allSettled([...writing]);
     },
 
     /** Deletes the conversation's messages from this phone. */

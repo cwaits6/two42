@@ -708,6 +708,19 @@ describe("what the phone keeps", () => {
     expect(c.devices.has(deviceId)).toBe(false);
   });
 
+  it("writes nothing back to the phone when a send still waiting on the network finishes after sign-out", async () => {
+    const { ann, a, annSide } = await talking();
+    let answer = () => undefined as void;
+    ann.hold.value = new Promise((resolve) => (answer = resolve));
+    annSide.send("Sent while signing out", []);
+    await settled();
+    await a.forgetMessages(ANN);
+    ann.hold.value = null;
+    answer();
+    await settled();
+    expect([...ann.folder.files.keys()]).toEqual([]);
+  });
+
   it("deletes what a member left on the phone even when Messages was not opened this launch", async () => {
     const { ben } = await talking();
     const again = ben.restart();
