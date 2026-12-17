@@ -18,6 +18,20 @@ Next.js + Supabase app for a church small group, deployed on Vercel. Open source
 - The local Supabase stack (API `:54321`, Postgres `:54322`, Studio `:54323`) is a **single shared instance** used by every worktree and parallel agent session. Never stop, restart, or reset it.
 - Migrations are timestamped SQL files in `supabase/migrations/`. Keep them additive. Only one in-flight branch should introduce migrations at a time; if your task needs a schema change and another open PR already adds migrations, flag it instead of racing.
 
+### Changing something an installed app uses: add, move, remove
+
+Phone app versions stay installed for months and all talk to the same database and API. A table, column, function or API route that a released app version uses changes in three steps, each its own PR and release:
+
+1. **Add** the new one alongside the old. The old one keeps working, and is marked deprecated in a SQL `comment on` and in the table in [`docs/contributing/database-changes.md`](docs/contributing/database-changes.md).
+2. **Move** the web app and the next app version to the new one. Older app versions keep using the old one, so the server keeps both in step.
+3. **Remove** the old one in a later PR. That same PR raises `lib/appVersion/minimum.json` to the first app version that no longer uses it; an app below the minimum shows only the update screen.
+
+Example: to replace `events.location` with `place_name` and `place_address`, 0.41.0 adds the two columns and a trigger that fills them, 0.42.0 moves the web and the app to them, and a later release drops `location` and sets the minimum to `0.42.0`.
+
+- **Only a removal PR changes `lib/appVersion/minimum.json`.** A release that removes nothing never raises it, so nobody sees the update screen for an ordinary release. Never lower it, and never set it above a version already in the stores.
+- **A removal PR states in its Schema change section** that it raises the minimum, or why no supported app version uses what it removes.
+- Search `mobile/src/` for the name before removing or renaming anything the app can reach. Changing a column's meaning or tightening a check breaks an installed app the same way.
+
 ### Multi-tenancy (`org_id`)
 
 `org_id` is the enforced tenant boundary. `supabase/tests/schema_tenancy_lint.sql` hard-fails CI on each of these, so they are structural requirements for every migration, not style preferences:

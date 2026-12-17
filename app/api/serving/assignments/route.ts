@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { withAddresses } from "@/lib/serving/addresses";
+import { attendeeIdsFrom, isCoupleOnTeam, newlyAssigned } from "@/lib/serving/assign";
 import { personName } from "@/lib/serving/display";
 import { notifyAssigned, type NamedProfile } from "@/lib/serving/server";
 import { logError } from "@/lib/log";
@@ -39,7 +40,24 @@ function refusal(code: string | undefined): NextResponse | null {
 }
 
 /**
- * Emails the person a leader just put on a date. Runs after the date is
+ * Two people share a date only as a couple on the team. The pair is checked
+ * here from the roster, in the org the team or signup row carried, because
+ * the functions check each person and not how the two are related.
+ */
+async function pairRefusal(
+  supabase: RequestClient,
+  opts: { orgId: string; teamId: string; ids: string[] }
+): Promise<NextResponse | null> {
+  if (opts.ids.length < 2) return null;
+  const couple = await isCoupleOnTeam(supabase, opts);
+  if (couple === null) return failed();
+  return couple
+    ? null
+    : NextResponse.json({ error: "Those two can't be put on a date together." }, { status: 400 });
+}
+
+/**
+ * Emails each person a leader just put on a date. Runs after the date is
  * filled, so nothing here changes the response: a read that fails is logged
  * and the email is skipped. `orgId` is the org the definer function returned
  * or the signup row read under RLS carried.
@@ -51,14 +69,15 @@ async function tellAssigned(
     teamId: string;
     signupId: string;
     serviceDate: string;
-    profileId: string;
+    profileIds: string[];
     actorId: string;
   }
 ): Promise<void> {
+  if (opts.profileIds.length === 0) return;
   try {
     const [{ data: team, error: teamError }, { data: people, error: peopleError }] = await Promise.all([
       supabase.from("teams").select("id, name, group_id").eq("id", opts.teamId).maybeSingle(),
-      supabase.from("profiles").select(NAME_COLUMNS).in("id", [opts.profileId, opts.actorId]),
+      supabase.from("profiles").select(NAME_COLUMNS).in("id", [...opts.profileIds, opts.actorId]),
     ]);
     if (teamError || peopleError || !team) {
       logError("Serving assigned email skipped: lookup failed", teamError ?? peopleError, {
@@ -68,26 +87,35 @@ async function tellAssigned(
       return;
     }
     const named = (people ?? []) as NamedProfile[];
-    const person = named.find((p) => p.id === opts.profileId);
-    if (!person) return;
+    const assigned = opts.profileIds
+      .map((id) => named.find((p) => p.id === id))
+      .filter((p): p is NamedProfile => p !== undefined);
+    if (assigned.length === 0) return;
     const actor = named.find((p) => p.id === opts.actorId);
-    const [recipient] = await withAddresses([person], opts.orgId);
-    await notifyAssigned(supabase, {
-      signupId: opts.signupId,
-      orgId: opts.orgId,
-      groupId: team.group_id,
-      teamId: opts.teamId,
-      teamName: team.name,
-      serviceDate: opts.serviceDate,
-      assignedByName: actor ? personName(actor) : null,
-      recipient,
-    });
+    const recipients = await withAddresses(assigned, opts.orgId);
+    // One at a time, each on its own: one person's failed email never costs the other theirs.
+    for (const recipient of recipients) {
+      try {
+        await notifyAssigned(supabase, {
+          signupId: opts.signupId,
+          orgId: opts.orgId,
+          groupId: team.group_id,
+          teamId: opts.teamId,
+          teamName: team.name,
+          serviceDate: opts.serviceDate,
+          assignedByName: actor ? personName(actor) : null,
+          recipient,
+        });
+      } catch (err) {
+        logError("Serving assigned email failed", err, { route: "/api/serving/assignments" });
+      }
+    }
   } catch (err) {
     logError("Serving assigned email failed", err, { route: "/api/serving/assignments" });
   }
 }
 
-/** A leader or team lead puts one of the team's members on an open date. */
+/** A leader or team lead puts one of the team's members, or a couple on it, on an open date. */
 export async function POST(request: Request) {
   const supabase = await createClient();
   const {
@@ -100,10 +128,25 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const teamId: unknown = body?.teamId;
   const serviceDate: unknown = body?.serviceDate;
-  const profileId: unknown = body?.profileId;
-  if (typeof teamId !== "string" || typeof serviceDate !== "string" || typeof profileId !== "string"
-      || !teamId || !serviceDate || !profileId) {
+  const profileIds = attendeeIdsFrom(body);
+  if (typeof teamId !== "string" || typeof serviceDate !== "string" || !teamId || !serviceDate || !profileIds) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });
+  }
+
+  if (profileIds.length > 1) {
+    const { data: team, error: teamError } = await supabase
+      .from("teams")
+      .select("org_id")
+      .eq("id", teamId)
+      .maybeSingle();
+    if (teamError) {
+      logError("Serving assign team lookup failed", teamError, { route: "/api/serving/assignments", ids: { team: teamId } });
+      return failed();
+    }
+    // A team the caller cannot read gets the answer the function gives for one outside their org.
+    if (!team) return refusal("SV002")!;
+    const refused = await pairRefusal(supabase, { orgId: team.org_id, teamId, ids: profileIds });
+    if (refused) return refused;
   }
 
   // The function is the whole permission: it takes the org from the team
@@ -113,7 +156,7 @@ export async function POST(request: Request) {
     .rpc("serving_signup_assign", {
       _team_id: teamId,
       _service_date: serviceDate,
-      _attendee_ids: [profileId],
+      _attendee_ids: profileIds,
     })
     .single<{ signup_id: string; signup_org_id: string }>();
   if (rpcError || !rpc) {
@@ -125,16 +168,14 @@ export async function POST(request: Request) {
   }
 
   // A leader who put themselves on the date needs no email about it.
-  if (profileId !== user.id) {
-    await tellAssigned(supabase, {
-      orgId: rpc.signup_org_id,
-      teamId,
-      signupId: rpc.signup_id,
-      serviceDate,
-      profileId,
-      actorId: user.id,
-    });
-  }
+  await tellAssigned(supabase, {
+    orgId: rpc.signup_org_id,
+    teamId,
+    signupId: rpc.signup_id,
+    serviceDate,
+    profileIds: newlyAssigned(profileIds, [], user.id),
+    actorId: user.id,
+  });
 
   return NextResponse.json({ signup: { id: rpc.signup_id } });
 }
@@ -151,15 +192,15 @@ export async function PATCH(request: Request) {
 
   const body = await request.json().catch(() => null);
   const signupId: unknown = body?.signupId;
-  const profileId: unknown = body?.profileId;
-  if (typeof signupId !== "string" || typeof profileId !== "string" || !signupId || !profileId) {
+  const profileIds = attendeeIdsFrom(body);
+  if (typeof signupId !== "string" || !signupId || !profileIds) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });
   }
 
-  // The row's org scopes the address read.
+  // The row's org scopes the couple check and the address read.
   const { data: signup, error: signupError } = await supabase
     .from("serving_signups")
-    .select("id, org_id, team_id, service_date")
+    .select("id, org_id, team_id, service_date, serving_signup_attendees(profile_id)")
     .eq("id", signupId)
     .maybeSingle();
   if (signupError) {
@@ -170,8 +211,11 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Signup not found" }, { status: 404 });
   }
 
+  const refused = await pairRefusal(supabase, { orgId: signup.org_id, teamId: signup.team_id, ids: profileIds });
+  if (refused) return refused;
+
   const { data: rpc, error: rpcError } = await supabase
-    .rpc("serving_signup_reassign", { _signup_id: signupId, _attendee_ids: [profileId] })
+    .rpc("serving_signup_reassign", { _signup_id: signupId, _attendee_ids: profileIds })
     .single<{ added: number; removed: number }>();
   if (rpcError || !rpc) {
     logError("Serving reassign rpc failed", rpcError, { route: "/api/serving/assignments", ids: { signup: signupId, user: user.id } });
@@ -180,13 +224,14 @@ export async function PATCH(request: Request) {
 
   // The function's count is what was committed under its row lock; a read
   // taken before it can be stale by the time it runs.
-  if (rpc.added > 0 && profileId !== user.id) {
+  if (rpc.added > 0) {
+    const before = (signup.serving_signup_attendees ?? []).map((a) => a.profile_id);
     await tellAssigned(supabase, {
       orgId: signup.org_id,
       teamId: signup.team_id,
       signupId: signup.id,
       serviceDate: signup.service_date,
-      profileId,
+      profileIds: newlyAssigned(profileIds, before, user.id, rpc.added),
       actorId: user.id,
     });
   }

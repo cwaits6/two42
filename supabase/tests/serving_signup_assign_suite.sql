@@ -17,7 +17,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(75);
+select plan(80);
 
 do $$
 declare
@@ -417,6 +417,18 @@ select is(
   (select count(*) from public.serving_signup_attendees a
     where not exists (select 1 from public.serving_signups s where s.id = a.signup_id)),
   0::bigint, 'and no attendee row outlives its date');
+
+-- ── Two people on one date ──────────────────────────────────────────────────
+select is(pg_temp.assign('lena', 'greeters', pg_temp.week(3), array['henry', 'nora']), 'ok',
+  'two people on the team are put on one date');
+select is(pg_temp.state(pg_temp.signup('greeters', pg_temp.week(3))), 'henry,nora by henry from lena',
+  'both are on it, and it is the first one''s');
+select is(pg_temp.reassign('lena', pg_temp.signup('greeters', pg_temp.week(3)), array['nora']), 'added:0 removed:1',
+  'changing it to one of them takes the other off');
+select is(pg_temp.reassign('tina', pg_temp.signup('greeters', pg_temp.week(3)), array['nora', 'henry']), 'added:1 removed:0',
+  'and changing it back adds only the one who was off it');
+select is(pg_temp.state(pg_temp.signup('greeters', pg_temp.week(3))), 'henry,nora by nora from tina',
+  'the date then names the leader who made that change');
 
 select * from finish();
 rollback;

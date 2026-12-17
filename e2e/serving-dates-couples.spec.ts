@@ -166,7 +166,8 @@ test.describe("a team member with no spouse", () => {
 
   test("sees the couple by name, cannot change their date, and is only asked about the next week", async ({ page }) => {
     await page.goto(TEAM_PATH);
-    await expect(page.getByText("Chloe Mockingham", { exact: true })).toBeVisible();
+    // On a date, apart from the Team members list under the schedule.
+    await expect(page.getByRole("region", { name: /^(?!Team members$)/ }).getByText("Chloe Mockingham", { exact: true })).toBeVisible();
     await expect(page.getByText("Henry & Chloe Mockingham")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Change / })).toHaveCount(0);
 

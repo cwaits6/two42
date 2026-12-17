@@ -12,6 +12,9 @@ sources:
   - "components/serving/AssignDialog.tsx"
   - "components/serving/ServingSchedule.tsx"
   - "components/serving/addSomeoneNew.ts"
+  - "lib/serving/assign.ts"
+  - "lib/serving/assignable.ts"
+  - "lib/serving/couple.ts"
   - "app/api/serving/assignments/**"
   - "mobile/src/screens/groupSettings/PrayerTeamSection.tsx"
   - "mobile/src/screens/serving/**"
@@ -94,10 +97,26 @@ Reminder emails go to the people on the next serving date. Sending them is the j
 A team's lead, the group's leaders and members with **Manage teams** can fill a date for someone, on the team's page under **Serving**, once **People can sign up** is on. On the prayer team, only a leader or the team's lead can.
 
 1. On an open date, choose **Add someone**.
-2. Under **Who's serving?**, choose one person. The list holds only the people on that team; **Search team members** shows when the team has more than 8. To put on someone who isn't listed, add them to the team first, or use **Add someone new**.
+2. Under **Who's serving?**, choose one person. The list starts with the people on that team and scrolls when it is long, with **Save** staying in view under it. **Search people** shows when the team and the rest of the group come to more than 8, and finds people in both.
 3. Choose **Save**.
 
 The date then shows that person, the same as if they had signed up. If someone took the date in the meantime, two42 says "Someone is already on that date." and the date stays theirs.
+
+### Choose someone in the group who isn't on the team
+
+Everyone who can put someone on a date can also choose a member of the group who isn't on the team yet.
+
+1. Under **Who's serving?**, choose **Choose from** and the group's name, or search for the person. They are listed after the team's members, under **Not on** the team's name **yet**.
+2. Choose the person. The dialog says "We add them to" the team "and put them on this date."
+3. Choose **Save**.
+
+Saving adds them to the team, then puts them on the date. If the date fails after they joined the team, two42 says so, for example "Added Isaac Seedly to Welcome desk, but the date wasn't saved: Someone is already on that date." They stay on the team, so **Add someone** lists them the next time. Use this, not **Add someone new**, for anyone already in the group, so they aren't added a second time.
+
+### Put a couple on a date together
+
+When the person you choose has a spouse on the same team, **Both or one of them?** shows under the list with three choices: both of them by name, such as **Henry & Chloe Mockingham**, **Just Henry** or **Just Chloe**. Both is chosen to start. **Save** puts the people you chose on the date as one sign-up, and the date shows the couple the way it does when they sign up themselves.
+
+A spouse is the other adult of the person's household, and only while both are on the team. Someone with no spouse on the team saves as one person, with no question. To put on a spouse who isn't on the team, add them to the team first.
 
 ### Add someone new
 
@@ -107,6 +126,8 @@ For someone who does not use two42 and isn't in the group yet. **Add someone new
 2. Enter a **First name** and **Last name**, which are required, and if you have them an **Email** and a **Phone**.
 3. With an email entered, **Invite them to two42** shows, ticked. Leave it ticked to also send them the email that sets up their account. See [Turn a member without an account into an account](/docs/administer/groups#turn-a-member-without-an-account-into-an-account). When they finish setting it up, they keep the group, the team and the date.
 4. Choose **Save**.
+
+If the name you enter is the name of someone already in the group, two42 shows them under the name fields, for example "Isaac Seedly is already in Young Families.", with **Use Isaac Seedly instead**. Choose it to go back to the list with that person chosen, and nobody is added. **Save** still adds a new person, for two people who share a name.
 
 Saving does these in order: adds them to the group as a [member without an account](/docs/administer/groups#add-a-member-who-doesnt-use-two42), adds them to the team, puts them on the date, and sends the invite if the box is ticked. They get the **You're serving** email when you entered an email, the same as anyone you put on a date. **Back** returns to the team's list without adding anyone.
 
@@ -119,14 +140,14 @@ An email someone in the church already uses is refused, as in **Add member witho
 
 On a date you or another leader filled:
 
-- **Change** opens the same list. Choose a different person and **Save**. On a date you put yourself on, it reads **Change person** when your household's **Change** is there too.
+- **Change** opens the same list with the person on the date chosen. Choose a different person and **Save**. On a couple's date it opens with the couple chosen, and you can switch to one of them or to someone else. On a date you put yourself on, it reads **Change person** when your household's **Change** is there too.
 - The remove button beside the name takes them off and opens the date, after you confirm with **Remove from date**.
 
 A date a person took themselves has no **Change** for you; you can still remove them from it.
 
-The person you put on a date gets the **You're serving** email, with a **Cancel my turn** button, when they have an email address, aren't waiting for a church admin's approval, and have **Email me serving reminders and open dates** on. They get the team's reminders like anyone else on a date. They can also cancel the date themselves on the team's page. A member without an account shows on the date by name, and gets these emails only once a leader has entered an email for them; otherwise, tell them yourself. When **Let people respond from the email without signing in** is off, their email has no **Cancel my turn** button, because they can't sign in; it asks them to tell the person who put them on the date instead.
+Each person you put on a date gets the **You're serving** email, with a **Cancel my turn** button, when they have an email address, aren't waiting for a church admin's approval, and have **Email me serving reminders and open dates** on. They get the team's reminders like anyone else on a date. They can also cancel the date themselves on the team's page. A member without an account shows on the date by name, and gets these emails only once a leader has entered an email for them; otherwise, tell them yourself. When **Let people respond from the email without signing in** is off, their email has no **Cancel my turn** button, because they can't sign in; it asks them to tell the person who put them on the date instead.
 
-When you change the person on a date, only the new person is emailed. When you remove a person, they aren't emailed; the team's other leads who have an email address get the email that the date is open again.
+With a couple, each of the two gets their own email, and the team's reminder goes to both. You are never emailed about a date you filled, including when you are one of the couple. When you change who is on a date, only the people who weren't on it before are emailed. When you remove a person, they aren't emailed; the team's other leads who have an email address get the email that the date is open again.
 
 When a member cancels on a date that someone who isn't their spouse is on too, only that member comes off it. The date stays the other person's, so it doesn't open up and the team's leads get no email. This happens on a date a member took with a spouse who has since left their household. The member has **Cancel** there instead of **Change**. The remove button still takes everyone on the date off it and opens the date. See [Serving](/docs/use/serving).
 

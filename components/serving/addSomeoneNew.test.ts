@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMAIL_IN_USE, CONTACT_NOT_SAVED } from "@/app/api/groups/[groupId]/members/without-account/response";
 import { INVITE_IN_USE } from "@/app/api/groups/[groupId]/members/[profileId]/response";
-import { addSomeoneNew, assignToDate, type AddSomeoneNewInput, type AddSomeoneNewSteps } from "./addSomeoneNew";
+import { addSomeoneNew, addToTeamThenDate, assignToDate, type AddSomeoneNewInput, type AddSomeoneNewSteps } from "./addSomeoneNew";
 
 const RUTH = "p-ruth";
 
@@ -48,7 +48,7 @@ describe("addSomeoneNew", () => {
     expect(calls).toEqual(["add", "team", "date"]);
     expect(s.add).toHaveBeenCalledWith("g1", INPUT.draft);
     expect(s.joinTeam).toHaveBeenCalledWith({ id: RUTH, name: "Ruth Rowe" }, { id: "t1", name: "Welcome desk" }, true);
-    expect(s.assign).toHaveBeenCalledWith(INPUT, RUTH);
+    expect(s.assign).toHaveBeenCalledWith(INPUT, [RUTH]);
     expect(s.invite).not.toHaveBeenCalled();
     expect(result).toEqual({ ok: true, profileId: RUTH, message: "Ruth Rowe is serving on Nov 8.", warning: false });
   });
@@ -75,7 +75,7 @@ describe("addSomeoneNew", () => {
     const { s } = steps();
     const changing = { ...INPUT, signupId: "s1" };
     await addSomeoneNew(changing, s);
-    expect(s.assign).toHaveBeenCalledWith(changing, RUTH);
+    expect(s.assign).toHaveBeenCalledWith(changing, [RUTH]);
   });
 
   it("stops before anything else when the add is refused, and returns the field messages", async () => {
@@ -168,6 +168,37 @@ describe("addSomeoneNew", () => {
   });
 });
 
+describe("addToTeamThenDate", () => {
+  const DATE = { teamId: "t1", teamName: "Welcome desk", date: "2026-11-08" };
+  const ISAAC = { id: "p-isaac", name: "Isaac Seedly" };
+
+  it("adds the person to the team, then puts them on the date", async () => {
+    const { s, calls } = steps();
+    expect(await addToTeamThenDate(DATE, ISAAC, s)).toEqual({ joined: true, error: null });
+    expect(calls).toEqual(["team", "date"]);
+    expect(s.joinTeam).toHaveBeenCalledWith(ISAAC, { id: "t1", name: "Welcome desk" }, true);
+    expect(s.assign).toHaveBeenCalledWith(DATE, ["p-isaac"]);
+  });
+
+  it("stops when they could not be added to the team", async () => {
+    const { s, calls } = steps({ joinTeam: vi.fn(async () => "Couldn't add Isaac Seedly to Welcome desk. Try again.") });
+    expect(await addToTeamThenDate(DATE, ISAAC, s)).toEqual({
+      joined: false,
+      error: "Couldn't add Isaac Seedly to Welcome desk. Try again.",
+    });
+    expect(calls).toEqual([]);
+    expect(s.assign).not.toHaveBeenCalled();
+  });
+
+  it("says they are on the team but not the date when the date fails", async () => {
+    const { s } = steps({ assign: vi.fn(async () => "Someone is already on that date.") });
+    expect(await addToTeamThenDate(DATE, ISAAC, s)).toEqual({
+      joined: true,
+      error: "Added Isaac Seedly to Welcome desk, but the date wasn't saved: Someone is already on that date.",
+    });
+  });
+});
+
 describe("assignToDate", () => {
   const fetchMock = vi.fn();
   afterEach(() => {
@@ -177,28 +208,28 @@ describe("assignToDate", () => {
 
   it("posts an open date and says when someone is already on it", async () => {
     vi.stubGlobal("fetch", fetchMock.mockResolvedValue({ ok: false, status: 409 }));
-    expect(await assignToDate({ teamId: "t1", date: "2026-11-08" }, RUTH)).toBe("Someone is already on that date.");
+    expect(await assignToDate({ teamId: "t1", date: "2026-11-08" }, [RUTH])).toBe("Someone is already on that date.");
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/serving/assignments",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ teamId: "t1", serviceDate: "2026-11-08", profileId: RUTH }),
+        body: JSON.stringify({ teamId: "t1", serviceDate: "2026-11-08", profileIds: [RUTH] }),
       }),
     );
   });
 
-  it("patches a taken date", async () => {
+  it("patches a taken date with a couple", async () => {
     vi.stubGlobal("fetch", fetchMock.mockResolvedValue({ ok: true, status: 200 }));
-    expect(await assignToDate({ teamId: "t1", date: "2026-11-08", signupId: "s1" }, RUTH)).toBeNull();
+    expect(await assignToDate({ teamId: "t1", date: "2026-11-08", signupId: "s1" }, [RUTH, "p-ben"])).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/serving/assignments",
-      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ signupId: "s1", profileId: RUTH }) }),
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ signupId: "s1", profileIds: [RUTH, "p-ben"] }) }),
     );
   });
 
   it("says the connection failed when the request never got an answer", async () => {
     vi.stubGlobal("fetch", fetchMock.mockRejectedValue(new TypeError("offline")));
-    expect(await assignToDate({ teamId: "t1", date: "2026-11-08" }, RUTH)).toBe(
+    expect(await assignToDate({ teamId: "t1", date: "2026-11-08" }, [RUTH])).toBe(
       "Couldn't add them to the date. Check your connection and try again.",
     );
   });

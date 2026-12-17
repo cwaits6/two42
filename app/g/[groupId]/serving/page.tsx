@@ -238,7 +238,7 @@ export default async function ServingPage({
                           <ChevronRight className="h-6 w-6 text-muted-foreground shrink-0" aria-hidden="true" />
                         </div>
                         {members.length > 0 && (
-                          <div className="mt-4 pl-8">
+                          <div className="mt-4 min-w-0 pl-8">
                             <RoleRoster members={members} />
                           </div>
                         )}
@@ -281,8 +281,8 @@ export default async function ServingPage({
                         <ChevronRight className="h-6 w-6 text-muted-foreground shrink-0" aria-hidden="true" />
                       )}
                     </div>
-                    <div className="mt-4 pl-8">
-                      <RoleRoster members={members} />
+                    <div className="mt-4 min-w-0 pl-8">
+                      <RoleRoster members={members} showAll={canManage ? undefined : { teamName: team.name }} />
                     </div>
                   </CardContent>
                 </Card>

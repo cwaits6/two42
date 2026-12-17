@@ -130,32 +130,32 @@
    ============================================================ */
 html.dark {
   color-scheme: dark;
-  --background: #1C1611;
-  --foreground: #F4EEE2;
-  --card: #261E18;
-  --card-foreground: #F4EEE2;
-  --popover: #261E18;
-  --popover-foreground: #F4EEE2;
-  --secondary: #4A2A1C;
+  --background: #0A0A0B;
+  --foreground: #F2F2F3;
+  --card: #1C1C1E;
+  --card-foreground: #F2F2F3;
+  --popover: #1C1C1E;
+  --popover-foreground: #F2F2F3;
+  --secondary: #3A231A;
   --secondary-foreground: #F6D9C9;
-  --muted: #2E251D;
-  --muted-foreground: #B9AC9C;
-  --destructive: #FF9A8D;
-  --destructive-foreground: #1C1611;
+  --muted: #262628;
+  --muted-foreground: #A7A7AD;
+  --destructive: #FF8F85;
+  --destructive-foreground: #0A0A0B;
   /* Dividers stay quiet; --input is the edge of a control and holds 3:1. */
-  --border: #4A3D32;
-  --input: #857564;
-  --sidebar: #1C1611;
-  --sidebar-foreground: #F4EEE2;
-  --sidebar-border: #4A3D32;
+  --border: #3D3D40;
+  --input: #75757B;
+  --sidebar: #0A0A0B;
+  --sidebar-foreground: #F2F2F3;
+  --sidebar-border: #3D3D40;
   --scrim: rgba(0, 0, 0, 0.5);
   --hero-glow: #3A2C12;
-  --brand-primary-text: #E9A483;
-  --brand-accent-text: #EDB45C;
-  --brand-warm: #2E251D;
+  --brand-primary-text: #F0A586;
+  --brand-accent-text: #F0B95E;
+  --brand-warm: #262628;
   --brand-bg-light: #3A2C12;
-  --brand-bg-muted: #2E251D;
-  --brand-success: #8FCFA3;
+  --brand-bg-muted: #262628;
+  --brand-success: #86D6A0;
 }
 
 /* ============================================================

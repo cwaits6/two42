@@ -20,9 +20,16 @@ vi.mock("@/lib/serving/server", () => ({
 const logError = vi.fn();
 vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args) }));
 
+const isCoupleOnTeam = vi.fn();
+vi.mock("@/lib/serving/assign", async (original) => ({
+  ...(await original<typeof import("@/lib/serving/assign")>()),
+  isCoupleOnTeam: (...args: unknown[]) => isCoupleOnTeam(...args),
+}));
+
 const { PATCH, POST } = await import("@/app/api/serving/assignments/route");
 
 const LEO = { id: "leo", first_name: "Leo", last_name: "Sampleton", preferred_name: null, suffix: null };
+const CHLOE = { id: "chloe", first_name: "Chloe", last_name: "Mockingham", preferred_name: null, suffix: null };
 const HENRY = { id: "henry", first_name: "Henry", last_name: "Mockingham", preferred_name: null, suffix: null };
 
 type Result = { data: unknown; error: unknown };
@@ -31,11 +38,12 @@ function client(opts: {
   user?: { id: string } | null;
   rpc?: Result;
   signup?: Result;
+  team?: Result;
   calls?: { name: string; args: unknown }[];
 }) {
   const rows: Record<string, Result> = {
-    teams: { data: { id: "team-1", name: "Greeters", group_id: "group-1" }, error: null },
-    profiles: { data: [LEO, HENRY], error: null },
+    teams: opts.team ?? { data: { id: "team-1", org_id: "org-1", name: "Greeters", group_id: "group-1" }, error: null },
+    profiles: { data: [LEO, HENRY, CHLOE], error: null },
     serving_signups: opts.signup ?? { data: null, error: null },
   };
   return {
@@ -77,6 +85,7 @@ beforeEach(() => {
   withAddresses.mockReset();
   notifyAssigned.mockReset();
   logError.mockReset();
+  isCoupleOnTeam.mockReset();
   withAddresses.mockImplementation(async (people: { id: string }[]) =>
     people.map((p) => ({ ...p, email: `${p.id}@example.test`, role: "member", email_announcements: true })),
   );
@@ -151,6 +160,91 @@ describe("POST /api/serving/assignments", () => {
     expect(notifyAssigned).not.toHaveBeenCalled();
   });
 
+  it("still takes profileIds with one person", async () => {
+    const calls: { name: string; args: unknown }[] = [];
+    createClient.mockResolvedValue(
+      client({ rpc: { data: { signup_id: "signup-1", signup_org_id: "org-1" }, error: null }, calls }),
+    );
+    expect((await post({ teamId: "team-1", serviceDate: "2026-11-08", profileIds: ["henry"] })).status).toBe(200);
+    expect(calls[0].args).toMatchObject({ _attendee_ids: ["henry"] });
+    expect(isCoupleOnTeam).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["three people", ["henry", "chloe", "leo"]],
+    ["the same person twice", ["henry", "henry"]],
+    ["nobody", []],
+  ])("answers 400 for %s without calling the function", async (_, profileIds) => {
+    const calls: { name: string; args: unknown }[] = [];
+    createClient.mockResolvedValue(client({ calls }));
+    expect((await post({ teamId: "team-1", serviceDate: "2026-11-08", profileIds })).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  describe("with two people", () => {
+    const COUPLE = { teamId: "team-1", serviceDate: "2026-11-08", profileIds: ["henry", "chloe"] };
+    const filled = { data: { signup_id: "signup-1", signup_org_id: "org-1" }, error: null };
+
+    it("checks they are a couple on the team in the team's own org, then emails each of them", async () => {
+      isCoupleOnTeam.mockResolvedValue(true);
+      const calls: { name: string; args: unknown }[] = [];
+      createClient.mockResolvedValue(client({ rpc: filled, calls }));
+      expect((await post(COUPLE)).status).toBe(200);
+      expect(isCoupleOnTeam).toHaveBeenCalledWith(expect.anything(), {
+        orgId: "org-1",
+        teamId: "team-1",
+        ids: ["henry", "chloe"],
+      });
+      expect(calls[0].args).toMatchObject({ _attendee_ids: ["henry", "chloe"] });
+      expect(withAddresses).toHaveBeenCalledWith([HENRY, CHLOE], "org-1");
+      expect(notifyAssigned.mock.calls.map(([, opts]) => opts.recipient.id)).toEqual(["henry", "chloe"]);
+    });
+
+    it("emails only the spouse when the leader is one of the two", async () => {
+      isCoupleOnTeam.mockResolvedValue(true);
+      createClient.mockResolvedValue(client({ user: { id: "henry" }, rpc: filled }));
+      expect((await post(COUPLE)).status).toBe(200);
+      expect(notifyAssigned.mock.calls.map(([, opts]) => opts.recipient.id)).toEqual(["chloe"]);
+    });
+
+    it("still emails the second person when the first one's email fails", async () => {
+      isCoupleOnTeam.mockResolvedValue(true);
+      notifyAssigned.mockRejectedValueOnce(new Error("provider down"));
+      createClient.mockResolvedValue(client({ rpc: filled }));
+      expect((await post(COUPLE)).status).toBe(200);
+      expect(notifyAssigned).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses two people who are not a couple on the team, and fills no date", async () => {
+      isCoupleOnTeam.mockResolvedValue(false);
+      const calls: { name: string; args: unknown }[] = [];
+      createClient.mockResolvedValue(client({ rpc: filled, calls }));
+      const res = await post({ ...COUPLE, profileIds: ["henry", "leo"] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Those two can't be put on a date together." });
+      expect(calls).toEqual([]);
+      expect(notifyAssigned).not.toHaveBeenCalled();
+    });
+
+    it("answers 500 and fills no date when the roster could not be read", async () => {
+      isCoupleOnTeam.mockResolvedValue(null);
+      const calls: { name: string; args: unknown }[] = [];
+      createClient.mockResolvedValue(client({ rpc: filled, calls }));
+      expect((await post(COUPLE)).status).toBe(500);
+      expect(calls).toEqual([]);
+    });
+
+    it("answers 500 when the team could not be read, and 400 for a team the caller cannot see", async () => {
+      const calls: { name: string; args: unknown }[] = [];
+      createClient.mockResolvedValue(client({ team: { data: null, error: { code: "XX000" } }, calls }));
+      expect((await post(COUPLE)).status).toBe(500);
+      createClient.mockResolvedValue(client({ team: { data: null, error: null }, calls }));
+      expect((await post(COUPLE)).status).toBe(400);
+      expect(isCoupleOnTeam).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+    });
+  });
+
   it("keeps the date when the email fails", async () => {
     notifyAssigned.mockRejectedValue(new Error("provider down"));
     createClient.mockResolvedValue(
@@ -210,5 +304,61 @@ describe("PATCH /api/serving/assignments", () => {
     );
     expect((await patch({ signupId: "signup-1", profileId: "henry" })).status).toBe(200);
     expect(notifyAssigned).not.toHaveBeenCalled();
+  });
+
+  describe("with two people", () => {
+    const BOTH = { signupId: "signup-1", profileIds: ["henry", "chloe"] };
+
+    it("checks the couple in the signup row's org and team", async () => {
+      isCoupleOnTeam.mockResolvedValue(true);
+      const calls: { name: string; args: unknown }[] = [];
+      createClient.mockResolvedValue(
+        client({ signup: { data: SIGNUP, error: null }, rpc: { data: { added: 1, removed: 0 }, error: null }, calls }),
+      );
+      expect((await patch(BOTH)).status).toBe(200);
+      expect(isCoupleOnTeam).toHaveBeenCalledWith(expect.anything(), {
+        orgId: "org-1",
+        teamId: "team-1",
+        ids: ["henry", "chloe"],
+      });
+      expect(calls).toEqual([
+        { name: "serving_signup_reassign", args: { _signup_id: "signup-1", _attendee_ids: ["henry", "chloe"] } },
+      ]);
+    });
+
+    it("emails only the one who was not on the date before", async () => {
+      isCoupleOnTeam.mockResolvedValue(true);
+      createClient.mockResolvedValue(
+        client({ signup: { data: SIGNUP, error: null }, rpc: { data: { added: 1, removed: 0 }, error: null } }),
+      );
+      await patch(BOTH);
+      expect(notifyAssigned.mock.calls.map(([, opts]) => opts.recipient.id)).toEqual(["henry"]);
+    });
+
+    it("emails both when neither was on the date, and never the leader", async () => {
+      isCoupleOnTeam.mockResolvedValue(true);
+      const signup = { data: { ...SIGNUP, serving_signup_attendees: [{ profile_id: "leo" }] }, error: null };
+      createClient.mockResolvedValue(client({ signup, rpc: { data: { added: 2, removed: 1 }, error: null } }));
+      await patch(BOTH);
+      expect(notifyAssigned.mock.calls.map(([, opts]) => opts.recipient.id)).toEqual(["henry", "chloe"]);
+
+      notifyAssigned.mockClear();
+      createClient.mockResolvedValue(
+        client({ user: { id: "chloe" }, signup, rpc: { data: { added: 2, removed: 1 }, error: null } }),
+      );
+      await patch(BOTH);
+      expect(notifyAssigned.mock.calls.map(([, opts]) => opts.recipient.id)).toEqual(["henry"]);
+    });
+
+    it("refuses two people who are not a couple, and changes nothing", async () => {
+      isCoupleOnTeam.mockResolvedValue(false);
+      const calls: { name: string; args: unknown }[] = [];
+      createClient.mockResolvedValue(
+        client({ signup: { data: SIGNUP, error: null }, rpc: { data: { added: 1, removed: 0 }, error: null }, calls }),
+      );
+      expect((await patch(BOTH)).status).toBe(400);
+      expect(calls).toEqual([]);
+      expect(notifyAssigned).not.toHaveBeenCalled();
+    });
   });
 });

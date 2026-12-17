@@ -18,6 +18,9 @@ import {
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
+import { COUPLE_RELATIONSHIPS, isCoupleMember } from "@/lib/serving/couple";
+
+export { COUPLE_RELATIONSHIPS, isCoupleMember };
 
 export interface NamedProfile {
   id: string;
@@ -28,16 +31,6 @@ export interface NamedProfile {
 
 export interface SpouseProfile extends NamedProfile {
   email: string | null;
-}
-
-/** The two household roles that make a couple; nobody else is offered a spouse choice. */
-export const COUPLE_RELATIONSHIPS = ["primary", "spouse"] as const;
-
-export function isCoupleMember(p: { family_id: string | null; relationship: string | null }): p is {
-  family_id: string;
-  relationship: "primary" | "spouse";
-} {
-  return p.family_id !== null && (COUPLE_RELATIONSHIPS as readonly string[]).includes(p.relationship ?? "");
 }
 
 /**

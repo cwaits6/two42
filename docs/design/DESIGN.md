@@ -58,8 +58,8 @@ Warm and earthen — deliberately not the church-tech default blue. Four brand c
 |---|---|---|
 | **Clay** | `#B85C38` | primary accent — primary **fills**: buttons, active-nav borders, bars, and the `42` on light grounds. Never text on a light ground (3.93:1 on Warm Paper): text uses deep clay `#8A4227` (`text-brand-primary-text`, 6.3:1 on Warm Paper, 6.8:1 on card, 6.0:1 on brand-warm). Hovered primary fills use `#A65332` (`bg-brand-primary-hover`, 5.4:1 with white text). |
 | **Marigold** | `#E8A33D` | secondary highlight — fills, bars, and the `42` on dark grounds. Never text on a light ground (about 2:1): eyebrows, badges, and warnings use `#7A5411` (`text-brand-accent-text`, 5.9:1 on Warm Paper) |
-| **Espresso** | `#2A211A` | ink on light grounds / dark-mode ground |
-| **Warm Paper** | `#F4EEE2` | light-mode ground / text on dark grounds |
+| **Espresso** | `#2A211A` | ink on light grounds / the ground of a band that stays dark in both modes |
+| **Warm Paper** | `#F4EEE2` | light-mode ground / text on an Espresso band |
 
 Semantic colors (success / warning / danger) are separate from these four. The destructive red `#B42318` (`--destructive`) is chosen as *text*: it holds 4.5:1 on Warm Paper (5.7:1), card (6.2:1), brand-warm (5.4:1), and on its own 10% tint over brand-warm (4.6:1), so form errors and the destructive Button variant read on every light ground. The destructive Button hovers to the solid red with white text (6.6:1), not a deeper tint: a 20% tint drops the red text to 3.9:1 on brand-warm.
 
@@ -69,10 +69,10 @@ Clay (the primary accent) is the one color a tenant can override (see [Theming](
 
 The website and the iPhone app each have an **Appearance** setting with **System** (the default), **Light** and **Dark**. System follows the device's own light or dark setting and changes with it while the page or app is open. The choice is kept on the device, never in the database: `localStorage` (`pref-appearance`, absent for System) on the web, the phone's secure store in the app. Emails are light only.
 
-Both use one dark palette, built from the same four colors:
+Both use one dark palette:
 
-- Dark grounds are warm, deep Espresso tones. None is pure black, and the dark palette is not the light one inverted.
-- Clay and Marigold are the same fills in both modes. Text and tints have their own dark values.
+- Dark grounds are neutral: near-black and greys with no color cast. The dark palette is not the light one inverted.
+- Clay and Marigold are the same fills in both modes, and in dark they are the only color on the page besides a group's color, errors and success. They appear only where they mean something: main buttons, the selected tab, your own messages, links, birthdays and what's new. Text and tints have their own dark values.
 - A group's color is chosen by a leader and is the same in both modes.
 
 Each token has a light and a dark value. The app's `mobile/src/theme/palette.ts` holds them and must match this table; the contrast each dark pair is held to is in [IPHONE-APP.md](IPHONE-APP.md).
@@ -81,45 +81,45 @@ Each token has a light and a dark value. The app's `mobile/src/theme/palette.ts`
 |---|---|---|---|
 | `clay` | `#B85C38` | `#B85C38` | Fill: primary button, today |
 | `clayPressed` | `#A65332` | `#A65332` | Fill: pressed primary button |
-| `clayText` | `#8A4227` | `#E9A483` | Text, icons and tints in Clay |
-| `clayTint` | `#F3D3C2` | `#4A2A1C` | Soft Clay ground: photo placeholder, chosen row |
+| `clayText` | `#8A4227` | `#F0A586` | Text, icons and tints in Clay |
+| `clayTint` | `#F3D3C2` | `#3A231A` | Soft Clay ground: photo placeholder, chosen row |
 | `clayDeep` | `#5E2A16` | `#F6D9C9` | Text on `clayTint` |
 | `marigold` | `#E8A33D` | `#E8A33D` | Fill and accent |
-| `marigoldText` | `#7A5411` | `#EDB45C` | Text in Marigold |
-| `espresso` | `#2A211A` | `#F4EEE2` | Primary text; fill of the chosen segment or day |
-| `onEspresso` | `#FFFFFF` | `#1C1611` | Text on an `espresso` fill |
-| `subtle` | `#4A3F35` | `#D3C8B9` | Secondary text |
-| `muted` | `#5C5044` | `#B9AC9C` | Tertiary text |
-| `paper` | `#F4EEE2` | `#1C1611` | Page ground |
-| `card` | `#FBF7F0` | `#261E18` | Cards and row groups |
-| `panel` | `#F3E7D9` | `#2E251D` | Raised or grouped ground |
-| `sunken` | `#ECE3D5` | `#15100C` | Recessed ground |
-| `field` | `#FFFFFF` | `#15100C` | Text field ground |
-| `hairline` | `#DED3C3` | `#857564` | Dividers and borders |
-| `danger` | `#B42318` | `#FF9A8D` | Error text, destructive actions |
-| `dangerTint` | `#F7DEDB` | `#4A1F1A` | Ground behind an error |
-| `success` | `#2F6E45` | `#8FCFA3` | Success and live text |
-| `successTint` | `#DDEBDF` | `#1F3A28` | Ground behind a success |
+| `marigoldText` | `#7A5411` | `#F0B95E` | Text in Marigold |
+| `espresso` | `#2A211A` | `#F2F2F3` | Primary text; fill of the chosen segment or day |
+| `onEspresso` | `#FFFFFF` | `#0A0A0B` | Text on an `espresso` fill |
+| `subtle` | `#4A3F35` | `#D1D1D6` | Secondary text |
+| `muted` | `#5C5044` | `#A7A7AD` | Tertiary text |
+| `paper` | `#F4EEE2` | `#0A0A0B` | Page ground |
+| `card` | `#FBF7F0` | `#1C1C1E` | Cards and row groups |
+| `panel` | `#F3E7D9` | `#262628` | Raised or grouped ground |
+| `sunken` | `#ECE3D5` | `#000000` | Recessed ground |
+| `field` | `#FFFFFF` | `#141415` | Text field ground |
+| `hairline` | `#DED3C3` | `#75757B` | Dividers and borders |
+| `danger` | `#B42318` | `#FF8F85` | Error text, destructive actions |
+| `dangerTint` | `#F7DEDB` | `#3D1C1A` | Ground behind an error |
+| `success` | `#2F6E45` | `#86D6A0` | Success and live text |
+| `successTint` | `#DDEBDF` | `#17301F` | Ground behind a success |
 | `white` | `#FFFFFF` | `#FFFFFF` | Text on a Clay fill or a group's color |
-| `glass` | `rgba(255,255,255,0.8)` | `rgba(38,30,24,0.8)` | Not for navigation, which is the system's glass |
+| `glass` | `rgba(255,255,255,0.8)` | `rgba(28,28,30,0.82)` | Not for navigation, which is the system's glass |
 | `scrim` | `rgba(42,33,26,0.25)` | `rgba(0,0,0,0.5)` | Dimming behind an overlay |
 
 **On the web** the dark values are a second set of values for the existing tokens, in the `html.dark` block of `app/globals.css`. A page is written once, with tokens, and not with a `dark:` variant for color. The one exception is the landing page's product mock-ups, whose panels are fixed colors and name their dark ground with `dark:`.
 
 | Web token | Dark value | Palette token |
 |---|---|---|
-| `--background`, `--sidebar` | `#1C1611` | `paper` |
-| `--card`, `--popover` | `#261E18` | `card` |
-| `--muted`, `--brand-warm`, `--brand-bg-muted` | `#2E251D` | `panel` |
-| `--foreground` | `#F4EEE2` | `espresso` |
-| `--muted-foreground` | `#B9AC9C` | `muted` |
-| `--secondary` / `--secondary-foreground` | `#4A2A1C` / `#F6D9C9` | `clayTint` / `clayDeep` |
-| `--brand-primary-text` | `#E9A483` | `clayText` |
-| `--brand-accent-text` | `#EDB45C` | `marigoldText` |
-| `--brand-success` | `#8FCFA3` | `success` |
-| `--destructive` / `--destructive-foreground` | `#FF9A8D` / `#1C1611` | `danger` / `onEspresso` |
-| `--input` | `#857564` | `hairline`: the edge of a control, 3:1 |
-| `--border` | `#4A3D32` | web only: a decorative divider, kept quiet |
+| `--background`, `--sidebar` | `#0A0A0B` | `paper` |
+| `--card`, `--popover` | `#1C1C1E` | `card` |
+| `--muted`, `--brand-warm`, `--brand-bg-muted` | `#262628` | `panel` |
+| `--foreground` | `#F2F2F3` | `espresso` |
+| `--muted-foreground` | `#A7A7AD` | `muted` |
+| `--secondary` / `--secondary-foreground` | `#3A231A` / `#F6D9C9` | `clayTint` / `clayDeep` |
+| `--brand-primary-text` | `#F0A586` | `clayText` |
+| `--brand-accent-text` | `#F0B95E` | `marigoldText` |
+| `--brand-success` | `#86D6A0` | `success` |
+| `--destructive` / `--destructive-foreground` | `#FF8F85` / `#0A0A0B` | `danger` / `onEspresso` |
+| `--input` | `#75757B` | `hairline`: the edge of a control, 3:1 |
+| `--border` | `#3D3D40` | web only: a decorative divider, kept quiet |
 | `--brand-bg-light` | `#3A2C12` | web only: the Marigold tint |
 | `--primary`, `--accent`, `--brand-accent` | unchanged | `clay`, `marigold`: the same fills in both modes |
 
@@ -150,7 +150,7 @@ Tokens come in two layers.
 
 **The hover fill is derived, not validated.** Primary buttons hover to a *solid* darker shade: `--primary-hover` in `app/globals.css` is `color-mix(in srgb, var(--primary) 90%, black)`, so the browser derives it from whatever `--primary` the root layout wrote for the org, and `bg-brand-primary-hover` reads it (the shadcn `Button` `default` variant uses it). Darkening strictly lowers luminance, so an accent that passed the write-path guard yields a hover that scores higher against white than the accent itself — Clay `#B85C38` (4.54:1) hovers as `#A65332` (5.38:1), and an accent sitting exactly on the floor hovers at about 5.3:1 (`lib/contrast.test.ts` pins both the declaration and that property). The earlier 90% *alpha* composite went the other way (3.84:1 over a white card), which is why no `hover:bg-*/90` survives on a primary fill. No tenant-supplied value reaches the hover beyond the `accent` in `--primary`, which is contrast-checked only at the write path — an accent stored before #319 reaches the hover unchecked, the same as it reaches `--primary`.
 
-**In dark mode the accent is lifted only when it has to be.** A dark accent such as a navy passes the write-path guard and then disappears against a dark ground. `accentOnDark()` (`lib/contrast.ts`) returns the accent unchanged when it already holds 3:1 on the lightest dark ground (`#2E251D`), and otherwise mixes it toward white just far enough to reach 3:1. Stopping there keeps white text on it above 4.5:1 for every accent the guard accepts, so one value serves as fill, line and focus ring. Clay is unchanged. The root layout writes the result in an `html.dark` rule for `--primary`, `--ring`, `--sidebar-primary` and `--sidebar-ring`, after checking it against `HEX` again; the stored accent, `HEX` and `validateAccent()` are untouched. `bg-brand-primary` and `border-brand-primary` read `--primary`, so they follow the church's accent in both modes.
+**In dark mode the accent is lifted only when it has to be.** A dark accent such as a navy passes the write-path guard and then disappears against a dark ground. `accentOnDark()` (`lib/contrast.ts`) returns the accent unchanged when it already holds 3:1 on the lightest dark ground (`#262628`), and otherwise mixes it toward white just far enough to reach 3:1. Stopping there keeps white text on it above 4.5:1 for every accent the guard accepts, so one value serves as fill, line and focus ring. Clay is unchanged. The root layout writes the result in an `html.dark` rule for `--primary`, `--ring`, `--sidebar-primary` and `--sidebar-ring`, after checking it against `HEX` again; the stored accent, `HEX` and `validateAccent()` are untouched. `bg-brand-primary` and `border-brand-primary` read `--primary`, so they follow the church's accent in both modes.
 
 Overriding `accent` produces a *partial* palette by design: only the fill (`--primary`, `--sidebar-primary`), its derived hover, and the focus rings (`--ring`, `--sidebar-ring`) follow the tenant. `--color-brand-primary-light`, `--color-brand-primary-text` (deep clay), `--color-brand-accent` (Marigold), `--color-brand-accent-text`, and `--color-brand-warm` all stay bound to the platform constants rather than inventing a wider color-derivation scheme. Note the resulting name collision — `branding.accent` overrides `NEXT_PUBLIC_COLOR_PRIMARY`, *not* `NEXT_PUBLIC_COLOR_ACCENT`.
 

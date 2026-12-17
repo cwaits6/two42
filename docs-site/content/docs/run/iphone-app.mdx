@@ -6,6 +6,9 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/group/prayer/**"
   - "mobile/src/app/(member)/g/[groupId]/messages/**"
   - "mobile/src/screens/messages/**"
+  - "mobile/src/app/_layout.tsx"
+  - "mobile/src/update/**"
+  - "lib/appVersion/**"
   - "mobile/src/screens/PrayerActions.tsx"
   - "mobile/app.config.ts"
   - "mobile/src/app/+native-intent.tsx"
@@ -268,6 +271,7 @@ When your church shows details from its own records, a detail it cannot reach re
 
 **Serving** in the Group tab works as [Serving](/docs/use/serving) does on the web: **Sign up to serve** lists the teams taking sign-ups and **Teams** the ones that only list their members. Select a team to open its dates.
 
+- Each team shows who is on it in one short line: up to 5 photos, the count, such as **12 people**, and the team lead by name. A team under **Teams** that you can't open has **Show all**, which lists everyone in place. A team's page lists everyone under **Team members** for people who can't change its roster.
 - **Sign up** on an open date takes it. When your spouse is on the team, or the team asks for the following weeks, the app asks **Who's serving?** and **Also serve** those dates first.
 - On your own date, **Cancel** asks before it cancels. With a spouse on the team the button is **Change**, which lets you choose who's serving or **Cancel this date**.
 - When someone who isn't your spouse is on the date with you, the button is **Cancel**, and it takes only you off the date. The app names who stays, for example **Lena Reyes stays on this date.** The date stays theirs, so it doesn't open up and the team's leads get no email.
@@ -401,6 +405,8 @@ In the app, **Settings** › **Appearance** has three choices, and marks the one
 - **System** follows the iPhone's **Light** or **Dark** setting (**Settings** › **Display & Brightness**), and changes with it while the app is open. This is what the app does until you choose otherwise.
 - **Light** and **Dark** keep the app in that mode whatever the iPhone is set to. The whole app changes at once, including headers, the tab bar, sheets and alerts.
 
+In **Dark** the app's backgrounds are near-black and grey. Main buttons, the selected tab, your own messages and links keep their color. The screen shown while the app opens is near-black too.
+
 The choice is saved on the phone, so it is still in place after the app is closed and opened again, and it stays when you sign out. If the phone can't save a change, the app keeps it until it closes, then goes back to the last choice that was saved, or **System** if none was. It is separate from the website's own **Appearance** setting.
 
 ## When a new build is made
@@ -416,6 +422,14 @@ To build something that hasn't been released yet, such as a pull request's branc
 3. Pick the branch and click **Run workflow**.
 
 The run's log links to the build on Expo, where you can follow it. A build from an unreleased branch still uses production, so a screen that depends on a change production doesn't have yet won't work until that change is released.
+
+## When a version is no longer supported
+
+Installed versions of the app keep working after a release. The app asks the web app for the oldest version it still supports each time it opens or comes back to the foreground, with no sign-in. A version below it shows one screen in place of the app, "To keep using two42, update to the latest version", with a button to the App Store. [Update the app](/docs/use/updating-the-app) is the page for members.
+
+Nothing in the database or the environment sets that version, and there's nothing to switch on. It is `lib/appVersion/minimum.json` in the repository, served at `/api/app-version`, and it changes only in a release that removes something older versions of the app use. Every other release leaves it alone, and nobody sees the screen.
+
+If the app can't read the answer, because the phone is offline or the web app is down, it carries on as normal.
 
 ## Add a tester
 

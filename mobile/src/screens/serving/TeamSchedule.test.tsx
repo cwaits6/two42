@@ -22,6 +22,7 @@ jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("@/services", () => ({
   backend: {
     servingTeam: jest.fn(),
+    servingTeams: jest.fn(),
     servingSignUp: jest.fn(),
     servingCancel: jest.fn(),
     servingPrayerTeam: jest.fn(),
@@ -32,6 +33,7 @@ jest.mock("@/services", () => ({
 }));
 
 const readTeam = jest.mocked(backend.servingTeam);
+const readTeams = jest.mocked(backend.servingTeams);
 const signUp = jest.mocked(backend.servingSignUp);
 const cancel = jest.mocked(backend.servingCancel);
 const prayerTeam = jest.mocked(backend.servingPrayerTeam);
@@ -91,6 +93,19 @@ beforeEach(() => {
   sheetOutcome.set(null);
   sheetRequest.set(null);
   readTeam.mockResolvedValue(read());
+  readTeams.mockResolvedValue({
+    today: TODAY,
+    teams: [],
+    settings: {},
+    rosters: {
+      t1: [
+        { ...person("u3", "Noah", "Sampleton"), avatar_url: null, is_leader: false },
+        { ...person("u8", "Zoe", "Mockingham"), avatar_url: null, is_leader: true },
+      ],
+    },
+    memberships: {},
+    covered: {},
+  });
   signUp.mockResolvedValue({ ok: true, message: "You're signed up for Nov 22." });
   cancel.mockResolvedValue({ ok: true, message: "Serving cancelled." });
   prayerTeam.mockResolvedValue(null);
@@ -247,14 +262,35 @@ describe("a team's schedule", () => {
 });
 
 describe("a team's tools for whoever runs it", () => {
-  it("gives a member no Team settings, no Email the team and no roster", async () => {
+  it("gives a member no Team settings and no Email the team, and the team's members to read only", async () => {
     await renderTeam();
     expect(await screen.findByText("Serving Team")).toBeTruthy();
     expect(screen.queryByText("Team settings")).toBeNull();
     expect(screen.queryByText("Email the team")).toBeNull();
-    expect(screen.queryByText("Team members")).toBeNull();
+    expect(screen.getByText("Team members")).toBeTruthy();
+    expect(await screen.findByLabelText("Noah Sampleton")).toBeTruthy();
+    expect(screen.getAllByLabelText(/^(Zoe|Noah) /).map((row) => row.props.accessibilityLabel)).toEqual(["Zoe Mockingham, Team lead", "Noah Sampleton"]);
+    expect(screen.queryByText("Add person")).toBeNull();
+    expect(screen.queryByLabelText(/^Actions for /)).toBeNull();
     expect(prayerTeam).not.toHaveBeenCalled();
     expect(roster).not.toHaveBeenCalled();
+  });
+
+  it("says so when a member's team has nobody the member may read", async () => {
+    readTeams.mockResolvedValue({ today: TODAY, teams: [], settings: {}, rosters: {}, memberships: {}, covered: {} });
+    await renderTeam();
+    expect(await screen.findByText("No one is on this team yet.")).toBeTruthy();
+  });
+
+  it("reads the members again when the page is pulled", async () => {
+    const view = await renderTeam();
+    expect(await screen.findByText("Team members")).toBeTruthy();
+    await view.rerender(
+      <GroupContext.Provider value={{ viewer, group: group() }}>
+        <TeamSchedule teamId="t1" reread={1} />
+      </GroupContext.Provider>,
+    );
+    await waitFor(() => expect(readTeams).toHaveBeenCalledTimes(2));
   });
 
   it("gives a team lead Email the team, Team settings and the roster, with Remove only for people who aren't leads", async () => {
@@ -262,6 +298,7 @@ describe("a team's tools for whoever runs it", () => {
     await renderTeam();
     expect(await screen.findByText("Team members")).toBeTruthy();
     await fireEvent.press(screen.getByText("Email the team"));
+    expect(readTeams).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/serving/email", params: { teamId: "t1" } });
     await fireEvent.press(screen.getByText("Team settings"));
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/g/g1/group/serving/team-settings", params: { teamId: "t1" } });
@@ -301,14 +338,16 @@ describe("a team's tools for whoever runs it", () => {
     prayerTeam.mockResolvedValue("t1");
     await renderTeam(["teams"]);
     expect(await screen.findByText("Only a leader or the team's lead changes who is on the prayer team.")).toBeTruthy();
-    expect(screen.queryByText("Team members")).toBeNull();
+    expect(await screen.findByText("Team members")).toBeTruthy();
+    expect(screen.queryByText("Add person")).toBeNull();
   });
 
   it("leaves the roster of a team that gives permissions to a leader", async () => {
     permissionTeams.mockResolvedValue(["t1"]);
     await renderTeam(["teams"]);
     expect(await screen.findByText("Only a leader changes who is on a team that gives permissions.")).toBeTruthy();
-    expect(screen.queryByText("Team members")).toBeNull();
+    expect(await screen.findByText("Team members")).toBeTruthy();
+    expect(screen.queryByText("Add person")).toBeNull();
   });
 
   it("treats the team as one that gives permissions when that can't be read", async () => {
@@ -317,7 +356,8 @@ describe("a team's tools for whoever runs it", () => {
     expect(
       await screen.findByText("Couldn't check whether this team gives permissions. Reload the page to change who is on this team."),
     ).toBeTruthy();
-    expect(screen.queryByText("Team members")).toBeNull();
+    expect(await screen.findByText("Team members")).toBeTruthy();
+    expect(screen.queryByText("Add person")).toBeNull();
   });
 
   it("treats every team as the prayer team when that can't be read", async () => {
