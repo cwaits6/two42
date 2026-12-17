@@ -23,9 +23,10 @@ type Kind = "direct" | "chat";
 
 /**
  * A row taken in, whether a screen shows anything new; `retry` when the
- * module could not save, so nothing changed and the same row is taken again.
+ * module could not save, so nothing changed and the same row is taken again;
+ * `recheck` when its sender has to be checked against a fresh fetch of it.
  */
-type Taken = boolean | "retry";
+type Taken = boolean | "retry" | "recheck";
 
 /**
  * What one catch-up has read of who owns which device, so it reads each at
@@ -367,7 +368,7 @@ export function createEngine(deps: EngineDeps) {
     return true;
   }
 
-  async function open(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
+  async function open(id: string, file: ConversationFile, row: ServerRow, recheck: boolean): Promise<Taken> {
     // This phone can't open what it sent; its text is already here.
     if (row.senderDeviceId === device.deviceId) {
       // A change whose send lost its answer: stored after all, so it applies here too.
@@ -396,6 +397,9 @@ export function createEngine(deps: EngineDeps) {
     const who = readIdentity(opened.senderIdentity);
     // Shown as from nobody: the same as a message that would not open.
     if (!who || !vouched(file, who, row.senderDeviceId)) {
+      // A device removed after the page was fetched is read as gone while the row still names it. The server
+      // clears that name with the device, so the row fetched again checks like the device's earlier messages.
+      if (recheck && row.senderDeviceId !== null && file.devices[row.senderDeviceId]?.gone) return "recheck";
       file.unopened += 1;
       warn("Message sender not the device's person", null, "sender", id);
       return false;
@@ -416,7 +420,7 @@ export function createEngine(deps: EngineDeps) {
     return changed;
   }
 
-  async function take(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
+  async function take(id: string, file: ConversationFile, row: ServerRow, recheck: boolean): Promise<Taken> {
     file.serverEpoch = Math.max(file.serverEpoch, row.type === "commit" ? row.epoch + 1 : row.epoch);
     switch (row.type) {
       case "welcome":
@@ -424,7 +428,7 @@ export function createEngine(deps: EngineDeps) {
       case "commit":
         return applyCommit(id, file, row);
       case "application":
-        return open(id, file, row);
+        return open(id, file, row, recheck);
       default:
         return false;
     }
@@ -443,6 +447,8 @@ export function createEngine(deps: EngineDeps) {
       changed = true;
     }
     const read: Read = { devices: false, own: false, through: 0, ownThrough: 0 };
+    // Each row is fetched again at most once, so one whose sender never checks out can't hold the cursor.
+    const rechecked = new Set<string>();
     pages: for (;;) {
       const rows = await server.fetch(id, device.deviceId, file.cursor, FETCH_PAGE);
       if (rows === null || !(await knowSenders(id, file, rows, read))) {
@@ -451,11 +457,17 @@ export function createEngine(deps: EngineDeps) {
       }
       for (const row of rows) {
         if (row.seq <= file.cursor) continue;
-        const taken = await take(id, file, row);
+        const taken = await take(id, file, row, !rechecked.has(row.id));
         if (taken === "retry") {
           await save(id, file);
           reached = false;
           break pages;
+        }
+        if (taken === "recheck") {
+          // Not saved first: a save would make the module forget the opened text the fetch again needs.
+          rechecked.add(row.id);
+          read.devices = false;
+          continue pages;
         }
         changed = taken || changed;
         file.cursor = row.seq;
@@ -584,7 +596,8 @@ export function createEngine(deps: EngineDeps) {
     if (!gid) return;
     const changes = await server.pendingChanges(deps.orgId, id);
     if (!changes || changes.length === 0) return;
-    const members = (await mls.groupMembers(handle, gid)).flatMap((m) => readIdentity(m) ?? []);
+    const membersNow = async () => (await mls.groupMembers(handle, gid)).flatMap((m) => readIdentity(m) ?? []);
+    let members = await membersNow();
     const inGroup = new Set(members.map((m) => m.deviceId));
 
     const add: Claimed[] = [];
@@ -604,6 +617,8 @@ export function createEngine(deps: EngineDeps) {
       const staged = await mls.addMembers(handle, gid, add.map((c) => c.keyPackage));
       const stored = await sendCommit(id, file, gid, staged, add.map((c) => c.deviceId), added);
       if (!stored.ok) return;
+      // A device queued for removal after it was queued to be added is a member only now.
+      members = await membersNow();
     }
 
     const gone: Uint8Array[] = [];

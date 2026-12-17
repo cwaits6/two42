@@ -598,7 +598,10 @@ conversation like any other new phone.
 versioned JSON body, encrypted like any other: text with its mentions, an
 edit, a delete, a reaction, Seen, Typing… and a chat's name. The server
 stores each as an `application` row and cannot tell one from another, so the
-phone counts unread itself, from text messages only.
+phone counts unread itself, from text messages only. A phone applies its own
+edit as soon as the server stores it, so another phone's earlier edit can
+reach it afterwards; the phone keeps the row number of the edit it shows and
+skips an older one, so every phone ends on the same text.
 
 **Identity and group id.** A device's MLS identity is
 `<profile id>:<device id>`, and a conversation's MLS group id is
@@ -622,7 +625,12 @@ device the list doesn't name yet. A message that fails the check, or whose
 device is still unknown after that read, is hidden like one that would not
 open. A device the server later removes stays in the phone's list as gone:
 its earlier messages, whose rows the server no longer ties to a device,
-still show, and nothing new is accepted from it. A row with no device is
+still show, and nothing new is accepted from it. A device removed after a
+page was fetched and before the list was read is listed as gone while its
+row still names it; the phone fetches that row once more, by when the server
+no longer ties it to the device, and checks it like the device's earlier
+messages. A row that fails a second time is hidden, so it never holds up
+the rest of the conversation. A row with no device is
 believed only from a device the server has stopped listing, and the phone
 reads the list again before it opens one, so a member can't name a phone
 that is still listed and then remove their own to pass the check. The phone also checks a
@@ -672,7 +680,8 @@ such folder yet, so Messages does not open there.
 - The sender check needs the server's list of devices for the
   conversation. A message whose device the server removed before this phone
   ever read the list, such as one sent just before an account was deleted,
-  has no device to check against, and is hidden.
+  has no device to check against, and is hidden. Fetching it again does not
+  help: the list no longer names the device.
 - The server's own row of who sent a message is the one this phone checks
   against, so a server that lies about it is not caught. Item 1 below covers
   what a phone could check without it.

@@ -140,6 +140,60 @@ describe("who a message is from", () => {
     expect(annSide.get().messages.map((m) => m.text)).toEqual(["Hello both"]);
   });
 
+  /** Ann's next catch-up reads who owns the devices, and Cat's phone is removed just before that read. */
+  function removeCatDuringRead(c: Church, ann: Phone, k: ReturnType<Phone["start"]>, id: string, forget: boolean) {
+    const path = `${ANN}/${id}.json`;
+    const saved = JSON.parse(ann.folder.files.get(path)!);
+    saved.devicesStale = true;
+    if (forget) saved.devices = {};
+    ann.folder.files.set(path, JSON.stringify(saved));
+    const read = ann.server.conversationDevices;
+    let removed = false;
+    ann.server.conversationDevices = async (...args) => {
+      if (!removed) {
+        removed = true;
+        await k.forgetMessages(CAT);
+        expect(c.devices.has(deviceOf(c, CAT) ?? "")).toBe(false);
+      }
+      return read(...args);
+    };
+  }
+
+  it("shows a message whose phone was removed after it was fetched and before the devices were read", async () => {
+    const { c, ann, k, benSide, catSide, id } = await chatting();
+    benSide.send("Hi from Ben", []);
+    await settled();
+    ann.online.value = false;
+    catSide.send("Signing off", []);
+    await settled();
+    removeCatDuringRead(c, ann, k, id, false);
+    ann.online.value = true;
+    const again = ann.restart();
+    await again.setUpMessages(ann.viewer);
+    const side = await again.openConversation(ann.viewer, id);
+    await settled();
+    expect(side.get().messages.map((m) => m.text)).toEqual(["Hello both", "Hi from Ben", "Signing off"]);
+    expect(fileOf(ann, ANN, id).unopened).toBe(0);
+  });
+
+  it("hides, once and without holding up what follows, a message from a removed phone it never knew", async () => {
+    const { c, ann, k, benSide, catSide, id } = await chatting();
+    ann.online.value = false;
+    catSide.send("Signing off", []);
+    await settled();
+    benSide.send("Still here", []);
+    await settled();
+    removeCatDuringRead(c, ann, k, id, true);
+    ann.online.value = true;
+    const again = ann.restart();
+    await again.setUpMessages(ann.viewer);
+    const side = await again.openConversation(ann.viewer, id);
+    await settled();
+    expect(side.get().messages.map((m) => m.text)).toEqual(["Hello both", "Still here"]);
+    expect(fileOf(ann, ANN, id).unopened).toBe(1);
+    expect(fileOf(ann, ANN, id).cursor).toBeGreaterThanOrEqual(rowsOf(c, id).filter((r) => r.type === "application").at(-1)!.seq);
+  });
+
   it("adds only a key package whose credential names the device and person it was claimed for", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);
@@ -391,6 +445,61 @@ describe("changing a message whose send had no answer", () => {
     expect(message.status).toBe("waiting");
     await expect(side.edit(message.id, "Still waiting", [])).resolves.toEqual({ ok: true });
     expect(side.get().messages.map((m) => m.text)).toEqual(["Still waiting"]);
+  });
+});
+
+describe("edits from two phones", () => {
+  it("ends on this phone's own edit when an earlier edit from the person's other phone is fetched after it", async () => {
+    const { c, ann, annSide, benSide, id } = await talking();
+    const second = phone(c, ANN, 3);
+    const a2 = second.start();
+    await a2.setUpMessages(second.viewer);
+    // Coming back to the app is when a phone commits what the server queued.
+    ann.setActive(false);
+    ann.setActive(true);
+    await settled();
+    annSide.send("Draft", []);
+    await settled();
+    const side2 = await a2.openConversation(second.viewer, id);
+    await settled();
+    const draft = side2.get().messages.find((m) => m.text === "Draft")!;
+
+    // Out of the app, so no live catch-up fetches the other phone's edit before this phone sends its own.
+    ann.setActive(false);
+    await expect(side2.edit(draft.id, "From the second phone", [])).resolves.toEqual({ ok: true });
+    await settled();
+    await expect(annSide.edit(draft.id, "From the first phone", [])).resolves.toEqual({ ok: true });
+    ann.setActive(true);
+    await settled();
+    const textOf = (side: typeof annSide) => side.get().messages.find((m) => m.id === draft.id)!.text;
+    expect(textOf(annSide)).toBe("From the first phone");
+    expect(textOf(benSide)).toBe("From the first phone");
+  });
+});
+
+describe("membership changes queued before a commit", () => {
+  it("removes in the same pass a phone queued to leave after it was queued to join", async () => {
+    const { c, ann, ben, id } = await talking();
+    const cat = phone(c, CAT, 3);
+    await cat.start().setUpMessages(cat.viewer);
+    // Only the pass below commits what is queued: no phone is listening for the server's rows.
+    ben.setActive(false);
+    const again = ann.restart();
+    await again.setUpMessages(ann.viewer);
+    const conversation = c.conversations.get(id)!;
+    conversation.members.add(CAT);
+    const catDevice = deviceOf(c, CAT);
+    conversation.pending.push(
+      { id: "f0000000-0000-4000-8000-000000000001", change: "add", profileId: CAT, deviceId: null },
+      { id: "f0000000-0000-4000-8000-000000000002", change: "remove", profileId: CAT, deviceId: catDevice },
+    );
+    await again.openConversation(ann.viewer, id);
+    await settled();
+    expect(conversation.pending).toEqual([]);
+    const commits = rowsOf(c, id).filter((r) => r.type === "commit");
+    const members = (row: (typeof commits)[number]) => JSON.parse(new TextDecoder().decode(row.bytes)).members as string[];
+    expect(members(commits.at(-2)!)).toContain(`${CAT}:${catDevice}`);
+    expect(members(commits.at(-1)!)).not.toContain(`${CAT}:${catDevice}`);
   });
 });
 

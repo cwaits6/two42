@@ -61,6 +61,21 @@ describe("the messages a phone keeps", () => {
     expect(applyBody(file, { id: id(10), sender: ME, at: at(8), seq: 11 }, { k: "edit", target: id(2), text: "Back", mentions: [] })).toBe(false);
   });
 
+  it("ends on the edit the server stored last, whatever order the edits arrive in", () => {
+    const file = withMessages();
+    const edit = (n: number, seq: number, text: string) =>
+      applyBody(file, { id: id(n), sender: ME, at: at(n), seq }, { k: "edit", target: id(2), text, mentions: [] });
+    expect(edit(5, 21, "Newer")).toBe(true);
+    expect(edit(6, 20, "Older")).toBe(false);
+    expect(file.messages[1]).toMatchObject({ text: "Newer", edited: true });
+    expect(edit(7, 22, "Newest")).toBe(true);
+    expect(file.messages[1].text).toBe("Newest");
+    // Kept in the saved file, so an older edit fetched after a restart still loses.
+    const reread = parseConversation(JSON.stringify(file))!;
+    expect(applyBody(reread, { id: id(8), sender: ME, at: at(8), seq: 21 }, { k: "edit", target: id(2), text: "Older", mentions: [] })).toBe(false);
+    expect(reread.messages[1].text).toBe("Newest");
+  });
+
   it("counts one reaction a person per emoji, and takes it back", () => {
     const file = withMessages();
     const react = (sender: string, on: boolean, seq: number) =>

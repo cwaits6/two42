@@ -18,6 +18,8 @@ export type StoredMessage = {
   reactions: Record<string, string[]>;
   /** Handed to the server with no answer back: it may be stored there. */
   unconfirmed?: boolean;
+  /** The server's number for the edit whose text this is. */
+  editSeq?: number;
 };
 
 /** A staged commit's request to the server, byteas as text, kept to send again unchanged. */
@@ -247,9 +249,12 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
     }
     case "edit":
       if (!target || target.sender !== origin.sender || target.deleted) return false;
+      // A phone applies its own edit when the server stores it, so an earlier one can be fetched after it.
+      if (origin.seq !== null && typeof target.editSeq === "number" && target.editSeq >= origin.seq) return false;
       target.text = body.text;
       target.mentions = body.mentions;
       target.edited = true;
+      if (origin.seq !== null) target.editSeq = origin.seq;
       return true;
     case "delete":
       if (!target || target.sender !== origin.sender || target.deleted) return false;

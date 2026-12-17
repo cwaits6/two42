@@ -357,7 +357,11 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         const c = conversations.get(id);
         if (!online.value || !mine(c)) return null;
         calls.push(`fetch:${id}`);
-        return c.rows.filter((r) => r.seq > afterSeq && (r.type !== "welcome" || r.recipient === deviceId)).slice(0, limit);
+        // Copies, as off the wire: a change the server makes later doesn't reach rows already fetched.
+        return c.rows
+          .filter((r) => r.seq > afterSeq && (r.type !== "welcome" || r.recipient === deviceId))
+          .slice(0, limit)
+          .map((r) => ({ ...r }));
       },
       async pendingChanges(_org, id) {
         const c = conversations.get(id);
