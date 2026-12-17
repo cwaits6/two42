@@ -1,0 +1,66 @@
+name: Deploy web now
+
+# Releases one tag's website (the app and the docs site) without waiting for
+# the App Store: for a build Apple rejected, a missed webhook, or a release
+# whose website should go out early. It starts Deploy release for the tag
+# with `part: web`, from the newest release tag, which is the only kind of
+# ref the production environment accepts. Migrations and functions are not
+# deployed; the tag's own release run did that.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose website to deploy, such as v1.2.3"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  start:
+    name: Start the website release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Starts Deploy release, which accepts only an existing release tag.
+      actions: write
+    steps:
+      - name: Check the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag like v1.2.3."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Start Deploy release for the tag
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" > /dev/null; then
+            echo "::error::No tag $TAG in the repository."
+            exit 1
+          fi
+          newest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
+          gh workflow run deploy-release.yml --ref "$newest" -f tag="$TAG" -f part=web
+          {
+            echo "## Website release started for $TAG"
+            echo
+            echo "Follow it under Actions → Deploy release, in the run named \"Deploy $TAG (web)\"."
+          } >> "$GITHUB_STEP_SUMMARY"

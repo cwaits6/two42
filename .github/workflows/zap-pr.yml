@@ -8,6 +8,8 @@ on:
     # earlier ones: .github/** is excluded as a whole, but this workflow and its
     # comment script are re-included so changes to the scan itself still run it.
     # .zap/ (suppression rules) is intentionally NOT excluded.
+    # mobile/ and docs-site/ are their own projects: tsconfig.json leaves both
+    # out of the build this scan runs against, and nothing in it imports them.
     paths:
       - '**'
       - '!**.md'
@@ -22,6 +24,8 @@ on:
       - '!renovate.json5'
       - '!.gitignore'
       - '!.env.example'
+      - '!mobile/**'
+      - '!docs-site/**'
   workflow_dispatch:
     inputs:
       target_url:

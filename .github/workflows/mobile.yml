@@ -5,9 +5,12 @@ name: Mobile
 # under a folder it copies from or compares itself with: the web-app modules
 # mobile/src/shared/copies.test.ts lists, the row shapes
 # mobile/src/data/types.test.ts pins, the push sender
-# mobile/src/push/payloads.test.ts reads, and the seed the demo data follows.
+# mobile/src/push/payloads.test.ts reads, the seed the demo data follows, and
+# the release version mobile/app.config.test.ts compares the app's with.
 # The folders are listed whole, so a new copy needs no line here; a change
-# under them alone starts only the Linux checks, never a simulator.
+# under them alone starts only the Linux checks, never a simulator. The
+# macOS job starts only for a change to APP_PATHS in the app-changes job, on
+# a pull request and on a push to main alike.
 on:
   pull_request:
     branches: [main]
@@ -20,6 +23,7 @@ on:
       - "lib/**"
       - "supabase/functions/_shared/**"
       - "supabase/seed.sql"
+      - ".release-please-manifest.json"
   push:
     branches: [main]
     paths:
@@ -30,6 +34,7 @@ on:
       - "lib/**"
       - "supabase/functions/_shared/**"
       - "supabase/seed.sql"
+      - ".release-please-manifest.json"
   # A pull request that changes the app runs a short simulator check on every
   # push, in one job or three; adding the ios-screenshots label starts one
   # too. The full set of screen shapes, every role, and the dark-mode and
@@ -119,6 +124,10 @@ jobs:
       - name: Simulator run report, watch, gate and retry
         run: scripts/sim-run.test.sh
 
+      # Which changed paths start a macOS job, here and for the MLS library.
+      - name: macOS job path rules
+        run: scripts/paths-changed.test.sh
+
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
         env:
@@ -127,14 +136,15 @@ jobs:
           EXPO_PUBLIC_API_URL: https://two42.io
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
-  # Whether a pull request changes the app itself, and how many simulator jobs
-  # its flows are worth. The web folders the path filter lists keep the Linux
-  # checks above honest, but the app never imports them, so a pull request
-  # touching only those skips the macOS run.
+  # Whether a pull request or a push to main changes the app itself, and how
+  # many simulator jobs a pull request's flows are worth. The other paths the
+  # filter lists keep the Linux checks above honest, but nothing the app is
+  # built from or its flows run reads them, so a change touching only those
+  # starts no macOS job.
   app-changes:
     name: Mobile app changes
     if: >-
-      github.event_name == 'pull_request' &&
+      (github.event_name == 'pull_request' || github.event_name == 'push') &&
       (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -153,28 +163,42 @@ jobs:
           sparse-checkout: |
             .github
             mobile/.maestro
+            mobile/scripts
 
-      - name: List the app paths the pull request changes
+      # A pull request is compared with its base, a push with the commit main
+      # was at before it. A change that cannot be listed counts as one to the
+      # app (paths-changed.sh), so the macOS job runs.
+      - name: List the paths the change touches
         id: diff
         env:
+          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          # The only paths the simulator app and its flows are made from.
+          # mobile/scripts/paths-changed.test.sh reads this line.
+          APP_PATHS: "mobile/* .github/workflows/mobile.yml"
         run: |
-          paths=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD" -- mobile .github/workflows/mobile.yml)
-          echo "$paths"
-          if [ -n "$paths" ]; then app=true; else app=false; fi
+          if [ "$EVENT" = pull_request ]; then range="origin/$BASE_REF...HEAD"; else range="$BEFORE..HEAD"; fi
+          if git diff --name-only --no-renames "$range" >"$RUNNER_TEMP/changed-paths"; then
+            cat "$RUNNER_TEMP/changed-paths"
+          else
+            rm -f "$RUNNER_TEMP/changed-paths"
+            echo "::warning::The paths changed in $range could not be listed, so the simulator job runs."
+          fi
+          git diff --name-only --no-renames --diff-filter=A "$range" >"$RUNNER_TEMP/added-paths" ||
+            rm -f "$RUNNER_TEMP/added-paths"
+          set -f
+          # shellcheck disable=SC2086 # APP_PATHS is patterns separated by spaces
+          app=$(mobile/scripts/paths-changed.sh "$RUNNER_TEMP/changed-paths" $APP_PATHS)
+          echo "changes the app: $app"
           echo "app=$app" >>"$GITHUB_OUTPUT"
 
       # The same lists the simulator job makes, so the count here is of the
       # flows it will run. [0] is one job with no part.
       - name: Count the simulator jobs the changed paths are worth
         id: parts
-        env:
-          BASE_REF: ${{ github.base_ref }}
+        if: github.event_name == 'pull_request'
         run: |
-          git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths" ||
-            rm -f "$RUNNER_TEMP/changed-paths"
-          git diff --name-only --no-renames --diff-filter=A "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/added-paths" ||
-            rm -f "$RUNNER_TEMP/added-paths"
           count=$(mobile/.maestro/run-devices.sh --changed "$RUNNER_TEMP/changed-paths" \
             --added "$RUNNER_TEMP/added-paths" --parts 3) || count=1
           echo "simulator jobs: $count"
@@ -190,9 +214,9 @@ jobs:
   #   size in light mode. More than six flow runs split into three jobs that
   #   run at once (run-devices.sh --shard K/3); fewer run as one. The
   #   simulator-result job below is the one result for the pull request.
-  # - A push to main: the build alone, no flows, to save the caches where
-  #   every pull request can restore them. It ends early when the .app for
-  #   this native code is already saved.
+  # - A push to main that changes the app: the build alone, no flows, to save
+  #   the caches where every pull request can restore them. It ends early
+  #   when the .app for this native code is already saved.
   # - The full run, nightly, on request and before each TestFlight build:
   #   every screen shape, every flow as every role, and the dark-mode and
   #   largest-text repeats, split into five parts (run-devices.sh --shard).
@@ -216,7 +240,8 @@ jobs:
     needs: app-changes
     if: >-
       !cancelled() && github.event.schedule != '41 */4 * * *' && !inputs.watch && (
-      github.event_name != 'pull_request' ||
+      (github.event_name != 'pull_request' && github.event_name != 'push') ||
+      (github.event_name == 'push' && needs.app-changes.result != 'success') ||
       (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots') ||
       (github.event.action != 'labeled' && needs.app-changes.outputs.app == 'true'))
     runs-on: macos-26
@@ -230,7 +255,8 @@ jobs:
         # the 5 here, in SHAPES and in the name is all another count takes.
         # A run called from TestFlight has the caller's event name.
         # A pull request's parts come from app-changes: [0], or three parts,
-        # whose 3 is also in PART, in the name and in app-changes.
+        # whose 3 is also in PART, in the name and in app-changes. A push to
+        # main gets none from it, so [0].
         shard: ${{ fromJSON((inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3, 4, 5]' || needs.app-changes.outputs.parts || '[0]') }}
     env:
       # The full run's part, which also picks the shapes; empty otherwise.
