@@ -196,6 +196,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     const online = { value: true };
     /** Stores what was sent and then loses the answer, once. */
     const loseNextAnswer = { value: false };
+    /** While set, a send waits for it before the server answers, as on a slow connection. */
+    const hold: { value: Promise<void> | null } = { value: null };
     const mine = (c: Conversation | undefined): c is Conversation => !!c && c.members.has(profileId);
     const server: MessagesServer = {
       enabled: async () => online.value,
@@ -272,6 +274,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return out;
       },
       async send(id, deviceId, epoch, ciphertext, rowId): Promise<Stored> {
+        if (hold.value) await hold.value;
         const c = conversations.get(id);
         if (!online.value) return { ok: false, why: "failed" };
         if (!mine(c) || devices.get(deviceId)?.profileId !== profileId) return { ok: false, why: "refused" };
@@ -343,7 +346,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return () => listeners.delete(onRows);
       },
     };
-    return { server, online, loseNextAnswer };
+    return { server, online, loseNextAnswer, hold };
   }
 
   return { conversations, devices, topics, calls, people, serverFor, deleteAccount: (id: string) => delete people[id] };
@@ -355,7 +358,7 @@ export type Church = ReturnType<typeof fakeChurch>;
 export function phone(church: Church, profileId: string, seed: number) {
   const folder = memoryFolder();
   const { mls, keychain, stores } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
-  const { server, online, loseNextAnswer } = church.serverFor(profileId);
+  const { server, online, loseNextAnswer, hold } = church.serverFor(profileId);
   let ids = 0;
   let active = true;
   const listeners = new Set<(active: boolean) => void>();
@@ -402,6 +405,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     folder,
     online,
     loseNextAnswer,
+    hold,
     clock,
     /** A new app process on the same phone: the folder, keychain and MLS store stay. */
     restart() {

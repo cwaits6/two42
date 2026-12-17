@@ -475,14 +475,21 @@ export function createEngine(deps: EngineDeps) {
 
     /** Shows the viewer's message at once and sends it. */
     send: (id: string, kind: Kind, text: string, mentions: string[]) => {
-      const shown = queued(id, async () => {
-        const file = await load(id, kind);
+      const show = (file: ConversationFile) => {
         addOwn(file, deps.newId(), profileId, text, mentions, deps.now().toISOString());
-        await save(id, file);
         deps.onChange(id);
         return file;
-      });
-      return shown.then((file) => queued(id, () => flush(id, file)));
+      };
+      // An open conversation's file is in memory, so the message shows before anything
+      // already queued, such as a typing notice still waiting on a slow connection.
+      const loaded = cache.get(id);
+      const shown = loaded ? Promise.resolve(show(loaded)) : queued(id, async () => show(await load(id, kind)));
+      return shown.then((file) =>
+        queued(id, async () => {
+          await save(id, file);
+          await flush(id, file);
+        }),
+      );
     },
 
     /** Sends a failed message again under the id it has, so the server stores it once. */

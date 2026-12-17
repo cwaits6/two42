@@ -66,6 +66,30 @@ describe("the Messages server calls", () => {
     await expect(answer("MS002")).resolves.toEqual({ ok: false, why: "failed" });
   });
 
+  it("gives up on a send the server never answers, so the message reads Not sent", async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const client = {
+        rpc: () => ({
+          abortSignal(given: AbortSignal) {
+            signal = given;
+            return new Promise((resolve) =>
+              given.addEventListener("abort", () => resolve({ data: null, error: { code: "", message: "AbortError" } })),
+            );
+          },
+        }),
+      } as unknown as Parameters<typeof createMessagesServer>[0];
+      const sent = createMessagesServer(client).send(CONVERSATION, DEVICE, 3, new Uint8Array([1]), ME);
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(sent).resolves.toEqual({ ok: false, why: "failed" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("stores a commit with one welcome row for each device it adds", async () => {
     const { server: s, statements } = server(() => ok(4));
     await s.commit(CONVERSATION, DEVICE, 0, new Uint8Array([9]), ["d1", "d2"], new Uint8Array([7]), ["p1"]);

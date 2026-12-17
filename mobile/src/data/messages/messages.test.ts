@@ -314,6 +314,24 @@ describe("a send that doesn't reach the server", () => {
     expect(benSide.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "In the tunnel"]);
   });
 
+  it("shows the message at once while a typing notice still waits on a slow connection", async () => {
+    const { ann, annSide } = await talking();
+    let answer = () => undefined as void;
+    ann.hold.value = new Promise((resolve) => (answer = resolve));
+    ann.advance(6000);
+    annSide.typing();
+    annSide.send("Still there?", []);
+    await settled();
+    expect(annSide.get().messages.map((m) => [m.text, m.status])).toEqual([
+      ["Hello Ben", "sent"],
+      ["Still there?", "sending"],
+    ]);
+    ann.hold.value = null;
+    answer();
+    await settled();
+    expect(annSide.get().messages[1].status).toBe("sent");
+  });
+
   it("stores it once when the first send landed and only its answer was lost", async () => {
     const { c, ann, id, annSide } = await talking();
     ann.loseNextAnswer.value = true;

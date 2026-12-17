@@ -68,6 +68,8 @@ export type MessagesServer = {
 
 type Failure = { code?: string } | null;
 
+const SEND_TIMEOUT_MS = 15_000;
+
 const REFUSALS = new Set(["MS001", "MS003", "MS004", "MS005", "MS006"]);
 
 function why(error: Failure): "epoch" | "refused" | "failed" {
@@ -226,14 +228,25 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async send(conversationId, deviceId, epoch, ciphertext, id) {
-      const { data, error } = await client.rpc("mls_message_send", {
-        _conversation_id: conversationId,
-        _device_id: deviceId,
-        _content_type: "application",
-        _epoch: epoch,
-        _ciphertext: toBytea(ciphertext),
-        ...(id ? { _id: id } : {}),
-      });
+      // A connection that never answers ends in Not sent; sending again under the same id is stored once.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+      let result;
+      try {
+        result = await client
+          .rpc("mls_message_send", {
+            _conversation_id: conversationId,
+            _device_id: deviceId,
+            _content_type: "application",
+            _epoch: epoch,
+            _ciphertext: toBytea(ciphertext),
+            ...(id ? { _id: id } : {}),
+          })
+          .abortSignal(controller.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      const { data, error } = result;
       if (error || data === null || data === undefined) {
         if (error?.code !== "MS008") warn("Message not stored", error, "mls_message_send");
         return { ok: false, why: why(error) };
