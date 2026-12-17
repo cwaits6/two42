@@ -34,7 +34,7 @@ What was added or run. If this moves a boundary a signed-in member can see (RLS 
 - [ ] Empty, loading, and error states exist and read differently from each other
 - [ ] New service-role client or `SECURITY DEFINER` function → documented in `docs/security/service-role-inventory.md`
 
-<!-- Schema change — delete this block if the PR adds no migration. -->
+<!-- Schema change — delete this block if the PR adds no migration and removes or renames nothing an installed app version uses. -->
 ## Schema change
 
 - [ ] This is the only open branch adding migrations
