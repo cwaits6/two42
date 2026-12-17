@@ -1,6 +1,6 @@
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
-function parse(version: unknown): [number, number, number] | null {
+export function parse(version: unknown): [number, number, number] | null {
   const match = typeof version === "string" ? VERSION.exec(version) : null;
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
 }

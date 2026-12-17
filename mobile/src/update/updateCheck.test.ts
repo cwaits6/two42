@@ -59,6 +59,12 @@ describe("updateCheck", () => {
     expect(updateCheck.get()).toBe("supported");
   });
 
+  it("keeps asking for the update when the minimum can't be compared", async () => {
+    await settle("0.41.0");
+    await settle("latest");
+    expect(updateCheck.get()).toBe("required");
+  });
+
   it("joins a read already running instead of starting another", async () => {
     let finish: (value: string | null) => void = () => {};
     minimum.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
