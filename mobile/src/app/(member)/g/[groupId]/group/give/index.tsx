@@ -1,5 +1,6 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { useState } from "react";
+import { Platform } from "react-native";
 
 import type { GiveFund } from "@/data/giving";
 import { useGroup } from "@/member/GroupContext";
@@ -12,6 +13,7 @@ import { useLoad } from "@/shared/useLoad";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { useToolbarIcon } from "@/ui/Icon";
+import { AddFab } from "@/ui/AddFab";
 
 /** One fund open at a time, the first to begin with, so paying is two taps from the Group tab. */
 function FundList({ funds, onEdit }: { funds: GiveFund[]; onEdit: (id: string) => void }) {
@@ -48,9 +50,13 @@ export default function Give() {
     <>
       <Stack.Screen options={{ title: "Give" }} />
       {read?.canAdd ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add fund" onPress={addFund} />
-        </Stack.Toolbar>
+        Platform.OS === "android" ? (
+          <AddFab label="Add fund" onPress={addFund} />
+        ) : (
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add fund" onPress={addFund} />
+          </Stack.Toolbar>
+        )
       ) : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Notice notice={notice} />

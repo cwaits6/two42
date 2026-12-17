@@ -2,7 +2,7 @@ import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-rout
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -19,6 +19,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { AddFab } from "@/ui/AddFab";
 
 import { Notice } from "./Notice";
 import { teamsPageAccess } from "./teamManage";
@@ -161,9 +162,13 @@ export function TeamsAdmin() {
   return (
     <>
       <Stack.Screen options={{ title: "Teams" }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add team" onPress={add} />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        <AddFab label="Add team" onPress={add} />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add team" onPress={add} />
+        </Stack.Toolbar>
+      )}
       <Screen
         onRefresh={() => {
           refresh();

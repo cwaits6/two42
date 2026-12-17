@@ -1,5 +1,6 @@
 import { Redirect, Stack, useFocusEffect, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
@@ -17,6 +18,7 @@ import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
 import { sourcesDetail, splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
 import { useToolbarIcon } from "@/ui/Icon";
+import { AddFab } from "@/ui/AddFab";
 
 const NEW = "new";
 
@@ -76,9 +78,13 @@ export function Permissions() {
   return (
     <>
       <Stack.Screen options={{ title: "Permissions" }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        people && people.candidates.length > 0 ? <AddFab label="Give permissions" onPress={() => open(NEW)} /> : null
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Give permissions" hidden={!people || people.candidates.length === 0} onPress={() => open(NEW)} />
+        </Stack.Toolbar>
+      )}
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
           {`Give members parts of a leader's job in ${group.name}. Leaders have every permission.`}

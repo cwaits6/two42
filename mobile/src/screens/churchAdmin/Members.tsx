@@ -2,7 +2,7 @@ import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { useViewer } from "@/member/MemberContext";
@@ -30,6 +30,7 @@ import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { AddFab } from "@/ui/AddFab";
 
 import { AdminOnly } from "./AdminOnly";
 import { deleteMemberHref } from "./DeleteAccountReview";
@@ -294,15 +295,26 @@ function List() {
           disabled={exporting}
           onPress={() => void exportMembers()}
         />
-        <Stack.Toolbar.Menu icon={toolbarIcon("add")} accessibilityLabel="Add">
-          <Stack.Toolbar.MenuAction icon={toolbarIcon("email")} onPress={() => router.push("/profile/admin/invite" as Href)}>
-            Invite member
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction icon={toolbarIcon("document")} onPress={() => router.push("/profile/admin/import" as Href)}>
-            Import members
-          </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
+        {Platform.OS === "android" ? null : (
+          <Stack.Toolbar.Menu icon={toolbarIcon("add")} accessibilityLabel="Add">
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("email")} onPress={() => router.push("/profile/admin/invite" as Href)}>
+              Invite member
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon={toolbarIcon("document")} onPress={() => router.push("/profile/admin/import" as Href)}>
+              Import members
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        )}
       </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        <AddFab
+          label="Add"
+          choices={[
+            { label: "Invite member", onPress: () => router.push("/profile/admin/invite" as Href) },
+            { label: "Import members", onPress: () => router.push("/profile/admin/import" as Href) },
+          ]}
+        />
+      ) : null}
       <Screen
         onRefresh={() => {
           refresh();

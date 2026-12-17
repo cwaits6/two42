@@ -3,6 +3,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useCallback, useEffect } from "react";
 
 import { GroupContext } from "@/member/GroupContext";
+import { GroupDrawer } from "@/member/GroupDrawer";
 import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
 import { markMessagesChanged, useMessagesEnabled } from "@/screens/messages/messagesState";
@@ -13,6 +14,7 @@ import { Card } from "@/ui/Card";
 import { tabIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Loading } from "@/ui/States";
+import { useTabBarProps } from "@/ui/tabBar";
 import { Text } from "@/ui/Text";
 
 export default function GroupTabs() {
@@ -25,6 +27,7 @@ export default function GroupTabs() {
   const onCalendar = segments.includes("calendar");
   const inConversation = segments.includes("messages") && segments.includes("[conversationId]");
   const messagesOn = useMessagesEnabled(viewer);
+  const tabBar = useTabBarProps();
 
   useEffect(() => {
     if (!viewer || !messagesOn) return;
@@ -72,29 +75,31 @@ export default function GroupTabs() {
 
   return (
     <GroupContext.Provider value={{ viewer, group }}>
-      {/* A conversation fills the screen, with its text box where the tab bar was. */}
-      <NativeTabs tintColor={colors.clayText} minimizeBehavior="onScrollDown" hidden={inConversation}>
-        <NativeTabs.Trigger name="(home)" testID="tab-home">
-          <NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />
-          <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="calendar" testID="tab-calendar">
-          <NativeTabs.Trigger.Icon {...tabIcon("calendar")} />
-          <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="messages" hidden={!messagesOn} testID="tab-messages">
-          <NativeTabs.Trigger.Icon {...tabIcon("message", "messageFilled")} />
-          <NativeTabs.Trigger.Label>Messages</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="directory" testID="tab-directory">
-          <NativeTabs.Trigger.Icon {...tabIcon("people", "peopleFilled")} />
-          <NativeTabs.Trigger.Label>Directory</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="group" testID="tab-group">
-          <NativeTabs.Trigger.Icon {...tabIcon("grid", "gridFilled")} />
-          <NativeTabs.Trigger.Label>Group</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-      </NativeTabs>
+      <GroupDrawer>
+        {/* A conversation fills the screen, with its text box where the tab bar was. */}
+        <NativeTabs tintColor={colors.clayText} minimizeBehavior="onScrollDown" hidden={inConversation} {...tabBar}>
+          <NativeTabs.Trigger name="(home)" testID="tab-home">
+            <NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />
+            <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="calendar" testID="tab-calendar">
+            <NativeTabs.Trigger.Icon {...tabIcon("calendar")} />
+            <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="messages" hidden={!messagesOn} testID="tab-messages">
+            <NativeTabs.Trigger.Icon {...tabIcon("message", "messageFilled")} />
+            <NativeTabs.Trigger.Label>Messages</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="directory" testID="tab-directory">
+            <NativeTabs.Trigger.Icon {...tabIcon("people", "peopleFilled")} />
+            <NativeTabs.Trigger.Label>Directory</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="group" testID="tab-group">
+            <NativeTabs.Trigger.Icon {...tabIcon("grid", "gridFilled")} />
+            <NativeTabs.Trigger.Label>Group</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+        </NativeTabs>
+      </GroupDrawer>
     </GroupContext.Provider>
   );
 }

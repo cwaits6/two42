@@ -1,7 +1,7 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { Pressable, StyleSheet } from "react-native";
+import { Platform, Pressable, StyleSheet } from "react-native";
 
 import type { ManagedSeries } from "@/data/lessonWrites";
 import { useGroup } from "@/member/GroupContext";
@@ -13,6 +13,7 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { AddFab } from "@/ui/AddFab";
 
 import { managesLessons } from "./lessonRules";
 import { lessonNoticeFor, useRefreshOnLessonWrite } from "./lessonSession";
@@ -56,9 +57,13 @@ export function ManageSeries() {
     <>
       <Stack.Screen options={{ title: "Series" }} />
       {manages ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add series" onPress={addSeries} />
-        </Stack.Toolbar>
+        Platform.OS === "android" ? (
+          <AddFab label="Add series" onPress={addSeries} />
+        ) : (
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add series" onPress={addSeries} />
+          </Stack.Toolbar>
+        )
       ) : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="callout" color={colors.muted}>

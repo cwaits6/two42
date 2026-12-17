@@ -2,7 +2,7 @@ import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-rout
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { GroupLabelCount } from "@/data/peopleBackend";
 import { managesMembers } from "@/data/peopleBackend";
@@ -15,6 +15,7 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { AddFab } from "@/ui/AddFab";
 
 import { LabelDot } from "./LabelDot";
 import { Notice, type NoticeMessage } from "./Notice";
@@ -84,9 +85,13 @@ export function LabelsList() {
   return (
     <>
       <Stack.Screen options={{ title: "Labels" }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add label" onPress={add} />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        <AddFab label="Add label" onPress={add} />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add label" onPress={add} />
+        </Stack.Toolbar>
+      )}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="callout" color={colors.muted}>
           {`Ways to filter the members of ${group.name}: Men, Women, Tuesday table.`}

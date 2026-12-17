@@ -1,7 +1,9 @@
 import type { ReactNode, Ref } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { Platform, RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
+
+import { MATERIAL_ITEM } from "./material";
 
 /**
  * A scrolling page on Warm Paper, held to a readable width on wide windows.
@@ -30,7 +32,7 @@ export function Screen({
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, Platform.OS === "android" && styles.belowAddButton]}
       refreshControl={
         onRefresh ? (
           <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.clay} />
@@ -49,6 +51,8 @@ export const pageStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   page: pageStyles.page,
   content: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xxl * 2 },
+  // Android's floating Add button covers the page's bottom right; the last row scrolls clear of it.
+  belowAddButton: { paddingBottom: MATERIAL_ITEM + space.lg + space.xl },
   inner: { gap: space.lg, width: "100%", alignSelf: "center" },
   readable: { maxWidth: READABLE_WIDTH },
 });

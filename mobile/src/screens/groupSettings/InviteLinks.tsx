@@ -22,6 +22,7 @@ import { inviteMeta, linkFor, splitInvites } from "./inviteRows";
 import { Notice, type NoticeMessage } from "./Notice";
 import { inviteAdded } from "./peopleChanges";
 import { useToolbarIcon } from "@/ui/Icon";
+import { AddFab } from "@/ui/AddFab";
 
 const ROUTE = "/g/[groupId]/settings/invites";
 
@@ -98,9 +99,13 @@ export function InviteLinks() {
   return (
     <>
       <Stack.Screen options={{ title: "Invite links" }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add link" onPress={add} />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        <AddFab label="Add link" onPress={add} />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add link" onPress={add} />
+        </Stack.Toolbar>
+      )}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="callout" color={colors.muted}>
           {group.name}
