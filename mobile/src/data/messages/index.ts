@@ -541,7 +541,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
             k: "delete",
             target: messageId,
           });
-          // The sender's own files go from storage too; a failure leaves sealed files nobody holds the key to.
+          // The sender's own files go from storage too; one that fails stays there, sealed.
           if (done && stored.length > 0) void s.photos?.removeStored(stored).catch(() => undefined);
           return done ? { ok: true } : refused(NOT_SAVED);
         },
