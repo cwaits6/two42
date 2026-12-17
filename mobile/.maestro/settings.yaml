@@ -1,6 +1,7 @@
 # Signs in to the demo build as EMAIL and takes a screenshot of the Email switches in
-# Notifications, of Settings, the Send feedback form, the share sheet holding the data
-# file, and the Delete my account review with its confirmation, which it cancels.
+# Notifications, of Settings, the Send feedback form, Export my messages and the share
+# sheet holding its file, the share sheet holding the data file, and the Delete my
+# account review with its confirmation, which it cancels.
 # It never confirms a delete. ROLE is "member", "leader" or "admin": the demo's church
 # admin is the only one, so that account gets the refusal and no delete button.
 # SHOT names the screenshots.
@@ -66,6 +67,39 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Feedback sent\\."
     timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "open-export-messages"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "open-export-messages"
+- extendedWaitUntil:
+    visible:
+      id: "export-messages"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-4-export-messages
+- tapOn:
+    id: "export-messages"
+- extendedWaitUntil:
+    visible: ".*my-two42-messages.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-export-messages-share-sheet
+- tapOn:
+    text: "Close"
+    optional: true
+- runFlow:
+    when:
+      visible: ".*my-two42-messages.*"
+    commands:
+      - swipe:
+          direction: DOWN
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Sign-in and security"
+    timeout: 10000
 - scrollUntilVisible:
     element:
       id: "download-my-data"
