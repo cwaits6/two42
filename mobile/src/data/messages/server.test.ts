@@ -80,6 +80,9 @@ describe("the Messages server calls", () => {
     await expect(s.pendingIn(ORG, [])).resolves.toEqual(new Set());
     expect(statements).toHaveLength(1);
     await expect(server(() => failed()).server.pendingIn(ORG, [CONVERSATION])).resolves.toBeNull();
+    // A full page may have left some out, so the caller treats it as unknown.
+    const full = Array.from({ length: 500 }, () => ({ conversation_id: CONVERSATION }));
+    await expect(server(() => ok(full)).server.pendingIn(ORG, [CONVERSATION])).resolves.toBeNull();
   });
 
   it("tells a conversation that moved on from a refusal and from no answer", async () => {

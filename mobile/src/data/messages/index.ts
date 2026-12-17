@@ -187,6 +187,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   async function list(s: Session, step: string): Promise<Listed[]> {
     const rows = await server.list(s.orgId);
     if (!rows) throw new ReadError(logError("Conversations read failed", undefined, { route: MESSAGES_ROUTE, step }));
+    // A read begun before another person's session opened belongs to nobody now.
+    if (session !== s) throw new ReadError(logError("Messages session changed", undefined, { route: MESSAGES_ROUTE, step }));
     listed.clear();
     for (const row of rows) listed.set(row.id, row);
     return rows;
@@ -202,14 +204,14 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     let ids = known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
     if (!ids) {
       const read = await server.people(conversationId);
-      if (read && row) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
+      if (read && row && session === s) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
       ids = read ?? known?.ids ?? [];
     }
     const unknown = [...ids, ...alsoNamed].filter((id) => !names.has(id));
     if (unknown.length > 0) {
       const found = await server.profiles(s.orgId, unknown);
       // A failed read names nobody, so nobody is shown as deleted on the strength of it.
-      if (found) for (const id of unknown) names.set(id, found.get(id) ?? gone(id));
+      if (found && session === s) for (const id of unknown) names.set(id, found.get(id) ?? gone(id));
     }
     return ids.filter((id) => id !== s.profileId).map((id) => names.get(id) ?? gone(id));
   }
@@ -221,7 +223,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
    */
   async function catchUpAll(s: Session): Promise<void> {
     const rows = await server.list(s.orgId);
-    if (!rows) return;
+    if (!rows || session !== s) return;
     const due: Listed[] = [];
     const quiet: Listed[] = [];
     for (const row of rows) {
@@ -242,6 +244,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const queued = await server.pendingIn(s.orgId, quiet.map((r) => r.id));
       for (const row of quiet) if (!queued || queued.has(row.id)) due.push(row);
     }
+    if (session !== s) return;
     await eachAtMost(due, SYNC_AT_ONCE, (row) => s.engine.sync(row.id, row.kind));
   }
 

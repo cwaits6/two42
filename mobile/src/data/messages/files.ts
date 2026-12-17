@@ -15,8 +15,11 @@ export type Folder = {
   list(folder: string): Promise<string[]>;
 };
 
-/** This phone as a member of the person's conversations. */
-export type DeviceRecord = { deviceId: string; registered: boolean };
+/**
+ * This phone as a member of the person's conversations. `batched: false` is
+ * a device the server registered before its first key packages were in.
+ */
+export type DeviceRecord = { deviceId: string; registered: boolean; batched?: false };
 
 /**
  * What one person's Messages keeps on this phone: the encrypted MLS store, a
@@ -56,7 +59,9 @@ export function createMessageFiles(folder: Folder, profileId: string): MessageFi
       if (!raw) return null;
       try {
         const parsed = JSON.parse(raw) as Partial<DeviceRecord>;
-        return isUuid(parsed.deviceId) ? { deviceId: parsed.deviceId, registered: parsed.registered === true } : null;
+        if (!isUuid(parsed.deviceId)) return null;
+        const record: DeviceRecord = { deviceId: parsed.deviceId, registered: parsed.registered === true };
+        return parsed.batched === false ? { ...record, batched: false } : record;
       } catch {
         return null;
       }

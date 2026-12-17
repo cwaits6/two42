@@ -78,6 +78,9 @@ type Failure = { code?: string } | null;
 
 const SEND_TIMEOUT_MS = 15_000;
 
+/** Below the API's row cap, so a page that comes back full is known to be one. */
+const PENDING_ROWS = 500;
+
 const REFUSALS = new Set(["MS001", "MS003", "MS006"]);
 // Raised for what the request holds, or for the devices it names once its epoch is found current:
 // a request sent again unchanged and refused this way was never stored.
@@ -351,12 +354,16 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         .from("conversation_pending_changes")
         .select("conversation_id")
         .eq("org_id", orgId)
-        .in("conversation_id", conversationIds);
+        .in("conversation_id", conversationIds)
+        .limit(PENDING_ROWS);
       if (error) {
         warn("Pending changes read failed", error, "conversation_pending_changes");
         return null;
       }
-      for (const row of (data ?? []) as { conversation_id: string }[]) found.add(row.conversation_id);
+      const rows = (data ?? []) as { conversation_id: string }[];
+      // A full page may have been cut short, and then a conversation could be missing from it: say nothing.
+      if (rows.length >= PENDING_ROWS) return null;
+      for (const row of rows) found.add(row.conversation_id);
       return found;
     },
 

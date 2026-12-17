@@ -148,16 +148,21 @@ describe("who a message is from", () => {
 
 describe("a phone that stops", () => {
   it("shows a message it opened but hadn't saved, after the app starts again", async () => {
-    const { ann, ben, annSide, id } = await talking();
-    annSide.send("Before the stop", []);
-    await settled();
+    const { ann, ben, b, annSide, id } = await talking();
     const write = ben.folder.write;
+    let refused = 0;
     ben.folder.write = async (file, text) => {
-      if (file.endsWith(`${id}.json`)) throw new Error("stopped");
+      if (file.endsWith(`${id}.json`)) {
+        refused += 1;
+        throw new Error("stopped");
+      }
       return write(file, text);
     };
-    await ben.start().conversations(ben.viewer).catch(() => undefined);
+    annSide.send("Before the stop", []);
     await settled();
+    await b.conversations(ben.viewer).catch(() => undefined);
+    await settled();
+    expect(refused).toBeGreaterThan(0);
     ben.folder.write = write;
 
     const again = ben.restart();
@@ -168,6 +173,23 @@ describe("a phone that stops", () => {
     // Saved now, so the module keeps nothing of it.
     expect([...ben.stores.values()].every((d) => (d as unknown as { opened: Map<string, unknown> }).opened.size === 0)).toBe(true);
     expect(ann.stores.size).toBe(1);
+  });
+
+  it("clears text the module kept when the app stopped after saving the conversation, when it is next caught up", async () => {
+    const { ben, annSide, id } = await talking();
+    const kept = () => [...ben.stores.values()].reduce((n, d) => n + (d as unknown as { opened: Map<string, unknown> }).opened.size, 0);
+    const forget = ben.mls.forgetOpened;
+    ben.mls.forgetOpened = async () => undefined;
+    annSide.send("Saved, never forgotten", []);
+    await settled();
+    expect(kept()).toBeGreaterThan(0);
+    ben.mls.forgetOpened = forget;
+
+    const again = ben.restart();
+    await again.setUpMessages(ben.viewer);
+    await again.openConversation(ben.viewer, id);
+    await settled();
+    expect(kept()).toBe(0);
   });
 
   it("takes a commit again when the module couldn't save it, instead of moving past it", async () => {
@@ -336,6 +358,17 @@ describe("first open", () => {
     await expect(ann.restart().setUpMessages(ann.viewer)).resolves.toEqual({ ok: true });
     expect(device.packages).toHaveLength(after);
     expect(c.devices.size).toBe(1);
+  });
+
+  it("removes a device the server registered at sign-out, even when its first key packages never went in", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    ann.server.keyPackagesRemaining = async () => null;
+    const a = ann.start();
+    await expect(a.setUpMessages(ann.viewer)).resolves.toMatchObject({ ok: false });
+    expect(c.devices.size).toBe(1);
+    await a.forgetMessages(ANN);
+    expect(c.devices.size).toBe(0);
   });
 
   it("uploads nothing more when the server already holds more than a batch", async () => {

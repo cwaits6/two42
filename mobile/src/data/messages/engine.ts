@@ -66,6 +66,11 @@ function warn(what: string, error: unknown, step: string, conversationId: string
   logWarn(what, { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step, ids: { conversation_id: conversationId } });
 }
 
+/** A staged commit that let people in is stored: whoever joined can't open the message that named the chat. */
+function nameForJoined(file: ConversationFile): void {
+  if ((file.group.unanswered?.welcomeDeviceIds.length ?? 0) > 0 && file.kind === "chat" && file.name) file.nameToSend = file.name;
+}
+
 function unstage(file: ConversationFile): void {
   file.group.staged = false;
   file.group.unanswered = null;
@@ -91,6 +96,8 @@ export function createEngine(deps: EngineDeps) {
   const typingSent = new Map<string, number>();
   // The groups whose opened messages the module keeps until the conversation's file is saved.
   const keptOpen = new Map<string, Set<string>>();
+  // Conversations whose leftover kept text this engine has already cleared.
+  const swept = new Set<string>();
   // This person's own devices, as the server lists them.
   let ownDevices: Set<string> | null = null;
 
@@ -187,13 +194,16 @@ export function createEngine(deps: EngineDeps) {
     const messages = rows.filter((r) => r.type === "application" && r.seq > file.cursor && r.senderDeviceId !== device.deviceId);
     if (messages.length === 0) return true;
     const senders = messages.flatMap((r) => (r.senderDeviceId ? [r.senderDeviceId] : []));
-    const unknown = file.devicesStale || senders.some((d) => !file.devices[d] || file.devices[d].gone);
-    if (unknown && !read.devices && !(await readDevices(id, file, read, rows[rows.length - 1].seq))) return false;
+    const unknown = messages.filter((r) => r.senderDeviceId && (!file.devices[r.senderDeviceId] || file.devices[r.senderDeviceId].gone));
+    // A device read earlier in this catch-up can't list one that joined after that read.
+    const needed = (file.devicesStale && !read.devices) || unknown.some((r) => !read.devices || r.seq > read.through);
+    if (needed && !(await readDevices(id, file, read, rows[rows.length - 1].seq))) return false;
     const mine = senders.some((d) => file.devices[d]?.p === profileId && !ownDevices?.has(d));
     if (mine && !read.own) {
       const own = await server.ownDeviceIds(deps.orgId, profileId);
       if (!own) return false;
-      ownDevices = new Set(own);
+      // Added to, never replaced: another conversation's catch-up may have read a newer list meanwhile.
+      ownDevices = new Set([...(ownDevices ?? []), ...own]);
       read.own = true;
     }
     return true;
@@ -297,6 +307,7 @@ export function createEngine(deps: EngineDeps) {
         return true;
       }
       file.group.epoch = Number(applied.epoch);
+      if (applied.kind === "own") nameForJoined(file);
       unstage(file);
       // A commit can let in a device the conversation's list of devices doesn't name yet.
       file.devicesStale = true;
@@ -402,6 +413,13 @@ export function createEngine(deps: EngineDeps) {
       if (rows.length > 0) await save(id, file);
       if (rows.length < FETCH_PAGE) break;
     }
+    if (reached && !swept.has(id) && !unsaved.has(id) && !closed && file.group.groupId) {
+      // Text the module kept for an app that stopped after saving the file but before forgetting it:
+      // every row up to the server's newest is in the saved file now.
+      swept.add(id);
+      keep(id, file.group.groupId);
+      await forgetKept(id);
+    }
     if (changed) deps.onChange(id);
     return reached;
   }
@@ -421,6 +439,7 @@ export function createEngine(deps: EngineDeps) {
   ) {
     if (stored.ok) {
       file.group.epoch = Number(await mls.mergePendingCommit(handle, gid, commit));
+      nameForJoined(file);
       unstage(file);
       file.serverEpoch = Math.max(file.serverEpoch, file.group.epoch);
     } else if (stored.why === "invalid" || (!again && stored.why !== "failed")) {
@@ -525,8 +544,6 @@ export function createEngine(deps: EngineDeps) {
       const staged = await mls.addMembers(handle, gid, add.map((c) => c.keyPackage));
       const stored = await sendCommit(id, file, gid, staged, add.map((c) => c.deviceId), added);
       if (!stored.ok) return;
-      // Whoever just joined can't open the message that named the chat.
-      if (file.kind === "chat" && file.name) file.nameToSend = file.name;
     }
 
     const gone: Uint8Array[] = [];
@@ -822,14 +839,11 @@ export function createEngine(deps: EngineDeps) {
     forget: (id: string) =>
       queued(id, async () => {
         const known = cache.get(id) ?? (await files.conversation(id));
-        const gid = known ? group(known) : null;
         cache.delete(id);
         typing.delete(id);
-        keptOpen.delete(id);
         await files.removeConversation(id);
-        if (gid) {
-          await mls.forgetOpened(handle, gid).catch((error: unknown) => warn("Opened messages not forgotten", error, "forget_opened", id));
-        }
+        if (known?.group.groupId) keep(id, known.group.groupId);
+        await forgetKept(id);
       }),
   };
 }

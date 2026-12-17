@@ -1,6 +1,6 @@
 import { logWarn } from "@/log";
 
-import type { MessageFiles } from "./files";
+import type { DeviceRecord, MessageFiles } from "./files";
 import { identityOf } from "./identity";
 import { MESSAGES_ROUTE, type MessagesServer } from "./server";
 
@@ -116,7 +116,7 @@ export async function openOrCreateDevice(
   }
 
   /** The handle is closed unless it is handed on, so the next attempt can open the store again. */
-  async function ready(handle: Handle, record: { deviceId: string; registered: boolean }): Promise<OpenDevice | null> {
+  async function ready(handle: Handle, record: DeviceRecord): Promise<OpenDevice | null> {
     try {
       return await finish(handle, record);
     } catch (error) {
@@ -125,19 +125,26 @@ export async function openOrCreateDevice(
     }
   }
 
-  async function finish(handle: Handle, record: { deviceId: string; registered: boolean }): Promise<OpenDevice | null> {
+  async function finish(handle: Handle, record: DeviceRecord): Promise<OpenDevice | null> {
     if (!record.registered) {
-      const registered =
-        (await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle))) &&
-        (await firstBatch(handle, record.deviceId));
-      if (!registered) {
+      if (!(await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle)))) {
+        await mls.closeDevice(handle);
+        return null;
+      }
+      // Saved at once, so a sign-out before the first batch is in still removes it from the server.
+      record = { deviceId: record.deviceId, registered: true, batched: false };
+      await files.saveDevice(record);
+    } else {
+      // Asked again on each open, so a phone the server forgot is known to it again.
+      await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle));
+    }
+    if (record.batched === false) {
+      if (!(await firstBatch(handle, record.deviceId))) {
         await mls.closeDevice(handle);
         return null;
       }
       await files.saveDevice({ deviceId: record.deviceId, registered: true });
     } else {
-      // Asked again on each open, so a phone the server forgot is known to it again.
-      await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle));
       await topUp(handle, record.deviceId);
     }
     return { handle, deviceId: record.deviceId };
