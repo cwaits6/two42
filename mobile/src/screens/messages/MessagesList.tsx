@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
 import type { ConversationRow } from "@/data/messages/types";
@@ -26,7 +26,9 @@ const ROUTE = "/g/[groupId]/messages";
 export function MessagesList() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const setup = useMessagesSetup(viewer);
+  const [opened, setOpened] = useState(false);
+  useFocusEffect(useCallback(() => setOpened(true), []));
+  const setup = useMessagesSetup(viewer, opened);
   const ready = setup.state.status === "ready";
   const { state, reload, refresh, refreshing } = useLoad(
     () => (ready ? backend.conversations(viewer) : Promise.resolve(null)),

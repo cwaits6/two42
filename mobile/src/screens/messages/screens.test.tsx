@@ -16,6 +16,7 @@ import { NewMessage } from "./NewMessage";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+let mockFocused = true;
 
 jest.mock("expo-router", () => {
   const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, {
@@ -32,7 +33,10 @@ jest.mock("expo-router", () => {
   return {
     Stack: { Screen: () => null, Toolbar, SearchBar: () => null },
     useRouter: () => ({ push: mockPush, back: mockBack }),
-    useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(run, [run]),
+    useFocusEffect: (run: () => void) => {
+      const { useEffect } = jest.requireActual("react");
+      useEffect(() => (mockFocused ? run() : undefined), [run]);
+    },
   };
 });
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -162,6 +166,17 @@ describe("the Messages list", () => {
     expect(screen.getByText("Meal train")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("messages-row-c2"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c2");
+  });
+
+  it("doesn't set this phone up while the tab is mounted but not yet shown", async () => {
+    mockFocused = false;
+    try {
+      await render(inGroup(<MessagesList />));
+      expect(await screen.findByLabelText(/loading/i)).toBeTruthy();
+      expect(setUp).not.toHaveBeenCalled();
+    } finally {
+      mockFocused = true;
+    }
   });
 
   it("says whose phone a conversation waits on while this phone isn't in it", async () => {
