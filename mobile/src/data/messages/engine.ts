@@ -14,6 +14,7 @@ import {
   NO_GROUP,
   setStatus,
   unsent,
+  type CommitRequest,
   type ConversationFile,
   type StoredMessage,
 } from "./store";
@@ -21,9 +22,21 @@ import {
 type Kind = "direct" | "chat";
 
 /**
+ * A row taken in, whether a screen shows anything new; `retry` when the
+ * module could not save, so nothing changed and the same row is taken again.
+ */
+type Taken = boolean | "retry";
+
+/**
+ * What one catch-up has read of who owns which device, so it reads each at
+ * most once. `through`: the newest row the server had stored when the devices were read.
+ */
+type Read = { devices: boolean; own: boolean; through: number };
+
+/**
  * Rows asked for at a time. What a page opened is saved before the next is
- * asked for, because a message opens once: a phone that stops mid-page can
- * lose at most this many messages' text.
+ * asked for. The module keeps an opened message's text until that save, so a
+ * phone that stops mid-page opens the same rows again on the next catch-up.
  */
 export const FETCH_PAGE = 25;
 /** Typing… is sent at most this often, and shown for a little longer than that. */
@@ -53,6 +66,11 @@ function warn(what: string, error: unknown, step: string, conversationId: string
   logWarn(what, { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step, ids: { conversation_id: conversationId } });
 }
 
+function unstage(file: ConversationFile): void {
+  file.group.staged = false;
+  file.group.unanswered = null;
+}
+
 /** Whether this phone can encrypt for the conversation now. */
 export function canSend(file: ConversationFile): boolean {
   return file.group.groupId !== null && !file.group.staged && file.group.epoch > 0;
@@ -71,6 +89,10 @@ export function createEngine(deps: EngineDeps) {
   const queues = new Map<string, Promise<unknown>>();
   const typing = new Map<string, Map<string, number>>();
   const typingSent = new Map<string, number>();
+  // The groups whose opened messages the module keeps until the conversation's file is saved.
+  const keptOpen = new Map<string, Set<string>>();
+  // This person's own devices, as the server lists them.
+  let ownDevices: Set<string> | null = null;
 
   function queued<T>(id: string, run: () => Promise<T>): Promise<T> {
     const next = (queues.get(id) ?? Promise.resolve()).then(run, run);
@@ -105,6 +127,33 @@ export function createEngine(deps: EngineDeps) {
       writing.delete(write);
     }
     unsaved.delete(id);
+    await forgetKept(id);
+  }
+
+  /** The text of what was opened is in the saved file now, so the module need not keep it. */
+  async function forgetKept(id: string): Promise<void> {
+    const groups = keptOpen.get(id);
+    if (!groups || groups.size === 0) return;
+    keptOpen.delete(id);
+    for (const g of groups) {
+      const gid = fromBytea(g);
+      if (!gid) continue;
+      try {
+        await mls.forgetOpened(handle, gid);
+      } catch (error) {
+        // Kept a little longer: the next save of the conversation forgets it.
+        const left = keptOpen.get(id) ?? new Set<string>();
+        left.add(g);
+        keptOpen.set(id, left);
+        warn("Opened messages not forgotten", error, "forget_opened", id);
+      }
+    }
+  }
+
+  function keep(id: string, groupId: string): void {
+    const groups = keptOpen.get(id) ?? new Set<string>();
+    groups.add(groupId);
+    keptOpen.set(id, groups);
   }
 
   const group = (file: ConversationFile): Uint8Array | null => fromBytea(file.group.groupId);
@@ -112,7 +161,76 @@ export function createEngine(deps: EngineDeps) {
   async function dropStaged(file: ConversationFile): Promise<void> {
     const gid = group(file);
     if (gid && file.group.staged) await mls.clearPendingCommit(handle, gid, null);
-    file.group.staged = false;
+    unstage(file);
+  }
+
+  /** Records who each device in the conversation is registered to; a device no longer listed stays known as gone. */
+  async function readDevices(id: string, file: ConversationFile, read: Read, through: number): Promise<boolean> {
+    const listed = await server.conversationDevices(id);
+    if (!listed) return false;
+    for (const [deviceId, known] of Object.entries(file.devices)) {
+      if (!listed.has(deviceId)) file.devices[deviceId] = { p: known.p, gone: true };
+    }
+    for (const [deviceId, person] of listed) file.devices[deviceId] = { p: person };
+    file.devicesStale = false;
+    read.devices = true;
+    read.through = through;
+    return true;
+  }
+
+  /**
+   * Reads who owns the devices a page's messages came from, when this phone
+   * can't already vouch for one, so each message is checked without a call.
+   * False when that couldn't be read: the page waits for the next catch-up.
+   */
+  async function knowSenders(id: string, file: ConversationFile, rows: ServerRow[], read: Read): Promise<boolean> {
+    const messages = rows.filter((r) => r.type === "application" && r.seq > file.cursor && r.senderDeviceId !== device.deviceId);
+    if (messages.length === 0) return true;
+    const senders = messages.flatMap((r) => (r.senderDeviceId ? [r.senderDeviceId] : []));
+    const unknown = file.devicesStale || senders.some((d) => !file.devices[d] || file.devices[d].gone);
+    if (unknown && !read.devices && !(await readDevices(id, file, read, rows[rows.length - 1].seq))) return false;
+    const mine = senders.some((d) => file.devices[d]?.p === profileId && !ownDevices?.has(d));
+    if (mine && !read.own) {
+      const own = await server.ownDeviceIds(deps.orgId, profileId);
+      if (!own) return false;
+      ownDevices = new Set(own);
+      read.own = true;
+    }
+    return true;
+  }
+
+  /**
+   * Whether the person an opened message's credential names is the one the
+   * server registered its device to. A member's phone writes its own
+   * credential, so the group alone can't tell a real sender from one named
+   * by someone else.
+   */
+  function vouched(file: ConversationFile, who: { profileId: string; deviceId: string }, sentFrom: string | null): boolean {
+    // The device the group says sent it has to be the one the server stored it for.
+    if (sentFrom !== null && who.deviceId !== sentFrom) return false;
+    const known = file.devices[who.deviceId];
+    if (!known || known.p !== who.profileId) return false;
+    // The server clears the sender of a removed device's rows; this phone knew it when it was listed.
+    if (sentFrom === null) return true;
+    if (known.gone) return false;
+    return who.profileId !== profileId || (ownDevices?.has(who.deviceId) ?? false);
+  }
+
+  /** Drops a claimed key package whose credential names anyone but the device and person it was claimed for. */
+  async function vouchedPackages(id: string, claimed: Claimed[], person: string): Promise<Claimed[]> {
+    const kept: Claimed[] = [];
+    for (const c of claimed) {
+      let who: { profileId: string; deviceId: string } | null = null;
+      try {
+        who = readIdentity(await mls.keyPackageIdentity(c.keyPackage));
+      } catch (error) {
+        warn("Key package would not open", error, "key_package_identity", id);
+        continue;
+      }
+      if (who && who.profileId === person && who.deviceId === c.deviceId) kept.push(c);
+      else warn("Key package names another device", null, "key_package_identity", id);
+    }
+    return kept;
   }
 
   function showTyping(id: string, person: string, sentAt: string): boolean {
@@ -131,13 +249,14 @@ export function createEngine(deps: EngineDeps) {
     return true;
   }
 
-  async function join(id: string, file: ConversationFile, row: ServerRow): Promise<boolean> {
+  async function join(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     // A commit staged here lost to the one this welcome came with.
     await dropStaged(file);
     let gid: Uint8Array | null = null;
     try {
       gid = await mls.joinFromWelcome(handle, row.bytes);
     } catch (error) {
+      if (mlsCode(error) === "storage") return "retry";
       // A phone that stopped between joining and saving is already in the group its maker named.
       const named = row.senderDeviceId ? groupIdOf(id, row.senderDeviceId) : null;
       if (named) {
@@ -154,11 +273,12 @@ export function createEngine(deps: EngineDeps) {
         return false;
       }
     }
-    file.group = { groupId: toBytea(gid), epoch: row.epoch, staged: false };
+    file.group = { groupId: toBytea(gid), epoch: row.epoch, staged: false, unanswered: null };
+    file.devicesStale = true;
     return true;
   }
 
-  async function applyCommit(id: string, file: ConversationFile, row: ServerRow): Promise<boolean> {
+  async function applyCommit(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     const gid = group(file);
     const mine = row.senderDeviceId === device.deviceId;
     if (!gid) return false;
@@ -177,16 +297,19 @@ export function createEngine(deps: EngineDeps) {
         return true;
       }
       file.group.epoch = Number(applied.epoch);
-      file.group.staged = false;
+      unstage(file);
+      // A commit can let in a device the conversation's list of devices doesn't name yet.
+      file.devicesStale = true;
       return true;
     } catch (error) {
+      if (mlsCode(error) === "storage") return "retry";
       file.unopened += 1;
       warn("Commit would not apply", error, "process_commit", id);
       return false;
     }
   }
 
-  async function open(id: string, file: ConversationFile, row: ServerRow): Promise<boolean> {
+  async function open(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     // This phone can't open what it sent; its text is already here.
     if (row.senderDeviceId === device.deviceId) return markSent(file, row.id, row.seq, row.at);
     const gid = group(file);
@@ -198,15 +321,18 @@ export function createEngine(deps: EngineDeps) {
     try {
       opened = await mls.processMessage(handle, gid, row.bytes);
     } catch (error) {
+      if (mlsCode(error) === "storage") return "retry";
       file.unopened += 1;
       warn("Message would not open", error, "process_message", id);
       return false;
     }
     if (opened.kind !== "application") return false;
+    if (file.group.groupId) keep(id, file.group.groupId);
     const who = readIdentity(opened.senderIdentity);
-    // The device the group says sent it has to be the one the server stored it for.
-    if (!who || (row.senderDeviceId !== null && who.deviceId !== row.senderDeviceId)) {
+    // Shown as from nobody: the same as a message that would not open.
+    if (!who || !vouched(file, who, row.senderDeviceId)) {
       file.unopened += 1;
+      warn("Message sender not the device's person", null, "sender", id);
       return false;
     }
     const body = decodeBody(opened.plaintext);
@@ -225,7 +351,7 @@ export function createEngine(deps: EngineDeps) {
     return changed;
   }
 
-  async function take(id: string, file: ConversationFile, row: ServerRow): Promise<boolean> {
+  async function take(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     file.serverEpoch = Math.max(file.serverEpoch, row.type === "commit" ? row.epoch + 1 : row.epoch);
     switch (row.type) {
       case "welcome":
@@ -239,23 +365,37 @@ export function createEngine(deps: EngineDeps) {
     }
   }
 
-  /** Brings the conversation up to the server's newest row. False when the server couldn't be read. */
+  /**
+   * Brings the conversation up to the server's newest row. False when the
+   * server couldn't be read, or the module couldn't save a row: the cursor
+   * stays before that row, and the next catch-up takes it again.
+   */
   async function catchUp(id: string, file: ConversationFile): Promise<boolean> {
     let changed = false;
+    let reached = true;
     if (unsaved.has(id)) {
       await save(id, file);
       changed = true;
     }
-    for (;;) {
+    const read: Read = { devices: false, own: false, through: 0 };
+    pages: for (;;) {
       const rows = await server.fetch(id, device.deviceId, file.cursor, FETCH_PAGE);
-      if (rows === null) {
-        if (changed) deps.onChange(id);
-        return false;
+      if (rows === null || !(await knowSenders(id, file, rows, read))) {
+        reached = false;
+        break;
       }
       for (const row of rows) {
         if (row.seq <= file.cursor) continue;
-        changed = (await take(id, file, row)) || changed;
+        const taken = await take(id, file, row);
+        if (taken === "retry") {
+          await save(id, file);
+          reached = false;
+          break pages;
+        }
+        changed = taken || changed;
         file.cursor = row.seq;
+        // The devices were read after the server stored this commit, so they already list whom it let in.
+        if (row.type !== "application" && row.seq <= read.through) file.devicesStale = false;
         // A join or a commit moves the group in the module's store at once, so the file follows at once.
         if (row.type !== "application") await save(id, file);
       }
@@ -263,23 +403,59 @@ export function createEngine(deps: EngineDeps) {
       if (rows.length < FETCH_PAGE) break;
     }
     if (changed) deps.onChange(id);
-    return true;
+    return reached;
   }
 
-  async function settleCommit(id: string, file: ConversationFile, gid: Uint8Array, commit: Uint8Array, stored: Stored) {
+  /**
+   * Acts on the server's answer to a staged commit. `again` is a commit sent
+   * a second time, unchanged, after the first send's answer was lost: a
+   * refusal of that one can be the server having stored the first.
+   */
+  async function settleCommit(
+    id: string,
+    file: ConversationFile,
+    gid: Uint8Array,
+    commit: Uint8Array,
+    stored: Stored,
+    again: boolean,
+  ) {
     if (stored.ok) {
       file.group.epoch = Number(await mls.mergePendingCommit(handle, gid, commit));
-      file.group.staged = false;
+      unstage(file);
       file.serverEpoch = Math.max(file.serverEpoch, file.group.epoch);
-    } else if (stored.why !== "failed") {
+    } else if (stored.why === "invalid" || (!again && stored.why !== "failed")) {
       // The server is known to have stored nothing of it.
       await mls.clearPendingCommit(handle, gid, commit);
-      file.group.staged = false;
+      unstage(file);
       if (stored.why === "epoch") file.serverEpoch = Math.max(file.serverEpoch, file.group.epoch + 1);
       if (file.group.epoch === 0) file.group = { ...NO_GROUP };
     }
-    // With no answer the commit stays staged: the next catch-up merges it if the server has it.
+    // Otherwise it stays staged: a catch-up merges it once the server has it, or drops it for the commit that won.
     await save(id, file);
+  }
+
+  /** Sends a staged commit, saving its request first so the same bytes can go again if the answer is lost. */
+  async function sendCommit(
+    id: string,
+    file: ConversationFile,
+    gid: Uint8Array,
+    staged: { commit: Uint8Array; welcome: Uint8Array | null },
+    welcomeDeviceIds: string[],
+    settles: string[],
+  ): Promise<Stored> {
+    const request: CommitRequest = {
+      epoch: file.group.epoch,
+      commit: toBytea(staged.commit),
+      welcome: staged.welcome ? toBytea(staged.welcome) : null,
+      welcomeDeviceIds,
+      settles,
+    };
+    file.group.staged = true;
+    file.group.unanswered = request;
+    await save(id, file);
+    const stored = await server.commit(id, device.deviceId, request.epoch, staged.commit, welcomeDeviceIds, staged.welcome, settles);
+    await settleCommit(id, file, gid, staged.commit, stored, false);
+    return stored;
   }
 
   /** The conversation's first commit: a group made here, with every phone the others have set up. */
@@ -291,12 +467,14 @@ export function createEngine(deps: EngineDeps) {
       if (person === profileId) continue;
       const theirs = await server.claim(id, person);
       if (theirs === null) return;
-      claimed.push(...theirs);
+      claimed.push(...(await vouchedPackages(id, theirs, person)));
     }
     // Nobody else's phone has set up Messages: what was written waits here.
     if (claimed.length === 0) return;
     for (const other of (await server.ownDeviceIds(deps.orgId, profileId)) ?? []) {
-      if (other !== device.deviceId) claimed.push(...((await server.claim(id, profileId, other)) ?? []));
+      if (other !== device.deviceId) {
+        claimed.push(...(await vouchedPackages(id, (await server.claim(id, profileId, other)) ?? [], profileId)));
+      }
     }
 
     const gid = groupIdOf(id, device.deviceId);
@@ -307,7 +485,7 @@ export function createEngine(deps: EngineDeps) {
       // Left by an attempt the server never stored: it is still at its first epoch.
       await mls.clearPendingCommit(handle, gid, null);
     }
-    file.group = { groupId: toBytea(gid), epoch: 0, staged: true };
+    file.group = { groupId: toBytea(gid), epoch: 0, staged: true, unanswered: null };
     await save(id, file);
     let staged;
     try {
@@ -318,8 +496,7 @@ export function createEngine(deps: EngineDeps) {
       warn("First commit not staged", error, "add_members", id);
       return;
     }
-    const stored = await server.commit(id, device.deviceId, 0, staged.commit, claimed.map((c) => c.deviceId), staged.welcome, []);
-    await settleCommit(id, file, gid, staged.commit, stored);
+    await sendCommit(id, file, gid, staged, claimed.map((c) => c.deviceId), []);
   }
 
   /** Carries the membership changes the server queued into the group: adds, then removals. */
@@ -336,8 +513,9 @@ export function createEngine(deps: EngineDeps) {
     for (const change of changes) {
       if (change.change !== "add") continue;
       if (change.deviceId && inGroup.has(change.deviceId)) continue;
-      const theirs = await server.claim(id, change.profileId, change.deviceId ?? undefined);
-      if (theirs === null) continue;
+      const claimed = await server.claim(id, change.profileId, change.deviceId ?? undefined);
+      if (claimed === null) continue;
+      const theirs = await vouchedPackages(id, claimed, change.profileId);
       const fresh = theirs.filter((c) => !inGroup.has(c.deviceId) && !add.some((a) => a.deviceId === c.deviceId));
       add.push(...fresh);
       // A device with no key package left stays queued for a later commit.
@@ -345,10 +523,7 @@ export function createEngine(deps: EngineDeps) {
     }
     if (add.length > 0) {
       const staged = await mls.addMembers(handle, gid, add.map((c) => c.keyPackage));
-      file.group.staged = true;
-      await save(id, file);
-      const stored = await server.commit(id, device.deviceId, file.group.epoch, staged.commit, add.map((c) => c.deviceId), staged.welcome, added);
-      await settleCommit(id, file, gid, staged.commit, stored);
+      const stored = await sendCommit(id, file, gid, staged, add.map((c) => c.deviceId), added);
       if (!stored.ok) return;
       // Whoever just joined can't open the message that named the chat.
       if (file.kind === "chat" && file.name) file.nameToSend = file.name;
@@ -366,26 +541,42 @@ export function createEngine(deps: EngineDeps) {
     }
     if (gone.length > 0) {
       const staged = await mls.removeMembers(handle, gid, gone);
-      file.group.staged = true;
-      await save(id, file);
-      const stored = await server.commit(id, device.deviceId, file.group.epoch, staged.commit, [], null, removed);
-      await settleCommit(id, file, gid, staged.commit, stored);
+      await sendCommit(id, file, gid, { commit: staged.commit, welcome: null }, [], removed);
     }
   }
 
   /**
    * Leaves the group ready to send in, as far as this phone can: settles a
    * commit left staged, makes the first commit when `first`, and commits what
-   * the server queued. Only ever after a catch-up that reached the server:
-   * a staged commit is dropped on the strength of what that catch-up read.
+   * the server queued. Only ever after a catch-up that reached the server.
    */
   async function settle(id: string, file: ConversationFile, first: boolean): Promise<void> {
     try {
       if (file.group.staged) {
-        // The catch-up before this found neither it nor a commit that beat it: the server has no trace of it.
-        await dropStaged(file);
-        if (file.group.epoch === 0) file.group = { ...NO_GROUP };
-        await save(id, file);
+        const gid = group(file);
+        const request = file.group.unanswered;
+        const commit = request ? fromBytea(request.commit) : null;
+        if (gid && request && commit) {
+          // The catch-up before this found neither it nor a commit that beat it, yet a send
+          // whose answer was lost can still be stored. The server takes one commit for an
+          // epoch, so the same bytes go again: stored once, or refused for the one that won.
+          const stored = await server.commit(
+            id,
+            device.deviceId,
+            request.epoch,
+            commit,
+            request.welcomeDeviceIds,
+            fromBytea(request.welcome),
+            request.settles,
+          );
+          await settleCommit(id, file, gid, commit, stored, true);
+          if (file.group.staged) return;
+        } else {
+          // Never handed to the server.
+          await dropStaged(file);
+          if (file.group.epoch === 0) file.group = { ...NO_GROUP };
+          await save(id, file);
+        }
       }
       if (!file.group.groupId) {
         if (first && file.serverEpoch === 0) await firstCommit(id, file);
@@ -397,7 +588,14 @@ export function createEngine(deps: EngineDeps) {
     }
   }
 
-  async function encryptAndStore(id: string, file: ConversationFile, body: Body, rowId: string | null): Promise<Stored> {
+  /** `handing` runs once the ciphertext is made, just before it goes to the server. */
+  async function encryptAndStore(
+    id: string,
+    file: ConversationFile,
+    body: Body,
+    rowId: string | null,
+    handing?: () => Promise<void>,
+  ): Promise<Stored> {
     const gid = group(file);
     if (!gid || !canSend(file)) return { ok: false, why: "epoch" };
     let ciphertext: Uint8Array;
@@ -407,6 +605,7 @@ export function createEngine(deps: EngineDeps) {
       warn("Message not encrypted", error, "encrypt", id);
       return { ok: false, why: mlsCode(error) === "storage" ? "failed" : "epoch" };
     }
+    await handing?.();
     return server.send(id, device.deviceId, file.group.epoch, ciphertext, rowId);
   }
 
@@ -446,11 +645,18 @@ export function createEngine(deps: EngineDeps) {
       let behind = false;
       for (const m of unsent(file)) {
         setStatus(file, m.id, "sending");
-        const stored = await encryptAndStore(id, file, { k: "text", text: m.text, mentions: m.mentions }, m.id);
+        const handing = async () => {
+          if (m.unconfirmed) return;
+          m.unconfirmed = true;
+          await save(id, file);
+        };
+        const stored = await encryptAndStore(id, file, { k: "text", text: m.text, mentions: m.mentions }, m.id, handing);
         if (stored.ok) {
           markSent(file, m.id, stored.seq, null);
           continue;
         }
+        // Answered: the server stored nothing of it.
+        if (stored.why !== "failed") delete m.unconfirmed;
         if (stored.why === "epoch" && attempt < ATTEMPTS - 1) behind = true;
         // One failure holds the rest back too, so they arrive in the order they were written.
         else fail();
@@ -536,6 +742,7 @@ export function createEngine(deps: EngineDeps) {
     /**
      * Edits or deletes the viewer's own message after any send of it has run:
      * here only, when the server never got it, and as an encrypted change when it did.
+     * False, to be tried again, while it can't be told which.
      */
     change: (
       id: string,
@@ -548,6 +755,9 @@ export function createEngine(deps: EngineDeps) {
         const file = await load(id, kind);
         const message = file.messages.find((m) => m.id === messageId && m.sender === profileId && !m.deleted);
         if (!message) return false;
+        // A send whose answer was lost may be stored: the server hands this phone's rows
+        // back by id, so a catch-up tells. Changed here only once that is known.
+        if (message.seq === null && message.unconfirmed && (!(await catchUp(id, file)) || message.seq === null)) return false;
         if (message.seq !== null) return post(id, file, body);
         local(message, file.messages);
         await save(id, file);
@@ -611,9 +821,15 @@ export function createEngine(deps: EngineDeps) {
     /** Deletes the conversation's messages from this phone. */
     forget: (id: string) =>
       queued(id, async () => {
+        const known = cache.get(id) ?? (await files.conversation(id));
+        const gid = known ? group(known) : null;
         cache.delete(id);
         typing.delete(id);
+        keptOpen.delete(id);
         await files.removeConversation(id);
+        if (gid) {
+          await mls.forgetOpened(handle, gid).catch((error: unknown) => warn("Opened messages not forgotten", error, "forget_opened", id));
+        }
       }),
   };
 }

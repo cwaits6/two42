@@ -58,10 +58,36 @@ describe("the Messages server calls", () => {
     });
   });
 
+  it("reads who each device in a conversation is registered to, and nothing on a failure", async () => {
+    const { server: s, statements } = server(() =>
+      ok([
+        { device_id: DEVICE, profile_id: ME },
+        { device_id: null, profile_id: ME },
+      ]),
+    );
+    await expect(s.conversationDevices(CONVERSATION)).resolves.toEqual(new Map([[DEVICE, ME]]));
+    expect(statements[0]).toMatchObject({ table: "conversation_devices", op: "rpc", values: { _conversation_id: CONVERSATION } });
+    await expect(server(() => failed()).server.conversationDevices(CONVERSATION)).resolves.toBeNull();
+  });
+
+  it("finds which conversations have queued changes in one read, scoped to the viewer's org", async () => {
+    const other = "c0000000-0000-4000-8000-000000000002";
+    const { server: s, statements } = server(() => ok([{ conversation_id: CONVERSATION }, { conversation_id: CONVERSATION }]));
+    await expect(s.pendingIn(ORG, [CONVERSATION, other])).resolves.toEqual(new Set([CONVERSATION]));
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ table: "conversation_pending_changes" });
+    expect(has(statements[0], "eq", "org_id", ORG)).toBe(true);
+    await expect(s.pendingIn(ORG, [])).resolves.toEqual(new Set());
+    expect(statements).toHaveLength(1);
+    await expect(server(() => failed()).server.pendingIn(ORG, [CONVERSATION])).resolves.toBeNull();
+  });
+
   it("tells a conversation that moved on from a refusal and from no answer", async () => {
     const answer = (code: string) => server(() => failed(code)).server.send(CONVERSATION, DEVICE, 3, new Uint8Array([1]), null);
     await expect(answer("MS008")).resolves.toEqual({ ok: false, why: "epoch" });
     await expect(answer("MS003")).resolves.toEqual({ ok: false, why: "refused" });
+    await expect(answer("MS004")).resolves.toEqual({ ok: false, why: "invalid" });
+    await expect(answer("MS005")).resolves.toEqual({ ok: false, why: "invalid" });
     await expect(answer("")).resolves.toEqual({ ok: false, why: "failed" });
     await expect(answer("MS002")).resolves.toEqual({ ok: false, why: "failed" });
   });

@@ -26,10 +26,11 @@ export type PendingChange = { id: string; change: "add" | "remove"; profileId: s
 
 /**
  * `epoch`: the conversation moved on, so catch up and make it again.
- * `refused`: the server will not take it from this person or device.
+ * `refused`: the server will not take it from this person or device now.
+ * `invalid`: the server will never take this request, whatever changes.
  * `failed`: no answer, or one that says nothing; the same call can be made again.
  */
-export type Stored = { ok: true; seq: number } | { ok: false; why: "epoch" | "refused" | "failed" };
+export type Stored = { ok: true; seq: number } | { ok: false; why: "epoch" | "refused" | "invalid" | "failed" };
 
 export type Claimed = { deviceId: string; keyPackage: Uint8Array };
 
@@ -59,6 +60,10 @@ export type MessagesServer = {
   ): Promise<Stored>;
   fetch(conversationId: string, deviceId: string, afterSeq: number, limit: number): Promise<ServerRow[] | null>;
   pendingChanges(orgId: string, conversationId: string): Promise<PendingChange[] | null>;
+  /** Which of the conversations have membership changes waiting for a commit, in one read. */
+  pendingIn(orgId: string, conversationIds: string[]): Promise<Set<string> | null>;
+  /** The person each device in the conversation is registered to: its readers' devices, and every device that sent in it. */
+  conversationDevices(conversationId: string): Promise<Map<string, string> | null>;
   /** The people with these ids the member may read; someone missing has no account any more. */
   profiles(orgId: string, ids: string[]): Promise<Map<string, ChatPerson> | null>;
   messageable(orgId: string, profileId: string): Promise<ChatPerson[] | null>;
@@ -73,10 +78,14 @@ type Failure = { code?: string } | null;
 
 const SEND_TIMEOUT_MS = 15_000;
 
-const REFUSALS = new Set(["MS001", "MS003", "MS004", "MS005", "MS006"]);
+const REFUSALS = new Set(["MS001", "MS003", "MS006"]);
+// Raised for what the request holds, or for the devices it names once its epoch is found current:
+// a request sent again unchanged and refused this way was never stored.
+const INVALID = new Set(["MS004", "MS005"]);
 
-function why(error: Failure): "epoch" | "refused" | "failed" {
+function why(error: Failure): "epoch" | "refused" | "invalid" | "failed" {
   if (error?.code === "MS008") return "epoch";
+  if (error?.code && INVALID.has(error.code)) return "invalid";
   return error?.code && REFUSALS.has(error.code) ? "refused" : "failed";
 }
 
@@ -333,6 +342,35 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
           ? [{ id: r.id, change: r.change, profileId: r.profile_id, deviceId: r.device_id }]
           : [],
       );
+    },
+
+    async pendingIn(orgId, conversationIds) {
+      const found = new Set<string>();
+      if (conversationIds.length === 0) return found;
+      const { data, error } = await client
+        .from("conversation_pending_changes")
+        .select("conversation_id")
+        .eq("org_id", orgId)
+        .in("conversation_id", conversationIds);
+      if (error) {
+        warn("Pending changes read failed", error, "conversation_pending_changes");
+        return null;
+      }
+      for (const row of (data ?? []) as { conversation_id: string }[]) found.add(row.conversation_id);
+      return found;
+    },
+
+    async conversationDevices(conversationId) {
+      const { data, error } = await client.rpc("conversation_devices", { _conversation_id: conversationId });
+      if (error) {
+        warn("Conversation devices read failed", error, "conversation_devices");
+        return null;
+      }
+      const found = new Map<string, string>();
+      for (const row of (data ?? []) as { device_id: unknown; profile_id: unknown }[]) {
+        if (typeof row.device_id === "string" && typeof row.profile_id === "string") found.set(row.device_id, row.profile_id);
+      }
+      return found;
     },
 
     async profiles(orgId, ids) {

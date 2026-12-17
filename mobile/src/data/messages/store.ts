@@ -16,6 +16,17 @@ export type StoredMessage = {
   status: MessageStatus;
   /** Who reacted with each emoji, oldest first. */
   reactions: Record<string, string[]>;
+  /** Handed to the server with no answer back: it may be stored there. */
+  unconfirmed?: boolean;
+};
+
+/** A staged commit's request to the server, byteas as text, kept to send again unchanged. */
+export type CommitRequest = {
+  epoch: number;
+  commit: string;
+  welcome: string | null;
+  welcomeDeviceIds: string[];
+  settles: string[];
 };
 
 /** Where this phone stands in the conversation's MLS group. */
@@ -25,9 +36,14 @@ export type GroupState = {
   epoch: number;
   /** A commit this phone staged and has not heard the server's answer for. */
   staged: boolean;
+  /** The staged commit's request, once it may have reached the server. */
+  unanswered: CommitRequest | null;
 };
 
-export const NO_GROUP: GroupState = { groupId: null, epoch: 0, staged: false };
+export const NO_GROUP: GroupState = { groupId: null, epoch: 0, staged: false, unanswered: null };
+
+/** A device the server said a person's: `gone` once the server stopped listing it. */
+export type KnownDevice = { p: string; gone?: true };
 
 /**
  * Everything this phone keeps for one conversation: one file. Opened messages
@@ -57,6 +73,10 @@ export type ConversationFile = {
   /** Rows that would not open. A count only: nothing of a row is kept. */
   unopened: number;
   firstSeenAt: string;
+  /** The person each device that has been in the conversation is registered to, by device id. */
+  devices: Record<string, KnownDevice>;
+  /** A commit since the devices were read could have let in a device they don't list. */
+  devicesStale: boolean;
 };
 
 export function emptyConversation(kind: "direct" | "chat", now: string): ConversationFile {
@@ -75,7 +95,33 @@ export function emptyConversation(kind: "direct" | "chat", now: string): Convers
     seenSent: null,
     unopened: 0,
     firstSeenAt: now,
+    devices: {},
+    devicesStale: false,
   };
+}
+
+function isCommitRequest(value: unknown): value is CommitRequest {
+  if (typeof value !== "object" || value === null) return false;
+  const r = value as Partial<CommitRequest>;
+  return (
+    typeof r.epoch === "number" &&
+    typeof r.commit === "string" &&
+    (r.welcome === null || typeof r.welcome === "string") &&
+    Array.isArray(r.welcomeDeviceIds) &&
+    r.welcomeDeviceIds.every((d) => typeof d === "string") &&
+    Array.isArray(r.settles) &&
+    r.settles.every((d) => typeof d === "string")
+  );
+}
+
+function knownDevices(value: unknown): Record<string, KnownDevice> {
+  const out: Record<string, KnownDevice> = {};
+  if (typeof value !== "object" || value === null) return out;
+  for (const [id, known] of Object.entries(value as Record<string, unknown>)) {
+    const p = (known as Partial<KnownDevice> | null)?.p;
+    if (typeof p === "string") out[id] = (known as KnownDevice).gone === true ? { p, gone: true } : { p };
+  }
+  return out;
 }
 
 function isMessage(value: unknown): value is StoredMessage {
@@ -129,6 +175,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
       groupId: typeof f.group.groupId === "string" ? f.group.groupId : null,
       epoch: typeof f.group.epoch === "number" ? f.group.epoch : 0,
       staged: f.group.staged === true,
+      unanswered: f.group.staged === true && isCommitRequest(f.group.unanswered) ? f.group.unanswered : null,
     },
     joinedLate: f.joinedLate === true,
     name: typeof f.name === "string" ? f.name : null,
@@ -137,6 +184,8 @@ export function parseConversation(raw: string | null): ConversationFile | null {
     seenSent: typeof f.seenSent === "string" ? f.seenSent : null,
     unopened: typeof f.unopened === "number" ? f.unopened : 0,
     firstSeenAt: f.firstSeenAt,
+    devices: knownDevices(f.devices),
+    devicesStale: f.devicesStale === true,
   };
 }
 
@@ -237,6 +286,7 @@ export function markSent(file: ConversationFile, id: string, seq: number, at: st
   const [message] = file.messages.splice(index, 1);
   message.seq = seq;
   message.status = "sent";
+  delete message.unconfirmed;
   if (at) message.at = at;
   place(file.messages, message);
   return true;

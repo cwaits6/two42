@@ -11,9 +11,9 @@ import type { ChatPerson } from "./types";
 // or a commit refused unless made in the current epoch, a welcome returned
 // only to its device, key packages handed out once, and changes queued once a
 // conversation has its first commit. The module keeps the state machine of the
-// real one (stage, then merge or clear; a message opens once) with no
-// cryptography: a "ciphertext" is a tagged envelope the test can tell from
-// plaintext only by its tag.
+// real one (stage, then merge or clear; a message's key is used once, and what
+// it opened to is kept until forgotten) with no cryptography: a "ciphertext"
+// is a tagged envelope the test can tell from plaintext only by its tag.
 
 const enc = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const dec = (bytes: Uint8Array): Record<string, unknown> => JSON.parse(new TextDecoder().decode(bytes));
@@ -26,7 +26,15 @@ export class FakeMlsError extends Error {
 }
 
 type Group = { epoch: number; members: string[]; staged: { commit: string; members: string[] } | null };
-type Device = { identity: string; groups: Map<string, Group>; opened: Set<string>; open: boolean };
+type Device = {
+  identity: string;
+  groups: Map<string, Group>;
+  /** Messages whose key is used up. */
+  used: Set<string>;
+  /** What a used-up message opened to, by message, until forgotten. */
+  opened: Map<string, { gid: string; processed: Processed }>;
+  open: boolean;
+};
 
 /** `onStore` is told the path of each store file made, as the real module makes a file there. */
 export function fakeMls(onStore: (path: string) => void = () => undefined) {
@@ -34,6 +42,10 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
   const handles: Device[] = [];
   const keychain = new Map<string, Uint8Array>();
   let nonce = 0;
+  /** While set, what this phone sends names this identity in its credential instead of its own. */
+  const forge: { as: string | null } = { as: null };
+  /** While set, processMessage throws this code and changes nothing. */
+  const failNext: { code: string | null } = { code: null };
 
   const device = (handle: number) => {
     const d = handles[handle];
@@ -50,7 +62,7 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
     createStoreKey: async () => new Uint8Array(32).fill(7),
     async createDevice(identity, store) {
       if (stores.has(store.path)) throw new FakeMlsError("store_exists");
-      const d: Device = { identity: text(identity), groups: new Map(), opened: new Set(), open: true };
+      const d: Device = { identity: text(identity), groups: new Map(), used: new Set(), opened: new Map(), open: true };
       stores.set(store.path, d);
       onStore(store.path);
       return handles.push(d) - 1;
@@ -118,12 +130,21 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
       const d = device(handle);
       const g = group(handle, groupId);
       if (g.staged) throw new FakeMlsError("pending_commit");
-      return enc({ t: "sealed", gid: text(groupId), epoch: g.epoch, from: d.identity, body: Array.from(plaintext), n: (nonce += 1) });
+      return enc({ t: "sealed", gid: text(groupId), epoch: g.epoch, from: forge.as ?? d.identity, body: Array.from(plaintext), n: (nonce += 1) });
     },
     async processMessage(handle, groupId, message): Promise<Processed> {
       const d = device(handle);
-      const g = group(handle, groupId);
+      if (failNext.code) {
+        const code = failNext.code;
+        failNext.code = null;
+        throw new FakeMlsError(code);
+      }
       const m = dec(message);
+      // Each phone numbers its own messages, so a message is known by its bytes.
+      const key = text(message);
+      const kept = d.opened.get(key);
+      if (m.t === "sealed" && kept?.gid === text(groupId)) return kept.processed;
+      const g = group(handle, groupId);
       const none = new Uint8Array();
       if (m.gid !== text(groupId)) throw new FakeMlsError("invalid_message");
       if (m.t === "commit") {
@@ -140,17 +161,24 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
       }
       if (m.t !== "sealed" || m.epoch !== g.epoch) throw new FakeMlsError("invalid_message");
       if (m.from === d.identity) return { kind: "own", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
-      // A message opens once.
-      if (d.opened.has(String(m.n))) throw new FakeMlsError("invalid_message");
-      d.opened.add(String(m.n));
-      return {
+      // A message's key is used once.
+      if (d.used.has(key)) throw new FakeMlsError("invalid_message");
+      d.used.add(key);
+      const processed: Processed = {
         kind: "application",
         epoch: BigInt(g.epoch),
         senderIdentity: new TextEncoder().encode(m.from as string),
         plaintext: new Uint8Array(m.body as number[]),
       };
+      d.opened.set(key, { gid: text(groupId), processed });
+      return processed;
     },
     groupMembers: async (handle, groupId) => group(handle, groupId).members.map((m) => new TextEncoder().encode(m)),
+    async forgetOpened(handle, groupId) {
+      const d = device(handle);
+      for (const [n, kept] of [...d.opened]) if (kept.gid === text(groupId)) d.opened.delete(n);
+    },
+    keyPackageIdentity: async (keyPackage) => new TextEncoder().encode(dec(keyPackage).kp as string),
     async saveState(name, bytes) {
       keychain.set(name, bytes);
     },
@@ -159,7 +187,7 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
       keychain.delete(name);
     },
   };
-  return { mls, keychain, stores };
+  return { mls, keychain, stores, forge, failNext };
 }
 
 type Conversation = {
@@ -209,6 +237,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       async people(id) {
         const c = conversations.get(id);
+        if (online.value) calls.push(`people:${id}`);
         return online.value && mine(c) ? [...c.members] : null;
       },
       async startDirect(other) {
@@ -245,6 +274,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       async removeDevice(deviceId) {
         if (!online.value || devices.get(deviceId)?.profileId !== profileId) return;
         devices.delete(deviceId);
+        for (const c of conversations.values()) for (const r of c.rows) if (r.senderDeviceId === deviceId) r.senderDeviceId = null;
         for (const c of conversations.values()) {
           if (c.members.has(profileId) && c.epoch > 0) c.pending.push({ id: newId(), change: "remove", profileId, deviceId });
         }
@@ -317,11 +347,27 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       async fetch(id, deviceId, afterSeq, limit) {
         const c = conversations.get(id);
         if (!online.value || !mine(c)) return null;
+        calls.push(`fetch:${id}`);
         return c.rows.filter((r) => r.seq > afterSeq && (r.type !== "welcome" || r.recipient === deviceId)).slice(0, limit);
       },
       async pendingChanges(_org, id) {
         const c = conversations.get(id);
         return online.value && mine(c) ? [...c.pending] : null;
+      },
+      async pendingIn(_org, ids) {
+        if (!online.value) return null;
+        calls.push("pending_in");
+        return new Set(ids.filter((id) => (conversations.get(id)?.pending.length ?? 0) > 0));
+      },
+      async conversationDevices(id) {
+        const c = conversations.get(id);
+        if (!online.value) return null;
+        calls.push("conversation_devices");
+        const found = new Map<string, string>();
+        if (!mine(c)) return found;
+        const sent = new Set(c.rows.filter((r) => r.type !== "welcome").map((r) => r.senderDeviceId));
+        for (const [dId, d] of devices) if (c.members.has(d.profileId) || sent.has(dId)) found.set(dId, d.profileId);
+        return found;
       },
       async profiles(_org, wanted) {
         if (!online.value) return null;
@@ -357,7 +403,7 @@ export type Church = ReturnType<typeof fakeChurch>;
 /** One phone: its own MLS module, keychain and folder, signed in as one member. */
 export function phone(church: Church, profileId: string, seed: number) {
   const folder = memoryFolder();
-  const { mls, keychain, stores } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
+  const { mls, keychain, stores, forge, failNext } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
   // Removing a person's folder removes the store file in it, as it does on the phone.
   const removeFiles = folder.remove;
   folder.remove = async (path) => {
@@ -406,6 +452,9 @@ export function phone(church: Church, profileId: string, seed: number) {
   return {
     viewer,
     mls,
+    forge,
+    failNext,
+    server,
     keychain,
     stores,
     folder,

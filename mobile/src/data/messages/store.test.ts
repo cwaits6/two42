@@ -149,4 +149,23 @@ describe("the files", () => {
     expect(parseConversation(JSON.stringify({ v: 2, kind: "direct" }))).toBeNull();
     expect(parseConversation(JSON.stringify({ ...withMessages(), messages: [{ id: 1 }] }))).toBeNull();
   });
+
+  it("keeps a staged commit's request and the known devices, and drops what doesn't read as one", () => {
+    const request = { epoch: 2, commit: "\\x01", welcome: null, welcomeDeviceIds: [], settles: ["s"] };
+    const file = {
+      ...withMessages(),
+      group: { groupId: "\\x67", epoch: 2, staged: true, unanswered: request },
+      devices: { d1: { p: "p1" }, d2: { p: "p2", gone: true }, d3: { nope: 1 } },
+      devicesStale: true,
+    };
+    const parsed = parseConversation(JSON.stringify(file))!;
+    expect(parsed.group.unanswered).toEqual(request);
+    expect(parsed.devices).toEqual({ d1: { p: "p1" }, d2: { p: "p2", gone: true } });
+    expect(parsed.devicesStale).toBe(true);
+
+    const unstaged = parseConversation(JSON.stringify({ ...file, group: { ...file.group, staged: false } }))!;
+    expect(unstaged.group.unanswered).toBeNull();
+    const broken = parseConversation(JSON.stringify({ ...file, group: { ...file.group, unanswered: { epoch: "2" } } }))!;
+    expect(broken.group.unanswered).toBeNull();
+  });
 });

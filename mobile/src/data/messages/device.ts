@@ -31,6 +31,8 @@ export type Mls = {
   encrypt(device: Handle, groupId: Uint8Array, plaintext: Uint8Array): Promise<Uint8Array>;
   processMessage(device: Handle, groupId: Uint8Array, message: Uint8Array): Promise<Processed>;
   groupMembers(device: Handle, groupId: Uint8Array): Promise<Uint8Array[]>;
+  forgetOpened(device: Handle, groupId: Uint8Array): Promise<void>;
+  keyPackageIdentity(keyPackage: Uint8Array): Promise<Uint8Array>;
   saveState(name: string, bytes: Uint8Array): Promise<void>;
   loadState(name: string): Promise<Uint8Array | null>;
   deleteState(name: string): Promise<void>;
@@ -127,7 +129,7 @@ export async function openOrCreateDevice(
     if (!record.registered) {
       const registered =
         (await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle))) &&
-        (await server.uploadKeyPackages(record.deviceId, await mls.createKeyPackages(handle, KEY_PACKAGE_BATCH)));
+        (await firstBatch(handle, record.deviceId));
       if (!registered) {
         await mls.closeDevice(handle);
         return null;
@@ -139,6 +141,17 @@ export async function openOrCreateDevice(
       await topUp(handle, record.deviceId);
     }
     return { handle, deviceId: record.deviceId };
+  }
+
+  /**
+   * Only what the server lacks of a batch: an upload whose answer was lost is
+   * already there, and the server holds at most 100 unclaimed.
+   */
+  async function firstBatch(handle: Handle, deviceId: string): Promise<boolean> {
+    const left = await server.keyPackagesRemaining(deviceId);
+    if (left === null) return false;
+    if (left >= KEY_PACKAGE_BATCH) return true;
+    return server.uploadKeyPackages(deviceId, await mls.createKeyPackages(handle, KEY_PACKAGE_BATCH - left));
   }
 
   async function topUp(handle: Handle, deviceId: string): Promise<void> {

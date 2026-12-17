@@ -21,6 +21,9 @@ import {
 /** Messages shown when a conversation opens, and added by each page of older ones. */
 export const WINDOW = 50;
 
+/** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
+export const SYNC_AT_ONCE = 4;
+
 const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
 const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
 const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
@@ -40,6 +43,22 @@ export type MessagesDeps = {
 };
 
 type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine };
+
+/** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
+type People = { ids: string[]; lastSeq: number; epoch: number };
+
+/** Runs `run` on every item, at most `limit` at a time; one that fails doesn't stop the rest. */
+async function eachAtMost<T>(items: T[], limit: number, run: (item: T) => Promise<unknown>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next];
+      next += 1;
+      await run(item).catch(() => undefined);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
 
 function gone(id: string): ChatPerson {
   return { id, name: DELETED_MEMBER, firstName: DELETED_MEMBER, photo: null, deleted: true };
@@ -79,13 +98,14 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     });
 
   let session: Session | null = null;
-  let opening: Promise<Session | null> | null = null;
+  // The setup still running, and whose it is: a session is only ever handed to its own person.
+  let opening: { profileId: string; promise: Promise<Session | null> } | null = null;
   // A sign-out's cleanup still running; the same person setting up again waits for it.
   const forgetting = new Map<string, Promise<void>>();
   const watchers = new Set<() => void>();
   const open = new Map<string, Set<() => void>>();
   const names = new Map<string, ChatPerson>();
-  const peopleOf = new Map<string, string[]>();
+  const peopleOf = new Map<string, People>();
   const listed = new Map<string, Listed>();
   let stopLive: (() => void) | null = null;
 
@@ -94,38 +114,73 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     for (const watcher of watchers) watcher();
   }
 
+  /** Ends the session on this phone without deleting anything: signing its person out does that. */
+  async function closeSession(): Promise<void> {
+    const s = session;
+    if (!s) return;
+    session = null;
+    stopLive?.();
+    stopLive = null;
+    names.clear();
+    peopleOf.clear();
+    listed.clear();
+    await s.engine.close();
+    await mls?.closeDevice(s.device.handle).catch(() => undefined);
+  }
+
   async function setUp(viewer: Viewer): Promise<Session | null> {
-    if (session?.profileId === viewer.userId) return session;
-    if (!mls || !folder) return null;
-    opening ??= (async () => {
-      await forgetting.get(viewer.userId);
-      const files = createMessageFiles(folder, viewer.userId);
-      const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
-      if (!device) return null;
-      const engine = createEngine({
-        profileId: viewer.userId,
-        orgId: viewer.orgId,
-        mls,
-        files,
-        server,
-        device,
-        now,
-        newId: deps.newId,
-        later,
-        onChange: changed,
-      });
-      session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine };
-      live();
-      return session;
-    })().finally(() => {
-      opening = null;
+    for (;;) {
+      if (session?.profileId === viewer.userId) return session;
+      if (!mls || !folder) return null;
+      const running = opening;
+      if (running && running.profileId !== viewer.userId) {
+        // Another person's setup finishes first; this person's starts after it.
+        await running.promise.catch(() => null);
+        continue;
+      }
+      const s = await (running ?? start(viewer)).promise;
+      return s?.profileId === viewer.userId ? s : null;
+    }
+  }
+
+  function start(viewer: Viewer): { profileId: string; promise: Promise<Session | null> } {
+    const promise = openSession(viewer).finally(() => {
+      if (opening?.promise === promise) opening = null;
     });
+    opening = { profileId: viewer.userId, promise };
     return opening;
+  }
+
+  async function openSession(viewer: Viewer): Promise<Session | null> {
+    if (!mls || !folder) return null;
+    await forgetting.get(viewer.userId);
+    // Another person's session ends here; signing them out deletes what it kept.
+    if (session && session.profileId !== viewer.userId) await closeSession();
+    const files = createMessageFiles(folder, viewer.userId);
+    const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
+    if (!device) return null;
+    const engine = createEngine({
+      profileId: viewer.userId,
+      orgId: viewer.orgId,
+      mls,
+      files,
+      server,
+      device,
+      now,
+      newId: deps.newId,
+      later,
+      onChange: changed,
+    });
+    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine };
+    live();
+    return session;
   }
 
   async function need(viewer: Viewer, step: string): Promise<Session> {
     const s = await setUp(viewer);
-    if (!s) throw new ReadError(logError("Messages isn't set up on this phone", undefined, { route: MESSAGES_ROUTE, step }));
+    if (!s || s.profileId !== viewer.userId) {
+      throw new ReadError(logError("Messages isn't set up on this phone", undefined, { route: MESSAGES_ROUTE, step }));
+    }
     return s;
   }
 
@@ -137,10 +192,19 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     return rows;
   }
 
-  /** Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member. */
+  /**
+   * Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member.
+   * Read again only once the list shows the conversation moved on.
+   */
   async function others(s: Session, conversationId: string, alsoNamed: string[] = []): Promise<ChatPerson[]> {
-    const ids = (await server.people(conversationId)) ?? peopleOf.get(conversationId) ?? [];
-    peopleOf.set(conversationId, ids);
+    const row = listed.get(conversationId);
+    const known = peopleOf.get(conversationId);
+    let ids = known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
+    if (!ids) {
+      const read = await server.people(conversationId);
+      if (read && row) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
+      ids = read ?? known?.ids ?? [];
+    }
     const unknown = [...ids, ...alsoNamed].filter((id) => !names.has(id));
     if (unknown.length > 0) {
       const found = await server.profiles(s.orgId, unknown);
@@ -150,19 +214,35 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     return ids.filter((id) => id !== s.profileId).map((id) => names.get(id) ?? gone(id));
   }
 
-  /** Catches up every conversation that has rows this phone hasn't read, or messages it hasn't sent. */
+  /**
+   * Catches up every conversation with something to do: rows this phone
+   * hasn't read, messages it hasn't sent, a commit still staged, or changes
+   * the server queued for a commit, such as another phone to let in.
+   */
   async function catchUpAll(s: Session): Promise<void> {
     const rows = await server.list(s.orgId);
     if (!rows) return;
+    const due: Listed[] = [];
+    const quiet: Listed[] = [];
     for (const row of rows) {
       listed.set(row.id, row);
       const file = await s.engine.file(row.id, row.kind);
       s.engine.noteEpoch(row.id, row.epoch);
-      // Coming online is when this phone commits what the server queued, such as another phone to let in.
-      if (row.lastSeq > file.cursor || unsent(file).length > 0 || file.nameToSend || file.group.groupId) {
-        await s.engine.sync(row.id, row.kind);
-      }
+      const busy =
+        row.lastSeq > file.cursor ||
+        unsent(file).length > 0 ||
+        file.nameToSend !== null ||
+        file.group.staged ||
+        (file.group.groupId !== null && row.epoch !== file.group.epoch);
+      if (busy) due.push(row);
+      else if (file.group.groupId) quiet.push(row);
     }
+    // A queued change moves neither number in the list; one read finds every conversation that has one.
+    if (quiet.length > 0) {
+      const queued = await server.pendingIn(s.orgId, quiet.map((r) => r.id));
+      for (const row of quiet) if (!queued || queued.has(row.id)) due.push(row);
+    }
+    await eachAtMost(due, SYNC_AT_ONCE, (row) => s.engine.sync(row.id, row.kind));
   }
 
   function live(): void {
@@ -219,22 +299,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   async function forget(profileId: string): Promise<void> {
     if (!mls || !folder) return;
-    if (opening) await opening.catch(() => null);
-    stopLive?.();
-    stopLive = null;
+    // This person's setup still running finishes first, so what it opens is closed here.
+    if (opening?.profileId === profileId) await opening.promise.catch(() => null);
     let files: MessageFiles;
     if (session?.profileId === profileId) {
       files = session.files;
-      const { device, engine } = session;
-      session = null;
-      await engine.close();
-      await mls.closeDevice(device.handle).catch(() => undefined);
+      await closeSession();
     } else {
       files = createMessageFiles(folder, profileId);
     }
-    names.clear();
-    peopleOf.clear();
-    listed.clear();
     const record = await files.device().catch(() => null);
     // Works only while still signed in; a phone the server keeps is one nobody can add messages for.
     if (record?.registered) await server.removeDevice(record.deviceId).catch(() => undefined);
