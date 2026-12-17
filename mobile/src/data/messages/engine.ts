@@ -683,6 +683,8 @@ export function createEngine(deps: EngineDeps) {
       return { ok: false, why: mlsCode(error) === "storage" ? "failed" : "epoch" };
     }
     await handing?.();
+    // Signed out meanwhile: the marker that says it may have reached the server was never written.
+    if (closed) return { ok: false, why: "failed" };
     return server.send(id, device.deviceId, file.group.epoch, ciphertext, rowId);
   }
 

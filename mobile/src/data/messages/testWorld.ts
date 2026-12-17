@@ -420,6 +420,18 @@ export function phone(church: Church, profileId: string, seed: number) {
     for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
   };
   const { server, online, loseNextAnswer, hold, signedInAs } = church.serverFor(profileId);
+  // An app restart drops the old process's live subscriptions, retries and foreground listeners.
+  const subscriptions = new Set<() => void>();
+  const subscribe = server.subscribe;
+  server.subscribe = (...args) => {
+    const stop = subscribe(...args);
+    const tracked = () => {
+      subscriptions.delete(tracked);
+      stop();
+    };
+    subscriptions.add(tracked);
+    return tracked;
+  };
   let ids = 0;
   let active = true;
   const listeners = new Set<(active: boolean) => void>();
@@ -455,7 +467,10 @@ export function phone(church: Church, profileId: string, seed: number) {
       later: (run, ms) => {
         const timer = { run, at: clock.now.getTime() + ms };
         timers.push(timer);
-        return () => void timers.splice(timers.indexOf(timer), 1);
+        return () => {
+          const at = timers.indexOf(timer);
+          if (at >= 0) timers.splice(at, 1);
+        };
       },
     });
   return {
@@ -475,6 +490,9 @@ export function phone(church: Church, profileId: string, seed: number) {
     /** A new app process on the same phone: the folder, keychain and MLS store stay. */
     restart() {
       for (const d of stores.values()) d.open = false;
+      timers.length = 0;
+      listeners.clear();
+      for (const stop of [...subscriptions]) stop();
       return start();
     },
     start,
@@ -485,8 +503,10 @@ export function phone(church: Church, profileId: string, seed: number) {
     advance(ms: number) {
       clock.now = new Date(clock.now.getTime() + ms);
       for (const timer of [...timers]) {
-        if (timer.at <= clock.now.getTime()) {
-          timers.splice(timers.indexOf(timer), 1);
+        // A timer an earlier one cancelled is no longer scheduled.
+        const at = timers.indexOf(timer);
+        if (at >= 0 && timer.at <= clock.now.getTime()) {
+          timers.splice(at, 1);
           timer.run();
         }
       }

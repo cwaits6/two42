@@ -510,7 +510,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       if (!s) return refused(NOT_SET_UP);
       if (listed.get(conversationId)?.kind === "direct") return refused("Only a chat can be left.");
       if (!(await server.leave(conversationId))) return refused("Couldn’t leave the chat. Check your connection and try again.");
-      await s.engine.forget(conversationId);
+      // The server has let them go, so the leave stands even if this phone's copy can't be deleted now.
+      await s.engine.forget(conversationId).catch((error) => {
+        logError("Left chat not deleted from the phone", error, { route: MESSAGES_ROUTE, step: "leave_forget" });
+      });
       listed.delete(conversationId);
       changed(conversationId);
       return { ok: true };

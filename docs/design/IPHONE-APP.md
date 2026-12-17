@@ -39,7 +39,7 @@ An event link opens the event, and an announcement link opens Announcements, or 
 
 ## Tabs
 
-The app has five tabs, in this order, the same for everyone:
+With Messages on, the app has five tabs, in this order, the same for everyone:
 
 | Tab | What it shows | Why it is a tab |
 |---|---|---|
