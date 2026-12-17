@@ -6,16 +6,14 @@ name: Mobile MLS binaries
 # advisories, builds the library for the three iOS and two Android targets,
 # and uploads what it built; the committed copies are taken from that upload.
 # A change to one platform's build script alone builds only that platform, so
-# an Android-only change starts no macOS job.
+# an Android-only change starts no macOS job. Every pull request starts the
+# workflow, because its Linux jobs are required checks and one that never
+# started would hold the pull request forever; the changes job then skips
+# every other job when the library's files are untouched, and a skipped job
+# counts as passing.
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "mobile/modules/two42-mls/rust/**"
-      - "mobile/modules/two42-mls/build-*.sh"
-      - "mobile/modules/two42-mls/*-checksums.sh"
-      - "mobile/modules/two42-mls/checksums.txt"
-      - ".github/workflows/mobile-mls-binaries.yml"
   push:
     branches: [main]
     paths:
@@ -47,6 +45,8 @@ defaults:
 jobs:
   test:
     name: MLS crate tests
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ios == 'true' || needs.changes.outputs.android == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

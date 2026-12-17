@@ -22,23 +22,32 @@ The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tre
 | Edge function unit tests | `supabase.yml` |
 | Docs site build | `docs-site.yml` |
 | trivy / Trivy Filesystem Scan | `trivy.yml` |
+| PR closes its tickets | `pr-tickets.yml` |
+| Docs freshness | `docs-freshness.yml` |
+| dependency-review / Dependency Review | `dependency-review.yml` |
+| Lint migrations | `supabase.yml` |
+| semgrep / Semgrep Scan | `semgrep.yml` |
+| Mobile type check, lint, tests and bundle | `mobile.yml` |
+| MLS crate tests | `mobile-mls-binaries.yml` |
+| MLS library for Android | `mobile-mls-binaries.yml` |
 
-These four workflows start on every pull request, whatever it changes. A required check that never starts reports nothing, and the pull request would wait on it forever, so none of them has a path filter. A job that is skipped counts as passing.
+Every workflow with a required check starts on every pull request, whatever it changes. A required check that never starts reports nothing, and the pull request would wait on it forever, so none of them has a path filter on pull requests. A job that is skipped counts as passing.
+
+"PR closes its tickets" is skipped for pull requests opened by bots (Renovate and the release PR), and "Docs freshness" for the release PR. "MLS crate tests" and "MLS library for Android" are skipped unless the encryption library's files change.
+
+The macOS jobs are not required. GitHub's macOS runners are often short, so the nightly full simulator run on `main` is what catches a simulator failure. Fix one that ran and failed before merging.
 
 Playwright boundaries always starts, then decides by the changed paths whether to run the specs; when it does not, it skips them and passes.
 
 ## Jobs that run only when a change can affect them
 
-No required check is in this list, so a pull request never waits on one of these.
+No required check is in this list. A pull request does not wait on these, but fix one that ran and failed before merging.
 
 | Job | Runs for a change to |
 | --- | --- |
-| iPhone app checks on Linux (`mobile.yml`) | `mobile/`, the workflow, and what the app's tests read: `app/`, `components/`, `lib/`, `supabase/functions/_shared/`, `supabase/seed.sql`, `.release-please-manifest.json` |
 | iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow |
 | Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow |
-| Encryption library for Android (`mobile-mls-binaries.yml`) | the same, with `build-android.sh` in place of `build-ios.sh` |
 | ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
-| Semgrep (`semgrep.yml`) | any code; not `docs/` or Markdown files |
 
 ## When the macOS jobs run
 

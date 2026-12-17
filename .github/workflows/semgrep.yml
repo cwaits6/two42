@@ -7,7 +7,7 @@ on:
   push:
     branches:
       - main
-    paths: &semgrep_paths
+    paths:
       - '**'
       - '!**.md'
       - '!docs/**'
@@ -19,10 +19,11 @@ on:
       - '!renovate.json5'
       - '!.gitignore'
       - '!.env.example'
+  # Every pull request: the scan is a required check, and a required check that
+  # never starts would hold the pull request forever.
   pull_request:
     branches:
       - main
-    paths: *semgrep_paths
 
 permissions:
   contents: write
