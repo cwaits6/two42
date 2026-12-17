@@ -415,6 +415,38 @@ describe("first open", () => {
     expect(c.devices.size).toBe(0);
   });
 
+  it("removes a device at sign-out whose registration reached the server but whose answer was lost", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    const register = ann.server.registerDevice;
+    ann.server.registerDevice = async (...args) => {
+      await register(...args);
+      return false;
+    };
+    const a = ann.start();
+    await expect(a.setUpMessages(ann.viewer)).resolves.toMatchObject({ ok: false });
+    expect(c.devices.size).toBe(1);
+    await a.forgetMessages(ANN);
+    expect(c.devices.size).toBe(0);
+  });
+
+  it("keeps a registered device's id until the server confirms it is retired", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    await expect(ann.start().setUpMessages(ann.viewer)).resolves.toEqual({ ok: true });
+    const [first] = [...c.devices.keys()];
+    // The store's key is gone, so the device can never open again.
+    ann.keychain.clear();
+    const remove = ann.server.removeDevice;
+    ann.server.removeDevice = async () => false;
+    await expect(ann.restart().setUpMessages(ann.viewer)).resolves.toMatchObject({ ok: false });
+    expect([...c.devices.keys()]).toEqual([first]);
+    ann.server.removeDevice = remove;
+    await expect(ann.restart().setUpMessages(ann.viewer)).resolves.toEqual({ ok: true });
+    expect(c.devices.has(first)).toBe(false);
+    expect(c.devices.size).toBe(1);
+  });
+
   it("uploads nothing more when the server already holds more than a batch", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);

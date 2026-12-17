@@ -279,12 +279,14 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       signedInAs: async () => signedInAs.value,
       async removeDevice(deviceId) {
-        if (!online.value || devices.get(deviceId)?.profileId !== profileId) return;
+        if (!online.value) return false;
+        if (devices.get(deviceId)?.profileId !== profileId) return true;
         devices.delete(deviceId);
         for (const c of conversations.values()) for (const r of c.rows) if (r.senderDeviceId === deviceId) r.senderDeviceId = null;
         for (const c of conversations.values()) {
           if (c.members.has(profileId) && c.epoch > 0) c.pending.push({ id: newId(), change: "remove", profileId, deviceId });
         }
+        return true;
       },
       async uploadKeyPackages(deviceId, keyPackages) {
         const d = devices.get(deviceId);

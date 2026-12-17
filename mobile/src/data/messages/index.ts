@@ -11,6 +11,7 @@ import { MESSAGES_ROUTE, type Listed, type MessagesServer } from "./server";
 import { firstUnreadId, newest, reactorsOf, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
 import {
   DELETED_MEMBER,
+  NAME_UNAVAILABLE,
   type ChatPerson,
   type ConversationRow,
   type ConversationView,
@@ -64,6 +65,10 @@ async function eachAtMost<T>(items: T[], limit: number, run: (item: T) => Promis
 
 function gone(id: string): ChatPerson {
   return { id, name: DELETED_MEMBER, firstName: DELETED_MEMBER, photo: null, deleted: true };
+}
+
+function unnamed(id: string): ChatPerson {
+  return { id, name: NAME_UNAVAILABLE, firstName: NAME_UNAVAILABLE, photo: null, deleted: false };
 }
 
 /** A conversation's title: the other person, the chat's name, or its people's first names. */
@@ -200,10 +205,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
    * Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member.
    * Read again only once the list shows the conversation moved on.
    */
-  async function others(s: Session, conversationId: string, alsoNamed: string[] = []): Promise<ChatPerson[]> {
+  async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false): Promise<ChatPerson[]> {
     const row = listed.get(conversationId);
     const known = peopleOf.get(conversationId);
-    let ids = known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
+    let ids = !reread && known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
     if (!ids) {
       const read = await server.people(conversationId);
       if (read && row && session === s) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
@@ -214,6 +219,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const found = await server.profiles(s.orgId, unknown);
       // A failed read names nobody, so nobody is shown as deleted on the strength of it.
       if (found && session === s) for (const id of unknown) names.set(id, found.get(id) ?? gone(id));
+      if (!found) return ids.filter((id) => id !== s.profileId).map((id) => names.get(id) ?? unnamed(id));
     }
     return ids.filter((id) => id !== s.profileId).map((id) => names.get(id) ?? gone(id));
   }
@@ -317,7 +323,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     }
     const record = await files.device().catch(() => null);
     // Works only while still signed in; a phone the server keeps is one nobody can add messages for.
-    if (record?.registered) await server.removeDevice(record.deviceId).catch(() => undefined);
+    // An unregistered record is removed too: its registration may have reached the server unanswered.
+    if (record) await server.removeDevice(record.deviceId).catch(() => undefined);
     // Each step runs even if the other fails, so as little as possible stays behind.
     const results = await Promise.allSettled([files.wipe(), mls.deleteState(storeKeyName(profileId))]);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -401,20 +408,33 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       }
       let people = await others(s, row.id, [...new Set(file.messages.map((m) => m.sender))]);
       // Wide enough to reach the first unread message, so the conversation opens there.
-      const unreadAt = file.messages.findIndex((m) => m.id === firstUnreadId(file, s.profileId));
-      let shown = unreadAt < 0 ? WINDOW : Math.max(WINDOW, file.messages.length - unreadAt + 1);
+      // Measured again on each rebuild, since a catch-up that outlasted the wait brings the first unread one later.
+      const reach = () => {
+        const unreadAt = file.messages.findIndex((m) => m.id === firstUnreadId(file, s.profileId));
+        return unreadAt < 0 ? WINDOW : Math.max(WINDOW, file.messages.length - unreadAt + 1);
+      };
+      let shown = reach();
       const store = createStore(buildView(s, row, file, people, shown));
-      const rebuild = () => store.set(buildView(s, row, file, people, shown));
+      const rebuild = () => {
+        shown = Math.max(shown, reach());
+        store.set(buildView(s, row, file, people, shown));
+      };
       const listeners = open.get(row.id) ?? new Set<() => void>();
       open.set(row.id, listeners);
+      let peopleAt = file.group.epoch;
       const onChange = () => {
         rebuild();
-        // Someone this phone has no name for yet wrote: read it, then show the message under it.
-        if (file.messages.some((m) => m.sender !== s.profileId && !names.has(m.sender))) {
-          void others(s, row.id, file.messages.map((m) => m.sender)).then((next) => {
-            people = next;
-            rebuild();
-          });
+        // A commit can add or remove people, and someone this phone has no name for yet may have written:
+        // read them, then show the change.
+        const moved = file.group.epoch !== peopleAt;
+        if (moved || file.messages.some((m) => m.sender !== s.profileId && !names.has(m.sender))) {
+          peopleAt = file.group.epoch;
+          void others(s, row.id, file.messages.map((m) => m.sender), moved)
+            .then((next) => {
+              people = next;
+              rebuild();
+            })
+            .catch(() => undefined);
         }
       };
       listeners.add(onChange);

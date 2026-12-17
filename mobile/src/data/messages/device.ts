@@ -98,10 +98,11 @@ export async function openOrCreateDevice(
 
     if (!record || !key || stored || record.registered) {
       // Anything short of a record, a key and no store yet is a device that can't be finished. A registered
-      // device that lost its store is retired too: the server holds its old key under that id.
-      if (record?.registered) {
+      // device that lost its store is retired too: the server holds its old key under that id. So is one whose
+      // registration went unanswered, and the id is kept until the server confirms, so a later run retires it.
+      if (record) {
         await asOwner();
-        await server.removeDevice(record.deviceId);
+        if (!(await server.removeDevice(record.deviceId))) return null;
       }
       await files.wipe();
       await mls.deleteState(keyName);

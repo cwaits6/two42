@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { ConversationView, OpenConversation } from "@/data/messages/types";
@@ -25,6 +26,16 @@ export function leaveTitle(view: Pick<ConversationView, "name">): string {
 export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; conversation: OpenConversation; onLeft: () => void }) {
   const view = useStore(conversation);
   const [leaving, setLeaving] = useState(false);
+  // A reply that lands after the person left this screen moves nobody; the leave itself still counts.
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
   const own = { first_name: viewer.firstName, preferred_name: viewer.preferredName, last_name: viewer.lastName, suffix: viewer.suffix };
 
   async function leave() {
@@ -32,11 +43,11 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
     const result = await backend.leaveChat(viewer, view.id).catch(() => ({ ok: false as const, message: LEAVE_FAILED }));
     setLeaving(false);
     if (!result.ok) {
-      Alert.alert("Still in the chat", result.message);
+      if (focused.current) Alert.alert("Still in the chat", result.message);
       return;
     }
     markMessagesChanged();
-    onLeft();
+    if (focused.current) onLeft();
   }
 
   return (

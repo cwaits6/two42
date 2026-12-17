@@ -15,6 +15,8 @@ export type ChatPerson = {
 };
 
 export const DELETED_MEMBER = "Deleted member";
+/** Someone whose name couldn't be read just now, which says nothing about whether they are still a member. */
+export const NAME_UNAVAILABLE = "Name unavailable";
 
 /** One row of the Messages tab. */
 export type ConversationRow = {

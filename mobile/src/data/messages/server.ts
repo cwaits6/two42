@@ -43,7 +43,8 @@ export type MessagesServer = {
   startChat(memberIds: string[]): Promise<string | null>;
   leave(conversationId: string): Promise<boolean>;
   registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
-  removeDevice(deviceId: string): Promise<void>;
+  /** False only when the server may still hold the device; one it has no record of is removed. */
+  removeDevice(deviceId: string): Promise<boolean>;
   /** The person the client's session is for now; null when signed out. */
   signedInAs(): Promise<string | null>;
   uploadKeyPackages(deviceId: string, keyPackages: Uint8Array[]): Promise<boolean>;
@@ -202,8 +203,21 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async removeDevice(deviceId) {
-      const { error } = await client.rpc("device_remove", { _device_id: deviceId });
-      if (error && error.code !== "MS006") warn("Device not removed", error, "device_remove");
+      // Sign-out deletes the phone's copy after this, so a connection that never answers can't hold that up.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+      let result;
+      try {
+        result = await client.rpc("device_remove", { _device_id: deviceId }).abortSignal(controller.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      const { error } = result;
+      if (error && error.code !== "MS006") {
+        warn("Device not removed", error, "device_remove");
+        return false;
+      }
+      return true;
     },
 
     async uploadKeyPackages(deviceId, keyPackages) {
