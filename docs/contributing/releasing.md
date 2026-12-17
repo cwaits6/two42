@@ -7,9 +7,11 @@ How a merged change reaches people, and what that means when you write one. The 
 | Merge | What deploys |
 |---|---|
 | Any pull request into `main` | Staging: migrations, edge functions and the website. |
-| The release pull request (`chore: release <version>`) | Production: migrations and edge functions at once. The website at once too, unless the release changed the iPhone app. |
+| The release pull request (`chore: release <version>`) | Production: migrations and edge functions at once. The website at once too, unless the App Store gate is on and the release changed the iPhone app. |
 
-Merging the release pull request is the maintainer's only step for the website. Everything after it is a workflow. When the release changed the iPhone app, the maintainer also submits that version for review in App Store Connect; until Apple reports it live, the website waits.
+Merging the release pull request is the maintainer's only step for the website. Everything after it is a workflow. The website waits for the App Store only while the `APP_STORE_GATE` variable is `on`; with it unset, every release deploys its website at once.
+
+When the release changed the iPhone app, the maintainer also submits that version for review in App Store Connect, gate or no gate.
 
 ## When the iPhone app changed
 
@@ -20,8 +22,8 @@ A release whose `mobile/` matches the release production's website is running de
 ## What this means for a change
 
 - **Migrations and edge functions go live before the website and the app that use them**, by minutes or by days. The website and the iPhone app from the release before must keep working on the new schema and functions: add, never rename or remove in the same release as the code that stops using it.
-- **A web change that needs a new app screen waits with the app.** It ships in the same release as the app change and goes live with it. Do not work around the wait.
-- **A change under `mobile/` holds every web change in the same release** until Apple has approved the build. A web fix that cannot wait goes out with **Deploy web now**, or in a release of its own cut before the app change merges.
+- **A web change that needs a new app screen waits with the app** while the gate is on. It ships in the same release as the app change and goes live with it. Do not work around the wait.
+- **With the gate on, a change under `mobile/` holds every web change in the same release** until Apple has approved the build. A web fix that cannot wait goes out with **Deploy web now**, or in a release of its own cut before the app change merges.
 - Staging always has the newest `main`, website included.
 
 ## Files
