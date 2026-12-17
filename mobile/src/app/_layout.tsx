@@ -4,6 +4,8 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
+import { StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
@@ -50,7 +52,7 @@ export default function RootLayout() {
   const recovering = signedIn && state.recovering;
 
   return (
-    <>
+    <GestureHandlerRootView style={styles.root}>
       <StatusBar style="auto" />
       <UpdateGate>
         <Stack screenOptions={options}>
@@ -72,6 +74,8 @@ export default function RootLayout() {
           <Stack.Screen name="serving-link" options={{ title: "Serving" }} />
         </Stack>
       </UpdateGate>
-    </>
+    </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({ root: { flex: 1 } });

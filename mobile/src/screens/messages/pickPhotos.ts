@@ -1,0 +1,49 @@
+import * as ImagePicker from "expo-image-picker";
+
+import { DEMO_MODE } from "@/config";
+import { preparePhoto } from "@/data/messages/photos";
+import { resizePhoto } from "@/data/messages/photosNative";
+import type { PickedPhoto } from "@/data/messages/types";
+import { demoMessagePhoto } from "@/demo/photos";
+
+/** `tooLarge`: how many chosen photos were too detailed to send even at the smallest size. */
+export type Picked = { photos: PickedPhoto[]; tooLarge: number } | { denied: true };
+
+async function prepare(assets: ImagePicker.ImagePickerAsset[]): Promise<Picked> {
+  const photos: PickedPhoto[] = [];
+  let tooLarge = 0;
+  for (const asset of assets) {
+    const ready = await preparePhoto({ uri: asset.uri, width: asset.width, height: asset.height }, resizePhoto);
+    if (ready) photos.push(ready);
+    else tooLarge += 1;
+  }
+  return { photos, tooLarge };
+}
+
+// The demo build's simulator runs can't drive the system picker or a camera, so both give the bundled photo.
+function demoPick(): Picked {
+  const photo = demoMessagePhoto();
+  return { photos: photo ? [photo] : [], tooLarge: 0 };
+}
+
+/** Up to `limit` photos from the library, each resized and re-encoded to send. */
+export async function choosePhotos(limit: number): Promise<Picked> {
+  if (DEMO_MODE) return demoPick();
+  const picked = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: "images",
+    allowsMultipleSelection: limit > 1,
+    selectionLimit: limit,
+    quality: 1,
+    exif: false,
+  });
+  return picked.canceled ? { photos: [], tooLarge: 0 } : prepare(picked.assets.slice(0, limit));
+}
+
+/** A photo taken now. `denied` when the person has turned off two42's camera access. */
+export async function takePhoto(): Promise<Picked> {
+  if (DEMO_MODE) return demoPick();
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) return { denied: true };
+  const taken = await ImagePicker.launchCameraAsync({ mediaTypes: "images", quality: 1, exif: false });
+  return taken.canceled ? { photos: [], tooLarge: 0 } : prepare(taken.assets.slice(0, 1));
+}

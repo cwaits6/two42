@@ -1,9 +1,22 @@
 /**
+ * A photo as its message carries it: where its encrypted file is stored, the
+ * key that opens it, and its size. The key travels only inside the ciphertext.
+ */
+export type PhotoRef = {
+  /** `<org_id>/messages/<conversation_id>/<file id>` in the message-photos bucket. */
+  path: string;
+  /** The photo's own AES-256-GCM key, base64. */
+  key: string;
+  w: number;
+  h: number;
+};
+
+/**
  * What travels inside the ciphertext. Everything a person writes or picks is
  * one of these, so the server can tell none of them apart.
  */
 export type Body =
-  | { k: "text"; text: string; mentions: string[] }
+  | { k: "text"; text: string; mentions: string[]; replyTo?: string; photos?: PhotoRef[] }
   | { k: "edit"; target: string; text: string; mentions: string[] }
   | { k: "delete"; target: string }
   | { k: "reaction"; target: string; emoji: string; on: boolean }
@@ -26,6 +39,10 @@ export const TEXT_MAX = 4000;
 export const NAME_MAX = 80;
 const EMOJI_MAX = 32;
 const MENTIONS_MAX = 100;
+export const PHOTOS_MAX = 4;
+/** The longest edge a sent photo has; a phone shows nothing bigger. */
+export const PHOTO_EDGE = 2048;
+// Older phones skip neither field: both are optional, so the version stays.
 const VERSION = 1;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -42,6 +59,33 @@ export function encodeBody(body: Body): Uint8Array {
 
 function text(value: unknown, max: number): string | null {
   return typeof value === "string" && value.trim() !== "" && value.length <= max ? value : null;
+}
+
+const PHOTO_PATH = /^[0-9a-f-]{36}\/messages\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+const KEY = /^[A-Za-z0-9+/]{43}=$/;
+
+/** Whether `path` is a photo file of this conversation, so a message can't point a reader at another one's files. */
+export function isPhotoPath(path: unknown, conversationId?: string): path is string {
+  if (typeof path !== "string" || !PHOTO_PATH.test(path)) return false;
+  const [org, , conversation, file] = path.split("/");
+  return isUuid(org) && isUuid(conversation) && isUuid(file) && (conversationId === undefined || conversation === conversationId);
+}
+
+function dimension(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= PHOTO_EDGE;
+}
+
+function photos(value: unknown): PhotoRef[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > PHOTOS_MAX) return null;
+  const out: PhotoRef[] = [];
+  for (const raw of value) {
+    if (typeof raw !== "object" || raw === null) return null;
+    const p = raw as Record<string, unknown>;
+    if (!isPhotoPath(p.path) || typeof p.key !== "string" || !KEY.test(p.key) || !dimension(p.w) || !dimension(p.h)) return null;
+    out.push({ path: p.path, key: p.key, w: p.w, h: p.h });
+  }
+  return out;
 }
 
 function mentions(value: unknown): string[] | null {
@@ -63,9 +107,18 @@ export function decodeBody(bytes: Uint8Array): Body | null {
   if (b.v !== VERSION) return null;
   switch (b.k) {
     case "text": {
-      const t = text(b.text, TEXT_MAX);
+      const p = photos(b.photos);
+      // A message of photos alone has no text.
+      const t = p && p.length > 0 && b.text === "" ? "" : text(b.text, TEXT_MAX);
       const m = mentions(b.mentions);
-      return t && m ? { k: "text", text: t, mentions: m } : null;
+      if (t === null || !m || !p || (b.replyTo !== undefined && !isUuid(b.replyTo))) return null;
+      return {
+        k: "text",
+        text: t,
+        mentions: m,
+        ...(typeof b.replyTo === "string" && { replyTo: b.replyTo }),
+        ...(p.length > 0 && { photos: p }),
+      };
     }
     case "edit": {
       const t = text(b.text, TEXT_MAX);

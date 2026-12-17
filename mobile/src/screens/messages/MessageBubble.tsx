@@ -1,10 +1,148 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Image } from "expo-image";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-import type { ChatMessage, ChatPerson } from "@/data/messages/types";
+import type { ChatMessage, ChatPerson, ChatPhoto } from "@/data/messages/types";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
 
 import { mentionRuns } from "./mentions";
+import { nameInitials } from "./people";
+import { repliesLabel } from "./timeline";
+
+/** Opens a photo's file; null when it can't be fetched or opened. */
+export type LoadPhoto = (photoId: string) => Promise<string | null>;
+
+/** The message a reply answers, as its faint copy shows it. */
+export type ReplyOriginal = { name: string; text: string } | null;
+
+/** The one line a faint copy or a list shows for a message. */
+export function messageLine(message: Pick<ChatMessage, "text" | "deleted" | "photos">): string {
+  if (message.deleted) return "Message deleted";
+  if (message.text) return message.text;
+  return message.photos.length === 1 ? "Photo" : `${message.photos.length} photos`;
+}
+
+function usePhotoUri(load: LoadPhoto, photoId: string): { uri: string | null; failed: boolean } {
+  const [state, setState] = useState<{
+    id: string;
+    uri: string | null;
+    failed: boolean;
+  }>({ id: photoId, uri: null, failed: false });
+  useEffect(() => {
+    let live = true;
+    void load(photoId).then(
+      (uri) => live && setState({ id: photoId, uri, failed: uri === null }),
+      () => live && setState({ id: photoId, uri: null, failed: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, photoId]);
+  return state.id === photoId ? state : { uri: null, failed: false };
+}
+
+const GRID = 232;
+
+function PhotoTile({
+  photo,
+  single,
+  load,
+  onOpen,
+  index,
+  count,
+}: {
+  photo: ChatPhoto;
+  single: boolean;
+  load: LoadPhoto;
+  onOpen: (uri: string) => void;
+  index: number;
+  count: number;
+}) {
+  const { uri, failed } = usePhotoUri(load, photo.id);
+  // One photo keeps its shape within limits; several are squares.
+  const ratio = single ? Math.min(Math.max(photo.w / photo.h, 0.6), 1.8) : 1;
+  const size = single ? { width: GRID, height: GRID / ratio } : { width: (GRID - space.xs) / 2, height: (GRID - space.xs) / 2 };
+  return (
+    <Pressable
+      accessibilityRole="imagebutton"
+      accessibilityLabel={count === 1 ? "Photo" : `Photo ${index + 1} of ${count}`}
+      accessibilityHint={uri ? "Opens the photo" : undefined}
+      accessibilityState={{ disabled: !uri, busy: !uri && !failed }}
+      disabled={!uri}
+      onPress={() => uri && onOpen(uri)}
+      style={[styles.tile, size]}
+      testID={`message-photo-${photo.id}`}
+    >
+      {uri ? (
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityIgnoresInvertColors />
+      ) : failed ? (
+        <Text variant="caption" color={colors.muted} style={styles.tileText}>
+          Photo unavailable
+        </Text>
+      ) : (
+        <ActivityIndicator color={colors.muted} />
+      )}
+    </Pressable>
+  );
+}
+
+/** The faint outlined copy of the message a reply answers, when other messages came between. */
+export function ReplyCopy({ original, mine, onPress }: { original: ReplyOriginal; mine: boolean; onPress: () => void }) {
+  return (
+    <View style={[styles.copyRow, mine && styles.copyRowMine]}>
+      <View style={[styles.curve, mine ? styles.curveMine : styles.curveTheirs]} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={original ? `Reply to ${original.name}: ${original.text}` : "Reply to an earlier message"}
+        accessibilityHint="Shows this conversation"
+        onPress={onPress}
+        style={({ pressed }) => [styles.copy, pressed && styles.dim]}
+        testID="message-reply-copy"
+      >
+        <Text variant="caption" color={colors.muted} numberOfLines={2}>
+          {original ? `${original.name}: ${original.text}` : "Earlier message"}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** "N replies" with the faces of who replied, under a message others answered. */
+export function RepliesLink({
+  count,
+  people,
+  mine,
+  onPress,
+}: {
+  count: number;
+  people: readonly Pick<ChatPerson, "id" | "name" | "photo">[];
+  mine: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={repliesLabel(count)}
+      accessibilityHint="Shows this conversation"
+      onPress={onPress}
+      style={({ pressed }) => [styles.replies, mine && styles.repliesMine, pressed && styles.dim]}
+      testID="message-replies"
+    >
+      <View style={styles.faces}>
+        {people.slice(0, 3).map((person, index) => (
+          <View key={person.id} style={[styles.face, index > 0 && styles.faceOverlap]}>
+            <Avatar initials={nameInitials(person.name)} size={24} photo={person.photo} />
+          </View>
+        ))}
+      </View>
+      <Text variant="label" color={colors.clayText}>
+        {repliesLabel(count)}
+      </Text>
+    </Pressable>
+  );
+}
 
 /** The line under one of the viewer's own messages that hasn't reached the server. */
 export function statusLine(message: Pick<ChatMessage, "status">, waitingFor: string | null): string | null {
@@ -20,10 +158,20 @@ export function statusLine(message: Pick<ChatMessage, "status">, waitingFor: str
   }
 }
 
-export function bubbleLabel(message: ChatMessage, senderName: string, time: string): string {
-  const text = message.deleted ? "Message deleted" : message.text;
+export function bubbleLabel(message: ChatMessage, senderName: string, time: string, replyTo: string | null = null): string {
+  const photos =
+    message.deleted || message.photos.length === 0 ? null : message.photos.length === 1 ? "1 photo" : `${message.photos.length} photos`;
+  const text = message.deleted ? "Message deleted" : message.text || null;
   const reactions = message.reactions.map((r) => `${r.emoji} ${r.count}`).join(", ");
-  return [message.mine ? "You" : senderName, text, time, message.edited && !message.deleted ? "Edited" : null, reactions || null]
+  return [
+    message.mine ? "You" : senderName,
+    replyTo ? `replying to ${replyTo}` : null,
+    photos,
+    text,
+    time,
+    message.edited && !message.deleted ? "Edited" : null,
+    reactions || null,
+  ]
     .filter(Boolean)
     .join(", ");
 }
@@ -37,6 +185,10 @@ export function MessageBubble({
   mentionable,
   waitingFor,
   seen,
+  replyToName = null,
+  loadPhoto,
+  onOpenPhoto,
+  onPress,
   onLongPress,
   onRetry,
   onReact,
@@ -51,6 +203,12 @@ export function MessageBubble({
   mentionable: readonly ChatPerson[];
   waitingFor: string | null;
   seen: boolean;
+  /** Whose message this one answers, for VoiceOver. */
+  replyToName?: string | null;
+  loadPhoto?: LoadPhoto;
+  onOpenPhoto?: (uri: string) => void;
+  /** A tap; with Reduce Motion on it shows the time. */
+  onPress?: () => void;
   onLongPress: () => void;
   onRetry: () => void;
   onReact: (emoji: string) => void;
@@ -66,33 +224,63 @@ export function MessageBubble({
           {senderName}
         </Text>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={bubbleLabel(message, senderName, time)}
-        accessibilityHint={message.deleted ? undefined : "Press and hold to react"}
-        onLongPress={message.deleted ? undefined : onLongPress}
-        delayLongPress={300}
-        style={({ pressed }) => [styles.bubble, mine ? styles.mine : styles.theirs, pressed && styles.dim]}
-        testID={`message-bubble-${message.id}`}
-      >
-        {message.deleted ? (
-          <Text variant="body" color={mine ? colors.white : colors.muted} style={styles.deleted}>
-            Message deleted
-          </Text>
-        ) : (
-          <Text variant="body" color={textColor}>
-            {mentionRuns(message.text, mentionable).map((run, index) =>
-              run.mention ? (
-                <Text key={index} variant="bodyStrong" color={mine ? colors.white : colors.clayText}>
-                  {run.text}
-                </Text>
-              ) : (
-                run.text
-              ),
-            )}
-          </Text>
-        )}
-      </Pressable>
+      {!message.deleted && message.photos.length > 0 && loadPhoto && onOpenPhoto ? (
+        <View style={[styles.grid, mine && styles.gridMine]} testID={`message-photos-${message.id}`}>
+          {message.photos.map((photo, index) => (
+            <PhotoTile
+              key={photo.id}
+              photo={photo}
+              single={message.photos.length === 1}
+              load={loadPhoto}
+              onOpen={onOpenPhoto}
+              index={index}
+              count={message.photos.length}
+            />
+          ))}
+        </View>
+      ) : null}
+      {message.deleted || message.text ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={bubbleLabel(message, senderName, time, replyToName)}
+          accessibilityHint={message.deleted ? undefined : "Press and hold to react or reply"}
+          onPress={onPress}
+          onLongPress={message.deleted ? undefined : onLongPress}
+          delayLongPress={300}
+          style={({ pressed }) => [styles.bubble, mine ? styles.mine : styles.theirs, pressed && styles.dim]}
+          testID={`message-bubble-${message.id}`}
+        >
+          {message.deleted ? (
+            <Text variant="body" color={mine ? colors.white : colors.muted} style={styles.deleted}>
+              Message deleted
+            </Text>
+          ) : (
+            <Text variant="body" color={textColor}>
+              {mentionRuns(message.text, mentionable).map((run, index) =>
+                run.mention ? (
+                  <Text key={index} variant="bodyStrong" color={mine ? colors.white : colors.clayText}>
+                    {run.text}
+                  </Text>
+                ) : (
+                  run.text
+                ),
+              )}
+            </Text>
+          )}
+        </Pressable>
+      ) : (
+        // Photos alone: the label, the tap and press and hold go on a strip under them.
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={bubbleLabel(message, senderName, time, replyToName)}
+          accessibilityHint="Press and hold to react or reply"
+          onPress={onPress}
+          onLongPress={onLongPress}
+          delayLongPress={300}
+          style={styles.photoHandle}
+          testID={`message-bubble-${message.id}`}
+        />
+      )}
       {message.reactions.length > 0 && !message.deleted ? (
         <View style={[styles.reactions, mine && styles.reactionsRight]}>
           {message.reactions.map((reaction) => (
@@ -142,13 +330,78 @@ export function MessageBubble({
 }
 
 const styles = StyleSheet.create({
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, width: GRID },
+  gridMine: { justifyContent: "flex-end" },
+  tile: {
+    borderRadius: radius.sm,
+    overflow: "hidden",
+    backgroundColor: colors.sunken,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tileText: { textAlign: "center", padding: space.sm },
+  photoHandle: { width: GRID, height: 12 },
+  copyRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: space.xs,
+    maxWidth: "100%",
+  },
+  copyRowMine: { flexDirection: "row-reverse" },
+  curve: {
+    width: 14,
+    height: 22,
+    borderColor: colors.hairline,
+    marginBottom: -8,
+  },
+  curveTheirs: {
+    borderLeftWidth: 2,
+    borderTopWidth: 2,
+    borderTopLeftRadius: 12,
+  },
+  curveMine: {
+    borderRightWidth: 2,
+    borderTopWidth: 2,
+    borderTopRightRadius: 12,
+  },
+  copy: {
+    flexShrink: 1,
+    minHeight: MIN_TARGET,
+    justifyContent: "center",
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    opacity: 0.85,
+  },
+  replies: {
+    minHeight: MIN_TARGET,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+  },
+  repliesMine: { flexDirection: "row-reverse" },
+  faces: { flexDirection: "row" },
+  face: { borderRadius: 13, borderWidth: 1, borderColor: colors.paper },
+  faceOverlap: { marginLeft: -8 },
   wrap: { maxWidth: "84%", gap: 2, marginVertical: 2 },
   left: { alignSelf: "flex-start", alignItems: "flex-start" },
   right: { alignSelf: "flex-end", alignItems: "flex-end" },
   sender: { paddingHorizontal: space.sm },
-  bubble: { minHeight: MIN_TARGET, justifyContent: "center", paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.md },
+  bubble: {
+    minHeight: MIN_TARGET,
+    justifyContent: "center",
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+  },
   mine: { backgroundColor: colors.clay },
-  theirs: { backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline },
+  theirs: {
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.hairline,
+  },
   deleted: { fontStyle: "italic" },
   dim: { opacity: 0.7 },
   reactions: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },

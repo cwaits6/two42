@@ -1,11 +1,11 @@
 import type { ChatMessage } from "@/data/messages/types";
 
-import { buildTimeline, dayLabel } from "./timeline";
+import { buildTimeline, dayLabel, repliesLabel, rootOf, threadOf, type TimelineItem } from "./timeline";
 
 const ZONE = "America/Chicago";
 const NOW = new Date("2026-03-05T18:00:00Z");
 
-const message = (id: string, at: string, senderId = "a"): ChatMessage => ({
+const message = (id: string, at: string, senderId = "a", replyTo: string | null = null): ChatMessage => ({
   id,
   senderId,
   mine: false,
@@ -16,6 +16,8 @@ const message = (id: string, at: string, senderId = "a"): ChatMessage => ({
   deleted: false,
   status: "sent",
   reactions: [],
+  replyTo,
+  photos: [],
 });
 
 const shape = (messages: ChatMessage[], firstUnreadId: string | null = null) =>
@@ -66,6 +68,54 @@ describe("buildTimeline", () => {
     expect(
       shape([message("m1", "2026-03-05T15:00:00Z", "a"), message("m2", "2026-03-05T15:01:00Z", "a"), message("m3", "2026-03-05T15:02:00Z", "b")]),
     ).toEqual(["Today", "m1 @9:00 AM run", "m2", "m3 run"]);
+  });
+});
+
+const at = (minute: number) => `2026-03-05T15:${String(minute).padStart(2, "0")}:00Z`;
+
+const links = (messages: ChatMessage[]) =>
+  buildTimeline(messages, { zone: ZONE, now: NOW, firstUnreadId: null })
+    .filter((item): item is Extract<TimelineItem, { kind: "message" }> => item.kind === "message")
+    .map((item) => ({
+      id: item.key,
+      reply: item.reply ? `${item.reply.to}${item.reply.joined ? " joined" : " copy"}${item.reply.original ? "" : " missing"}` : null,
+      line: `${item.lineAbove ? "^" : ""}${item.lineBelow ? "v" : ""}`,
+      replies: item.replies ? `${item.replies.count}:${item.replies.senderIds.join(",")}` : null,
+    }));
+
+describe("replies", () => {
+  it("joins a reply that comes right after its original, and the replies after it, with one line", () => {
+    expect(links([message("q", at(0)), message("r1", at(1), "b", "q"), message("r2", at(2), "c", "r1"), message("x", at(3))])).toEqual([
+      { id: "q", reply: null, line: "v", replies: "2:b,c" },
+      { id: "r1", reply: "q joined", line: "^v", replies: null },
+      { id: "r2", reply: "r1 joined", line: "^", replies: null },
+      { id: "x", reply: null, line: "", replies: null },
+    ]);
+  });
+
+  it("puts a copy of the original above a reply when other messages came between", () => {
+    expect(links([message("q", at(0)), message("x", at(1)), message("r", at(2), "b", "q")])).toEqual([
+      { id: "q", reply: null, line: "", replies: "1:b" },
+      { id: "x", reply: null, line: "", replies: null },
+      { id: "r", reply: "q copy", line: "", replies: null },
+    ]);
+  });
+
+  it("counts each replier once, and leaves out deleted replies", () => {
+    const deleted = { ...message("r3", at(3), "b", "q"), deleted: true };
+    expect(links([message("q", at(0)), message("r1", at(1), "b", "q"), message("r2", at(2), "b", "q"), deleted])[0].replies).toBe("2:b");
+  });
+
+  it("marks a reply to a message this phone hasn't loaded", () => {
+    expect(links([message("r", at(0), "b", "gone")])[0].reply).toBe("gone copy missing");
+  });
+
+  it("finds a thread from any message in it", () => {
+    const messages = [message("q", at(0)), message("x", at(1)), message("r1", at(2), "b", "q"), message("r2", at(3), "c", "r1")];
+    expect(rootOf(messages, "r2")).toBe("q");
+    expect(threadOf(messages, "q").map((m) => m.id)).toEqual(["q", "r1", "r2"]);
+    expect(repliesLabel(1)).toBe("1 reply");
+    expect(repliesLabel(3)).toBe("3 replies");
   });
 });
 

@@ -1,6 +1,6 @@
 import { logWarn } from "@/log";
 
-import { decodeBody, encodeBody, notifies, type Body } from "./content";
+import { decodeBody, encodeBody, isPhotoPath, notifies, type Body } from "./content";
 import { mlsCode, type Mls, type OpenDevice } from "./device";
 import type { MessageFiles } from "./files";
 import { fromBytea, groupIdOf, identityOf, readIdentity, toBytea } from "./identity";
@@ -13,10 +13,13 @@ import {
   markSent,
   NO_GROUP,
   setStatus,
+  textBody,
   unsent,
+  type Extras,
   type CommitRequest,
   type ConversationFile,
   type StoredMessage,
+  type StoredPhoto,
 } from "./store";
 
 type Kind = "direct" | "chat";
@@ -56,6 +59,11 @@ export type EngineDeps = {
   newId: () => string;
   /** Runs `run` after `ms`; returns the cancel. */
   later: (run: () => void, ms: number) => () => void;
+  /** Stores the viewer's photos and removes opened copies; absent where photos can't be sent. */
+  photos?: {
+    upload(conversationId: string, photo: StoredPhoto): Promise<boolean>;
+    drop(conversationId: string, fileIds: string[]): Promise<void>;
+  };
   /** A conversation's messages, people typing or state changed. */
   onChange: (conversationId: string) => void;
 };
@@ -128,6 +136,12 @@ export function createEngine(deps: EngineDeps) {
 
   async function save(id: string, file: ConversationFile): Promise<void> {
     if (closed) return;
+    if (file.dropped.length > 0 && deps.photos) {
+      // Removed before the file says so: a copy left by a failed removal goes with the conversation.
+      const ids = file.dropped;
+      file.dropped = [];
+      await deps.photos.drop(id, ids).catch(() => undefined);
+    }
     unsaved.add(id);
     const write = files.saveConversation(id, file);
     writing.add(write);
@@ -406,7 +420,12 @@ export function createEngine(deps: EngineDeps) {
       warn("Message sender not the device's person", null, "sender", id);
       return false;
     }
-    const body = decodeBody(opened.plaintext);
+    let body = decodeBody(opened.plaintext);
+    if (body?.k === "text" && body.photos) {
+      // A photo key outside this conversation would point its readers at files that aren't its own.
+      const photos = body.photos.filter((p) => isPhotoPath(p.path, id) && p.path.startsWith(`${deps.orgId}/`));
+      body = photos.length > 0 ? { ...body, photos } : body.text ? { k: "text", text: body.text, mentions: body.mentions, ...(body.replyTo && { replyTo: body.replyTo }) } : null;
+    }
     if (!body) return false;
     if (body.k === "typing") return who.profileId !== profileId && showTyping(id, who.profileId, row.at);
     if (body.k === "text") typing.get(id)?.delete(who.profileId);
@@ -721,6 +740,17 @@ export function createEngine(deps: EngineDeps) {
     if (stored.ok && file.nameToSend === name) file.nameToSend = null;
   }
 
+  /** Stores the message's photos that aren't stored yet, saving each as it lands. */
+  async function uploadPhotos(id: string, file: ConversationFile, message: StoredMessage): Promise<boolean> {
+    for (const photo of message.photos ?? []) {
+      if (photo.uploaded) continue;
+      if (!deps.photos || !(await deps.photos.upload(id, photo).catch(() => false))) return false;
+      photo.uploaded = true;
+      await save(id, file);
+    }
+    return true;
+  }
+
   /** Sends what the viewer wrote and the server doesn't have, oldest first. */
   async function flush(id: string, file: ConversationFile): Promise<void> {
     if (unsent(file).length === 0 && !file.nameToSend) return;
@@ -755,9 +785,14 @@ export function createEngine(deps: EngineDeps) {
             throw error;
           }
         };
+        // A photo that didn't upload holds the message, and those after it, as Not sent.
+        if (!(await uploadPhotos(id, file, m))) {
+          fail();
+          break;
+        }
         let stored: Stored;
         try {
-          stored = await encryptAndStore(id, file, { k: "text", text: m.text, mentions: m.mentions }, m.id, handing);
+          stored = await encryptAndStore(id, file, textBody(m), m.id, handing);
         } catch (error) {
           warn("Message not sent", error, "send", id);
           fail();
@@ -828,12 +863,12 @@ export function createEngine(deps: EngineDeps) {
       }),
 
     /** Shows the viewer's message at once and sends it. */
-    send: (id: string, kind: Kind, text: string, mentions: string[]) => {
+    send: (id: string, kind: Kind, text: string, mentions: string[], extras: Extras = {}) => {
       const show = (file: ConversationFile) => {
         // Behind a message that didn't send, it waits for the retry, so the two arrive in order.
         const held = file.messages.some((m) => m.seq === null && m.status === "failed");
         const messageId = deps.newId();
-        addOwn(file, messageId, profileId, text, mentions, deps.now().toISOString());
+        addOwn(file, messageId, profileId, text, mentions, deps.now().toISOString(), extras);
         if (held) setStatus(file, messageId, "failed");
         deps.onChange(id);
         return file;
@@ -873,7 +908,7 @@ export function createEngine(deps: EngineDeps) {
       id: string,
       kind: Kind,
       messageId: string,
-      local: (message: StoredMessage, messages: StoredMessage[]) => void,
+      local: (message: StoredMessage, file: ConversationFile) => void,
       body: Body,
     ) =>
       queued(id, async () => {
@@ -884,7 +919,7 @@ export function createEngine(deps: EngineDeps) {
         // back by id, so a catch-up tells. Changed here only once that is known.
         if (message.seq === null && message.unconfirmed && (!(await catchUp(id, file)) || message.seq === null)) return false;
         if (message.seq !== null) return post(id, file, body);
-        local(message, file.messages);
+        local(message, file);
         await save(id, file);
         deps.onChange(id);
         return true;

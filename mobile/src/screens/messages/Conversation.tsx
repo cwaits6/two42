@@ -1,9 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View, type FlatListInstance } from "react-native";
+import { useReducedMotion, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import type { ChatMessage, ChatPerson, ConversationView, OpenConversation } from "@/data/messages/types";
+import type { ChatMessage, ChatPerson, ConversationView, OpenConversation, PickedPhoto } from "@/data/messages/types";
 import { DELETED_MEMBER } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { useStore } from "@/shared/store";
@@ -15,9 +16,12 @@ import { Text } from "@/ui/Text";
 import { Composer } from "./Composer";
 import { notJoinedLine } from "./listRows";
 import { MessageActions } from "./MessageActions";
-import { MessageBubble } from "./MessageBubble";
+import { messageLine, MessageBubble, RepliesLink, ReplyCopy } from "./MessageBubble";
 import { personById } from "./people";
-import { buildTimeline, timeLabel } from "./timeline";
+import { PhotoViewer } from "./PhotoViewer";
+import { ReplyThread } from "./ReplyThread";
+import { SwipeRow } from "./SwipeRow";
+import { buildTimeline, rootOf, threadOf, timeLabel } from "./timeline";
 
 const AT_END_OFFSET = 40;
 
@@ -72,6 +76,14 @@ export function Conversation({
   const [heldId, setHeldId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [reacting, setReacting] = useState(false);
+  // The original whose conversation is shown over the blurred chat.
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  // With Reduce Motion on, the message whose time a tap showed.
+  const [timeShownId, setTimeShownId] = useState<string | null>(null);
+  const still = useReducedMotion();
+  const reveal = useSharedValue(0);
+  const loadPhoto = useCallback((photoId: string) => conversation.photo(photoId), [conversation]);
   const retried = useRef(new Set<string>());
   // Not at the end until the list shows where the unread messages start, so none is marked read unseen.
   const atEnd = useRef(!openedUnread);
@@ -88,6 +100,11 @@ export function Conversation({
     [view.messages, zone, now, openedUnread],
   );
   const held = heldId ? (view.messages.find((m) => m.id === heldId) ?? null) : null;
+  const thread = useMemo(() => (threadId ? threadOf(view.messages, threadId) : []), [view.messages, threadId]);
+  const nameOf = (message: ChatMessage) => senderName(view.people, message);
+  const personOf = (id: string): Pick<ChatPerson, "id" | "name" | "photo"> =>
+    id === viewer.userId ? { id, name: "You", photo: null } : (personById(view.people, id) ?? { id, name: DELETED_MEMBER, photo: null });
+  const openThread = (messageId: string) => setThreadId(rootOf(view.messages, messageId));
   const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
 
   const readIfAtEnd = useCallback(() => {
@@ -144,9 +161,9 @@ export function Conversation({
     return result;
   }
 
-  async function send(text: string, mentions: string[]) {
+  async function send(text: string, mentions: string[], photos: PickedPhoto[] = []) {
     if (!editing) {
-      conversation.send(text, mentions);
+      conversation.send(text, mentions, { photos });
       list.current?.scrollToOffset({ offset: 0, animated: true });
       return;
     }
@@ -162,6 +179,10 @@ export function Conversation({
   }
 
   const typing = typingLine(view);
+
+  function replyInThread(text: string, mentions: string[], photos: PickedPhoto[]) {
+    if (threadId) conversation.send(text, mentions, { replyTo: threadId, photos });
+  }
 
   return (
     <KeyboardAvoidingView
@@ -225,7 +246,8 @@ export function Conversation({
               </Text>
             );
           }
-          const { message } = item;
+          const { message, reply } = item;
+          const original = reply?.original ?? null;
           return (
             <View>
               {item.time ? (
@@ -233,18 +255,55 @@ export function Conversation({
                   {item.time}
                 </Text>
               ) : null}
-              <MessageBubble
-                message={message}
-                senderName={senderName(view.people, message)}
-                showSender={view.kind === "chat" && item.startsRun}
-                time={timeLabel(message.at, zone)}
-                mentionable={view.people}
-                waitingFor={view.waitingFor}
-                seen={view.kind === "direct" && view.seenId === message.id}
-                onLongPress={() => setHeldId(message.id)}
-                onRetry={() => retry(message.id)}
-                onReact={(emoji) => void react(message.id, emoji)}
-              />
+              <View>
+                {/* The connecting line, from an original down through the replies that follow it. */}
+                {item.lineAbove ? <View style={[styles.thread, styles.threadAbove]} /> : null}
+                {item.lineBelow ? <View style={[styles.thread, styles.threadBelow]} /> : null}
+                {reply && !reply.joined ? (
+                  <View style={message.mine ? styles.right : styles.left}>
+                    <ReplyCopy
+                      original={original ? { name: nameOf(original), text: messageLine(original) } : null}
+                      mine={message.mine}
+                      onPress={() => openThread(message.id)}
+                    />
+                  </View>
+                ) : null}
+                <SwipeRow
+                  reveal={reveal}
+                  time={timeLabel(message.at, zone)}
+                  still={still}
+                  timeShown={timeShownId === message.id}
+                  canReply={!message.deleted && message.status === "sent"}
+                  onReply={() => openThread(message.id)}
+                >
+                  <MessageBubble
+                    message={message}
+                    senderName={nameOf(message)}
+                    showSender={view.kind === "chat" && item.startsRun}
+                    time={timeLabel(message.at, zone)}
+                    mentionable={view.people}
+                    waitingFor={view.waitingFor}
+                    seen={view.kind === "direct" && view.seenId === message.id}
+                    replyToName={original ? nameOf(original) : null}
+                    loadPhoto={loadPhoto}
+                    onOpenPhoto={setPhotoUri}
+                    onPress={still ? () => setTimeShownId((shown) => (shown === message.id ? null : message.id)) : undefined}
+                    onLongPress={() => setHeldId(message.id)}
+                    onRetry={() => retry(message.id)}
+                    onReact={(emoji) => void react(message.id, emoji)}
+                  />
+                </SwipeRow>
+                {item.replies ? (
+                  <View style={message.mine ? styles.right : styles.left}>
+                    <RepliesLink
+                      count={item.replies.count}
+                      people={item.replies.senderIds.map(personOf)}
+                      mine={message.mine}
+                      onPress={() => openThread(message.id)}
+                    />
+                  </View>
+                ) : null}
+              </View>
             </View>
           );
         }}
@@ -260,7 +319,7 @@ export function Conversation({
             key={editing?.id ?? "new"}
             people={view.people}
             editing={editing ? { text: editing.text } : null}
-            onSend={(text, mentions) => void send(text, mentions)}
+            onSend={(text, mentions, photos) => void send(text, mentions, photos)}
             onCancelEdit={() => setEditingId(null)}
             onTyping={() => conversation.typing()}
           />
@@ -276,13 +335,32 @@ export function Conversation({
           if (result.ok) setHeldId(null);
           return result;
         }}
+        onReply={() => {
+          if (heldId) openThread(heldId);
+          setHeldId(null);
+        }}
         onEdit={() => {
+          setThreadId(null);
           setEditingId(heldId);
           setHeldId(null);
         }}
         onDelete={() => (heldId ? void remove(heldId) : undefined)}
         onClose={() => setHeldId(null)}
       />
+      <ReplyThread
+        thread={thread}
+        zone={zone}
+        still={still}
+        senderName={nameOf}
+        mentionable={view.people}
+        loadPhoto={loadPhoto}
+        onOpenPhoto={setPhotoUri}
+        onSend={replyInThread}
+        onTyping={() => conversation.typing()}
+        onLongPress={(message) => setHeldId(message.id)}
+        onClose={() => setThreadId(null)}
+      />
+      <PhotoViewer uri={photoUri} onClose={() => setPhotoUri(null)} />
     </KeyboardAvoidingView>
   );
 }
@@ -298,4 +376,9 @@ const styles = StyleSheet.create({
   time: { textAlign: "center", paddingTop: space.sm, paddingBottom: space.xs },
   typing: { paddingHorizontal: space.xl, paddingTop: space.xs },
   empty: { paddingVertical: space.xxl, paddingHorizontal: space.lg },
+  left: { alignSelf: "flex-start" },
+  right: { alignSelf: "flex-end" },
+  thread: { position: "absolute", left: -space.sm - 1, width: 2, borderRadius: 1, backgroundColor: colors.hairline },
+  threadAbove: { top: 0, height: "50%" },
+  threadBelow: { bottom: 0, height: "50%" },
 });

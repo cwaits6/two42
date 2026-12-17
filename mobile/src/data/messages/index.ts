@@ -4,13 +4,25 @@ import { logError } from "@/log";
 import type { MessageShare, SharedConversation } from "@/push/messageShare";
 import { createStore } from "@/shared/store";
 
-import { NAME_MAX, TEXT_MAX, type Body } from "./content";
+import { NAME_MAX, PHOTOS_MAX, TEXT_MAX, type Body } from "./content";
 import { openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./device";
 import { createEngine, type Engine } from "./engine";
 import { messagesExport } from "./export";
 import { createMessageFiles, type Folder, type MessageFiles } from "./files";
+import { createPhotos, type PhotoDeps, type Photos } from "./photos";
 import { MESSAGES_ROUTE, type Listed, type MessagesServer } from "./server";
-import { firstUnreadId, newest, reactorsOf, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
+import {
+  firstUnreadId,
+  newest,
+  reactorsOf,
+  removeUnsent,
+  seenId,
+  toChatMessage,
+  unreadCount,
+  unsent,
+  type ConversationFile,
+  type StoredPhoto,
+} from "./store";
 import {
   DELETED_MEMBER,
   NAME_UNAVAILABLE,
@@ -43,6 +55,8 @@ export type MessagesDeps = {
   /** Null where the encryption module or the messages folder isn't built in. */
   mls: Mls | null;
   folder: Folder | null;
+  /** Null where photos can't be sent or opened; messages with photos then show without them. */
+  photos?: PhotoDeps | null;
   foreground: Foreground;
   newId: () => string;
   now?: () => Date;
@@ -51,7 +65,7 @@ export type MessagesDeps = {
   share?: MessageShare | null;
 };
 
-type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine };
+type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine; photos: Photos | null };
 
 /** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
 type People = { ids: string[]; lastSeq: number; epoch: number };
@@ -88,7 +102,9 @@ export function previewOf(file: ConversationFile, selfId: string): string | null
   const last = newest(file);
   if (!last) return null;
   if (last.deleted) return "Message deleted";
-  return last.sender === selfId ? `You: ${last.text}` : last.text;
+  const count = last.photos?.length ?? 0;
+  const text = last.text || (count === 1 ? "Photo" : `${count} photos`);
+  return last.sender === selfId ? `You: ${text}` : text;
 }
 
 /**
@@ -176,7 +192,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const key = await mls.loadState(storeKeyName(viewer.userId)).catch(() => null);
       if (key) await deps.share.open(viewer.userId, key);
     }
+    const photos = deps.photos ? createPhotos(deps.photos, folder, { profileId: viewer.userId, orgId: viewer.orgId }, deps.newId) : null;
     const engine = createEngine({
+      photos: photos ?? undefined,
       profileId: viewer.userId,
       orgId: viewer.orgId,
       mls,
@@ -188,7 +206,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       later,
       onChange: changed,
     });
-    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine };
+    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine, photos };
     live();
     return session;
   }
@@ -476,9 +494,26 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           shown += WINDOW;
           rebuild();
         },
-        send(text, mentions) {
+        send(text, mentions, extras = {}) {
           const trimmed = text.trim().slice(0, TEXT_MAX);
-          if (trimmed) void s.engine.send(row.id, row.kind, trimmed, mentions).catch(() => undefined);
+          const picked = s.photos ? (extras.photos ?? []).slice(0, PHOTOS_MAX) : [];
+          if (!trimmed && picked.length === 0) return;
+          const replyTo = extras.replyTo && file.messages.some((m) => m.id === extras.replyTo) ? extras.replyTo : undefined;
+          void (async () => {
+            let photos: StoredPhoto[] = [];
+            if (picked.length > 0 && s.photos) {
+              const kept = s.photos;
+              photos = await Promise.all(picked.map((p) => kept.keep(row.id, p)));
+            }
+            await s.engine.send(row.id, row.kind, trimmed, mentions, { replyTo, photos });
+          })().catch((error) => {
+            logError("Message with photos not kept", error, { route: MESSAGES_ROUTE, step: "photo_keep" });
+          });
+        },
+        async photo(photoId) {
+          const found = file.messages.flatMap((m) => m.photos ?? []).find((p) => p.id === photoId);
+          if (!found || !s.photos) return null;
+          return s.photos.open(row.id, found).catch(() => null);
         },
         retry(messageId) {
           void s.engine.retry(row.id, row.kind, messageId).catch(() => undefined);
@@ -501,13 +536,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         async remove(messageId) {
           if (!own(messageId)) return refused("You can only delete your own messages.");
-          const done = await s.engine.change(
-            row.id,
-            row.kind,
-            messageId,
-            (message, held) => held.splice(held.indexOf(message), 1),
-            { k: "delete", target: messageId },
-          );
+          const stored = (own(messageId)?.photos ?? []).filter((p) => p.uploaded).map((p) => p.path);
+          const done = await s.engine.change(row.id, row.kind, messageId, (message, held) => removeUnsent(held, message), {
+            k: "delete",
+            target: messageId,
+          });
+          // The sender's own files go from storage too; a failure leaves sealed files nobody holds the key to.
+          if (done && stored.length > 0) void s.photos?.removeStored(stored).catch(() => undefined);
           return done ? { ok: true } : refused(NOT_SAVED);
         },
         async react(messageId, emoji) {

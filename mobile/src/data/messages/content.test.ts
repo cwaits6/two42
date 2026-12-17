@@ -1,12 +1,17 @@
-import { decodeBody, encodeBody, TEXT_MAX, type Body } from "./content";
+import { decodeBody, encodeBody, isPhotoPath, TEXT_MAX, type Body, type PhotoRef } from "./content";
 import { fromBytea, groupIdOf, identityOf, readIdentity, toBytea } from "./identity";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
+const C = "33333333-3333-4333-8333-333333333333";
+const KEY = "A".repeat(43) + "=";
+const photo: PhotoRef = { path: `${A}/messages/${B}/${C}`, key: KEY, w: 2048, h: 1536 };
 
 describe("message bodies", () => {
   it.each<Body>([
     { k: "text", text: "See you at 6", mentions: [A] },
+    { k: "text", text: "Me too", mentions: [], replyTo: B },
+    { k: "text", text: "", mentions: [], photos: [photo, { ...photo, w: 600, h: 800 }] },
     { k: "edit", target: A, text: "See you at 7", mentions: [] },
     { k: "delete", target: A },
     { k: "reaction", target: A, emoji: "👍", on: true },
@@ -27,6 +32,24 @@ describe("message bodies", () => {
     expect(decodeBody(raw({ v: 1, k: "delete", target: "x" }))).toBeNull();
     expect(decodeBody(new Uint8Array([255, 0, 1]))).toBeNull();
     expect(decodeBody(raw("text"))).toBeNull();
+  });
+
+  it("refuses a reply or photo it can't trust", () => {
+    const raw = (value: unknown) => new TextEncoder().encode(JSON.stringify({ v: 1, k: "text", mentions: [], ...(value as object) }));
+    expect(decodeBody(raw({ text: "hi", replyTo: "not-an-id" }))).toBeNull();
+    expect(decodeBody(raw({ text: "" }))).toBeNull();
+    expect(decodeBody(raw({ text: "", photos: [] }))).toBeNull();
+    expect(decodeBody(raw({ text: "hi", photos: Array(5).fill(photo) }))).toBeNull();
+    expect(decodeBody(raw({ text: "hi", photos: [{ ...photo, path: `${A}/profiles/${B}/${C}` }] }))).toBeNull();
+    expect(decodeBody(raw({ text: "hi", photos: [{ ...photo, path: `${A}/messages/${B}/../${C}` }] }))).toBeNull();
+    expect(decodeBody(raw({ text: "hi", photos: [{ ...photo, key: "short" }] }))).toBeNull();
+    expect(decodeBody(raw({ text: "hi", photos: [{ ...photo, w: 4096 }] }))).toBeNull();
+    expect(decodeBody(raw({ text: "hi", photos: [{ ...photo, h: 0 }] }))).toBeNull();
+  });
+
+  it("tells a photo of this conversation from another's", () => {
+    expect(isPhotoPath(photo.path, B)).toBe(true);
+    expect(isPhotoPath(photo.path, C)).toBe(false);
   });
 
   it("sends no more mentions than a reader takes", () => {

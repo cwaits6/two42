@@ -9,6 +9,7 @@ import * as mlsModule from "../../../modules/two42-mls";
 
 import type { Mls } from "./device";
 import { createMessages, type Foreground } from "./index";
+import { nativePhotoDeps } from "./photosNative";
 import { createMessagesServer } from "./server";
 import type { MessagesBackend } from "./types";
 
@@ -27,6 +28,7 @@ export function createSupabaseMessages(client: SupabaseClient): MessagesBackend 
     // The module's device handle is a branded number; the engine only passes it back.
     mls: mlsModule as unknown as Mls,
     folder: messagesFolder,
+    photos: nativePhotoDeps(client),
     foreground,
     newId: randomUUID,
     share: createMessageShare(messagesFolder),
