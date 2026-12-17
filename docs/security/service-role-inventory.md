@@ -1899,8 +1899,10 @@ EXECUTE revoked from `public`, `anon` and `authenticated`.
 ## Messages — definer-function bypass surfaces
 
 Every Messages `SECURITY DEFINER` function that
-`supabase/migrations/20261231000000_encrypted_messages.sql` adds, listed in
-this section. None of these is called from the web app, so the guard has
+`supabase/migrations/20261231000000_encrypted_messages.sql` adds, and
+`conversation_devices()` from
+`supabase/migrations/20261231010000_messages_conversation_devices.sql`, listed
+in this section. None of these is called from the web app, so the guard has
 nothing to check; the phone app will call them. Each has `search_path = ''`
 and schema-qualifies everything. The boundary they share: none of these takes
 the org as a parameter. It comes from the conversation's own row, a changed
@@ -1978,6 +1980,7 @@ or its owner is pending, since it hands out no package.
 | `conversation_add_members(_conversation_id, _member_ids)` † | someone in the chat | the conversation is a chat in the caller's org; every listed person not already in the chat passes the same check, and one already in it is skipped, neither checked nor refused; at most 100 people |
 | `conversation_leave(_conversation_id)` | the caller, for their own row | a chat in the caller's org |
 | `conversation_people(_conversation_id)` | someone in a direct message or chat | returns profile ids only |
+| `conversation_devices(_conversation_id)` † | someone who can read the conversation, by `can_read_conversation()` | the conversation is in the caller's org; returns `(device_id, profile_id)` pairs only, for the devices of every current reader and every device that stored a row in it, each device in the caller's org; nothing for anyone else. Added by `20261231010000_messages_conversation_devices.sql`, so a phone can check that the person an MLS credential names is the one the sending device is registered to |
 | `team_chat_set(_team_id, _on)` | a team lead, someone with the teams permission in the team's group, or a church admin | the team is in the caller's org |
 | `device_register(_device_id, _credential_key)` † | an approved member, for themself | the device id is new, or already theirs with the same key (`MS005` otherwise, one answer for both); at most five devices, under an advisory lock |
 | `device_remove(_device_id)` | the device's owner | the device is theirs, in the caller's org (`MS006`) |
@@ -2002,7 +2005,9 @@ the column list of every table), `messages_realtime_suite.sql` (the
 `realtime.messages` policy, who is told and what is broadcast), `messages_storage_suite.sql`
 (the storage policies and the pending file removals) and
 `messages_deletion_suite.sql` (`delete_person()`, `device_remove()` and
-deleting a conversation).
+deleting a conversation) and `messages_sender_devices_suite.sql`
+(`conversation_devices()`: a reader gets the pairs, someone who left still
+resolves as a sender, anyone else gets nothing).
 
 ### Pending file removals
 
