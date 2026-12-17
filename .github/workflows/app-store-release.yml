@@ -70,7 +70,8 @@ jobs:
   android:
     name: Release the Android app
     needs: check
-    if: vars.GOOGLE_PLAY_RELEASE == 'on' && needs.check.outputs.live != ''
+    # Runs after a failed website step too: the build needs only the live version.
+    if: ${{ !cancelled() && vars.GOOGLE_PLAY_RELEASE == 'on' && needs.check.outputs.live != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production-checks
