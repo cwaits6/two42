@@ -38,6 +38,21 @@ async function talking() {
 const rowsOf = (c: ReturnType<typeof church>, id: string) => c.conversations.get(id)!.rows;
 
 describe("first open", () => {
+  it("waits for a sign-out's cleanup before setting up again as the same person", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    const a = ann.start();
+    await a.setUpMessages(ann.viewer);
+    const forgot = a.forgetMessages(ANN);
+    const again = a.setUpMessages(ann.viewer);
+    await forgot;
+    await expect(again).resolves.toEqual({ ok: true });
+    const devices = [...c.devices.values()].filter((d) => d.profileId === ANN);
+    expect(devices).toHaveLength(1);
+    expect(ann.keychain.has(storeKeyName(ANN))).toBe(true);
+    expect(JSON.parse(ann.folder.files.get(`${ANN}/device.json`)!)).toEqual({ deviceId: [...c.devices.keys()].at(-1), registered: true });
+  });
+
   it("makes this phone's device, registers it and uploads a batch of key packages", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);
@@ -362,9 +377,61 @@ describe("a send that doesn't reach the server", () => {
       ["Second", "sent"],
     ]);
   });
+
+  it("holds a message written after a failed one until the retry, so the two arrive in order", async () => {
+    const { c, ann, id, annSide } = await talking();
+    ann.online.value = false;
+    annSide.send("First", []);
+    await settled();
+    ann.online.value = true;
+    annSide.send("Second", []);
+    await settled();
+    expect(annSide.get().messages.slice(1).map((m) => [m.text, m.status])).toEqual([
+      ["First", "failed"],
+      ["Second", "failed"],
+    ]);
+    annSide.retry(annSide.get().messages[1].id);
+    await settled();
+    const [first, second] = annSide.get().messages.slice(1).map((m) => m.id);
+    const stored = rowsOf(c, id).map((r) => r.id);
+    expect(stored.indexOf(first)).toBeLessThan(stored.indexOf(second));
+  });
+
+  it("edits a message still waiting on its answer as a change the other phone gets", async () => {
+    const { b, ben, ann, annSide, benSide } = await talking();
+    let answer = () => undefined as void;
+    ann.hold.value = new Promise((resolve) => (answer = resolve));
+    annSide.send("Draft", []);
+    await settled();
+    const message = annSide.get().messages[1];
+    expect(message.status).toBe("sending");
+    const edited = annSide.edit(message.id, "Final", []);
+    ann.hold.value = null;
+    answer();
+    await expect(edited).resolves.toEqual({ ok: true });
+    await b.conversations(ben.viewer);
+    await settled();
+    expect(benSide.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "Final"]);
+  });
 });
 
 describe("what travels as ciphertext and nothing else", () => {
+  it("takes a reaction named after something every object has, and keeps it as a plain reaction", async () => {
+    const { a, b, ann, ben, annSide, benSide } = await talking();
+    const stopA = a.watchMessages(ann.viewer, () => undefined);
+    const stopB = b.watchMessages(ben.viewer, () => undefined);
+    const first = annSide.get().messages[0].id;
+    await expect(benSide.react(first, "constructor")).resolves.toEqual({ ok: true });
+    await expect(benSide.react(first, "__proto__")).resolves.toEqual({ ok: true });
+    await settled();
+    expect(annSide.get().messages[0].reactions.map((r) => [r.emoji, r.count])).toEqual([
+      ["constructor", 1],
+      ["__proto__", 1],
+    ]);
+    stopA();
+    stopB();
+  });
+
   it("carries reactions, edits, deletes and mentions as application rows the server can't tell apart", async () => {
     const { c, a, b, ann, ben, id, annSide, benSide } = await talking();
     const stopA = a.watchMessages(ann.viewer, () => undefined);
@@ -531,6 +598,22 @@ describe("a phone that joins later", () => {
     await settled();
     expect(side.get().messages.map((m) => m.text)).toEqual(["After the second phone"]);
     expect(side.get().joinedLate).toBe(true);
+  });
+
+  it("is added when another member's app comes to the front, with no new message to carry it", async () => {
+    const { c, a, ann, id } = await talking();
+    await a.conversations(ann.viewer);
+    await settled();
+    const second = phone(c, BEN, 4);
+    await second.start().setUpMessages(second.viewer);
+    expect(c.conversations.get(id)!.pending).toHaveLength(1);
+    const rows = rowsOf(c, id).length;
+
+    const stop = a.watchMessages(ann.viewer, () => undefined);
+    await settled();
+    stop();
+    expect(c.conversations.get(id)!.pending).toEqual([]);
+    expect(rowsOf(c, id).slice(rows).map((r) => r.type)).toEqual(["commit", "welcome"]);
   });
 });
 

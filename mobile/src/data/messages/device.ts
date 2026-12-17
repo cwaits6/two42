@@ -83,14 +83,15 @@ export async function openOrCreateDevice(
     const stored = await files.storeExists();
 
     if (record && key && stored) {
+      let handle: Handle | null = null;
       try {
-        const handle = await mls.openDevice({ path: files.storePath(), key });
-        return await ready(handle, record);
+        handle = await mls.openDevice({ path: files.storePath(), key });
       } catch (error) {
         if (mlsCode(error) !== "invalid_state") throw error;
         // A store that will not open has no way back: its keys are in it.
         warn("Messages store would not open", error, "open_device");
       }
+      if (handle !== null) return await ready(handle, record);
     }
 
     if (!record || !key || stored) {
@@ -112,7 +113,17 @@ export async function openOrCreateDevice(
     return null;
   }
 
+  /** The handle is closed unless it is handed on, so the next attempt can open the store again. */
   async function ready(handle: Handle, record: { deviceId: string; registered: boolean }): Promise<OpenDevice | null> {
+    try {
+      return await finish(handle, record);
+    } catch (error) {
+      await mls.closeDevice(handle).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async function finish(handle: Handle, record: { deviceId: string; registered: boolean }): Promise<OpenDevice | null> {
     if (!record.registered) {
       const registered =
         (await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle))) &&

@@ -66,7 +66,12 @@ describe("the Messages server calls", () => {
     await expect(answer("MS002")).resolves.toEqual({ ok: false, why: "failed" });
   });
 
-  it("gives up on a send the server never answers, so the message reads Not sent", async () => {
+  it.each([
+    ["a send the server never answers, so the message reads Not sent", (s: ReturnType<typeof createMessagesServer>) =>
+      s.send(CONVERSATION, DEVICE, 3, new Uint8Array([1]), ME)],
+    ["a commit the server never answers, so the conversation's queue moves on", (s: ReturnType<typeof createMessagesServer>) =>
+      s.commit(CONVERSATION, DEVICE, 3, new Uint8Array([9]), [], null, [])],
+  ])("gives up on %s", async (_what, call) => {
     jest.useFakeTimers();
     try {
       let signal: AbortSignal | undefined;
@@ -80,11 +85,11 @@ describe("the Messages server calls", () => {
           },
         }),
       } as unknown as Parameters<typeof createMessagesServer>[0];
-      const sent = createMessagesServer(client).send(CONVERSATION, DEVICE, 3, new Uint8Array([1]), ME);
+      const answered = call(createMessagesServer(client));
       await jest.advanceTimersByTimeAsync(14_999);
       expect(signal?.aborted).toBe(false);
       await jest.advanceTimersByTimeAsync(1);
-      await expect(sent).resolves.toEqual({ ok: false, why: "failed" });
+      await expect(answered).resolves.toEqual({ ok: false, why: "failed" });
     } finally {
       jest.useRealTimers();
     }

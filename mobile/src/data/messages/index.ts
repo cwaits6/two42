@@ -8,7 +8,7 @@ import { openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./d
 import { createEngine, type Engine } from "./engine";
 import { createMessageFiles, type Folder, type MessageFiles } from "./files";
 import { MESSAGES_ROUTE, type Listed, type MessagesServer } from "./server";
-import { firstUnreadId, newest, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
+import { firstUnreadId, newest, reactorsOf, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
 import {
   DELETED_MEMBER,
   type ChatPerson,
@@ -80,6 +80,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   let session: Session | null = null;
   let opening: Promise<Session | null> | null = null;
+  // A sign-out's cleanup still running; the same person setting up again waits for it.
+  const forgetting = new Map<string, Promise<void>>();
   const watchers = new Set<() => void>();
   const open = new Map<string, Set<() => void>>();
   const names = new Map<string, ChatPerson>();
@@ -96,6 +98,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (session?.profileId === viewer.userId) return session;
     if (!mls || !folder) return null;
     opening ??= (async () => {
+      await forgetting.get(viewer.userId);
       const files = createMessageFiles(folder, viewer.userId);
       const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
       if (!device) return null;
@@ -155,7 +158,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       listed.set(row.id, row);
       const file = await s.engine.file(row.id, row.kind);
       s.engine.noteEpoch(row.id, row.epoch);
-      if (row.lastSeq > file.cursor || unsent(file).length > 0 || file.nameToSend) await s.engine.sync(row.id, row.kind);
+      // Coming online is when this phone commits what the server queued, such as another phone to let in.
+      if (row.lastSeq > file.cursor || unsent(file).length > 0 || file.nameToSend || file.group.groupId) {
+        await s.engine.sync(row.id, row.kind);
+      }
     }
   }
 
@@ -166,11 +172,16 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (!s || watchers.size === 0) return;
     let stopTopic: (() => void) | null = null;
     const start = () => {
-      stopTopic ??= server.subscribe(s.profileId, (conversationId) => {
-        const known = listed.get(conversationId);
-        // A conversation this phone hasn't heard of is one it was just added to.
-        void (known ? s.engine.sync(conversationId, known.kind) : catchUpAll(s)).catch(() => undefined);
-      });
+      stopTopic ??= server.subscribe(
+        s.profileId,
+        (conversationId) => {
+          const known = listed.get(conversationId);
+          // A conversation this phone hasn't heard of is one it was just added to.
+          void (known ? s.engine.sync(conversationId, known.kind) : catchUpAll(s)).catch(() => undefined);
+        },
+        // Nothing stored before the join is broadcast, so a join catches up again.
+        () => void catchUpAll(s).catch(() => undefined),
+      );
       void catchUpAll(s).catch(() => undefined);
     };
     const stop = () => {
@@ -204,6 +215,34 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       seenId: seenId(file, s.profileId),
       typing: s.engine.typingIn(row.id).map((id) => names.get(id)?.firstName ?? DELETED_MEMBER),
     };
+  }
+
+  async function forget(profileId: string): Promise<void> {
+    if (!mls || !folder) return;
+    if (opening) await opening.catch(() => null);
+    stopLive?.();
+    stopLive = null;
+    let files: MessageFiles;
+    if (session?.profileId === profileId) {
+      files = session.files;
+      const { device } = session;
+      session = null;
+      await mls.closeDevice(device.handle).catch(() => undefined);
+    } else {
+      files = createMessageFiles(folder, profileId);
+    }
+    names.clear();
+    peopleOf.clear();
+    listed.clear();
+    const record = await files.device().catch(() => null);
+    // Works only while still signed in; a phone the server keeps is one nobody can add messages for.
+    if (record?.registered) await server.removeDevice(record.deviceId).catch(() => undefined);
+    // Each step runs even if the other fails, so as little as possible stays behind.
+    const results = await Promise.allSettled([files.wipe(), mls.deleteState(storeKeyName(profileId))]);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) {
+      throw new Error(logError("Messages not deleted from the phone", failed.reason, { route: MESSAGES_ROUTE, step: "forget" }));
+    }
   }
 
   const refused = (message: string): WriteResult => ({ ok: false, message });
@@ -314,33 +353,35 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         async edit(messageId, text, mentions) {
           const trimmed = text.trim().slice(0, TEXT_MAX);
-          const message = own(messageId);
-          if (!message || !trimmed) return refused("You can only change your own messages.");
+          if (!own(messageId) || !trimmed) return refused("You can only change your own messages.");
           // A message the server doesn't have yet is changed here, and sent as it now reads.
-          if (message.seq === null) {
-            message.text = trimmed;
-            message.mentions = mentions;
-            await s.files.saveConversation(row.id, file);
-            rebuild();
-            return { ok: true };
-          }
-          return post({ k: "edit", target: messageId, text: trimmed, mentions });
+          const done = await s.engine.change(
+            row.id,
+            row.kind,
+            messageId,
+            (message) => {
+              message.text = trimmed;
+              message.mentions = mentions;
+            },
+            { k: "edit", target: messageId, text: trimmed, mentions },
+          );
+          return done ? { ok: true } : refused(NOT_SAVED);
         },
         async remove(messageId) {
-          const message = own(messageId);
-          if (!message) return refused("You can only delete your own messages.");
-          if (message.seq === null) {
-            file.messages.splice(file.messages.indexOf(message), 1);
-            await s.files.saveConversation(row.id, file);
-            rebuild();
-            return { ok: true };
-          }
-          return post({ k: "delete", target: messageId });
+          if (!own(messageId)) return refused("You can only delete your own messages.");
+          const done = await s.engine.change(
+            row.id,
+            row.kind,
+            messageId,
+            (message, held) => held.splice(held.indexOf(message), 1),
+            { k: "delete", target: messageId },
+          );
+          return done ? { ok: true } : refused(NOT_SAVED);
         },
         async react(messageId, emoji) {
           const message = file.messages.find((m) => m.id === messageId);
           if (!message || message.seq === null || message.deleted) return refused(NOT_SAVED);
-          const on = !(message.reactions[emoji] ?? []).includes(s.profileId);
+          const on = !reactorsOf(message, emoji).includes(s.profileId);
           return post({ k: "reaction", target: messageId, emoji, on });
         },
         markRead() {
@@ -381,26 +422,12 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async forgetMessages(profileId) {
       if (!mls || !folder) return;
-      if (opening) await opening.catch(() => null);
-      stopLive?.();
-      stopLive = null;
-      let files: MessageFiles;
-      if (session?.profileId === profileId) {
-        files = session.files;
-        const { device } = session;
-        session = null;
-        await mls.closeDevice(device.handle).catch(() => undefined);
-      } else {
-        files = createMessageFiles(folder, profileId);
-      }
-      names.clear();
-      peopleOf.clear();
-      listed.clear();
-      const record = await files.device().catch(() => null);
-      // Works only while still signed in; a phone the server keeps is one nobody can add messages for.
-      if (record?.registered) await server.removeDevice(record.deviceId).catch(() => undefined);
-      await files.wipe();
-      await mls.deleteState(storeKeyName(profileId));
+      const run = forget(profileId);
+      const tracked = run.catch(() => undefined).finally(() => {
+        if (forgetting.get(profileId) === tracked) forgetting.delete(profileId);
+      });
+      forgetting.set(profileId, tracked);
+      return run;
     },
   };
 }

@@ -15,6 +15,7 @@ import {
   setStatus,
   unsent,
   type ConversationFile,
+  type StoredMessage,
 } from "./store";
 
 type Kind = "direct" | "chat";
@@ -86,7 +87,14 @@ export function createEngine(deps: EngineDeps) {
     return file;
   }
 
-  const save = (id: string, file: ConversationFile) => files.saveConversation(id, file);
+  // Conversations whose file failed to save: what they opened is held in memory until a write lands.
+  const unsaved = new Set<string>();
+
+  async function save(id: string, file: ConversationFile): Promise<void> {
+    unsaved.add(id);
+    await files.saveConversation(id, file);
+    unsaved.delete(id);
+  }
 
   const group = (file: ConversationFile): Uint8Array | null => fromBytea(file.group.groupId);
 
@@ -223,6 +231,10 @@ export function createEngine(deps: EngineDeps) {
   /** Brings the conversation up to the server's newest row. False when the server couldn't be read. */
   async function catchUp(id: string, file: ConversationFile): Promise<boolean> {
     let changed = false;
+    if (unsaved.has(id)) {
+      await save(id, file);
+      changed = true;
+    }
     for (;;) {
       const rows = await server.fetch(id, device.deviceId, file.cursor, FETCH_PAGE);
       if (rows === null) {
@@ -476,7 +488,11 @@ export function createEngine(deps: EngineDeps) {
     /** Shows the viewer's message at once and sends it. */
     send: (id: string, kind: Kind, text: string, mentions: string[]) => {
       const show = (file: ConversationFile) => {
-        addOwn(file, deps.newId(), profileId, text, mentions, deps.now().toISOString());
+        // Behind a message that didn't send, it waits for the retry, so the two arrive in order.
+        const held = file.messages.some((m) => m.seq === null && m.status === "failed");
+        const messageId = deps.newId();
+        addOwn(file, messageId, profileId, text, mentions, deps.now().toISOString());
+        if (held) setStatus(file, messageId, "failed");
         deps.onChange(id);
         return file;
       };
@@ -505,6 +521,28 @@ export function createEngine(deps: EngineDeps) {
       }),
 
     post: (id: string, kind: Kind, body: Body) => queued(id, async () => post(id, await load(id, kind), body)),
+
+    /**
+     * Edits or deletes the viewer's own message after any send of it has run:
+     * here only, when the server never got it, and as an encrypted change when it did.
+     */
+    change: (
+      id: string,
+      kind: Kind,
+      messageId: string,
+      local: (message: StoredMessage, messages: StoredMessage[]) => void,
+      body: Body,
+    ) =>
+      queued(id, async () => {
+        const file = await load(id, kind);
+        const message = file.messages.find((m) => m.id === messageId && m.sender === profileId && !m.deleted);
+        if (!message) return false;
+        if (message.seq !== null) return post(id, file, body);
+        local(message, file.messages);
+        await save(id, file);
+        deps.onChange(id);
+        return true;
+      }),
 
     /** Marks the conversation read here and, in a direct message, tells the other person once. */
     markRead: (id: string, kind: Kind) =>

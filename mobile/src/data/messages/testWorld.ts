@@ -358,6 +358,12 @@ export type Church = ReturnType<typeof fakeChurch>;
 export function phone(church: Church, profileId: string, seed: number) {
   const folder = memoryFolder();
   const { mls, keychain, stores } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
+  // Removing a person's folder removes the store file in it, as it does on the phone.
+  const removeFiles = folder.remove;
+  folder.remove = async (path) => {
+    await removeFiles(path);
+    for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
+  };
   const { server, online, loseNextAnswer, hold } = church.serverFor(profileId);
   let ids = 0;
   let active = true;

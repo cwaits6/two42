@@ -62,8 +62,11 @@ export type MessagesServer = {
   /** The people with these ids the member may read; someone missing has no account any more. */
   profiles(orgId: string, ids: string[]): Promise<Map<string, ChatPerson> | null>;
   messageable(orgId: string, profileId: string): Promise<ChatPerson[] | null>;
-  /** Listens on the member's own topic. `onRows` gets the conversation that has new rows. Returns the stop. */
-  subscribe(profileId: string, onRows: (conversationId: string) => void): () => void;
+  /**
+   * Listens on the member's own topic. `onRows` gets the conversation that has new rows;
+   * `onJoined` runs each time the channel joins or joins again. Returns the stop.
+   */
+  subscribe(profileId: string, onRows: (conversationId: string) => void, onJoined?: () => void): () => void;
 };
 
 type Failure = { code?: string } | null;
@@ -255,16 +258,27 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async commit(conversationId, deviceId, epoch, commit, welcomeDeviceIds, welcome, settles) {
-      const { data, error } = await client.rpc("conversation_commit", {
-        _conversation_id: conversationId,
-        _device_id: deviceId,
-        _epoch: epoch,
-        _commit: toBytea(commit),
-        _welcome_device_ids: welcomeDeviceIds,
-        // One welcome opens for every device the commit adds; each gets its own row.
-        _welcomes: welcome ? welcomeDeviceIds.map(() => toBytea(welcome)) : [],
-        _settles: settles,
-      });
+      // No answer in time is no answer: the commit stays staged for the next catch-up to settle.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+      let result;
+      try {
+        result = await client
+          .rpc("conversation_commit", {
+            _conversation_id: conversationId,
+            _device_id: deviceId,
+            _epoch: epoch,
+            _commit: toBytea(commit),
+            _welcome_device_ids: welcomeDeviceIds,
+            // One welcome opens for every device the commit adds; each gets its own row.
+            _welcomes: welcome ? welcomeDeviceIds.map(() => toBytea(welcome)) : [],
+            _settles: settles,
+          })
+          .abortSignal(controller.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      const { data, error } = result;
       if (error || data === null || data === undefined) {
         if (error?.code !== "MS008") warn("Commit not stored", error, "conversation_commit");
         return { ok: false, why: why(error) };
@@ -368,7 +382,7 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return ((data ?? []) as unknown as NameRow[]).map(person);
     },
 
-    subscribe(profileId, onRows) {
+    subscribe(profileId, onRows, onJoined) {
       let stopped = false;
       const channel = client
         .channel(`messages:${profileId}`, { config: { private: true } })
@@ -380,7 +394,11 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       void client.realtime
         .setAuth()
         .then(() => {
-          if (!stopped) channel.subscribe();
+          if (!stopped) {
+            channel.subscribe((status: string) => {
+              if (status === "SUBSCRIBED" && !stopped) onJoined?.();
+            });
+          }
         })
         .catch((error: unknown) => warn("Live messages not joined", error, "realtime"));
       return () => {

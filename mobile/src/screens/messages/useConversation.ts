@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import type { OpenConversation } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
@@ -11,7 +11,24 @@ export function useConversation(
   conversationId: string,
   route: string,
 ): { state: Loaded<OpenConversation>; reload: () => void } {
-  const { state, reload } = useLoad(() => backend.openConversation(viewer, conversationId), [viewer.userId, conversationId], route);
+  // Each open counts one up, and leaving the screen does too: an open that lands after either is never shown.
+  const latest = useRef(0);
+  const { state, reload } = useLoad(
+    async () => {
+      const mine = ++latest.current;
+      const opened = await backend.openConversation(viewer, conversationId);
+      if (mine !== latest.current) opened.close();
+      return opened;
+    },
+    [viewer.userId, conversationId],
+    route,
+  );
+  useEffect(
+    () => () => {
+      latest.current += 1;
+    },
+    [],
+  );
   const conversation = state.status === "ready" ? state.data : null;
   useEffect(() => {
     if (!conversation) return;

@@ -196,11 +196,12 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
       return true;
     case "reaction": {
       if (!target || target.deleted) return false;
-      const who = target.reactions[body.emoji] ?? [];
+      const who = reactorsOf(target, body.emoji);
       const has = who.includes(origin.sender);
       if (has === body.on) return false;
       const next = body.on ? [...who, origin.sender] : who.filter((id) => id !== origin.sender);
-      if (next.length > 0) target.reactions[body.emoji] = next;
+      // Defined, not assigned: an emoji named `__proto__` would otherwise replace the prototype.
+      if (next.length > 0) Object.defineProperty(target.reactions, body.emoji, { value: next, enumerable: true, writable: true, configurable: true });
       else delete target.reactions[body.emoji];
       return true;
     }
@@ -242,6 +243,11 @@ export function markSent(file: ConversationFile, id: string, seq: number, at: st
 }
 
 /** The viewer's messages still to send, oldest first. A failed one waits for its own retry. */
+/** Who reacted with `emoji`; an emoji that names something every object inherits, such as `constructor`, has nobody. */
+export function reactorsOf(message: StoredMessage, emoji: string): string[] {
+  return Object.prototype.hasOwnProperty.call(message.reactions, emoji) ? (message.reactions[emoji] ?? []) : [];
+}
+
 export function unsent(file: ConversationFile): StoredMessage[] {
   return file.messages.filter((m) => m.seq === null && (m.status === "sending" || m.status === "waiting"));
 }
