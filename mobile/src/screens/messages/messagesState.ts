@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { AppState } from "react-native";
 
 import type { ChatPerson } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
@@ -15,26 +16,61 @@ export function markMessagesChanged(): void {
 const enabledFor = createStore<{ viewerId: string; on: boolean } | null>(null);
 let enabledAsked: string | null = null;
 
+function askEnabled(viewer: Viewer): void {
+  if (enabledAsked === viewer.userId) return;
+  enabledAsked = viewer.userId;
+  void backend.messagesEnabled(viewer).then(
+    (on) => {
+      // A read for someone signed in before is no longer anyone's answer.
+      if (enabledAsked === viewer.userId) enabledFor.set({ viewerId: viewer.userId, on });
+    },
+    () => {
+      // Asked again the next time a screen mounts.
+      if (enabledAsked === viewer.userId) enabledAsked = null;
+    },
+  );
+}
+
+// One listener for every screen using the setting, so a return to the front reads it once.
+let watching: { viewer: Viewer; users: number; stop: () => void } | null = null;
+
+function watchForeground(viewer: Viewer): () => void {
+  if (watching && watching.viewer.userId !== viewer.userId) {
+    watching.stop();
+    watching = null;
+  }
+  if (!watching) {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      // The answer shown stays until the new one arrives.
+      if (enabledAsked === viewer.userId) enabledAsked = null;
+      askEnabled(viewer);
+    });
+    watching = { viewer, users: 0, stop: () => subscription.remove() };
+  }
+  const mine = watching;
+  mine.users += 1;
+  return () => {
+    mine.users -= 1;
+    if (mine.users === 0 && watching === mine) {
+      mine.stop();
+      watching = null;
+    }
+  };
+}
+
 /**
  * Whether the church has Messages on. False until it is known, so a church
- * without Messages never sees the tab appear and go.
+ * without Messages never sees the tab appear and go. Read again each time the
+ * app comes back to the front, so a church admin's change shows without a restart.
  */
 export function useMessagesEnabled(viewer: Viewer | null): boolean {
   const known = useStore(enabledFor);
   const viewerId = viewer?.userId ?? null;
   useEffect(() => {
-    if (!viewer || enabledAsked === viewer.userId) return;
-    enabledAsked = viewer.userId;
-    void backend.messagesEnabled(viewer).then(
-      (on) => {
-        // A read for someone signed in before is no longer anyone's answer.
-        if (enabledAsked === viewer.userId) enabledFor.set({ viewerId: viewer.userId, on });
-      },
-      () => {
-        // Asked again the next time a screen mounts.
-        if (enabledAsked === viewer.userId) enabledAsked = null;
-      },
-    );
+    if (!viewer) return;
+    askEnabled(viewer);
+    return watchForeground(viewer);
   }, [viewer]);
   return known !== null && known.viewerId === viewerId && known.on;
 }
@@ -66,6 +102,8 @@ const NONE: ReadonlySet<string> = new Set();
 export function resetMessagesState(): void {
   enabledAsked = null;
   messageableAsked = null;
+  watching?.stop();
+  watching = null;
   enabledFor.set(null);
   messageableFor.set(null);
 }
