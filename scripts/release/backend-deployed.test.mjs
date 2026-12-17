@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BACKEND_JOB, backendCovers, backendResult } from "./backend-deployed.mjs";
+import { BACKEND_JOB, backendCovers, backendResult, lastBackendDeploy } from "./backend-deployed.mjs";
 
 describe("backendCovers", () => {
   const covers = (last) => backendCovers({ tag: "v1.2.0", last });
@@ -48,5 +48,42 @@ describe("backendResult", () => {
   it("names a job the deploy workflow has", () => {
     const workflow = readFileSync(".github/workflows/deploy-release.yml", "utf8");
     expect(workflow).toContain(`name: ${BACKEND_JOB}\n`);
+  });
+});
+
+describe("lastBackendDeploy", () => {
+  const run = (id, tag, part, updated) => ({
+    id,
+    display_title: `Deploy ${tag} (${part})`,
+    status: "completed",
+    updated_at: updated,
+  });
+  const backend = (conclusion, completed) => [{ name: BACKEND_JOB, conclusion, completed_at: completed }];
+  const fakeGithub = (runs, jobsById) => async (path) =>
+    path.includes("/jobs") ? { jobs: jobsById[/runs\/(\d+)\/jobs/.exec(path)[1]] ?? [] } : { workflow_runs: runs };
+
+  it("takes the backend job that finished last, not the run listed first", async () => {
+    // Run 1 is an older release re-run after run 2: listed second, finished last.
+    const github = fakeGithub(
+      [run(2, "v1.3.0", "everything", "2026-12-01T10:10:00Z"), run(1, "v1.2.0", "everything", "2026-12-02T09:10:00Z")],
+      { 1: backend("success", "2026-12-02T09:05:00Z"), 2: backend("success", "2026-12-01T10:05:00Z") },
+    );
+    expect(await lastBackendDeploy(github)).toEqual({ tag: "v1.2.0", result: "success" });
+  });
+
+  it("skips web-only runs and runs with no release tag", async () => {
+    const github = fakeGithub(
+      [
+        run(3, "v1.3.0", "web", "2026-12-03T10:00:00Z"),
+        { id: 4, display_title: "Deploy release", status: "completed", updated_at: "2026-12-03T11:00:00Z" },
+        run(2, "v1.2.0", "everything", "2026-12-01T10:10:00Z"),
+      ],
+      { 3: backend("skipped", null), 2: backend("success", "2026-12-01T10:05:00Z") },
+    );
+    expect(await lastBackendDeploy(github)).toEqual({ tag: "v1.2.0", result: "success" });
+  });
+
+  it("is null when no run deployed the backend", async () => {
+    expect(await lastBackendDeploy(fakeGithub([], {}))).toBeNull();
   });
 });

@@ -34,17 +34,26 @@ export function backendCovers({ tag, last }) {
   return { ok: true, reason: `Migrations and functions were deployed from ${last.tag}.` };
 }
 
-async function lastBackendDeploy(github) {
+/**
+ * The deploy run whose backend job finished last, as `{ tag, result }`, or
+ * null. A re-run keeps its place in the list, so list order is not enough.
+ */
+export async function lastBackendDeploy(github) {
   const listed = await github(`/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=100`);
-  // Listed newest first.
-  for (const run of listed.workflow_runs) {
-    const tag = tagOfRun(run.display_title);
-    if (!tag || run.status !== "completed") continue;
+  const runs = listed.workflow_runs
+    .filter((run) => run.status === "completed" && tagOfRun(run.display_title))
+    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  let last = null;
+  for (const run of runs) {
+    // A run that last changed before that job finished cannot hold a later one.
+    if (last && Date.parse(run.updated_at) < last.finishedAt) break;
     const { jobs } = await github(`/actions/runs/${run.id}/jobs?per_page=100`);
     const result = backendResult(jobs);
-    if (result) return { tag, result };
+    if (!result) continue;
+    const finishedAt = Date.parse(jobs.find((job) => job.name === BACKEND_JOB).completed_at);
+    if (!last || finishedAt > last.finishedAt) last = { tag: tagOfRun(run.display_title), result, finishedAt };
   }
-  return null;
+  return last && { tag: last.tag, result: last.result };
 }
 
 async function main() {
