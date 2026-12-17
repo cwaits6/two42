@@ -1,10 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 
 import type { OpenConversation } from "@/data/messages/types";
 import { useGroup } from "@/member/GroupContext";
 import { Conversation } from "@/screens/messages/Conversation";
 import { useConversation } from "@/screens/messages/useConversation";
 import { useStore } from "@/shared/store";
+import { colors } from "@/theme/tokens";
 import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
@@ -19,10 +21,19 @@ export default function ConversationScreen() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const toolbarIcon = useToolbarIcon();
+  const headerHeight = useHeaderHeight();
   const { state, reload } = useConversation(viewer, conversationId, "/g/[groupId]/messages/[id]");
   return (
     <>
-      <Stack.Screen options={{ title: "" }} />
+      {/* The list is drawn upside down, and the system's blur under a see-through header then covers all of it. */}
+      <Stack.Screen
+        options={{
+          title: "",
+          headerTransparent: false,
+          headerStyle: { backgroundColor: colors.paper },
+          scrollEdgeEffects: { top: "hidden", bottom: "hidden" },
+        }}
+      />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           hidden={state.status !== "ready"}
@@ -34,7 +45,7 @@ export default function ConversationScreen() {
       {state.status === "ready" ? (
         <>
           <Title conversation={state.data} />
-          <Conversation viewer={viewer} conversation={state.data} />
+          <Conversation viewer={viewer} conversation={state.data} headerHeight={headerHeight} />
         </>
       ) : (
         <Screen>

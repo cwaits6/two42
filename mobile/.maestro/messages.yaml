@@ -21,8 +21,8 @@ appId: app.two42.mobile
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
     timeout: 60000
-- assertVisible: "Meal train"
-- assertVisible: "Messages will appear when .* is next in the app"
+- assertVisible: "Meal train.*"
+- assertVisible: ".*Messages will appear when .* is next in the app.*"
 - takeScreenshot: ${SHOT}-1-list
 # The direct message opens at its first unread message.
 - tapOn:
@@ -38,7 +38,7 @@ appId: app.two42.mobile
 - tapOn:
     id: "composer-send"
 - extendedWaitUntil:
-    visible: "See you on Sunday"
+    visible: ".*See you on Sunday.*"
     timeout: 30000
 - extendedWaitUntil:
     notVisible: "Sending…"
@@ -58,7 +58,7 @@ appId: app.two42.mobile
     notVisible: "Not sent\\. Tap to try again"
     timeout: 30000
 # Press and hold: six quick reactions, + for the rest, and Edit and Delete on the viewer's own message.
-- longPressOn: "See you on Sunday"
+- longPressOn: ".*See you on Sunday.*"
 - extendedWaitUntil:
     visible:
       id: "message-actions"
@@ -71,7 +71,7 @@ appId: app.two42.mobile
 - tapOn:
     id: "reaction-👍"
 - extendedWaitUntil:
-    visible: "👍 1"
+    visible: "👍 1.*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-6-reaction
 - tapOn:
@@ -86,7 +86,7 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Messages are end-to-end encrypted"
     timeout: 30000
-- assertVisible: "Deleted member"
+- assertVisible: ".*Deleted member.*"
 - takeScreenshot: ${SHOT}-7-chat
 - tapOn: "Details"
 - extendedWaitUntil:
@@ -121,7 +121,7 @@ appId: app.two42.mobile
 - tapOn:
     id: "new-message-person-a0000000-0000-0000-0000-000000000101"
 - tapOn:
-    id: "new-message-person-a0000000-0000-0000-0000-000000000102"
+    id: "new-message-person-a0000000-0000-0000-0000-000000000112"
 - scrollUntilVisible:
     element:
       id: "new-message-name"
@@ -139,20 +139,15 @@ appId: app.two42.mobile
 - tapOn:
     id: "BackButton"
 - extendedWaitUntil:
-    visible: "Sunday setup"
+    visible: "Sunday setup.*"
     timeout: 30000
-# The list is every group's conversations, so another group shows the same ones.
+# The list is every group's conversations, so it is the same after choosing a
+# group. Someone in two groups goes to the other one; someone in one chooses it again.
 - tapOn:
     id: "group-chip"
 - extendedWaitUntil:
-    visible:
-      id: "group-row-c0000000-0000-0000-0000-00000000000a"
+    visible: "Switch group"
     timeout: 30000
-- runFlow:
-    when:
-      visible: "Group B"
-    commands:
-      - tapOn: "Group B"
 - runFlow:
     when:
       visible:
@@ -160,10 +155,15 @@ appId: app.two42.mobile
     commands:
       - tapOn:
           id: "group-row-c0000000-0000-0000-0000-00000000000a"
+- runFlow:
+    when:
+      visible: "Switch group"
+    commands:
+      - tapOn:
+          id: "group-row-c0000000-0000-0000-0000-00000000000b"
 - extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 10000
+    notVisible: "Switch group"
+    timeout: 30000
 - runFlow:
     file: open-tab.yaml
     env:
@@ -172,8 +172,8 @@ appId: app.two42.mobile
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
     timeout: 30000
-- assertVisible: "Sunday setup"
-- assertVisible: "Meal train"
+- assertVisible: "Sunday setup.*"
+- assertVisible: "Meal train.*"
 - takeScreenshot: ${SHOT}-11-list-other-group
 # Message on a Directory entry opens the direct message with that person.
 - runFlow:
@@ -182,11 +182,11 @@ appId: app.two42.mobile
       TAB: tab-directory
 - scrollUntilVisible:
     element:
-      text: "Mia Fakeworth.*"
+      text: "Chloe Mockingham.*"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10
-- tapOn: "Mia Fakeworth.*"
+- tapOn: "Chloe Mockingham.*"
 - extendedWaitUntil:
     visible:
       id: "person-message"

@@ -19,8 +19,6 @@ import { MessageBubble } from "./MessageBubble";
 import { personById } from "./people";
 import { buildTimeline, timeLabel } from "./timeline";
 
-// The system's navigation bar, which content scrolls under; an upside-down list takes no automatic inset for it.
-const HEADER_BAR = 44;
 const AT_END_OFFSET = 40;
 
 /** "Typing…" in a direct message; the first names in a chat. */
@@ -55,7 +53,16 @@ function TopLines({ view }: { view: ConversationView }) {
   );
 }
 
-export function Conversation({ viewer, conversation }: { viewer: Viewer; conversation: OpenConversation }) {
+export function Conversation({
+  viewer,
+  conversation,
+  headerHeight = 0,
+}: {
+  viewer: Viewer;
+  conversation: OpenConversation;
+  /** The page starts under a solid header, and the keyboard is avoided from the window's top. */
+  headerHeight?: number;
+}) {
   const view = useStore(conversation);
   const insets = useSafeAreaInsets();
   const list = useRef<FlatListInstance>(null);
@@ -150,7 +157,11 @@ export function Conversation({ viewer, conversation }: { viewer: Viewer; convers
   const typing = typingLine(view);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={pageStyles.page}>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={headerHeight}
+      style={pageStyles.page}
+    >
       <FlatList
         ref={list}
         inverted
@@ -185,7 +196,7 @@ export function Conversation({ viewer, conversation }: { viewer: Viewer; convers
           ) : undefined
         }
         ListFooterComponent={
-          <View style={{ paddingTop: insets.top + HEADER_BAR }}>{view.hasOlder ? null : <TopLines view={view} />}</View>
+view.hasOlder ? undefined : <TopLines view={view} />
         }
         renderItem={({ item }) => {
           if (item.kind === "day") {
@@ -248,7 +259,8 @@ export function Conversation({ viewer, conversation }: { viewer: Viewer; convers
         viewerId={viewer.userId}
         busy={reacting}
         onReact={async (emoji) => {
-          const result = await react(held!.id, emoji);
+          if (!heldId) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
+          const result = await react(heldId, emoji);
           if (result.ok) setHeldId(null);
           return result;
         }}
