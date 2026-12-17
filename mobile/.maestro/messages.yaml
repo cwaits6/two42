@@ -185,7 +185,9 @@ appId: app.two42.mobile
       text: "Chloe Mockingham.*"
     direction: DOWN
     timeout: 60000
-    visibilityPercentage: 10
+    # Fully in view and centred, so the tap can't land on the tab bar floating over the list's end.
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn: "Chloe Mockingham.*"
 - extendedWaitUntil:
     visible:
