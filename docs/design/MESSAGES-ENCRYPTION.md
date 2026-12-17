@@ -114,8 +114,10 @@ TypeScript wrapper frames each request. The calls are the ones the app needs
 and no others: create this device's credential and key packages, read the
 credential's public key for the server's row of the device, create a
 group, stage an add or a removal and then merge or clear it, join from a
-welcome, encrypt, open a message or apply a commit, list a group's members,
-make the key of a device's store, and open or close a device.
+welcome, encrypt, open a message or apply a commit, forget the text of
+messages the app has saved, read the identity in a key package, list a
+group's members, make the key of a device's store, and open or close a
+device.
 
 No cryptography is written here. Every key, signature, encryption and check
 is OpenMLS's, through its `openmls_rust_crypto` provider, and the encryption
@@ -179,6 +181,14 @@ decided" says where.
   it is rolled back, it opens again), and every other call, a send above all,
   fails as `storage`, so no ciphertext leaves under a message key that could
   be handed out again.
+- **An opened message is kept until the app has saved it.** Opening a
+  message uses up its key, so the module writes what it opened to into the
+  store in the same transaction, and the same bytes return it again, after a
+  restart too, until the app calls `forgetOpened` for the group once the text
+  is in its own file. An app stopped between the two opens the same rows
+  again and loses nothing. The text sits in the encrypted store meanwhile,
+  overwritten when it is deleted, and goes with the store at sign-out. A
+  commit is applied at once and nothing of it is kept.
 - **This device only.** The key is stored as
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`: readable after the phone's first
   unlock, so a push can be opened while it is locked, and never copied by a
@@ -595,6 +605,26 @@ in a group id is random, so a phone that created a group and lost the race
 for the conversation's first commit, or was closed before it heard the
 answer, finds the same group again and can let it go.
 
+**Who sent it.** MLS proves a message came from a member of the group, and
+the member's credential names a person and a device; but each phone writes
+its own credential, so a member could make one naming someone else. Before a
+message is shown, the phone checks the credential against the server: the
+device it names has to be the one the server stored the row for, and the
+person it names has to be the one the server registered that device to.
+`conversation_devices()` lists, to someone who can read the conversation,
+the devices of everyone who reads it now and every device that has stored a
+row in it, each with its person. The phone keeps that list in the
+conversation's file and reads it again only when a page holds a device it
+doesn't list, once per catch-up, and after a commit, which could let in a
+device the list doesn't name yet. A message that fails the check, or whose
+device is still unknown after that read, is hidden like one that would not
+open. A device the server later removes stays in the phone's list as gone:
+its earlier messages, whose rows the server no longer ties to a device,
+still show, and nothing new is accepted from it. The phone also checks a
+message naming the viewer against the viewer's own devices, and checks the
+identity in each key package it claims before adding it: it has to name the
+person and the device the package was claimed for.
+
 **The first commit.** A conversation has no MLS group until someone has a
 message to send and another person in it has a registered device. Until
 then the sender's phone holds the message, shown as "Waiting for <first
@@ -603,8 +633,26 @@ after the other phone has registered. When two phones commit first at once,
 the server keeps one; the other clears its staged commit, joins from the
 welcome the winner sent it and sends what it was holding.
 
+**A commit whose answer is lost.** The phone saves a commit's request before
+it sends it. With no answer, the commit stays staged; a catch-up merges it
+when the server hands it back and drops it for another device's commit. When
+a catch-up finds neither, the phone sends the same request again rather than
+clearing it, because a first copy can still land after that read: the server
+takes one commit for an epoch, so the same bytes are stored once, or refused
+because the epoch moved, and the next catch-up shows which commit won. Only
+a refusal that the unchanged request would always get clears it.
+
+**Changing a message whose send had no answer.** A message the phone handed
+to the server without hearing back may be stored. Before it is edited or
+deleted, a catch-up looks for it by id, since the server hands a phone's own
+rows back; found, the change is sent like any other, and not found, the
+person is asked to try again. Tapping Not sent sends it again under its id,
+which the server stores once. Only a message never handed to the server is
+changed on the phone alone.
+
 **Opened messages.** The module opens a message once, so the phone keeps
-what it has opened: one JSON file per conversation under
+what it has opened (the module holds the text only until this file is
+saved): one JSON file per conversation under
 `Application Support/messages/<profile id>/`, beside the device's encrypted
 store. The folder is left out of iCloud and computer backups and protected
 by iOS Data Protection until the first unlock after a restart; the app adds
@@ -616,13 +664,13 @@ such folder yet, so Messages does not open there.
 
 **Known limits of the first version.**
 
-- The phone trusts the sender's identity inside the group; it does not yet
-  check it against the server's row of the device. Item 1 below covers it.
-- A page of up to 25 fetched messages is saved to the file after the page
-  is opened. If the app is killed between the two, those messages cannot be
-  opened again and are missing on that phone.
-- If the answer to a commit is lost and the server did store it, the phone
-  cannot tell and clears it; that device then has to be added again.
+- The sender check needs the server's list of devices for the
+  conversation. A message whose device the server removed before this phone
+  ever read the list, such as one sent just before an account was deleted,
+  has no device to check against, and is hidden.
+- The server's own row of who sent a message is the one this phone checks
+  against, so a server that lies about it is not caught. Item 1 below covers
+  what a phone could check without it.
 - A chat's name reaches a person added later only with the next commit that
   adds someone. Nothing in the app adds a person to a chat yet.
 
