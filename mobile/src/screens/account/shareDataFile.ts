@@ -15,12 +15,12 @@ let exports = 0;
  * The file holds the member's own data, so neither its contents nor its path is logged.
  * Each export gets its own folder, so one export can't overwrite or remove the file another is sharing.
  */
-export async function shareDataFile(json: string): Promise<boolean> {
+export async function shareDataFile(json: string, fileName: string = DATA_FILE_NAME): Promise<boolean> {
   exports += 1;
   const folder = new Directory(Paths.cache, `data-export-${Date.now()}-${exports}`);
   try {
     folder.create();
-    const file = new File(folder, DATA_FILE_NAME);
+    const file = new File(folder, fileName);
     file.create();
     await file.write(json);
     await Share.share({ url: file.uri });

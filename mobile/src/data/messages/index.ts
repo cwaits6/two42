@@ -7,6 +7,7 @@ import { createStore } from "@/shared/store";
 import { NAME_MAX, TEXT_MAX, type Body } from "./content";
 import { openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./device";
 import { createEngine, type Engine } from "./engine";
+import { messagesExport } from "./export";
 import { createMessageFiles, type Folder, type MessageFiles } from "./files";
 import { MESSAGES_ROUTE, type Listed, type MessagesServer } from "./server";
 import { firstUnreadId, newest, reactorsOf, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
@@ -31,6 +32,8 @@ export const SYNC_AT_ONCE = 4;
 const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
 const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
 const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
+const NOT_EXPORTED = "Couldn’t export your messages. Check your connection and try again.";
+const no = (message: string) => ({ ok: false as const, message });
 
 /** Whether the app is in front, and a word when that changes. */
 export type Foreground = { active(): boolean; listen(onChange: (active: boolean) => void): () => void };
@@ -565,6 +568,44 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       });
       forgetting.set(profileId, tracked);
       return run;
+    },
+
+    async exportMessages(viewer) {
+      const s = await setUp(viewer);
+      if (!s) return no(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
+      try {
+        const rows = await list(s, "export");
+        const sources = [];
+        for (const row of rows) {
+          const file = await s.engine.file(row.id, row.kind);
+          const people = await others(s, row.id, [
+            ...new Set(file.messages.flatMap((m) => [m.sender, ...m.mentions, ...Object.values(m.reactions).flat()])),
+          ]);
+          if (session !== s) return no(NOT_EXPORTED);
+          if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
+          sources.push({
+            kind: row.kind,
+            title: titleOf(row.kind, file.name, people),
+            people: people.map((p) => p.id),
+            messages: file.messages.map((m) => ({
+              sender: m.sender,
+              text: m.text,
+              mentions: m.mentions,
+              at: m.at,
+              edited: m.edited,
+              deleted: m.deleted,
+              sent: m.status === "sent",
+              reactions: Object.entries(m.reactions).map(([emoji, by]) => ({ emoji, by })),
+            })),
+            joinedLate: file.joinedLate,
+            unopened: file.unopened,
+          });
+        }
+        const nameOf = (id: string) => (id === s.profileId ? "You" : (names.get(id)?.name ?? NAME_UNAVAILABLE));
+        return { ok: true, json: messagesExport(sources, nameOf, now().toISOString()) };
+      } catch {
+        return no(NOT_EXPORTED);
+      }
     },
   };
 }

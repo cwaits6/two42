@@ -134,4 +134,11 @@ export type MessagesBackend = {
   watchMessages(viewer: Viewer, onChange: () => void): () => void;
   /** Deletes every message and key this phone holds for the person: on sign-out and with the account. */
   forgetMessages(profileId: string): Promise<void>;
+  /**
+   * The viewer's conversations as this phone holds them, opened, as a JSON file.
+   * Reads the list and names from the server but sends it nothing.
+   */
+  exportMessages(viewer: Viewer): Promise<Exported>;
 };
+
+export type Exported = { ok: true; json: string } | { ok: false; message: string };

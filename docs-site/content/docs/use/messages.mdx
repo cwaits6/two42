@@ -6,6 +6,7 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
   - "mobile/src/screens/messages/**"
   - "mobile/src/data/messages/**"
+  - "mobile/src/app/(member)/profile/export-messages.tsx"
   - "mobile/src/screens/PersonDetail.tsx"
   - "mobile/modules/two42-files/**"
   - "mobile/src/push/**"
@@ -101,5 +102,19 @@ To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The c
 Opened messages are kept on your phone, protected by the phone's own encryption, and left out of iCloud and computer backups. The server can't give them back: a message can be opened once, by the phones that were in the conversation when it was sent.
 
 They are deleted from the phone when you sign out, when you leave a chat and when you delete your account. Signing in again, or on a new phone, starts with no earlier messages.
+
+On the server, messages stay encrypted until someone deletes them; no nightly job deletes them. A group's chat or a team's chat is deleted with its group or team. Deleting a message takes it off the phones in the conversation, but its encrypted copy stays on the server.
+
+## Export your messages
+
+1. Open the profile menu and tap **Settings**.
+2. Under **Messages**, tap **Export my messages**.
+3. Tap **Export my messages**, then choose where to save or send the file from the share sheet.
+
+Your phone opens your direct messages and chats itself and saves them to `my-two42-messages.json`: who said what and when, edits, mentions and reactions. Someone whose account was deleted shows as **Deleted member**. Deleted messages and photos aren't included, and neither is anything your phone can't open, such as messages sent before it joined a conversation; the file says so for each conversation.
+
+The file is never sent to two42. It goes only where you share it. **Messages** shows in **Settings** only while your church has Messages turned on.
+
+The website's [Download my data](/docs/use/settings#download-your-data) lists the conversations you're in, but not what was said: two42 can't read your messages.
 
 See [iPhone app](/docs/run/iphone-app).

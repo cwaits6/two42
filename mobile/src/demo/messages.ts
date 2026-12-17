@@ -9,6 +9,7 @@ import {
   type MessagesBackend,
   type OpenConversation,
 } from "@/data/messages/types";
+import { messagesExport } from "@/data/messages/export";
 import type { Viewer } from "@/data/types";
 import { displayName, type NameParts } from "@/shared/names";
 import type { ReactionInUse } from "@/shared/reactionUsage";
@@ -550,6 +551,28 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       if (!w) return;
       for (const c of w.conversations) for (const handle of c.open) for (const timer of handle.timers) timer.cancel();
       worlds.delete(profileId);
+    },
+    async exportMessages(viewer) {
+      const me = viewer.userId;
+      const sources = worldOf(me).conversations.map((c) => ({
+        kind: c.kind,
+        title: row(c, me).title,
+        people: c.people,
+        messages: c.messages.map((m) => ({
+          sender: m.senderId,
+          text: m.text,
+          mentions: m.mentions,
+          at: m.at,
+          edited: m.edited,
+          deleted: m.deleted,
+          sent: m.status === "sent",
+          reactions: m.reactions,
+        })),
+        joinedLate: false,
+        unopened: 0,
+      }));
+      const nameOf = (id: string) => (id === me ? "You" : person(id).name);
+      return { ok: true, json: messagesExport(sources, nameOf, new Date(now()).toISOString()) };
     },
   };
 }

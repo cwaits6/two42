@@ -14,6 +14,7 @@ sources:
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/app/(member)/profile/feedback.tsx"
   - "mobile/src/screens/account/**"
+  - "mobile/src/app/(member)/profile/export-messages.tsx"
 ---
 
 ## Open Settings
@@ -87,13 +88,15 @@ Your feedback goes to your church's church admins, with your name on it. You can
 
 Under **Your data**, select **Download my data**. Your browser saves a file named `my-two42-data.json`.
 
-The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, and the message you sent with your request for access.
+The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.
+
+Messages are encrypted on the phones in each conversation, and two42 can't read them, so the file lists your conversations but not what was said, and says why. For a group's or team's chat it names the group or team only while you're still in the group. To keep what was said, use **Export my messages** in the iPhone app; see [Export your messages](/docs/use/messages#export-your-messages).
 
 For a group you've left, the file keeps what you wrote and answered, with its dates, but not what belonged to the group: an event's title and start time, an announcement's title, a Supper club rotation's title, a supper's date, or the name of the group, a team or a fund and its description.
 
 Your profile in the file includes your title, suffix and gender. A child's grade is saved there as the year they finish 12th grade, which is how two42 works out the grade each year.
 
-It doesn't include your photo, prayers you responded to, funds you're second on, requests to join a group, your teacher listing, your calendar links, or anything you added for a group, such as events and announcements.
+It doesn't include your photo, prayers you responded to, funds you're second on, requests to join a group, your teacher listing, your calendar links, anything you added for a group, such as events and announcements, or what was said in Messages.
 
 ## Delete your account
 
@@ -111,6 +114,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Set
 - **Settings** has **Change password** and **Change email**, with the same steps.
 - **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.
 - **Download my data** builds `my-two42-data.json` and opens the iPhone's share sheet, to save it to Files or send it on.
+- **Messages** has **Export my messages**, while your church has Messages turned on. Your phone opens your conversations and saves them to `my-two42-messages.json`, which it never sends to two42. See [Export your messages](/docs/use/messages#export-your-messages).
 - **Appearance** has the same **System**, **Light** and **Dark** choices. The app keeps its own choice, separate from the website's.
 - There is no **Text size**; the app follows the iPhone's own text size.
 

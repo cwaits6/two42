@@ -12,6 +12,7 @@ import {
 } from "@/auth/account";
 import { useViewer } from "@/member/MemberContext";
 import { settingsNotice } from "@/screens/account/settingsNotice";
+import { useMessagesEnabled } from "@/screens/messages/messagesState";
 import { shareDataFile } from "@/screens/account/shareDataFile";
 import { account, backend, session } from "@/services";
 import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
@@ -45,6 +46,7 @@ export default function Settings() {
   const [downloading, setDownloading] = useState(false);
   const [dataFailure, setDataFailure] = useState<string | null>(null);
   const downloadRunning = useRef(false);
+  const messagesOn = useMessagesEnabled(viewer);
 
   useFocusEffect(
     useCallback(() => {
@@ -161,6 +163,25 @@ export default function Settings() {
                 onPress={() => {
                   setDone(null);
                   router.push("/profile/feedback" as Href);
+                }}
+              />
+            </AdaptiveRow>
+          </Card>
+        ) : null}
+        {messagesOn && viewer.role !== "pending" ? (
+          <Card style={styles.card} testID="messages-settings">
+            <Text variant="heading">Messages</Text>
+            <Text variant="body" color={colors.subtle}>
+              Save the conversations this phone can open to a file. Your phone opens them itself, and the file goes only where you share it.
+            </Text>
+            <AdaptiveRow style={styles.actions}>
+              <Button
+                kind="secondary"
+                label="Export my messages"
+                testID="open-export-messages"
+                onPress={() => {
+                  setDone(null);
+                  router.push("/profile/export-messages" as Href);
                 }}
               />
             </AdaptiveRow>

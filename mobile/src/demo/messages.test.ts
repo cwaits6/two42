@@ -60,6 +60,17 @@ afterEach(() => {
 });
 
 describe("the demo Messages backend", () => {
+  it("exports every demo conversation, with the deleted member named as one", async () => {
+    const { backend } = setup();
+    const result = await backend.exportMessages(viewer);
+    if (!result.ok) throw new Error(result.message);
+    const file = JSON.parse(result.json);
+    expect(file.conversations).toHaveLength(Object.keys(DEMO_CONVERSATIONS).length);
+    expect(file.conversations.map((c: { title: string }) => c.title)).toContain(DEMO_CHAT_NAME);
+    expect(result.json).toContain(DELETED_MEMBER);
+    expect(result.json).not.toContain(DEMO_DELETED_MEMBER);
+  });
+
   it("has Messages on, and off once the church's switch is off", async () => {
     const { backend } = setup();
     await expect(backend.messagesEnabled(viewer)).resolves.toBe(true);

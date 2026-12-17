@@ -52,6 +52,7 @@ jest.mock("@/services", () => ({
     exportOwnData: jest.fn(),
     deletionReview: jest.fn(),
     deleteOwnAccount: jest.fn(),
+    messagesEnabled: jest.fn(async () => false),
   },
   session: {
     forgetHere: jest.fn(async () => undefined),
