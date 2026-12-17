@@ -139,7 +139,7 @@ function GroupHome() {
   };
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);
   const openAnnouncements = () => router.push(`${base}/announcements` as Href);
-  const openPrayer = () => router.navigate(`${base}/prayer` as Href);
+  const openPrayer = () => router.push(`${base}/group/prayer` as Href, { withAnchor: true });
   // Adding an event or an announcement stays on the web until the app has its own forms.
   const addEvent = () => void openWeb(`${base}/calendar/new`);
   const addAnnouncement = () => void openWeb(`${base}/announcements/new`);
@@ -227,7 +227,7 @@ function GroupHome() {
                     onTogglePraying={() => {
                       if (home.prayer) void praying.toggle(home.prayer);
                     }}
-                    onPress={() => router.navigate(`${base}/prayer/${home.prayer?.id}` as Href)}
+                    onPress={() => router.push(`${base}/group/prayer/${home.prayer?.id}` as Href, { withAnchor: true })}
                   />
                 ) : null}
               </>

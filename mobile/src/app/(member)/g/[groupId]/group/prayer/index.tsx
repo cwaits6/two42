@@ -6,7 +6,6 @@ import { useGroup } from "@/member/GroupContext";
 import { PrayerActions } from "@/screens/PrayerActions";
 import { PrayerCard } from "@/screens/PrayerCard";
 import { PrayerDetail } from "@/screens/PrayerDetail";
-import { TabHeader } from "@/screens/TabHeader";
 import { commentPoster } from "@/screens/commentPoster";
 import { matchesPrayerSearch } from "@/screens/prayerRules";
 import { usePrayerActions } from "@/screens/usePrayerActions";
@@ -45,14 +44,14 @@ export default function Prayer() {
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
-    "/g/[groupId]/prayer",
+    "/g/[groupId]/group/prayer",
   );
   const rows = state.status === "ready" ? state.data.requests : [];
   const comments = state.status === "ready" ? state.data.comments : null;
   const praying = usePraying(viewer, (change) => updateData((board) => ({ ...board, requests: change(board.requests) })));
   const addComment = commentPoster(viewer, group.groupId, updateData);
   const actions = usePrayerActions(group.groupId, updateData);
-  const selection = useSelection<string>((id) => `/g/${group.groupId}/prayer/${id}` as Href);
+  const selection = useSelection<string>((id) => `/g/${group.groupId}/group/prayer/${id}` as Href);
 
   // Coming back from Add request or a request's page shows what changed there.
   const seen = useRef(false);
@@ -77,7 +76,7 @@ export default function Prayer() {
 
   return (
     <>
-      <TabHeader title="Prayer" />
+      <Stack.Screen options={{ title: "Prayer" }} />
       <Stack.SearchBar
         placeholder="Search requests…"
         hideWhenScrolling={false}
@@ -91,7 +90,7 @@ export default function Prayer() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Add a prayer request"
-          onPress={() => router.push(`/g/${group.groupId}/prayer/new` as Href)}
+          onPress={() => router.push(`/g/${group.groupId}/group/prayer/new` as Href)}
           style={({ pressed }) => [cardStyles.card, styles.composer, adaptiveRowStyle(stacked), pressed && cardStyles.pressed]}
           testID="prayer-add"
         >

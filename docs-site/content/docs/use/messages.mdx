@@ -1,0 +1,102 @@
+---
+title: Messages
+description: Send direct messages and start chats with people in your groups, in the iPhone app. Messages are end-to-end encrypted.
+sources:
+  - "mobile/src/app/(member)/g/[groupId]/messages/**"
+  - "mobile/src/app/(member)/g/[groupId]/_layout.tsx"
+  - "mobile/src/screens/messages/**"
+  - "mobile/src/data/messages/**"
+  - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/modules/two42-files/**"
+---
+
+Messages is in the two42 iPhone app, which is in testing with a closed group through TestFlight. A church admin turns **Messages** on in **Church settings** on the web; until then the app has no **Messages** tab and no **Message** button. See [Church admin pages](/docs/administer/church-admin).
+
+## What end-to-end encrypted means
+
+Only the phones of the people in a conversation can read what is sent in it. Your phone encrypts each message before it leaves, and each recipient's phone opens it. two42's servers store and deliver it scrambled, and two42, your church and its church admins cannot read it. That covers the text, reactions, edits, mentions, a chat's name, and whether you have seen a message or are typing.
+
+Some things stay visible to the server, because it has to deliver messages: who is in a conversation, which phone sent something, when it was sent and how large it was.
+
+The line "Messages are end-to-end encrypted" appears once, at the top of each conversation.
+
+## Open Messages
+
+Tap **Messages** at the bottom. The first time, the app sets this phone up for Messages; it takes a moment and asks you nothing.
+
+The list shows every direct message and chat you are in, from all of your groups, newest first. It stays the same when you switch groups. Each row shows the newest message and how many you haven't read.
+
+## Send a direct message
+
+A direct message is between you and one other person. You can message anyone who has an account and shares a group with you.
+
+1. Tap **New message**, the button at the top of **Messages**.
+2. Find the person and tap their name.
+3. Tap **Start**.
+4. Type your message and tap **Send**.
+
+You can also open a person in the **Directory** and tap **Message**. There is one direct message for each pair of people, so this opens the one you already have.
+
+## Start a chat
+
+A chat is a conversation between several people, with a name.
+
+1. Tap **New message**.
+2. Tap each person to add. A check mark shows who is chosen.
+3. Type a **Chat name**.
+4. Tap **Start**.
+
+A chat can hold up to 100 people.
+
+## When the other person hasn't opened Messages yet
+
+Someone's phone can only read messages sent after it has opened Messages once. You can still write to them:
+
+- Your message stays on your phone and reads **Waiting for** their first name **to open Messages**.
+- It is sent the first time your app is open after their phone has opened Messages.
+- Until then they see the conversation in their list with "Messages will appear when" your first name "is next in the app".
+
+Someone added to a chat later, or a second phone you sign in on, shows only what was sent after it joined, under the line "Messages before you joined aren't shown".
+
+## Read and reply
+
+A conversation opens at the first message you haven't read. Scroll up to load older messages, which are kept on your phone. A line shows each new day, and a time shows after a gap of 15 minutes.
+
+- **Sending…** shows under a message on its way.
+- **Not sent. Tap to try again** shows when a message didn’t reach the server, for example with no connection. Tap it to send the message again. It is sent once. Messages you write after it wait as Not sent too, and go with it, in the order you wrote them.
+- **Seen** shows under your newest message the other person has read, in a direct message.
+- **Typing…** shows while someone is writing.
+- New messages arrive while the app is open. When you come back to the app, it catches up.
+
+## Mention someone
+
+Type **@** and the start of a name, then tap the person. Their name shows in bold in the message. You can mention anyone in the conversation.
+
+## React to a message
+
+Press and hold a message. A row of six emoji appears, with **+** for every other emoji. Tap one to react; tap it again to take your reaction back. The row starts as ❤️ 👍 😂 🙏 😮 😢 and becomes the six you use most. That count stays on your phone.
+
+## Edit or delete your message
+
+Press and hold your own message.
+
+- **Edit** puts the text back in the box. Change it and tap **Send**. The message then reads **Edited**.
+- **Delete**, then **Delete** again to confirm. Everyone in the conversation sees "Message deleted" in its place.
+
+You can't edit or delete someone else's message.
+
+If a message shows **Not sent** and your phone can't yet tell whether it reached the server, editing or deleting it says "Couldn’t save. Check your connection and try again." Tap the message to send it, then edit or delete it.
+
+## See who is in a chat, or leave it
+
+Tap the button at the top of a conversation to see its people. Someone whose account has been deleted shows as **Deleted member**; their messages stay.
+
+To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The chat's messages are deleted from your phone and you get no more of them. You can't leave a direct message.
+
+## Where your messages are kept
+
+Opened messages are kept on your phone, protected by the phone's own encryption, and left out of iCloud and computer backups. The server can't give them back: a message can be opened once, by the phones that were in the conversation when it was sent.
+
+They are deleted from the phone when you sign out, when you leave a chat and when you delete your account. Signing in again, or on a new phone, starts with no earlier messages.
+
+See [iPhone app](/docs/run/iphone-app).

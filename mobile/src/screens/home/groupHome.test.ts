@@ -592,7 +592,7 @@ describe("New in the group", () => {
     });
     expect(Object.fromEntries(result.map((t) => [t.kind, t.open]))).toEqual({
       announcement: { app: "/g/g1/announcements/a" },
-      prayer: { app: "/g/g1/prayer" },
+      prayer: { app: "/g/g1/group/prayer", anchored: true },
       lesson: { web: "/g/g1/lectures/l" },
     });
   });

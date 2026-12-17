@@ -62,6 +62,23 @@ fn message_bytes(message: &MlsMessageOut) -> Outcome<Vec<u8>> {
     message.tls_serialize_detached().map_err(|_| Failure::Mls)
 }
 
+/// The identity in a key package's credential, once its signature checks
+/// out: who a device that claims the package will be adding.
+pub fn key_package_identity(bytes: &[u8]) -> Outcome<Vec<u8>> {
+    let message =
+        MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| Failure::InvalidKeyPackage)?;
+    let MlsMessageBodyIn::KeyPackage(key_package) = message.extract() else {
+        return Err(Failure::InvalidKeyPackage);
+    };
+    let key_package = key_package
+        .validate(&RustCrypto::default(), ProtocolVersion::Mls10)
+        .map_err(|_| Failure::InvalidKeyPackage)?;
+    if key_package.ciphersuite() != CIPHERSUITE {
+        return Err(Failure::InvalidKeyPackage);
+    }
+    identity_of(key_package.leaf_node().credential())
+}
+
 /// A key for a new store, from the same random source OpenMLS draws on.
 pub fn create_store_key() -> Outcome<Vec<u8>> {
     RustCrypto::default()
@@ -220,6 +237,12 @@ impl Device {
             }
         }
         result
+    }
+
+    /// The public half of the key this device signs with: what its
+    /// credential carries in every group, and nothing secret.
+    pub fn public_key(&self) -> Vec<u8> {
+        self.signer.to_public_vec()
     }
 
     fn credential_with_key(&self) -> CredentialWithKey {
@@ -472,15 +495,23 @@ impl Device {
         message_bytes(&message)
     }
 
+    /// A message opens once, since opening it uses up its key, and a commit
+    /// applies once. What either came to is kept in the same transaction, and
+    /// the same bytes return it again until `forget_opened`: an app stopped
+    /// before it saved the result loses nothing.
     pub fn process_message(&mut self, group_id: &[u8], message: &[u8]) -> Outcome<Opened> {
         let bytes = message;
+        let provider = self.store.provider(&self.crypto);
+        let message_digest = digest(&provider, bytes)?;
+        if let Some(opened) = self.store.opened(group_id, &message_digest)? {
+            return Ok(opened);
+        }
         let message =
             MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| Failure::InvalidMessage)?;
         let protocol_message = message
             .try_into_protocol_message()
             .map_err(|_| Failure::InvalidMessage)?;
         let is_commit = protocol_message.content_type() == ContentType::Commit;
-        let provider = self.store.provider(&self.crypto);
         let group = loaded(&mut self.groups, &provider, group_id)?;
         let processed = group
             .process_message(&provider, protocol_message)
@@ -545,7 +576,7 @@ impl Device {
                 (kind::OWN, Vec::new())
             }
         };
-        Ok(Opened {
+        let opened = Opened {
             kind,
             epoch: group.epoch().as_u64(),
             sender_identity: if kind == kind::OWN {
@@ -554,7 +585,14 @@ impl Device {
                 sender_identity
             },
             plaintext,
-        })
+        };
+        self.store.set_opened(group_id, &message_digest, &opened)?;
+        Ok(opened)
+    }
+
+    /// Drops what the group's messages opened to, once the app has saved it.
+    pub fn forget_opened(&mut self, group_id: &[u8]) -> Outcome<()> {
+        self.store.forget_opened(group_id)
     }
 
     pub fn group_members(&mut self, group_id: &[u8]) -> Outcome<Vec<Vec<u8>>> {

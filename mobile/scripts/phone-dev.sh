@@ -118,7 +118,7 @@ sync_migrations() {
 
 start_db() {
   say "Starting the throwaway database (first start takes a few minutes)"
-  supabase_cli start -x realtime,imgproxy,studio,edge-runtime,logflare,vector,supavisor >/dev/null
+  supabase_cli start -x imgproxy,studio,edge-runtime,logflare,vector,supavisor >/dev/null
 }
 
 stop_db() { supabase_cli stop --no-backup >/dev/null 2>&1 || true; }

@@ -5,6 +5,7 @@ import {
   clearPendingCommit,
   createDevice,
   createStoreKey,
+  devicePublicKey,
   mergePendingCommit,
   MlsError,
   openDevice,
@@ -80,6 +81,15 @@ describe("a device's store", () => {
     replyWith(uint32(5));
     expect(await openDevice({ path: "/data/mls.store", key })).toBe(5);
     expect(sent()).toEqual({ op: 2, fields: [bytes("/data/mls.store"), key] });
+  });
+});
+
+describe("a device's public key", () => {
+  it("is asked for by the device alone", async () => {
+    const key = new Uint8Array(32).fill(5);
+    replyWith(key);
+    expect(await devicePublicKey(device)).toEqual(key);
+    expect(sent()).toEqual({ op: 16, fields: [uint32(7)] });
   });
 });
 

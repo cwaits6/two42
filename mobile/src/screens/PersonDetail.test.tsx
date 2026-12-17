@@ -241,3 +241,17 @@ describe("a household's entry", () => {
     expect(screen.queryByText(/Address —/)).toBeNull();
   });
 });
+
+describe("Message on a person's entry", () => {
+  it("shows Message when the entry is given something to start", async () => {
+    const onMessage = jest.fn();
+    await render(<PersonDetail person={olivia} household={null} viewerId="henry" controls={null} onMessage={onMessage} />);
+    await fireEvent.press(screen.getByTestId("person-message"));
+    expect(onMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no Message button otherwise", async () => {
+    await render(<PersonDetail person={olivia} household={null} viewerId="henry" controls={null} />);
+    expect(screen.queryByTestId("person-message")).toBeNull();
+  });
+});

@@ -1,0 +1,153 @@
+import { render, renderHook, screen, waitFor } from "@testing-library/react-native";
+
+import GroupTabs from "@/app/(member)/g/[groupId]/_layout";
+import type { ChatPerson } from "@/data/messages/types";
+import type { GroupMembership, Viewer } from "@/data/types";
+import { GroupContext } from "@/member/GroupContext";
+import { backend } from "@/services";
+
+import { resetMessagesState } from "./messagesState";
+import { useMessagePerson } from "./useMessagePerson";
+
+const mockNavigate = jest.fn();
+let mockSegments: string[] = ["(member)", "g", "[groupId]", "(home)"];
+
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ groupId: "g1" }),
+  useRouter: () => ({ navigate: mockNavigate, replace: jest.fn(), push: jest.fn() }),
+  useSegments: () => mockSegments,
+  // The screen is in front for as long as it is mounted.
+  useFocusEffect: (run: () => void | (() => void)) => jest.requireActual("react").useEffect(run, [run]),
+}));
+jest.mock("expo-router/native-tabs", () => {
+  const { Text, View } = jest.requireActual("react-native");
+  const Trigger = Object.assign(
+    ({ name, hidden, testID }: { name: string; hidden?: boolean; testID?: string }) => (hidden ? null : <Text testID={testID}>{name}</Text>),
+    { Icon: () => null, Label: () => null },
+  );
+  const NativeTabs = Object.assign(
+    ({ children, hidden }: { children: unknown; hidden?: boolean }) => <View testID={hidden ? "tab-bar-hidden" : "tab-bar"}>{children}</View>,
+    { Trigger },
+  );
+  return { NativeTabs };
+});
+jest.mock("@/ui/Icon", () => ({ tabIcon: () => ({}) }));
+
+const mockViewer: Viewer = {
+  userId: "me",
+  orgId: "o1",
+  role: "member",
+  setupCompleted: true,
+  firstName: "Henry",
+  preferredName: null,
+  lastName: "Mockingham",
+  suffix: null,
+  timeZone: "America/Chicago",
+  churchName: "Sample Organization",
+};
+const mockGroup: GroupMembership = { groupId: "g1", name: "Group A", isLeader: false, permissions: [], color: "#B85C38" };
+
+jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ viewer: mockViewer, groups: [mockGroup], refreshing: false }) }));
+jest.mock("@/services", () => ({
+  activeGroup: { select: jest.fn(async () => {}) },
+  backend: { messagesEnabled: jest.fn(), watchMessages: jest.fn(), messageablePeople: jest.fn(), startDirect: jest.fn() },
+}));
+
+const enabled = jest.mocked(backend.messagesEnabled);
+const watch = jest.mocked(backend.watchMessages);
+const messageable = jest.mocked(backend.messageablePeople);
+const startDirect = jest.mocked(backend.startDirect);
+
+const tabs = () => screen.getAllByTestId(/^tab-(?!bar)/).map((tab) => tab.props.testID as string);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  resetMessagesState();
+  mockSegments = ["(member)", "g", "[groupId]", "(home)"];
+  watch.mockReturnValue(() => {});
+});
+
+describe("the tab bar", () => {
+  it("reads Home, Calendar, Messages, Directory, Group for a church with Messages on, and listens for messages", async () => {
+    enabled.mockResolvedValue(true);
+    await render(<GroupTabs />);
+    await waitFor(() => expect(tabs()).toEqual(["tab-home", "tab-calendar", "tab-messages", "tab-directory", "tab-group"]));
+    expect(watch).toHaveBeenCalledWith(mockViewer, expect.any(Function));
+  });
+
+  it("has four tabs and listens for nothing while Messages is off", async () => {
+    enabled.mockResolvedValue(false);
+    await render(<GroupTabs />);
+    await waitFor(() => expect(enabled).toHaveBeenCalled());
+    expect(tabs()).toEqual(["tab-home", "tab-calendar", "tab-directory", "tab-group"]);
+    expect(watch).not.toHaveBeenCalled();
+  });
+
+  it("stops listening when the tabs go", async () => {
+    const stop = jest.fn();
+    watch.mockReturnValue(stop);
+    enabled.mockResolvedValue(true);
+    const rendered = await render(<GroupTabs />);
+    await waitFor(() => expect(watch).toHaveBeenCalled());
+    await rendered.unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("is hidden while a conversation is open", async () => {
+    enabled.mockResolvedValue(true);
+    mockSegments = ["(member)", "g", "[groupId]", "messages", "[conversationId]"];
+    await render(<GroupTabs />);
+    expect(screen.getByTestId("tab-bar-hidden")).toBeTruthy();
+  });
+});
+
+describe("Message on a Directory entry", () => {
+  const ann: ChatPerson = { id: "ann", name: "Ann Lee", firstName: "Ann", photo: null, deleted: false };
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <GroupContext.Provider value={{ viewer: mockViewer, group: mockGroup }}>{children}</GroupContext.Provider>
+  );
+
+  it("is offered for someone who can be messaged, and opens the direct message with them", async () => {
+    enabled.mockResolvedValue(true);
+    messageable.mockResolvedValue([ann]);
+    startDirect.mockResolvedValue({ ok: true, conversationId: "c1" });
+    const { result } = await renderHook(() => useMessagePerson(), { wrapper });
+    await waitFor(() => expect(result.current("ann")).toBeDefined());
+    result.current("ann")!();
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/g/g1/messages/c1"));
+    expect(startDirect).toHaveBeenCalledWith(mockViewer, "ann");
+  });
+
+  it("opens nothing when the answer comes after the person left the screen", async () => {
+    enabled.mockResolvedValue(true);
+    messageable.mockResolvedValue([ann]);
+    let answer: (value: { ok: true; conversationId: string }) => void = () => {};
+    startDirect.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    mockNavigate.mockClear();
+    const { result, unmount } = await renderHook(() => useMessagePerson(), { wrapper });
+    await waitFor(() => expect(result.current("ann")).toBeDefined());
+    result.current("ann")!();
+    await waitFor(() => expect(startDirect).toHaveBeenCalled());
+    unmount();
+    answer({ ok: true, conversationId: "c1" });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("is absent for the viewer's own entry and for a person without an account", async () => {
+    enabled.mockResolvedValue(true);
+    messageable.mockResolvedValue([ann, { ...ann, id: "me" }]);
+    const { result } = await renderHook(() => useMessagePerson(), { wrapper });
+    await waitFor(() => expect(result.current("ann")).toBeDefined());
+    expect(result.current("me")).toBeUndefined();
+    expect(result.current("no-account")).toBeUndefined();
+  });
+
+  it("is absent while Messages is off, and the people are never read", async () => {
+    enabled.mockResolvedValue(false);
+    const { result } = await renderHook(() => useMessagePerson(), { wrapper });
+    await waitFor(() => expect(enabled).toHaveBeenCalled());
+    expect(result.current("ann")).toBeUndefined();
+    expect(messageable).not.toHaveBeenCalled();
+  });
+});

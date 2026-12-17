@@ -1,0 +1,203 @@
+# Signs in to the demo build as EMAIL and works through Messages: the list of
+# every conversation, a direct message opened at its first unread message, a
+# message sent, one that fails and is sent again, a reaction from press and
+# hold, a chat with a deleted member and its details, New message for a chat,
+# the same list after a group switch, and Message on a Directory entry.
+# The demo build has no keys: its conversations are fixtures, and the message
+# "fail" is the one the demo refuses once. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-chip"
+    timeout: 60000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    timeout: 60000
+- assertVisible: "Meal train.*"
+- assertVisible: ".*Messages will appear when .* is next in the app.*"
+- takeScreenshot: ${SHOT}-1-list
+# The direct message opens at its first unread message.
+- tapOn:
+    id: "messages-row-ce000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible:
+      id: "conversation-new"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-first-unread
+- tapOn:
+    id: "composer-input"
+- inputText: "See you on Sunday"
+- tapOn:
+    id: "composer-send"
+- extendedWaitUntil:
+    visible: ".*See you on Sunday.*"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Sending…"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3-sent
+- tapOn:
+    id: "composer-input"
+- inputText: "fail"
+- tapOn:
+    id: "composer-send"
+- extendedWaitUntil:
+    visible: "Not sent\\. Tap to try again"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-not-sent
+- tapOn: "Not sent\\. Tap to try again"
+- extendedWaitUntil:
+    notVisible: "Not sent\\. Tap to try again"
+    timeout: 30000
+# Press and hold: six quick reactions, + for the rest, and Edit and Delete on the viewer's own message.
+- longPressOn: ".*See you on Sunday.*"
+- extendedWaitUntil:
+    visible:
+      id: "message-actions"
+    timeout: 30000
+- assertVisible:
+    id: "message-edit"
+- assertVisible:
+    id: "message-delete"
+- takeScreenshot: ${SHOT}-5-press-and-hold
+- tapOn:
+    id: "reaction-👍"
+- extendedWaitUntil:
+    visible: "👍 1.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6-reaction
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-ce000000-0000-0000-0000-000000000002"
+    timeout: 30000
+# The chat is short, so its top is on screen: the encrypted line, once, and a member whose account is gone.
+- tapOn:
+    id: "messages-row-ce000000-0000-0000-0000-000000000002"
+- extendedWaitUntil:
+    visible: "Messages are end-to-end encrypted"
+    timeout: 30000
+- assertVisible: ".*Deleted member.*"
+- takeScreenshot: ${SHOT}-7-chat
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible:
+      id: "details-leave"
+    timeout: 30000
+- assertVisible: "End-to-end encrypted.*"
+- takeScreenshot: ${SHOT}-8-details
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "BackButton"
+# The message written before the other person's phone had Messages waits on this phone.
+- tapOn:
+    id: "messages-row-ce000000-0000-0000-0000-000000000003"
+- extendedWaitUntil:
+    visible: "Waiting for .* to open Messages"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9-waiting
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    timeout: 30000
+# New message: several people and a name make a chat.
+- tapOn: "New message"
+- extendedWaitUntil:
+    visible:
+      id: "new-message-person-a0000000-0000-0000-0000-000000000101"
+    timeout: 30000
+- tapOn:
+    id: "new-message-person-a0000000-0000-0000-0000-000000000101"
+- tapOn:
+    id: "new-message-person-a0000000-0000-0000-0000-000000000112"
+- scrollUntilVisible:
+    element:
+      id: "new-message-name"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 10
+- tapOn:
+    id: "new-message-name"
+- inputText: "Sunday setup"
+- takeScreenshot: ${SHOT}-10-new-chat
+- tapOn: "Start"
+- extendedWaitUntil:
+    visible: "Messages are end-to-end encrypted"
+    timeout: 30000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Sunday setup.*"
+    timeout: 30000
+# The list is every group's conversations, so it is the same after choosing a
+# group. Someone in two groups goes to the other one; someone in one chooses it again.
+- tapOn:
+    id: "group-chip"
+- extendedWaitUntil:
+    visible: "Switch group"
+    timeout: 30000
+- runFlow:
+    when:
+      visible:
+        id: "group-row-c0000000-0000-0000-0000-00000000000a"
+    commands:
+      - tapOn:
+          id: "group-row-c0000000-0000-0000-0000-00000000000a"
+- runFlow:
+    when:
+      visible: "Switch group"
+    commands:
+      - tapOn:
+          id: "group-row-c0000000-0000-0000-0000-00000000000b"
+- extendedWaitUntil:
+    notVisible: "Switch group"
+    timeout: 30000
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- assertVisible: "Sunday setup.*"
+- assertVisible: "Meal train.*"
+- takeScreenshot: ${SHOT}-11-list-other-group
+# Message on a Directory entry opens the direct message with that person.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+- scrollUntilVisible:
+    element:
+      text: "Chloe Mockingham.*"
+    direction: DOWN
+    timeout: 60000
+    # Fully in view and centred, so the tap can't land on the tab bar floating over the list's end.
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Chloe Mockingham.*"
+- extendedWaitUntil:
+    visible:
+      id: "person-message"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-12-directory-message
+- tapOn:
+    id: "person-message"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-13-from-directory

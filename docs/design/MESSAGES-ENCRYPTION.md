@@ -13,8 +13,9 @@ the rest of Messages has to be built around. The module is
 
 Status: the module, its tests and its measurements exist, and so do the tables
 and functions that store and deliver ciphertext
-(`supabase/migrations/20261231000000_encrypted_messages.sql`). No screen uses
-either yet, and nothing sends a push for a message.
+(`supabase/migrations/20261231000000_encrypted_messages.sql`). The iPhone
+app's Messages screens use both, through `mobile/src/data/messages/`. Nothing
+sends a push for a message yet.
 
 ## What the server stores and can see
 
@@ -110,10 +111,13 @@ One Rust crate, `two42-mls-core`, makes every OpenMLS call. It exposes a
 single function, bytes in and bytes out, to Swift (a C function) and Kotlin
 (JNI). The Swift and Kotlin modules only pass the bytes along, and a
 TypeScript wrapper frames each request. The calls are the ones the app needs
-and no others: create this device's credential and key packages, create a
+and no others: create this device's credential and key packages, read the
+credential's public key for the server's row of the device, create a
 group, stage an add or a removal and then merge or clear it, join from a
-welcome, encrypt, open a message or apply a commit, list a group's members,
-make the key of a device's store, and open or close a device.
+welcome, encrypt, open a message or apply a commit, forget the text of
+messages the app has saved, read the identity in a key package, list a
+group's members, make the key of a device's store, and open or close a
+device.
 
 No cryptography is written here. Every key, signature, encryption and check
 is OpenMLS's, through its `openmls_rust_crypto` provider, and the encryption
@@ -142,7 +146,9 @@ A device's private keys and its groups' state are rows in one encrypted
 database file. The key that opens the file is 32 random bytes, and the app
 keeps it with `expo-secure-store`: in the iOS keychain, and on Android in
 storage encrypted with a key held by the Android Keystore. Neither the key
-nor any state is ever written to a plain file or to AsyncStorage.
+nor any of that state is ever written to a plain file or to AsyncStorage.
+The messages a phone has opened are kept apart from it; "What the app
+decided" says where.
 
 - **The file.** A SQLCipher database, written by OpenMLS's own SQLite storage
   provider. Every page is encrypted and authenticated with the key, the
@@ -175,6 +181,16 @@ nor any state is ever written to a plain file or to AsyncStorage.
   it is rolled back, it opens again), and every other call, a send above all,
   fails as `storage`, so no ciphertext leaves under a message key that could
   be handed out again.
+- **An opened message is kept until the app has saved it.** Opening a
+  message uses up its key, so the module writes what it opened to into the
+  store in the same transaction, and the same bytes return it again, after a
+  restart too, until the app calls `forgetOpened` for the group once the text
+  is in its own file. An app stopped between the two opens the same rows
+  again and loses nothing. The text sits in the encrypted store meanwhile,
+  overwritten when it is deleted, and goes with the store at sign-out. A
+  commit is kept the same way: what it came to, its kind and the epoch after
+  it, returns for the same bytes until `forgetOpened`, so an app stopped after
+  applying a commit but before saving its file still moves to that epoch.
 - **This device only.** The key is stored as
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`: readable after the phone's first
   unlock, so a push can be opened while it is locked, and never copied by a
@@ -189,14 +205,18 @@ nor any state is ever written to a plain file or to AsyncStorage.
   device in a file and to open a file that is already open, since two copies
   of a group in memory would each hand out the same message keys. It knows
   an open file by its device and inode numbers, so another spelling of the
-  path or a link to the file is refused too. A file with a second hard link
+  path or a hard link to the file is refused too. A file with a second hard link
   does not open at all: SQLite finds the journal of a write cut short by the
   name the file was opened under, and could miss it under the other name. A
+  path whose last part is a symbolic link does not open or create either, and
+  the link is never followed: SQLite keeps the journal beside the file the
+  link names, so the folder the module syncs after a commit that failed late
+  would be the wrong one. A
   path has to be absolute: SQLite reads some other names as a database in
   memory or as a URI.
 - **Reinstall.** iOS keeps keychain items when an app is deleted and deletes
   the app's files, so a reinstalled app can find a key with no file to open;
-  Android keeps neither. What a reinstalled app does is still open.
+  Android keeps neither. "What the app decided" says what the app does then.
 
 The key is 32 bytes, one small keychain item. The file for one member of a
 50-member group is 217,088 bytes. On an Apple M1 Max outside the simulator,
@@ -554,6 +574,120 @@ The phone must clear only a commit the server is known to have refused. If
 it clears one the server stored, the keys of the next epoch are gone and the
 device has to be added to the conversation again.
 
+## What the app decided
+
+**A conversation with no welcome yet.** A phone can be listed in a
+conversation before any device has added it, for example before the
+conversation's first commit, or before the other person has opened Messages.
+Its list shows the conversation with "Messages will appear when <first name>
+is next in the app". Nothing is broadcast until a welcome for the phone is
+stored; its person's own topic carries that broadcast, and the phone joins
+then.
+
+**History.** A device opens what was sent after it joined; MLS gives it keys
+from the epoch it joins and none before. A person added to a chat later, or a
+second phone, sees one line at the top of the conversation, "Messages before
+you joined aren't shown", and nothing earlier.
+
+**Reinstall.** A reinstalled app on iOS finds the store's key in the keychain
+and no file for it to open. The first time Messages opens, it deletes the key
+and registers as a new device, with new keys, and is added to each
+conversation like any other new phone.
+
+**What travels inside a message.** Every application message is a small
+versioned JSON body, encrypted like any other: text with its mentions, an
+edit, a delete, a reaction, Seen, Typing… and a chat's name. The server
+stores each as an `application` row and cannot tell one from another, so the
+phone counts unread itself, from text messages only. A phone applies its own
+edit as soon as the server stores it, so another phone's earlier edit can
+reach it afterwards; the phone keeps the row number of the edit it shows and
+skips an older one, so every phone ends on the same text.
+
+**Identity and group id.** A device's MLS identity is
+`<profile id>:<device id>`, and a conversation's MLS group id is
+`<conversation id>:<device id of the phone that created the group>`. Nothing
+in a group id is random, so a phone that created a group and lost the race
+for the conversation's first commit, or was closed before it heard the
+answer, finds the same group again and can let it go.
+
+**Who sent it.** MLS proves a message came from a member of the group, and
+the member's credential names a person and a device; but each phone writes
+its own credential, so a member could make one naming someone else. Before a
+message is shown, the phone checks the credential against the server: the
+device it names has to be the one the server stored the row for, and the
+person it names has to be the one the server registered that device to.
+`conversation_devices()` lists, to someone who can read the conversation,
+the devices of everyone who reads it now and every device that has stored a
+row in it, each with its person. The phone keeps that list in the
+conversation's file and reads it again only when a page holds a device it
+doesn't list, once per catch-up, and after a commit, which could let in a
+device the list doesn't name yet. A message that fails the check, or whose
+device is still unknown after that read, is hidden like one that would not
+open. A device the server later removes stays in the phone's list as gone:
+its earlier messages, whose rows the server no longer ties to a device,
+still show, and nothing new is accepted from it. A device removed after a
+page was fetched and before the list was read is listed as gone while its
+row still names it; the phone fetches that row once more, by when the server
+no longer ties it to the device, and checks it like the device's earlier
+messages. A row that fails a second time is hidden, so it never holds up
+the rest of the conversation. A row with no device is
+believed only from a device the server has stopped listing, and the phone
+reads the list again before it opens one, so a member can't name a phone
+that is still listed and then remove their own to pass the check. The phone also checks a
+message naming the viewer against the viewer's own devices, and checks the
+identity in each key package it claims before adding it: it has to name the
+person and the device the package was claimed for.
+
+**The first commit.** A conversation has no MLS group until someone has a
+message to send and another person in it has a registered device. Until
+then the sender's phone holds the message, shown as "Waiting for <first
+name> to open Messages", and sends it the first time the app is in front
+after the other phone has registered. When two phones commit first at once,
+the server keeps one; the other clears its staged commit, joins from the
+welcome the winner sent it and sends what it was holding.
+
+**A commit whose answer is lost.** The phone saves a commit's request before
+it sends it. With no answer, the commit stays staged; a catch-up merges it
+when the server hands it back and drops it for another device's commit. When
+a catch-up finds neither, the phone sends the same request again rather than
+clearing it, because a first copy can still land after that read: the server
+takes one commit for an epoch, so the same bytes are stored once, or refused
+because the epoch moved, and the next catch-up shows which commit won. Only
+a refusal that the unchanged request would always get clears it.
+
+**Changing a message whose send had no answer.** A message the phone handed
+to the server without hearing back may be stored. Before it is edited or
+deleted, a catch-up looks for it by id, since the server hands a phone's own
+rows back; found, the change is sent like any other, and not found, the
+person is asked to try again. Tapping Not sent sends it again under its id,
+which the server stores once. Only a message never handed to the server is
+changed on the phone alone.
+
+**Opened messages.** The module opens a message once, so the phone keeps
+what it has opened (the module holds the text only until this file is
+saved): one JSON file per conversation under
+`Application Support/messages/<profile id>/`, beside the device's encrypted
+store. The folder is left out of iCloud and computer backups and protected
+by iOS Data Protection until the first unlock after a restart; the app adds
+no encryption of its own to these files. They are never in AsyncStorage or
+the cache. Signing out, leaving a chat and deleting the account delete
+them, and signing out also deletes the store and its key. The native code
+for the folder is `mobile/modules/two42-files`, iOS only; Android has no
+such folder yet, so Messages does not open there.
+
+**Known limits of the first version.**
+
+- The sender check needs the server's list of devices for the
+  conversation. A message whose device the server removed before this phone
+  ever read the list, such as one sent just before an account was deleted,
+  has no device to check against, and is hidden. Fetching it again does not
+  help: the list no longer names the device.
+- The server's own row of who sent a message is the one this phone checks
+  against, so a server that lies about it is not caught. Item 1 below covers
+  what a phone could check without it.
+- A chat's name reaches a person added later only with the next commit that
+  adds someone. Nothing in the app adds a person to a chat yet.
+
 ## What is still open
 
 1. **Checking a commit.** The server cannot read a commit, so it cannot check
@@ -566,26 +700,12 @@ device has to be added to the conversation again.
 3. **A conversation nobody can commit to.** If every device that holds a
    conversation's keys is gone, nobody can add the people who remain. Decide
    how such a conversation starts again.
-4. **Learning of a new conversation.** A phone listens on its person's own
-   topic, which also carries the broadcast for the welcome that adds it, so it
-   hears of a conversation it has not opened once a welcome for it is stored.
-   Until then, for example before the conversation's first commit, the
-   conversation is in `conversation_list()` but nothing is broadcast. Decide
-   what a phone shows for a conversation it is listed in and has no welcome
-   for yet.
-5. **Padding.** Whether to pad messages so their exact length is hidden, and
+4. **Padding.** Whether to pad messages so their exact length is hidden, and
    to what block size.
-6. **History.** A device added today cannot open yesterday's messages; MLS
-   gives it keys from the epoch it joins. Decide what a second phone shows on
-   first sign-in.
-7. **Photo files nobody points to.** A file whose message was deleted stays
+5. **Photo files nobody points to.** A file whose message was deleted stays
    stored unless the phone removes it; only its uploader can. Files go for
    certain when the uploader's account or the conversation is deleted.
-8. **Push.** A notification can carry no text from the server. Decide what
+6. **Push.** A notification can carry no text from the server. Decide what
    the phone is sent and what it writes itself.
-9. **Reinstall.** A reinstalled app on iOS finds the store's key in the
-   keychain and no file for it to open. Decide whether it deletes the key and
-   registers as a new device, which is all it can do, at first launch or at
-   sign-in.
-10. **Moving to OpenMLS 0.10** when it is released, before Messages ships
-    rather than after. It brings a newer storage provider and SQLite.
+7. **Moving to OpenMLS 0.10** when it is released, before Messages ships
+   rather than after. It brings a newer storage provider and SQLite.

@@ -6,9 +6,9 @@ module, linked into the app from `mobile/modules/` with no entry in
 `package.json`. The design, the measurements and what the server can see are
 in [`docs/design/MESSAGES-ENCRYPTION.md`](../../../docs/design/MESSAGES-ENCRYPTION.md).
 
-No screen uses it yet. The only caller is the test-only route
+The Messages screens use it through `src/data/messages/`. The test-only route
 `src/app/mls-check.tsx`, which the simulator flow `.maestro/mls.yaml` opens in
-the CI demo build.
+the CI demo build, runs its checks on a device.
 
 ## Layout
 
@@ -30,6 +30,7 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | `createStoreKey()` | A random 32-byte key for a new store |
 | `createDevice(identity, store?)` | Makes this device's credential and signature key. With `store` (`{ path, key }`) its state is the encrypted file at `path`, an absolute path or a `file://` URI of one; without, it lives in memory until it is closed |
 | `openDevice(store)`, `closeDevice(device)` | Carry a device across app restarts |
+| `devicePublicKey(device)` | The public half of the device's signature key, for the server's row of the device |
 | `createKeyPackages(device, count)` | Key packages others add this device with; each works once |
 | `createGroup(device, groupId)` | Starts a group with this device as its only member |
 | `addMembers(device, groupId, keyPackages)` | Stages an add. Returns the `commit` for the group and the `welcome` for the added devices |
@@ -39,6 +40,8 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | `joinFromWelcome(device, welcome)` | Joins the group and returns its id. A device removed from a group can join it again; one still in it cannot |
 | `encrypt(device, groupId, plaintext)` | Returns the ciphertext to send |
 | `processMessage(device, groupId, message)` | Opens a message or applies a commit, in delivery order |
+| `forgetOpened(device, groupId)` | Drops the text the group's opened messages are kept as, once the app has saved it |
+| `keyPackageIdentity(keyPackage)` | The identity in a key package's credential, once its signature checks out |
 | `groupMembers(device, groupId)` | The identities in the group, for choosing whom to remove |
 | `saveState(name, bytes)`, `loadState(name)`, `deleteState(name)` | Keep a store's key in secure storage |
 
@@ -60,17 +63,25 @@ conversation and no other's.
   opened while the phone is locked.
 - One file is one device, open once: `createDevice` on a file that holds a
   device throws `store_exists`, and opening a file that is already open
-  throws `store_in_use`, under another spelling of its path or a link to it
-  too. A file with a second hard link does not open (`invalid_state`): a
+  throws `store_in_use`, under another spelling of its path or a hard link to
+  it too. A file with a second hard link does not open (`invalid_state`): a
   journal left by a crash is found only under the name it was opened by.
+- A path whose last part is a symbolic link does not open or create
+  (`invalid_state`), dangling or not. The link is never followed: SQLite
+  would keep the journal beside the file the link names, in a folder other
+  than the one the path is in.
 - `openDevice` throws `invalid_state` for a missing or damaged file and for a
   wrong key, with nothing to tell them apart.
 - `storage` means the store could not be read or written; the same call can
   be made again.
-- A message opens once. `processMessage` uses up the message's key in the
-  same transaction, so the same bytes throw `invalid_message` from then on,
-  after a restart too. Save the returned plaintext before asking the server
-  for more; an app that stops between the two has lost that message's text.
+- A message opens once. `processMessage` uses up the message's key and, in
+  the same transaction, keeps what the message opened to in the store. The
+  same bytes return it again, after a restart too, until `forgetOpened` for
+  the group; from then on they throw `invalid_message`. Call `forgetOpened`
+  only after the app has saved the text where it keeps it, so an app that
+  stops in between loses nothing. A commit applies once, and what it came to
+  (its kind and the epoch after it) is kept the same way, so a commit applied
+  just before a stop still moves the app's epoch when it is read again.
 
 ### Stage, then merge or clear
 

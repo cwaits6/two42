@@ -17,6 +17,7 @@ use openmls_traits::OpenMlsProvider;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use zeroize::Zeroizing;
 
+use crate::device::Opened;
 use crate::{Failure, Outcome};
 
 pub const KEY_LENGTH: usize = 32;
@@ -135,9 +136,20 @@ fn folder_of(path: &[u8]) -> Option<PathBuf> {
     Some(file_path(path).ok()?.parent()?.to_path_buf())
 }
 
-/// The file at `path`, when there is one.
+/// Whether the last part of `path` is a symbolic link, dangling or not. The
+/// link itself is read, never what it names.
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+}
+
+/// The file at `path`, when there is one. A symbolic link is not a store's
+/// file, so it names none.
 pub fn file_id(path: &[u8]) -> Option<FileId> {
-    let metadata = std::fs::metadata(file_path(path).ok()?).ok()?;
+    let path = file_path(path).ok()?;
+    if is_link(path) {
+        return None;
+    }
+    let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.dev(), metadata.ino()))
 }
 
@@ -203,6 +215,12 @@ impl Store {
             return Err(Failure::BadRequest);
         }
         let path = file_path(path)?;
+        // SQLite follows a link and keeps the journal beside the file it
+        // names, while the folder synced after a late COMMIT failure is this
+        // path's own. A store is opened only under the name of its file.
+        if is_link(path) {
+            return Err(Failure::InvalidState);
+        }
         // This store never uses a write-ahead log, yet SQLite reads one it
         // finds beside a database, whoever wrote it. A store that has one
         // was not left that way by this module.
@@ -286,6 +304,15 @@ impl Store {
                 CREATE TABLE IF NOT EXISTS two42_commits (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     count INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS two42_opened (
+                    group_id BLOB NOT NULL,
+                    digest BLOB NOT NULL,
+                    kind INTEGER NOT NULL,
+                    epoch INTEGER NOT NULL,
+                    sender_identity BLOB NOT NULL,
+                    plaintext BLOB NOT NULL,
+                    PRIMARY KEY (group_id, digest)
                 );
                 INSERT OR IGNORE INTO two42_commits (id, count) VALUES (1, 0)",
             )
@@ -375,6 +402,54 @@ impl Store {
                 "DELETE FROM two42_staged_commits WHERE group_id = ?",
                 [group_id],
             )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    /// What a message opened to, kept in the transaction that used up its
+    /// key, until the app has saved it and forgets it.
+    pub fn opened(&self, group_id: &[u8], digest: &[u8]) -> Outcome<Option<Opened>> {
+        self.connection
+            .query_row(
+                "SELECT kind, epoch, sender_identity, plaintext FROM two42_opened
+                 WHERE group_id = ? AND digest = ?",
+                (group_id, digest),
+                |row| {
+                    Ok(Opened {
+                        kind: row.get(0)?,
+                        epoch: row.get::<_, i64>(1)? as u64,
+                        sender_identity: row.get(2)?,
+                        plaintext: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn set_opened(&self, group_id: &[u8], digest: &[u8], opened: &Opened) -> Outcome<()> {
+        let epoch = i64::try_from(opened.epoch).map_err(|_| Failure::Internal)?;
+        self.connection
+            .execute(
+                "INSERT OR REPLACE INTO two42_opened
+                 (group_id, digest, kind, epoch, sender_identity, plaintext)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    group_id,
+                    digest,
+                    opened.kind,
+                    epoch,
+                    &opened.sender_identity,
+                    &opened.plaintext,
+                ),
+            )
+            .map(|_| ())
+            .map_err(|_| Failure::Storage)
+    }
+
+    pub fn forget_opened(&self, group_id: &[u8]) -> Outcome<()> {
+        self.connection
+            .execute("DELETE FROM two42_opened WHERE group_id = ?", [group_id])
             .map(|_| ())
             .map_err(|_| Failure::Storage)
     }

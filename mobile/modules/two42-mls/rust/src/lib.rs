@@ -66,6 +66,9 @@ pub mod op {
     pub const CREATE_STORE_KEY: u32 = 13;
     pub const MERGE_PENDING_COMMIT: u32 = 14;
     pub const CLEAR_PENDING_COMMIT: u32 = 15;
+    pub const DEVICE_PUBLIC_KEY: u32 = 16;
+    pub const FORGET_OPENED: u32 = 17;
+    pub const KEY_PACKAGE_IDENTITY: u32 = 18;
 }
 
 /// What `PROCESS_MESSAGE` opened.
@@ -141,6 +144,9 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
 
     match (op, fields.as_slice()) {
         (op::CREATE_STORE_KEY, []) => Ok(vec![device::create_store_key()?]),
+        (op::KEY_PACKAGE_IDENTITY, [key_package]) => {
+            Ok(vec![device::key_package_identity(key_package)?])
+        }
         (op::CREATE_DEVICE, [identity]) => {
             let device = Device::create(identity, None)?;
             Ok(insert(&mut devices, device))
@@ -158,6 +164,13 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
         (op::CLOSE_DEVICE, [handle]) => {
             devices.open.remove(&handle_of(handle)?);
             Ok(vec![])
+        }
+        (op::DEVICE_PUBLIC_KEY, [handle]) => {
+            let device = devices
+                .open
+                .get(&handle_of(handle)?)
+                .ok_or(Failure::UnknownDevice)?;
+            Ok(vec![device.public_key()])
         }
         (_, [handle, rest @ ..]) => {
             let device = devices
@@ -214,6 +227,10 @@ fn dispatch(op: u32, input: &[u8]) -> Outcome<Vec<Vec<u8>>> {
                     ])
                 }
                 (op::GROUP_MEMBERS, [group_id]) => device.group_members(group_id),
+                (op::FORGET_OPENED, [group_id]) => {
+                    device.forget_opened(group_id)?;
+                    Ok(vec![])
+                }
                 _ => Err(Failure::BadRequest),
             })
         }

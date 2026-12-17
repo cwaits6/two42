@@ -16,7 +16,13 @@ appId: app.two42.mobile
 - runFlow:
     file: open-tab.yaml
     env:
-      TAB: tab-prayer
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 60000
+- tapOn:
+    id: "group-prayer"
 - extendedWaitUntil:
     visible:
       id: "prayer-add"

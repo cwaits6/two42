@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useGroup } from "@/member/GroupContext";
 import { PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
+import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { PersonDetail } from "@/screens/PersonDetail";
 import { saveContact } from "@/screens/saveContact";
 import { householdOf, useDirectory } from "@/screens/useDirectory";
@@ -14,6 +15,7 @@ export default function PersonScreen() {
   const { personId, group: groupId } = useLocalSearchParams<{ personId: string; group?: string }>();
   const { viewer } = useGroup();
   const router = useRouter();
+  const messagePerson = useMessagePerson();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
@@ -39,6 +41,7 @@ export default function PersonScreen() {
             controls={controls}
             onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
             onSaveContact={saveContact}
+            onMessage={messagePerson(person.id)}
           />
         ) : null}
       </Screen>

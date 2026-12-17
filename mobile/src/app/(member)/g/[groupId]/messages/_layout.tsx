@@ -2,11 +2,12 @@ import { Stack } from "expo-router";
 
 import { useStackOptions } from "@/ui/stackOptions";
 
+export const unstable_settings = { anchor: "index" };
+
 export default function TabStack() {
   const options = useStackOptions();
   return (
     <Stack screenOptions={options}>
-      {/* Presentation is read when a screen opens, so it is set here rather than from inside the page. */}
       <Stack.Screen name="new" options={{ presentation: "modal" }} />
     </Stack>
   );

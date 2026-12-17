@@ -138,10 +138,14 @@ appId: app.two42.mobile
 - runFlow:
     file: open-tab.yaml
     env:
-      TAB: tab-prayer
-# The header names the group on every list tab, not only on Home.
-- assertVisible:
-    id: "group-chip"
+      TAB: tab-group
+# Prayer is the Group tab's first row.
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 60000
+- tapOn:
+    id: "group-prayer"
 - scrollUntilVisible:
     element:
       text: ".*Grateful that the new job came through after a long search\\..*"
@@ -149,6 +153,9 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-5-prayer
+# Back to the Group tab's list, which the flow opens again below.
+- tapOn:
+    id: "BackButton"
 - runFlow:
     file: open-tab.yaml
     env:
@@ -238,7 +245,7 @@ appId: app.two42.mobile
 - runFlow:
     file: open-tab.yaml
     env:
-      TAB: tab-prayer
+      TAB: tab-directory
 - tapOn:
     id: "group-chip"
 - scrollUntilVisible:

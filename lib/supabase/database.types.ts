@@ -3681,6 +3681,11 @@ isOneToOne: false
 "conversation_commit":
 { Args: { "_commit": string,"_conversation_id": string,"_device_id": string,"_epoch": number,"_settles"?: (string)[],"_welcome_device_ids"?: (string)[],"_welcomes"?: (string)[] }; Returns: number
                            },
+"conversation_devices":
+{ Args: { "_conversation_id": string }; Returns: {
+              "device_id": string,"profile_id": string
+            }[]
+                           },
 "conversation_id_or_null":
 { Args: { "_text": string }; Returns: string
                            },

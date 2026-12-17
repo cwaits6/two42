@@ -30,7 +30,7 @@ export default function AddPrayerRequest() {
   const { state, reload } = useLoad(
     () => backend.prayerTeam(viewer, group.groupId),
     [group.groupId],
-    "/g/[groupId]/prayer/new",
+    "/g/[groupId]/group/prayer/new",
   );
   const team = state.status === "ready" ? state.data : null;
   const toTeam = team !== null && shareWith === "prayer_team";

@@ -1,0 +1,544 @@
+import { ReadError, type WriteResult } from "@/data/backend";
+import type { Viewer } from "@/data/types";
+import { logError } from "@/log";
+import { createStore } from "@/shared/store";
+
+import { NAME_MAX, TEXT_MAX, type Body } from "./content";
+import { openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./device";
+import { createEngine, type Engine } from "./engine";
+import { createMessageFiles, type Folder, type MessageFiles } from "./files";
+import { MESSAGES_ROUTE, type Listed, type MessagesServer } from "./server";
+import { firstUnreadId, newest, reactorsOf, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
+import {
+  DELETED_MEMBER,
+  NAME_UNAVAILABLE,
+  type ChatPerson,
+  type ConversationRow,
+  type ConversationView,
+  type MessagesBackend,
+  type OpenConversation,
+} from "./types";
+
+/** Messages shown when a conversation opens, and added by each page of older ones. */
+export const WINDOW = 50;
+/** How long opening a conversation waits for rows the phone hasn't read; after it, they arrive as they open. */
+const OPEN_CATCH_UP_MS = 3000;
+
+/** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
+export const SYNC_AT_ONCE = 4;
+
+const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
+const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
+const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
+
+/** Whether the app is in front, and a word when that changes. */
+export type Foreground = { active(): boolean; listen(onChange: (active: boolean) => void): () => void };
+
+export type MessagesDeps = {
+  server: MessagesServer;
+  /** Null where the encryption module or the messages folder isn't built in. */
+  mls: Mls | null;
+  folder: Folder | null;
+  foreground: Foreground;
+  newId: () => string;
+  now?: () => Date;
+  later?: (run: () => void, ms: number) => () => void;
+};
+
+type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine };
+
+/** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
+type People = { ids: string[]; lastSeq: number; epoch: number };
+
+/** Runs `run` on every item, at most `limit` at a time; one that fails doesn't stop the rest. */
+async function eachAtMost<T>(items: T[], limit: number, run: (item: T) => Promise<unknown>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next];
+      next += 1;
+      await run(item).catch(() => undefined);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+function gone(id: string): ChatPerson {
+  return { id, name: DELETED_MEMBER, firstName: DELETED_MEMBER, photo: null, deleted: true };
+}
+
+function unnamed(id: string): ChatPerson {
+  return { id, name: NAME_UNAVAILABLE, firstName: NAME_UNAVAILABLE, photo: null, deleted: false };
+}
+
+/** A conversation's title: the other person, the chat's name, or its people's first names. */
+export function titleOf(kind: "direct" | "chat", name: string | null, people: ChatPerson[]): string {
+  if (kind === "direct") return people[0]?.name ?? DELETED_MEMBER;
+  return name ?? (people.map((p) => p.firstName).join(", ") || "Chat");
+}
+
+/** The newest message as the list's one line. */
+export function previewOf(file: ConversationFile, selfId: string): string | null {
+  const last = newest(file);
+  if (!last) return null;
+  if (last.deleted) return "Message deleted";
+  return last.sender === selfId ? `You: ${last.text}` : last.text;
+}
+
+/**
+ * Who has to let this phone in, when it is listed in a conversation someone
+ * else started and holds no keys for it.
+ */
+function notJoinedFor(file: ConversationFile, listed: Listed, selfId: string, people: ChatPerson[]): string | null {
+  if (file.group.groupId || file.messages.length > 0 || listed.createdBy === selfId) return null;
+  return (people.find((p) => p.id === listed.createdBy) ?? people[0])?.firstName ?? null;
+}
+
+export function createMessages(deps: MessagesDeps): MessagesBackend {
+  const { server, mls, folder } = deps;
+  const now = deps.now ?? (() => new Date());
+  const later =
+    deps.later ??
+    ((run, ms) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    });
+
+  let session: Session | null = null;
+  // The setup still running, and whose it is: a session is only ever handed to its own person.
+  let opening: { profileId: string; promise: Promise<Session | null> } | null = null;
+  // A sign-out's cleanup still running; the same person setting up again waits for it.
+  const forgetting = new Map<string, Promise<void>>();
+  const watchers = new Set<() => void>();
+  const open = new Map<string, Set<() => void>>();
+  const names = new Map<string, ChatPerson>();
+  const peopleOf = new Map<string, People>();
+  const listed = new Map<string, Listed>();
+  let stopLive: (() => void) | null = null;
+
+  function changed(conversationId: string): void {
+    for (const listener of open.get(conversationId) ?? []) listener();
+    for (const watcher of watchers) watcher();
+  }
+
+  /** Ends the session on this phone without deleting anything: signing its person out does that. */
+  async function closeSession(): Promise<void> {
+    const s = session;
+    if (!s) return;
+    session = null;
+    stopLive?.();
+    stopLive = null;
+    names.clear();
+    peopleOf.clear();
+    listed.clear();
+    await s.engine.close();
+    await mls?.closeDevice(s.device.handle).catch(() => undefined);
+  }
+
+  async function setUp(viewer: Viewer): Promise<Session | null> {
+    for (;;) {
+      if (session?.profileId === viewer.userId) return session;
+      if (!mls || !folder) return null;
+      const running = opening;
+      if (running && running.profileId !== viewer.userId) {
+        // Another person's setup finishes first; this person's starts after it.
+        await running.promise.catch(() => null);
+        continue;
+      }
+      const s = await (running ?? start(viewer)).promise;
+      return s?.profileId === viewer.userId ? s : null;
+    }
+  }
+
+  function start(viewer: Viewer): { profileId: string; promise: Promise<Session | null> } {
+    const promise = openSession(viewer).finally(() => {
+      if (opening?.promise === promise) opening = null;
+    });
+    opening = { profileId: viewer.userId, promise };
+    return opening;
+  }
+
+  async function openSession(viewer: Viewer): Promise<Session | null> {
+    if (!mls || !folder) return null;
+    await forgetting.get(viewer.userId);
+    // Another person's session ends here; signing them out deletes what it kept.
+    if (session && session.profileId !== viewer.userId) await closeSession();
+    const files = createMessageFiles(folder, viewer.userId);
+    const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
+    if (!device) return null;
+    const engine = createEngine({
+      profileId: viewer.userId,
+      orgId: viewer.orgId,
+      mls,
+      files,
+      server,
+      device,
+      now,
+      newId: deps.newId,
+      later,
+      onChange: changed,
+    });
+    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine };
+    live();
+    return session;
+  }
+
+  async function need(viewer: Viewer, step: string): Promise<Session> {
+    const s = await setUp(viewer);
+    if (!s || s.profileId !== viewer.userId) {
+      throw new ReadError(logError("Messages isn't set up on this phone", undefined, { route: MESSAGES_ROUTE, step }));
+    }
+    return s;
+  }
+
+  async function list(s: Session, step: string): Promise<Listed[]> {
+    const rows = await server.list(s.orgId);
+    if (!rows) throw new ReadError(logError("Conversations read failed", undefined, { route: MESSAGES_ROUTE, step }));
+    // A read begun before another person's session opened belongs to nobody now.
+    if (session !== s) throw new ReadError(logError("Messages session changed", undefined, { route: MESSAGES_ROUTE, step }));
+    listed.clear();
+    for (const row of rows) listed.set(row.id, row);
+    return rows;
+  }
+
+  /**
+   * Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member.
+   * Read again only once the list shows the conversation moved on.
+   */
+  async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false): Promise<ChatPerson[]> {
+    const row = listed.get(conversationId);
+    const known = peopleOf.get(conversationId);
+    let ids = !reread && known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
+    if (!ids) {
+      const read = await server.people(conversationId);
+      if (read && row && session === s) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
+      ids = read ?? known?.ids ?? [];
+    }
+    const unknown = [...ids, ...alsoNamed].filter((id) => !names.has(id));
+    if (unknown.length > 0) {
+      const found = await server.profiles(s.orgId, unknown);
+      // A failed read names nobody, so nobody is shown as deleted on the strength of it.
+      if (found && session === s) for (const id of unknown) names.set(id, found.get(id) ?? gone(id));
+      if (!found) return ids.filter((id) => id !== s.profileId).map((id) => names.get(id) ?? unnamed(id));
+    }
+    return ids.filter((id) => id !== s.profileId).map((id) => names.get(id) ?? gone(id));
+  }
+
+  /**
+   * Catches up every conversation with something to do: rows this phone
+   * hasn't read, messages it hasn't sent, a commit still staged, or changes
+   * the server queued for a commit, such as another phone to let in.
+   */
+  async function catchUpAll(s: Session): Promise<void> {
+    const rows = await server.list(s.orgId);
+    if (!rows || session !== s) return;
+    const due: Listed[] = [];
+    const quiet: Listed[] = [];
+    for (const row of rows) {
+      const file = await s.engine.file(row.id, row.kind);
+      // Another person's session may have opened meanwhile; their list is theirs alone.
+      if (session !== s) return;
+      listed.set(row.id, row);
+      s.engine.noteEpoch(row.id, row.epoch);
+      const busy =
+        row.lastSeq > file.cursor ||
+        unsent(file).length > 0 ||
+        file.nameToSend !== null ||
+        file.group.staged ||
+        (file.group.groupId !== null && row.epoch !== file.group.epoch);
+      if (busy) due.push(row);
+      else if (file.group.groupId) quiet.push(row);
+    }
+    // A queued change moves neither number in the list; one read finds every conversation that has one.
+    if (quiet.length > 0) {
+      const queued = await server.pendingIn(s.orgId, quiet.map((r) => r.id));
+      for (const row of quiet) if (!queued || queued.has(row.id)) due.push(row);
+    }
+    if (session !== s) return;
+    await eachAtMost(due, SYNC_AT_ONCE, (row) => s.engine.sync(row.id, row.kind));
+  }
+
+  function live(): void {
+    stopLive?.();
+    stopLive = null;
+    const s = session;
+    if (!s || watchers.size === 0) return;
+    let stopTopic: (() => void) | null = null;
+    const start = () => {
+      stopTopic ??= server.subscribe(
+        s.profileId,
+        (conversationId) => {
+          const known = listed.get(conversationId);
+          // A conversation this phone hasn't heard of is one it was just added to.
+          void (known ? s.engine.sync(conversationId, known.kind) : catchUpAll(s)).catch(() => undefined);
+        },
+        // Nothing stored before the join is broadcast, so a join catches up again.
+        () => void catchUpAll(s).catch(() => undefined),
+      );
+      void catchUpAll(s).catch(() => undefined);
+    };
+    const stop = () => {
+      stopTopic?.();
+      stopTopic = null;
+    };
+    if (deps.foreground.active()) start();
+    const unlisten = deps.foreground.listen((active) => (active ? start() : stop()));
+    stopLive = () => {
+      unlisten();
+      stop();
+    };
+  }
+
+  function buildView(s: Session, row: Listed, file: ConversationFile, people: ChatPerson[], shown: number): ConversationView {
+    const nameOf = (id: string) => (id === s.profileId ? "You" : (names.get(id)?.name ?? DELETED_MEMBER));
+    const first = people[0]?.firstName ?? null;
+    const waiting = file.messages.some((m) => m.status === "waiting");
+    return {
+      id: row.id,
+      kind: row.kind,
+      title: titleOf(row.kind, file.name, people),
+      name: row.kind === "chat" ? file.name : null,
+      people,
+      messages: file.messages.slice(-shown).map((m) => toChatMessage(m, s.profileId, nameOf)),
+      hasOlder: file.messages.length > shown,
+      firstUnreadId: firstUnreadId(file, s.profileId),
+      joinedLate: file.joinedLate && file.group.groupId !== null,
+      waitingFor: waiting ? first : null,
+      notJoinedFor: notJoinedFor(file, row, s.profileId, people),
+      seenId: seenId(file, s.profileId),
+      typing: s.engine.typingIn(row.id).map((id) => names.get(id)?.firstName ?? DELETED_MEMBER),
+    };
+  }
+
+  async function forget(profileId: string): Promise<void> {
+    if (!mls || !folder) return;
+    // This person's setup still running finishes first, so what it opens is closed here.
+    if (opening?.profileId === profileId) await opening.promise.catch(() => null);
+    let files: MessageFiles;
+    if (session?.profileId === profileId) {
+      files = session.files;
+      await closeSession();
+    } else {
+      files = createMessageFiles(folder, profileId);
+    }
+    const record = await files.device().catch(() => null);
+    // Works only while still signed in; a phone the server keeps is one nobody can add messages for.
+    // An unregistered record is removed too: its registration may have reached the server unanswered.
+    if (record) await server.removeDevice(record.deviceId).catch(() => undefined);
+    // Each step runs even if the other fails, so as little as possible stays behind.
+    const results = await Promise.allSettled([files.wipe(), mls.deleteState(storeKeyName(profileId))]);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) {
+      throw new Error(logError("Messages not deleted from the phone", failed.reason, { route: MESSAGES_ROUTE, step: "forget" }));
+    }
+  }
+
+  const refused = (message: string): WriteResult => ({ ok: false, message });
+
+  return {
+    messagesEnabled: (viewer) => server.enabled(viewer.orgId),
+
+    async setUpMessages(viewer) {
+      if (!mls || !folder) return refused(NOT_AVAILABLE);
+      return (await setUp(viewer)) ? { ok: true } : refused(NOT_SET_UP);
+    },
+
+    async conversations(viewer) {
+      const s = await need(viewer, "conversations");
+      const rows = await list(s, "conversations");
+      const built: ConversationRow[] = [];
+      for (const row of rows) {
+        let file = await s.engine.file(row.id, row.kind);
+        s.engine.noteEpoch(row.id, row.epoch);
+        if (row.lastSeq > file.cursor || unsent(file).length > 0 || file.nameToSend) {
+          await s.engine.sync(row.id, row.kind);
+          file = await s.engine.file(row.id, row.kind);
+        }
+        const people = await others(s, row.id);
+        // A conversation the viewer opened and never wrote in is not listed.
+        if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
+        built.push({
+          id: row.id,
+          kind: row.kind,
+          title: titleOf(row.kind, file.name, people),
+          people,
+          preview: previewOf(file, s.profileId),
+          at: newest(file)?.at ?? file.firstSeenAt,
+          unread: unreadCount(file, s.profileId),
+          notJoinedFor: notJoinedFor(file, row, s.profileId, people),
+        });
+      }
+      return built.sort((a, b) => b.at.localeCompare(a.at));
+    },
+
+    async messageablePeople(viewer) {
+      const people = await server.messageable(viewer.orgId, viewer.userId);
+      if (!people) throw new ReadError(logError("People to message read failed", undefined, { route: MESSAGES_ROUTE, step: "people" }));
+      return people;
+    },
+
+    async startDirect(viewer, personId) {
+      const id = await server.startDirect(personId);
+      return id ? { ok: true, conversationId: id } : { ok: false, message: "That person can’t be messaged." };
+    },
+
+    async startChat(viewer, personIds, name) {
+      const chosen = name.trim().slice(0, NAME_MAX);
+      if (personIds.length === 0) return { ok: false, message: "Choose at least one person." };
+      const s = await setUp(viewer);
+      if (!s) return { ok: false, message: NOT_SET_UP };
+      const id = await server.startChat(personIds);
+      if (!id) return { ok: false, message: "Couldn’t start the chat. One of those people can’t be added." };
+      if (chosen) await s.engine.setName(id, chosen);
+      return { ok: true, conversationId: id };
+    },
+
+    async openConversation(viewer, conversationId) {
+      const s = await need(viewer, "conversation");
+      const row = listed.get(conversationId) ?? (await list(s, "conversation")).find((r) => r.id === conversationId);
+      if (!row) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
+      const file = await s.engine.file(row.id, row.kind);
+      s.engine.noteEpoch(row.id, row.epoch);
+      const syncing = s.engine.sync(row.id, row.kind).catch(() => undefined);
+      // Rows the phone hasn't read yet are waited for a moment, so the conversation opens at the first new one.
+      if (row.lastSeq > file.cursor) {
+        let stop = () => {};
+        await Promise.race([syncing, new Promise<void>((done) => (stop = later(done, OPEN_CATCH_UP_MS)))]);
+        stop();
+      }
+      let people = await others(s, row.id, [...new Set(file.messages.map((m) => m.sender))]);
+      // Wide enough to reach the first unread message, so the conversation opens there.
+      // Measured again on each rebuild, since a catch-up that outlasted the wait brings the first unread one later.
+      const reach = () => {
+        const unreadAt = file.messages.findIndex((m) => m.id === firstUnreadId(file, s.profileId));
+        return unreadAt < 0 ? WINDOW : Math.max(WINDOW, file.messages.length - unreadAt + 1);
+      };
+      let shown = reach();
+      const store = createStore(buildView(s, row, file, people, shown));
+      const rebuild = () => {
+        shown = Math.max(shown, reach());
+        store.set(buildView(s, row, file, people, shown));
+      };
+      const listeners = open.get(row.id) ?? new Set<() => void>();
+      open.set(row.id, listeners);
+      let peopleAt = file.group.epoch;
+      const onChange = () => {
+        rebuild();
+        // A commit can add or remove people, and someone this phone has no name for yet may have written:
+        // read them, then show the change.
+        const moved = file.group.epoch !== peopleAt;
+        if (moved || file.messages.some((m) => m.sender !== s.profileId && !names.has(m.sender))) {
+          peopleAt = file.group.epoch;
+          void others(s, row.id, file.messages.map((m) => m.sender), moved)
+            .then((next) => {
+              people = next;
+              rebuild();
+            })
+            .catch(() => undefined);
+        }
+      };
+      listeners.add(onChange);
+      // A catch-up that ended before the listener was added still shows.
+      void syncing.then(onChange);
+
+      const post = async (body: Body): Promise<WriteResult> =>
+        (await s.engine.post(row.id, row.kind, body)) ? { ok: true } : refused(NOT_SAVED);
+      const own = (messageId: string) => file.messages.find((m) => m.id === messageId && m.sender === s.profileId && !m.deleted);
+
+      const conversation: OpenConversation = {
+        get: store.get,
+        subscribe: store.subscribe,
+        async loadOlder() {
+          shown += WINDOW;
+          rebuild();
+        },
+        send(text, mentions) {
+          const trimmed = text.trim().slice(0, TEXT_MAX);
+          if (trimmed) void s.engine.send(row.id, row.kind, trimmed, mentions).catch(() => undefined);
+        },
+        retry(messageId) {
+          void s.engine.retry(row.id, row.kind, messageId).catch(() => undefined);
+        },
+        async edit(messageId, text, mentions) {
+          const trimmed = text.trim().slice(0, TEXT_MAX);
+          if (!own(messageId) || !trimmed) return refused("You can only change your own messages.");
+          // A message the server doesn't have yet is changed here, and sent as it now reads.
+          const done = await s.engine.change(
+            row.id,
+            row.kind,
+            messageId,
+            (message) => {
+              message.text = trimmed;
+              message.mentions = mentions;
+            },
+            { k: "edit", target: messageId, text: trimmed, mentions },
+          );
+          return done ? { ok: true } : refused(NOT_SAVED);
+        },
+        async remove(messageId) {
+          if (!own(messageId)) return refused("You can only delete your own messages.");
+          const done = await s.engine.change(
+            row.id,
+            row.kind,
+            messageId,
+            (message, held) => held.splice(held.indexOf(message), 1),
+            { k: "delete", target: messageId },
+          );
+          return done ? { ok: true } : refused(NOT_SAVED);
+        },
+        async react(messageId, emoji) {
+          const message = file.messages.find((m) => m.id === messageId);
+          if (!message || message.seq === null || message.deleted) return refused(NOT_SAVED);
+          const on = !reactorsOf(message, emoji).includes(s.profileId);
+          return post({ k: "reaction", target: messageId, emoji, on });
+        },
+        markRead() {
+          void s.engine.markRead(row.id, row.kind).catch(() => undefined);
+        },
+        typing() {
+          s.engine.typing(row.id);
+        },
+        close() {
+          listeners.delete(onChange);
+        },
+      };
+      return conversation;
+    },
+
+    async leaveChat(viewer, conversationId) {
+      const s = await setUp(viewer);
+      if (!s) return refused(NOT_SET_UP);
+      if (listed.get(conversationId)?.kind === "direct") return refused("Only a chat can be left.");
+      if (!(await server.leave(conversationId))) return refused("Couldn’t leave the chat. Check your connection and try again.");
+      // The server has let them go, so the leave stands even if this phone's copy can't be deleted now.
+      await s.engine.forget(conversationId).catch((error) => {
+        logError("Left chat not deleted from the phone", error, { route: MESSAGES_ROUTE, step: "leave_forget" });
+      });
+      listed.delete(conversationId);
+      changed(conversationId);
+      return { ok: true };
+    },
+
+    watchMessages(viewer, onChange) {
+      watchers.add(onChange);
+      if (session?.profileId === viewer.userId && !stopLive) live();
+      return () => {
+        watchers.delete(onChange);
+        if (watchers.size === 0) {
+          stopLive?.();
+          stopLive = null;
+        }
+      };
+    },
+
+    async forgetMessages(profileId) {
+      if (!mls || !folder) return;
+      const run = forget(profileId);
+      const tracked = run.catch(() => undefined).finally(() => {
+        if (forgetting.get(profileId) === tracked) forgetting.delete(profileId);
+      });
+      forgetting.set(profileId, tracked);
+      return run;
+    },
+  };
+}

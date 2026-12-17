@@ -5,7 +5,7 @@ import { ENTRY_REMOVED, NOT_A_MEMBER, type AboutPerson } from "@/data/about";
 import type { Backend } from "@/data/backend";
 import type { GroupPermission } from "@/data/groupPermissions";
 import { currentAndUpcomingEvents } from "@/data/currentEvents";
-import type { GroupHomeReads } from "@/data/homeReads";
+import { NEW_WINDOW_MS, type GroupHomeReads } from "@/data/homeReads";
 import { occurrenceWindow, occurrencesBetween } from "@/data/eventRange";
 import type { HouseholdMatch } from "@/data/setupWrites";
 import type { PeopleBackend } from "@/data/peopleBackend";
@@ -66,6 +66,7 @@ import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
+import { createDemoMessages } from "./messages";
 import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
@@ -877,6 +878,12 @@ export function createDemoBackend(): Backend {
     }, deletions),
     ...createDemoSupper(() => me().id, supperStore, deletions),
     ...createDemoSupperLeader(supperStore),
+    ...createDemoMessages({
+      name: (id) => named(id),
+      photo: (id) => photoOf(id),
+      accounts: () => everyone().filter(signsIn).map((p) => p.id),
+      gone: (id) => state.deletedAccounts.has(id),
+    }),
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({
       me: () => me().id,
@@ -1670,6 +1677,13 @@ export function createDemoBackend(): Backend {
       return Object.fromEntries(
         groupIds.map((id) => [id, prayer.filter((r) => r.group_id === id && !r.is_answered && prayerVisible(r, viewer.userId)).length]),
       );
+    },
+
+    async newPrayerCount(viewer, groupId) {
+      const cutoff = Date.now() - NEW_WINDOW_MS;
+      return prayer.filter(
+        (r) => r.group_id === groupId && !r.is_answered && prayerVisible(r, viewer.userId) && Date.parse(r.created_at) >= cutoff,
+      ).length;
     },
 
     discoveryOn: async (viewer) => (await churchSettings.churchSettings(viewer)).groups?.discoveryOn ?? false,

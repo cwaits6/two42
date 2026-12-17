@@ -1,0 +1,4 @@
+messages|mobile/src/screens/messages/*
+messages|mobile/src/app/(member)/g/*/messages/*
+messages|mobile/src/data/messages/*
+messages|mobile/src/demo/messages*

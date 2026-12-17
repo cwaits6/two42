@@ -9,6 +9,7 @@ import {
   createGroup,
   createKeyPackages,
   createStoreKey,
+  devicePublicKey,
   encrypt,
   groupMembers,
   joinFromWelcome,
@@ -81,6 +82,10 @@ async function timed<T>(work: () => Promise<T>): Promise<[T, number]> {
 
 async function keyPackage(device: DeviceHandle): Promise<Uint8Array> {
   return (await createKeyPackages(device, 1))[0];
+}
+
+function same(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, at) => byte === b[at]);
 }
 
 async function failsWith(code: MlsError["code"], work: () => Promise<unknown>): Promise<boolean> {
@@ -444,6 +449,8 @@ async function separateConversations(folder: string): Promise<void> {
     // after it from what was saved for each.
     const sent = await encrypt(a, one, bytes("before the restart"));
     expect(text((await processMessage(b, one, sent)).plaintext) === "before the restart", "the message did not open");
+    const publicKey = await devicePublicKey(a);
+    expect(publicKey.length === 32 && !same(publicKey, await devicePublicKey(b)), "the device has no public key of its own");
     await closeDevice(a);
 
     const wrongKey = { path: store.path, key: await createStoreKey() };
@@ -451,6 +458,7 @@ async function separateConversations(folder: string): Promise<void> {
     expect(await failsWith("store_exists", () => createDevice(bytes("separate-2:phone"), store)), "a second device was made in the store");
 
     const restarted = await reopen(store);
+    expect(same(await devicePublicKey(restarted), publicKey), "the device's public key changed across the restart");
     for (const [group, words] of [[one, "to the first"], [two, "to the second"]] as const) {
       const message = await encrypt(b, group, bytes(words));
       expect(text((await processMessage(restarted, group, message)).plaintext) === words, "a conversation did not carry on after the restart");

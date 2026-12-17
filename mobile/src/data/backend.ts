@@ -27,6 +27,7 @@ import type { SupperLeaderBackend } from "./supperLeaderBackend";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
 import type { GroupRoster } from "./directoryReads";
 import type { LinkBackend } from "./links";
+import type { MessagesBackend } from "./messages/types";
 import type { HouseholdPersonRow } from "./householdMembers";
 import type { OwnDirectoryEntry } from "./ownEntry";
 import type { SuggestedChild } from "./profileRecords";
@@ -150,6 +151,8 @@ export type Backend = {
   announcementCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
   /** Open prayer requests the member may read, per group, for the All groups cards. */
   openPrayerCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
+  /** Open prayer requests posted in the group in the last 14 days, for the Group tab's Prayer row; null when they couldn't be counted. */
+  newPrayerCount(viewer: Viewer, groupId: string): Promise<number | null>;
   /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
   discoveryOn(viewer: Viewer): Promise<boolean>;
   /** Households first-time setup offers the member to join, by last name. */
@@ -223,4 +226,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend;

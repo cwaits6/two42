@@ -352,6 +352,30 @@ export async function readOpenPrayerCounts(
   return counts;
 }
 
+/**
+ * Open prayer requests posted in the group within the window Home calls new, for the Group tab's Prayer
+ * row. Counted by the database, so no request's text is read; null when it couldn't be counted.
+ */
+export async function readNewPrayerCount(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupId: string,
+  now: Date = new Date(),
+): Promise<number | null> {
+  const { count, error } = await client
+    .from("prayer_wall")
+    .select("id", { count: "exact", head: true })
+    .eq("org_id", viewer.orgId)
+    .eq("group_id", groupId)
+    .eq("is_answered", false)
+    .gte("created_at", new Date(now.getTime() - NEW_WINDOW_MS).toISOString());
+  if (error) {
+    logError("New prayer count read failed", error, { route: "/g/[groupId]/group", step: "prayer_wall" });
+    return null;
+  }
+  return count ?? 0;
+}
+
 /** Whether the church lists groups a member may ask to join; false when it couldn't be read, which hides Find a group. */
 export async function readDiscoveryOn(client: SupabaseClient, viewer: Viewer): Promise<boolean> {
   const { data, error } = await client.from("organizations").select("group_discovery").eq("id", viewer.orgId).maybeSingle();

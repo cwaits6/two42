@@ -1,4 +1,5 @@
 import { useRouter, type Href } from "expo-router";
+import { Image, StyleSheet } from "react-native";
 
 import type { GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -6,6 +7,7 @@ import { useGroupAreas } from "@/screens/groupAreas";
 import { TabHeader } from "@/screens/TabHeader";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
+import { colors } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import {  } from "@/ui/Icon";
@@ -13,6 +15,11 @@ import {  } from "@/ui/Icon";
 /** The requests to join waiting; nothing at zero or when they couldn't be counted. */
 export function settingsDetail(waiting: number | null): string | null {
   return waiting ? `${waiting} waiting` : null;
+}
+
+/** The new prayer requests; nothing at zero or when they couldn't be counted. */
+export function prayerDetail(fresh: number | null): string | null {
+  return fresh ? `${fresh} new` : null;
 }
 
 /** Whether the viewer opens any part of Group settings, by the web's rule: leaders, or the Members or Teams permission. */
@@ -32,13 +39,30 @@ export default function Group() {
     "/g/[groupId]/group",
   );
   const waiting = state.status === "ready" ? state.data : null;
+  // A hint too: the row is there before the count, and without it when the count fails.
+  const prayer = useLoad(() => backend.newPrayerCount(viewer, group.groupId), [group.groupId], "/g/[groupId]/group");
+  const newPrayers = prayer.state.status === "ready" ? prayer.state.data : null;
   const areas = useGroupAreas(refreshing);
 
   return (
     <>
       <TabHeader title="Group" />
-      <Screen onRefresh={refresh} refreshing={refreshing}>
+      <Screen
+        onRefresh={() => {
+          refresh();
+          prayer.refresh();
+        }}
+        refreshing={refreshing}
+      >
         <RowGroup title={group.name}>
+          <Row
+            // Praying hands with the symbol's sparkle layer left out; scripts/app-images.swift draws them.
+            leading={<Image source={require("../../../../../../assets/tabs/prayer.png")} style={styles.prayerIcon} />}
+            label="Prayer"
+            detail={prayerDetail(newPrayers)}
+            onPress={() => router.push(`${base}/group/prayer` as Href)}
+            testID="group-prayer"
+          />
           <Row icon="megaphone" label="Announcements" onPress={() => router.push(`${base}/announcements` as Href)} />
           <Row icon="book" label="Lessons" onPress={() => router.push(`${base}/group/lessons` as Href)} testID="group-lessons" />
           {areas.serving ? (
@@ -65,3 +89,7 @@ export default function Group() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  prayerIcon: { width: 22, height: 22, tintColor: colors.clayText },
+});
