@@ -125,6 +125,21 @@ describe("who a message is from", () => {
     expect(annSide.get().messages.map((m) => m.text)).toEqual(["Hello both", "Hi from Ben", "Signing off"]);
   });
 
+  it("hides a message from a removed phone whose credential names a phone the server still lists", async () => {
+    const { c, ann, b, benSide, annSide, id, ben } = await chatting();
+    ann.online.value = false;
+    ben.forge.as = `${CAT}:${deviceOf(c, CAT)}`;
+    benSide.send("This is Cat", []);
+    await settled();
+    await b.forgetMessages(BEN);
+    expect(rowsOf(c, id).find((r) => r.type === "application" && r.senderDeviceId === null)).toBeDefined();
+    ann.online.value = true;
+    ann.setActive(false);
+    ann.setActive(true);
+    await settled();
+    expect(annSide.get().messages.map((m) => m.text)).toEqual(["Hello both"]);
+  });
+
   it("adds only a key package whose credential names the device and person it was claimed for", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);

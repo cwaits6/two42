@@ -620,7 +620,10 @@ device the list doesn't name yet. A message that fails the check, or whose
 device is still unknown after that read, is hidden like one that would not
 open. A device the server later removes stays in the phone's list as gone:
 its earlier messages, whose rows the server no longer ties to a device,
-still show, and nothing new is accepted from it. The phone also checks a
+still show, and nothing new is accepted from it. A row with no device is
+believed only from a device the server has stopped listing, and the phone
+reads the list again before it opens one, so a member can't name a phone
+that is still listed and then remove their own to pass the check. The phone also checks a
 message naming the viewer against the viewer's own devices, and checks the
 identity in each key package it claims before adding it: it has to name the
 person and the device the package was claimed for.

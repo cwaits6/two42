@@ -196,7 +196,10 @@ export function createEngine(deps: EngineDeps) {
     const senders = messages.flatMap((r) => (r.senderDeviceId ? [r.senderDeviceId] : []));
     const unknown = messages.filter((r) => r.senderDeviceId && (!file.devices[r.senderDeviceId] || file.devices[r.senderDeviceId].gone));
     // A device read earlier in this catch-up can't list one that joined after that read.
-    const needed = (file.devicesStale && !read.devices) || unknown.some((r) => !read.devices || r.seq > read.through);
+    // A row whose sender the server cleared is believed only from a device read as gone, so read once to learn which are.
+    const cleared = messages.some((r) => r.senderDeviceId === null);
+    const needed =
+      (file.devicesStale && !read.devices) || (cleared && !read.devices) || unknown.some((r) => !read.devices || r.seq > read.through);
     if (needed && !(await readDevices(id, file, read, rows[rows.length - 1].seq))) return false;
     const mine = senders.some((d) => file.devices[d]?.p === profileId && !ownDevices?.has(d));
     if (mine && !read.own) {
@@ -220,8 +223,9 @@ export function createEngine(deps: EngineDeps) {
     if (sentFrom !== null && who.deviceId !== sentFrom) return false;
     const known = file.devices[who.deviceId];
     if (!known || known.p !== who.profileId) return false;
-    // The server clears the sender of a removed device's rows; this phone knew it when it was listed.
-    if (sentFrom === null) return true;
+    // The server clears the sender of a removed device's rows, so only a device it no longer lists can have sent one.
+    // A listed device can't: believing it would let a member forge a leaf, then remove their own phone.
+    if (sentFrom === null) return known.gone === true;
     if (known.gone) return false;
     return who.profileId !== profileId || (ownDevices?.has(who.deviceId) ?? false);
   }
