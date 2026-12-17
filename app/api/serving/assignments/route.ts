@@ -231,7 +231,7 @@ export async function PATCH(request: Request) {
       teamId: signup.team_id,
       signupId: signup.id,
       serviceDate: signup.service_date,
-      profileIds: newlyAssigned(profileIds, before, user.id),
+      profileIds: newlyAssigned(profileIds, before, user.id, rpc.added),
       actorId: user.id,
     });
   }

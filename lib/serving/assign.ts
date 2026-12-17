@@ -46,7 +46,12 @@ export async function isCoupleOnTeam(
 /**
  * Who gets the You're serving email: the people the request put on the date
  * who were not on it before, and never the person who made the change.
+ * `added` is how many people the change itself says it added. When `before`
+ * disagrees with it, the date changed after `before` was read, so everyone
+ * requested is told rather than someone being missed.
  */
-export function newlyAssigned(ids: string[], before: string[], actorId: string): string[] {
-  return ids.filter((id) => id !== actorId && !before.includes(id));
+export function newlyAssigned(ids: string[], before: string[], actorId: string, added?: number): string[] {
+  const fresh = ids.filter((id) => !before.includes(id));
+  const told = added === undefined || fresh.length === added ? fresh : ids;
+  return told.filter((id) => id !== actorId);
 }

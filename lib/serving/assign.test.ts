@@ -106,4 +106,14 @@ describe("newlyAssigned", () => {
     expect(newlyAssigned(["henry", "chloe"], ["henry"], "leo")).toEqual(["chloe"]);
     expect(newlyAssigned(["henry"], ["henry", "chloe"], "leo")).toEqual([]);
   });
+
+  it("tells everyone requested when the date changed after it was read", () => {
+    expect(newlyAssigned(["henry"], ["henry"], "leo", 1)).toEqual(["henry"]);
+    expect(newlyAssigned(["henry", "chloe"], ["henry"], "leo", 2)).toEqual(["henry", "chloe"]);
+    expect(newlyAssigned(["leo", "chloe"], ["leo", "chloe"], "leo", 1)).toEqual(["chloe"]);
+  });
+
+  it("keeps to the newcomers when the count agrees", () => {
+    expect(newlyAssigned(["henry", "chloe"], ["henry"], "leo", 1)).toEqual(["chloe"]);
+  });
 });
