@@ -34,9 +34,18 @@ const ENTRIES = {
   [SELF]: entry(SELF, "s-self", "p-chloe", null),
 };
 
+const ISAAC = { id: "p-isaac", name: "Isaac Seedly", hasLogin: true, firstName: "Isaac", nameKeys: ["isaac seedly"] };
+
 const TEAM = [
-  { id: "p-henry", name: "Henry Mockingham", hasLogin: true },
-  { id: "p-nora", name: "Nora Nolan", hasLogin: false },
+  {
+    id: "p-henry",
+    name: "Henry Mockingham",
+    hasLogin: true,
+    firstName: "Henry",
+    nameKeys: ["henry mockingham"],
+    spouse: { id: "p-chloe", firstName: "Chloe", coupleName: "Henry & Chloe Mockingham" },
+  },
+  { id: "p-nora", name: "Nora Nolan", hasLogin: false, firstName: "Nora", nameKeys: ["nora nolan"] },
 ];
 
 let root: Root;
@@ -81,6 +90,7 @@ async function mount(viewer: {
         canManage: viewer.canManage,
         canAssign: viewer.canAssign,
         teamMembers: viewer.canAssign ? TEAM : undefined,
+        groupMembers: viewer.canAssign ? [ISAAC] : undefined,
         canAddNew: viewer.canAddNew,
         groupId: "g1",
         groupName: "Young Families",
@@ -147,7 +157,7 @@ describe("ServingSchedule for a leader or team lead", () => {
       "/api/serving/assignments",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ teamId: "t1", serviceDate: OPEN, profileId: "p-nora" }),
+        body: JSON.stringify({ teamId: "t1", serviceDate: OPEN, profileIds: ["p-nora"] }),
       }),
     );
     expect(toast.success).toHaveBeenCalledWith("Nora Nolan is serving on Nov 8.");
@@ -165,16 +175,78 @@ describe("ServingSchedule for a leader or team lead", () => {
       "/api/serving/assignments",
       expect.objectContaining({
         method: "PATCH",
-        body: JSON.stringify({ signupId: "s-assigned", profileId: "p-nora" }),
+        body: JSON.stringify({ signupId: "s-assigned", profileIds: ["p-nora"] }),
       }),
     );
+  });
+
+  it("posts a couple as one date and names them together", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    await mount(LEAD);
+    await click(buttons("Add someone")[0]);
+    await click(document.querySelector('input[value="p-henry"]')!);
+    await click(buttons("Save")[0]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/serving/assignments",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ teamId: "t1", serviceDate: OPEN, profileIds: ["p-henry", "p-chloe"] }),
+      }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Henry & Chloe Mockingham are serving on Nov 8.");
+  });
+
+  it("adds someone in the group to the team first, then puts them on the date", async () => {
+    setGroupMembership.mockResolvedValue(null);
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    await mount(LEAD);
+    await click(buttons("Add someone")[0]);
+    await click(buttons("Choose from Young Families")[0]);
+    await click(document.querySelector('input[value="p-isaac"]')!);
+    await click(buttons("Save")[0]);
+    expect(setGroupMembership).toHaveBeenCalledWith(
+      { id: "p-isaac", name: "Isaac Seedly" },
+      { id: "t1", name: "Greeters" },
+      true,
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/serving/assignments",
+      expect.objectContaining({ body: JSON.stringify({ teamId: "t1", serviceDate: OPEN, profileIds: ["p-isaac"] }) }),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Isaac Seedly is serving on Nov 8.");
+  });
+
+  it("keeps the dialog open when the person could not be added to the team", async () => {
+    setGroupMembership.mockResolvedValue("Couldn't add Isaac Seedly to Greeters. Try again.");
+    await mount(LEAD);
+    await click(buttons("Add someone")[0]);
+    await click(buttons("Choose from Young Families")[0]);
+    await click(document.querySelector('input[value="p-isaac"]')!);
+    await click(buttons("Save")[0]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Couldn't add Isaac Seedly to Greeters. Try again.");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("closes and says so when they joined the team but the date was taken", async () => {
+    setGroupMembership.mockResolvedValue(null);
+    fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({}) });
+    await mount(LEAD);
+    await click(buttons("Add someone")[0]);
+    await click(buttons("Choose from Young Families")[0]);
+    await click(document.querySelector('input[value="p-isaac"]')!);
+    await click(buttons("Save")[0]);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Added Isaac Seedly to Greeters, but the date wasn't saved: Someone is already on that date.",
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("says the date is taken when someone got there first", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({}) });
     await mount(LEAD);
     await click(buttons("Add someone")[0]);
-    await click(document.querySelector('input[value="p-henry"]')!);
+    await click(document.querySelector('input[value="p-nora"]')!);
     await click(buttons("Save")[0]);
     expect(toast.error).toHaveBeenCalledWith("Someone is already on that date.");
   });

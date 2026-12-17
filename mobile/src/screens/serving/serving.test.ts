@@ -1,6 +1,6 @@
 import type { ServingIndexRead, ServingSignup, ServingTeamRead } from "@/data/servingBackend";
 
-import { coverageLine, servingList, sortRoster } from "./servingList";
+import { coverageLine, leadLine, peopleCount, rosterSummary, servingList, sortRoster } from "./servingList";
 import { cancelPrompt, teamPage } from "./servingTeam";
 import { allWeeksLabel, alsoServe, attendeesFor, othersWhoStay, ownDateAction, signupTitle, staysLine, whoIsOn } from "./signupChoices";
 
@@ -44,6 +44,28 @@ describe("sortRoster", () => {
   it("puts team leads first, then goes by name", () => {
     const sorted = sortRoster([member("1", "Noah"), member("2", "Chloe"), member("3", "Henry", true)]);
     expect(sorted.map((m) => m.first_name)).toEqual(["Henry", "Chloe", "Noah"]);
+  });
+});
+
+describe("a card's roster in words", () => {
+  const roster = [member("3", "Henry", true), member("4", "Ava", true), member("5", "Mia", true), member("2", "Chloe")];
+
+  it("counts one person apart from several", () => {
+    expect([0, 1, 2, 40].map(peopleCount)).toEqual(["0 people", "1 person", "2 people", "40 people"]);
+  });
+
+  it("names one lead, the first of several with how many more, and nobody on a team without one", () => {
+    expect(leadLine(roster.slice(3))).toBeNull();
+    expect(leadLine(roster.slice(2))).toBe("Team lead: Mia Mockingham");
+    expect(leadLine(roster.slice(1))).toBe("Team leads: Ava Mockingham and 1 more");
+    expect(leadLine(roster)).toBe("Team leads: Henry Mockingham and 2 more");
+  });
+
+  it("gives the count then the lead line, and the empty line only for a roster team", () => {
+    expect(rosterSummary({ members: roster, showEmptyRoster: true })).toEqual(["4 people", "Team leads: Henry Mockingham and 2 more"]);
+    expect(rosterSummary({ members: roster.slice(3), showEmptyRoster: true })).toEqual(["1 person"]);
+    expect(rosterSummary({ members: [], showEmptyRoster: true })).toEqual(["No one is on this team yet."]);
+    expect(rosterSummary({ members: [], showEmptyRoster: false })).toEqual([]);
   });
 });
 

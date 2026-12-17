@@ -95,7 +95,10 @@ test.describe("a group member who is not on the team", () => {
     await page.goto(TEAM_PATH);
     await expect(page.getByRole("heading", { name: TEAM_NAME })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add person" })).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Team members" })).toHaveCount(0);
+    // The list is there to read, with nothing to press.
+    const roster = page.getByRole("region", { name: "Team members" });
+    await expect(roster.getByRole("listitem").first()).toBeVisible();
+    await expect(roster.getByRole("button")).toHaveCount(0);
   });
 });
 

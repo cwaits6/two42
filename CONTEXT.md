@@ -16,7 +16,7 @@ _Avoid_: class, small group, ministry, team
 
 **Member**:
 A person who belongs to a group.
-_Avoid_: user, person (in copy), attendee
+_Avoid_: user, person (in copy), attendee. A count of the people on a team, a prayer team or a Supper club table says "people" ("12 people", "1 person"), since "members" would mean the group's.
 
 **Household**:
 The people who live together and are listed together in the directory. A surname may label one ("The Okafor family"), but the thing is always a household.

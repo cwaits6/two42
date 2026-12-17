@@ -16,6 +16,8 @@ import {
   teamServiceDates,
   todayIn,
 } from "@/lib/serving/dates";
+import { toAssignable } from "@/lib/serving/assignable";
+import { spousesOnTeam } from "@/lib/serving/couple";
 import { peopleOn, whoStays, type AttendeeRow } from "@/lib/serving/ownPart";
 import { findSpouse } from "@/lib/serving/server";
 import {
@@ -26,6 +28,8 @@ import { ServingHistory, type HistoryEntry } from "@/components/serving/ServingH
 import { EmailTeamButton } from "@/components/serving/EmailTeamButton";
 import { ServingSettingsDialog } from "@/components/serving/ServingSettingsDialog";
 import { TeamDot } from "@/components/serving/TeamDot";
+import type { RosterMember } from "@/components/serving/RoleRoster";
+import { TeamMemberList } from "@/components/serving/TeamMemberList";
 import {
   TeamRoster,
   type TeamRosterMember,
@@ -224,10 +228,39 @@ export default async function ServingSchedulePage({
     }));
   }
 
+  // Everyone else reads the team's people, as the Serving page's card shows them.
+  let readOnlyMembers: RosterMember[] = [];
+  if (!canManageRoster && !memberError) {
+    for (const row of memberRows ?? []) {
+      const p = row.profiles as unknown as RosterProfile | null;
+      if (!p || p.role === "pending") continue;
+      readOnlyMembers.push({
+        id: p.id,
+        first_name: p.first_name,
+        last_name: p.last_name,
+        preferred_name: p.preferred_name,
+        suffix: p.suffix,
+        avatar_url: p.avatar_url,
+        is_leader: row.is_leader,
+      });
+    }
+    readOnlyMembers.sort((a, b) =>
+      a.is_leader !== b.is_leader ? (a.is_leader ? -1 : 1) : personName(a).localeCompare(personName(b))
+    );
+    const signed = await mintSignedUrls(readOnlyMembers.map((p) => p.avatar_url));
+    readOnlyMembers = readOnlyMembers.map((p, i) => ({ ...p, avatar_url: signed[i] }));
+  }
+
   // Whoever may change the roster may fill the team's dates from it: the same
   // rule serving_signup_assign() holds. Without the roster there is nobody
   // to offer, so the control is not shown.
   const canAssign = canManageRoster && !rosterUnavailable && !!settings?.enabled;
+
+  // A couple is offered together only when both are on the team, the rule findSpouse() holds.
+  const spouseOf = spousesOnTeam(rosterMembers);
+  const assignable = rosterMembers.map((m) =>
+    toAssignable(m, rosterMembers.find((other) => other.id === spouseOf.get(m.id)))
+  );
 
   const today = todayIn(await getOrgTimeZone());
   const teamDates = settings
@@ -393,11 +426,8 @@ export default async function ServingSchedulePage({
             canAddNew={canAssign && (can(group, "members") || profile.role === "admin")}
             groupId={group.id}
             groupName={group.name}
-            teamMembers={
-              canAssign
-                ? rosterMembers.map((m) => ({ id: m.id, name: personName(m), hasLogin: m.has_login !== false }))
-                : undefined
-            }
+            teamMembers={canAssign ? assignable : undefined}
+            groupMembers={canAssign ? rosterCandidates.map((p) => toAssignable(p)) : undefined}
           />
         </>
       )}
@@ -424,7 +454,7 @@ export default async function ServingSchedulePage({
         </p>
       )}
 
-      {canManageRoster && rosterUnavailable && (
+      {(canManageRoster ? rosterUnavailable : !!memberError) && (
         <ErrorState thing="the team roster" className="mt-10" />
       )}
 
@@ -441,6 +471,15 @@ export default async function ServingSchedulePage({
             hiddenCount={rosterHiddenCount}
           />
         </div>
+      )}
+
+      {readOnlyMembers.length > 0 && (
+        <section aria-labelledby="team-members-heading" className="mt-10">
+          <h2 id="team-members-heading" className="mb-2 text-2xl font-bold text-brand-primary-text">
+            Team members
+          </h2>
+          <TeamMemberList members={readOnlyMembers} />
+        </section>
       )}
 
       {historyEntries.length > 0 && (

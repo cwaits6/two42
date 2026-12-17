@@ -34,6 +34,30 @@ export function sortRoster(members: ServingRosterMember[]): ServingRosterMember[
   );
 }
 
+/** How many of a team's people the card shows a photo for. */
+export const CARD_AVATARS = 5;
+
+export function peopleCount(n: number): string {
+  return n === 1 ? "1 person" : `${n} people`;
+}
+
+/** "Team lead: Ana Ruiz", or the first lead and how many more; null for a team with no lead. */
+export function leadLine(members: ServingRosterMember[]): string | null {
+  const leads = members.filter((m) => m.is_leader);
+  if (leads.length === 0) return null;
+  const first = personName(leads[0]);
+  return leads.length === 1 ? `Team lead: ${first}` : `Team leads: ${first} and ${leads.length - 1} more`;
+}
+
+export const EMPTY_ROSTER = "No one is on this team yet.";
+
+/** A card's roster in words: the count and the lead line, never each name. */
+export function rosterSummary(card: Pick<TeamCard, "members" | "showEmptyRoster">): string[] {
+  if (card.members.length === 0) return card.showEmptyRoster ? [EMPTY_ROSTER] : [];
+  const lead = leadLine(card.members);
+  return lead ? [peopleCount(card.members.length), lead] : [peopleCount(card.members.length)];
+}
+
 const lines = (...all: (string | null | false | undefined)[]) => all.filter((line): line is string => !!line);
 
 /**
