@@ -12,6 +12,7 @@ import { useStore } from "@/shared/store";
 import { appearance } from "@/theme/appearanceChoice";
 import { useToolbarIconsLoaded } from "@/ui/Icon";
 import { useStackOptions } from "@/ui/stackOptions";
+import { UpdateGate } from "@/update/UpdateGate";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -51,24 +52,26 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar style="auto" />
-      <Stack screenOptions={options}>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-          <Stack.Screen name="forgot-password" options={{ title: "Reset your password" }} />
-        </Stack.Protected>
-        <Stack.Protected guard={recovering}>
-          <Stack.Screen name="update-password" options={{ title: "Choose a new password", headerBackVisible: false }} />
-        </Stack.Protected>
-        <Stack.Protected guard={signedIn && !recovering}>
-          <Stack.Screen name="(member)" options={{ headerShown: false }} />
-        </Stack.Protected>
-        <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
-        {/* Links from emails and shared invites open for anyone, signed in or not. */}
-        <Stack.Screen name="setup-account" options={{ title: "Set up your account" }} />
-        <Stack.Screen name="join/[token]" options={{ title: "Group invite" }} />
-        <Stack.Screen name="join/family/[token]" options={{ title: "Household invite" }} />
-        <Stack.Screen name="serving-link" options={{ title: "Serving" }} />
-      </Stack>
+      <UpdateGate>
+        <Stack screenOptions={options}>
+          <Stack.Protected guard={!signedIn}>
+            <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+            <Stack.Screen name="forgot-password" options={{ title: "Reset your password" }} />
+          </Stack.Protected>
+          <Stack.Protected guard={recovering}>
+            <Stack.Screen name="update-password" options={{ title: "Choose a new password", headerBackVisible: false }} />
+          </Stack.Protected>
+          <Stack.Protected guard={signedIn && !recovering}>
+            <Stack.Screen name="(member)" options={{ headerShown: false }} />
+          </Stack.Protected>
+          <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+          {/* Links from emails and shared invites open for anyone, signed in or not. */}
+          <Stack.Screen name="setup-account" options={{ title: "Set up your account" }} />
+          <Stack.Screen name="join/[token]" options={{ title: "Group invite" }} />
+          <Stack.Screen name="join/family/[token]" options={{ title: "Household invite" }} />
+          <Stack.Screen name="serving-link" options={{ title: "Serving" }} />
+        </Stack>
+      </UpdateGate>
     </>
   );
 }

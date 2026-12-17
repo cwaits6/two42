@@ -1,0 +1,24 @@
+# Opens the demo build's test-only screen that makes the version check answer
+# "too old", and checks that the update screen takes over the whole app.
+# Needs no sign-in. SHOT names the screenshot.
+appId: app.two42.mobile
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-email"
+    timeout: 60000
+- runFlow:
+    file: open-first-link.yaml
+    env:
+      LINK: "two42://update-check"
+      ARRIVED: "To keep using two42, update to the latest version"
+- assertVisible:
+    id: "update-screen"
+- assertVisible: "Update in the App Store"
+- assertVisible: "Turn on automatic updates in your phone's settings to always have the latest version."
+- assertNotVisible:
+    id: "sign-in-email"
+- takeScreenshot: ${SHOT}-1-update

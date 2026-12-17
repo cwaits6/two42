@@ -114,6 +114,8 @@ PR       fix(directory): keep member rows on one line on phones
 
 **Docs** ship in the same PR: a change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/`, using the app's own copy. A change nobody can see gets the `docs-not-needed` label instead. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](../../docs-site/README.md) explains it.
 
+**Removals** follow add → move → remove: a PR that removes or renames something an installed phone app version uses says in its Schema change section whether it raises the minimum supported app version. [`database-changes.md`](database-changes.md) has the rule and an example.
+
 Pick the template by the ticket's Type label:
 
 | Type | Template |
@@ -125,4 +127,4 @@ Pick the template by the ticket's Type label:
 
 GitHub pre-fills only the default template, and only in the web UI; a PR opened through the API or `gh pr create --body-file` gets no template at all. Agents copy the matching file's structure into the body they write. In the web UI, append `?template=bug.md` (or `feature.md`, `polish.md`) to the compare URL.
 
-Every template ends with an optional **Schema change** block — delete it when the PR adds no migration.
+Every template ends with an optional **Schema change** block — delete it when the PR adds no migration and removes or renames nothing an installed phone app version uses. A removal with no migration, such as an API route, keeps the block for its minimum-version statement.
