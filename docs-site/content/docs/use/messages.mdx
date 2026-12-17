@@ -12,13 +12,13 @@ sources:
   - "mobile/src/push/**"
 ---
 
-Messages is in the two42 iPhone app, which is in testing with a closed group through TestFlight. A church admin turns **Messages** on in **Church settings** on the web; until then the app has no **Messages** tab and no **Message** button. See [Church admin pages](/docs/administer/church-admin).
+Messages is in the two42 iPhone app, which is in testing with a closed group through TestFlight. A church admin turns **Messages** on in **Church settings** on the web; until then the app has no **Messages** tab and no **Message** button. Once it is on, the tab appears the next time you come back to the app. See [Church admin pages](/docs/administer/church-admin).
 
 ## What end-to-end encrypted means
 
-Only the phones of the people in a conversation can read what is sent in it. Your phone encrypts each message before it leaves, and each recipient's phone opens it. two42's servers store and deliver it scrambled, and two42, your church and its church admins cannot read it. That covers the text, reactions, edits, mentions, a chat's name, and whether you have seen a message or are typing.
+Only the phones of the people in a conversation can read what is sent in it. Your phone encrypts each message before it leaves, and each recipient's phone opens it. two42's servers store and deliver it scrambled, and two42, your church and its church admins cannot read it. That covers the text, photos, replies, reactions, edits, mentions, a chat's name, and whether you have seen a message or are typing.
 
-Some things stay visible to the server, because it has to deliver messages: who is in a conversation, which phone sent something, when it was sent and how large it was.
+Some things stay visible to the server, because it has to deliver messages: who is in a conversation, which phone sent something, when it was sent and how large it was. For a photo, the server also holds its encrypted file and that file's size.
 
 The line "Messages are end-to-end encrypted" appears once, at the top of each conversation.
 
@@ -70,6 +70,43 @@ A conversation opens at the first message you haven't read. Scroll up to load ol
 - **Typing…** shows while someone is writing.
 - New messages arrive while the app is open. When you come back to the app, it catches up.
 
+## See when a message was sent
+
+Swipe left on the messages in a conversation. They slide over and each one's time shows down the right edge. Let go and they slide back.
+
+With **Reduce Motion** on in the iPhone's accessibility settings, nothing slides: tap a message to show its time, and tap it again to hide it.
+
+VoiceOver reads each message's time with the message.
+
+## Send photos
+
+1. Tap the photo button beside the message box.
+2. Tap **Choose photos** to pick from your library, or **Take photo** to use the camera.
+3. Add a message if you like, and tap **Send**.
+
+You can send up to 4 photos at a time. Tap the **x** on a photo to remove it before you send. The first time you tap **Take photo**, the iPhone asks to let two42 use the camera.
+
+Before a photo is sent, your phone makes it smaller, no more than 2048 pixels on its longest side, and saves it as a JPEG. That removes the location and camera details a photo carries. Then your phone encrypts it with a key of its own before it is uploaded, so the server stores only a scrambled file. A photo too large to send even then shows "A photo is too large to send".
+
+Tap a photo to see it full size. Pinch to zoom.
+
+- **Save to Photos** adds it to your library. The iPhone asks once to let two42 add photos; two42 can't see the rest of your library.
+- **Share** opens the iPhone's share sheet.
+
+When you delete a message with photos, its photos are deleted from the server too.
+
+## Reply to a message
+
+Swipe a message to the right and let go, or press and hold it and tap **Reply**. That conversation opens over the chat, with the rest blurred. Type your reply and tap **Send**.
+
+Every reply shows in the chat like any other message:
+
+- A reply that comes right after the message it answers, or right after another reply to it, is joined to it by a thin line.
+- When other messages came in between, a faint copy of the message it answers sits above it.
+- The message that was answered shows **1 reply** or the number of replies, with the faces of who replied.
+
+Tap **N replies** or the faint copy to see only that conversation over the blurred chat. Tap **X**, or empty space, to go back to the same place in the chat. With **Reduce Motion** on, it appears without sliding.
+
 ## Mention someone
 
 Type **@** and the start of a name, then tap the person. Their name shows in bold in the message. You can mention anyone in the conversation.
@@ -82,6 +119,7 @@ Press and hold a message. A row of six emoji appears, with **+** for every other
 
 Press and hold your own message.
 
+- **Reply** opens the message's conversation, as above.
 - **Edit** puts the text back in the box. Change it and tap **Send**. The message then reads **Edited**.
 - **Delete**, then **Delete** again to confirm. Everyone in the conversation sees "Message deleted" in its place.
 
@@ -99,9 +137,9 @@ To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The c
 
 ## Where your messages are kept
 
-Opened messages are kept on your phone, protected by the phone's own encryption, and left out of iCloud and computer backups. The server can't give them back: a message can be opened once, by the phones that were in the conversation when it was sent.
+Opened messages and photos are kept on your phone, protected by the phone's own encryption, and left out of iCloud and computer backups. A photo you save to your library is a copy outside two42. The server can't give them back: a message can be opened once, by the phones that were in the conversation when it was sent.
 
-They are deleted from the phone when you sign out, when you leave a chat and when you delete your account. Signing in again, or on a new phone, starts with no earlier messages.
+They are deleted from the phone when you sign out, when you leave a chat and when you delete your account. A photo whose message is deleted is deleted from the phone too. Signing in again, or on a new phone, starts with no earlier messages.
 
 On the server, messages stay encrypted, and no nightly job deletes them. Their server copies are deleted only with their chat: a group's chat or a team's chat is deleted with its group or team, and every conversation is deleted with its church. Deleting a message takes it off the phones in the conversation, but its encrypted copy stays on the server.
 

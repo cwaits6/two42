@@ -57,6 +57,7 @@ export function Composer({
   editing,
   replyingTo = null,
   photos: photosAllowed = true,
+  idPrefix = "composer",
   onSend,
   onCancelEdit,
   onCancelReply,
@@ -69,6 +70,8 @@ export function Composer({
   replyingTo?: { name: string } | null;
   /** Whether photos can be added: not while editing. */
   photos?: boolean;
+  /** Starts every testID, so two composers on screen can be told apart. */
+  idPrefix?: string;
   onSend: (text: string, mentions: string[], photos: PickedPhoto[]) => void;
   onCancelEdit: () => void;
   onCancelReply?: () => void;
@@ -140,20 +143,20 @@ export function Composer({
           <Text variant="label" color={colors.subtle} style={styles.grow}>
             Editing message
           </Text>
-          <Button kind="plain" label="Cancel" onPress={onCancelEdit} testID="composer-cancel-edit" />
+          <Button kind="plain" label="Cancel" onPress={onCancelEdit} testID={`${idPrefix}-cancel-edit`} />
         </View>
       ) : null}
       {replyingTo && !editing ? (
-        <View style={styles.editing} testID="composer-replying">
+        <View style={styles.editing} testID={`${idPrefix}-replying`}>
           <Icon name="reply" size={16} tintColor={colors.subtle} />
           <Text variant="label" color={colors.subtle} style={styles.grow} numberOfLines={1}>
             {`Replying to ${replyingTo.name}`}
           </Text>
-          <Button kind="plain" label="Cancel" onPress={onCancelReply} testID="composer-cancel-reply" />
+          <Button kind="plain" label="Cancel" onPress={onCancelReply} testID={`${idPrefix}-cancel-reply`} />
         </View>
       ) : null}
       {tray.length > 0 ? (
-        <View style={styles.tray} testID="composer-photos">
+        <View style={styles.tray} testID={`${idPrefix}-photos`}>
           {tray.map((photo, index) => (
             <View key={`${photo.uri}-${index}`} style={styles.thumbWrap}>
               <Image source={{ uri: photo.uri }} style={styles.thumb} contentFit="cover" accessibilityIgnoresInvertColors />
@@ -163,7 +166,7 @@ export function Composer({
                 onPress={() => setTray((held) => held.filter((_, i) => i !== index))}
                 style={({ pressed }) => [styles.removePhoto, pressed && styles.dim]}
                 hitSlop={10}
-                testID={`composer-remove-photo-${index}`}
+                testID={`${idPrefix}-remove-photo-${index}`}
               >
                 <Icon name="close" size={12} tintColor={colors.white} />
               </Pressable>
@@ -180,7 +183,7 @@ export function Composer({
             disabled={room === 0 || picking}
             onPress={offerPhotos}
             style={({ pressed }) => [styles.photoButton, (pressed || room === 0 || picking) && styles.dim]}
-            testID="composer-photo"
+            testID={`${idPrefix}-photo`}
           >
             <Icon name="photo" size={24} tintColor={colors.clayText} />
           </Pressable>
@@ -196,7 +199,7 @@ export function Composer({
           maxLength={MESSAGE_MAX}
           autoFocus={!!editing}
           style={styles.input}
-          testID="composer-input"
+          testID={`${idPrefix}-input`}
         />
         <Button
           label={editing ? "Save" : "Send"}
@@ -204,7 +207,7 @@ export function Composer({
           onPress={send}
           style={styles.send}
           maxFontSizeMultiplier={1.4}
-          testID="composer-send"
+          testID={`${idPrefix}-send`}
         />
       </View>
     </View>

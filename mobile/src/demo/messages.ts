@@ -228,7 +228,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
             message(chatA, "Does anyone have a slow cooker?", 6 * 60 * MINUTE, { id: DEMO_THREAD.joined }),
             message(chatB, "We have two.", 6 * 60 * MINUTE - 5 * MINUTE, { replyTo: DEMO_THREAD.joined }),
             ...(sample
-              ? [message(chatB, "", 5 * 60 * MINUTE + 10 * MINUTE, { photos: [{ id: "ce400000-0000-0000-0000-000000000001", ...sample }] })]
+              ? [message(chatB, "", 5 * 60 * MINUTE + 10 * MINUTE, { photos: [{ id: "ce500000-0000-0000-0000-000000000001", ...sample }] })]
               : []),
             message(chatB, "I have Wednesday.", 5 * 60 * MINUTE),
           ],

@@ -115,6 +115,7 @@ export function ReplyThread({
               people={mentionable}
               editing={null}
               replyingTo={{ name: senderName(original) }}
+              idPrefix="reply-composer"
               onSend={onSend}
               onCancelEdit={() => {}}
               onCancelReply={onClose}

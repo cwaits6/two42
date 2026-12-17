@@ -1,7 +1,8 @@
 # Signs in to the demo build as EMAIL and works through Messages: the list of
 # every conversation, a direct message opened at its first unread message, a
 # message sent, one that fails and is sent again, a reaction from press and
-# hold, a chat with a deleted member and its details, New message for a chat,
+# hold, a chat with a deleted member, its replies, swipes and a photo sent and
+# opened full size, and its details, New message for a chat,
 # the same list after a group switch, and Message on a Directory entry.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
@@ -80,14 +81,109 @@ appId: app.two42.mobile
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000002"
     timeout: 30000
-# The chat is short, so its top is on screen: the encrypted line, once, and a member whose account is gone.
+# The chat's top: the encrypted line, once, and a member whose account is gone.
 - tapOn:
     id: "messages-row-ce000000-0000-0000-0000-000000000002"
 - extendedWaitUntil:
-    visible: "Messages are end-to-end encrypted"
+    visible:
+      id: "composer-input"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Messages are end-to-end encrypted"
+    direction: UP
     timeout: 30000
 - assertVisible: ".*Deleted member.*"
 - takeScreenshot: ${SHOT}-7-chat
+# Replies: a faint copy of a question answered after other messages came between, and N replies on it.
+- assertVisible:
+    id: "message-reply-copy"
+- assertVisible: "1 reply"
+- tapOn:
+    id: "message-reply-copy"
+- extendedWaitUntil:
+    visible:
+      id: "reply-thread"
+    timeout: 30000
+- assertVisible: "Replying to .*"
+- takeScreenshot: ${SHOT}-7a-reply-thread
+- tapOn:
+    id: "reply-composer-input"
+- inputText: "Count me in"
+- tapOn:
+    id: "reply-composer-send"
+- extendedWaitUntil:
+    visible: ".*Count me in.*"
+    timeout: 30000
+- tapOn:
+    id: "reply-thread-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "reply-thread"
+    timeout: 30000
+- assertVisible: ".*Count me in.*"
+# Swipe right on a message to reply: it springs back and its conversation opens.
+- scrollUntilVisible:
+    element:
+      id: "message-bubble-ce100000-0000-0000-0000-0000000000a1"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- swipe:
+    from:
+      id: "message-bubble-ce100000-0000-0000-0000-0000000000a1"
+    direction: RIGHT
+- extendedWaitUntil:
+    visible:
+      id: "reply-thread"
+    timeout: 30000
+- tapOn:
+    id: "reply-thread-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "reply-thread"
+    timeout: 30000
+# Swipe left slides the messages over to show their times while the finger is down; letting go puts them back.
+- swipe:
+    from:
+      id: "message-bubble-ce100000-0000-0000-0000-0000000000a1"
+    direction: LEFT
+- assertVisible:
+    id: "message-bubble-ce100000-0000-0000-0000-0000000000a1"
+# Photos: the demo build's picker gives a bundled photo, which opens full size with Save to Photos and Share.
+- tapOn:
+    id: "composer-photo"
+- tapOn: "Choose photos"
+- extendedWaitUntil:
+    visible:
+      id: "composer-photos"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-7b-photo-tray
+- tapOn:
+    id: "composer-send"
+- extendedWaitUntil:
+    notVisible:
+      id: "composer-photos"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Sending…"
+    timeout: 30000
+- tapOn:
+    id: "message-photo-ce400000-.*"
+- extendedWaitUntil:
+    visible:
+      id: "photo-viewer"
+    timeout: 30000
+- assertVisible: "Save to Photos"
+- assertVisible: "Share"
+- takeScreenshot: ${SHOT}-7c-photo
+- tapOn:
+    id: "photo-viewer-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "photo-viewer"
+    timeout: 30000
 - tapOn: "Details"
 - extendedWaitUntil:
     visible:

@@ -448,10 +448,8 @@ describe("replies in a conversation", () => {
     await fireEvent(screen.getByTestId("message-bubble-q"), "longPress");
     await fireEvent.press(screen.getByTestId("message-reply"));
     expect(screen.getByText("Replying to Ann Lee")).toBeTruthy();
-    const inputs = screen.getAllByTestId("composer-input");
-    await fireEvent.changeText(inputs[inputs.length - 1], "I can");
-    const sends = screen.getAllByTestId("composer-send");
-    await fireEvent.press(sends[sends.length - 1]);
+    await fireEvent.changeText(screen.getByTestId("reply-composer-input"), "I can");
+    await fireEvent.press(screen.getByTestId("reply-composer-send"));
     expect(conversation.send).toHaveBeenCalledWith("I can", [], { replyTo: "q", photos: [] });
   });
 
