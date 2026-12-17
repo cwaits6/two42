@@ -5,6 +5,8 @@ name: Mobile MLS binaries
 # the module. This workflow tests the crate, checks its dependencies for
 # advisories, builds the library for the three iOS and two Android targets,
 # and uploads what it built; the committed copies are taken from that upload.
+# A change to one platform's build script alone builds only that platform, so
+# an Android-only change starts no macOS job.
 on:
   pull_request:
     branches: [main]
@@ -91,8 +93,57 @@ jobs:
             --ignore RUSTSEC-2026-0459 \
             --ignore RUSTSEC-2026-0620
 
+  # Which libraries a pull request or a push to main can change. A change
+  # that cannot be listed counts for both (paths-changed.sh), and a run
+  # started by hand builds both.
+  changes:
+    name: MLS library changes
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      ios: ${{ steps.diff.outputs.ios }}
+      android: ${{ steps.diff.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: mobile/scripts
+
+      - name: List the paths the change touches
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          # Everything that starts this workflow but the other platform's
+          # build script. mobile/scripts/paths-changed.test.sh reads these.
+          IOS_PATHS: "mobile/modules/two42-mls/rust/* mobile/modules/two42-mls/build-ios.sh mobile/modules/two42-mls/*-checksums.sh mobile/modules/two42-mls/checksums.txt .github/workflows/mobile-mls-binaries.yml"
+          ANDROID_PATHS: "mobile/modules/two42-mls/rust/* mobile/modules/two42-mls/build-android.sh mobile/modules/two42-mls/*-checksums.sh mobile/modules/two42-mls/checksums.txt .github/workflows/mobile-mls-binaries.yml"
+        run: |
+          if [ "$EVENT" = pull_request ]; then range="origin/$BASE_REF...HEAD"; else range="$BEFORE..HEAD"; fi
+          if git diff --name-only --no-renames "$range" >"$RUNNER_TEMP/changed-paths"; then
+            cat "$RUNNER_TEMP/changed-paths"
+          else
+            rm -f "$RUNNER_TEMP/changed-paths"
+            echo "::warning::The paths changed in $range could not be listed, so both libraries are built."
+          fi
+          set -f
+          # shellcheck disable=SC2086 # each list is patterns separated by spaces
+          {
+            echo "ios=$(mobile/scripts/paths-changed.sh "$RUNNER_TEMP/changed-paths" $IOS_PATHS)"
+            echo "android=$(mobile/scripts/paths-changed.sh "$RUNNER_TEMP/changed-paths" $ANDROID_PATHS)"
+          } | tee -a "$GITHUB_OUTPUT"
+
   ios:
     name: MLS library for iOS
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ios == 'true') }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -122,6 +173,8 @@ jobs:
 
   android:
     name: MLS library for Android
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

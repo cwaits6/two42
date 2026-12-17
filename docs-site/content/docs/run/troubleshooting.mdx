@@ -10,6 +10,8 @@ sources:
   - "supabase/functions/_shared/caller-auth.ts"
   - "supabase/functions/_shared/resend.ts"
   - "supabase/functions/_shared/rate-limit.ts"
+  - "app/api/release/app-store/route.ts"
+  - "scripts/release/**"
 ---
 
 ## The site returns 404 on its own domain
@@ -30,7 +32,7 @@ Build once and run that build on every server, or set the same `APP_VERSION_ID` 
 
 ## Nobody is told about a new version after a deploy
 
-The id did not change. A build of the same commit has the same id as the last one, as when only a host variable changed, unless Vercel ran the build and gave it a deployment id. So has a build with the same `APP_VERSION_ID` as the last one. Set a different `APP_VERSION_ID` for the build. A tab also has to be able to reach `/api/version`: open it in a browser, and expect `{"id":"…"}` with the new build's id.
+The id did not change. A build of the same commit has the same id as the last one, as when only a host variable changed, unless Vercel ran the build and gave it a deployment id. So has a build with the same `APP_VERSION_ID` as the last one. Set a different `APP_VERSION_ID` for the build. A tab also has to be able to reach `/api/version`: open it in a browser, and expect `{"id":"…","version":"…"}` with the new build's id.
 
 ## Help opens an email to the wrong address
 
@@ -43,6 +45,22 @@ The staging address answered a signed-out request. Turn Vercel Authentication on
 ## The staging deploy fails at "Push migrations"
 
 Free Supabase projects pause after about a week without activity. Restore the staging project in the Supabase dashboard, then run **Deploy staging** again from `main`.
+
+## A release is out but the website still shows the one before
+
+With `APP_STORE_GATE` on, the website of a release that changed the iPhone app waits until that version is live on the App Store ([Hold the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store)). The release's **Deploy release** summary says the website is waiting for the App Store version. Open the latest **Release web when the app is live** run under Actions; its notice says what it found:
+
+- **No iPhone version is live**, or production already runs what the live version needs: the version has not been submitted, is still in review, or is waiting for you to release it in App Store Connect.
+- **The live iPhone version has no release tag**: the version in the App Store was not built from a release.
+- **Could not read the version production is running**: `/api/version` on production did not answer with a `version`, as on a build from before the gate.
+- **The website release failed**, or the tag **was released already**: the check releases a tag once.
+- The run failed at the App Store Connect step with a 401 or 403: the key in the `production-checks` environment is wrong, revoked, or cannot read the app's versions.
+
+To release the website without waiting, run **Deploy web now** with the tag ([Release the website now](/docs/run/deploy#release-the-website-now)).
+
+## The App Store webhook is answered 401 or 503
+
+401: the secret on the webhook in App Store Connect and `APP_STORE_WEBHOOK_SECRET` on production differ. 503: one of `APP_STORE_WEBHOOK_SECRET`, `RELEASE_DISPATCH_TOKEN` and `RELEASE_DISPATCH_REPOSITORY` is unset on production, or the build is older than the route. 502: GitHub refused the token, which needs **Actions: read and write** on the repository. The website is still released by the check that runs every 15 minutes.
 
 ## Deploy release fails before it starts
 
