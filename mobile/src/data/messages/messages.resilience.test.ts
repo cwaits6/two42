@@ -176,6 +176,39 @@ describe("who a message is from", () => {
     expect(fileOf(ann, ANN, id).unopened).toBe(0);
   });
 
+  it("still shows the message when fetching it again fails, after a save in between, once a catch-up gets through", async () => {
+    const { c, ann, k, benSide, catSide, id } = await chatting();
+    benSide.send("Hi from Ben", []);
+    await settled();
+    ann.online.value = false;
+    catSide.send("Signing off", []);
+    await settled();
+    removeCatDuringRead(c, ann, k, id, false);
+    const fetch = ann.server.fetch;
+    let fetches = 0;
+    // The first catch-up's fetch again, the one after the device read, gets no answer.
+    ann.server.fetch = async (...args) => ((fetches += 1) === 2 ? null : fetch(...args));
+    ann.online.value = true;
+    const again = ann.restart();
+    await again.setUpMessages(ann.viewer);
+    const side = await again.openConversation(ann.viewer, id);
+    await settled();
+    expect(fetches).toBe(2);
+    expect(side.get().messages.map((m) => m.text)).toEqual(["Hello both", "Hi from Ben"]);
+    const readBefore = fileOf(ann, ANN, id).readSeq;
+    await side.markRead();
+    await settled();
+    expect(fileOf(ann, ANN, id).readSeq).toBeGreaterThan(readBefore);
+
+    ann.server.fetch = fetch;
+    await again.conversations(ann.viewer);
+    await settled();
+    expect(side.get().messages.map((m) => m.text)).toEqual(["Hello both", "Hi from Ben", "Signing off"]);
+    expect(fileOf(ann, ANN, id).unopened).toBe(0);
+    // Taken now, so a save lets the module forget it.
+    expect([...ann.stores.values()].every((d) => (d as unknown as { opened: Map<string, unknown> }).opened.size === 0)).toBe(true);
+  });
+
   it("hides, once and without holding up what follows, a message from a removed phone it never knew", async () => {
     const { c, ann, k, benSide, catSide, id } = await chatting();
     ann.online.value = false;

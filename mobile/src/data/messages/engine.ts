@@ -99,6 +99,8 @@ export function createEngine(deps: EngineDeps) {
   const keptOpen = new Map<string, Set<string>>();
   // Conversations whose leftover kept text this engine has already cleared.
   const swept = new Set<string>();
+  // Rows waiting to be fetched again, by conversation: the module opens a message once, so their text is kept until they are taken.
+  const rechecking = new Map<string, Set<string>>();
   // This person's own devices, as the server lists them.
   let ownDevices: Set<string> | null = null;
 
@@ -141,7 +143,7 @@ export function createEngine(deps: EngineDeps) {
   /** The text of what was opened is in the saved file now, so the module need not keep it. */
   async function forgetKept(id: string): Promise<void> {
     const groups = keptOpen.get(id);
-    if (!groups || groups.size === 0) return;
+    if (!groups || groups.size === 0 || (rechecking.get(id)?.size ?? 0) > 0) return;
     keptOpen.delete(id);
     for (const g of groups) {
       const gid = fromBytea(g);
@@ -458,6 +460,7 @@ export function createEngine(deps: EngineDeps) {
       for (const row of rows) {
         if (row.seq <= file.cursor) continue;
         const taken = await take(id, file, row, !rechecked.has(row.id));
+        if (taken !== "retry" && taken !== "recheck") rechecking.get(id)?.delete(row.id);
         if (taken === "retry") {
           await save(id, file);
           reached = false;
@@ -466,6 +469,7 @@ export function createEngine(deps: EngineDeps) {
         if (taken === "recheck") {
           // Not saved first: a save would make the module forget the opened text the fetch again needs.
           rechecked.add(row.id);
+          rechecking.set(id, (rechecking.get(id) ?? new Set<string>()).add(row.id));
           read.devices = false;
           continue pages;
         }
@@ -945,6 +949,7 @@ export function createEngine(deps: EngineDeps) {
         const known = cache.get(id) ?? (await files.conversation(id));
         cache.delete(id);
         typing.delete(id);
+        rechecking.delete(id);
         await files.removeConversation(id);
         if (known?.group.groupId) keep(id, known.group.groupId);
         await forgetKept(id);
