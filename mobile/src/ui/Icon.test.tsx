@@ -58,6 +58,16 @@ describe("Icon", () => {
     await render(<Icon name="add" size={22} tintColor="red" />);
     expect(mockSymbolView).toHaveBeenLastCalledWith({ name: { ios: "plus", android: "add" }, size: 22, tintColor: "red" });
   });
+
+  it("draws Prayer's hands in the tint and leaves the sparkle layer clear", async () => {
+    await render(<Icon name="prayer" size={22} tintColor="red" />);
+    expect(mockSymbolView).toHaveBeenLastCalledWith({
+      name: { ios: "hands.sparkles", android: "folded_hands" },
+      size: 22,
+      type: "palette",
+      colors: ["red", "transparent"],
+    });
+  });
 });
 
 describe("toolbar icons", () => {

@@ -24,7 +24,7 @@ function Sections() {
                 key={section.key}
                 icon={section.icon}
                 label={section.label}
-                detail={section.key === "requests" ? waitingDetail(waiting) : null}
+                count={section.key === "requests" ? waitingDetail(waiting) : null}
                 onPress={() => router.push(section.route as Href)}
                 testID={`admin-${section.key}`}
               />

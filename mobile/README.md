@@ -738,11 +738,8 @@ The Group tab's Prayer row uses a drawn image (below), the same on both platform
 
 ## Drawn images
 
-`scripts/app-images.swift` draws the images no SF Symbol gives as is: the
-Prayer row's praying hands without sparkles (`assets/tabs/`, template PNGs at
-@2x and @3x from `hands.sparkles` and `hands.sparkles.fill` with palette colors
-black and clear, the sparkles being the symbol's second layer) and the demo
-backend's two stand-in photos. To draw them again, on a Mac:
+`scripts/app-images.swift` draws the demo backend's two stand-in photos. To
+draw them again, on a Mac:
 
 ```bash
 cd mobile

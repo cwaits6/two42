@@ -2,15 +2,24 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconName } from "./Icon";
 
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 
 import { AdaptiveRow, adaptiveText } from "./AdaptiveRow";
 import { Text } from "./Text";
 
-/** One line of a grouped list: a label, an optional detail, and a chevron when it opens something. */
+/** What VoiceOver reads for a row: its label, then its count and detail. */
+export function rowAccessibilityLabel(label: string, count?: string | null, detail?: string | null): string {
+  return [label, count, detail].filter(Boolean).join(", ");
+}
+
+/**
+ * One line of a grouped list: a label, an optional detail under it, an optional count in a pill on
+ * the right, and a chevron when it opens something.
+ */
 export function Row({
   label,
   detail,
+  count,
   icon,
   leading,
   trailing,
@@ -24,6 +33,8 @@ export function Row({
 }: {
   label: string;
   detail?: string | null;
+  /** A short count such as "2 new", kept on the right so the row stays one line tall. */
+  count?: string | null;
   icon?: IconName;
   leading?: ReactNode;
   trailing?: ReactNode;
@@ -53,13 +64,23 @@ export function Row({
           ) : null}
         </View>
       </AdaptiveRow>
+      {count ? (
+        <View style={styles.count} testID={testID ? `${testID}-count` : undefined}>
+          <Text variant="caption" color={colors.clayText}>
+            {count}
+          </Text>
+        </View>
+      ) : null}
       {trailing}
       {onPress && !trailing ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
     </>
   );
+  const spoken = rowAccessibilityLabel(label, count, detail);
+  // A control in `trailing` has to stay reachable, so only a plain row reads as one element.
+  const whole = !!count && !trailing;
   if (!onPress)
     return (
-      <View style={styles.row} testID={testID}>
+      <View style={styles.row} testID={testID} accessible={whole} accessibilityLabel={whole ? spoken : undefined}>
         {body}
       </View>
     );
@@ -67,7 +88,7 @@ export function Row({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      accessibilityLabel={spoken}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected: !!selected, disabled: !!disabled }}
       disabled={disabled}
@@ -109,6 +130,15 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.panel },
   main: { ...adaptiveText, gap: space.md },
   text: { ...adaptiveText, gap: 2 },
+  count: {
+    flexShrink: 0,
+    minWidth: 24,
+    alignItems: "center",
+    paddingHorizontal: space.sm,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.clayTint,
+  },
   groupWrap: { gap: space.sm },
   groupTitle: { paddingHorizontal: space.xs },
   group: {
