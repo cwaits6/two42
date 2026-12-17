@@ -407,6 +407,18 @@ describe("New message", () => {
     expect(mockBack).not.toHaveBeenCalled();
     alert.mockRestore();
   });
+
+  it("stays where the member went when they cancel before the start finishes", async () => {
+    let answer = (_: { ok: true; conversationId: string }) => undefined as void;
+    startDirect.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { unmount } = await render(inGroup(<NewMessage />));
+    await fireEvent.press(await screen.findByTestId("new-message-person-ann"));
+    await fireEvent.press(screen.getByTestId("new-message-start"));
+    await act(async () => unmount());
+    await act(async () => answer({ ok: true, conversationId: "c9" }));
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
 });
 
 describe("a conversation's details", () => {

@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -29,6 +29,14 @@ export function NewMessage() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  // Cancel works while Start is pending; a late answer must not move a screen the member already left.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
 
   const people = state.status === "ready" ? state.data : null;
   const wanted = query.trim().toLowerCase();
@@ -46,12 +54,13 @@ export function NewMessage() {
     const result = await (chat ? backend.startChat(viewer, chosen, name.trim()) : backend.startDirect(viewer, chosen[0])).catch(
       () => ({ ok: false as const, message: START_FAILED }),
     );
+    if (result.ok) markMessagesChanged();
+    if (left.current) return;
     setBusy(false);
     if (!result.ok) {
       Alert.alert(chat ? "Chat not started" : "Message not started", result.message);
       return;
     }
-    markMessagesChanged();
     router.back();
     router.push(`/g/${group.groupId}/messages/${result.conversationId}` as Href);
   }
