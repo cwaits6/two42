@@ -438,6 +438,48 @@ COMMENT ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_
 
 
 
+CREATE OR REPLACE FUNCTION "public"."conversation_devices"("_conversation_id" "uuid") RETURNS TABLE("device_id" "uuid", "profile_id" "uuid")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _org uuid := public.messages_caller_org();
+begin
+  if not exists (
+       select 1 from public.conversations c where c.id = _conversation_id and c.org_id = _org)
+     or not public.can_read_conversation(_conversation_id) then
+    return;
+  end if;
+
+  -- The devices of everyone who reads it now, and every device that has
+  -- stored a row in it, so someone who has left is still known as the
+  -- sender of what they wrote before.
+  return query
+  select d.id, d.profile_id
+  from public.devices d
+  where d.org_id = _org
+    and d.profile_id in (select r from public.conversation_readers(_conversation_id) as r)
+  union
+  select d.id, d.profile_id
+  from public.devices d
+  where d.org_id = _org
+    and exists (
+      select 1 from public.mls_messages m
+      where m.sender_device_id = d.id
+        and m.content_type <> 'welcome'
+        and m.conversation_id = _conversation_id
+        and m.org_id = _org);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."conversation_devices"("_conversation_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."conversation_devices"("_conversation_id" "uuid") IS 'Each device of a current reader of the conversation, and each device that has stored a row in it, with the person it is registered to: ids only, never a key. Nothing for someone who cannot read the conversation or for another church''s conversation. Tenant anchor: messages_caller_org(), auth.uid()''s own profile, which the conversation and every device row must share. MS003 for a caller with no profile or still pending, MS001 when Messages is off.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."conversation_for_group_or_team"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -17543,6 +17585,12 @@ GRANT ALL ON FUNCTION "public"."conversation_add_members"("_conversation_id" "uu
 REVOKE ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."conversation_commit"("_conversation_id" "uuid", "_device_id" "uuid", "_epoch" bigint, "_commit" "bytea", "_welcome_device_ids" "uuid"[], "_welcomes" "bytea"[], "_settles" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."conversation_devices"("_conversation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."conversation_devices"("_conversation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."conversation_devices"("_conversation_id" "uuid") TO "service_role";
 
 
 
