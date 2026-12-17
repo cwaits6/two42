@@ -195,9 +195,7 @@ export function Conversation({
             </View>
           ) : undefined
         }
-        ListFooterComponent={
-view.hasOlder ? undefined : <TopLines view={view} />
-        }
+        ListFooterComponent={view.hasOlder ? undefined : <TopLines view={view} />}
         renderItem={({ item }) => {
           if (item.kind === "day") {
             return (

@@ -552,14 +552,39 @@ describe("what the phone keeps", () => {
     await settled();
     await settled();
     await b.conversations(ben.viewer);
+    const reading = await b.openConversation(ben.viewer, id);
+    reading.markRead();
+    await settled();
+    reading.close();
     const side = await b.openConversation(ben.viewer, id);
     await settled();
+    expect(side.get().firstUnreadId).toBeNull();
     expect(side.get().messages).toHaveLength(50);
     expect(side.get().hasOlder).toBe(true);
     await side.loadOlder();
     expect(side.get().messages).toHaveLength(61);
     expect(side.get().hasOlder).toBe(false);
     expect(side.get().messages[0].text).toBe("Hello Ben");
+  });
+
+  it("opens far enough back to show the first unread message when more than a page are unread", async () => {
+    const { b, ben, id, annSide } = await talking();
+    const first = await b.openConversation(ben.viewer, id);
+    first.markRead();
+    await settled();
+    first.close();
+    for (let i = 0; i < 60; i += 1) annSide.send(`Note ${i}`, []);
+    await settled();
+    await settled();
+    await b.conversations(ben.viewer);
+    const side = await b.openConversation(ben.viewer, id);
+    await settled();
+    const view = side.get();
+    expect(view.firstUnreadId).not.toBeNull();
+    const at = view.messages.findIndex((m) => m.id === view.firstUnreadId);
+    expect(view.messages[at].text).toBe("Note 0");
+    expect(at).toBeGreaterThan(0);
+    expect(view.hasOlder).toBe(false);
   });
 
   it("merges its own first commit after a restart, when the server stored it and the answer was lost", async () => {

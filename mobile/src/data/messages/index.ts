@@ -273,7 +273,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const file = await s.engine.file(row.id, row.kind);
       s.engine.noteEpoch(row.id, row.epoch);
       let people = await others(s, row.id, [...new Set(file.messages.map((m) => m.sender))]);
-      let shown = WINDOW;
+      // Wide enough to reach the first unread message, so the conversation opens there.
+      const unreadAt = file.messages.findIndex((m) => m.id === firstUnreadId(file, s.profileId));
+      let shown = unreadAt < 0 ? WINDOW : Math.max(WINDOW, file.messages.length - unreadAt + 1);
       const store = createStore(buildView(s, row, file, people, shown));
       const rebuild = () => store.set(buildView(s, row, file, people, shown));
       const listeners = open.get(row.id) ?? new Set<() => void>();
