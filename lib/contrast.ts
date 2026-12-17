@@ -83,7 +83,7 @@ export function validateAccent(raw: unknown): AccentValidation {
  * `--brand-warm` in app/globals.css's html.dark block), and the floor a fill
  * or line must hold against it to be seen.
  */
-export const DARK_ACCENT_GROUND = "#2E251D";
+export const DARK_ACCENT_GROUND = "#262628";
 export const DARK_ACCENT_MIN = 3;
 
 /**

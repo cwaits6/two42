@@ -25,13 +25,11 @@ it("keeps Clay and Marigold the same fills in dark", () => {
   for (const fill of ["clay", "clayPressed", "marigold"] as const) expect(palette.dark[fill]).toBe(palette.light[fill]);
 });
 
-it("uses warm dark grounds: none pure black, each with more red than green than blue", () => {
+it("uses neutral dark grounds: near black, with no color cast", () => {
   for (const ground of GROUNDS) {
     const hex = palette.dark[ground];
-    const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-    expect(hex).not.toBe("#000000");
-    expect(r).toBeGreaterThan(g);
-    expect(g).toBeGreaterThan(b);
+    const channels = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    expect(Math.max(...channels) - Math.min(...channels)).toBeLessThanOrEqual(2);
     expect(contrastRatio(hex, "#000000")).toBeLessThan(1.5);
   }
 });
