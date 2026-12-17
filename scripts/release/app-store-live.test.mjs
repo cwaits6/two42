@@ -6,6 +6,7 @@ import {
   PROMOTE_JOB,
   appStoreToken,
   decide,
+  listDeployRuns,
   liveVersionFrom,
   liveVersionsUrl,
   pickTarget,
@@ -201,6 +202,20 @@ describe("deploy runs", () => {
   it("names jobs the deploy workflow has", () => {
     expect(workflow).toContain(`name: ${BUILD_JOB}\n`);
     expect(workflow).toContain(`name: ${PROMOTE_JOB}\n`);
+  });
+
+  it("reads every page when asked, and only the first otherwise", async () => {
+    const pages = [Array.from({ length: 100 }, (_, i) => ({ id: i })), [{ id: 100 }]];
+    const paths = [];
+    const github = async (path) => {
+      paths.push(path);
+      return { workflow_runs: pages[Number(/page=(\d+)/.exec(path)[1]) - 1] ?? [] };
+    };
+    expect(await listDeployRuns(github, { all: true })).toHaveLength(101);
+    expect(paths).toHaveLength(2);
+    paths.length = 0;
+    expect(await listDeployRuns(github, { all: false })).toHaveLength(100);
+    expect(paths).toHaveLength(1);
   });
 
   it("tells a run that released the website from one that left it waiting", () => {

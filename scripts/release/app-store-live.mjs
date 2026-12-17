@@ -182,10 +182,23 @@ export function githubClient({ token, repository }) {
   };
 }
 
-async function deployRuns(github, target) {
-  const listed = await github(`/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=100`);
+/**
+ * The deploy workflow's runs, newest first. With `all`, every page: the
+ * once-per-tag rule must see a tag's release however many runs came after
+ * it. A deleted run is not seen, so deleting one allows its tag again.
+ */
+export async function listDeployRuns(github, { all }) {
   const runs = [];
-  for (const run of listed.workflow_runs) {
+  for (let page = 1; ; page += 1) {
+    const listed = await github(`/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=100&page=${page}`);
+    runs.push(...listed.workflow_runs);
+    if (!all || listed.workflow_runs.length < 100) return runs;
+  }
+}
+
+async function deployRuns(github, target) {
+  const runs = [];
+  for (const run of await listDeployRuns(github, { all: target !== null })) {
     const entry = {
       tag: tagOfRun(run.display_title),
       status: run.status,
