@@ -209,7 +209,7 @@ describe("deploy runs", () => {
     const paths = [];
     const github = async (path) => {
       paths.push(path);
-      return { workflow_runs: pages[Number(/page=(\d+)/.exec(path)[1]) - 1] ?? [] };
+      return { workflow_runs: pages[Number(/[?&]page=(\d+)/.exec(path)[1]) - 1] ?? [] };
     };
     expect(await listDeployRuns(github, { all: true })).toHaveLength(101);
     expect(paths).toHaveLength(2);
