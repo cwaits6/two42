@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logWarn } from "@/log";
+import { fetchAll } from "@/shared/fetchAll";
 import { displayName } from "@/shared/names";
 
 import { fromBytea, toBytea } from "./identity";
@@ -189,10 +190,21 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async registerDevice(deviceId, credentialKey) {
-      const { error } = await client.rpc("device_register", {
-        _device_id: deviceId,
-        _credential_key: toBytea(credentialKey),
-      });
+      // Sign-out waits for a setup still running, so a connection that never answers can't hold it up.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+      let result;
+      try {
+        result = await client
+          .rpc("device_register", {
+            _device_id: deviceId,
+            _credential_key: toBytea(credentialKey),
+          })
+          .abortSignal(controller.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      const { error } = result;
       if (error) warn("Device not registered", error, "device_register");
       return !error;
     },
@@ -389,7 +401,10 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async conversationDevices(conversationId) {
-      const { data, error } = await client.rpc("conversation_devices", { _conversation_id: conversationId });
+      // A device left off a cut-short list would be taken as removed, and its messages hidden.
+      const { data, error } = await fetchAll((from, to) =>
+        client.rpc("conversation_devices", { _conversation_id: conversationId }).order("device_id").range(from, to),
+      );
       if (error) {
         warn("Conversation devices read failed", error, "conversation_devices");
         return null;

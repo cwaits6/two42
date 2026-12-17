@@ -1,6 +1,6 @@
 import { logWarn } from "@/log";
 
-import { failed, has, ok, recordingClient, type Result, type Statement } from "../recordingClient";
+import { failed, has, ok, pagingClient, recordingClient, type Result, type Statement } from "../recordingClient";
 
 import { createMessagesServer } from "./server";
 
@@ -59,15 +59,31 @@ describe("the Messages server calls", () => {
   });
 
   it("reads who each device in a conversation is registered to, and nothing on a failure", async () => {
-    const { server: s, statements } = server(() =>
+    const { client, statements } = pagingClient(() =>
       ok([
         { device_id: DEVICE, profile_id: ME },
         { device_id: null, profile_id: ME },
       ]),
     );
-    await expect(s.conversationDevices(CONVERSATION)).resolves.toEqual(new Map([[DEVICE, ME]]));
+    await expect(createMessagesServer(client).conversationDevices(CONVERSATION)).resolves.toEqual(new Map([[DEVICE, ME]]));
     expect(statements[0]).toMatchObject({ table: "conversation_devices", op: "rpc", values: { _conversation_id: CONVERSATION } });
     await expect(server(() => failed()).server.conversationDevices(CONVERSATION)).resolves.toBeNull();
+  });
+
+  it("reads every page of a conversation's devices, and nothing when a later page fails", async () => {
+    const devices = Array.from({ length: 2500 }, (_, n) => ({
+      device_id: `d0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      profile_id: ME,
+    }));
+    const { client, statements } = pagingClient(() => ok(devices));
+    const found = await createMessagesServer(client).conversationDevices(CONVERSATION);
+    expect(found?.size).toBe(2500);
+    expect(statements.length).toBeGreaterThan(1);
+    for (const statement of statements) expect(has(statement, "order", "device_id")).toBe(true);
+
+    let pages = 0;
+    const cut = pagingClient(() => (++pages === 1 ? ok(devices) : failed()));
+    await expect(createMessagesServer(cut.client).conversationDevices(CONVERSATION)).resolves.toBeNull();
   });
 
   it("finds which conversations have queued changes in one read, scoped to the viewer's org", async () => {
@@ -119,6 +135,30 @@ describe("the Messages server calls", () => {
       expect(signal?.aborted).toBe(false);
       await jest.advanceTimersByTimeAsync(1);
       await expect(answered).resolves.toEqual({ ok: false, why: "failed" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("gives up on a registration the server never answers, so a sign-out waiting on setup goes on", async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const client = {
+        rpc: () => ({
+          abortSignal(given: AbortSignal) {
+            signal = given;
+            return new Promise((resolve) =>
+              given.addEventListener("abort", () => resolve({ data: null, error: { code: "", message: "AbortError" } })),
+            );
+          },
+        }),
+      } as unknown as Parameters<typeof createMessagesServer>[0];
+      const answered = createMessagesServer(client).registerDevice(DEVICE, new Uint8Array([1]));
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(answered).resolves.toBe(false);
     } finally {
       jest.useRealTimers();
     }
