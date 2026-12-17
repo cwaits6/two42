@@ -44,6 +44,8 @@ export type MessagesServer = {
   leave(conversationId: string): Promise<boolean>;
   registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
   removeDevice(deviceId: string): Promise<void>;
+  /** The person the client's session is for now; null when signed out. */
+  signedInAs(): Promise<string | null>;
   uploadKeyPackages(deviceId: string, keyPackages: Uint8Array[]): Promise<boolean>;
   keyPackagesRemaining(deviceId: string): Promise<number | null>;
   ownDeviceIds(orgId: string, profileId: string): Promise<string[] | null>;
@@ -192,6 +194,11 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       });
       if (error) warn("Device not registered", error, "device_register");
       return !error;
+    },
+
+    async signedInAs() {
+      const { data } = await client.auth.getSession();
+      return data.session?.user.id ?? null;
     },
 
     async removeDevice(deviceId) {

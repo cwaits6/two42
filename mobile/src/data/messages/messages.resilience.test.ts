@@ -236,6 +236,35 @@ describe("a phone that stops", () => {
   });
 });
 
+describe("a commit applied before a stop", () => {
+  it("still moves the file to the commit's epoch when the app starts again", async () => {
+    const { c, ann, ben, id } = await talking();
+    const write = ben.folder.write;
+    // Ben's phone stops after the module applies the commit, before the file is saved.
+    ben.folder.write = async (file, text) => {
+      if (file.endsWith(`${id}.json`)) throw new Error("stopped");
+      return write(file, text);
+    };
+    const second = phone(c, ANN, 3);
+    await second.start().setUpMessages(second.viewer);
+    ann.setActive(false);
+    ann.setActive(true);
+    await settled();
+    const commit = rowsOf(c, id).filter((r) => r.type === "commit").at(-1)!;
+    expect(commit.epoch).toBe(1);
+    expect(fileOf(ben, BEN, id).group.epoch).toBeLessThan(commit.epoch + 1);
+    ben.folder.write = write;
+
+    const again = ben.restart();
+    await again.setUpMessages(ben.viewer);
+    await again.conversations(ben.viewer);
+    await settled();
+    expect(fileOf(ben, BEN, id).cursor).toBeGreaterThanOrEqual(commit.seq);
+    expect(fileOf(ben, BEN, id).group.epoch).toBe(commit.epoch + 1);
+    expect(fileOf(ben, BEN, id).unopened).toBe(0);
+  });
+});
+
 describe("a commit whose answer is lost", () => {
   /** Ann's phone, with a direct message to Ben whose first commit is in her hands. */
   async function firstCommitPending(lose: (stored: () => Promise<Stored>) => Promise<Stored>) {

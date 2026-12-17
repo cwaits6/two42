@@ -12,7 +12,7 @@ import type { ChatPerson } from "./types";
 // only to its device, key packages handed out once, and changes queued once a
 // conversation has its first commit. The module keeps the state machine of the
 // real one (stage, then merge or clear; a message's key is used once, and what
-// it opened to is kept until forgotten) with no cryptography: a "ciphertext"
+// it or a commit came to is kept until forgotten) with no cryptography: a "ciphertext"
 // is a tagged envelope the test can tell from plaintext only by its tag.
 
 const enc = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -143,7 +143,7 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
       // Each phone numbers its own messages, so a message is known by its bytes.
       const key = text(message);
       const kept = d.opened.get(key);
-      if (m.t === "sealed" && kept?.gid === text(groupId)) return kept.processed;
+      if ((m.t === "sealed" || m.t === "commit") && kept?.gid === text(groupId)) return kept.processed;
       const g = group(handle, groupId);
       const none = new Uint8Array();
       if (m.gid !== text(groupId)) throw new FakeMlsError("invalid_message");
@@ -153,11 +153,15 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
         g.staged = null;
         g.members = m.members as string[];
         g.epoch += 1;
+        let applied: Processed;
         if (!g.members.includes(d.identity)) {
           d.groups.delete(text(groupId));
-          return { kind: "removed", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
+          applied = { kind: "removed", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
+        } else {
+          applied = { kind: own ? "own" : "commit", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
         }
-        return { kind: own ? "own" : "commit", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
+        d.opened.set(key, { gid: text(groupId), processed: applied });
+        return applied;
       }
       if (m.t !== "sealed" || m.epoch !== g.epoch) throw new FakeMlsError("invalid_message");
       if (m.from === d.identity) return { kind: "own", epoch: BigInt(g.epoch), senderIdentity: none, plaintext: none };
@@ -222,6 +226,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   /** The server as one signed-in member's phone reaches it. `online.value = false` drops every call. */
   function serverFor(profileId: string) {
     const online = { value: true };
+    /** Whom the phone's session is for; another person's sign-in moves it. */
+    const signedInAs: { value: string | null } = { value: profileId };
     /** Stores what was sent and then loses the answer, once. */
     const loseNextAnswer = { value: false };
     /** While set, a send waits for it before the server answers, as on a slow connection. */
@@ -271,6 +277,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         }
         return true;
       },
+      signedInAs: async () => signedInAs.value,
       async removeDevice(deviceId) {
         if (!online.value || devices.get(deviceId)?.profileId !== profileId) return;
         devices.delete(deviceId);
@@ -392,7 +399,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return () => listeners.delete(onRows);
       },
     };
-    return { server, online, loseNextAnswer, hold };
+    return { server, online, loseNextAnswer, hold, signedInAs };
   }
 
   return { conversations, devices, topics, calls, people, serverFor, deleteAccount: (id: string) => delete people[id] };
@@ -410,7 +417,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     await removeFiles(path);
     for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
   };
-  const { server, online, loseNextAnswer, hold } = church.serverFor(profileId);
+  const { server, online, loseNextAnswer, hold, signedInAs } = church.serverFor(profileId);
   let ids = 0;
   let active = true;
   const listeners = new Set<(active: boolean) => void>();
@@ -460,6 +467,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     folder,
     online,
     loseNextAnswer,
+    signedInAs,
     hold,
     clock,
     /** A new app process on the same phone: the folder, keychain and MLS store stay. */

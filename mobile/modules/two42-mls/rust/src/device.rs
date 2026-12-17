@@ -495,10 +495,10 @@ impl Device {
         message_bytes(&message)
     }
 
-    /// A message opens once, since opening it uses up its key. What it
-    /// opened to is kept beside the key's removal, in the same transaction,
-    /// and the same bytes return it again until `forget_opened`: an app
-    /// stopped before it saved the text loses nothing.
+    /// A message opens once, since opening it uses up its key, and a commit
+    /// applies once. What either came to is kept in the same transaction, and
+    /// the same bytes return it again until `forget_opened`: an app stopped
+    /// before it saved the result loses nothing.
     pub fn process_message(&mut self, group_id: &[u8], message: &[u8]) -> Outcome<Opened> {
         let bytes = message;
         let provider = self.store.provider(&self.crypto);
@@ -586,9 +586,7 @@ impl Device {
             },
             plaintext,
         };
-        if kind == kind::APPLICATION {
-            self.store.set_opened(group_id, &message_digest, &opened)?;
-        }
+        self.store.set_opened(group_id, &message_digest, &opened)?;
         Ok(opened)
     }
 

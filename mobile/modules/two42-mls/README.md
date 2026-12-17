@@ -79,8 +79,9 @@ conversation and no other's.
   same bytes return it again, after a restart too, until `forgetOpened` for
   the group; from then on they throw `invalid_message`. Call `forgetOpened`
   only after the app has saved the text where it keeps it, so an app that
-  stops in between loses nothing. A commit is applied at once and nothing of
-  it is kept.
+  stops in between loses nothing. A commit applies once, and what it came to
+  (its kind and the epoch after it) is kept the same way, so a commit applied
+  just before a stop still moves the app's epoch when it is read again.
 
 ### Stage, then merge or clear
 

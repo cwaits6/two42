@@ -29,6 +29,12 @@ describe("message bodies", () => {
     expect(decodeBody(raw("text"))).toBeNull();
   });
 
+  it("sends no more mentions than a reader takes", () => {
+    const many = Array.from({ length: 101 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const body = decodeBody(encodeBody({ k: "text", text: "Everyone", mentions: many }));
+    expect(body).toEqual({ k: "text", text: "Everyone", mentions: many.slice(0, 100) });
+  });
+
   it("reads a text with no mention list", () => {
     expect(decodeBody(new TextEncoder().encode(JSON.stringify({ v: 1, k: "text", text: "hi" })))).toEqual({
       k: "text",

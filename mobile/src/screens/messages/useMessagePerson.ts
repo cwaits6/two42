@@ -1,5 +1,5 @@
-import { useRouter, type Href } from "expo-router";
-import { useRef } from "react";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useRef } from "react";
 import { Alert } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -19,12 +19,23 @@ export function useMessagePerson(): (personId: string) => (() => void) | undefin
   const router = useRouter();
   const messageable = useMessageableIds(viewer, useMessagesEnabled(viewer));
   const starting = useRef(false);
+  // A reply that lands after the person left this screen opens nothing; the conversation waits in Messages.
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
 
   async function start(personId: string) {
     if (starting.current) return;
     starting.current = true;
     const result = await backend.startDirect(viewer, personId).catch(() => ({ ok: false as const, message: START_FAILED }));
     starting.current = false;
+    if (!focused.current) return;
     if (!result.ok) {
       Alert.alert("Message not started", result.message);
       return;

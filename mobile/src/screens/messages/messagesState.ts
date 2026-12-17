@@ -26,10 +26,13 @@ export function useMessagesEnabled(viewer: Viewer | null): boolean {
     if (!viewer || enabledAsked === viewer.userId) return;
     enabledAsked = viewer.userId;
     void backend.messagesEnabled(viewer).then(
-      (on) => enabledFor.set({ viewerId: viewer.userId, on }),
+      (on) => {
+        // A read for someone signed in before is no longer anyone's answer.
+        if (enabledAsked === viewer.userId) enabledFor.set({ viewerId: viewer.userId, on });
+      },
       () => {
         // Asked again the next time a screen mounts.
-        enabledAsked = null;
+        if (enabledAsked === viewer.userId) enabledAsked = null;
       },
     );
   }, [viewer]);
@@ -46,9 +49,11 @@ export function useMessageableIds(viewer: Viewer, enabled: boolean): ReadonlySet
     if (!enabled || messageableAsked === viewer.userId) return;
     messageableAsked = viewer.userId;
     void backend.messageablePeople(viewer).then(
-      (people: ChatPerson[]) => messageableFor.set({ viewerId: viewer.userId, ids: new Set(people.map((p) => p.id)) }),
+      (people: ChatPerson[]) => {
+        if (messageableAsked === viewer.userId) messageableFor.set({ viewerId: viewer.userId, ids: new Set(people.map((p) => p.id)) });
+      },
       () => {
-        messageableAsked = null;
+        if (messageableAsked === viewer.userId) messageableAsked = null;
       },
     );
   }, [viewer, enabled]);

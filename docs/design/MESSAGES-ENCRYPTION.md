@@ -188,7 +188,9 @@ decided" says where.
   is in its own file. An app stopped between the two opens the same rows
   again and loses nothing. The text sits in the encrypted store meanwhile,
   overwritten when it is deleted, and goes with the store at sign-out. A
-  commit is applied at once and nothing of it is kept.
+  commit is kept the same way: what it came to, its kind and the epoch after
+  it, returns for the same bytes until `forgetOpened`, so an app stopped after
+  applying a commit but before saving its file still moves to that epoch.
 - **This device only.** The key is stored as
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`: readable after the phone's first
   unlock, so a push can be opened while it is locked, and never copied by a

@@ -30,6 +30,23 @@ describe("forgetMessagesOnSignOut", () => {
     expect(forget).toHaveBeenCalledWith(A);
   });
 
+  it("tries a failed deletion again on the next change of session, until it succeeds", async () => {
+    const session = createStore<SessionState>({ status: "loading" });
+    const forget = jest.fn<Promise<void>, [string]>().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
+    forgetMessagesOnSignOut(session, forget);
+    session.set(signedIn(A));
+    session.set({ status: "signedOut" });
+    await Promise.resolve();
+    await Promise.resolve();
+    session.set(signedIn(B));
+    expect(forget).toHaveBeenCalledTimes(2);
+    expect(forget).toHaveBeenLastCalledWith(A);
+    await Promise.resolve();
+    await Promise.resolve();
+    session.set(signedIn(B));
+    expect(forget).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing for a phone that starts signed out", () => {
     const session = createStore<SessionState>({ status: "loading" });
     const forget = jest.fn(async () => {});

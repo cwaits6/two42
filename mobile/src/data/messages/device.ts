@@ -96,9 +96,13 @@ export async function openOrCreateDevice(
       if (handle !== null) return await ready(handle, record);
     }
 
-    if (!record || !key || stored) {
-      // Anything short of a record, a key and no store yet is a device that can't be finished.
-      if (record?.registered) await server.removeDevice(record.deviceId);
+    if (!record || !key || stored || record.registered) {
+      // Anything short of a record, a key and no store yet is a device that can't be finished. A registered
+      // device that lost its store is retired too: the server holds its old key under that id.
+      if (record?.registered) {
+        await asOwner();
+        await server.removeDevice(record.deviceId);
+      }
       await files.wipe();
       await mls.deleteState(keyName);
       await files.prepare();
@@ -126,6 +130,7 @@ export async function openOrCreateDevice(
   }
 
   async function finish(handle: Handle, record: DeviceRecord): Promise<OpenDevice | null> {
+    await asOwner();
     if (!record.registered) {
       if (!(await server.registerDevice(record.deviceId, await mls.devicePublicKey(handle)))) {
         await mls.closeDevice(handle);
@@ -158,12 +163,19 @@ export async function openOrCreateDevice(
     const left = await server.keyPackagesRemaining(deviceId);
     if (left === null) return false;
     if (left >= KEY_PACKAGE_BATCH) return true;
+    await asOwner();
     return server.uploadKeyPackages(deviceId, await mls.createKeyPackages(handle, KEY_PACKAGE_BATCH - left));
+  }
+
+  /** Every call runs as whoever is signed in now, so a setup that outlived its person's session stops. */
+  async function asOwner(): Promise<void> {
+    if ((await server.signedInAs()) !== profileId) throw new Error("Signed in as someone else");
   }
 
   async function topUp(handle: Handle, deviceId: string): Promise<void> {
     const left = await server.keyPackagesRemaining(deviceId);
     if (left === null || left >= KEY_PACKAGE_LOW) return;
+    await asOwner();
     await server.uploadKeyPackages(deviceId, await mls.createKeyPackages(handle, KEY_PACKAGE_BATCH - left));
   }
 }

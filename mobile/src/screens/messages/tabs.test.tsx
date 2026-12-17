@@ -16,7 +16,8 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ groupId: "g1" }),
   useRouter: () => ({ navigate: mockNavigate, replace: jest.fn(), push: jest.fn() }),
   useSegments: () => mockSegments,
-  useFocusEffect: () => {},
+  // The screen is in front for as long as it is mounted.
+  useFocusEffect: (run: () => void | (() => void)) => jest.requireActual("react").useEffect(run, [run]),
 }));
 jest.mock("expo-router/native-tabs", () => {
   const { Text, View } = jest.requireActual("react-native");
@@ -115,6 +116,22 @@ describe("Message on a Directory entry", () => {
     result.current("ann")!();
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/g/g1/messages/c1"));
     expect(startDirect).toHaveBeenCalledWith(mockViewer, "ann");
+  });
+
+  it("opens nothing when the answer comes after the person left the screen", async () => {
+    enabled.mockResolvedValue(true);
+    messageable.mockResolvedValue([ann]);
+    let answer: (value: { ok: true; conversationId: string }) => void = () => {};
+    startDirect.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    mockNavigate.mockClear();
+    const { result, unmount } = await renderHook(() => useMessagePerson(), { wrapper });
+    await waitFor(() => expect(result.current("ann")).toBeDefined());
+    result.current("ann")!();
+    await waitFor(() => expect(startDirect).toHaveBeenCalled());
+    unmount();
+    answer({ ok: true, conversationId: "c1" });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it("is absent for the viewer's own entry and for a person without an account", async () => {

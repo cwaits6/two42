@@ -20,6 +20,8 @@ import {
 
 /** Messages shown when a conversation opens, and added by each page of older ones. */
 export const WINDOW = 50;
+/** How long opening a conversation waits for rows the phone hasn't read; after it, they arrive as they open. */
+const OPEN_CATCH_UP_MS = 3000;
 
 /** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
 export const SYNC_AT_ONCE = 4;
@@ -227,8 +229,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     const due: Listed[] = [];
     const quiet: Listed[] = [];
     for (const row of rows) {
-      listed.set(row.id, row);
       const file = await s.engine.file(row.id, row.kind);
+      // Another person's session may have opened meanwhile; their list is theirs alone.
+      if (session !== s) return;
+      listed.set(row.id, row);
       s.engine.noteEpoch(row.id, row.epoch);
       const busy =
         row.lastSeq > file.cursor ||
@@ -388,6 +392,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       if (!row) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
       const file = await s.engine.file(row.id, row.kind);
       s.engine.noteEpoch(row.id, row.epoch);
+      const syncing = s.engine.sync(row.id, row.kind).catch(() => undefined);
+      // Rows the phone hasn't read yet are waited for a moment, so the conversation opens at the first new one.
+      if (row.lastSeq > file.cursor) {
+        let stop = () => {};
+        await Promise.race([syncing, new Promise<void>((done) => (stop = later(done, OPEN_CATCH_UP_MS)))]);
+        stop();
+      }
       let people = await others(s, row.id, [...new Set(file.messages.map((m) => m.sender))]);
       // Wide enough to reach the first unread message, so the conversation opens there.
       const unreadAt = file.messages.findIndex((m) => m.id === firstUnreadId(file, s.profileId));
@@ -407,8 +418,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         }
       };
       listeners.add(onChange);
-      // Opened from what the phone holds; what the server has since arrives through onChange.
-      void s.engine.sync(row.id, row.kind).catch(() => undefined);
+      // A catch-up that ended before the listener was added still shows.
+      void syncing.then(onChange);
 
       const post = async (body: Body): Promise<WriteResult> =>
         (await s.engine.post(row.id, row.kind, body)) ? { ok: true } : refused(NOT_SAVED);

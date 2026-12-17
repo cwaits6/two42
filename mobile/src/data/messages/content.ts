@@ -26,7 +26,9 @@ export function isUuid(value: unknown): value is string {
 }
 
 export function encodeBody(body: Body): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ v: VERSION, ...body }));
+  // Every reader refuses a longer list, so the message would reach nobody.
+  const capped = "mentions" in body ? { ...body, mentions: [...new Set(body.mentions)].slice(0, MENTIONS_MAX) } : body;
+  return new TextEncoder().encode(JSON.stringify({ v: VERSION, ...capped }));
 }
 
 function text(value: unknown, max: number): string | null {

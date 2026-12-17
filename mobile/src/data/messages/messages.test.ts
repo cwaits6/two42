@@ -78,6 +78,27 @@ describe("first open", () => {
     expect(device.packages).toHaveLength(KEY_PACKAGE_BATCH);
   });
 
+  it("retires a registered device whose store is gone, and registers a new one", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    await ann.start().setUpMessages(ann.viewer);
+    const [first] = [...c.devices.keys()];
+    const record = `${ANN}/device.json`;
+    for (const name of [...ann.folder.files.keys()]) if (name.startsWith(`${ANN}/`) && name !== record) ann.folder.files.delete(name);
+    ann.stores.clear();
+    await expect(ann.restart().setUpMessages(ann.viewer)).resolves.toEqual({ ok: true });
+    expect(c.devices.has(first)).toBe(false);
+    expect([...c.devices.values()].filter((d) => d.profileId === ANN)).toHaveLength(1);
+  });
+
+  it("stops a setup whose person is no longer the one signed in, before it registers anything", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    ann.signedInAs.value = BEN;
+    await expect(ann.start().setUpMessages(ann.viewer)).resolves.not.toEqual({ ok: true });
+    expect(c.devices.size).toBe(0);
+  });
+
   it("registers as a new device when a reinstalled app finds a key and no files", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);

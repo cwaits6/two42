@@ -99,9 +99,15 @@ fn an_opened_message_survives_a_stop_before_the_app_saved_it() {
         b.process(other, &elsewhere).unwrap().plaintext,
         b"elsewhere"
     );
-    // A commit is applied at once, so nothing of one is kept.
+    // A commit applied before a stop returns what it came to, epoch and all.
     let (commit, _) = a.add(group, &[Device::create("kept-open-2:phone").key_package()]);
-    assert_eq!(b.process(group, &commit).unwrap().kind, COMMIT);
+    let applied = b.process(group, &commit).unwrap();
+    assert_eq!(applied.kind, COMMIT);
+    b.close();
+    let b = Device::open(&path, &key).unwrap();
+    let again = b.process(group, &commit).unwrap();
+    assert_eq!((again.kind, again.epoch), (COMMIT, applied.epoch));
+    b.forget_opened(group).unwrap();
     assert_eq!(
         b.process(group, &commit).err(),
         Some(Failure::InvalidMessage as u8)

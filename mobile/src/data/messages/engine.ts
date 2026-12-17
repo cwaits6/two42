@@ -31,7 +31,7 @@ type Taken = boolean | "retry";
  * What one catch-up has read of who owns which device, so it reads each at
  * most once. `through`: the newest row the server had stored when the devices were read.
  */
-type Read = { devices: boolean; own: boolean; through: number };
+type Read = { devices: boolean; own: boolean; through: number; ownThrough: number };
 
 /**
  * Rows asked for at a time. What a page opened is saved before the next is
@@ -193,7 +193,6 @@ export function createEngine(deps: EngineDeps) {
   async function knowSenders(id: string, file: ConversationFile, rows: ServerRow[], read: Read): Promise<boolean> {
     const messages = rows.filter((r) => r.type === "application" && r.seq > file.cursor && r.senderDeviceId !== device.deviceId);
     if (messages.length === 0) return true;
-    const senders = messages.flatMap((r) => (r.senderDeviceId ? [r.senderDeviceId] : []));
     const unknown = messages.filter((r) => r.senderDeviceId && (!file.devices[r.senderDeviceId] || file.devices[r.senderDeviceId].gone));
     // A device read earlier in this catch-up can't list one that joined after that read.
     // A row whose sender the server cleared is believed only from a device read as gone, so read once to learn which are.
@@ -201,13 +200,15 @@ export function createEngine(deps: EngineDeps) {
     const needed =
       (file.devicesStale && !read.devices) || (cleared && !read.devices) || unknown.some((r) => !read.devices || r.seq > read.through);
     if (needed && !(await readDevices(id, file, read, rows[rows.length - 1].seq))) return false;
-    const mine = senders.some((d) => file.devices[d]?.p === profileId && !ownDevices?.has(d));
-    if (mine && !read.own) {
+    const mine = messages.filter((r) => r.senderDeviceId && file.devices[r.senderDeviceId]?.p === profileId && !ownDevices?.has(r.senderDeviceId));
+    // Like the devices: a list read earlier in this catch-up can't name a phone of theirs added after it.
+    if (mine.some((r) => !read.own || r.seq > read.ownThrough)) {
       const own = await server.ownDeviceIds(deps.orgId, profileId);
       if (!own) return false;
       // Added to, never replaced: another conversation's catch-up may have read a newer list meanwhile.
       ownDevices = new Set([...(ownDevices ?? []), ...own]);
       read.own = true;
+      read.ownThrough = rows[rows.length - 1].seq;
     }
     return true;
   }
@@ -263,6 +264,28 @@ export function createEngine(deps: EngineDeps) {
     return true;
   }
 
+  async function joinedBefore(id: string, file: ConversationFile, sender: string | null): Promise<Uint8Array | null> {
+    const tried = new Set<string>();
+    const tryEach = async (deviceIds: Iterable<string>): Promise<Uint8Array | null> => {
+      for (const deviceId of deviceIds) {
+        if (tried.has(deviceId)) continue;
+        tried.add(deviceId);
+        const named = groupIdOf(id, deviceId);
+        try {
+          await mls.groupMembers(handle, named);
+          return named;
+        } catch {
+          // Not a group this phone is in.
+        }
+      }
+      return null;
+    };
+    const found = await tryEach([...(sender ? [sender] : []), ...Object.keys(file.devices)]);
+    if (found) return found;
+    const listed = await server.conversationDevices(id);
+    return listed ? tryEach(listed.keys()) : null;
+  }
+
   async function join(id: string, file: ConversationFile, row: ServerRow): Promise<Taken> {
     // A commit staged here lost to the one this welcome came with.
     await dropStaged(file);
@@ -271,16 +294,9 @@ export function createEngine(deps: EngineDeps) {
       gid = await mls.joinFromWelcome(handle, row.bytes);
     } catch (error) {
       if (mlsCode(error) === "storage") return "retry";
-      // A phone that stopped between joining and saving is already in the group its maker named.
-      const named = row.senderDeviceId ? groupIdOf(id, row.senderDeviceId) : null;
-      if (named) {
-        try {
-          await mls.groupMembers(handle, named);
-          gid = named;
-        } catch {
-          gid = null;
-        }
-      }
+      // A phone that stopped between joining and saving is already in the group, named after the device
+      // that made it, which needn't be the one that sent this welcome.
+      gid = await joinedBefore(id, file, row.senderDeviceId);
       if (!gid) {
         file.unopened += 1;
         warn("Welcome would not open", error, "join_from_welcome", id);
@@ -306,6 +322,8 @@ export function createEngine(deps: EngineDeps) {
     }
     try {
       const applied = await mls.processMessage(handle, gid, row.bytes);
+      // What the commit came to is kept by the module until the file holding it is saved.
+      if (file.group.groupId) keep(id, file.group.groupId);
       if (applied.kind === "removed") {
         file.group = { ...NO_GROUP };
         return true;
@@ -392,7 +410,7 @@ export function createEngine(deps: EngineDeps) {
       await save(id, file);
       changed = true;
     }
-    const read: Read = { devices: false, own: false, through: 0 };
+    const read: Read = { devices: false, own: false, through: 0, ownThrough: 0 };
     pages: for (;;) {
       const rows = await server.fetch(id, device.deviceId, file.cursor, FETCH_PAGE);
       if (rows === null || !(await knowSenders(id, file, rows, read))) {

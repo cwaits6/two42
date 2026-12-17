@@ -73,7 +73,12 @@ export function Conversation({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [reacting, setReacting] = useState(false);
   const retried = useRef(new Set<string>());
-  const atEnd = useRef(true);
+  // Not at the end until the list shows where the unread messages start, so none is marked read unseen.
+  const atEnd = useRef(!openedUnread);
+  const listHeight = useRef(0);
+  const contentHeight = useRef(0);
+  // A list that fits on the screen can't be scrolled to its end: it is all in view.
+  const fits = () => listHeight.current > 0 && contentHeight.current > 0 && contentHeight.current <= listHeight.current;
   const focused = useRef(false);
 
   const zone = viewer.timeZone;
@@ -116,11 +121,13 @@ export function Conversation({
 
   const unreadIndex = openedUnread ? items.findIndex((item) => item.kind === "new") : -1;
   const scrolledToUnread = useRef(false);
-  function showUnread() {
-    if (scrolledToUnread.current || unreadIndex < 0) return;
+  function showUnread(height: number) {
+    listHeight.current = height;
+    if (scrolledToUnread.current) return;
     scrolledToUnread.current = true;
-    atEnd.current = unreadIndex < 3;
-    list.current?.scrollToIndex({ index: unreadIndex, viewPosition: 0.5, animated: false });
+    atEnd.current = unreadIndex < 3 || fits();
+    if (unreadIndex >= 0) list.current?.scrollToIndex({ index: unreadIndex, viewPosition: 0.5, animated: false });
+    readIfAtEnd();
   }
 
   function retry(id: string) {
@@ -171,7 +178,14 @@ export function Conversation({
         keyExtractor={(item) => item.key}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
-        onLayout={showUnread}
+        onLayout={(event) => showUnread(event.nativeEvent.layout.height)}
+        onContentSizeChange={(_, height) => {
+          contentHeight.current = height;
+          if (!atEnd.current && scrolledToUnread.current && fits()) {
+            atEnd.current = true;
+            readIfAtEnd();
+          }
+        }}
         onScrollToIndexFailed={({ averageItemLength, index }) => {
           list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
         }}
