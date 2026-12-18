@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const ME = "11111111-1111-4111-8111-111111111111";
+const ME = "aaaaaaaa-1111-4111-8111-111111111111";
 const THEM = "22222222-2222-4222-8222-222222222222";
 let user: { id: string } | null;
 let orgId: string | null;
@@ -84,6 +84,7 @@ describe("POST /api/messages/blocks", () => {
 
   it("refuses blocking yourself or a malformed id", async () => {
     expect((await block({ profileId: ME })).status).toBe(400);
+    expect((await block({ profileId: ME.toUpperCase() })).status).toBe(400);
     expect((await block({ profileId: "nope" })).status).toBe(400);
     expect(inserted).toEqual([]);
   });

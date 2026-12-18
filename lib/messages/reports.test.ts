@@ -26,6 +26,12 @@ describe("parseReportRequest", () => {
     expect(parseReportRequest({ messageId: MESSAGE, text: "hi", note: "x".repeat(REPORT_NOTE_MAX + 1) })).toBeNull();
     expect(parseReportRequest({ messageId: MESSAGE, text: "hi", note: 5 })).toBeNull();
   });
+
+  it("counts characters the way the database does, not UTF-16 units", () => {
+    expect(parseReportRequest({ messageId: MESSAGE, text: "😀".repeat(REPORT_TEXT_MAX) })).not.toBeNull();
+    expect(parseReportRequest({ messageId: MESSAGE, text: "hi", note: "😀".repeat(REPORT_NOTE_MAX) })).not.toBeNull();
+    expect(parseReportRequest({ messageId: MESSAGE, text: "😀".repeat(REPORT_TEXT_MAX + 1) })).toBeNull();
+  });
 });
 
 describe("messagesErrorStatus", () => {

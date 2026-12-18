@@ -74,7 +74,9 @@ test("a member reports a message, and only its reported copy reaches the church 
   await context.close();
 });
 
-test("a church admin can't open a direct message they aren't in", async ({ browser, baseURL }) => {
+// The web has no page for a conversation: this fails if one is added that
+// serves a direct message to a church admin who isn't in it.
+test("no web address shows a church admin a direct message they aren't in", async ({ browser, baseURL }) => {
   const { context, page } = await openAs(browser, baseURL!, "admin");
   for (const path of [`/messages/${CONVERSATION}`, `/admin/messages/${CONVERSATION}`, `/admin/reports/${CONVERSATION}`]) {
     const response = await page.goto(path);

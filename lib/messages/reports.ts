@@ -8,6 +8,9 @@ import { readList } from "@/lib/supabase/readList";
 export const REPORT_TEXT_MAX = 4000;
 export const REPORT_NOTE_MAX = 1000;
 
+// char_length() counts code points; String.length counts UTF-16 units.
+const charLength = (s: string) => [...s].length;
+
 export interface ReportRequest {
   messageId: string;
   text: string;
@@ -21,10 +24,10 @@ export function parseReportRequest(body: unknown): ReportRequest | null {
   if (typeof messageId !== "string" || !isUuid(messageId)) return null;
   if (typeof text !== "string") return null;
   const cleanText = text.trim();
-  if (!cleanText || cleanText.length > REPORT_TEXT_MAX) return null;
+  if (!cleanText || charLength(cleanText) > REPORT_TEXT_MAX) return null;
   if (note !== undefined && note !== null && typeof note !== "string") return null;
   const cleanNote = typeof note === "string" ? note.trim() : "";
-  if (cleanNote.length > REPORT_NOTE_MAX) return null;
+  if (charLength(cleanNote) > REPORT_NOTE_MAX) return null;
   return { messageId, text: cleanText, note: cleanNote || null };
 }
 

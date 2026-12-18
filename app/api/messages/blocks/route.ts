@@ -46,8 +46,8 @@ export async function POST(request: Request) {
   const { supabase, user } = session;
 
   const body = await request.json().catch(() => null);
-  const profileId = body?.profileId;
-  if (typeof profileId !== "string" || !isUuid(profileId) || profileId === user.id) {
+  const profileId = typeof body?.profileId === "string" ? body.profileId.toLowerCase() : null;
+  if (!profileId || !isUuid(profileId) || profileId === user.id) {
     return NextResponse.json({ error: "Invalid person" }, { status: 400 });
   }
 
