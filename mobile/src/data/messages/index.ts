@@ -65,7 +65,10 @@ export type MessagesDeps = {
   share?: MessageShare | null;
 };
 
-type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine; photos: Photos | null };
+type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine; photos: Photos | null;
+  /** Each conversation's sends in order, kept across reopening it. */
+  sending: Map<string, Promise<void>>;
+};
 
 /** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
 type People = { ids: string[]; lastSeq: number; epoch: number };
@@ -207,7 +210,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       later,
       onChange: changed,
     });
-    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine, photos };
+    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine, photos, sending: new Map() };
     live();
     return session;
   }
@@ -484,7 +487,6 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       // A catch-up that ended before the listener was added still shows.
       void syncing.then(onChange);
 
-      let sending: Promise<void> = Promise.resolve();
       const post = async (body: Body): Promise<WriteResult> =>
         (await s.engine.post(row.id, row.kind, body)) ? { ok: true } : refused(NOT_SAVED);
       const own = (messageId: string) => file.messages.find((m) => m.id === messageId && m.sender === s.profileId && !m.deleted);
@@ -502,7 +504,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           if (!trimmed && picked.length === 0) return;
           const replyTo = extras.replyTo && file.messages.some((m) => m.id === extras.replyTo) ? extras.replyTo : undefined;
           // Chained, so a text sent while an earlier message's photos are still being copied comes after it.
-          sending = sending.then(async () => {
+          const queued = (s.sending.get(row.id) ?? Promise.resolve()).then(async () => {
             let photos: StoredPhoto[] = [];
             if (picked.length > 0 && s.photos) {
               const kept = s.photos;
@@ -515,6 +517,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
             await s.engine.send(row.id, row.kind, trimmed, mentions, { replyTo, photos });
           }).catch((error) => {
             logError("Message with photos not kept", error, { route: MESSAGES_ROUTE, step: "photo_keep" });
+          });
+          s.sending.set(row.id, queued);
+          void queued.then(() => {
+            if (s.sending.get(row.id) === queued) s.sending.delete(row.id);
           });
         },
         async photo(photoId) {

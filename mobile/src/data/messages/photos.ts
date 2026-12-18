@@ -107,6 +107,7 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
     /** Copies a picked photo into the conversation's folder and gives it a key, before anything is uploaded. */
     async keep(conversationId: string, picked: PickedPhoto): Promise<StoredPhoto> {
       const id = newId();
+      const key = await crypto.newKey();
       await folder.prepare(dir(conversationId));
       const bytes = await disk.read(picked.uri);
       // The resized JPEG the picker left is plain; only the copy in the protected folder stays.
@@ -114,9 +115,14 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
         await disk.remove(picked.uri).catch(() => undefined);
         throw new Error("Messages closed");
       }
-      await disk.write(uriOf(conversationId, id), bytes);
+      const uri = uriOf(conversationId, id);
+      try {
+        await disk.write(uri, bytes);
+      } catch (error) {
+        await disk.remove(uri).catch(() => undefined);
+        throw error;
+      }
       await disk.remove(picked.uri).catch(() => undefined);
-      const key = await crypto.newKey();
       return { id, path: photoKey(who.orgId, conversationId, id), key, w: picked.w, h: picked.h, uploaded: false };
     },
 
@@ -129,8 +135,9 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
     /** The opened photo's uri: here already, or fetched and opened now. Null when that fails. */
     async open(conversationId: string, photo: StoredPhoto): Promise<string | null> {
       const uri = uriOf(conversationId, photo.id);
-      if (await disk.exists(uri)) return uri;
+      // Read before any wait, so a forget during the exists check still stops the write.
       const times = forgotten.get(conversationId) ?? 0;
+      if (await disk.exists(uri)) return uri;
       const wanted = () => !closed && !dropped.has(photo.id) && (forgotten.get(conversationId) ?? 0) === times;
       const sealed = await storage.download(photo.path);
       if (!sealed) return null;
