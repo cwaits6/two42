@@ -169,3 +169,18 @@ describe("/api/household/members/[id] after the person or household changed", ()
     expect(await res.json()).toEqual(changed);
   });
 });
+
+describe("/api/household/members/[id] for someone who can't change the household", () => {
+  const child = { data: { ...primary.data, relationship: "child" }, error: null };
+
+  it("refuses an edit and a removal, and writes nothing", async () => {
+    db.answers = { profiles: [child, child] };
+    const url = "http://localhost/api/household/members/fm-1";
+    const edit = await PATCH(new Request(url, { method: "PATCH", body: JSON.stringify({ first_name: "Ruth" }) }), params);
+    const removal = await DELETE(new Request(url, { method: "DELETE" }), params);
+
+    expect(edit.status).toBe(403);
+    expect(removal.status).toBe(403);
+    expect(db.updates).toEqual([]);
+  });
+});

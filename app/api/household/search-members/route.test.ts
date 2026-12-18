@@ -1,7 +1,7 @@
 // A failed search answers with fixed copy, whichever of its two reads fails;
 // the database's own text, which names tables, columns and policies, stays out.
 
-import { beforeEach, describe, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectSchemaHidden, fakeQueryClient, SCHEMA_REVEALING_ERROR, type QueryAnswer } from "@/lib/supabase/testing";
 
 const db: { answers: Record<string, QueryAnswer[]> } = { answers: {} };
@@ -46,5 +46,13 @@ describe("GET /api/household/search-members when the database refuses", () => {
       what: "household/search-members addresses read error",
       route: "/api/household/search-members",
     });
+  });
+});
+
+describe("GET /api/household/search-members for someone who can't change the household", () => {
+  it("refuses the search", async () => {
+    db.answers = { profiles: [{ data: { ...primary.data, relationship: "child" }, error: null }] };
+
+    expect((await search()).status).toBe(403);
   });
 });

@@ -3,6 +3,7 @@ import { mintSignedUrls } from "@/lib/storage/read";
 import { NextResponse } from "next/server";
 import { isMemberRole, STORED_MEMBER_ROLES } from "@/lib/roles";
 import { logError } from "@/lib/log";
+import { canChangeHousehold } from "@/lib/household";
 
 const SEARCH_FAILED = "Couldn't search for members. Try again.";
 
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  if (!["primary", "spouse"].includes(currentProfile.relationship ?? "")) {
+  if (!canChangeHousehold(currentProfile)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

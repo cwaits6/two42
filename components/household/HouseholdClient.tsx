@@ -40,6 +40,7 @@ import { EmptyState } from "@/components/states/EmptyState";
 import { AnniversaryFields } from "@/components/profile/AnniversaryFields";
 import { RecordsNote } from "@/components/profile/RecordsNote";
 import { SuggestedChildren } from "@/components/household/SuggestedChildren";
+import { HouseholdDetails } from "@/components/household/HouseholdDetails";
 import type { SuggestedChild } from "@/lib/integrations/records/profileRecords";
 import { HOUSEHOLD_FIELD_COLUMNS, type HouseholdField } from "@/supabase/functions/_shared/records-households";
 import { type ProfileRecords, recordsLabel } from "@/lib/integrations/records/labels";
@@ -57,6 +58,7 @@ import {
 } from "@/lib/sanitize";
 import { displayName, initials } from "@/lib/names";
 import {
+  canChangeHousehold,
   canEditSpouseProfiles as computeCanEditSpouseProfiles,
   HOUSEHOLD_CHANGED,
   type HouseholdSummary,
@@ -218,6 +220,7 @@ export function HouseholdClient({
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const canEditSpouseProfiles = computeCanEditSpouseProfiles(currentProfile);
+  const canSaveHousehold = canChangeHousehold(currentProfile);
 
   // Another spouse's number can only be kept or cleared here; the server lets
   // nobody else choose it.
@@ -412,6 +415,15 @@ export function HouseholdClient({
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {!canSaveHousehold ? (
+            <HouseholdDetails
+              family={family}
+              phoneOwner={
+                family.phone_profile_id === currentProfile.id ? currentProfile : (savedOwner ?? null)
+              }
+              ownerIsViewer={family.phone_profile_id === currentProfile.id}
+            />
+          ) : (
           <form onSubmit={handleSaveInfo} noValidate className="space-y-4">
             <DirectoryNotice />
             <RequiredLegend />
@@ -596,6 +608,7 @@ export function HouseholdClient({
               </Button>
             </div>
           </form>
+          )}
         </CardContent>
       </Card>
 
