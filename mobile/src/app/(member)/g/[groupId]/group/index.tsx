@@ -1,5 +1,4 @@
 import { useRouter, type Href } from "expo-router";
-import { Image, StyleSheet } from "react-native";
 
 import type { GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -7,10 +6,8 @@ import { useGroupAreas } from "@/screens/groupAreas";
 import { TabHeader } from "@/screens/TabHeader";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
-import {  } from "@/ui/Icon";
 
 /** The requests to join waiting; nothing at zero or when they couldn't be counted. */
 export function settingsDetail(waiting: number | null): string | null {
@@ -56,10 +53,9 @@ export default function Group() {
       >
         <RowGroup title={group.name}>
           <Row
-            // Praying hands with the symbol's sparkle layer left out; scripts/app-images.swift draws them.
-            leading={<Image source={require("../../../../../../assets/tabs/prayer.png")} style={styles.prayerIcon} />}
+            icon="prayer"
             label="Prayer"
-            detail={prayerDetail(newPrayers)}
+            count={prayerDetail(newPrayers)}
             onPress={() => router.push(`${base}/group/prayer` as Href)}
             testID="group-prayer"
           />
@@ -79,7 +75,7 @@ export default function Group() {
             <Row
               icon="settings"
               label="Group settings"
-              detail={settingsDetail(waiting)}
+              count={settingsDetail(waiting)}
               onPress={() => router.push(`${base}/group/settings` as Href)}
               testID="group-settings"
             />
@@ -89,7 +85,3 @@ export default function Group() {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  prayerIcon: { width: 22, height: 22, tintColor: colors.clayText },
-});

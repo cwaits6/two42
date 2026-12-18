@@ -51,7 +51,7 @@ export function GroupSettings() {
                 key={section.href}
                 icon={section.icon}
                 label={section.label}
-                detail={section.app === "requests" ? requestsDetail(waiting) : null}
+                count={section.app === "requests" ? requestsDetail(waiting) : null}
                 onPress={() => router.push(`${base}/group/settings/${section.app}` as Href)}
                 testID={`settings-${section.app}`}
               />
