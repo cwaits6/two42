@@ -111,13 +111,16 @@ struct Opener {
     switch body["k"] as? String {
     case "text":
       guard let text = body["text"] as? String else { return nil }
+      // A message of photos alone is a text body with no text.
+      let photos = (body["photos"] as? [Any])?.count ?? 0
       if let author, mentions.contains(profileId) {
         said = "\(author) mentioned you"
+      } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        guard photos > 0 else { return nil }
+        said = "Photo"
       } else {
         said = text.count > longest ? String(text.prefix(longest)) + "…" : text
       }
-    case "photo":
-      said = "Photo"
     default:
       return nil
     }

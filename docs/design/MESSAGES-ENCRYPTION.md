@@ -724,8 +724,8 @@ It sets the push's thread to the conversation id, so a conversation's pushes
 group together, and then tries to open the row: in a direct message the title
 is the sender and the body the start of the text; in a chat the title is the
 chat, the subtitle the sender. A mention of this person reads "<name>
-mentioned you", and a photo reads "Photo". Anything it can't open keeps "New
-message". Tapping a push opens the conversation.
+mentioned you", and a message of photos alone reads "Photo". Anything it
+can't open keeps "New message". Tapping a push opens the conversation.
 
 **How the extension opens the store without writing it.** The extension is a
 second process, and the module keeps a device's groups in memory while its
@@ -760,6 +760,10 @@ app's store:
   without the push.
 - A row the copy can't open, such as one sent after a commit the app hasn't
   applied yet, reads "New message".
+- `mobile/modules/two42-mls/rust/tests/push_copy.rs` holds the library to
+  both: a row opened in a copy of the open store leaves the store's rows as
+  they were and still opens in the store, and a copy taken before a commit
+  can't open the rows after it.
 
 **Turned on by a build switch.** The extension and the app group are added
 only when the build sets `TWO42_MESSAGE_EXTENSION=1`, because a build that

@@ -119,7 +119,7 @@ export default function Notifications() {
             <Text variant="body" color={colors.subtle}>
               {data.permission === "denied"
                 ? "Turn on notifications for two42 in your phone’s Settings to get event reminders, announcements and messages."
-                : "Get a reminder before events you’re going to, and a note when your group posts an announcement."}
+                : "Get a reminder before events you’re going to, a note when your group posts an announcement, and each new message."}
             </Text>
             <Button
               label={data.permission === "denied" ? "Open Settings" : "Turn on notifications"}
