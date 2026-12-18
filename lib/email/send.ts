@@ -21,6 +21,8 @@ export interface SendDeps {
   keep?: typeof queueForNextReset;
   /** Until when (epoch ms) Resend's quota is known to be used up. */
   gate?: { until: number };
+  /** Resend sends one email per key within 24 hours; set it when two requests may send the same email. */
+  idempotencyKey?: string;
 }
 
 export interface SendResult {
@@ -58,7 +60,7 @@ export async function sendEmail(
 
   const emails = opts.emails ?? new Resend(process.env.RESEND_API_KEY).emails;
   const sleep = opts.sleep ?? pause;
-  const idempotencyKey = randomUUID();
+  const idempotencyKey = opts.idempotencyKey ?? randomUUID();
   for (let attempt = 1; ; attempt++) {
     const { error, headers } = await emails.send(payload, { idempotencyKey });
     if (!error) return { error: null };
