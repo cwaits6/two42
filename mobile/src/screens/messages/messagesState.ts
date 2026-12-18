@@ -79,6 +79,8 @@ export function useMessagesEnabled(viewer: Viewer | null): boolean {
 }
 
 const messageableFor = createStore<{ viewerId: string; ids: ReadonlySet<string> } | null>(null);
+// Counts clears, so a clear that finds the list already empty still starts a new read.
+const messageableCleared = createStore(0);
 let messageableAsked: string | null = null;
 // Counts reads, so one started before the list was cleared can't fill it.
 let messageableRead = 0;
@@ -86,6 +88,7 @@ let messageableRead = 0;
 /** The ids of the people the viewer may message; empty while Messages is off or the list is unread. */
 export function useMessageableIds(viewer: Viewer, enabled: boolean): ReadonlySet<string> {
   const known = useStore(messageableFor);
+  const cleared = useStore(messageableCleared);
   useEffect(() => {
     if (!enabled || messageableAsked === viewer.userId) return;
     messageableAsked = viewer.userId;
@@ -99,7 +102,7 @@ export function useMessageableIds(viewer: Viewer, enabled: boolean): ReadonlySet
       },
     );
     // A cleared list is read again.
-  }, [viewer, enabled, known]);
+  }, [viewer, enabled, known, cleared]);
   return enabled && known?.viewerId === viewer.userId ? known.ids : NONE;
 }
 
@@ -110,6 +113,7 @@ export function forgetMessageable(): void {
   messageableRead += 1;
   messageableAsked = null;
   messageableFor.set(null);
+  messageableCleared.set(messageableCleared.get() + 1);
 }
 
 /** For tests: forgets what was read. */

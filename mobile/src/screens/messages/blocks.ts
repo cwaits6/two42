@@ -57,6 +57,8 @@ export async function setBlocked(viewer: Viewer, person: BlockTarget, blocked: b
     Alert.alert(blocked ? "Not blocked" : "Not unblocked", result.message);
     return false;
   }
+  // Someone else signed in meanwhile: their list and the read under way for it stay as they are.
+  if (asked !== null && asked !== viewer.userId) return true;
   writes += 1;
   const known = blockedFor.get();
   const ids = new Set(known?.viewerId === viewer.userId ? known.ids : []);
