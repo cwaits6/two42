@@ -66,10 +66,14 @@ function withMessageNotifications(config) {
   config = withDangerousMod(config, [
     "ios",
     async (c) => {
+      // Every path here is Expo's own project root joined with constants; nothing comes from a person.
+      // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
       const dir = path.join(c.modRequest.platformProjectRoot, TARGET);
       fs.mkdirSync(dir, { recursive: true });
+      // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
       fs.copyFileSync(path.join(SOURCE, "NotificationService.swift"), path.join(dir, "NotificationService.swift"));
       fs.writeFileSync(
+        // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
         path.join(dir, "Info.plist"),
         plistFile({
           CFBundleDevelopmentRegion: "$(DEVELOPMENT_LANGUAGE)",
@@ -90,6 +94,7 @@ function withMessageNotifications(config) {
         }),
       );
       fs.writeFileSync(
+        // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
         path.join(dir, `${TARGET}.entitlements`),
         plistFile({ "com.apple.security.application-groups": [group] }),
       );
