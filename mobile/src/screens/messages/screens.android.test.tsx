@@ -18,7 +18,7 @@ import * as iphoneConversation from "./Conversation";
 import { Conversation, typingLine } from "./Conversation.android";
 import { MessageActions } from "./MessageActions.android";
 import * as iphoneBubble from "./MessageBubble";
-import { bubbleLabel, statusLine } from "./MessageBubble.android";
+import { bubbleLabel, messageLine, statusLine } from "./MessageBubble.android";
 import { MessagesList } from "./MessagesList.android";
 import { NewMessage } from "./NewMessage.android";
 
@@ -107,6 +107,8 @@ const message = (id: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   deleted: false,
   status: "sent",
   reactions: [],
+  replyTo: null,
+  photos: [],
   ...more,
 });
 const own = (id: string, more: Partial<ChatMessage> = {}) => message(id, { mine: true, senderId: "me", ...more });
@@ -135,6 +137,7 @@ function open(initial: ConversationView) {
     subscribe: store.subscribe,
     loadOlder: jest.fn(async () => {}),
     send: jest.fn(),
+    photo: jest.fn(async () => null),
     retry: jest.fn(),
     edit: jest.fn(async () => ({ ok: true as const })),
     remove: jest.fn(async () => ({ ok: true as const })),
@@ -207,6 +210,24 @@ describe("a conversation on Android", () => {
     expect(screen.getByTestId("message-time-m1")).toHaveTextContent("9:00 AM");
     await fireEvent.press(screen.getByTestId("message-bubble-m1"));
     expect(screen.queryByTestId("message-time-m1")).toBeNull();
+  });
+
+  it("says what a message of photos alone holds, and shows a reply as a message", async () => {
+    const photo = { id: "p1", w: 4, h: 3 };
+    const { conversation } = open(
+      view({
+        messages: [
+          message("m1", { text: "", photos: [photo] }),
+          message("m2", { text: "", photos: [photo, { ...photo, id: "p2" }] }),
+          message("m3", { text: "On my way", replyTo: "m1" }),
+        ],
+      }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByTestId("message-photos-m1")).toHaveTextContent("Photo");
+    expect(screen.getByTestId("message-photos-m2")).toHaveTextContent("2 photos");
+    expect(screen.getByText("On my way")).toBeTruthy();
+    expect(screen.queryByTestId("message-photos-m3")).toBeNull();
   });
 
   it("says once, at the top, that messages are end-to-end encrypted", async () => {
@@ -320,6 +341,11 @@ describe("the message actions sheet on Android", () => {
     expect(screen.getByTestId("message-delete").props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it("names a message of photos alone above the reactions", async () => {
+    await render(<MessageActions {...props} message={message("m1", { text: "", photos: [{ id: "p1", w: 4, h: 3 }] })} onClose={jest.fn()} />);
+    expect(screen.getByText("Photo")).toBeTruthy();
+  });
+
   it("lists who reacted, and stays shut with no message", async () => {
     const reactions = [{ emoji: "👍", count: 2, mine: true, names: ["You", "Ann"] }];
     const { rerender } = await render(<MessageActions {...props} message={message("m1", { reactions })} onClose={jest.fn()} />);
@@ -407,8 +433,19 @@ describe("the words the Android files share with the iPhone's", () => {
       }
     }
     const reactions = [{ emoji: "👍", count: 2, mine: true, names: ["You", "Ann"] }];
-    for (const one of [message("m1"), own("m2", { edited: true, reactions }), message("m3", { deleted: true })]) {
-      expect(bubbleLabel(one, "Ann Lee", "9:00 AM")).toBe(iphoneBubble.bubbleLabel(one, "Ann Lee", "9:00 AM"));
+    const photo = { id: "p1", w: 4, h: 3 };
+    for (const one of [
+      message("m1"),
+      own("m2", { edited: true, reactions }),
+      message("m3", { deleted: true }),
+      message("m4", { text: "", photos: [photo] }),
+      message("m5", { photos: [photo, { ...photo, id: "p2" }], replyTo: "m1" }),
+      message("m6", { deleted: true, text: "", photos: [photo] }),
+    ]) {
+      for (const replyTo of [null, "Bo Reyes"]) {
+        expect(bubbleLabel(one, "Ann Lee", "9:00 AM", replyTo)).toBe(iphoneBubble.bubbleLabel(one, "Ann Lee", "9:00 AM", replyTo));
+      }
+      expect(messageLine(one)).toBe(iphoneBubble.messageLine(one));
     }
     expect(leaveTitle({ name: "Meal train" })).toBe(iphoneDetails.leaveTitle({ name: "Meal train" }));
     expect(leaveTitle({ name: null })).toBe(iphoneDetails.leaveTitle({ name: null }));

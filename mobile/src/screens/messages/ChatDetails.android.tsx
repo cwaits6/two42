@@ -18,7 +18,7 @@ export function leaveTitle(view: Pick<ConversationView, "name">): string {
 }
 
 /** Who is in the conversation, and that it is encrypted. */
-export function ChatDetails({ viewer, conversation }: { viewer: Viewer; conversation: OpenConversation; onLeft?: () => void }) {
+export function ChatDetails({ viewer, conversation }: { viewer: Viewer; conversation: OpenConversation }) {
   const view = useStore(conversation);
   const { values, roles } = useMaterial();
   const own = { first_name: viewer.firstName, preferred_name: viewer.preferredName, last_name: viewer.lastName, suffix: viewer.suffix };

@@ -22,10 +22,27 @@ export function statusLine(message: Pick<ChatMessage, "status">, waitingFor: str
   }
 }
 
-export function bubbleLabel(message: ChatMessage, senderName: string, time: string): string {
-  const text = message.deleted ? "Message deleted" : message.text;
+/** The one line a list or a quote shows for a message; a message of photos alone has no text. */
+export function messageLine(message: Pick<ChatMessage, "text" | "deleted" | "photos">): string {
+  if (message.deleted) return "Message deleted";
+  if (message.text) return message.text;
+  return message.photos.length === 1 ? "Photo" : `${message.photos.length} photos`;
+}
+
+export function bubbleLabel(message: ChatMessage, senderName: string, time: string, replyTo: string | null = null): string {
+  const photos =
+    message.deleted || message.photos.length === 0 ? null : message.photos.length === 1 ? "1 photo" : `${message.photos.length} photos`;
+  const text = message.deleted ? "Message deleted" : message.text || null;
   const reactions = message.reactions.map((r) => `${r.emoji} ${r.count}`).join(", ");
-  return [message.mine ? "You" : senderName, text, time, message.edited && !message.deleted ? "Edited" : null, reactions || null]
+  return [
+    message.mine ? "You" : senderName,
+    replyTo ? `replying to ${replyTo}` : null,
+    photos,
+    text,
+    time,
+    message.edited && !message.deleted ? "Edited" : null,
+    reactions || null,
+  ]
     .filter(Boolean)
     .join(", ");
 }
@@ -97,6 +114,11 @@ export function MessageBubble({
           {message.deleted ? (
             <Text variant="body" color={mine ? ink : roles.onSurfaceVariant} style={styles.deleted}>
               Message deleted
+            </Text>
+          ) : !message.text ? (
+            // Photos can't be opened here yet, so a message of photos alone says what it holds.
+            <Text variant="body" color={mine ? ink : roles.onSurfaceVariant} style={styles.deleted} testID={`message-photos-${message.id}`}>
+              {messageLine(message)}
             </Text>
           ) : (
             <Text variant="body" color={ink}>

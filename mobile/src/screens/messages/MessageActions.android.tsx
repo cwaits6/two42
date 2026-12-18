@@ -13,6 +13,7 @@ import type { SkinTone } from "@/ui/reactions/emojiList";
 import { reactionUsage } from "@/ui/reactions/reactionUsage";
 import { Text } from "@/ui/Text";
 
+import { messageLine } from "./MessageBubble.android";
 import { useMaterial } from "./parts.android";
 
 function SheetRow({
@@ -122,7 +123,7 @@ export function MessageActions({
           >
             <View style={[styles.handle, { backgroundColor: roles.onSurfaceVariant }]} />
             <Text variant="callout" color={roles.onSurfaceVariant} numberOfLines={2} style={styles.quote}>
-              {message.text}
+              {messageLine(message)}
             </Text>
             <View style={styles.chips}>
               {rowChoices(row, tallies).map(({ emoji, tally }) => (

@@ -593,7 +593,9 @@ composer, reactions, edit, delete and New message with one person. The
 OpenMLS library is the one in `modules/two42-mls` (its Android libraries are
 committed for `arm64-v8a` and `x86_64`), and `modules/two42-files` keeps the
 messages folder under the app's no-backup files. Starting a named chat, Leave
-chat, photos, and report and block are not on Android yet.
+chat, sending and opening photos, Reply, Mute, pushes for new messages, and
+report and block are not on Android yet. A message of photos alone shows as
+"Photo" or "N photos", and a reply shows as a message like any other.
 
 ### The Android frame
 
@@ -629,7 +631,7 @@ Back closes, and the logic (`timeline`, `listRows`, `mentions`, the hooks) is
 the iPhone's own, imported. An Android file cannot import from the iPhone file
 of the same name, because that name resolves to itself on Android, so the few
 helpers the iPhone screens export (`typingLine`, `statusLine`, `bubbleLabel`,
-`MESSAGE_MAX`, `leaveTitle`) are copied, and `screens.android.test.tsx` fails
+`messageLine`, `MESSAGE_MAX`, `leaveTitle`) are copied, and `screens.android.test.tsx` fails
 when a copy and its owner differ.
 
 Three controls have an Android file beside the iPhone one in `src/ui/`, each
