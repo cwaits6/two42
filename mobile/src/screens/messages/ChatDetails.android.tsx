@@ -42,7 +42,7 @@ export function ChatDetails({ viewer, conversation }: { viewer: Viewer; conversa
       <View style={styles.encrypted} testID="details-encrypted">
         <Icon name="lock" size={16} tintColor={values.subtle} />
         <Text variant="callout" color={values.subtle} style={styles.grow}>
-          End-to-end encrypted. Only the people here can read these messages.
+          End-to-end encrypted. Only the people here can read these messages. two42 sees who is here and when each message was sent, never what it says.
         </Text>
       </View>
       <View style={styles.group}>

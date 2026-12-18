@@ -153,11 +153,17 @@ export function Conversation({
     if (!editing) {
       conversation.send(text, mentions);
       list.current?.scrollToOffset({ offset: 0, animated: true });
-      return;
+      return true;
+    }
+    const result = await conversation
+      .edit(editing.id, text, mentions)
+      .catch(() => ({ ok: false as const, message: "Couldn’t change your message. Try again." }));
+    if (!result.ok) {
+      Alert.alert("Message not changed", result.message);
+      return false;
     }
     setEditingId(null);
-    const result = await conversation.edit(editing.id, text, mentions);
-    if (!result.ok) Alert.alert("Message not changed", result.message);
+    return true;
   }
 
   async function remove(id: string) {
@@ -267,7 +273,7 @@ export function Conversation({
             key={editing?.id ?? "new"}
             people={view.people}
             editing={editing ? { text: editing.text } : null}
-            onSend={(text, mentions) => void send(text, mentions)}
+            onSend={(text, mentions) => send(text, mentions)}
             onCancelEdit={() => setEditingId(null)}
             onTyping={() => conversation.typing()}
           />
@@ -278,9 +284,11 @@ export function Conversation({
         viewerId={viewer.userId}
         busy={reacting}
         onReact={async (emoji) => {
-          if (!heldId) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
-          const result = await react(heldId, emoji);
-          if (result.ok) setHeldId(null);
+          const id = heldId;
+          if (!id) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
+          const result = await react(id, emoji);
+          // The sheet may have been closed and opened on another message meanwhile.
+          if (result.ok) setHeldId((current) => (current === id ? null : current));
           return result;
         }}
         onEdit={() => {

@@ -299,6 +299,46 @@ describe("a conversation on Android", () => {
     expect(conversation.edit).toHaveBeenCalledWith("m1", "Seven works", []);
   });
 
+  it("keeps the changed text in the composer when an edit isn't saved, so it can be tried again", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const { conversation } = open(view({ messages: [own("m1", { text: "Six works" })] }));
+    conversation.edit.mockResolvedValueOnce({ ok: false, message: "No connection." } as never);
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-m1"), "longPress");
+    await fireEvent.press(screen.getByTestId("message-edit"));
+    await fireEvent.changeText(screen.getByTestId("composer-input"), "Seven works");
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(alert).toHaveBeenCalledWith("Message not changed", "No connection.");
+    expect(screen.getByText("Editing message")).toBeTruthy();
+    expect(screen.getByTestId("composer-input").props.value).toBe("Seven works");
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(conversation.edit).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Editing message")).toBeNull();
+  });
+
+  it("leaves another message's sheet open when an earlier reaction finishes saving", async () => {
+    const { conversation } = open(view({ messages: [message("m1"), message("m2")] }));
+    let finish: (value: { ok: true }) => void = () => {};
+    conversation.react.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)) as never);
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-m1"), "longPress");
+    await fireEvent.press(await screen.findByTestId("reaction-👍"));
+    await fireEvent(screen.getByTestId("message-actions-modal"), "requestClose");
+    await fireEvent(screen.getByTestId("message-bubble-m2"), "longPress");
+    await act(async () => finish({ ok: true }));
+    expect(screen.getByTestId("message-actions")).toBeTruthy();
+  });
+
+  it("doesn't put a name in when it would take the message past its limit", async () => {
+    const { conversation } = open(view({ messages: [message("m1")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    const full = `${"a".repeat(3996)} @An`;
+    await fireEvent.changeText(screen.getByTestId("composer-input"), full);
+    await fireEvent(screen.getByTestId("composer-input"), "selectionChange", { nativeEvent: { selection: { start: full.length, end: full.length } } });
+    await fireEvent.press(screen.getByTestId("mention-ann"));
+    expect(screen.getByTestId("composer-input").props.value).toBe(full);
+  });
+
   it("deletes the viewer's own message only after the question is answered Delete", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const { conversation } = open(view({ messages: [own("m1")] }));
@@ -426,7 +466,7 @@ describe("conversation details on Android", () => {
     await render(<ChatDetails viewer={viewer} conversation={conversation} />);
     expect(screen.getByText("Henry Mockingham (you)")).toHaveStyle({ color: palette.dark.espresso });
     expect(screen.getByText("Ann Lee")).toBeTruthy();
-    expect(screen.getByText("End-to-end encrypted. Only the people here can read these messages.")).toBeTruthy();
+    expect(screen.getByText("End-to-end encrypted. Only the people here can read these messages. two42 sees who is here and when each message was sent, never what it says.")).toBeTruthy();
   });
 });
 

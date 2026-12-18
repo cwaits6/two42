@@ -53,13 +53,15 @@ export function Composer({
   /** The people a mention can name. */
   people: readonly ChatPerson[];
   editing: { text: string } | null;
-  onSend: (text: string, mentions: string[]) => void;
+  /** For an edit, resolves to whether it saved; the text stays in the box until it has. */
+  onSend: (text: string, mentions: string[]) => void | Promise<boolean>;
   onCancelEdit: () => void;
   onTyping: () => void;
 }) {
   const { values, roles } = useMaterial();
   const [text, setText] = useState(editing?.text ?? "");
   const [caret, setCaret] = useState(text.length);
+  const [saving, setSaving] = useState(false);
   const open = mentionQuery(text, Math.min(caret, text.length));
   const suggestions = open ? mentionSuggestions(people, open.query) : [];
   const blank = text.trim().length === 0;
@@ -71,10 +73,16 @@ export function Composer({
     if (next.trim()) onTyping();
   }
 
-  function send() {
-    if (blank) return;
+  async function send() {
+    if (blank || saving) return;
     const body = text.trim();
-    onSend(body, mentionedIds(body, people));
+    const sent = onSend(body, mentionedIds(body, people));
+    if (editing) {
+      setSaving(true);
+      const saved = await sent;
+      setSaving(false);
+      if (!saved) return;
+    }
     setText("");
     setCaret(0);
   }
@@ -86,6 +94,8 @@ export function Composer({
           people={suggestions}
           onChoose={(person) => {
             const next = insertMention(text, Math.min(caret, text.length), open, person);
+            // The box's length limit doesn't cover text set here, and the send would cut the name short.
+            if (next.text.length > MESSAGE_MAX) return;
             setText(next.text);
             setCaret(next.caret);
           }}
@@ -115,7 +125,7 @@ export function Composer({
           style={[styles.input, { backgroundColor: roles.surfaceContainer, color: roles.onSurface }]}
           testID="composer-input"
         />
-        <MaterialButton label={editing ? "Save" : "Send"} disabled={blank} onPress={send} maxFontSizeMultiplier={1.4} testID="composer-send" />
+        <MaterialButton label={editing ? "Save" : "Send"} disabled={blank || saving} onPress={() => void send()} maxFontSizeMultiplier={1.4} testID="composer-send" />
       </View>
     </View>
   );
