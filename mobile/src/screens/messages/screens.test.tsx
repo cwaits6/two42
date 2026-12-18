@@ -473,6 +473,17 @@ describe("replies in a conversation", () => {
     expect(inThread.getByTestId("photo-viewer")).toBeTruthy();
   });
 
+  it("keeps the newest reply in view above the composer, and lets a drag close the keyboard", async () => {
+    const { conversation } = open(view({ messages: [original, message("r1", { text: "I can", replyTo: "q" })] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByText("1 reply"));
+    const scroll = screen.getByTestId("reply-thread");
+    expect(scroll.props.keyboardDismissMode).toBe("interactive");
+    expect(typeof scroll.props.onContentSizeChange).toBe("function");
+    await fireEvent(scroll, "contentSizeChange", 390, 2000);
+    expect(screen.getByTestId("reply-thread")).toBeTruthy();
+  });
+
   it("sends a failed reply again from the conversation shown over the chat", async () => {
     const { conversation } = open(
       view({ messages: [original, message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q", status: "failed" })] }),

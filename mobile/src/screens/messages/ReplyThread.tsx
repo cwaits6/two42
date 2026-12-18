@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme } from "react-native";
-import { useEffect, type ReactNode } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, type ScrollViewInstance } from "react-native";
+import { useEffect, useRef, type ReactNode } from "react";
 import Animated, { FadeIn, FadeInDown, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -50,6 +50,9 @@ export function ReplyThread({
   children?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const scroll = useRef<ScrollViewInstance>(null);
+  // The newest reply sits at the end, just above the composer: kept in view as replies arrive and the keyboard opens.
+  const toEnd = () => scroll.current?.scrollToEnd({ animated: !still });
   const dark = useColorScheme() === "dark";
   const original = thread[0] ?? null;
   const motion = still ? ReduceMotion.Always : ReduceMotion.System;
@@ -79,7 +82,16 @@ export function ReplyThread({
             <Icon name="close" size={20} tintColor={colors.espresso} />
           </Pressable>
         </View>
-        <ScrollView style={styles.grow} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="reply-thread">
+        <ScrollView
+          ref={scroll}
+          style={styles.grow}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onContentSizeChange={toEnd}
+          onLayout={toEnd}
+          testID="reply-thread"
+        >
           {/* Empty space closes the view; the messages themselves sit above this layer. */}
           <Pressable accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} testID="reply-thread-backdrop" />
           <View style={styles.thread}>
