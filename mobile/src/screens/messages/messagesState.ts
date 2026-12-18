@@ -98,7 +98,7 @@ export function useMessageableIds(viewer: Viewer, enabled: boolean): ReadonlySet
         if (read === messageableRead && messageableAsked === viewer.userId) messageableFor.set({ viewerId: viewer.userId, ids: new Set(people.map((p) => p.id)) });
       },
       () => {
-        if (messageableAsked === viewer.userId) messageableAsked = null;
+        if (read === messageableRead && messageableAsked === viewer.userId) messageableAsked = null;
       },
     );
     // A cleared list is read again.
