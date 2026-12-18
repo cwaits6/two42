@@ -1,5 +1,8 @@
 package app.two42.files
 
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -26,10 +29,28 @@ class Two42FilesModule : Module() {
     return parts.fold(root) { folder, part -> File(folder, part) }
   }
 
+  // A rename or a new folder is only in its folder's entries on disk once that
+  // folder is synced; until then a power loss can undo it.
+  private fun sync(folder: File) {
+    try {
+      val fd = Os.open(folder.path, OsConstants.O_RDONLY, 0)
+      try {
+        Os.fsync(fd)
+      } finally {
+        Os.close(fd)
+      }
+    } catch (error: ErrnoException) {
+      throw CodedException("The file could not be saved.")
+    }
+  }
+
   private fun prepare(folder: File) {
-    if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) {
+    if (folder.isDirectory) return
+    val made = generateSequence(folder) { it.parentFile }.takeWhile { !it.exists() }.toList()
+    if (!folder.mkdirs() && !folder.isDirectory) {
       throw CodedException("The messages folder could not be made.")
     }
+    made.mapNotNull { it.parentFile }.forEach { sync(it) }
   }
 
   override fun definition() = ModuleDefinition {
@@ -63,6 +84,7 @@ class Two42FilesModule : Module() {
           out.fd.sync()
         }
         if (!fresh.renameTo(target)) throw CodedException("The file could not be saved.")
+        sync(folder)
       } finally {
         fresh.delete()
       }
