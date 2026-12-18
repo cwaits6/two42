@@ -100,6 +100,7 @@ export function messageNotice(row: MessageRow, profileId: string, ciphertext: st
       ...(ciphertext && ciphertext.length <= CIPHERTEXT_MAX_BASE64 ? { ciphertext } : {}),
     },
     mutableContent: true,
+    threadId: row.conversation_id,
   };
 }
 

@@ -702,8 +702,10 @@ function, over `pg_net`, to push it, with the row's id and org. The function
 pushes it to everyone `conversation_readers()` names but the sender, anyone
 who muted the conversation and anyone who blocked the sender, on each phone
 with **Messages** on in Settings › Notifications. The push reads "New
-message", is marked mutable, and its data carries the conversation id, the
-sequence number and the ciphertext in base64; a row too long for Apple's
+message", is marked mutable, its thread is the conversation id, so a
+conversation's pushes group together on the phone with or without the
+extension below, and its data carries the conversation id, the sequence
+number and the ciphertext in base64; a row too long for Apple's
 4 KB limit goes without its ciphertext. Nothing the server logs holds more
 than ids and counts.
 
@@ -720,8 +722,7 @@ mentions the person.
 **What the phone shows.** A Notification Service Extension
 (`mobile/plugins/notification-service/`, added to the build by
 `mobile/plugins/withMessageNotifications.js`) runs before the push is shown.
-It sets the push's thread to the conversation id, so a conversation's pushes
-group together, and then tries to open the row: in a direct message the title
+It tries to open the row: in a direct message the title
 is the sender and the body the start of the text; in a chat the title is the
 chat, the subtitle the sender. A mention of this person reads "<name>
 mentioned you", and a message of photos alone reads "Photo". Anything it

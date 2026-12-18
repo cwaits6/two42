@@ -31,8 +31,6 @@ final class NotificationService: UNNotificationServiceExtension {
     deliver = contentHandler
     self.content = content
     let data = PushedMessage(userInfo: content.userInfo)
-    // First, so a push that runs out of time still groups with its conversation.
-    if let data { content.threadIdentifier = data.conversationId }
     if let data, let shown = Opener().open(data) {
       content.title = shown.title
       content.subtitle = shown.subtitle ?? ""

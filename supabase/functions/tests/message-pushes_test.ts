@@ -204,7 +204,7 @@ Deno.test("each recipient's phones with Messages on get the push", async () => {
   assert(fake.filters.some((f) => f[0] === "push_devices" && f.includes("messages=true")), "the Messages switch is read");
 });
 
-Deno.test("a push carries ids, a number and the ciphertext, and reads New message until the phone opens it", async () => {
+Deno.test("a push carries ids, a number and the ciphertext, groups by conversation, and reads New message until the phone opens it", async () => {
   const { outcome, sends } = run(fakeClient({ recipients: [person(1)], devices: [{ profile: person(1), token: "a" }] }));
   await outcome;
   assertEquals(sends[0][0], {
@@ -213,6 +213,7 @@ Deno.test("a push carries ids, a number and the ciphertext, and reads New messag
     data: { kind: "message", conversationId: CONVERSATION, seq: 7, ciphertext: "aGVsbG8=" },
     sound: "default",
     mutableContent: true,
+    threadId: CONVERSATION,
   });
 });
 

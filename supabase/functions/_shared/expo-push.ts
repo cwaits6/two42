@@ -45,6 +45,8 @@ export interface PushNotice {
   data: PushData;
   /** Lets the phone's notification service extension rewrite the text before it shows. */
   mutableContent?: boolean;
+  /** Groups the phone's notifications that share it, as one conversation's messages. */
+  threadId?: string;
 }
 
 type QueryError = { message: string } | null;
@@ -107,6 +109,7 @@ interface Message {
   data: PushData;
   sound: "default";
   mutableContent?: true;
+  threadId?: string;
 }
 
 type Ticket =
@@ -242,6 +245,7 @@ export function createExpoPusher(
             data: notice.data,
             sound: "default" as const,
             ...(notice.mutableContent ? { mutableContent: true as const } : {}),
+            ...(notice.threadId ? { threadId: notice.threadId } : {}),
           } satisfies Message,
         }))
       );
