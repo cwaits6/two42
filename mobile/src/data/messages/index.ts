@@ -1,6 +1,7 @@
 import { ReadError, type WriteResult } from "@/data/backend";
 import type { Viewer } from "@/data/types";
 import { logError } from "@/log";
+import type { MessageShare, SharedConversation } from "@/push/messageShare";
 import { createStore } from "@/shared/store";
 
 import { NAME_MAX, TEXT_MAX, type Body } from "./content";
@@ -43,6 +44,8 @@ export type MessagesDeps = {
   newId: () => string;
   now?: () => Date;
   later?: (run: () => void, ms: number) => () => void;
+  /** Hands the notification service extension what it opens pushes with; null in a build without it. */
+  share?: MessageShare | null;
 };
 
 type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine };
@@ -166,6 +169,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     const files = createMessageFiles(folder, viewer.userId);
     const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
     if (!device) return null;
+    if (deps.share) {
+      const key = await mls.loadState(storeKeyName(viewer.userId)).catch(() => null);
+      if (key) await deps.share.open(viewer.userId, key);
+    }
     const engine = createEngine({
       profileId: viewer.userId,
       orgId: viewer.orgId,
@@ -326,7 +333,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     // An unregistered record is removed too: its registration may have reached the server unanswered.
     if (record) await server.removeDevice(record.deviceId).catch(() => undefined);
     // Each step runs even if the other fails, so as little as possible stays behind.
-    const results = await Promise.allSettled([files.wipe(), mls.deleteState(storeKeyName(profileId))]);
+    const results = await Promise.allSettled([
+      files.wipe(),
+      mls.deleteState(storeKeyName(profileId)),
+      deps.share?.forget(profileId) ?? Promise.resolve(),
+    ]);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) {
       throw new Error(logError("Messages not deleted from the phone", failed.reason, { route: MESSAGES_ROUTE, step: "forget" }));
@@ -347,6 +358,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const s = await need(viewer, "conversations");
       const rows = await list(s, "conversations");
       const built: ConversationRow[] = [];
+      const shared: SharedConversation[] = [];
       for (const row of rows) {
         let file = await s.engine.file(row.id, row.kind);
         s.engine.noteEpoch(row.id, row.epoch);
@@ -357,6 +369,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const people = await others(s, row.id);
         // A conversation the viewer opened and never wrote in is not listed.
         if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
+        if (file.group.groupId) shared.push({ id: row.id, kind: row.kind, group: file.group.groupId, title: titleOf(row.kind, file.name, people) });
         built.push({
           id: row.id,
           kind: row.kind,
@@ -367,6 +380,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           unread: unreadCount(file, s.profileId),
           notJoinedFor: notJoinedFor(file, row, s.profileId, people),
         });
+      }
+      if (deps.share && session === s) {
+        await deps.share.names(s.profileId, shared, Object.fromEntries([...names].map(([id, p]) => [id, p.name])));
       }
       return built.sort((a, b) => b.at.localeCompare(a.at));
     },
@@ -517,6 +533,16 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       listed.delete(conversationId);
       changed(conversationId);
       return { ok: true };
+    },
+
+    async conversationMuted(viewer, conversationId) {
+      return server.muted(conversationId, viewer.userId);
+    },
+
+    async muteConversation(viewer, conversationId, muted) {
+      return (await server.setMuted(conversationId, viewer.userId, muted))
+        ? { ok: true }
+        : refused(muted ? "Couldn’t mute this conversation. Try again." : "Couldn’t unmute this conversation. Try again.");
     },
 
     watchMessages(viewer, onChange) {

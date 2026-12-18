@@ -14,8 +14,9 @@ the rest of Messages has to be built around. The module is
 Status: the module, its tests and its measurements exist, and so do the tables
 and functions that store and deliver ciphertext
 (`supabase/migrations/20261231000000_encrypted_messages.sql`). The iPhone
-app's Messages screens use both, through `mobile/src/data/messages/`. Nothing
-sends a push for a message yet.
+app's Messages screens use both, through `mobile/src/data/messages/`. A new
+message is pushed to the other readers' iPhones, and the phone writes what the
+push shows ("Pushes" below).
 
 ## What the server stores and can see
 
@@ -30,7 +31,8 @@ says.
 | When each row was sent | Reactions |
 | The size of each row and of each photo file | Mentions |
 | Whether a row is a message, a commit, a welcome or a proposal, and which device a welcome is for | Conversation names |
-| Each person's read point in each conversation, as a sequence number, and whether they muted it | What kind of message a row is: text, a reaction, an edit, a delete, Seen or Typing… all look the same |
+| Each person's read point in each conversation, as a sequence number, and whether they muted it | What kind of message a row is: text, a photo, a mention, a reaction, an edit, a delete, Seen or Typing… all look the same, but for the notify mark |
+| Whether the sender's phone marked a row worth a notification (`mls_messages.notify`): set on a new text, photo or mention, never on an edit, a delete, a reaction, Seen or Typing… It says only that the row is worth a notification, never its text, who wrote it in the chat or whom it mentions; the server already knew which device sent it | |
 | Each device's public credential key and public key packages, and who claimed each package for which conversation | Any private key, and any device's saved state |
 | Who blocked whom | |
 | Membership changes waiting for a commit | |
@@ -44,7 +46,7 @@ The left column, table by table:
 | `conversation_members` | who is in a direct message or chat, who added them, when they joined and left, their read point and mute |
 | `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen |
 | `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
-| `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored |
+| `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored, and the notify mark |
 | `mls_message_senders` | who sent each message, kept when the device is removed and deleted with their account, so a person can't report their own message; no client reads it |
 | `conversation_pending_changes` | conversation, add or remove, the person and device it is about |
 | `removed_device_sends` | for a minute after a device is removed: its owner, how many rows it stored in its last minute, and when it was removed |
@@ -62,7 +64,8 @@ a message, not proof of it.
 
 Nothing else on the server holds content: not a log line, not the realtime
 broadcast, which carries a conversation id and a sequence number, and not a
-push, which is not built yet and may never carry text.
+push, which carries the conversation id, the sequence number and the
+ciphertext.
 `supabase/tests/messages_delivery_suite.sql` pins the exact column list of
 each table, so a new column fails until someone has decided the server may see
 what it holds.
@@ -688,6 +691,82 @@ such folder yet, so Messages does not open there.
 - A chat's name reaches a person added later only with the next commit that
   adds someone. Nothing in the app adds a person to a chat yet.
 
+## Pushes
+
+**What the server sends.** The sender's phone calls the seven-argument
+`mls_message_send(…, _notify)` with `_notify` true for a new text, photo or
+mention, and nothing else; every other row, and every row from an app version
+before pushes, goes through the six-argument form and is never marked. A
+trigger on a marked application row asks the `send-message-pushes` edge
+function, over `pg_net`, to push it, with the row's id and org. The function
+pushes it to everyone `conversation_readers()` names but the sender, anyone
+who muted the conversation and anyone who blocked the sender, on each phone
+with **Messages** on in Settings › Notifications. The push reads "New
+message", is marked mutable, and its data carries the conversation id, the
+sequence number and the ciphertext in base64; a row too long for Apple's
+4 KB limit goes without its ciphertext. Nothing the server logs holds more
+than ids and counts.
+
+**Mute is the server's to apply, for now.** The ticket wanted mute decided
+on the phone, so that a mention in a muted conversation still shows. Hiding a
+push the server already sent needs Apple's notification filtering
+entitlement, which hasn't been granted. Until it is, the server skips anyone
+who muted the conversation (`conversation_members.muted`, which the person
+sets from the conversation's details), and a mention there shows only when
+the app is opened. Once the entitlement is granted, the server stops skipping
+muted people and the extension hides a muted conversation's push unless it
+mentions the person.
+
+**What the phone shows.** A Notification Service Extension
+(`mobile/plugins/notification-service/`, added to the build by
+`mobile/plugins/withMessageNotifications.js`) runs before the push is shown.
+It sets the push's thread to the conversation id, so a conversation's pushes
+group together, and then tries to open the row: in a direct message the title
+is the sender and the body the start of the text; in a chat the title is the
+chat, the subtitle the sender. A mention of this person reads "<name>
+mentioned you", and a photo reads "Photo". Anything it can't open keeps "New
+message". Tapping a push opens the conversation.
+
+**How the extension opens the store without writing it.** The extension is a
+second process, and the module keeps a device's groups in memory while its
+store is open: a second process that opened and wrote the store would leave
+the app's copy behind, and the app would then write over what the extension
+did, or hand out a message key twice. So the extension never opens the
+app's store:
+
+- The store lives in the app group the two share
+  (`<group container>/Library/Application Support/messages/<profile>/device.store`).
+  The app moves it there from its own folder the first time it opens Messages
+  in a build with the extension, before it opens the store, and only when no
+  journal of a cut-short write is beside it; otherwise it opens it where it
+  is and tries again next time. A move, never a copy or a link: a second hard
+  link makes the store refuse to open.
+- The app shares three more things there: who is signed in
+  (`current.json`), each conversation's MLS group id, kind and title and the
+  names of the people in them (`<profile>/push.json`, written when the
+  conversation list is built), and the store's key, in a keychain item of the
+  app group (`mls.push.<profile>`), with the same
+  `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` protection as the key itself.
+  Signing out deletes all three with the store.
+- The extension copies the store file to its own temporary folder, opens the
+  copy with the shared key, opens the one row, and deletes the copy. The
+  copy is taken only while no journal is beside the store, and thrown away if
+  the file's size or modification time changed while it was copied, so it is
+  never half of a write; one that slips through fails to open or to decrypt,
+  since every page and every message is authenticated, and the push reads
+  "New message".
+- Opening the row uses up its message key only in the copy. The app opens
+  the same row from its own store when it catches up, as it would have
+  without the push.
+- A row the copy can't open, such as one sent after a commit the app hasn't
+  applied yet, reads "New message".
+
+**Turned on by a build switch.** The extension and the app group are added
+only when the build sets `TWO42_MESSAGE_EXTENSION=1`, because a build that
+asks for an app group Apple hasn't registered fails to sign. Until then every
+message push reads "New message" and the store stays where it was. Android
+has no extension yet: an FCM data message would let the app do the same.
+
 ## What is still open
 
 1. **Checking a commit.** The server cannot read a commit, so it cannot check
@@ -705,7 +784,8 @@ such folder yet, so Messages does not open there.
 5. **Photo files nobody points to.** A file whose message was deleted stays
    stored unless the phone removes it; only its uploader can. Files go for
    certain when the uploader's account or the conversation is deleted.
-6. **Push.** A notification can carry no text from the server. Decide what
-   the phone is sent and what it writes itself.
+6. **Push.** Decided: see "Pushes". Still open: hiding a muted conversation's
+   push on the phone, which waits for Apple's notification filtering
+   entitlement, and pushes on Android.
 7. **Moving to OpenMLS 0.10** when it is released, before Messages ships
    rather than after. It brings a newer storage provider and SQLite.

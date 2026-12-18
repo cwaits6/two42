@@ -7,20 +7,27 @@ import { MemberProvider, useMember } from "@/member/MemberContext";
 import { needsSetup } from "@/member/needsSetup";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
 import { openTap } from "@/push/routing";
-import { pushDevices } from "@/services";
+import { activeGroup, pushDevices } from "@/services";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
   const router = useRouter();
+  const { groups } = useMember();
+  const firstGroup = groups[0]?.groupId ?? null;
   useEffect(() => {
     const open = (response: Notifications.NotificationResponse | null) =>
-      openTap(response, Notifications.clearLastNotificationResponse, (target) => router.push(target as Href));
+      openTap(
+        response,
+        Notifications.clearLastNotificationResponse,
+        (target) => router.push(target as Href),
+        activeGroup.get() ?? firstGroup,
+      );
     // A tap that launched the app arrives before this listener exists.
     open(Notifications.getLastNotificationResponse());
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
     return () => subscription.remove();
-  }, [router]);
+  }, [router, firstGroup]);
 }
 
 function useRegistration(ready: boolean) {

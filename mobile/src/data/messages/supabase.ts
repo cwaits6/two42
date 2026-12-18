@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "expo-crypto";
 import { AppState } from "react-native";
 
+import { createMessageShare } from "@/push/messageShare";
+
 import { messagesFolder } from "../../../modules/two42-files";
 import * as mlsModule from "../../../modules/two42-mls";
 
@@ -27,5 +29,6 @@ export function createSupabaseMessages(client: SupabaseClient): MessagesBackend 
     folder: messagesFolder,
     foreground,
     newId: randomUUID,
+    share: createMessageShare(messagesFolder),
   });
 }

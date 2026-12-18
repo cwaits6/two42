@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { ConversationView, OpenConversation } from "@/data/messages/types";
@@ -17,12 +17,13 @@ import { markMessagesChanged } from "./messagesState";
 import { nameInitials } from "./people";
 
 const LEAVE_FAILED = "Couldn’t leave the chat. Check your connection and try again.";
+const MUTE_FAILED = "Couldn’t save. Check your connection and try again.";
 
 export function leaveTitle(view: Pick<ConversationView, "name">): string {
   return view.name ? `Leave ${view.name}?` : "Leave this chat?";
 }
 
-/** Who is in the conversation, that it is encrypted, and Leave chat for a chat. */
+/** Who is in the conversation, that it is encrypted, Mute or Unmute, and Leave chat for a chat. */
 export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; conversation: OpenConversation; onLeft: () => void }) {
   const view = useStore(conversation);
   const [leaving, setLeaving] = useState(false);
@@ -36,6 +37,30 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
       };
     }, []),
   );
+  // Null until read, and when the read failed: the row waits rather than guess.
+  const [muted, setMuted] = useState<boolean | null>(null);
+  const [muting, setMuting] = useState(false);
+  useEffect(() => {
+    let live = true;
+    backend
+      .conversationMuted(viewer, view.id)
+      .then((read) => {
+        if (live) setMuted(read);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [viewer, view.id]);
+
+  async function mute(next: boolean) {
+    setMuting(true);
+    const result = await backend.muteConversation(viewer, view.id, next).catch(() => ({ ok: false as const, message: MUTE_FAILED }));
+    setMuting(false);
+    if (result.ok) setMuted(next);
+    else if (focused.current) Alert.alert("Not saved", result.message);
+  }
+
   const own = { first_name: viewer.firstName, preferred_name: viewer.preferredName, last_name: viewer.lastName, suffix: viewer.suffix };
 
   async function leave() {
@@ -69,6 +94,16 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
             testID={`details-person-${person.id}`}
           />
         ))}
+      </RowGroup>
+      <RowGroup>
+        <Row
+          label={muted ? "Unmute" : "Mute"}
+          detail={muted ? "You get no notifications from this conversation." : null}
+          icon="bell"
+          disabled={muted === null || muting}
+          onPress={() => void mute(!muted)}
+          testID="details-mute"
+        />
       </RowGroup>
       {view.kind === "chat" ? (
         <RowGroup>

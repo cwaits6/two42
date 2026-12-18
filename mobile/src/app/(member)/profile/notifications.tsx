@@ -118,7 +118,7 @@ export default function Notifications() {
             <Text variant="heading">Notifications are off</Text>
             <Text variant="body" color={colors.subtle}>
               {data.permission === "denied"
-                ? "Turn on notifications for two42 in your phone’s Settings to get event reminders and announcements."
+                ? "Turn on notifications for two42 in your phone’s Settings to get event reminders, announcements and messages."
                 : "Get a reminder before events you’re going to, and a note when your group posts an announcement."}
             </Text>
             <Button
@@ -142,6 +142,13 @@ export default function Notifications() {
               value={data.settings?.announcements ?? true}
               disabled={!data.settings || saving}
               onChange={(value) => change(data, "announcements", value)}
+            />
+            <SwitchRow
+              label="Messages"
+              detail="When someone sends you a message"
+              value={data.settings?.messages ?? true}
+              disabled={!data.settings || saving}
+              onChange={(value) => change(data, "messages", value)}
             />
             {data.registration === "failed" ? (
               <Text variant="caption" color={colors.muted}>

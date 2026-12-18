@@ -59,6 +59,8 @@ jest.mock("@/services", () => ({
     startDirect: jest.fn(),
     startChat: jest.fn(),
     leaveChat: jest.fn(),
+    conversationMuted: jest.fn(async () => false),
+    muteConversation: jest.fn(),
   },
 }));
 

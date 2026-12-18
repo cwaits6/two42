@@ -44,6 +44,14 @@ export function associatedDomains(env: Record<string, string | undefined>): stri
   }
 }
 
+/**
+ * The notification service extension that shows a pushed message's sender and text. Off until its App Group
+ * (group.app.two42.mobile) and its identifier (app.two42.mobile.NotificationService) are registered with Apple
+ * and EAS, as the README's "Adding an iPhone capability" says: a build that asks for them sooner fails to sign.
+ * Without it a message's push reads "New message".
+ */
+const MESSAGE_EXTENSION = process.env.TWO42_MESSAGE_EXTENSION === "1";
+
 // The demo build is CI-only: refuse it in any EAS build, so a store binary can
 // never ship the fixture backend.
 assertDemoModeAllowed(process.env);
@@ -127,6 +135,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         remindersPermission: false,
       },
     ],
+    ...(MESSAGE_EXTENSION ? ["./plugins/withMessageNotifications"] : []),
     ["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }],
     [
       "expo-image-picker",

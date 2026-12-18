@@ -98,6 +98,7 @@ type Conversation = {
   notJoined: boolean;
   /** A send here gets an answer a second later. */
   replies: boolean;
+  muted?: boolean;
   typing: string[];
   open: Set<Handle>;
 };
@@ -515,6 +516,15 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       const conversation = w.conversations.find((c) => c.id === conversationId);
       if (!conversation) throw new Error("No such conversation");
       return open(w, conversation, me);
+    },
+    async conversationMuted(viewer, conversationId) {
+      return worldOf(viewer.userId).conversations.find((c) => c.id === conversationId)?.muted === true;
+    },
+    async muteConversation(viewer, conversationId, muted) {
+      const conversation = worldOf(viewer.userId).conversations.find((c) => c.id === conversationId);
+      if (!conversation) return { ok: false, message: "That conversation is gone." };
+      conversation.muted = muted;
+      return { ok: true };
     },
     async leaveChat(viewer, conversationId) {
       const me = viewer.userId;

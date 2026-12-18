@@ -13,6 +13,15 @@ export type Body =
   /** A chat's name. */
   | { k: "name"; name: string };
 
+/**
+ * Whether a body is worth a notification: a new message, which a mention is
+ * too. The server is told only this, so an edit, a delete, a reaction, Seen
+ * or Typing… never wakes anyone.
+ */
+export function notifies(body: Body): boolean {
+  return body.k === "text";
+}
+
 export const TEXT_MAX = 4000;
 export const NAME_MAX = 80;
 const EMOJI_MAX = 32;
