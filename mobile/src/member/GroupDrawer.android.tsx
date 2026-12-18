@@ -31,14 +31,15 @@ function showsAllGroups(pathname: string, groupId: string, allChosen: boolean, g
   return allChosen && offersAllGroups(groups) && (pathname === base || pathname === `${base}/calendar`);
 }
 
-function DrawerContent({ close }: { close: () => void }) {
+function DrawerContent({ shown, close }: { shown: boolean; close: () => void }) {
   const { group } = useGroup();
   const { groups } = useMember();
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const roles = materialRoles(useScheme().values);
-  const areas = useGroupAreas();
+  // The drawer stays mounted while shut, so a failed read would hide these rows for good without a read on each opening.
+  const areas = useGroupAreas(shown);
   const allChosen = useStore(activeGroup.allGroups);
   const all = showsAllGroups(pathname, group.groupId, allChosen, groups);
   const sections = groupPages(group, areas);
@@ -157,7 +158,7 @@ export function GroupDrawer({ children }: { children: ReactNode }) {
           styles.drawer,
           { width: Math.min(DRAWER_WIDTH, width - PAGE_SHOWING), backgroundColor: roles.surfaceContainer },
         ]}
-        renderDrawerContent={() => <DrawerContent close={() => setOpen(false)} />}
+        renderDrawerContent={() => <DrawerContent shown={open} close={() => setOpen(false)} />}
       >
         {children}
       </Drawer>

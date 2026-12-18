@@ -29,7 +29,8 @@ let mockAreas = { serving: false, supperClub: false };
 let mockAllGroups = false;
 jest.mock("./GroupContext", () => ({ useGroup: () => ({ viewer: { profileId: "p1" }, group: mockGroup }) }));
 jest.mock("./MemberContext", () => ({ useMember: () => ({ groups: [{ groupId: "g1" }, { groupId: "g2" }] }) }));
-jest.mock("@/screens/groupAreas", () => ({ useGroupAreas: () => mockAreas }));
+const mockUseGroupAreas = jest.fn((_refreshing?: boolean) => mockAreas);
+jest.mock("@/screens/groupAreas", () => ({ useGroupAreas: (refreshing?: boolean) => mockUseGroupAreas(refreshing) }));
 jest.mock("@/services", () => ({
   activeGroup: { allGroups: { get: () => mockAllGroups, subscribe: () => () => {} } },
 }));
@@ -95,6 +96,11 @@ describe("GroupDrawer on Android", () => {
     await openDrawer();
     for (const label of ["Serving", "Supper club", "Group settings"]) expect(screen.getByLabelText(label)).toBeTruthy();
     expect(screen.getByText("Leader")).toBeTruthy();
+  });
+
+  it("reads the group's areas again each time it opens", async () => {
+    await openDrawer();
+    expect(mockUseGroupAreas).toHaveBeenLastCalledWith(true);
   });
 
   it("closes and opens the page it was asked for", async () => {
