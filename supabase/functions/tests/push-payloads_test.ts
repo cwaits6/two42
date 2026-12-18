@@ -7,6 +7,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import payloads from "../../../mobile/src/push/payloads.json" with { type: "json" };
 import { announcementNotice } from "../_shared/announcement-pushes.ts";
 import { eventReminderNotice } from "../_shared/event-reminders.ts";
+import { messageNotice } from "../_shared/message-pushes.ts";
 import type { PushData } from "../_shared/expo-push.ts";
 // Resolves only while routing.ts imports nothing; if it gains an import, move PushPayload to a file of its own.
 import type { PushPayload } from "../../../mobile/src/push/routing.ts";
@@ -21,7 +22,8 @@ true satisfies Same<PushData, PushPayload>;
 // stops telling them apart, the directive below goes unused and type checking fails.
 type Drifted =
   | { kind: "event_reminder"; groupId: string; eventId: string }
-  | { kind: "announcement"; groupId: string; announcementId: number };
+  | { kind: "announcement"; groupId: string; announcementId: string }
+  | { kind: "message"; conversationId: string; seq: string; ciphertext?: string };
 // @ts-expect-error Drifted is not the sender's format
 true satisfies Same<PushData, Drifted>;
 
@@ -59,6 +61,23 @@ Deno.test("an announcement carries the example announcement payload", () => {
   const notice = announcementNotice(
     { id: example.announcementId, group_id: example.groupId, title: "Potluck", author_id: null, content: "[]", groups: { name: "Hillside" } },
     "ann",
+  );
+  assertEquals<unknown>(notice.data, example);
+});
+
+Deno.test("a message carries the example message payload", () => {
+  const example = payloads.message;
+  const notice = messageNotice(
+    {
+      id: "m",
+      conversation_id: example.conversationId,
+      seq: example.seq,
+      content_type: "application",
+      notify: true,
+      ciphertext: "\\x68656c6c6f",
+    },
+    "ann",
+    example.ciphertext,
   );
   assertEquals<unknown>(notice.data, example);
 });

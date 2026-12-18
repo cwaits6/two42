@@ -183,8 +183,8 @@ select is(
      from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'mls_messages'),
   'ciphertext bytea, content_type text, conversation_id uuid, created_at timestamp with time zone, epoch bigint, '
-  || 'id uuid, org_id uuid, recipient_device_id uuid, sender_device_id uuid, seq bigint',
-  'mls_messages holds ids, numbers, a time, a content type and ciphertext');
+  || 'id uuid, notify boolean, org_id uuid, recipient_device_id uuid, sender_device_id uuid, seq bigint',
+  'mls_messages holds ids, numbers, a time, a content type, ciphertext and whether it is worth a notification');
 select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)
      from information_schema.columns c
@@ -439,7 +439,7 @@ select ok(
          and prosrc like '%mls_send_lock(_org, _me, _device_id || coalesce(_welcome_device_ids%'
      from pg_proc where oid = 'public.conversation_commit(uuid, uuid, bigint, bytea, uuid[], bytea[], uuid[])'::regprocedure)
   and (select position('mls_send_lock(' in prosrc) between 1 and position('for update' in prosrc)
-     from pg_proc where oid = 'public.mls_message_send(uuid, uuid, text, bigint, bytea, uuid)'::regprocedure)
+     from pg_proc where oid = 'public.mls_message_send(uuid, uuid, text, bigint, bytea, uuid, boolean)'::regprocedure)
   and (select prosrc not like '%pg_advisory_xact_lock%'
      from pg_proc where oid = 'public.mls_send_allowed(uuid, uuid, uuid)'::regprocedure),
   'a send or commit locks its device rows, then the sender lock, then the conversation');

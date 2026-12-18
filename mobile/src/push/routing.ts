@@ -2,7 +2,9 @@
 // the backend that sends them.
 export type PushPayload =
   | { kind: "event_reminder"; groupId: string; eventId: string }
-  | { kind: "announcement"; groupId: string; announcementId: string };
+  | { kind: "announcement"; groupId: string; announcementId: string }
+  /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
+  | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

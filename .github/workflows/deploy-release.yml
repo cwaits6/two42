@@ -221,7 +221,7 @@ jobs:
           fi
 
       - name: Deploy edge functions
-        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes --yes
+        run: npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes send-message-pushes --yes
 
   # A web-only run deploys no migrations or functions: started for an older
   # tag, it would put older functions back over a newer release's. It only
