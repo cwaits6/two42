@@ -1,9 +1,3 @@
-import "react-native-gesture-handler/jestSetup";
-
-import { setUpTests } from "react-native-reanimated";
-
-setUpTests();
-
 // Unit tests never write log lines to the test output.
 jest.mock("@/log", () => ({
   logError: jest.fn(() => "TESTREF1"),
@@ -46,5 +40,9 @@ jest.mock("react-native-gesture-handler", () => {
     GestureDetector: ({ gesture, children }: { gesture: unknown; children: unknown }) =>
       createElement(View, { testID: "gesture-detector", gesture }, children),
     usePanGesture: <C,>(config: C) => config,
+    usePinchGesture: <C,>(config: C) => config,
+    useTapGesture: <C,>(config: C) => config,
+    useSimultaneousGestures: (...gestures: unknown[]) => gestures,
+    useCompetingGestures: (...gestures: unknown[]) => gestures,
   };
 });
