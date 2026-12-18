@@ -15,14 +15,18 @@ jest.mock("expo-router", () => ({
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // The drawer's own animation needs native gestures; what matters here is what it holds and when it shows.
-jest.mock("react-native-drawer-layout", () => ({
-  Drawer: ({ open, renderDrawerContent, children }: { open: boolean; renderDrawerContent: () => ReactNode; children: ReactNode }) => (
-    <>
-      {open ? renderDrawerContent() : null}
-      {children}
-    </>
-  ),
-}));
+// Like the real drawer, the content stays mounted while shut.
+jest.mock("react-native-drawer-layout", () => {
+  const { View: MockView } = jest.requireActual("react-native");
+  return {
+    Drawer: ({ open, renderDrawerContent, children }: { open: boolean; renderDrawerContent: () => ReactNode; children: ReactNode }) => (
+      <>
+        <MockView testID={open ? "drawer-open" : "drawer-shut"}>{renderDrawerContent()}</MockView>
+        {children}
+      </>
+    ),
+  };
+});
 
 let mockGroup = { groupId: "g1", name: "Best Group", color: "#B85C38", isLeader: false, permissions: [] as string[] };
 let mockAreas = { serving: false, supperClub: false };
@@ -78,9 +82,9 @@ describe("GroupDrawer on Android", () => {
         <Opener />
       </GroupDrawer>,
     );
-    expect(screen.queryByTestId("group-drawer")).toBeNull();
+    expect(screen.getByTestId("drawer-shut")).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByText("Open menu")));
-    expect(screen.getByTestId("group-drawer")).toBeTruthy();
+    expect(screen.getByTestId("drawer-open")).toBeTruthy();
   });
 
   it("lists a member's group pages, and the switcher with the group's name", async () => {
@@ -99,22 +103,26 @@ describe("GroupDrawer on Android", () => {
   });
 
   it("reads the group's areas again each time it opens", async () => {
+    mockUseGroupAreas.mockClear();
     await openDrawer();
-    expect(mockUseGroupAreas).toHaveBeenLastCalledWith(true);
+    await act(async () => fireEvent.press(screen.getByLabelText("Announcements")));
+    await act(async () => fireEvent.press(screen.getByText("Open menu")));
+    const shown = mockUseGroupAreas.mock.calls.map((call) => call[0]).filter((value, i, all) => i === 0 || value !== all[i - 1]);
+    expect(shown).toEqual([false, true, false, true]);
   });
 
   it("closes and opens the page it was asked for", async () => {
     await openDrawer();
     await act(async () => fireEvent.press(screen.getByLabelText("Announcements")));
     expect(mockNavigate).toHaveBeenCalledWith("/g/g1/announcements");
-    expect(screen.queryByTestId("group-drawer")).toBeNull();
+    expect(screen.getByTestId("drawer-shut")).toBeTruthy();
   });
 
   it("closes and opens the group switcher", async () => {
     await openDrawer();
     await act(async () => fireEvent.press(screen.getByTestId("drawer-switch-group")));
     expect(mockPush).toHaveBeenCalledWith("/switch-group");
-    expect(screen.queryByTestId("group-drawer")).toBeNull();
+    expect(screen.getByTestId("drawer-shut")).toBeTruthy();
   });
 
   it("marks the page on screen", async () => {
@@ -146,7 +154,7 @@ describe("GroupDrawer on Android", () => {
       handled = handler?.(backPress);
     });
     expect(handled).toBe(true);
-    expect(screen.queryByTestId("group-drawer")).toBeNull();
+    expect(screen.getByTestId("drawer-shut")).toBeTruthy();
   });
 
   it("leaves the system Back alone while shut", async () => {
