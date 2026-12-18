@@ -15,7 +15,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(223);
+select plan(229);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text default 'member') returns uuid
@@ -395,6 +395,12 @@ select is(pg_temp.ask(pg_temp.fx('mem'), 'select count(*) from public.blocked_pe
   '0', 'the blocked person can''t see it');
 select is(pg_temp.ask(pg_temp.fx('ann'), 'select count(*) from public.blocked_people'),
   '0', 'nor can a church admin');
+select is(pg_temp.attempt(pg_temp.fx('lee'), format(
+  'insert into public.blocked_people (blocker_id, blocked_id) values (%L, %L)', pg_temp.fx('lee'), pg_temp.fx('lee'))),
+  '23514', 'nobody blocks themself');
+select is(pg_temp.attempt(pg_temp.fx('lee'), format(
+  'insert into public.blocked_people (blocker_id, blocked_id) values (%L, %L)', pg_temp.fx('lee'), pg_temp.fx('bob'))),
+  '23503', 'nobody blocks another church''s member');
 select is(pg_temp.post('mem', 'dm'), 'MS003', 'blocked: the blocked person can''t post in their direct message');
 select is(pg_temp.post('lee', 'dm'), 'MS003', 'blocked: neither can the blocker');
 select is(pg_temp.sees('mem', 'dm'), '1/2/1', 'blocked: the earlier rows stay readable');
@@ -464,6 +470,16 @@ select is(pg_temp.ask(pg_temp.fx('tia'), format(
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select public.conversation_add_members(%L, array[%L]::uuid[])', pg_temp.fx('chat'), pg_temp.fx('solo'))),
   'MS004', 'nobody adds someone they share no group with');
+insert into public.blocked_people (org_id, blocker_id, blocked_id) values (pg_temp.fx('org'), pg_temp.fx('gil'), pg_temp.fx('mem'));
+select is(pg_temp.ask(pg_temp.fx('mem'), format(
+  'select public.conversation_add_members(%L, array[%L]::uuid[])', pg_temp.fx('chat'), pg_temp.fx('gil'))),
+  'MS004', 'blocked: the blocked person can''t add the blocker to a chat');
+delete from public.blocked_people where blocker_id = pg_temp.fx('gil');
+insert into public.blocked_people (org_id, blocker_id, blocked_id) values (pg_temp.fx('org'), pg_temp.fx('mem'), pg_temp.fx('gil'));
+select is(pg_temp.ask(pg_temp.fx('mem'), format(
+  'select public.conversation_add_members(%L, array[%L]::uuid[])', pg_temp.fx('chat'), pg_temp.fx('gil'))),
+  'MS004', 'blocked: nor can the blocker add the blocked person');
+delete from public.blocked_people where blocker_id = pg_temp.fx('mem');
 select is(pg_temp.ask(pg_temp.fx('mem'), format(
   'select public.conversation_add_members(%L, array[]::uuid[])', pg_temp.fx('chat'))),
   'MS005', 'adding needs at least one person');
@@ -676,6 +692,10 @@ select is(pg_temp.ask(pg_temp.fx('gil'), 'select count(*) from public.reported_m
   '0', 'another member of the group sees no report');
 select is(pg_temp.ask(pg_temp.fx('ann'), 'select count(*) from public.reported_messages'),
   '3', 'a church admin sees every report, in conversations they can''t read');
+select is(pg_temp.ask(pg_temp.fx('ann'), format(
+  'select reported_text from public.reported_messages where id = %L', pg_temp.fx('r2'))),
+  'direct text', 'a church admin reads the reported copy of a direct message');
+select is(pg_temp.sees('ann', 'dm'), '0/0/0', 'but nothing of the direct message itself');
 select is(pg_temp.ask(pg_temp.fx('lee'), format(
   'select count(*) from public.reported_messages where id = %L', pg_temp.fx('r1'))),
   '1', 'the group''s leader sees a report on a group chat message');

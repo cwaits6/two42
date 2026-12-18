@@ -238,3 +238,37 @@ ${smallPrint(
     throw error;
   }
 }
+
+/**
+ * Tells a church's admins a message was reported. It carries no message
+ * text and no names: the report is message content, read only on the
+ * Reports page behind sign-in.
+ */
+export async function sendMessageReportEmail(
+  to: string[],
+  reportsLink: string,
+  branding: EmailBranding
+) {
+  const b = branding;
+  const safeLink = sanitizeLink(reportsLink);
+
+  const { error } = await sendEmail({
+    from: formatFromHeader(b.orgName, b.fromAddress),
+    to,
+    ...(b.replyTo ? { replyTo: b.replyTo } : {}),
+    subject: `A message was reported at ${b.orgName}`,
+    html: emailLayout(
+      b.orgName,
+      `${heading("A message was reported")}
+${paragraph(`A member of ${strong(b.orgName)} reported a message in Messages.`)}
+${paragraph("Open Reports to read it and decide what to do.")}
+${primaryAction(safeLink, "Open Reports", b.accent)}
+${smallPrint("You get this email because you&#39;re a church admin.")}`,
+    ),
+  }, queueUnder(b));
+
+  if (error) {
+    logError("Failed to send message report email", error);
+    throw error;
+  }
+}

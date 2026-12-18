@@ -21,6 +21,7 @@ sources:
   - "lib/prayer/orgRetention.ts"
   - "supabase/functions/_shared/retention.ts"
   - "app/admin/usage/**"
+  - "app/admin/reports/**"
   - "components/analytics/UsageLists.tsx"
   - "lib/analytics/usage.ts"
   - "app/admin/settings/email/**"
@@ -44,6 +45,7 @@ The item shows only for church admins. Anyone else who opens a church admin addr
 | **Households** | The church's households and the people listed in them without an account. See [Members and households](/docs/administer/members-and-households#households). |
 | **Groups** | Every group, its leaders and member count. See [Groups](/docs/administer/groups). |
 | **Requests** | Requests waiting on a church admin. The number waiting shows beside it in the page list. See [Approve people](/docs/administer/approving-people). |
+| **Reports** | Messages members reported. See [Reports](/docs/administer/reports). |
 | **Usage** | How often each page was opened. See [Read usage counts](#read-usage-counts). |
 | **Church settings** | Settings for the whole church, below. |
 
@@ -118,7 +120,7 @@ Counts are per day for the whole church. They record the kind of page only, neve
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order. All six open in the app.
+The two42 iPhone app is in testing with a closed group through TestFlight. A church admin's profile menu has **Church admin**, with how many requests are waiting. It lists the same pages in the same order, except **Reports**, which is on the web only. All six open in the app.
 
 **Church settings** in the app has the same settings, in the same order, and each saves as soon as you change it, the same as on the web: a change in the app shows on the web and the other way round. **Time zone** opens a list with a search bar, United States zones first; choosing one saves it and goes back. Choosing a prayer request period asks you to confirm first, in the same words as the web. A setting that can't be saved goes back to what it was, and the app says so. **Invite links**, **Role changes**, **Messages**, the email sending domain and church records stay on the web.
 

@@ -77,6 +77,7 @@ const FANOUTS = [
   { file: "supabase/functions/_shared/event-reminders.ts", fn: "readEvents", table: "events" },
   { file: "supabase/functions/_shared/supper-reminders.ts", fn: "readSuppers", table: "suppers" },
   { file: "lib/supperClub/notify.ts", fn: null, table: "supper_party_members" },
+  { file: "lib/messages/reportEmail.ts", fn: "notifyChurchAdminsOfReport", table: "profiles" },
 ];
 
 const INVENTORY = "docs/security/service-role-inventory.md";
