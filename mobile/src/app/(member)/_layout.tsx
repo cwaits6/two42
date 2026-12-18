@@ -17,6 +17,8 @@ function usePushTaps() {
   const groupIds = groups.map((g) => g.groupId).join(",");
   useEffect(() => {
     let live = true;
+    // A tap the listener handles while the saved group is still being read is newer than the launch tap.
+    let launchPending = true;
     const ids = groupIds ? groupIds.split(",") : [];
     const open = (response: Notifications.NotificationResponse | null, groupId: string | null) =>
       openTap(response, Notifications.clearLastNotificationResponse, (target) => router.push(target as Href), groupId);
@@ -27,12 +29,13 @@ function usePushTaps() {
       (current ? Promise.resolve(current) : activeGroup.resolve(ids))
         .catch(() => null)
         .then((groupId) => {
-          if (live) open(launched, groupId ?? ids[0] ?? null);
+          if (live && launchPending) open(launched, groupId ?? ids[0] ?? null);
         });
     }
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) =>
-      open(response, activeGroup.get() ?? ids[0] ?? null),
-    );
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      launchPending = false;
+      open(response, activeGroup.get() ?? ids[0] ?? null);
+    });
     return () => {
       live = false;
       subscription.remove();

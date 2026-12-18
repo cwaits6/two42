@@ -1904,10 +1904,12 @@ Every Messages `SECURITY DEFINER` function that
 `supabase/migrations/20261231010000_messages_conversation_devices.sql`, listed
 in this section. None of these is called from the web app, so the guard has
 nothing to check; the phone app will call them. Each has `search_path = ''`
-and schema-qualifies everything. The boundary they share: none of these takes
-the org as a parameter. It comes from the conversation's own row, a changed
-row's own `org_id`, or `auth.uid()`'s own profile, and every other row is
-matched to it before a write.
+and schema-qualifies everything. The boundary the functions a phone calls
+share: none of them takes the org as a parameter. It comes from the
+conversation's own row, a changed row's own `org_id`, or `auth.uid()`'s own
+profile, and every other row is matched to it before a write. The one function
+only the server calls, `message_push_recipients()`, takes the org from its
+caller, under its own heading below.
 
 None of them is handed, stores or returns anything a person wrote, with one
 exception: `message_report()` takes the reporter's readable copy of a message.
@@ -1989,10 +1991,18 @@ or its owner is pending, since it hands out no package.
 | `key_packages_remaining(_device_id)` | the device's owner | counts only when the device is `auth.uid()`'s; returns a number, never a package |
 | `key_packages_claim(_conversation_id, _profile_id, _device_id)` † | someone who can post in the conversation | the conversation is in the caller's org, the caller can post in it, and the named person can read it, by `conversation_reader()` (`MS003`, one answer for every refusal), asked again after taking the claimer's lock; each package is stamped claimed as it is returned, under `for update skip locked`; at most two a day for one device and conversation, 20 a day for one device across all conversations, 1,000 an hour in all (`MS002`), and a call that reaches 1,000 stops there |
 | `mls_message_send(_conversation_id, _device_id, _content_type, _epoch, _ciphertext, _id, _notify)` † | someone who can post in the conversation, from their own device | the conversation is in the caller's org and they can post (`MS003`); then, under a key share lock on the device row, the sender lock and a lock on the `conversations` row, in the order a device's removal takes them: the device is theirs, the rate limit (`MS002`), the epoch is the conversation's current one (`MS008`); assigns the next sequence number and records the caller in `mls_message_senders`. `_notify` marks an application row worth a notification and is ignored for a proposal. The six-argument form, which installed app versions call, is `SECURITY INVOKER` and calls this one with `_notify` false; added by `20261231020000_message_pushes.sql` |
-| `message_push_recipients(_message_id, _org_id)` | `service_role` only, for `send-message-pushes` | the row carries `_org_id`, is an application row and is marked; returns `conversation_readers()` of its conversation less its sender, members who muted it and members who blocked the sender; profile ids only |
 | `conversation_commit(_conversation_id, _device_id, _epoch, _commit, _welcome_device_ids, _welcomes, _settles)` † | the same | the same, with the key share lock also on each welcome's device row, and each welcome's device is in the caller's org and belongs to someone who can read the conversation (`MS004`); deletes only pending changes of that conversation and org; a conversation's first commit queues an add for each device of a current reader in that org it carries no welcome for |
 | `message_report(_message_id, _text, _note)` † | someone who can read the message and didn't send it | the row is an application message in the caller's org and readable by them (`MS006`); the sender is read from `mls_message_senders`, so it stays known after the sending device is removed; stores the reporter's copy of the text |
 | `report_dismiss(_report_id)` | whoever `can_review_reports()` admits | the report is in the caller's org |
+
+**Function only the server calls** (EXECUTE revoked from `public, anon,
+authenticated`, granted to `service_role`). `message_push_recipients(_message_id,
+_org_id)` is called by `send-message-pushes` with the `org_id` that the
+`mls_messages` insert trigger sent it from the message's own row. It returns nothing unless the message row
+carries `_org_id`, is an application row and is marked; then it returns
+`conversation_readers()` of its conversation less its sender, members who
+muted it and members who blocked the sender, as profile ids only. Added by
+`20261231020000_message_pushes.sql`.
 
 `conversation_list()` and `mls_messages_fetch()` are `SECURITY INVOKER`: they
 read `conversations`, `conversation_members`, `mls_messages` and `devices`
