@@ -158,7 +158,8 @@ describe("Settings", () => {
     await render(<Settings />);
     await fireEvent.press(await screen.findByText("Download my data"));
     expect(mocked.exportOwnData).toHaveBeenCalledTimes(1);
-    expect(share).toHaveBeenCalledWith('{"profile":{}}');
+    expect(share).toHaveBeenCalledWith('{"profile":{}}', undefined, expect.any(Function));
+    expect(share.mock.calls[0][2]?.()).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

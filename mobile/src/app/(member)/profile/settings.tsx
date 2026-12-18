@@ -63,11 +63,14 @@ export default function Settings() {
     const startedAs = viewer.userId;
     try {
       const result = await backend.exportOwnData();
-      const now = session.get();
+      const stillOwner = () => {
+        const now = session.get();
+        return now.status === "signedIn" && now.userId === startedAs;
+      };
       // A member who signed out while it downloaded never has their data offered to whoever holds the phone next.
-      if (now.status !== "signedIn" || now.userId !== startedAs) return;
+      if (!stillOwner()) return;
       if (!result.ok) setDataFailure(result.message);
-      else if (!(await shareDataFile(result.json))) setDataFailure(failureMessage("download your data"));
+      else if (!(await shareDataFile(result.json, undefined, stillOwner))) setDataFailure(failureMessage("download your data"));
     } finally {
       downloadRunning.current = false;
       setDownloading(false);

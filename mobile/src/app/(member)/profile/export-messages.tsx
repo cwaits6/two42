@@ -28,12 +28,15 @@ export default function ExportMessages() {
     const startedAs = viewer.userId;
     try {
       const result = await backend.exportMessages(viewer).catch(() => null);
-      const now = session.get();
+      const stillOwner = () => {
+        const now = session.get();
+        return now.status === "signedIn" && now.userId === startedAs;
+      };
       // Someone who signed out meanwhile never has their messages offered to whoever holds the phone next.
-      if (now.status !== "signedIn" || now.userId !== startedAs) return;
+      if (!stillOwner()) return;
       if (!result) setFailure(failureMessage("export your messages"));
       else if (!result.ok) setFailure(result.message);
-      else if (!(await shareDataFile(result.json, MESSAGES_EXPORT_FILE))) setFailure(failureMessage("export your messages"));
+      else if (!(await shareDataFile(result.json, MESSAGES_EXPORT_FILE, stillOwner))) setFailure(failureMessage("export your messages"));
     } finally {
       running.current = false;
       setBusy(false);

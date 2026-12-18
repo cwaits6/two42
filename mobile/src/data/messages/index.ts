@@ -213,7 +213,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   /**
    * Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member.
-   * Read again only once the list shows the conversation moved on.
+   * Read again only once the list shows the conversation moved on. An export needs every person and
+   * reads every name again, so a member deleted since their name was kept is written as deleted.
    */
   async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false, required = false): Promise<ChatPerson[]> {
     const row = listed.get(conversationId);
@@ -223,12 +224,12 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const read = await server.people(conversationId);
       if (read && row && session === s) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
       // The chat screens can show a conversation without its people; an export can't.
-      if (!read && !known && required) {
+      if (!read && required) {
         throw new ReadError(logError("Conversation people read failed", undefined, { route: MESSAGES_ROUTE, step: "export" }));
       }
       ids = read ?? known?.ids ?? [];
     }
-    const unknown = [...ids, ...alsoNamed].filter((id) => !names.has(id));
+    const unknown = [...new Set([...ids, ...alsoNamed])].filter((id) => required || !names.has(id));
     if (unknown.length > 0) {
       const found = await server.profiles(s.orgId, unknown);
       // A failed read names nobody, so nobody is shown as deleted on the strength of it.
@@ -600,7 +601,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
               sent: m.status === "sent",
               reactions: Object.entries(m.reactions).map(([emoji, by]) => ({ emoji, by })),
             })),
-            joinedLate: file.joinedLate,
+            joinedLate: file.joinedLate && file.group.groupId !== null,
             unopened: file.unopened,
           });
         }

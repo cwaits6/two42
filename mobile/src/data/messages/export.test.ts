@@ -112,7 +112,7 @@ describe("exportMessages", () => {
     const wrong = catSide.get().messages.find((m) => m.text === "Wrong chat")!;
     await catSide.remove(wrong.id);
     await settled();
-    return { c, ben, b, id };
+    return { c, ben, b, id, annSide };
   }
 
   it("writes the conversations this phone opened, with a deleted account as Deleted member, and sends the server nothing", async () => {
@@ -144,6 +144,31 @@ describe("exportMessages", () => {
     expect(file.conversations[0].messages[0].mentions).toEqual(["Deleted member"]);
     expect(file.conversations[0].messages[1].reactions).toEqual([{ emoji: "🙏", by: ["You"] }]);
     expect(result.json).not.toContain("Wrong chat");
+  });
+
+  it("writes an account deleted after this phone kept its name as Deleted member", async () => {
+    const { c, ben, b, id } = await chat();
+    const benSide = await b.openConversation(ben.viewer, id);
+    await settled();
+    expect(benSide.get().people.map((p) => p.name)).toContain("Cat Moss");
+    c.deleteAccount(CAT);
+    const result = await b.exportMessages(ben.viewer);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.json).not.toContain("Cat Moss");
+    expect(JSON.parse(result.json).conversations[0].messages[1].from).toBe("Deleted member");
+  });
+
+  it("refuses rather than write people kept from before the conversation moved on when they can't be read again", async () => {
+    const { ben, b, id, annSide } = await chat();
+    await b.openConversation(ben.viewer, id);
+    await settled();
+    annSide.send("One more", []);
+    await settled();
+    jest.spyOn(ben.server, "people").mockResolvedValue(null);
+    await expect(b.exportMessages(ben.viewer)).resolves.toEqual({
+      ok: false,
+      message: "Couldn’t export your messages. Check your connection and try again.",
+    });
   });
 
   it("refuses rather than write a conversation without its people when they can't be read", async () => {

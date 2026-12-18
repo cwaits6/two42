@@ -132,7 +132,7 @@ export const PRIVACY: LegalDocument = {
           `Records of which reminders were sent, after ${REMINDER_RETENTION_DAYS} days.`,
           `Usage counts older than ${USAGE_RETENTION_MONTHS} months.`,
         ],
-        "Messages are kept on two42's servers, still encrypted, until someone deletes them, and no nightly job deletes them. A group's chat or a team's chat is deleted with its group or team, and every conversation is deleted with its church. Deleting a message in the app takes it off the phones in the conversation, but its scrambled copy stays on the servers. On your phone, messages stay until you sign out, leave the chat or delete your account.",
+        "Messages are kept on two42's servers, still encrypted, and no nightly job deletes them. Their server copies are deleted only with the chat they belong to: a group's chat or a team's chat is deleted with its group or team, and every conversation is deleted with its church. Deleting a message in the app takes it off the phones in the conversation, but its scrambled copy stays on the servers. On your phone, messages stay until you sign out, leave the chat or delete your account.",
         "Backups kept by the database host may hold deleted data until they expire.",
       ],
     },

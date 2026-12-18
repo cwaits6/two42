@@ -14,8 +14,14 @@ let exports = 0;
  * closes, whether it was shared, cancelled or never opened. False when it couldn't be offered.
  * The file holds the member's own data, so neither its contents nor its path is logged.
  * Each export gets its own folder, so one export can't overwrite or remove the file another is sharing.
+ * `stillOwner` is asked again after the write: a member signed out meanwhile never has the file offered
+ * to whoever holds the phone next. That case returns true, since there is nothing to tell anyone.
  */
-export async function shareDataFile(json: string, fileName: string = DATA_FILE_NAME): Promise<boolean> {
+export async function shareDataFile(
+  json: string,
+  fileName: string = DATA_FILE_NAME,
+  stillOwner: () => boolean = () => true,
+): Promise<boolean> {
   exports += 1;
   const folder = new Directory(Paths.cache, `data-export-${Date.now()}-${exports}`);
   try {
@@ -23,6 +29,7 @@ export async function shareDataFile(json: string, fileName: string = DATA_FILE_N
     const file = new File(folder, fileName);
     file.create();
     await file.write(json);
+    if (!stillOwner()) return true;
     await Share.share({ url: file.uri });
     return true;
   } catch (error) {

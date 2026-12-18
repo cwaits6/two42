@@ -65,7 +65,8 @@ describe("Export my messages", () => {
     await render(<ExportMessages />);
     await fireEvent.press(screen.getByTestId("export-messages"));
     expect(exportMessages).toHaveBeenCalledWith({ userId: "u1", orgId: "o1", role: "member" });
-    expect(share).toHaveBeenCalledWith('{"conversations":[]}', MESSAGES_EXPORT_FILE);
+    expect(share).toHaveBeenCalledWith('{"conversations":[]}', MESSAGES_EXPORT_FILE, expect.any(Function));
+    expect(share.mock.calls[0][2]?.()).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
