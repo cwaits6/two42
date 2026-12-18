@@ -3,6 +3,7 @@ title: Checks on a pull request
 description: Which checks must pass before a pull request merges, and which jobs run only when a change can affect them.
 sources:
   - "mobile/scripts/paths-changed.sh"
+  - "mobile/scripts/sim-run-nightly.sh"
   - "mobile/scripts/paths-changed.test.sh"
 ---
 
@@ -55,7 +56,7 @@ GitHub's macOS runners are few, and a job can wait a long time for one. A macOS 
 
 - A pull request, or a push to `main`, that changes a file under `mobile/` or `.github/workflows/mobile.yml`. A Linux job, "Mobile app changes", lists the changed paths and decides. On a pull request the macOS jobs run the smoke test; on `main` one job builds the app and saves the caches pull requests restore.
 - The `ios-screenshots` label added to a pull request.
-- The full simulator run: nightly, by hand, and before each TestFlight build.
+- The full simulator run: nightly, by hand, and before each TestFlight build. GitHub starts this repository's scheduled runs hours late, so the watch job, which runs every four hours, starts the night's full run on `main` once 06:00 UTC has passed and none has started; a late nightly schedule then skips its macOS jobs. The rule is `mobile/scripts/sim-run-nightly.sh`.
 - A change to the encryption library's Rust crate or its iOS build, as in the table above.
 
 A pull request that changes only web files (`app/`, `components/`, `lib/`) or `docs-site/` starts no macOS job. "Mobile iOS simulator smoke test" is skipped for it. If the changed paths cannot be listed, or one of them has a character outside ASCII, the macOS job runs.
