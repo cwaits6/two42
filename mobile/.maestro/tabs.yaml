@@ -1,6 +1,7 @@
-# Signs in to the demo build as a seeded member, opens every tab, one event
-# and the profile menu, and takes a screenshot of each. SHOT (passed with -e) names the
-# device and text size; a flow-level env default would override it.
+# Signs in to the demo build as a seeded member, opens every tab, one event,
+# the profile menu and the Serving Team's chat in Messages, and takes a
+# screenshot of each. SHOT (passed with -e) names the device and text size; a
+# flow-level env default would override it.
 # A tappable card reads its whole content to accessibility, so text inside
 # one is matched as a substring. At the largest text size a card can be taller
 # than the screen, so scrolls stop once part of the target shows.
@@ -296,3 +297,16 @@ appId: app.two42.mobile
     visible: "All my groups"
     timeout: 30000
 - takeScreenshot: ${SHOT}-11-subscribe
+# Henry is on the Serving Team, so its chat is in his Messages list, as "team · group".
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- scrollUntilVisible:
+    element:
+      id: "messages-row-ce700000-b000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    text: ".*Serving Team · .*"
+- takeScreenshot: ${SHOT}-12-messages-team-chat
