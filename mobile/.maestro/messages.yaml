@@ -87,22 +87,20 @@ appId: app.two42.mobile
     id: "message-report"
 - extendedWaitUntil:
     visible:
-      id: "report-send"
+      id: "report-message"
     timeout: 30000
 - tapOn:
     id: "report-earlier-.*"
-- tapOn:
-    id: "report-note"
-- inputText: "Please read this"
-- hideKeyboard
-- takeScreenshot: ${SHOT}-6b-report
 - scrollUntilVisible:
     element:
-      id: "report-send"
+      id: "report-note"
     direction: DOWN
     timeout: 30000
 - tapOn:
-    id: "report-send"
+    id: "report-note"
+- inputText: "Please read this"
+- takeScreenshot: ${SHOT}-6b-report
+- tapOn: "Send"
 - extendedWaitUntil:
     visible: "Report sent"
     timeout: 30000

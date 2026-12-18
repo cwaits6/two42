@@ -31,8 +31,9 @@ export function peopleTitle(kind: ConversationView["kind"]): string {
   return kind === "chat" ? "Chat members" : "People";
 }
 
-/** Block and Unblock, and a way to reach the church admins; null until the viewer's blocks are read. */
+/** Block and Unblock, and a way to reach the church admins. */
 export type DetailsSafety = {
+  /** Null until the viewer's blocks are read. */
   blocked: ReadonlySet<string> | null;
   onToggleBlock: (person: ChatPerson, blocked: boolean) => void;
   onContactChurch: () => void;
