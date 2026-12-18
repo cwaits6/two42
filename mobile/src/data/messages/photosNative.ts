@@ -27,6 +27,11 @@ export const resizePhoto: Resize = async (source, edge, quality) => {
   return { uri: saved.uri, w: saved.width, h: saved.height, size: new File(saved.uri).size ?? 0 };
 };
 
+export async function discardPhoto(uri: string): Promise<void> {
+  const file = new File(uri);
+  if (file.exists) file.delete();
+}
+
 export function nativePhotoDeps(client: SupabaseClient): PhotoDeps {
   const bucket = () => client.storage.from(PHOTO_BUCKET);
   return {

@@ -74,6 +74,7 @@ export type EngineDeps = {
   photos?: {
     upload(conversationId: string, photo: StoredPhoto): Promise<boolean>;
     drop(conversationId: string, fileIds: string[]): Promise<void>;
+    forget(conversationId: string): void;
   };
   /** A conversation's messages, people typing or state changed. */
   onChange: (conversationId: string) => void;
@@ -996,6 +997,7 @@ export function createEngine(deps: EngineDeps) {
         cache.delete(id);
         typing.delete(id);
         rechecking.delete(id);
+        deps.photos?.forget(id);
         await files.removeConversation(id);
         if (known?.group.groupId) keep(id, known.group.groupId);
         await forgetKept(id);

@@ -153,6 +153,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     names.clear();
     peopleOf.clear();
     listed.clear();
+    s.photos?.close();
     await s.engine.close();
     await mls?.closeDevice(s.device.handle).catch(() => undefined);
   }

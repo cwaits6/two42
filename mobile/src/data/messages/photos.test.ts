@@ -25,17 +25,22 @@ describe("preparing a photo", () => {
       tries.push(`${edge}@${quality}`);
       return { uri: `file:///${edge}-${quality}.jpg`, w: edge, h: edge, size: tries.length < 3 ? STORED_MAX : 1000 };
     });
-    await expect(preparePhoto({ uri: "file:///a.heic", width: 4032, height: 3024 }, resize)).resolves.toEqual({
+    const discarded: string[] = [];
+    const discard = async (uri: string) => void discarded.push(uri);
+    await expect(preparePhoto({ uri: "file:///a.heic", width: 4032, height: 3024 }, resize, discard)).resolves.toEqual({
       uri: "file:///1600-0.7.jpg",
       w: 1600,
       h: 1600,
     });
     expect(tries).toEqual(["2048@0.85", "2048@0.7", "1600@0.7"]);
+    expect(discarded).toEqual(["file:///2048-0.85.jpg", "file:///2048-0.7.jpg"]);
   });
 
   it("gives up on a photo too large at every size", async () => {
     const resize = async () => ({ uri: "file:///x.jpg", w: 2048, h: 2048, size: STORED_MAX });
-    await expect(preparePhoto({ uri: "file:///a.jpg", width: 9000, height: 9000 }, resize)).resolves.toBeNull();
+    const discard = jest.fn(async () => undefined);
+    await expect(preparePhoto({ uri: "file:///a.jpg", width: 9000, height: 9000 }, resize, discard)).resolves.toBeNull();
+    expect(discard).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -107,6 +112,30 @@ describe("a photo's file", () => {
     await expect(photos.open(CONVERSATION, { ...kept, key: other })).resolves.toBeNull();
     stored.set(kept.path, await nodePhotoCrypto.seal(new TextEncoder().encode("<svg/>"), kept.key));
     await expect(photos.open(CONVERSATION, kept)).resolves.toBeNull();
+  });
+
+  it("doesn't write a photo back when it, its conversation or the session goes while it opens", async () => {
+    for (const leave of ["drop", "forget", "close"] as const) {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const { stored, photos, folder } = setUp({
+        download: async (key) => {
+          await held;
+          return stored.get(key) ?? null;
+        },
+      });
+      const kept = await photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 });
+      await photos.upload(CONVERSATION, kept);
+      folder.files.clear();
+      const opening = photos.open(CONVERSATION, kept);
+      await settled();
+      if (leave === "drop") await photos.drop(CONVERSATION, [kept.id]);
+      else if (leave === "forget") photos.forget(CONVERSATION);
+      else photos.close();
+      release();
+      await expect(opening).resolves.toBeNull();
+      expect(folder.files.size).toBe(0);
+    }
   });
 
   it("counts a file an earlier try already stored as uploaded", async () => {

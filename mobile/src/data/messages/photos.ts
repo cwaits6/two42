@@ -24,11 +24,19 @@ export type Resize = (
   quality: number,
 ) => Promise<PickedPhoto & { size: number }>;
 
-/** A photo resized and re-encoded to send, or null when even the smallest try is over the bucket's limit. */
-export async function preparePhoto(source: { uri: string; width: number; height: number }, resize: Resize): Promise<PickedPhoto | null> {
+/**
+ * A photo resized and re-encoded to send, or null when even the smallest try is over the bucket's limit.
+ * Each try over the limit is a plain JPEG, so `discard` removes it.
+ */
+export async function preparePhoto(
+  source: { uri: string; width: number; height: number },
+  resize: Resize,
+  discard: (uri: string) => Promise<void>,
+): Promise<PickedPhoto | null> {
   for (const step of PREPARE_STEPS) {
     const out = await resize(source, step.edge, step.quality);
     if (out.size + SEAL_OVERHEAD <= STORED_MAX) return { uri: out.uri, w: out.w, h: out.h };
+    await discard(out.uri).catch(() => undefined);
   }
   return null;
 }
@@ -88,6 +96,10 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
   const { crypto, disk, storage } = deps;
   const dir = (conversationId: string) => `${who.profileId}/photos/${conversationId}`;
   const uriOf = (conversationId: string, fileId: string) => `file://${folder.root()}/${dir(conversationId)}/${fileId}.jpg`;
+  // An open still downloading when its photo, conversation or session goes must not write the plain copy back.
+  const dropped = new Set<string>();
+  const forgotten = new Map<string, number>();
+  let closed = false;
 
   return {
     uriOf,
@@ -113,6 +125,8 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
     async open(conversationId: string, photo: StoredPhoto): Promise<string | null> {
       const uri = uriOf(conversationId, photo.id);
       if (await disk.exists(uri)) return uri;
+      const times = forgotten.get(conversationId) ?? 0;
+      const wanted = () => !closed && !dropped.has(photo.id) && (forgotten.get(conversationId) ?? 0) === times;
       const sealed = await storage.download(photo.path);
       if (!sealed) return null;
       let plain: Uint8Array;
@@ -122,15 +136,27 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
         return null;
       }
       // Whatever the sender's phone put in, only a JPEG is shown.
-      if (!isJpeg(plain)) return null;
+      if (!isJpeg(plain) || !wanted()) return null;
       await folder.prepare(dir(conversationId));
+      if (!wanted()) return null;
       await disk.write(uri, plain);
       return uri;
     },
 
     /** Removes opened copies from this phone. */
     async drop(conversationId: string, fileIds: string[]): Promise<void> {
+      for (const id of fileIds) dropped.add(id);
       await Promise.allSettled(fileIds.map((id) => folder.remove(`${dir(conversationId)}/${id}.jpg`)));
+    },
+
+    /** Called as the conversation's folder is removed: photos still opening for it are not written. */
+    forget(conversationId: string): void {
+      forgotten.set(conversationId, (forgotten.get(conversationId) ?? 0) + 1);
+    },
+
+    /** Called at sign-out, before the messages folder is wiped. */
+    close(): void {
+      closed = true;
     },
 
     /** Removes the viewer's own uploaded files from the bucket. */

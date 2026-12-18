@@ -124,7 +124,8 @@ export function Composer({
   }
 
   function send() {
-    if (blank) return;
+    // A photo still being prepared would land in the next message instead of this one.
+    if (blank || picking) return;
     const body = text.trim();
     onSend(body, mentionedIds(body, people), tray);
     setText("");
@@ -210,7 +211,7 @@ export function Composer({
         />
         <Button
           label={editing ? "Save" : "Send"}
-          disabled={blank}
+          disabled={blank || picking}
           onPress={send}
           style={styles.send}
           maxFontSizeMultiplier={1.4}

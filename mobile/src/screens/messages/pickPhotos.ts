@@ -2,7 +2,7 @@ import * as ImagePicker from "expo-image-picker";
 
 import { DEMO_MODE } from "@/config";
 import { preparePhoto } from "@/data/messages/photos";
-import { resizePhoto } from "@/data/messages/photosNative";
+import { discardPhoto, resizePhoto } from "@/data/messages/photosNative";
 import type { PickedPhoto } from "@/data/messages/types";
 import { demoMessagePhoto } from "@/demo/photos";
 
@@ -17,7 +17,7 @@ async function prepare(assets: ImagePicker.ImagePickerAsset[]): Promise<Picked> 
   let tooLarge = 0;
   let failed = 0;
   for (const asset of assets) {
-    const ready = await preparePhoto({ uri: asset.uri, width: asset.width, height: asset.height }, resizePhoto).catch(() => undefined);
+    const ready = await preparePhoto({ uri: asset.uri, width: asset.width, height: asset.height }, resizePhoto, discardPhoto).catch(() => undefined);
     if (ready) photos.push(ready);
     else if (ready === null) tooLarge += 1;
     else failed += 1;
