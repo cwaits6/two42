@@ -14,6 +14,13 @@ Thanks for your interest — contributions are welcome. two42 is open source und
 - Issue titles, labels, and PR templates: [`docs/contributing/issues-and-prs.md`](./docs/contributing/issues-and-prs.md). Product vocabulary: [`CONTEXT.md`](./CONTEXT.md).
 - Match the surrounding code — its naming, structure, and comment density.
 
+## License and sign-off
+
+- two42 is under AGPL-3.0 with one additional permission, which lets the phone apps be distributed through the App Store and Google Play: [`LICENSE-EXCEPTION.md`](./LICENSE-EXCEPTION.md). Your contribution comes in under the same license and the same permission. You don't change either file.
+- **Sign off every commit** with `git commit -s`. It adds a line like `Signed-off-by: Your Name <you@example.com>`, matching the commit's author. That line certifies the [Developer Certificate of Origin](https://developercertificate.org): you wrote the change, or otherwise have the right to submit it under the project's license.
+- The **DCO** check fails a pull request with a commit that isn't signed off. To fix commits already pushed: `git rebase --signoff origin/main`, then `git push --force-with-lease`.
+- Signing commits with a GPG or SSH key is welcome, but it is a different thing: it proves who made the commit, while the sign-off is your statement about the right to contribute it. The check looks only for the sign-off.
+
 ## Database & migrations
 
 - Migrations are timestamped SQL in `supabase/migrations/` and must stay **additive**.

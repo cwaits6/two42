@@ -363,7 +363,9 @@ to the address in [`SECURITY.md`](./SECURITY.md), not to a public issue.
 
 Copyright (C) 2026 Cody Waits.
 
-Licensed under the GNU Affero General Public License v3.0 ([`LICENSE`](./LICENSE)).
+Licensed under the GNU Affero General Public License v3.0 ([`LICENSE`](./LICENSE)),
+with one additional permission for distributing the phone apps through app stores
+([`LICENSE-EXCEPTION.md`](./LICENSE-EXCEPTION.md)).
 You may use, study, modify and self-host it. If people use a modified version
 over a network, section 13 requires that they be offered the source of that
 version. The two42 name and brand files are not covered by the license; see
