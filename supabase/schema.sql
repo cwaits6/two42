@@ -988,6 +988,7 @@ declare
   _accepted_tokens uuid[];
   _photo_keys text[];
   _message_photo_keys text[];
+  _report_photo_keys text[];
 begin
   select p.org_id, p.role, p.email, p.family_id, p.first_name, p.last_name, p.preferred_name
     into _org, _role, _profile_email, _family, _first_name, _last_name, _preferred_name
@@ -1127,11 +1128,38 @@ begin
     and o.owner_id = _person_id::text
     and o.name like _org || '/messages/%';
 
+  -- The photos sent with their reports, found by the report rather than by
+  -- who uploaded the file: the key names the report. Locking the reports first
+  -- waits out an upload still holding report_photo_uploadable()'s lock; one
+  -- that lands later is queued by storage_cleanup_pending_settle().
+  perform 1 from public.reported_messages r
+  where r.org_id = _org and r.reporter_id = _person_id
+  order by r.id
+  for update;
+
+  select coalesce(array_agg(o.name), '{}') into _report_photo_keys
+  from storage.objects o
+  where o.bucket_id = 'report-photos'
+    and exists (select 1 from public.reported_messages r
+                 where r.org_id = _org and r.reporter_id = _person_id
+                   and o.name like _org || '/reports/' || r.id || '/%');
+
   -- A retry can't find these once the profile is gone, so they wait here until
   -- Storage confirms each file removed.
   insert into public.storage_cleanup_pending (org_id, bucket, object_key)
   select _org, 'message-photos', k from unnest(_message_photo_keys) as k
   on conflict (bucket, object_key) do nothing;
+
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select _org, 'report-photos', k from unnest(_report_photo_keys) as k
+  on conflict (bucket, object_key) do nothing;
+
+  -- Before the profile goes: its foreign key clears reporter_id, and nothing
+  -- would say whose these were.
+  delete from public.reported_message_context c
+  using public.reported_messages r
+  where c.org_id = _org and r.org_id = _org
+    and r.id = c.report_id and r.reporter_id = _person_id;
 
   -- The profile's cascade would take these too; done here so each is a
   -- statement of this function and scoped to the church. Devices go first,
@@ -1189,7 +1217,8 @@ begin
     'email', _profile_email,
     'opened_dates', _opened,
     'photo_keys', to_jsonb(_photo_keys),
-    'message_photo_keys', to_jsonb(_message_photo_keys));
+    'message_photo_keys', to_jsonb(_message_photo_keys),
+    'report_photo_keys', to_jsonb(_report_photo_keys));
 end;
 $$;
 
@@ -1197,7 +1226,7 @@ $$;
 ALTER FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) IS 'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket and message_photo_keys in message-photos; only the message_photo_keys are also recorded in storage_cleanup_pending, until each file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender, and mls_message_senders no longer names them; their conversation rows and blocks go. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
+COMMENT ON FUNCTION "public"."delete_person"("_person_id" "uuid", "_org_id" "uuid", "_anonymous_request_ids" "uuid"[], "_hidden_comment_ids" "uuid"[]) IS 'Deletes one person and their login in a single transaction, and returns the storage keys and opened serving dates for the caller to act on after commit: photo_keys are in the avatars bucket, message_photo_keys in message-photos and report_photo_keys in report-photos; the last two are also recorded in storage_cleanup_pending, until each file is confirmed removed. Their devices and key packages go, and their removal is queued in each conversation they were in; the rows their devices sent stay with no sender, and mls_message_senders no longer names them; their conversation rows and blocks go. The reports they made stay with no reporter, but the earlier-message copies sent with them go, and so do the report photos. _anonymous_request_ids are the person''s anonymous requests, which the caller finds by their author hash, plus those still carrying their author_id, which the backfill may hash meanwhile; only anonymous rows of the person''s church among them that are hashed or name the person are deleted. _hidden_comment_ids are the person''s hidden-name prayer comments, found the same way by their writer hash; only hidden-name comments of the person''s church among them are deleted. Tenant anchor: org_id from the target''s profile row; _org_id is only compared with it. service_role only. Raises AD001, AD002, CA001 or AD003.';
 
 
 
@@ -4311,7 +4340,42 @@ COMMENT ON FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_o
 
 
 
-CREATE OR REPLACE FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."message_removals_broadcast"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _row record;
+  _reader uuid;
+begin
+  for _row in
+    select n.conversation_id, max(m.seq) as seq
+    from inserted n
+    join public.mls_messages m
+      on m.id = n.message_id and m.conversation_id = n.conversation_id and m.org_id = n.org_id
+    group by n.conversation_id
+  loop
+    for _reader in select r from public.conversation_readers(_row.conversation_id) as r loop
+      perform realtime.send(
+        jsonb_build_object('conversation_id', _row.conversation_id, 'seq', _row.seq),
+        'rows',
+        'messages:' || _reader::text,
+        true);
+    end loop;
+  end loop;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."message_removals_broadcast"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."message_removals_broadcast"() IS 'Statement trigger on message_removals: tells each person who can read the conversation at that moment, on their own private realtime topic messages:<profile_id>, to read the conversation again. The broadcast carries the conversation id and the removed row''s sequence number and nothing else. Tenant anchor: the inserted rows'' own org_id and conversation_id; the recipients are conversation_readers() of that conversation.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text" DEFAULT NULL::"text", "_note" "text" DEFAULT NULL::"text", "_earlier" "jsonb" DEFAULT '[]'::"jsonb", "_photo_count" integer DEFAULT 0) RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -4321,11 +4385,23 @@ declare
   _conversation uuid;
   _type text;
   _sender uuid;
+  _seq bigint;
   _clean_text text := nullif(pg_catalog.btrim(coalesce(_text, '')), '');
   _clean_note text := nullif(pg_catalog.btrim(coalesce(_note, '')), '');
+  _photos integer := coalesce(_photo_count, 0);
+  _items jsonb := coalesce(_earlier, '[]'::jsonb);
+  _item_count integer;
+  _valid integer;
   _id uuid;
 begin
-  select m.conversation_id, m.content_type, s.profile_id into _conversation, _type, _sender
+  -- delete_person() holds this row from before it reads what the person sent
+  -- with their reports, so a report commits before that read or finds no login.
+  perform 1 from auth.users u where u.id = _me for key share;
+  if not found then
+    raise exception 'no such message' using errcode = 'MS006';
+  end if;
+
+  select m.conversation_id, m.content_type, m.seq, s.profile_id into _conversation, _type, _seq, _sender
   from public.mls_messages m
   left join public.mls_message_senders s on s.message_id = m.id and s.org_id = m.org_id
   where m.id = _message_id and m.org_id = _org
@@ -4334,14 +4410,24 @@ begin
     raise exception 'no such message' using errcode = 'MS006';
   end if;
   if _type <> 'application' or _sender is not distinct from _me
-     or _clean_text is null or char_length(_clean_text) > 4000 or char_length(_clean_note) > 1000 then
-    raise exception 'report someone else''s message, with its text (at most 4000 characters) and a note of at most 1000'
+     or _photos < 0 or _photos > 10
+     or (_clean_text is null and _photos = 0)
+     or char_length(_clean_text) > 4000 or char_length(_clean_note) > 1000 then
+    raise exception 'report someone else''s message, with its text (at most 4000 characters) or its photos (at most 10), and a note of at most 1000'
       using errcode = 'MS005';
   end if;
 
+  if pg_catalog.jsonb_typeof(_items) <> 'array' then
+    raise exception 'earlier messages must be a list' using errcode = 'MS005';
+  end if;
+  _item_count := pg_catalog.jsonb_array_length(_items);
+  if _item_count > 5 then
+    raise exception 'at most 5 earlier messages' using errcode = 'MS005';
+  end if;
+
   insert into public.reported_messages
-    (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text, note)
-  values (_org, _message_id, _conversation, _me, _sender, _clean_text, _clean_note)
+    (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text, note, photo_count)
+  values (_org, _message_id, _conversation, _me, _sender, _clean_text, _clean_note, _photos)
   on conflict (message_id, reporter_id) do nothing
   returning id into _id;
 
@@ -4349,16 +4435,50 @@ begin
     select r.id into _id
     from public.reported_messages r
     where r.message_id = _message_id and r.reporter_id = _me and r.org_id = _org;
+    return _id;
   end if;
+
+  -- Every item has to be a different application row of this conversation
+  -- from before the reported one, with text or a photo. One that isn't is
+  -- left out here, and the count below then refuses the whole report.
+  insert into public.reported_message_context
+    (org_id, report_id, position, message_id, conversation_id, sender_profile_id, body, has_photo)
+  select _org, _id, pg_catalog.row_number() over (order by e.seq), e.id, _conversation,
+         e.sender_profile_id, e.body, e.has_photo
+  from (
+    select distinct on (m.id) m.id, m.seq, s.profile_id as sender_profile_id, p.body, p.has_photo
+    from (
+      select
+        public.conversation_id_or_null(pg_catalog.lower(t.item ->> 'message_id')) as message_id,
+        nullif(pg_catalog.btrim(coalesce(t.item ->> 'text', '')), '') as body,
+        coalesce(t.item -> 'has_photo' = 'true'::jsonb, false) as has_photo
+      from pg_catalog.jsonb_array_elements(_items) as t (item)
+      where pg_catalog.jsonb_typeof(t.item) = 'object'
+    ) p
+    join public.mls_messages m
+      on m.id = p.message_id and m.org_id = _org and m.conversation_id = _conversation
+     and m.content_type = 'application' and m.seq < _seq
+    left join public.mls_message_senders s on s.message_id = m.id and s.org_id = m.org_id
+    where (p.body is not null or p.has_photo)
+      and (p.body is null or char_length(p.body) <= 4000)
+    order by m.id
+  ) e;
+  get diagnostics _valid = row_count;
+
+  if _valid <> _item_count then
+    raise exception 'each earlier message must be a different message from before the reported one in the same conversation, with its text (at most 4000 characters) or a photo'
+      using errcode = 'MS005';
+  end if;
+
   return _id;
 end;
 $$;
 
 
-ALTER FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text", "_earlier" "jsonb", "_photo_count" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") IS 'Reports a message the caller can read and didn''t send, with the copy of its text their phone opened; a second report of the same message by the same person returns the first. That copy is the one place the server holds message text, and the server cannot check it against the ciphertext. The sender is read from mls_message_senders, so removing the sending device doesn''t make a person''s own message reportable by them; a row whose sender''s account is deleted can still be reported. Tenant anchor: auth.uid()''s own profile; the message must be in that org and readable by them (MS006). MS005 for their own message, a row that isn''t an application message, missing or over-long text, or an over-long note.';
+COMMENT ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text", "_earlier" "jsonb", "_photo_count" integer) IS 'Reports a message the caller can read and didn''t send, with the copy of its text their phone opened, how many photos it has, and up to five earlier messages of the same conversation as [{message_id, text, has_photo}]; a second report of the same message by the same person returns the first and adds nothing. Those copies are the only readable message content the server holds, and it cannot check them against the ciphertext. Every sender is read from mls_message_senders, never from the caller, so removing the sending device doesn''t make a person''s own message reportable by them; a row whose sender''s account is deleted can still be reported. Earlier messages are stored oldest first by the server''s own order. Tenant anchor: auth.uid()''s own profile; the message and every earlier message must be in that org, and the conversation readable by them (MS006). MS005 for their own message, a row that isn''t an application message, neither text nor a photo, over-long text or note, more than 10 photos, or an earlier message that is not a different application row from before the reported one in the same conversation.';
 
 
 
@@ -7099,6 +7219,155 @@ COMMENT ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") IS 'Closes a 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."report_photo_reviewable"("_report_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.reported_messages r
+    where r.id = _report_id
+      and r.org_id = public.app_current_org_id()
+      -- A report whose reporter's account is deleted keeps no photos; one
+      -- still stored is waiting to be removed.
+      and r.reporter_id is not null
+      and public.can_review_reports(r.conversation_id)
+  );
+$$;
+
+
+ALTER FUNCTION "public"."report_photo_reviewable"("_report_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."report_photo_reviewable"("_report_id" "uuid") IS 'True when the caller may view the report''s photos: can_review_reports() admits them, and the reporter still has an account. The reporter is not among them: their phone already holds the photo. Tenant anchor: the caller''s own org_id, which the report must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."report_photo_uploadable"("_report_id" "uuid", "_file" "text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+begin
+  perform 1 from public.reported_messages r
+  where r.id = _report_id
+    and r.org_id = public.app_current_org_id()
+    and r.reporter_id = auth.uid()
+    and r.resolved_at is null
+    and _file ~ '^[0-9]\.jpg$'
+    and pg_catalog.left(_file, 1)::integer < r.photo_count
+  for share;
+  return found;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."report_photo_uploadable"("_report_id" "uuid", "_file" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."report_photo_uploadable"("_report_id" "uuid", "_file" "text") IS 'True when the caller may store the file as a photo of the report: the report is theirs and open, and the file is <n>.jpg with n below the report''s photo_count. Takes a share lock on the report, which a deletion of the report or its reporter waits on while it is held; a file that lands after such a deletion is queued by storage_cleanup_pending_settle(). Tenant anchor: the caller''s own org_id, which the report must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."report_readable"("_report_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select exists (
+    select 1 from public.reported_messages r
+    where r.id = _report_id
+      and r.org_id = public.app_current_org_id()
+      and (r.reporter_id = auth.uid() or public.can_review_reports(r.conversation_id))
+  );
+$$;
+
+
+ALTER FUNCTION "public"."report_readable"("_report_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."report_readable"("_report_id" "uuid") IS 'True when the caller may read the report: they made it, or can_review_reports() admits them. Tenant anchor: the caller''s own org_id, which the report must be in.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."report_remove_message"("_report_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org(false);
+  _conversation uuid;
+  _message uuid;
+begin
+  select r.conversation_id, r.message_id into _conversation, _message
+  from public.reported_messages r
+  where r.id = _report_id and r.org_id = _org;
+  if not found or not public.can_review_reports(_conversation) then
+    raise exception 'no such report' using errcode = 'MS006';
+  end if;
+  -- A group's leader can see a report on its chat, but only a church admin removes.
+  if not public.is_admin() then
+    raise exception 'only a church admin can remove a message' using errcode = 'MS003';
+  end if;
+
+  -- Every report on the message closes, so all are locked, in one order.
+  perform 1 from public.reported_messages r
+  where r.message_id = _message and r.org_id = _org
+  order by r.id
+  for update;
+
+  -- A report dismissed meanwhile isn't a reason to remove the message, and the
+  -- removal would be listed under no report.
+  if exists (select 1 from public.reported_messages r
+              where r.id = _report_id and r.resolution = 'dismissed') then
+    raise exception 'that report was dismissed' using errcode = 'MS006';
+  end if;
+
+  insert into public.message_removals (org_id, message_id, conversation_id, removed_by)
+  values (_org, _message, _conversation, _me)
+  on conflict (message_id) do nothing;
+
+  -- From the removal row, so a report made after the message was removed
+  -- shows the removal's church admin and time, not this call's.
+  update public.reported_messages r
+     set resolved_at = x.removed_at, resolved_by = x.removed_by, resolution = 'removed'
+    from public.message_removals x
+   where x.message_id = _message and x.org_id = _org
+     and r.message_id = _message and r.org_id = _org and r.resolved_at is null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."report_remove_message"("_report_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") IS 'Removes the message a report is about, for a church admin only: records it in message_removals, which is what tells each phone to hide the message, and closes every open report on that message as removed, with the removal''s church admin and time. Calling it again changes nothing but closing a report made since; calling it on a dismissed report raises MS006. Tenant anchor: auth.uid()''s own profile; the report must be in that org and reviewable by them (MS006). MS003 for a reviewer who is not a church admin, such as a group''s leader.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."reported_message_queue_photo_cleanup"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+  select o.id, 'report-photos', s.name
+  from public.organizations o
+  join storage.objects s
+    on s.bucket_id = 'report-photos'
+   and s.name like o.id::text || '/reports/' || old.id::text || '/%'
+  where o.id = old.org_id
+  on conflict (bucket, object_key) do nothing;
+  return old;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."reported_message_queue_photo_cleanup"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."reported_message_queue_photo_cleanup"() IS 'Trigger on reported_messages: before a report is deleted, records each file under <org_id>/reports/<report id>/ in storage_cleanup_pending, unless the church itself is being deleted. Tenant anchor: the report row''s own org_id, which is also the key prefix.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."review_group_join_request"("_request_id" "uuid", "_approve" boolean) RETURNS "text"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -8482,7 +8751,20 @@ CREATE OR REPLACE FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $$
-  with gone as (
+  with orphaned as (
+    insert into public.storage_cleanup_pending (org_id, bucket, object_key)
+    select _org_id, 'report-photos', o.name
+    from storage.objects o
+    where o.bucket_id = 'report-photos'
+      and o.name like _org_id::text || '/reports/%'
+      and not exists (
+        select 1 from public.reported_messages r
+        where r.org_id = _org_id
+          and r.id = public.conversation_id_or_null((storage.foldername(o.name))[3])
+          and r.reporter_id is not null)
+    on conflict (bucket, object_key) do nothing
+  ),
+  gone as (
     delete from public.storage_cleanup_pending p
     where p.org_id = _org_id
       and not exists (
@@ -8498,7 +8780,7 @@ $$;
 ALTER FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") IS 'Deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it for every church, suspended ones included, with an org id from its organizations row.';
+COMMENT ON FUNCTION "public"."storage_cleanup_pending_settle"("_org_id" "uuid") IS 'Queues each of the church''s stored report photos whose report is gone or has no reporter, then deletes the church''s storage_cleanup_pending rows whose file is no longer stored, or was stored again after the row was written, and returns how many it deleted. Security invoker, for the service role only: the nightly clean-up-expired-data job calls it for every church, suspended ones included, with an org id from its organizations row.';
 
 
 
@@ -11160,6 +11442,23 @@ COMMENT ON TABLE "public"."member_without_account_adds" IS 'One row while a lead
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."message_removals" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "message_id" "uuid" NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "removed_by" "uuid",
+    "removed_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."message_removals" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."message_removals" IS 'A message a church admin removed. The row is the server''s word that a church admin did it: only report_remove_message() writes it, after checking is_admin(), and no client role inserts, updates or deletes. Phones hide the message when they read the row. The mls_messages row stays, so the conversation''s order is untouched. Read by whoever can read the conversation and by whoever can review its reports.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."mls_message_senders" (
     "message_id" "uuid" NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -11862,6 +12161,29 @@ COMMENT ON TABLE "public"."removed_device_sends" IS 'How many rows a device stor
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."reported_message_context" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
+    "report_id" "uuid" NOT NULL,
+    "position" smallint NOT NULL,
+    "message_id" "uuid" NOT NULL,
+    "conversation_id" "uuid" NOT NULL,
+    "sender_profile_id" "uuid",
+    "body" "text",
+    "has_photo" boolean DEFAULT false NOT NULL,
+    CONSTRAINT "reported_message_context_body_check" CHECK ((("char_length"("body") >= 1) AND ("char_length"("body") <= 4000))),
+    CONSTRAINT "reported_message_context_body_or_photo" CHECK ((("body" IS NOT NULL) OR "has_photo")),
+    CONSTRAINT "reported_message_context_position_check" CHECK ((("position" >= 1) AND ("position" <= 5)))
+);
+
+
+ALTER TABLE "public"."reported_message_context" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."reported_message_context" IS 'An earlier message sent with a report, at most five per report: the copy of its text the reporter''s phone opened, and whether it had a photo. Written only by message_report(); deleted with the report, with the conversation, and by delete_person() with the reporter''s account. Read by the report''s reporter and by whoever can review it.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."reported_messages" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
@@ -11869,23 +12191,30 @@ CREATE TABLE IF NOT EXISTS "public"."reported_messages" (
     "conversation_id" "uuid" NOT NULL,
     "reporter_id" "uuid",
     "sender_profile_id" "uuid",
-    "reported_text" "text" NOT NULL,
+    "reported_text" "text",
     "note" "text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "resolved_at" timestamp with time zone,
     "resolved_by" "uuid",
     "resolution" "text",
+    "photo_count" smallint DEFAULT 0 NOT NULL,
     CONSTRAINT "reported_messages_note_check" CHECK (("char_length"("note") <= 1000)),
+    CONSTRAINT "reported_messages_photo_count_check" CHECK ((("photo_count" >= 0) AND ("photo_count" <= 10))),
     CONSTRAINT "reported_messages_reported_text_check" CHECK ((("char_length"("reported_text") >= 1) AND ("char_length"("reported_text") <= 4000))),
-    CONSTRAINT "reported_messages_resolution_check" CHECK (("resolution" = 'dismissed'::"text")),
-    CONSTRAINT "reported_messages_resolution_matches" CHECK ((("resolved_at" IS NULL) = ("resolution" IS NULL)))
+    CONSTRAINT "reported_messages_resolution_check" CHECK (("resolution" = ANY (ARRAY['dismissed'::"text", 'removed'::"text"]))),
+    CONSTRAINT "reported_messages_resolution_matches" CHECK ((("resolved_at" IS NULL) = ("resolution" IS NULL))),
+    CONSTRAINT "reported_messages_text_or_photo" CHECK ((("reported_text" IS NOT NULL) OR ("photo_count" > 0)))
 );
 
 
 ALTER TABLE "public"."reported_messages" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."reported_messages" IS 'A report on a message, and the only place message text is stored readable: reported_text is the copy the reporter''s phone sent. Written only by message_report() and report_dismiss(). Read by the reporter, by church admins, and by the group''s leaders when the message is in a group chat.';
+COMMENT ON TABLE "public"."reported_messages" IS 'A report on a message. reported_text is the copy of the message the reporter''s phone sent; with reported_message_context and the report-photos bucket it is the only readable message content the server stores. Written only by message_report(), report_dismiss(), report_remove_message() and delete_person(). Read by the reporter, by church admins, and by the group''s leaders when the message is in a group chat.';
+
+
+
+COMMENT ON COLUMN "public"."reported_messages"."photo_count" IS 'How many photos the reporter said the reported message has. Their phone uploads a copy of each to the report-photos bucket as <org_id>/reports/<report id>/<n>.jpg, n from 0. A file may be missing: the upload can fail, and the files go with the reporter''s account.';
 
 
 
@@ -12087,7 +12416,7 @@ CREATE TABLE IF NOT EXISTS "public"."storage_cleanup_pending" (
     "bucket" "text" NOT NULL,
     "object_key" "text" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
-    CONSTRAINT "storage_cleanup_pending_bucket_check" CHECK (("bucket" = 'message-photos'::"text")),
+    CONSTRAINT "storage_cleanup_pending_bucket_check" CHECK (("bucket" = ANY (ARRAY['message-photos'::"text", 'report-photos'::"text"]))),
     CONSTRAINT "storage_cleanup_pending_key_in_org" CHECK (("object_key" ~~ (("org_id")::"text" || '/%'::"text")))
 );
 
@@ -12095,7 +12424,7 @@ CREATE TABLE IF NOT EXISTS "public"."storage_cleanup_pending" (
 ALTER TABLE "public"."storage_cleanup_pending" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."storage_cleanup_pending" IS 'A stored file nobody can use any more, waiting to be removed from Storage. Written by delete_person() and by the trigger that runs when a conversation is deleted; a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone or replaced by a newer one. Service role only.';
+COMMENT ON TABLE "public"."storage_cleanup_pending" IS 'A stored file nobody can use any more, waiting to be removed from Storage: a message photo or a report photo. Written by delete_person() and by the triggers that run when a conversation or a report is deleted; a row goes once Storage confirms the file removed, by deletePerson() or the nightly clean-up-expired-data job, or once storage_cleanup_pending_settle() finds the file already gone or replaced by a newer one. Service role only.';
 
 
 
@@ -12919,6 +13248,16 @@ ALTER TABLE ONLY "public"."member_without_account_adds"
 
 
 
+ALTER TABLE ONLY "public"."message_removals"
+    ADD CONSTRAINT "message_removals_message_unique" UNIQUE ("message_id");
+
+
+
+ALTER TABLE ONLY "public"."message_removals"
+    ADD CONSTRAINT "message_removals_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."mls_message_senders"
     ADD CONSTRAINT "mls_message_senders_pkey" PRIMARY KEY ("message_id");
 
@@ -13146,6 +13485,26 @@ ALTER TABLE ONLY "public"."records_refresh_state"
 
 ALTER TABLE ONLY "public"."removed_device_sends"
     ADD CONSTRAINT "removed_device_sends_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_message_unique" UNIQUE ("report_id", "message_id");
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_position_unique" UNIQUE ("report_id", "position");
+
+
+
+ALTER TABLE ONLY "public"."reported_messages"
+    ADD CONSTRAINT "reported_messages_id_org_unique" UNIQUE ("id", "org_id");
 
 
 
@@ -13760,6 +14119,18 @@ CREATE INDEX "member_without_account_adds_org_id_idx" ON "public"."member_withou
 
 
 
+CREATE INDEX "message_removals_conversation_idx" ON "public"."message_removals" USING "btree" ("conversation_id", "org_id");
+
+
+
+CREATE INDEX "message_removals_org_id_idx" ON "public"."message_removals" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "message_removals_removed_by_idx" ON "public"."message_removals" USING "btree" ("removed_by", "org_id") WHERE ("removed_by" IS NOT NULL);
+
+
+
 CREATE INDEX "mls_message_senders_org_id_idx" ON "public"."mls_message_senders" USING "btree" ("org_id");
 
 
@@ -13965,6 +14336,18 @@ CREATE INDEX "removed_device_sends_org_id_idx" ON "public"."removed_device_sends
 
 
 CREATE INDEX "removed_device_sends_profile_idx" ON "public"."removed_device_sends" USING "btree" ("profile_id", "org_id", "removed_at");
+
+
+
+CREATE INDEX "reported_message_context_message_idx" ON "public"."reported_message_context" USING "btree" ("message_id", "conversation_id", "org_id");
+
+
+
+CREATE INDEX "reported_message_context_org_id_idx" ON "public"."reported_message_context" USING "btree" ("org_id");
+
+
+
+CREATE INDEX "reported_message_context_sender_idx" ON "public"."reported_message_context" USING "btree" ("sender_profile_id", "org_id") WHERE ("sender_profile_id" IS NOT NULL);
 
 
 
@@ -14387,6 +14770,10 @@ CREATE OR REPLACE TRIGGER "groups_touch_updated_at" BEFORE UPDATE ON "public"."g
 
 
 
+CREATE OR REPLACE TRIGGER "message_removals_broadcast" AFTER INSERT ON "public"."message_removals" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."message_removals_broadcast"();
+
+
+
 CREATE OR REPLACE TRIGGER "mls_messages_before_insert" BEFORE INSERT ON "public"."mls_messages" FOR EACH ROW EXECUTE FUNCTION "public"."mls_messages_before_insert"();
 
 
@@ -14512,6 +14899,10 @@ CREATE OR REPLACE TRIGGER "records_person_unlinked_keep_clears" BEFORE DELETE ON
 
 
 CREATE OR REPLACE TRIGGER "records_profile_member_edit" BEFORE UPDATE ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."records_profile_member_edit"();
+
+
+
+CREATE OR REPLACE TRIGGER "reported_messages_queue_photo_cleanup" BEFORE DELETE ON "public"."reported_messages" FOR EACH ROW EXECUTE FUNCTION "public"."reported_message_queue_photo_cleanup"();
 
 
 
@@ -15251,6 +15642,21 @@ ALTER TABLE ONLY "public"."member_without_account_adds"
 
 
 
+ALTER TABLE ONLY "public"."message_removals"
+    ADD CONSTRAINT "message_removals_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."message_removals"
+    ADD CONSTRAINT "message_removals_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."message_removals"
+    ADD CONSTRAINT "message_removals_removed_by_fkey" FOREIGN KEY ("removed_by", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("removed_by");
+
+
+
 ALTER TABLE ONLY "public"."mls_message_senders"
     ADD CONSTRAINT "mls_message_senders_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
 
@@ -15578,6 +15984,26 @@ ALTER TABLE ONLY "public"."removed_device_sends"
 
 ALTER TABLE ONLY "public"."removed_device_sends"
     ADD CONSTRAINT "removed_device_sends_profile_fkey" FOREIGN KEY ("profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_message_fkey" FOREIGN KEY ("message_id", "conversation_id", "org_id") REFERENCES "public"."mls_messages"("id", "conversation_id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_report_fkey" FOREIGN KEY ("report_id", "org_id") REFERENCES "public"."reported_messages"("id", "org_id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."reported_message_context"
+    ADD CONSTRAINT "reported_message_context_sender_fkey" FOREIGN KEY ("sender_profile_id", "org_id") REFERENCES "public"."profiles"("id", "org_id") ON DELETE SET NULL ("sender_profile_id");
 
 
 
@@ -16725,6 +17151,10 @@ CREATE POLICY "People can view who they blocked" ON "public"."blocked_people" FO
 
 
 
+CREATE POLICY "People in a conversation and report reviewers can view removals" ON "public"."message_removals" FOR SELECT TO "authenticated" USING ((( SELECT "public"."can_read_conversation"("message_removals"."conversation_id") AS "can_read_conversation") OR ( SELECT "public"."can_review_reports"("message_removals"."conversation_id") AS "can_review_reports")));
+
+
+
 CREATE POLICY "People in a conversation can view it" ON "public"."conversations" FOR SELECT TO "authenticated" USING (( SELECT "public"."can_read_conversation"("conversations"."id") AS "can_read_conversation"));
 
 
@@ -16881,6 +17311,10 @@ CREATE POLICY "Unavailable dates read by party, tablemates and managers" ON "pub
 
 
 
+CREATE POLICY "Whoever can read a report can view its earlier messages" ON "public"."reported_message_context" FOR SELECT TO "authenticated" USING (( SELECT "public"."report_readable"("reported_message_context"."report_id") AS "report_readable"));
+
+
+
 CREATE POLICY "Whoever started an add reads it" ON "public"."member_without_account_adds" FOR SELECT TO "authenticated" USING ((("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")) AND ("created_by" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
@@ -17010,6 +17444,9 @@ ALTER TABLE "public"."member_account_requests" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."member_without_account_adds" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."message_removals" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."mls_message_senders" ENABLE ROW LEVEL SECURITY;
@@ -17174,6 +17611,10 @@ CREATE POLICY "org isolation" ON "public"."member_without_account_adds" AS RESTR
 
 
 
+CREATE POLICY "org isolation" ON "public"."message_removals" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
 CREATE POLICY "org isolation" ON "public"."mls_message_senders" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
@@ -17295,6 +17736,10 @@ CREATE POLICY "org isolation" ON "public"."records_refresh_state" AS RESTRICTIVE
 
 
 CREATE POLICY "org isolation" ON "public"."removed_device_sends" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
+
+
+
+CREATE POLICY "org isolation" ON "public"."reported_message_context" AS RESTRICTIVE TO "authenticated", "anon" USING (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id"))) WITH CHECK (("org_id" = ( SELECT "public"."app_request_org_id"() AS "app_request_org_id")));
 
 
 
@@ -17514,6 +17959,9 @@ ALTER TABLE "public"."records_refresh_state" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."removed_device_sends" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."reported_message_context" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."reported_messages" ENABLE ROW LEVEL SECURITY;
@@ -18156,9 +18604,14 @@ GRANT ALL ON FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "
 
 
 
-REVOKE ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."message_removals_broadcast"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."message_removals_broadcast"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text", "_earlier" "jsonb", "_photo_count" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text", "_earlier" "jsonb", "_photo_count" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text", "_earlier" "jsonb", "_photo_count" integer) TO "service_role";
 
 
 
@@ -18547,6 +19000,35 @@ GRANT ALL ON FUNCTION "public"."register_push_device"("p_token" "text", "p_platf
 REVOKE ALL ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."report_dismiss"("_report_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."report_photo_reviewable"("_report_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."report_photo_reviewable"("_report_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."report_photo_reviewable"("_report_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."report_photo_uploadable"("_report_id" "uuid", "_file" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."report_photo_uploadable"("_report_id" "uuid", "_file" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."report_photo_uploadable"("_report_id" "uuid", "_file" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."report_readable"("_report_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."report_readable"("_report_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."report_readable"("_report_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."report_remove_message"("_report_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."reported_message_queue_photo_cleanup"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."reported_message_queue_photo_cleanup"() TO "service_role";
 
 
 
@@ -19365,6 +19847,11 @@ GRANT SELECT,INSERT,DELETE ON TABLE "public"."member_without_account_adds" TO "a
 
 
 
+GRANT ALL ON TABLE "public"."message_removals" TO "service_role";
+GRANT SELECT ON TABLE "public"."message_removals" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."mls_message_senders" TO "service_role";
 
 
@@ -19726,6 +20213,11 @@ GRANT ALL ON TABLE "public"."records_refresh_state" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."removed_device_sends" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."reported_message_context" TO "service_role";
+GRANT SELECT ON TABLE "public"."reported_message_context" TO "authenticated";
 
 
 
