@@ -96,6 +96,8 @@ function SettingsFields({
   const saving = useRef(false);
   // Set when a chat change went unanswered and the server couldn't be asked which value it has.
   const chatUnknown = useRef(false);
+  // What the server last stored, so a later save keeps a value the form no longer shows.
+  const stored = useRef<Pick<ServingTeamSettings, "window_weeks" | "send_hour"> | null>(settings);
   const weeksInput = useRef<TextInputInstance>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const today = keyDate(todayIn(viewer.timeZone), new Date());
@@ -124,8 +126,9 @@ function SettingsFields({
     saving.current = true;
     setBusy(true);
     setFailure(null);
+    const input = settingsInput(draft, stored.current);
     const result = await backend
-      .servingSaveSettings(viewer, teamId, settingsInput(draft, settings))
+      .servingSaveSettings(viewer, teamId, input)
       .catch(() => ({ ok: false, message: "Couldn't save the team settings. Try again." }));
     // With the server's value unknown, the switch is written as it stands even when it matches the baseline.
     const chat = !result.ok ? null : chatUnknown.current ? draft.teamChat : teamChatChange(initial, draft);
@@ -141,6 +144,7 @@ function SettingsFields({
     }
     saving.current = false;
     setBusy(false);
+    if (result.ok) stored.current = { window_weeks: input.window_weeks, send_hour: input.send_hour };
     if (!result.ok) {
       setFailure(result.message);
       return;

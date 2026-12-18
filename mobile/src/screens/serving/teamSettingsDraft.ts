@@ -61,7 +61,7 @@ export function settingsErrors(draft: SettingsDraft): { weeks?: string; dates?: 
 }
 
 /** The row the web dialog writes: a Set dates team keeps its stored weeks. */
-export function settingsInput(draft: SettingsDraft, settings: ServingTeamSettings | null): ServingSettingsInput {
+export function settingsInput(draft: SettingsDraft, settings: Pick<ServingTeamSettings, "window_weeks" | "send_hour"> | null): ServingSettingsInput {
   return {
     enabled: draft.enabled,
     reminder_days: [...draft.reminderDays].sort((a, b) => a - b),

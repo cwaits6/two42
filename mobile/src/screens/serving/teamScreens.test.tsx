@@ -375,6 +375,21 @@ describe("Team settings", () => {
       expect(screen.queryByText("The other settings were saved. Couldn’t change Team chat. Try again.")).toBeNull();
     });
 
+    it("keeps the weeks it just saved when a later save switches to Set dates", async () => {
+      b.servingSetTeamChat.mockResolvedValueOnce({ ok: false, message: "Couldn’t change Team chat. Try again." });
+      b.servingTeamChat.mockResolvedValueOnce(true).mockResolvedValue(true);
+      await withGroup(<TeamSettingsForm />);
+      await fireEvent.changeText(await screen.findByTestId("team-settings-weeks"), "6");
+      await fireEvent(screen.getByLabelText("Team chat"), "valueChange", false);
+      await fireEvent.press(screen.getByLabelText("Save"));
+      expect(await screen.findByText("The other settings were saved. Couldn’t change Team chat. Try again.")).toBeTruthy();
+
+      await fireEvent.press(screen.getByText("Set dates"));
+      await fireEvent.press(screen.getByLabelText("Save"));
+      await waitFor(() => expect(b.servingSaveSettings).toHaveBeenCalledTimes(2));
+      expect(b.servingSaveSettings.mock.calls[1][2]).toMatchObject({ schedule: "set", window_weeks: 6 });
+    });
+
     it("writes the switch as it stands at the next save when the server couldn't be asked which value it has", async () => {
       b.servingSetTeamChat.mockRejectedValueOnce(new Error("offline"));
       b.servingTeamChat.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("offline"));

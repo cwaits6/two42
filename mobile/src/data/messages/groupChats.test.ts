@@ -349,6 +349,21 @@ describe("removing someone else's message", () => {
     expect(again.get().canRemoveOthers).toBe(true);
   });
 
+  it("reads the role again while the chat stays open, so a new leader can remove and a former one can't", async () => {
+    const { c, ben, catSide, benSide, annSide } = await gathered();
+    expect(benSide.get().canRemoveOthers).toBe(false);
+
+    c.joinGroup(GROUP, BEN, true);
+    ben.advance(30_000);
+    await settled();
+    expect(benSide.get().canRemoveOthers).toBe(true);
+
+    c.joinGroup(GROUP, BEN, false);
+    const target = catSide.get().messages[0]?.id ?? annSide.get().messages[0].id;
+    expect(await benSide.remove(target)).toMatchObject({ ok: false });
+    expect(benSide.get().canRemoveOthers).toBe(false);
+  });
+
   it("still lets a member delete their own message, with no role asked", async () => {
     const { c, annSide, benSide, catSide } = await gathered();
     benSide.send("Oops", []);

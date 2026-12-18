@@ -325,6 +325,11 @@ appId: app.two42.mobile
       id: "messages-row-ce600000-.*"
     direction: DOWN
     timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "messages-row-ce700000-.*"
+    direction: DOWN
+    timeout: 30000
 - takeScreenshot: ${SHOT}-9g-list-group-chats
 - scrollUntilVisible:
     element:

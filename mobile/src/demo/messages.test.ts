@@ -458,6 +458,22 @@ describe("the demo's group chat and team chat", () => {
     await expect(member.remove(other.id)).resolves.toMatchObject({ ok: false });
   });
 
+  it("takes no change through a chat left open after its switch went off", async () => {
+    const { backend, state } = shared({ leads: [ME] });
+    const open = await backend.openConversation(viewer, demoSharedChatId("group", GROUP));
+    const before = open.get().messages.length;
+    const mine = open.get().messages.find((m) => m.mine && !m.deleted)!;
+    const theirs = open.get().messages.find((m) => !m.mine && !m.deleted)!;
+    state.groupOn = false;
+
+    open.send("Still here?", []);
+    expect(open.get().messages).toHaveLength(before);
+    await expect(open.edit(mine.id, "Changed", [])).resolves.toMatchObject({ ok: false });
+    await expect(open.remove(theirs.id)).resolves.toMatchObject({ ok: false });
+    await expect(open.react(theirs.id, "👍")).resolves.toMatchObject({ ok: false });
+    expect(open.get().messages.find((m) => m.id === theirs.id)).toMatchObject({ deleted: false });
+  });
+
   it("still names someone who wrote in the group chat and has since left the group", async () => {
     const members = [ME, AVA, NOAH];
     const { backend } = shared({ members });

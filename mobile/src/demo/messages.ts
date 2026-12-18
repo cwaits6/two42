@@ -485,7 +485,11 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       handle.timers.add(timer);
     };
     const find = (id: string) => c.messages.find((m) => m.id === id);
+    // A group's or team's chat turned off, or left, takes every change too, as openConversation does.
+    const shut = () => !readable(c, me);
+    const SHUT: WriteResult = { ok: false, message: "You're no longer in this chat." };
     const mine = (id: string): Message | WriteResult => {
+      if (shut()) return SHUT;
       const found = find(id);
       if (!found || found.deleted) return { ok: false, message: "That message is gone." };
       if (found.senderId !== me) return { ok: false, message: "You can only change your own messages." };
@@ -533,6 +537,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         handle.store.set(view(c, me, handle.shown));
       },
       send(text, mentions, extras = {}) {
+        if (shut()) return;
         const trimmed = text.trim();
         const photos = (extras.photos ?? []).slice(0, 4).map((p) => ({ id: newId(w, "4"), uri: p.uri, w: p.w, h: p.h }));
         if (!trimmed && photos.length === 0) return;
@@ -560,9 +565,11 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         else deliver(message, trimmed === DEMO_FAILING_TEXT);
       },
       async photo(photoId) {
+        if (shut()) return null;
         return c.messages.flatMap((m) => (m.deleted ? [] : (m.photos ?? []))).find((p) => p.id === photoId)?.uri ?? null;
       },
       retry(messageId) {
+        if (shut()) return;
         const found = find(messageId);
         // A message already on its way is left alone, so two taps send it once.
         if (found?.status === "failed") deliver(found, false);
@@ -575,6 +582,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         return { ok: true };
       },
       async remove(messageId) {
+        if (shut()) return SHUT;
         const theirs = find(messageId);
         if (theirs && !theirs.deleted && theirs.senderId !== me && leads(c, me)) {
           Object.assign(theirs, { text: "", mentions: [], deleted: true, reactions: [], photos: [] });
@@ -590,6 +598,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         return { ok: true };
       },
       async react(messageId, emoji) {
+        if (shut()) return SHUT;
         const found = find(messageId);
         if (!found || found.deleted) return { ok: false, message: "That message is gone." };
         const tally = found.reactions.find((r) => r.emoji === emoji);

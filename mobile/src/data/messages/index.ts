@@ -42,6 +42,8 @@ import {
 export const WINDOW = 50;
 /** How long opening a conversation waits for rows the phone hasn't read; after it, they arrive as they open. */
 const OPEN_CATCH_UP_MS = 3000;
+/** How often a group's or team's open chat reads again whether the viewer leads it. */
+const ROLE_REREAD_MS = 30_000;
 
 /** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
 export const SYNC_AT_ONCE = 4;
@@ -621,6 +623,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           });
       };
       readRole();
+      // A role change writes nothing to the conversation, so an open chat reads the role again on a timer.
+      let stopRoleTimer = () => {};
+      const reread = () => {
+        readRole();
+        stopRoleTimer = later(reread, ROLE_REREAD_MS);
+      };
+      if (shared(row.kind)) stopRoleTimer = later(reread, ROLE_REREAD_MS);
       const listeners = open.get(row.id) ?? new Set<() => void>();
       open.set(row.id, listeners);
       let peopleAt = file.group.epoch;
@@ -713,8 +722,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         async remove(messageId) {
           if (!own(messageId)) {
-            const theirs = file.messages.find((m) => m.id === messageId && !m.deleted && m.seq !== null);
+            const theirs = file.messages.find((m) => m.id === messageId && !m.deleted && !m.removedByChurch && m.seq !== null);
             if (!shared(row.kind) || !canRemove || !theirs) return refused("You can only delete your own messages.");
+            // The role is read again first: one lost since it was last read hides the button and refuses.
+            const leads = await server.removers(s.orgId, row, [s.profileId]).catch(() => null);
+            if (leads && !leads.has(s.profileId)) {
+              canRemove = false;
+              rebuild();
+              return refused("You can only delete your own messages.");
+            }
             // The other phones act on it only once the server confirms the viewer's role, as this one does.
             return (await s.engine.post(row.id, row.kind, { k: "delete", target: messageId })) ? { ok: true } : refused(NOT_SAVED);
           }
@@ -743,6 +759,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         close() {
           listeners.delete(onChange);
+          stopRoleTimer();
         },
       };
       return conversation;
