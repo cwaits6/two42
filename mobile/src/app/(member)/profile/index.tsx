@@ -47,7 +47,7 @@ export default function ProfileMenu() {
             <Row
               icon="church"
               label="Church admin"
-              detail={waitingDetail(waiting)}
+              count={waitingDetail(waiting)}
               onPress={here("admin")}
               testID="profile-church-admin"
             />

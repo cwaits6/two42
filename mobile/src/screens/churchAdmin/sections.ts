@@ -17,7 +17,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
 
 export const REQUESTS_ROUTE = "/profile/admin/requests";
 
-/** The Requests row's detail: how many are waiting, and nothing when none are or the count is unknown. */
+/** The Requests row's count: how many are waiting, and nothing when none are or the count is unknown. */
 export function waitingDetail(waiting: number | null): string | null {
   return waiting ? `${waiting} waiting` : null;
 }

@@ -19,8 +19,6 @@ jest.mock("expo-router", () => {
     useFocusEffect: () => {},
   };
 });
-// The image exists at 2x and 3x only, which Metro resolves and Jest does not.
-jest.mock("../../assets/tabs/prayer.png", () => 1, { virtual: true });
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/services", () => ({
   backend: { waitingJoinRequests: jest.fn(), newPrayerCount: jest.fn(), servingOffered: jest.fn(), supperClubEnabled: jest.fn(), churchRequestsWaiting: jest.fn() },
@@ -122,6 +120,7 @@ describe("the Group tab", () => {
     newPrayers.mockResolvedValue(2);
     await renderGroup("member", false);
     expect(await screen.findByLabelText("Prayer, 2 new")).toBeTruthy();
+    expect(screen.getByTestId("group-prayer-count")).toHaveTextContent("2 new");
     expect(newPrayers).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "g1");
     await fireEvent.press(screen.getByTestId("group-prayer"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/prayer");
