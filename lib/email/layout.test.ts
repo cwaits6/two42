@@ -87,7 +87,7 @@ async function renderAll(date: string): Promise<Record<string, Rendered>> {
         BRANDING,
       )),
     "message-report": await appEmail(() =>
-      resend.sendMessageReportEmail(["admin@example.org"], "https://two42.example/admin/reports", BRANDING)),
+      resend.sendMessageReportEmail(["admin@example.org"], "https://two42.example/admin/reports", BRANDING, "report-1")),
     "serving-confirmation": await appEmail(() =>
       serving.sendServingConfirmationEmail({
         ...person,

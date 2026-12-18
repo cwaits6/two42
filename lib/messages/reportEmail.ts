@@ -29,7 +29,8 @@ export async function notifyChurchAdminsOfReport(orgId: string, reportId: string
     if (emails.length === 0) return;
 
     const branding = await resolveEmailBranding(orgId);
-    await sendMessageReportEmail(emails, new URL("/admin/reports", branding.baseUrl).href, branding);
+    // Keyed on the report, so two overlapping requests for one report send one email.
+    await sendMessageReportEmail(emails, new URL("/admin/reports", branding.baseUrl).href, branding, reportId);
   } catch (error) {
     logError("Failed to email church admins about a message report", error, { ids: { org: orgId, report: reportId } });
   }

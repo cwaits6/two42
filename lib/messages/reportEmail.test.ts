@@ -46,6 +46,7 @@ describe("notifyChurchAdminsOfReport", () => {
       ["admin@example.org"],
       "https://two42.example/admin/reports",
       expect.objectContaining({ orgName: "Church org-1" }),
+      "report-1",
     );
   });
 

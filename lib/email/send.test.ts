@@ -39,6 +39,12 @@ describe("sendEmail", () => {
     expect(second[1]).toEqual(first[1]);
   });
 
+  it("uses the caller's key, so two sends of one email go out once", async () => {
+    const r = resendAnswering(SENT);
+    await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 }, idempotencyKey: "message-report/r1" });
+    expect(r.send.mock.calls[0][1]).toEqual({ idempotencyKey: "message-report/r1" });
+  });
+
   it("gives each email its own key", async () => {
     const r = resendAnswering(SENT, SENT);
     await sendEmail(PAYLOAD, { emails: r.emails, sleep: r.sleep, gate: { until: 0 } });

@@ -247,7 +247,8 @@ ${smallPrint(
 export async function sendMessageReportEmail(
   to: string[],
   reportsLink: string,
-  branding: EmailBranding
+  branding: EmailBranding,
+  reportId: string,
 ) {
   const b = branding;
   const safeLink = sanitizeLink(reportsLink);
@@ -265,7 +266,7 @@ ${paragraph("Open Reports to read it and decide what to do.")}
 ${primaryAction(safeLink, "Open Reports", b.accent)}
 ${smallPrint("You get this email because you&#39;re a church admin.")}`,
     ),
-  }, queueUnder(b));
+  }, { ...queueUnder(b), idempotencyKey: `message-report/${reportId}` });
 
   if (error) {
     logError("Failed to send message report email", error);
