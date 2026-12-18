@@ -184,6 +184,35 @@ export function Conversation({
     if (threadId) conversation.send(text, mentions, { replyTo: threadId, photos });
   }
 
+  // iOS shows one modal from a screen at a time, so over the thread these open from inside its modal.
+  const overlays = (
+    <>
+      <MessageActions
+        message={held}
+        viewerId={viewer.userId}
+        busy={reacting}
+        onReact={async (emoji) => {
+          if (!heldId) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
+          const result = await react(heldId, emoji);
+          if (result.ok) setHeldId(null);
+          return result;
+        }}
+        onReply={() => {
+          if (heldId) openThread(heldId);
+          setHeldId(null);
+        }}
+        onEdit={() => {
+          setThreadId(null);
+          setEditingId(heldId);
+          setHeldId(null);
+        }}
+        onDelete={() => (heldId ? void remove(heldId) : undefined)}
+        onClose={() => setHeldId(null)}
+      />
+      <PhotoViewer uri={photoUri} onClose={() => setPhotoUri(null)} />
+    </>
+  );
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -325,28 +354,6 @@ export function Conversation({
           />
         </View>
       </View>
-      <MessageActions
-        message={held}
-        viewerId={viewer.userId}
-        busy={reacting}
-        onReact={async (emoji) => {
-          if (!heldId) return { ok: false as const, message: "Couldn’t save your reaction. Try again." };
-          const result = await react(heldId, emoji);
-          if (result.ok) setHeldId(null);
-          return result;
-        }}
-        onReply={() => {
-          if (heldId) openThread(heldId);
-          setHeldId(null);
-        }}
-        onEdit={() => {
-          setThreadId(null);
-          setEditingId(heldId);
-          setHeldId(null);
-        }}
-        onDelete={() => (heldId ? void remove(heldId) : undefined)}
-        onClose={() => setHeldId(null)}
-      />
       <ReplyThread
         thread={thread}
         zone={zone}
@@ -357,10 +364,13 @@ export function Conversation({
         onOpenPhoto={setPhotoUri}
         onSend={replyInThread}
         onTyping={() => conversation.typing()}
+        onRetry={retry}
         onLongPress={(message) => setHeldId(message.id)}
         onClose={() => setThreadId(null)}
-      />
-      <PhotoViewer uri={photoUri} onClose={() => setPhotoUri(null)} />
+      >
+        {thread.length > 0 ? overlays : null}
+      </ReplyThread>
+      {thread.length === 0 ? overlays : null}
     </KeyboardAvoidingView>
   );
 }

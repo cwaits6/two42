@@ -453,6 +453,36 @@ describe("replies in a conversation", () => {
     expect(conversation.send).toHaveBeenCalledWith("I can", [], { replyTo: "q", photos: [] });
   });
 
+  it("opens press and hold and full-size photos from inside the conversation shown over the chat", async () => {
+    const { conversation } = open(
+      view({
+        messages: [original, message("x", { text: "Anyone?" }), message("r1", { text: "I can", replyTo: "q", photos: [{ id: "p1", w: 2048, h: 1536 }] })],
+      }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByTestId("message-reply-copy"));
+    // iOS presents one modal from a screen at a time: a sheet opened over the thread must sit inside its modal.
+    let threadModal = screen.getByTestId("reply-thread").parent;
+    while (threadModal && threadModal.type !== "Modal") threadModal = threadModal.parent;
+    expect(threadModal).toBeTruthy();
+    const inThread = within(threadModal!);
+    await fireEvent(inThread.getByTestId("message-bubble-r1"), "longPress");
+    expect(inThread.getByTestId("message-actions")).toBeTruthy();
+    await fireEvent.press(inThread.getByTestId("message-actions-close"));
+    await fireEvent.press(await inThread.findByTestId("message-photo-p1"));
+    expect(inThread.getByTestId("photo-viewer")).toBeTruthy();
+  });
+
+  it("sends a failed reply again from the conversation shown over the chat", async () => {
+    const { conversation } = open(
+      view({ messages: [original, message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q", status: "failed" })] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByText("1 reply"));
+    await fireEvent.press(within(screen.getByTestId("reply-thread")).getByTestId("message-retry-r1"));
+    expect(conversation.retry).toHaveBeenCalledWith("r1");
+  });
+
   it("opens the conversation when a message is swiped right past the reply point", async () => {
     const { conversation } = open(view({ messages: [original] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);

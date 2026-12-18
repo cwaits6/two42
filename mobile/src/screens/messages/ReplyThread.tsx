@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme } from "react-native";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import Animated, { FadeIn, FadeInDown, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -28,8 +28,10 @@ export function ReplyThread({
   onOpenPhoto,
   onSend,
   onTyping,
+  onRetry,
   onLongPress,
   onClose,
+  children,
 }: {
   /** The original first, then its replies; empty keeps the view closed. */
   thread: ChatMessage[];
@@ -41,8 +43,11 @@ export function ReplyThread({
   onOpenPhoto: (uri: string) => void;
   onSend: (text: string, mentions: string[], photos: PickedPhoto[]) => void;
   onTyping: () => void;
+  onRetry: (messageId: string) => void;
   onLongPress: (message: ChatMessage) => void;
   onClose: () => void;
+  /** Sheets opened from the thread: iOS presents them only from inside its modal. */
+  children?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   const dark = useColorScheme() === "dark";
@@ -102,7 +107,7 @@ export function ReplyThread({
                   loadPhoto={loadPhoto}
                   onOpenPhoto={onOpenPhoto}
                   onLongPress={() => onLongPress(message)}
-                  onRetry={() => {}}
+                  onRetry={() => onRetry(message.id)}
                   onReact={() => {}}
                 />
               </Animated.View>
@@ -124,6 +129,7 @@ export function ReplyThread({
           ) : null}
         </View>
       </KeyboardAvoidingView>
+      {children}
     </Modal>
   );
 }

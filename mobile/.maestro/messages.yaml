@@ -115,6 +115,21 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: ".*Count me in.*"
     timeout: 30000
+# Press and hold inside the conversation opens its actions over it.
+- longPressOn: ".*Count me in.*"
+- extendedWaitUntil:
+    visible:
+      id: "message-actions"
+    timeout: 30000
+- assertVisible:
+    id: "message-reply"
+- takeScreenshot: ${SHOT}-7d-reply-thread-actions
+- tapOn:
+    id: "message-actions-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "message-actions"
+    timeout: 30000
 - tapOn:
     id: "reply-thread-close"
 - extendedWaitUntil:
