@@ -33,7 +33,10 @@ on:
   # TestFlight build (called from mobile-testflight.yml), split across five
   # simulator jobs.
   # The second schedule runs only the watch job. GitHub starts this
-  # repository's scheduled runs hours late, so the watch runs often.
+  # repository's scheduled runs 7 to 20 hours late, so the watch runs often
+  # and starts the night's full run itself once the night has begun (06:00
+  # UTC); the first schedule stays as a fallback, and skips its macOS parts
+  # when the night's full run has already started (sim-run-nightly.sh).
   schedule:
     - cron: "17 6 * * *"
     - cron: "41 */4 * * *"
@@ -196,6 +199,33 @@ jobs:
           if [ "$count" = 3 ]; then parts="[1, 2, 3]"; else parts="[0]"; fi
           echo "parts=$parts" >>"$GITHUB_OUTPUT"
 
+  # Whether a late nightly schedule still has a full run to do: the watch
+  # starts the night's run when the schedule has not, and a second full run
+  # the same night would only spend the macOS runners twice.
+  nightly-due:
+    name: Is tonight's full simulator run still due
+    if: github.event.schedule == '17 6 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/scripts
+
+      - name: Look for tonight's full run
+        id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SELF_RUN: ${{ github.run_id }}
+        run: scripts/sim-run-nightly.sh check >>"$GITHUB_OUTPUT"
+
   # Three kinds of run share this job, so the build is written once:
   # - A pull request that changes the app, on every push, or one given the
   #   ios-screenshots label: one standard iPhone and only the flows the
@@ -228,9 +258,10 @@ jobs:
   # count.
   simulator:
     name: ${{ matrix.shard != 0 && (inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('Mobile iOS screenshots on every screen shape, part {0} of 5', matrix.shard) || matrix.shard != 0 && format('Mobile iOS simulator flows, part {0} of 3', matrix.shard) || github.event_name == 'pull_request' && 'Mobile iOS simulator flows' || 'Mobile iOS simulator build for the caches' }}
-    needs: app-changes
+    needs: [app-changes, nightly-due]
     if: >-
-      !cancelled() && github.event.schedule != '41 */4 * * *' && !inputs.watch && (
+      !cancelled() && github.event.schedule != '41 */4 * * *' && !inputs.watch &&
+      (github.event.schedule != '17 6 * * *' || needs.nightly-due.outputs.due == 'true') && (
       (github.event_name != 'pull_request' && github.event_name != 'push') ||
       (github.event_name == 'push' && needs.app-changes.result != 'success') ||
       (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots') ||
@@ -585,7 +616,8 @@ jobs:
   # ended, a missing nightly, and a merged pull request's failed simulator
   # run. Runs on the second schedule and by hand with "watch". These are runs
   # that never complete; a completed run's never-started Mac jobs belong to
-  # mac-job-retry.yml.
+  # mac-job-retry.yml. It also starts the night's full run on main when the
+  # nightly schedule has not, which takes actions: write.
   watch:
     name: Watch the iPhone simulator runs
     if: github.event.schedule == '41 */4 * * *' || inputs.watch
@@ -593,7 +625,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
+      actions: write
       checks: read
       issues: write
       pull-requests: read
@@ -610,3 +642,13 @@ jobs:
           ASSIGNEE: ${{ github.repository_owner }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
         run: scripts/sim-run-watch.sh
+
+      # A dispatched run is a full run: every simulator part, nothing else.
+      - name: Start tonight's full run if the schedule has not
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SELF_RUN: ${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: scripts/sim-run-nightly.sh start

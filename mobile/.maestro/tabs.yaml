@@ -12,10 +12,7 @@ appId: app.two42.mobile
     env:
       EMAIL: henry.mockingham@example.test
 # Home renders slowly on the first launch after an install.
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 60000
+- runFlow: wait-for-home.yaml
 - takeScreenshot: ${SHOT}-1-home
 # Home's sections further down: This week with its reply buttons and the
 # week's birthdays, then what is new in the group.

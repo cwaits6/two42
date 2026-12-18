@@ -58,10 +58,7 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-5-setup-dead
 - runFlow:
     file: sign-in.yaml
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 60000
+- runFlow: wait-for-home.yaml
 - runFlow:
     file: open-link.yaml
     env:

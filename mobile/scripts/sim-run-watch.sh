@@ -7,8 +7,8 @@
 #   NO_MAC_HOURS, or still unfinished after STUCK_HOURS;
 # - a full run that failed, timed out or was cancelled, in case its own
 #   report job never ran;
-# - no scheduled full run created in MISSING_HOURS (GitHub starts this
-#   repository's scheduled runs hours late, or skips one).
+# - no full run, scheduled or started by sim-run-nightly.sh, created in
+#   MISSING_HOURS (the night's start failed, or GitHub skipped both).
 # A run that ends with a Mac job GitHub never gave a runner is not this
 # script's: it completes, so sim-run-retry.sh hears of it, runs the job again
 # and reports it. The findings here are of runs that never complete, or whose
@@ -69,7 +69,7 @@ while IFS=$'\x1f' read -r id event status conclusion created sha branch url; do
 
   if [ -z "$jobs" ]; then
     if [ "$branch" = "$DEFAULT_BRANCH" ] && [ "$status" != completed ] && [ "$age" -ge "$ORPHAN_HOURS" ]; then
-      [ "$event" = schedule ] && [ "$age" -lt "$MISSING_HOURS" ] && full_seen=true
+      [ "$event" != push ] && [ "$age" -lt "$MISSING_HOURS" ] && full_seen=true
       report "run:$id:no-jobs" "The Mobile run at $url ($event, created $created) has been $status for $age hours without a single job. GitHub created the run but never started it; cancel it from the run page (or \`gh run cancel $id\`) and start a full run by hand if one is due."
       found=$((found + 1))
     fi
@@ -78,7 +78,7 @@ while IFS=$'\x1f' read -r id event status conclusion created sha branch url; do
   grep -qF "$WATCH_JOB" <<<"$jobs" && continue
 
   if grep -qF "$FULL_PART" <<<"$jobs"; then
-    [ "$event" = schedule ] && [ "$age" -lt "$MISSING_HOURS" ] && full_seen=true
+    [ "$age" -lt "$MISSING_HOURS" ] && full_seen=true
     if [ "$status" != completed ]; then
       waiting=$(awk -F'\t' -v p="$FULL_PART" 'index($1, p) && $2 == "queued" && $4 == "" { print "- " $1 }' <<<"$jobs")
       if [ -n "$waiting" ] && [ "$age" -ge "$NO_MAC_HOURS" ]; then
@@ -119,7 +119,7 @@ done <<<"$runs"
 
 if ! $full_seen; then
   day=$(jq -rn --argjson t "$now" '$t | strftime("%Y-%m-%d")')
-  report "missing:$day" "No scheduled full simulator run has started on $DEFAULT_BRANCH in the last $MISSING_HOURS hours. GitHub may have skipped the nightly schedule; start a full run by hand from the Actions tab (Mobile, Run workflow)."
+  report "missing:$day" "No full simulator run has started on $DEFAULT_BRANCH in the last $MISSING_HOURS hours, scheduled or started by the watch. Start one by hand from the Actions tab (Mobile, Run workflow) and check the watch job's log for why it did not."
   found=$((found + 1))
 fi
 

@@ -127,7 +127,7 @@ pr_every_group="${every_group% reduce-transparency}"
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
 group_flows="tabs.yaml setup.yaml $(group_field '^(pr|full)$' 4)"
-helper_flows="open-tab.yaml sign-in.yaml $(group_field '^helper$' 3)"
+helper_flows="open-tab.yaml sign-in.yaml wait-for-home.yaml $(group_field '^helper$' 3)"
 
 if $groups_given; then
   $changed_given && fail_usage "--groups and --changed can't be given together"

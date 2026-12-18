@@ -1,0 +1,21 @@
+# Waits for Home after sign-in, by the group chip. On a slow Mac the first
+# Home after a clean install has sometimes not drawn within a minute, though
+# the member is signed in; a relaunch, which keeps the session, draws it. So
+# a first wait that runs out relaunches the app once and waits again.
+appId: app.two42.mobile
+---
+- evalScript: ${output.homeTry = 0}
+- retry:
+    maxRetries: 1
+    commands:
+      - evalScript: ${output.homeTry = output.homeTry + 1}
+      - runFlow:
+          when:
+            true: ${output.homeTry > 1}
+          commands:
+            - launchApp:
+                stopApp: true
+      - extendedWaitUntil:
+          visible:
+            id: "group-chip"
+          timeout: 60000

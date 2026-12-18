@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks sim-run-report.sh, sim-run-watch.sh, sim-run-gate.sh and
-# sim-run-retry.sh against a
+# Checks sim-run-report.sh, sim-run-watch.sh, sim-run-gate.sh,
+# sim-run-retry.sh and sim-run-nightly.sh against a
 # stand-in gh that answers from made-up API replies and records every write
 # instead of making it, so nothing reaches GitHub.
 # Usage: sim-run.test.sh
@@ -463,9 +463,15 @@ fresh watch-missing
 } | runs
 jobs 70 "$WATCH_JOB" completed success r1 "$(part "" 5)" completed skipped ""
 jobs 71 "$(part 1 1)" completed success r1 "$WATCH_JOB" completed skipped ""
-jobs 72 "$(part 1 1)" completed success r1
+jobs 72 "$WATCH_JOB" completed success r1
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
-check "no scheduled full run in 36 hours is reported" 1 "$(grep -c 'No scheduled full simulator run' "$FIX/writes" || true)"
+check "no full run in 36 hours is reported" 1 "$(grep -c 'No full simulator run' "$FIX/writes" || true)"
+
+fresh watch-dispatched
+run_json 73 workflow_dispatch completed success 2026-12-08T08:41:00Z | runs
+jobs 73 "$(part 1 1)" completed success r1
+"$HERE/sim-run-watch.sh" >/dev/null 2>&1
+check "a full run the watch started counts as the night's" 0 "$(grep -c 'No full simulator run' "$FIX/writes" || true)"
 
 fresh watch-branch
 {
@@ -500,6 +506,62 @@ jobs 90
 out=$(DRY_RUN=1 "$HERE/sim-run-watch.sh" 2>/dev/null)
 check "a dry watch writes nothing" 0 "$(writes)"
 check "a dry watch prints what it would file" 1 "$(grep -c '^would run: gh issue create' <<<"$out" || true)"
+
+# --- sim-run-nightly.sh ---
+# NOW is 2026-12-08T20:00Z, so the night began at 2026-12-08T06:00Z.
+nightly() { "$HERE/sim-run-nightly.sh" "$@" 2>/dev/null; }
+dispatches() { grep -c 'workflows/mobile.yml/dispatches' "$FIX/writes" || true; }
+
+fresh nightly-due
+{
+  run_json 80 schedule completed success 2026-12-07T06:30:00Z
+  run_json 81 schedule completed success 2026-12-08T16:41:00Z
+} | runs
+jobs 80 "$(part 1 5)" completed success r1
+jobs 81 "$WATCH_JOB" completed success r1 "$(part "" 5)" completed skipped ""
+check "with only last night's run, tonight's is due" "due=true" "$(nightly check)"
+nightly start >/dev/null
+check "start asks GitHub for one full run on main" 1 "$(dispatches)"
+check "the run is asked for on main" 1 "$(grep -c 'ref=main' "$FIX/writes" || true)"
+
+fresh nightly-done
+run_json 82 workflow_dispatch completed failure 2026-12-08T08:41:00Z | runs
+jobs 82 "$(part 1 5)" completed failure r1
+check "a full run already started tonight, even a failed one, is enough" "due=false" "$(nightly check)"
+nightly start >/dev/null
+check "start asks for nothing when tonight's run has started" 0 "$(dispatches)"
+
+fresh nightly-running
+run_json 83 schedule in_progress "" 2026-12-07T22:00:00Z | runs
+jobs 83 "$(part 1 5)" in_progress "" r1
+check "a full run still going from yesterday holds tonight's back" "due=false" "$(nightly check)"
+
+fresh nightly-queued
+{
+  run_json 84 workflow_dispatch queued "" 2026-12-08T19:41:00Z
+  run_json 85 schedule in_progress "" 2026-12-08T19:59:00Z
+} | runs
+jobs 84
+jobs 85 "Is tonight's full simulator run still due" in_progress "" r1
+check "a run with no jobs yet may be a full run, so none is started" "due=false" "$(SELF_RUN=85 nightly check)"
+
+fresh nightly-self
+run_json 86 schedule in_progress "" 2026-12-08T19:59:00Z | runs
+jobs 86 "Is tonight's full simulator run still due" in_progress "" r1
+check "the late schedule's own run does not count as tonight's" "due=true" "$(SELF_RUN=86 nightly check)"
+
+fresh nightly-before-night
+run_json 87 schedule completed success 2026-12-08T07:00:00Z | runs
+jobs 87 "$(part 1 5)" completed success r1
+check "before 06:00 the night still counts from the day before" "due=false" "$(NOW=$(jq -n '"2026-12-09T02:00:00Z" | fromdateiso8601') nightly check)"
+check "after 06:00 that run is last night's" "due=true" "$(NOW=$(jq -n '"2026-12-09T08:41:00Z" | fromdateiso8601') nightly check)"
+
+fresh nightly-dry
+run_json 88 schedule completed success 2026-12-07T06:30:00Z | runs
+jobs 88 "$(part 1 5)" completed success r1
+out=$(DRY_RUN=1 nightly start)
+check "a dry start writes nothing" 0 "$(writes)"
+check "a dry start prints the request it would make" 1 "$(grep -c '^would run: gh api -X POST .*mobile.yml/dispatches' <<<"$out" || true)"
 
 # --- sim-run-gate.sh ---
 

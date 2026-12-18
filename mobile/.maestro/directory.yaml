@@ -9,10 +9,7 @@ appId: app.two42.mobile
     file: sign-in.yaml
     env:
       EMAIL: henry.mockingham@example.test
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 60000
+- runFlow: wait-for-home.yaml
 - runFlow:
     file: open-tab.yaml
     env:
