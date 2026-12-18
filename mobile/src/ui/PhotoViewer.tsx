@@ -182,8 +182,8 @@ function Viewer({ photos, startIndex, onClose }: { photos: ViewerPhoto[]; startI
     <GestureHandlerRootView style={styles.fill}>
       <View style={styles.fill} accessibilityViewIsModal onAccessibilityEscape={onClose} testID="photo-viewer">
         <StatusBar style="light" />
-        {/* Keyed so each photo starts at rest, not at the last one's zoom. */}
-        <ZoomablePhoto key={index} photo={photos[index]} onDismiss={onClose} />
+        {/* Keyed so each photo starts at rest, not at the last one's zoom, also when another takes its place in the list. */}
+        <ZoomablePhoto key={`${index}:${photos[index].stored}`} photo={photos[index]} onDismiss={onClose} />
         <View style={[styles.top, { top: insets.top + space.sm, right: insets.right + space.lg }]}>
           <Control icon="close" label="Close" onPress={onClose} testID="photo-viewer-close" />
         </View>

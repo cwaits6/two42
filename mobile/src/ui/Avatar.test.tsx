@@ -57,6 +57,17 @@ describe("Avatar with a name to view", () => {
     expect(screen.queryByLabelText("Photo of Henry Mockingham")).toBeNull();
   });
 
+  it("stays closed when a photo that went away while open comes back", async () => {
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    const { rerender } = await render(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    await fireEvent.press(screen.getByRole("button", { name: "View photo of Henry Mockingham" }));
+    await rerender(<Avatar initials="HM" photo={null} viewName="Henry Mockingham" />);
+    expect(screen.queryByLabelText("Photo of Henry Mockingham")).toBeNull();
+    await rerender(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    expect(screen.getByRole("button", { name: "View photo of Henry Mockingham" })).toBeTruthy();
+    expect(screen.queryByLabelText("Photo of Henry Mockingham")).toBeNull();
+  });
+
   it("is no button for a person with initials only", async () => {
     link.mockReturnValue(null);
     await render(<Avatar initials="HM" photo={null} viewName="Henry Mockingham" />);
@@ -112,6 +123,18 @@ describe("HouseholdPhoto", () => {
     expect(screen.getByLabelText("Photo of Mockingham household")).toBeTruthy();
     expect(link).toHaveBeenLastCalledWith(FAMILY);
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+  });
+
+  it("stays closed when a photo that went away while open comes back", async () => {
+    link.mockReturnValue("https://signed/photo.jpg?token=t");
+    const { rerender } = await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    await act(async () => fireEvent(screen.getByTestId("household-photo", HIDDEN), "load", { nativeEvent: { source: {} } }));
+    await fireEvent.press(screen.getByRole("button", { name: "View photo of Mockingham household" }));
+    await rerender(<HouseholdPhoto photo={null} familyName="Mockingham" />);
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+    await rerender(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    expect(screen.getByTestId("household-photo", HIDDEN)).toBeTruthy();
     expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
   });
 

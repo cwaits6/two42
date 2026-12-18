@@ -59,7 +59,11 @@ export function Avatar({
       ) : null}
     </View>
   );
-  if (!viewName || !photo || !link || failed === link) return circle;
+  if (!viewName || !photo || !link || failed === link) {
+    // Ends the viewing, or the photo's return would open the viewer with no press.
+    if (viewing) setViewing(false);
+    return circle;
+  }
   return (
     <>
       <Pressable
@@ -92,7 +96,11 @@ export function HouseholdPhoto({ photo, familyName }: { photo: string | null | u
   const [failed, setFailed] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
-  if (!photo || !link || failed === link) return null;
+  if (!photo || !link || failed === link) {
+    // Ends the viewing, or the photo's return would open the viewer with no press.
+    if (viewing) setViewing(false);
+    return null;
+  }
   const shown = loaded === link;
   const name = `${familyName} household`;
   return (
