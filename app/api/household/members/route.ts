@@ -4,6 +4,7 @@ import { memberNames } from "@/lib/nameField";
 import { parseGraduationYear } from "@/lib/grade";
 import { isMemberRole } from "@/lib/roles";
 import { logError } from "@/lib/log";
+import { canChangeHousehold } from "@/lib/household";
 
 async function getMemberContext(supabase: Awaited<ReturnType<typeof createClient>>) {
   const {
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
   const ctx = await getMemberContext(supabase);
   if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  if (!["primary", "spouse"].includes(ctx.profile.relationship ?? "")) {
+  if (!canChangeHousehold(ctx.profile)) {
     return NextResponse.json(
       { error: "Only the household primary or spouse can add family members." },
       { status: 403 },

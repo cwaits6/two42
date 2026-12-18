@@ -35,6 +35,7 @@ async function mount(
   family = FAMILY,
   householdProfiles: Profile[] = [],
   records: { householdRecords?: Record<string, ProfileRecords>; householdDetailRecords?: ProfileRecords | null } = {},
+  me: Profile = ME,
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -42,7 +43,7 @@ async function mount(
   await act(async () => {
     root.render(
       createElement(HouseholdClient, {
-        currentProfile: ME,
+        currentProfile: me,
         family,
         initialFamilyMembers: [],
         householdProfiles,
@@ -298,5 +299,52 @@ describe("details from the church's records", () => {
       household_id: "f1",
     });
     expect(field("address_line1").value).toBe("505 Example Drive");
+  });
+});
+
+describe("household details for someone who can't change them", () => {
+  const CHILD = { ...ME, relationship: "child" } as Profile;
+  const spouse = { id: "sp", first_name: "Obi", last_name: "Okafor", relationship: "spouse", phone_mobile: "+15125550105" } as Profile;
+  const HOME = { ...FAMILY, address_line1: "12 Elm St", city: "Austin", phone_home: "+15125550100" } as FamilyUnit;
+
+  it("shows the details as text, with no form, fields or Save", async () => {
+    await mount(HOME, [spouse], {}, CHILD);
+
+    expect(document.querySelector("form")).toBeNull();
+    for (const id of ["family_name", "address_line1", "state", "postal_code", "phone_home", "phone_choice", "anniversary_month"]) {
+      expect(field(id)).toBeNull();
+    }
+    const text = document.body.textContent ?? "";
+    expect(text).not.toContain("Save household");
+    expect(text).not.toContain("Use your church's value");
+    expect(text).toContain("Okafor");
+    expect(text).toContain("12 Elm St");
+    expect(text).toContain("Austin, TX 78701");
+    expect(text).toContain("(512) 555-0100");
+    expect(text).toContain("Shared home phone");
+    expect(text).toContain("October 3, 2009");
+  });
+
+  it("shows a spouse's mobile as the household phone, with their name", async () => {
+    await mount({ ...HOME, phone_profile_id: "sp" }, [spouse], {}, CHILD);
+
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("(512) 555-0105");
+    expect(text).toContain("Obi's mobile");
+    expect(text).not.toContain("(512) 555-0100");
+  });
+
+  it("says None for a detail the household hasn't filled in", async () => {
+    await mount({ id: "f1", family_name: "Okafor" } as FamilyUnit, [], {}, CHILD);
+
+    const values = [...document.querySelectorAll("dd")].map((dd) => dd.textContent);
+    expect(values).toEqual(["Okafor", "None", "None", "None"]);
+  });
+
+  it("keeps the form and Save for a spouse", async () => {
+    await mount(HOME, [], {}, { ...ME, relationship: "spouse" } as Profile);
+
+    expect(document.querySelector("form")).not.toBeNull();
+    expect(document.body.textContent).toContain("Save household");
   });
 });

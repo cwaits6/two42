@@ -88,7 +88,7 @@ export default async function ProfilePage() {
             .returns<ProfileColumns[]>()
         : supabase
             .from("profiles")
-            .select("id, first_name, last_name, preferred_name, suffix, relationship, role, avatar_url")
+            .select("id, first_name, last_name, preferred_name, suffix, relationship, role, avatar_url, phone_mobile")
             .eq("family_id", profile.family_id)
             .neq("id", user.id)
             .order("first_name")
