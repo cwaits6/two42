@@ -466,7 +466,9 @@ export const nodePhotoCrypto: PhotoCrypto = {
   },
   async open(sealed, key) {
     const bytes = Buffer.from(sealed);
-    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), bytes.subarray(0, 12));
+    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), bytes.subarray(0, 12), {
+      authTagLength: 16,
+    });
     decipher.setAuthTag(bytes.subarray(bytes.length - 16));
     return new Uint8Array(Buffer.concat([decipher.update(bytes.subarray(12, bytes.length - 16)), decipher.final()]));
   },
