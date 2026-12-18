@@ -27,7 +27,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 
-const { removeAvatarObjects, removeMessagePhotoObjects, REMOVE_BATCH } = await import("./delete");
+const { removeAvatarObjects, removeMessagePhotoObjects, removeReportPhotoObjects, REMOVE_BATCH } = await import("./delete");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const ORG = "a0000000-0000-4000-8000-000000000001";
@@ -174,5 +174,33 @@ describe("removeMessagePhotoObjects", () => {
     expect(loggedLines(logged).map(({ what }) => what)).toEqual([
       "removeStoredObjects: pending rows not cleared",
     ]);
+  });
+});
+
+describe("removeReportPhotoObjects", () => {
+  const REPORT = "e0000000-0000-4000-8000-000000000005";
+
+  it("removes this org's report photos from the report-photos bucket and clears their pending rows", async () => {
+    const keys = [`${ORG}/reports/${REPORT}/0.jpg`, `${ORG}/reports/${REPORT}/1.jpg`];
+    expect(await removeReportPhotoObjects(ORG, keys)).toEqual([]);
+    expect(from).toHaveBeenCalledWith("report-photos");
+    expect(remove).toHaveBeenCalledWith(keys);
+    expect(cleared).toEqual([
+      {
+        filters: [["table", "storage_cleanup_pending"], ["org_id", ORG], ["bucket", "report-photos"], ["in", "object_key"]],
+        keys,
+      },
+    ]);
+  });
+
+  it("refuses a key under another org, of another kind, or with no org", async () => {
+    const ours = `${ORG}/reports/${REPORT}/0.jpg`;
+    const refused = [
+      `${OTHER}/reports/${REPORT}/0.jpg`,
+      `${ORG}/messages/${REPORT}/0.jpg`,
+      `reports/${REPORT}/0.jpg`,
+    ];
+    expect(await removeReportPhotoObjects(ORG, [...refused, ours])).toEqual(refused);
+    expect(remove).toHaveBeenCalledWith([ours]);
   });
 });

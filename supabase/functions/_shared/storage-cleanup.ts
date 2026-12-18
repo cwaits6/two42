@@ -1,10 +1,10 @@
 // Removes the stored files storage_cleanup_pending lists, one church at a time.
-// delete_person() and the trigger that runs when a conversation is deleted
-// write a row for each file nobody can use any more, in the same transaction,
-// and a row goes only once Storage confirms
-// its file removed. The job runs on the service key, so the org_id predicate on
-// each chain is the tenant boundary, bound to an id from listSweepOrgs(), and
-// a key outside that church's messages/ prefix is never sent to Storage.
+// delete_person() and the triggers that run when a conversation or a report is
+// deleted write a row for each file nobody can use any more, in the same
+// transaction, and a row goes only once Storage confirms its file removed. The
+// job runs on the service key, so the org_id predicate on each chain is the
+// tenant boundary, bound to an id from listSweepOrgs(), and a key outside that
+// church's prefix for its bucket is never sent to Storage.
 //
 // Deliberately free of any @supabase/supabase-js import so it can be unit
 // tested offline against the structural types below.
@@ -14,8 +14,15 @@ import { logError, logInfo, stepOf } from "./log.ts";
 
 /** Storage removes at most this many keys in one call. */
 export const REMOVE_BATCH = 1000;
-/** Batches one church gets per run, so a backlog can't take the whole run. */
+/** Batches one church gets per bucket per run, so a backlog can't take the whole run. */
 export const MAX_BATCHES = 10;
+/** Each bucket the sweep empties, and the kind every key in it has after the church's id. */
+export const SWEPT_BUCKETS = [
+  { bucket: "message-photos", kind: "messages" },
+  { bucket: "report-photos", kind: "reports" },
+] as const;
+
+export type SweptBucket = (typeof SWEPT_BUCKETS)[number]["bucket"];
 /** Keys per delete of pending rows: they travel in the query string. */
 const CLEAR_BATCH = 100;
 
@@ -43,7 +50,7 @@ export interface StorageCleanupClient {
     args: { _org_id: string },
   ): PromiseLike<{ data: number | null; error: QueryError }>;
   storage: {
-    from(bucket: "message-photos"): {
+    from(bucket: SweptBucket): {
       remove(keys: string[]): PromiseLike<{ data: Array<{ name: string }> | null; error: QueryError }>;
     };
   };
@@ -98,23 +105,25 @@ export async function sweepOrgStorage(client: StorageCleanupClient, orgId: strin
   }
   result.settled = settled.data;
 
-  const prefix = `${orgId}/messages/`;
-  for (let batch = 0; batch < MAX_BATCHES; batch++) {
-    if (!(await sweepBatch())) break;
+  for (const { bucket, kind } of SWEPT_BUCKETS) {
+    const prefix = `${orgId}/${kind}/`;
+    for (let batch = 0; batch < MAX_BATCHES; batch++) {
+      if (!(await sweepBatch(bucket, prefix))) break;
+    }
   }
   return result;
 
-  /** One batch; false once there is nothing more this run can do. */
-  async function sweepBatch(): Promise<boolean> {
+  /** One batch of one bucket; false once there is nothing more this run can do there. */
+  async function sweepBatch(bucket: SweptBucket, prefix: string): Promise<boolean> {
     const { data, error } = await client
       .from("storage_cleanup_pending")
       .select("object_key")
       .eq("org_id", orgId)
-      .eq("bucket", "message-photos")
+      .eq("bucket", bucket)
       .order("created_at")
       .limit(REMOVE_BATCH);
     if (error) {
-      fail("storage_cleanup_pending read", error);
+      fail(`${bucket} pending read`, error);
       return false;
     }
     const keys = (data ?? []).map((row) => row.object_key);
@@ -122,14 +131,14 @@ export async function sweepOrgStorage(client: StorageCleanupClient, orgId: strin
 
     const allowed = keys.filter((key) => key.startsWith(prefix));
     if (allowed.length < keys.length) {
-      fail("storage_cleanup_pending read", { message: `${keys.length - allowed.length} keys outside the church's prefix` });
+      fail(`${bucket} pending read`, { message: `${keys.length - allowed.length} keys outside the church's prefix` });
     }
     if (allowed.length === 0) return false;
 
     // org-anchor: storage objects carry no org_id; every key was checked against orgId's prefix above.
-    const removal = await client.storage.from("message-photos").remove(allowed);
+    const removal = await client.storage.from(bucket).remove(allowed);
     if (removal.error) {
-      fail("message-photos remove", removal.error);
+      fail(`${bucket} remove`, removal.error);
       return false;
     }
     const asked = new Set(allowed);
@@ -141,10 +150,10 @@ export async function sweepOrgStorage(client: StorageCleanupClient, orgId: strin
         .from("storage_cleanup_pending")
         .delete({ count: "exact" })
         .eq("org_id", orgId)
-        .eq("bucket", "message-photos")
+        .eq("bucket", bucket)
         .in("object_key", part);
       if (cleared.error) {
-        fail("storage_cleanup_pending delete", cleared.error);
+        fail(`${bucket} pending delete`, cleared.error);
         return false;
       }
     }

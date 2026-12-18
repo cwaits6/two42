@@ -1,8 +1,9 @@
 # Signs in to the demo build as EMAIL and works through Messages: the list of
 # every conversation, a direct message opened at its first unread message, a
 # message sent, one that fails and is sent again, a reaction from press and
-# hold, a chat with a deleted member, its replies, swipes and a photo sent and
-# opened full size, and its details, New message for a chat,
+# hold, a chat with a deleted member, a message a church admin removed, its
+# replies, swipes and a photo sent and opened full size, and its details, New
+# message for a chat,
 # the same list after a group switch, and Message on a Directory entry.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
@@ -91,6 +92,8 @@ appId: app.two42.mobile
     direction: UP
     timeout: 30000
 - assertVisible: ".*Deleted member.*"
+# A message a church admin removed keeps its place, with no text.
+- assertVisible: ".*Removed by the church.*"
 - takeScreenshot: ${SHOT}-7-chat
 # Replies: a faint copy of a question answered after other messages came between, and N replies on it.
 - assertVisible:

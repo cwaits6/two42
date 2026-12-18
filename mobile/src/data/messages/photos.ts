@@ -150,6 +150,11 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
       await folder.prepare(dir(conversationId));
       if (!wanted()) return null;
       await disk.write(uri, plain);
+      // A drop or forget during the write ran its removal before the file existed.
+      if (!wanted()) {
+        await disk.remove(uri).catch(() => undefined);
+        return null;
+      }
       return uri;
     },
 

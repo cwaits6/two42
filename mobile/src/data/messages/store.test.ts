@@ -1,7 +1,9 @@
+import type { Body } from "./content";
 import { createMessageFiles, memoryFolder } from "./files";
 import {
   addOwn,
   applyBody,
+  applyRemovals,
   emptyConversation,
   firstUnreadId,
   markAllRead,
@@ -127,6 +129,88 @@ describe("the messages a phone keeps", () => {
     expect(setStatus(file, id(9), "failed")).toBe(true);
     expect(unsent(file)).toEqual([]);
     expect(setStatus(file, id(2), "failed")).toBe(false);
+  });
+});
+
+describe("a message a church admin removed", () => {
+  it("loses its text, mentions and reactions, and stops counting as unread", () => {
+    const file = withMessages();
+    applyBody(file, { id: id(4), sender: ME, at: at(4), seq: 7 }, { k: "reaction", target: id(3), emoji: "👍", on: true });
+    expect(unreadCount(file, ME)).toBe(2);
+
+    expect(applyRemovals(file, [id(3)])).toBe(true);
+    expect(file.messages[2]).toMatchObject({ text: "", mentions: [], reactions: {}, removedByChurch: true, deleted: false });
+    expect(toChatMessage(file.messages[2], ME, () => "Ben")).toMatchObject({ text: "", removedByChurch: true, reactions: [] });
+    expect(toChatMessage(file.messages[0], ME, () => "Ben").removedByChurch).toBe(false);
+    expect(unreadCount(file, ME)).toBe(1);
+    expect(applyRemovals(file, [id(3)])).toBe(false);
+  });
+
+  it("takes no edit, delete or reaction afterwards, from its sender or anyone", () => {
+    const file = withMessages();
+    applyRemovals(file, [id(1)]);
+    expect(applyBody(file, { id: id(5), sender: BEN, at: at(5), seq: 7 }, { k: "edit", target: id(1), text: "Back again", mentions: [] })).toBe(false);
+    expect(applyBody(file, { id: id(6), sender: BEN, at: at(5), seq: 8 }, { k: "delete", target: id(1) })).toBe(false);
+    expect(applyBody(file, { id: id(7), sender: ME, at: at(5), seq: 9 }, { k: "reaction", target: id(1), emoji: "👍", on: true })).toBe(false);
+    expect(file.messages[0]).toMatchObject({ text: "", edited: false, deleted: false, reactions: {}, removedByChurch: true });
+  });
+
+  it("is hidden when it reaches this phone after the removal did", () => {
+    const file = emptyConversation("direct", at(0));
+    expect(applyRemovals(file, [id(1)])).toBe(false);
+    applyBody(file, { id: id(1), sender: BEN, at: at(1), seq: 3 }, { k: "text", text: "One", mentions: [ME] });
+    expect(file.messages[0]).toMatchObject({ text: "", mentions: [], removedByChurch: true });
+  });
+
+  it("loses its photos, and lists this phone's copies to remove, whichever of the message and the removal arrives first", () => {
+    const photo = (n: number) => ({ path: `org/messages/${CONVERSATION}/${id(n)}`, key: "a2V5", w: 10, h: 10 });
+    const first = withMessages();
+    applyBody(first, { id: id(4), sender: BEN, at: at(4), seq: 7 }, { k: "text", text: "Dinner", mentions: [], photos: [photo(20), photo(21)] });
+    expect(first.messages[3].photos).toHaveLength(2);
+    expect(applyRemovals(first, [id(4)])).toBe(true);
+    expect(first.messages[3]).toMatchObject({ text: "", removedByChurch: true });
+    expect(first.messages[3].photos).toBeUndefined();
+    expect(first.dropped).toEqual([id(20), id(21)]);
+    expect(toChatMessage(first.messages[3], ME, () => "Ben").photos).toEqual([]);
+
+    const later = withMessages();
+    applyRemovals(later, [id(4)]);
+    applyBody(later, { id: id(4), sender: BEN, at: at(4), seq: 7 }, { k: "text", text: "Dinner", mentions: [], replyTo: id(1), photos: [photo(20)] });
+    expect(later.messages[3]).toMatchObject({ text: "", removedByChurch: true, replyTo: id(1) });
+    expect(later.messages[3].photos).toBeUndefined();
+    expect(later.dropped).toEqual([id(20)]);
+  });
+
+  it("is never made by anything a person's phone sends", () => {
+    const bodies: Body[] = [
+      { k: "text", text: "Removed by the church", mentions: [] },
+      { k: "edit", target: id(1), text: "", mentions: [] },
+      { k: "delete", target: id(1) },
+      { k: "reaction", target: id(1), emoji: "removedByChurch", on: true },
+      { k: "seen", target: id(1) },
+      { k: "name", name: "Removed by the church" },
+      { k: "typing" },
+    ];
+    for (const sender of [BEN, ME]) {
+      const file = withMessages();
+      bodies.forEach((body, n) => applyBody(file, { id: id(20 + n), sender, at: at(5), seq: 10 + n }, body));
+      expect(file.removed).toEqual([]);
+      expect(file.messages.some((m) => m.removedByChurch)).toBe(false);
+    }
+  });
+
+  it("stays removed in the saved file, and a file saved before removals existed still reads", () => {
+    const file = withMessages();
+    applyRemovals(file, [id(2), id(8)]);
+    const read = parseConversation(JSON.stringify(file))!;
+    expect(read.removed).toEqual([id(2), id(8)]);
+    expect(read.messages[1].removedByChurch).toBe(true);
+
+    const { removed: _removed, ...before } = withMessages();
+    const old = parseConversation(JSON.stringify(before))!;
+    expect(old.removed).toEqual([]);
+    expect(old.messages.map((m) => m.text)).toEqual(["One", "Two", "Three"]);
+    expect(parseConversation(JSON.stringify({ ...before, removed: [id(1), 7, null] }))!.removed).toEqual([id(1)]);
   });
 });
 

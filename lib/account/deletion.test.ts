@@ -223,6 +223,20 @@ describe("deletePerson: photos, after the transaction", () => {
     ]);
   });
 
+  it("removes the photos sent with their reports from the report-photos bucket", async () => {
+    const { log, state } = setup();
+    const reportKeys = [`${ORG}/reports/r1/0.jpg`, `${ORG}/reports/r2/0.jpg`];
+    state.rpcResult = { ...DELETED, report_photo_keys: reportKeys };
+    expect(await deletePerson(ORG, "ada")).toEqual({ outcome: "deleted", photosNotRemoved: 0 });
+    expect(log.removedObjects).toEqual(reportKeys.map((k) => `report-photos/${k}`));
+  });
+
+  it("counts a report photo under another org as left behind", async () => {
+    const { state } = setup();
+    state.rpcResult = { ...DELETED, report_photo_keys: [`${OTHER_ORG}/reports/r1/0.jpg`, `${ORG}/messages/c1/a.jpg`] };
+    expect(await deletePerson(ORG, "ada")).toEqual({ outcome: "deleted", photosNotRemoved: 2 });
+  });
+
   it("counts a message photo left behind, and one under another org", async () => {
     const { state } = setup();
     const messageKeys = [`${ORG}/messages/c1/a.jpg`, `${OTHER_ORG}/messages/c1/b.jpg`];

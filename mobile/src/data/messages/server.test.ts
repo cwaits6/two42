@@ -103,6 +103,38 @@ describe("the Messages server calls", () => {
     await expect(createMessagesServer(cut.client).conversationDevices(CONVERSATION)).resolves.toBeNull();
   });
 
+  it("reads the messages a church admin removed, by conversation, scoped to the viewer's org", async () => {
+    const other = "c0000000-0000-4000-8000-000000000002";
+    const { client, statements } = pagingClient(() =>
+      ok([
+        { conversation_id: CONVERSATION, message_id: "m1" },
+        { conversation_id: other, message_id: "m2" },
+        { conversation_id: CONVERSATION, message_id: "m3" },
+      ]),
+    );
+    const s = createMessagesServer(client);
+    await expect(s.removals(ORG, [CONVERSATION, other])).resolves.toEqual(
+      new Map([
+        [CONVERSATION, ["m1", "m3"]],
+        [other, ["m2"]],
+      ]),
+    );
+    expect(statements[0]).toMatchObject({ table: "message_removals", columns: "conversation_id, message_id" });
+    for (const statement of statements) {
+      expect(has(statement, "eq", "org_id", ORG)).toBe(true);
+      expect(has(statement, "in", "conversation_id", [CONVERSATION, other])).toBe(true);
+      expect(has(statement, "order", "message_id")).toBe(true);
+    }
+    const asked = statements.length;
+    await expect(s.removals(ORG, [])).resolves.toEqual(new Map());
+    expect(statements).toHaveLength(asked);
+  });
+
+  it("says it couldn't read the removed messages, so nothing is taken as not removed", async () => {
+    await expect(server(() => failed()).server.removals(ORG, [CONVERSATION])).resolves.toBeNull();
+    expect((logWarn as jest.Mock).mock.calls[0][2]).toEqual({ route: "/g/[groupId]/messages", step: "message_removals" });
+  });
+
   it("finds which conversations have queued changes in one read, scoped to the viewer's org", async () => {
     const other = "c0000000-0000-4000-8000-000000000002";
     const { server: s, statements } = server(() => ok([{ conversation_id: CONVERSATION }, { conversation_id: CONVERSATION }]));

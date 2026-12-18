@@ -205,6 +205,8 @@ type Conversation = {
   epoch: number;
   rows: (ServerRow & { recipient: string | null })[];
   pending: PendingChange[];
+  /** The messages a church admin removed. */
+  removed: string[];
 };
 
 /** One church's Messages tables, shared by every phone in a test. */
@@ -257,13 +259,13 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         const existing = [...conversations.values()].find((c) => c.kind === "direct" && c.members.has(other) && c.members.has(profileId));
         if (existing) return existing.id;
         const id = newId();
-        conversations.set(id, { id, kind: "direct", createdBy: profileId, members: new Set([profileId, other]), epoch: 0, rows: [], pending: [] });
+        conversations.set(id, { id, kind: "direct", createdBy: profileId, members: new Set([profileId, other]), epoch: 0, rows: [], pending: [], removed: [] });
         return id;
       },
       async startChat(memberIds) {
         if (!online.value) return null;
         const id = newId();
-        conversations.set(id, { id, kind: "chat", createdBy: profileId, members: new Set([profileId, ...memberIds]), epoch: 0, rows: [], pending: [] });
+        conversations.set(id, { id, kind: "chat", createdBy: profileId, members: new Set([profileId, ...memberIds]), epoch: 0, rows: [], pending: [], removed: [] });
         return id;
       },
       async leave(id) {
@@ -389,6 +391,15 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         calls.push("pending_in");
         return new Set(ids.filter((id) => (conversations.get(id)?.pending.length ?? 0) > 0));
       },
+      async removals(_org, ids) {
+        if (!online.value) return null;
+        const found = new Map<string, string[]>();
+        for (const id of ids) {
+          const c = conversations.get(id);
+          if (mine(c) && c.removed.length > 0) found.set(id, [...c.removed]);
+        }
+        return found;
+      },
       async conversationDevices(id) {
         const c = conversations.get(id);
         if (!online.value) return null;
@@ -425,6 +436,12 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     return { server, online, loseNextAnswer, hold, signedInAs };
   }
 
+  /** What the server does when a church admin removes a message: lists it, and tells each reader. */
+  const churchRemoves = (conversationId: string, messageId: string, told = true) => {
+    const c = conversations.get(conversationId)!;
+    c.removed.push(messageId);
+    if (told) tell(c);
+  };
   /** The message-photos bucket: each file's bytes and who uploaded it. */
   const bucket = new Map<string, { bytes: Uint8Array; owner: string }>();
 
@@ -452,7 +469,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     };
   }
 
-  return { conversations, devices, topics, calls, people, bucket, serverFor, storageFor, deleteAccount: (id: string) => delete people[id] };
+  return { conversations, devices, topics, calls, people, bucket, serverFor, storageFor, churchRemoves, deleteAccount: (id: string) => delete people[id] };
 }
 
 /** AES-256-GCM through node's crypto, standing in for expo-crypto: nonce, ciphertext and tag together. */

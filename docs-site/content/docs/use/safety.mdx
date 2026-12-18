@@ -5,6 +5,7 @@ sources:
   - "app/api/messages/reports/**"
   - "app/api/messages/blocks/**"
   - "lib/messages/reports.ts"
+  - "app/api/admin/reports/**"
 ---
 
 Reporting a message and blocking a person are coming to [Messages](/docs/use/messages) in the iPhone app. This page says what each will do.
@@ -13,13 +14,21 @@ Reporting a message and blocking a person are coming to [Messages](/docs/use/mes
 
 Reporting a message tells your church admins about it.
 
-Messages are end-to-end encrypted, so your church admins can't read them. The server still sees who is in a conversation and when each message was sent, never what it says. When you report a message, your phone sends a readable copy of that one message with your report, and you can add a note. Church admins see only that copy, who sent it and that you reported it. They never see the rest of the conversation. In a group's chat, that group's leaders can see the report too.
+Messages are end-to-end encrypted, so your church admins can't read them. The server still sees who is in a conversation and when each message was sent, never what it says. When you report a message, your phone sends readable copies with your report: that message, its photos, and up to five earlier messages from the same conversation. You can add a note. Church admins see only those copies, who sent each message and that you reported it. They never see the rest of the conversation. In a group's chat, that group's leaders can see the report too.
 
 - You can report a message someone else sent, not your own.
 - Reporting the same message again doesn't send a second report.
 - The person who sent it isn't told.
 
 Church admins get an email that a message was reported, and read it in **Reports** on the web. See [Reports](/docs/administer/reports).
+
+If your account is deleted, your reports stay with no name on them, and the photos and earlier messages you sent with them are deleted.
+
+## Removed by the church
+
+A church admin can delete a message that was reported. Everyone in the conversation then sees "Removed by the church" where the message was. Its text, photos and reactions are gone from your phone, and it can't be brought back.
+
+Only a church admin can do this, and only for a reported message. Your phone hides a message this way only when the server says a church admin removed it.
 
 ## Block someone
 

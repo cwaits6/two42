@@ -9,6 +9,8 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 
 const MESSAGE = "8c0f5b3e-6f0a-4a5e-9d7b-2f1c3a4b5c6d";
+const EARLIER_A = "1a0f5b3e-6f0a-4a5e-9d7b-2f1c3a4b5c6d";
+const EARLIER_B = "2b0f5b3e-6f0a-4a5e-9d7b-2f1c3a4b5c6d";
 let user: { id: string } | null;
 let earlier: { data: { id: string } | null; error: { message: string } | null };
 let rpcResult: { data: string | null; error: { code: string; message: string } | null };
@@ -69,7 +71,7 @@ describe("POST /api/messages/reports", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("refuses a report with no text", async () => {
+  it("refuses a report with neither text nor a photo", async () => {
     expect((await submit({ messageId: MESSAGE, text: " " })).status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -79,8 +81,41 @@ describe("POST /api/messages/reports", () => {
     await Promise.all(afterTasks);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ id: "report-1" });
-    expect(rpc).toHaveBeenCalledWith("message_report", { _message_id: MESSAGE, _text: "rude", _note: "again" });
+    expect(rpc).toHaveBeenCalledWith("message_report", {
+      _message_id: MESSAGE,
+      _text: "rude",
+      _note: "again",
+      _earlier: [],
+      _photo_count: 0,
+    });
     expect(notify).toHaveBeenCalledWith("org-1", "report-1");
+  });
+
+  it("sends the earlier messages and the photo count with a photo that has no words", async () => {
+    const response = await submit({
+      messageId: MESSAGE,
+      photoCount: 2,
+      earlier: [
+        { messageId: EARLIER_A, text: " before " },
+        { messageId: EARLIER_B, hasPhoto: true },
+      ],
+    });
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("message_report", {
+      _message_id: MESSAGE,
+      _earlier: [
+        { message_id: EARLIER_A, text: "before", has_photo: false },
+        { message_id: EARLIER_B, has_photo: true },
+      ],
+      _photo_count: 2,
+    });
+  });
+
+  it("refuses more earlier messages or photos than a report carries", async () => {
+    const six = Array.from({ length: 6 }, (_, n) => ({ messageId: `${n}${EARLIER_A.slice(1)}`, text: "before" }));
+    expect((await submit({ messageId: MESSAGE, text: "rude", earlier: six })).status).toBe(400);
+    expect((await submit({ messageId: MESSAGE, text: "rude", photoCount: 11 })).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("emails no one for a message the caller already reported", async () => {

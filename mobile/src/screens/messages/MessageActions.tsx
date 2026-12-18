@@ -37,7 +37,7 @@ export function MessageActions({
   /** iOS: the sheet has finished closing, so another modal can open from the screen. */
   onDismissed?: () => void;
 }) {
-  const own = !!message && message.mine && !message.deleted;
+  const own = !!message && message.mine && !message.deleted && !message.removedByChurch;
   // An edit or a delete names a row the server has; one still on its way has none yet.
   const settled = message?.status === "sent";
   return (
@@ -50,7 +50,13 @@ export function MessageActions({
               {messageLine(message)}
             </Text>
             <ReactionRow tallies={message.reactions} personId={viewerId} busy={busy} onToggle={onReact} />
-            <Button kind="secondary" label="Reply" disabled={!settled} onPress={onReply} testID="message-reply" />
+            <Button
+              kind="secondary"
+              label="Reply"
+              disabled={!settled || message.deleted || message.removedByChurch}
+              onPress={onReply}
+              testID="message-reply"
+            />
             {own ? (
               <View style={styles.buttons}>
                 <Button kind="secondary" label="Edit" disabled={!settled} onPress={onEdit} style={styles.button} testID="message-edit" />

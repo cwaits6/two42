@@ -115,6 +115,7 @@ const message = (id: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
   at: "2026-03-05T15:00:00Z",
   edited: false,
   deleted: false,
+  removedByChurch: false,
   status: "sent",
   reactions: [],
   replyTo: null,
@@ -287,6 +288,18 @@ describe("a conversation", () => {
     expect(screen.getByText("Edited")).toBeTruthy();
   });
 
+  it("shows a message a church admin removed as Removed by the church, with no reactions, no Edited and no hint to press and hold", async () => {
+    const removed = message("m1", { removedByChurch: true, text: "", edited: true, reactions: [{ emoji: "👍", count: 1, mine: false, names: ["Ann Lee"] }] });
+    const { conversation } = open(view({ messages: [removed, message("m2")] }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByText("Removed by the church")).toBeTruthy();
+    expect(screen.queryByText("Edited")).toBeNull();
+    expect(screen.queryByTestId("message-reaction-m1-👍")).toBeNull();
+    const bubble = screen.getByTestId("message-bubble-m1");
+    expect(bubble.props.accessibilityLabel).toContain("Removed by the church");
+    expect(bubble.props.accessibilityHint).toBeUndefined();
+  });
+
   it("sends what is typed with the people it mentions, and tells the others the viewer is typing", async () => {
     const { conversation } = open(view({ messages: [message("m1")] }));
     await render(<Conversation viewer={viewer} conversation={conversation} />);
@@ -455,6 +468,32 @@ describe("replies in a conversation", () => {
     expect(focused.queryByText("Anyone?")).toBeNull();
     await fireEvent.press(screen.getByTestId("reply-thread-close"));
     expect(screen.queryByTestId("reply-thread")).toBeNull();
+  });
+
+  it("shows Removed by the church in the faint copy of an original a church admin removed, and no photos or photo count on the original", async () => {
+    const removed = message("q", { removedByChurch: true, text: "", photos: [{ id: "p1", w: 2048, h: 1536 }] });
+    const { conversation } = open(
+      view({ messages: [removed, message("x", { text: "Anyone?" }), message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q" })] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(screen.getByLabelText("Reply to Ann Lee: Removed by the church")).toBeTruthy();
+    expect(screen.getByLabelText("Ann Lee, Removed by the church, 9:00 AM")).toBeTruthy();
+    expect(screen.queryByTestId("message-photo-p1")).toBeNull();
+  });
+
+  it("offers no reply to a message a church admin removed, from press and hold or from its conversation", async () => {
+    const removed = message("q", { removedByChurch: true, text: "" });
+    const { conversation } = open(
+      view({ messages: [removed, message("x", { text: "Anyone?" }), message("r1", { mine: true, senderId: "me", text: "I can", replyTo: "q" })] }),
+    );
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("message-bubble-q"), "longPress");
+    expect(screen.getByTestId("message-reply").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByTestId("message-actions-close"));
+    await fireEvent.press(screen.getByTestId("message-reply-copy"));
+    expect(screen.getByTestId("reply-closed")).toBeTruthy();
+    expect(screen.queryByTestId("reply-composer-input")).toBeNull();
+    expect(conversation.send).not.toHaveBeenCalled();
   });
 
   it("replies from press and hold, in the conversation shown over the chat", async () => {

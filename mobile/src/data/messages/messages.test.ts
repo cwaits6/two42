@@ -2,7 +2,7 @@ import { logError, logWarn } from "@/log";
 
 import { KEY_PACKAGE_BATCH, storeKeyName } from "./device";
 import { fakeChurch, phone, settled } from "./testWorld";
-import { DELETED_MEMBER } from "./types";
+import { DELETED_MEMBER, REMOVED_BY_CHURCH } from "./types";
 
 const ANN = "a0000000-0000-4000-8000-000000000001";
 const BEN = "b0000000-0000-4000-8000-000000000002";
@@ -771,6 +771,132 @@ describe("live delivery", () => {
     expect(changes).toHaveBeenCalled();
     stop();
     expect(c.topics.get(ANN)?.size).toBe(0);
+  });
+});
+
+describe("a message a church admin removed", () => {
+  it("is hidden on every phone in the conversation as soon as the server says so", async () => {
+    const { c, a, b, ann, ben, id, annSide, benSide } = await talking();
+    const stopA = a.watchMessages(ann.viewer, () => undefined);
+    const stopB = b.watchMessages(ben.viewer, () => undefined);
+    const first = annSide.get().messages[0].id;
+    await benSide.react(first, "👍");
+    await settled();
+
+    c.churchRemoves(id, first);
+    await settled();
+    for (const side of [annSide, benSide]) {
+      expect(side.get().messages[0]).toMatchObject({ text: "", removedByChurch: true, deleted: false, reactions: [] });
+    }
+    expect((await b.conversations(ben.viewer))[0].preview).toBe(REMOVED_BY_CHURCH);
+    expect((await a.conversations(ann.viewer))[0].preview).toBe(REMOVED_BY_CHURCH);
+
+    await expect(annSide.edit(first, "Hello again", [])).resolves.toMatchObject({ ok: false });
+    await expect(annSide.remove(first)).resolves.toMatchObject({ ok: false });
+    await expect(benSide.react(first, "👍")).resolves.toMatchObject({ ok: false });
+    await settled();
+    expect(benSide.get().messages[0]).toMatchObject({ text: "", removedByChurch: true, deleted: false, reactions: [] });
+    stopA();
+    stopB();
+  });
+
+  it("is hidden on a phone that was away, the next time it is in front, with no new message to carry it", async () => {
+    const { c, a, ann, id, annSide, benSide } = await talking();
+    const stop = a.watchMessages(ann.viewer, () => undefined);
+    await settled();
+    ann.setActive(false);
+    c.churchRemoves(id, annSide.get().messages[0].id);
+    await settled();
+    expect(annSide.get().messages[0]).toMatchObject({ text: "Hello Ben", removedByChurch: false });
+
+    ann.setActive(true);
+    await settled();
+    expect(annSide.get().messages[0]).toMatchObject({ text: "", removedByChurch: true });
+    expect(benSide.get().messages[0].removedByChurch).toBe(false);
+    stop();
+  });
+
+  it("stays hidden after a restart, when the removed messages can't be read again", async () => {
+    const { c, a, ann, id, annSide } = await talking();
+    const stop = a.watchMessages(ann.viewer, () => undefined);
+    c.churchRemoves(id, annSide.get().messages[0].id);
+    await settled();
+    stop();
+    ann.server.removals = async () => null;
+    const again = await ann.restart().openConversation(ann.viewer, id);
+    await settled();
+    expect(again.get().messages[0]).toMatchObject({ text: "", removedByChurch: true });
+  });
+
+  it("is left as it is while the removed messages can't be read, and hidden once they can", async () => {
+    const { c, ann, id, annSide, benSide } = await talking();
+    const read = ann.server.removals;
+    ann.server.removals = async () => null;
+    c.churchRemoves(id, annSide.get().messages[0].id, false);
+    benSide.send("Still here", []);
+    await settled();
+    const during = await ann.restart().openConversation(ann.viewer, id);
+    await settled();
+    expect(during.get().messages.map((m) => [m.text, m.removedByChurch])).toEqual([
+      ["Hello Ben", false],
+      ["Still here", false],
+    ]);
+
+    ann.server.removals = read;
+    const after = await ann.restart().openConversation(ann.viewer, id);
+    await settled();
+    expect(after.get().messages.map((m) => [m.text, m.removedByChurch])).toEqual([
+      ["", true],
+      ["Still here", false],
+    ]);
+  });
+
+  it("is saved, and screens told, the next time the removals are read after a save that failed", async () => {
+    const { c, a, ann, id, annSide } = await talking();
+    const changes = jest.fn();
+    const stop = a.watchMessages(ann.viewer, changes);
+    await settled();
+    ann.setActive(false);
+    c.churchRemoves(id, annSide.get().messages[0].id, false);
+    const write = ann.folder.write;
+    ann.folder.write = async (file, text) => {
+      if (file.endsWith(`${id}.json`)) throw new Error("disk full");
+      return write(file, text);
+    };
+    ann.setActive(true);
+    await settled();
+    ann.folder.write = write;
+
+    const saved: string[] = [];
+    ann.folder.write = async (file, text) => {
+      if (file.endsWith(`${id}.json`)) saved.push(text);
+      return write(file, text);
+    };
+    changes.mockClear();
+    ann.setActive(false);
+    ann.setActive(true);
+    await settled();
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.at(-1)).not.toContain("Hello Ben");
+    expect(changes).toHaveBeenCalled();
+    expect(annSide.get().messages[0]).toMatchObject({ text: "", removedByChurch: true });
+    stop();
+  });
+
+  it("is never something another person's phone can do: their delete of it changes nothing, and the sender's own delete reads as deleted", async () => {
+    const { a, b, ann, ben, annSide, benSide } = await talking();
+    const stopA = a.watchMessages(ann.viewer, () => undefined);
+    const stopB = b.watchMessages(ben.viewer, () => undefined);
+    const first = annSide.get().messages[0].id;
+    await expect(benSide.remove(first)).resolves.toMatchObject({ ok: false });
+    await settled();
+    expect(annSide.get().messages[0]).toMatchObject({ text: "Hello Ben", deleted: false, removedByChurch: false });
+
+    await expect(annSide.remove(first)).resolves.toEqual({ ok: true });
+    await settled();
+    expect(benSide.get().messages[0]).toMatchObject({ deleted: true, removedByChurch: false });
+    stopA();
+    stopB();
   });
 });
 

@@ -129,7 +129,11 @@ export function ReplyThread({
           </View>
         </ScrollView>
         <View style={[styles.readable, { paddingBottom: Math.max(insets.bottom, space.sm) }]}>
-          {original ? (
+          {original?.removedByChurch || original?.deleted ? (
+            <Text variant="callout" color={colors.subtle} style={styles.closed} testID="reply-closed">
+              {original.removedByChurch ? "Removed by the church. It can't be replied to." : "Deleted. It can't be replied to."}
+            </Text>
+          ) : original ? (
             <Composer
               people={mentionable}
               editing={null}
@@ -154,6 +158,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   close: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
   dim: { opacity: 0.7 },
+  closed: { paddingHorizontal: space.lg, paddingVertical: space.md, textAlign: "center" },
   content: {
     flexGrow: 1,
     justifyContent: "flex-end",

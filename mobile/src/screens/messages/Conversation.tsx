@@ -188,8 +188,9 @@ export function Conversation({
 
   function replyInThread(text: string, mentions: string[], photos: PickedPhoto[]) {
     // The original may be older than the loaded page; then the reply answers the first one shown.
-    const target = thread[0]?.id;
-    if (target) conversation.send(text, mentions, { replyTo: target, photos });
+    const target = thread[0];
+    // Removed or deleted while the thread was open: the composer is gone, and nothing answers it.
+    if (target && !target.removedByChurch && !target.deleted) conversation.send(text, mentions, { replyTo: target.id, photos });
   }
 
   // iOS shows one modal from a screen at a time, so over the thread these open from inside its modal.
@@ -319,7 +320,7 @@ export function Conversation({
                   time={timeLabel(message.at, zone)}
                   still={still}
                   timeShown={timeShownId === message.id}
-                  canReply={!message.deleted && message.status === "sent"}
+                  canReply={!message.deleted && !message.removedByChurch && message.status === "sent"}
                   onReply={() => openThread(message.id)}
                 >
                   <MessageBubble

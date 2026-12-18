@@ -53,6 +53,7 @@ declare
   _conversation uuid;
   _device uuid := gen_random_uuid();
   _message uuid;
+  _report uuid := gen_random_uuid();
   _second uuid := gen_random_uuid();
 begin
   -- provisioning already seeded: organizations, site_settings,
@@ -295,8 +296,12 @@ begin
     values (_org, _message, _conversation, _owner);
   insert into public.conversation_pending_changes (org_id, conversation_id, change, profile_id)
     values (_org, _conversation, 'add', _second);
-  insert into public.reported_messages (org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text)
-    values (_org, _message, _conversation, _second, _owner, _tag || ' report');
+  insert into public.reported_messages (id, org_id, message_id, conversation_id, reporter_id, sender_profile_id, reported_text)
+    values (_report, _org, _message, _conversation, _second, _owner, _tag || ' report');
+  insert into public.reported_message_context (org_id, report_id, position, message_id, conversation_id, sender_profile_id, body)
+    values (_org, _report, 1, _message, _conversation, _owner, _tag || ' earlier');
+  insert into public.message_removals (org_id, message_id, conversation_id, removed_by)
+    values (_org, _message, _conversation, _owner);
   insert into public.blocked_people (org_id, blocker_id, blocked_id)
     values (_org, _owner, _second);
   insert into public.storage_cleanup_pending (org_id, bucket, object_key)

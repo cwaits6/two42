@@ -128,3 +128,20 @@ export function removeMessagePhotoObjects(orgId: string, keys: string[]): Promis
     true,
   );
 }
+
+/**
+ * Removes report photos from the report-photos bucket, as
+ * removeMessagePhotoObjects() does for message photos. Every key there is
+ * `<org_id>/reports/…`, so anything else is refused.
+ *
+ * @returns the keys still stored. Never throws, for the reason above.
+ */
+export function removeReportPhotoObjects(orgId: string, keys: string[]): Promise<string[]> {
+  return removeObjects(
+    "report-photos",
+    (key, org) => !key.startsWith(`${org}/reports/`),
+    orgId,
+    keys,
+    true,
+  );
+}

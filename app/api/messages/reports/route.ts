@@ -5,10 +5,13 @@ import { messagesErrorStatus, parseReportRequest } from "@/lib/messages/reports"
 import { notifyChurchAdminsOfReport } from "@/lib/messages/reportEmail";
 
 /**
- * Reports a message. The phone sends the text it opened: the server holds
- * only ciphertext, so that copy is what a church admin reads. A second
- * report of the same message by the same person returns the first and
- * emails no one again.
+ * Reports a message. The phone sends what it opened: the message's text, how
+ * many photos it has, and up to five earlier messages of the conversation.
+ * The server holds only ciphertext, so those copies are what a church admin
+ * reads. The phone then uploads each photo to the report-photos bucket under
+ * `<org>/reports/<id>/<n>.jpg`, n from 0, with the id returned here. A second
+ * report of the same message by the same person returns the first, changes
+ * nothing and emails no one again.
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -37,8 +40,14 @@ export async function POST(request: Request) {
 
   const { data: reportId, error } = await supabase.rpc("message_report", {
     _message_id: report.messageId,
-    _text: report.text,
+    ...(report.text ? { _text: report.text } : {}),
     ...(report.note ? { _note: report.note } : {}),
+    _earlier: report.earlier.map((earlier) => ({
+      message_id: earlier.messageId,
+      ...(earlier.text ? { text: earlier.text } : {}),
+      has_photo: earlier.hasPhoto,
+    })),
+    _photo_count: report.photoCount,
   });
   if (error || !reportId) {
     const status = messagesErrorStatus(error?.code);

@@ -25,6 +25,7 @@ import {
 } from "./store";
 import {
   DELETED_MEMBER,
+  REMOVED_BY_CHURCH,
   NAME_UNAVAILABLE,
   type ChatPerson,
   type ConversationRow,
@@ -104,6 +105,7 @@ export function titleOf(kind: "direct" | "chat", name: string | null, people: Ch
 export function previewOf(file: ConversationFile, selfId: string): string | null {
   const last = newest(file);
   if (!last) return null;
+  if (last.removedByChurch) return REMOVED_BY_CHURCH;
   if (last.deleted) return "Message deleted";
   const count = last.photos?.length ?? 0;
   const text = last.text || (count === 1 ? "Photo" : `${count} photos`);
@@ -290,6 +292,16 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (quiet.length > 0) {
       const queued = await server.pendingIn(s.orgId, quiet.map((r) => r.id));
       for (const row of quiet) if (!queued || queued.has(row.id)) due.push(row);
+    }
+    if (session !== s) return;
+    // A removal moves neither number in the list either. A sync reads its own, so only the rest are asked for.
+    const settled = rows.filter((row) => !due.includes(row));
+    const removed = await server.removals(s.orgId, settled.map((r) => r.id));
+    if (session !== s) return;
+    for (const row of settled) {
+      const ids = removed?.get(row.id);
+      // One conversation's file failing to load or save leaves the rest to be hidden and synced.
+      if (ids) await s.engine.removed(row.id, row.kind, ids).catch(() => undefined);
     }
     if (session !== s) return;
     await eachAtMost(due, SYNC_AT_ONCE, (row) => s.engine.sync(row.id, row.kind));
@@ -489,7 +501,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
       const post = async (body: Body): Promise<WriteResult> =>
         (await s.engine.post(row.id, row.kind, body)) ? { ok: true } : refused(NOT_SAVED);
-      const own = (messageId: string) => file.messages.find((m) => m.id === messageId && m.sender === s.profileId && !m.deleted);
+      const own = (messageId: string) => file.messages.find((m) => m.id === messageId && m.sender === s.profileId && !m.deleted && !m.removedByChurch);
 
       const conversation: OpenConversation = {
         get: store.get,
@@ -562,7 +574,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         async react(messageId, emoji) {
           const message = file.messages.find((m) => m.id === messageId);
-          if (!message || message.seq === null || message.deleted) return refused(NOT_SAVED);
+          if (!message || message.seq === null || message.deleted || message.removedByChurch) return refused(NOT_SAVED);
           const on = !reactorsOf(message, emoji).includes(s.profileId);
           return post({ k: "reaction", target: messageId, emoji, on });
         },
@@ -647,7 +659,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
               mentions: m.mentions,
               at: m.at,
               edited: m.edited,
-              deleted: m.deleted,
+              // A message a church admin removed has no text left to export.
+              deleted: m.deleted || m.removedByChurch === true,
               sent: m.status === "sent",
               reactions: Object.entries(m.reactions).map(([emoji, by]) => ({ emoji, by })),
             })),
