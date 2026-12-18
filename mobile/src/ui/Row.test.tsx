@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react-native";
-import { Switch, useWindowDimensions } from "react-native";
+import { StyleSheet, Switch, useWindowDimensions } from "react-native";
 
 import { Row, rowAccessibilityLabel } from "./Row";
 
@@ -62,5 +62,13 @@ describe("Row", () => {
     // At this size the label column stacks; the pill sits in the row beside it, never inside it.
     expect(hostParent(pill)).toBe(row);
     expect(hostParent(screen.getByText("Group settings"))).not.toBe(row);
+  });
+
+  it("caps a long count's pill so the label keeps most of a narrow row", async () => {
+    dimensions.mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 3.1 });
+    await render(<Row label="Group settings" count="120 waiting" onPress={() => {}} testID="row" />);
+    const pill = StyleSheet.flatten(screen.getByTestId("row-count").props.style);
+    expect(pill.maxWidth).toBe("40%");
+    expect(pill.flexShrink).toBe(1);
   });
 });

@@ -66,7 +66,7 @@ export function Row({
       </AdaptiveRow>
       {count ? (
         <View style={styles.count} testID={testID ? `${testID}-count` : undefined}>
-          <Text variant="caption" color={colors.clayText}>
+          <Text variant="caption" color={colors.clayText} style={styles.countText}>
             {count}
           </Text>
         </View>
@@ -130,8 +130,10 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.panel },
   main: { ...adaptiveText, gap: space.md },
   text: { ...adaptiveText, gap: 2 },
+  // Capped so a long count wraps inside the pill instead of squeezing the label on a narrow phone.
   count: {
-    flexShrink: 0,
+    flexShrink: 1,
+    maxWidth: "40%",
     minWidth: 24,
     alignItems: "center",
     paddingHorizontal: space.sm,
@@ -139,6 +141,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.clayTint,
   },
+  countText: { textAlign: "center" },
   groupWrap: { gap: space.sm },
   groupTitle: { paddingHorizontal: space.xs },
   group: {
