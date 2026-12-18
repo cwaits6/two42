@@ -62,6 +62,15 @@ describe("the details a pushed message is opened with", () => {
     expect(files.has("current.json")).toBe(false);
   });
 
+  it("still forgets who is signed in when the key will not delete", async () => {
+    const { folder, keychain, files } = fakes();
+    const share = createMessageShare(folder, keychain)!;
+    await share.open(PERSON, new Uint8Array([1]));
+    jest.mocked(keychain.remove).mockRejectedValue(new Error("missing entitlement"));
+    await share.forget(PERSON);
+    expect(files.has("current.json")).toBe(false);
+  });
+
   it("logs a failure and carries on, since only the push's text depends on it", async () => {
     const { folder, keychain } = fakes();
     jest.mocked(keychain.set).mockRejectedValue(new Error("missing entitlement"));

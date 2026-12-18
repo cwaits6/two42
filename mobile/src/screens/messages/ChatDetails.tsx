@@ -53,9 +53,14 @@ export function ChatDetails({ viewer, conversation, onLeft }: { viewer: Viewer; 
     };
   }, [viewer, view.id]);
 
+  // State updates only after a render, so a second press in the same frame still sees muting false.
+  const muteSending = useRef(false);
   async function mute(next: boolean) {
+    if (muteSending.current) return;
+    muteSending.current = true;
     setMuting(true);
     const result = await backend.muteConversation(viewer, view.id, next).catch(() => ({ ok: false as const, message: MUTE_FAILED }));
+    muteSending.current = false;
     setMuting(false);
     if (result.ok) setMuted(next);
     else if (focused.current) Alert.alert("Not saved", result.message);

@@ -14,20 +14,30 @@ import { useStackOptions } from "@/ui/stackOptions";
 function usePushTaps() {
   const router = useRouter();
   const { groups } = useMember();
-  const firstGroup = groups[0]?.groupId ?? null;
+  const groupIds = groups.map((g) => g.groupId).join(",");
   useEffect(() => {
-    const open = (response: Notifications.NotificationResponse | null) =>
-      openTap(
-        response,
-        Notifications.clearLastNotificationResponse,
-        (target) => router.push(target as Href),
-        activeGroup.get() ?? firstGroup,
-      );
-    // A tap that launched the app arrives before this listener exists.
-    open(Notifications.getLastNotificationResponse());
-    const subscription = Notifications.addNotificationResponseReceivedListener(open);
-    return () => subscription.remove();
-  }, [router, firstGroup]);
+    let live = true;
+    const ids = groupIds ? groupIds.split(",") : [];
+    const open = (response: Notifications.NotificationResponse | null, groupId: string | null) =>
+      openTap(response, Notifications.clearLastNotificationResponse, (target) => router.push(target as Href), groupId);
+    // A tap that launched the app arrives before this listener exists, and before the saved group is read.
+    const launched = Notifications.getLastNotificationResponse();
+    if (launched) {
+      const current = activeGroup.get();
+      (current ? Promise.resolve(current) : activeGroup.resolve(ids))
+        .catch(() => null)
+        .then((groupId) => {
+          if (live) open(launched, groupId ?? ids[0] ?? null);
+        });
+    }
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) =>
+      open(response, activeGroup.get() ?? ids[0] ?? null),
+    );
+    return () => {
+      live = false;
+      subscription.remove();
+    };
+  }, [router, groupIds]);
 }
 
 function useRegistration(ready: boolean) {

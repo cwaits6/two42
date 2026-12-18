@@ -98,10 +98,9 @@ export function createMessageShare(folder: ShareFolder | null, keychain: ShareKe
 
     async forget(profileId) {
       lastNames = null;
-      await quietly("share_forget", async () => {
-        await keychain.remove(shareKeyName(profileId), group);
-        await folder.sharedRemove(CURRENT);
-      });
+      // Separate, so a key that will not delete still leaves the extension no current person.
+      await quietly("share_forget", () => keychain.remove(shareKeyName(profileId), group));
+      await quietly("share_forget", () => folder.sharedRemove(CURRENT));
     },
   };
 }
