@@ -156,6 +156,19 @@ describe("exportMessages", () => {
     });
   });
 
+  it("leaves out a conversation the viewer started and never wrote in, without reading its people", async () => {
+    const c = fakeChurch({ [ANN]: { first: "Ann", last: "Lee" }, [BEN]: { first: "Ben", last: "Ortiz" } });
+    const ann = phone(c, ANN, 1);
+    const a = ann.start();
+    await a.setUpMessages(ann.viewer);
+    await a.startDirect(ann.viewer, BEN);
+    const after = ann.restart();
+    jest.spyOn(ann.server, "people").mockResolvedValue(null);
+    const result = await after.exportMessages(ann.viewer);
+    if (!result.ok) throw new Error(result.message);
+    expect(JSON.parse(result.json).conversations).toEqual([]);
+  });
+
   it("refuses rather than write a partial file when the list can't be read", async () => {
     const { ben, b } = await chat();
     ben.online.value = false;

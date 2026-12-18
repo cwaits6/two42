@@ -582,10 +582,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const sources = [];
         for (const row of rows) {
           const file = await s.engine.file(row.id, row.kind);
+          if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
           const named = new Set(file.messages.flatMap((m) => [m.sender, ...m.mentions, ...Object.values(m.reactions).flat()]));
           const people = await others(s, row.id, [...named], false, true);
           if (session !== s) return no(NOT_EXPORTED);
-          if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
           sources.push({
             kind: row.kind,
             title: titleOf(row.kind, file.name, people),
