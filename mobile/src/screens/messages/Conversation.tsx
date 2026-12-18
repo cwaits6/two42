@@ -186,7 +186,9 @@ export function Conversation({
   const typing = typingLine(view);
 
   function replyInThread(text: string, mentions: string[], photos: PickedPhoto[]) {
-    if (threadId) conversation.send(text, mentions, { replyTo: threadId, photos });
+    // The original may be older than the loaded page; then the reply answers the first one shown.
+    const target = thread[0]?.id;
+    if (target) conversation.send(text, mentions, { replyTo: target, photos });
   }
 
   // iOS shows one modal from a screen at a time, so over the thread these open from inside its modal.

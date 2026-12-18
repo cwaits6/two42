@@ -153,6 +153,7 @@ export function createEngine(deps: EngineDeps) {
       const ids = file.dropped;
       file.dropped = [];
       await deps.photos.drop(id, ids).catch(() => undefined);
+      if (closed) return;
     }
     unsaved.add(id);
     const write = files.saveConversation(id, file);
