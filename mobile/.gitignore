@@ -48,3 +48,6 @@ screenshots/
 
 # phone-dev.sh state: throwaway database config, prayer keys, logs
 .phone-dev/
+
+# Written at install by scripts/licenses/generate.js
+src/licenses/notices.generated.json

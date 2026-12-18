@@ -227,6 +227,7 @@ describe("the profile menu", () => {
     "Help",
     "Privacy",
     "Terms",
+    "Open source licenses",
     "Sign out",
   ];
 
@@ -264,6 +265,7 @@ describe("the profile menu", () => {
     ["Notifications", "/profile/notifications"],
     ["Settings, Email, password and your data", "/profile/settings"],
     ["Find a group", "/profile/find-a-group"],
+    ["Open source licenses", "/profile/licenses"],
   ])("opens %s inside the sheet", async (label, target) => {
     mockViewer = viewer("member");
     await render(<ProfileMenu />);

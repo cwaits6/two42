@@ -682,6 +682,30 @@ The seed has no photos. The demo backend gives most of its people one of two
 bundled pictures (`assets/demo/`) and leaves the rest their initials, so the
 simulator checks show both in the header and in lists.
 
+## Open source licenses
+
+Profile › Open source licenses shows two42's license and every open source
+package the app includes, with its full notice. The page reads
+`src/licenses/notices.generated.json`, which is not committed:
+`scripts/licenses/generate.js` writes it after every `npm ci` or
+`npm install` (`postinstall`), and again on EAS after `pod install`
+(`eas-build-post-install`), so an EAS build adds the iOS pods' notices too. It
+reads:
+
+- every package in `package-lock.json` that is not a dev dependency and is
+  installed, with its `LICENSE`, `COPYING` or `NOTICE` files, or, for a
+  package that ships none, the standard text of the license it declares from
+  `scripts/licenses/texts/` (the build fails if a package declares no license
+  at all, or one with no text there);
+- each font's `LICENSE_FONT` file, as its own entry;
+- `modules/two42-mls/rust/licenses.json`, the Rust crates and the C code
+  compiled into the Messages library, written by `scripts/licenses/rust.js`
+  (see the module's README);
+- two42's own `LICENSE` and `LICENSE-EXCEPTION.md` at the repository root.
+
+A checkout whose `node_modules` predates the script has no file, and Metro
+fails to resolve it: run `npm run licenses`.
+
 ## Serving and Supper club
 
 Signing up to serve, and moving a supper, go through the web app's routes with
