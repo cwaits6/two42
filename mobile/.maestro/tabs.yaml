@@ -297,6 +297,20 @@ appId: app.two42.mobile
     visible: "All my groups"
     timeout: 30000
 - takeScreenshot: ${SHOT}-11-subscribe
+# The Subscribe sheet covers the tab bar. A swipe down on it closes it; its
+# height changes with the device and text size, so swipe until it is gone.
+- repeat:
+    times: 3
+    while:
+      visible: "All my groups"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 98%
+          duration: 400
+- extendedWaitUntil:
+    notVisible: "All my groups"
+    timeout: 15000
 # Henry is on the Serving Team, so its chat is in his Messages list, as "team · group".
 - runFlow:
     file: open-tab.yaml
