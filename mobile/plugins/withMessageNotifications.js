@@ -49,6 +49,12 @@ function extensionBundleId(config) {
   return `${config.ios.bundleIdentifier}.${TARGET}`;
 }
 
+// The xcode package stores a target's name quoted, so pbxTargetByName(TARGET) never finds it.
+function hasTarget(project) {
+  const targets = project.pbxNativeTargetSection();
+  return Object.keys(targets).some((key) => key.endsWith("_comment") && targets[key].replace(/"/g, "") === TARGET);
+}
+
 function withMessageNotifications(config) {
   const bundleId = config.ios.bundleIdentifier;
   const group = appGroupOf(bundleId);
@@ -104,25 +110,28 @@ function withMessageNotifications(config) {
 
   config = withXcodeProject(config, (c) => {
     const project = c.modResults;
-    if (project.pbxTargetByName(TARGET)) return c;
 
-    const objects = project.hash.project.objects;
-    objects.PBXTargetDependency = objects.PBXTargetDependency || {};
-    objects.PBXContainerItemProxy = objects.PBXContainerItemProxy || {};
+    // A prebuild without --clean keeps the target, but the development variant
+    // changes the bundle ID, so the settings below are written every time.
+    if (!hasTarget(project)) {
+      const objects = project.hash.project.objects;
+      objects.PBXTargetDependency = objects.PBXTargetDependency || {};
+      objects.PBXContainerItemProxy = objects.PBXContainerItemProxy || {};
 
-    const folder = project.addPbxGroup(FILES, TARGET, TARGET);
-    const groups = objects.PBXGroup;
-    for (const key of Object.keys(groups)) {
-      const entry = groups[key];
-      if (typeof entry === "object" && entry.name === undefined && entry.path === undefined) {
-        project.addToPbxGroup(folder.uuid, key);
+      const folder = project.addPbxGroup(FILES, TARGET, TARGET);
+      const groups = objects.PBXGroup;
+      for (const key of Object.keys(groups)) {
+        const entry = groups[key];
+        if (typeof entry === "object" && entry.name === undefined && entry.path === undefined) {
+          project.addToPbxGroup(folder.uuid, key);
+        }
       }
-    }
 
-    const target = project.addTarget(TARGET, "app_extension", TARGET, extensionBundleId(c));
-    project.addBuildPhase(["NotificationService.swift"], "PBXSourcesBuildPhase", "Sources", target.uuid);
-    project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
-    project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+      const target = project.addTarget(TARGET, "app_extension", TARGET, extensionBundleId(c));
+      project.addBuildPhase(["NotificationService.swift"], "PBXSourcesBuildPhase", "Sources", target.uuid);
+      project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
+      project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+    }
 
     const app = project.getFirstTarget().firstTarget;
     const configurations = project.pbxXCBuildConfigurationSection();
@@ -137,6 +146,7 @@ function withMessageNotifications(config) {
       const settings = configurations[id].buildSettings;
       if (!settings || settings.PRODUCT_NAME !== `"${TARGET}"`) continue;
       Object.assign(settings, {
+        PRODUCT_BUNDLE_IDENTIFIER: `"${extensionBundleId(c)}"`,
         INFOPLIST_FILE: `${TARGET}/Info.plist`,
         CODE_SIGN_ENTITLEMENTS: `${TARGET}/${TARGET}.entitlements`,
         CODE_SIGN_STYLE: "Automatic",
