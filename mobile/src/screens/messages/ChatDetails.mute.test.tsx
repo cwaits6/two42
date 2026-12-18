@@ -58,6 +58,7 @@ function conversation(): OpenConversation {
     get: store.get,
     subscribe: store.subscribe,
     loadOlder: jest.fn(async () => {}),
+    photo: jest.fn(async () => null),
     send: jest.fn(),
     retry: jest.fn(),
     edit: jest.fn(async () => ({ ok: true as const })),
