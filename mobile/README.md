@@ -540,7 +540,8 @@ checkout's `mobile/.phone-dev/`, shared by every worktree and git-ignored.
 ## Run it on the Android emulator
 
 Needs Android Studio, with one emulator made in its Device Manager and a JDK
-17 (Android Studio's own works). Nothing here uses EAS or a Google account.
+17 (Android Studio's own works). Make it a Pixel 8 (1080 × 2400, 420 dpi), the
+phone the Android screens are checked on. Nothing here uses EAS or a Google account.
 
 ```bash
 export ANDROID_HOME="$HOME/Library/Android/sdk"
@@ -586,6 +587,31 @@ Not on Android yet: push notifications (the build carries no Firebase
 project), links from email opening the app, and **Add to calendar**, which
 answers "Couldn't open your calendar" because the calendar module's form is
 iPhone-only.
+
+### The Android frame
+
+On Android the app moves around the Material way, while the iPhone keeps its
+own. The bottom bar shows the same tabs as the iPhone's, four or five as
+Messages is off or on; a menu button at the top left of each tab opens a
+drawer with the group switcher and the group's pages, in the Group tab's
+order; and each page with an Add in the iPhone's top bar has a floating Add
+button at the bottom right instead, with the same words and the same action.
+The system Back closes the drawer first, then a sheet, then goes back one
+screen; from another tab's first screen it goes to Home, and from Home's it
+leaves the app. The predictive Back opt-in
+(`android.predictiveBackGestureEnabled`) stays off: with it on, Back never
+reached the app on the emulator and left the app from any screen.
+
+| Part | Files |
+|---|---|
+| Bottom bar colors | `src/ui/tabBar.android.ts` (the iPhone's `tabBar.ts` adds nothing) |
+| Drawer | `src/member/GroupDrawer.android.tsx`, its pages in `src/member/groupPages.ts` |
+| Top bar of a tab | `src/screens/TabHeader.android.tsx` |
+| Floating Add button | `src/ui/AddFab.android.tsx`, placed by a `Platform.OS === "android"` branch beside each iPhone Add |
+| Material color roles | `src/ui/material.ts` |
+
+The Group tab lists its rows itself, so a page added to it is added to
+`groupPages.ts` too.
 
 Three controls have an Android file beside the iPhone one in `src/ui/`, each
 a plain stand-in until Android gets its own look:

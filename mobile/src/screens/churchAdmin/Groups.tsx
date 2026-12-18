@@ -2,7 +2,7 @@ import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { ChurchGroupRow } from "@/data/churchAdminGroups";
 import { useViewer } from "@/member/MemberContext";
@@ -17,6 +17,7 @@ import { RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { AddFab } from "@/ui/AddFab";
 
 import { AdminOnly } from "./AdminOnly";
 import { GroupDetail, groupHref, leadersHref } from "./GroupDetail";
@@ -147,9 +148,13 @@ function List() {
   return (
     <>
       <Stack.Screen options={{ title: "Groups" }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add group" onPress={() => router.push(ADD_GROUP_ROUTE as Href)} />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        <AddFab label="Add group" onPress={() => router.push(ADD_GROUP_ROUTE as Href)} />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add group" onPress={() => router.push(ADD_GROUP_ROUTE as Href)} />
+        </Stack.Toolbar>
+      )}
       <Screen
         onRefresh={() => {
           refresh();

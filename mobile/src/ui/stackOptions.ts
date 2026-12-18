@@ -1,5 +1,6 @@
 import type { Stack } from "expo-router";
 import type { ComponentProps } from "react";
+import { Platform } from "react-native";
 
 import { colors, fonts } from "@/theme/tokens";
 import { useScheme } from "@/theme/useScheme";
@@ -24,6 +25,15 @@ export const stackOptions: StaticOptions = {
  * chosen in Settings, and its clock would be dark on a dark page.
  */
 export function useStackOptions(): StaticOptions {
-  const { scheme } = useScheme();
-  return { ...stackOptions, headerUserInterfaceStyle: scheme, statusBarStyle: scheme === "dark" ? "light" : "dark" };
+  const { scheme, values } = useScheme();
+  const options: StaticOptions = { ...stackOptions, headerUserInterfaceStyle: scheme, statusBarStyle: scheme === "dark" ? "light" : "dark" };
+  if (Platform.OS !== "android") return options;
+  // Android's `colors` hold only their light values, and its header is white in either mode
+  // unless told otherwise, so the top bar takes this mode's plain values.
+  return {
+    ...options,
+    headerStyle: { backgroundColor: values.paper },
+    headerTitleStyle: { fontFamily: fonts.semibold, color: values.espresso },
+    headerTintColor: values.clayText,
+  };
 }

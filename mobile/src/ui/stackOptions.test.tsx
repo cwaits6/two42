@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import * as ReactNative from "react-native";
 
+import { palette } from "@/theme/palette";
 import { colors } from "@/theme/tokens";
 
 import { stackOptions, useStackOptions } from "./stackOptions";
@@ -30,6 +31,23 @@ describe("useStackOptions", () => {
     phoneSetting.mockReturnValue("dark");
     await rerender({});
     expect(result.current).toEqual({ ...stackOptions, headerUserInterfaceStyle: "dark", statusBarStyle: "light" });
+  });
+
+  it("gives Android's top bar this mode's plain colors, since its color tokens are light only", async () => {
+    const os = ReactNative.Platform.OS;
+    ReactNative.Platform.OS = "android";
+    try {
+      phoneSetting.mockReturnValue("dark");
+      const { result } = await renderHook(() => useStackOptions());
+      expect(result.current).toMatchObject({
+        headerStyle: { backgroundColor: palette.dark.paper },
+        headerTitleStyle: { color: palette.dark.espresso },
+        headerTintColor: palette.dark.clayText,
+        statusBarStyle: "light",
+      });
+    } finally {
+      ReactNative.Platform.OS = os;
+    }
   });
 
   it("is light when the phone reports no setting", async () => {

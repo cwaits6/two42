@@ -1,6 +1,6 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { LessonDetail } from "@/screens/LessonDetail";
@@ -23,6 +23,7 @@ import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 import { useToolbarIcon } from "@/ui/Icon";
+import { AddFab } from "@/ui/AddFab";
 
 type Shown = "series" | "all" | "needs-summary";
 
@@ -126,16 +127,26 @@ export default function Lessons() {
     <>
       <Stack.Screen options={{ title: "Lessons" }} />
       {manages ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Menu icon={toolbarIcon("add")} accessibilityLabel="Add">
-            <Stack.Toolbar.MenuAction icon={toolbarIcon("video")} onPress={addLesson}>
-              Add lesson
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction icon={toolbarIcon("series")} onPress={addSeries}>
-              Add series
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-        </Stack.Toolbar>
+        Platform.OS === "android" ? (
+          <AddFab
+            label="Add"
+            choices={[
+              { label: "Add lesson", onPress: addLesson },
+              { label: "Add series", onPress: addSeries },
+            ]}
+          />
+        ) : (
+          <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Menu icon={toolbarIcon("add")} accessibilityLabel="Add">
+              <Stack.Toolbar.MenuAction icon={toolbarIcon("video")} onPress={addLesson}>
+                Add lesson
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon={toolbarIcon("series")} onPress={addSeries}>
+                Add series
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          </Stack.Toolbar>
+        )
       ) : null}
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>

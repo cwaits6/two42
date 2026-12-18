@@ -151,6 +151,7 @@ describe("the Android app", () => {
     blockedPermissions?: string[];
     googleServicesFile?: string;
     versionCode?: number;
+    predictiveBackGestureEnabled?: boolean;
   };
   const android = () => (loadConfig({}).built as { android?: Android }).android ?? {};
   const fs = jest.requireActual<typeof import("node:fs")>("node:fs");
@@ -164,6 +165,12 @@ describe("the Android app", () => {
       expect(image).toBeTruthy();
       expect(fs.statSync(path.join(__dirname, image ?? "missing"), { throwIfNoEntry: false })?.isFile()).toBe(true);
     }
+  });
+
+  it("leaves the system's Back to the app's own handler", () => {
+    // With the predictive Back opt-in, Back on the emulator never reached the app's handler and left
+    // the app from any screen. Turn it on only once a build shows Back closing the drawer with it.
+    expect(android().predictiveBackGestureEnabled).toBeUndefined();
   });
 
   it("asks for nothing the app doesn't use", () => {

@@ -1,6 +1,7 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SearchBarCommands } from "react-native-screens";
+import { Platform } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
@@ -20,6 +21,7 @@ import { HouseholdDetail } from "./HouseholdDetail";
 import { householdNotice } from "./householdNotice";
 import { addressLine, searchHouseholds } from "./householdRules";
 import { useToolbarIcon } from "@/ui/Icon";
+import { AddFab } from "@/ui/AddFab";
 
 const ROUTE = "/profile/admin/households";
 
@@ -120,9 +122,13 @@ function List() {
           },
         }}
       />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add household" onPress={add} />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        <AddFab label="Add household" onPress={add} />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcon("add")} accessibilityLabel="Add household" onPress={add} />
+        </Stack.Toolbar>
+      )}
       <Screen
         onRefresh={() => {
           refresh();

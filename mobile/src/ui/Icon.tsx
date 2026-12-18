@@ -69,6 +69,7 @@ export const ICONS = {
   location: { ios: "mappin.and.ellipse", android: "location_on" },
   lock: { ios: "lock", android: "lock" },
   megaphone: { ios: "megaphone", android: "campaign" },
+  menu: { ios: "line.3.horizontal", android: "menu" },
   message: { ios: "message", android: "chat_bubble" },
   messageFilled: { ios: "message.fill", android: "chat_bubble" },
   more: { ios: "ellipsis", android: "more_horiz" },

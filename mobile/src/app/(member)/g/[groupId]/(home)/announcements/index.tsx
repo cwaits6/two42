@@ -1,5 +1,6 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useRef } from "react";
+import { Platform } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
@@ -19,6 +20,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 import { useToolbarIcon } from "@/ui/Icon";
+import { AddFab } from "@/ui/AddFab";
 
 const ROUTE = "/g/[groupId]/announcements";
 
@@ -63,14 +65,18 @@ export default function Announcements() {
   return (
     <>
       <Stack.Screen options={{ title: "Announcements" }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          hidden={!manages}
-          icon={toolbarIcon("add")}
-          accessibilityLabel="Add announcement"
-          onPress={() => router.push(`${base}/new` as Href)}
-        />
-      </Stack.Toolbar>
+      {Platform.OS === "android" ? (
+        manages ? <AddFab label="Add announcement" onPress={() => router.push(`${base}/new` as Href)} /> : null
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            hidden={!manages}
+            icon={toolbarIcon("add")}
+            accessibilityLabel="Add announcement"
+            onPress={() => router.push(`${base}/new` as Href)}
+          />
+        </Stack.Toolbar>
+      )}
       <Screen onRefresh={pullToRefresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
           {`News and updates for ${group.name}.`}
