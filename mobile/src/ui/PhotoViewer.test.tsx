@@ -1,0 +1,61 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import { usePhotoLink } from "@/data/photoLinks";
+
+import { PhotoViewer } from "./PhotoViewer";
+
+jest.mock("@/data/photoLinks", () => ({ usePhotoLink: jest.fn() }));
+
+const link = jest.mocked(usePhotoLink);
+const ONE = { stored: "https://project.supabase.co/storage/v1/object/public/avatars/o/profiles/p/avatar.jpg", label: "Photo of Henry Mockingham" };
+const TWO = { stored: "https://project.supabase.co/storage/v1/object/public/avatars/o/families/f/photo.jpg", label: "Photo of Mockingham household" };
+
+describe("PhotoViewer", () => {
+  beforeEach(() => link.mockImplementation((stored) => (stored ? `signed:${stored}` : null)));
+
+  it("renders nothing while it is not visible", async () => {
+    await render(<PhotoViewer photos={[ONE]} visible={false} onClose={jest.fn()} />);
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  });
+
+  it("shows the stored photo through its signed link, labeled for a screen reader", async () => {
+    await render(<PhotoViewer photos={[ONE]} visible onClose={jest.fn()} />);
+    expect(link).toHaveBeenLastCalledWith(ONE.stored);
+    expect(screen.getByLabelText("Photo of Henry Mockingham").props.source).toEqual([{ uri: `signed:${ONE.stored}` }]);
+  });
+
+  it("closes from a labeled Close button at least 44 points across", async () => {
+    const onClose = jest.fn();
+    await render(<PhotoViewer photos={[ONE]} visible onClose={onClose} />);
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toHaveStyle({ width: 44, height: 44 });
+    await fireEvent.press(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on the screen reader's escape gesture", async () => {
+    const onClose = jest.fn();
+    await render(<PhotoViewer photos={[ONE]} visible onClose={onClose} />);
+    await fireEvent(screen.getByTestId("photo-viewer"), "accessibilityEscape");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits with a spinner while the photo has no link", async () => {
+    link.mockReturnValue(null);
+    await render(<PhotoViewer photos={[ONE]} visible onClose={jest.fn()} />);
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+    expect(screen.getByLabelText("Loading photo")).toBeTruthy();
+  });
+
+  it("starts at the given photo and steps through a list, with no steps for one photo", async () => {
+    const { rerender } = await render(<PhotoViewer photos={[ONE, TWO]} startIndex={1} visible onClose={jest.fn()} />);
+    expect(screen.getByLabelText("Photo of Mockingham household")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next photo" })).toBeDisabled();
+    await fireEvent.press(screen.getByRole("button", { name: "Previous photo" }));
+    expect(screen.getByLabelText("Photo of Henry Mockingham")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous photo" })).toBeDisabled();
+    await rerender(<PhotoViewer photos={[ONE]} visible onClose={jest.fn()} />);
+    expect(screen.queryByRole("button", { name: "Next photo" })).toBeNull();
+  });
+});

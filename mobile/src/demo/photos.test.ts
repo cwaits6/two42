@@ -50,6 +50,16 @@ describe("demo photos", () => {
     expect((await mine()).avatar_url).toBeNull();
   });
 
+  it("give one household a photo that resolves to a bundled picture and leave the rest without", async () => {
+    const { backend, viewer } = await signedIn("henry.mockingham@example.test");
+    const households = await backend.households(viewer, GROUP_A);
+    const stored = households.map((h) => h.photo_url).filter((value): value is string => !!value);
+    expect(households.length).toBeGreaterThan(1);
+    expect(stored).toHaveLength(1);
+    expect(households.find((h) => h.photo_url)!.family_name).toBe("Mockingham");
+    expect((await backend.photoLinks(stored)).size).toBe(1);
+  });
+
   it("sign nothing for a value that is no demo photo", async () => {
     const { backend } = await signedIn("henry.mockingham@example.test");
     expect((await backend.photoLinks(["https://elsewhere.invalid/x.jpg"])).size).toBe(0);

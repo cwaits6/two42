@@ -6,6 +6,10 @@ import { DEMO_PEOPLE } from "./seedPeople";
 export const DEMO_ORG = "de000000-0000-0000-0000-000000000000";
 
 const PICTURES = [require("../../assets/demo/person-1.png"), require("../../assets/demo/person-2.png")];
+const HOUSEHOLD_PICTURE = require("../../assets/demo/household.png");
+
+// One household has a photo and the rest have none, so both looks show in the simulator checks.
+const HOUSEHOLD_WITH_PHOTO = "f0000000-0000-0000-0000-000000000005";
 
 /** The seed's own church admin: Local Admin, who leads Group A and is in Group B. */
 export const DEMO_ADMIN_ID = "a0000000-0000-0000-0000-000000000001";
@@ -20,13 +24,20 @@ export function demoStoredPhoto(personId: string): string | null {
   return `https://demo.invalid/storage/v1/object/public/avatars/${DEMO_ORG}/profiles/${personId}/avatar.jpg`;
 }
 
+/** The stored photo value a demo household's row carries, in the shape the app stores real ones. */
+export function demoStoredHouseholdPhoto(householdId: string): string | null {
+  if (householdId !== HOUSEHOLD_WITH_PHOTO) return null;
+  return `https://demo.invalid/storage/v1/object/public/avatars/${DEMO_ORG}/families/${householdId}/photo.jpg`;
+}
+
 /** A bundled picture for each stored demo photo value, in place of a signed link. */
 export function demoPhotoLinks(stored: string[]): Map<string, string> {
   const links = new Map<string, string>();
   for (const value of stored) {
     const id = /\/profiles\/([^/]+)\/avatar\.jpg$/.exec(value)?.[1];
-    if (!id) continue;
-    const picture = PICTURES[(id.charCodeAt(id.length - 1) || 0) % PICTURES.length];
+    const household = /\/families\/[^/]+\/photo\.jpg$/.test(value);
+    if (!id && !household) continue;
+    const picture = id ? PICTURES[(id.charCodeAt(id.length - 1) || 0) % PICTURES.length] : HOUSEHOLD_PICTURE;
     const uri = Image.resolveAssetSource(picture)?.uri;
     if (uri) links.set(value, uri);
   }

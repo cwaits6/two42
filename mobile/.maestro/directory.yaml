@@ -49,6 +49,22 @@ appId: app.two42.mobile
 - assertVisible:
     id: "edit-my-details"
 - takeScreenshot: ${SHOT}-5-person
+# A photo opens full screen; initials alone are no button, so this also proves the photo loaded.
+- scrollUntilVisible:
+    element: "View photo of Henry Mockingham"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "View photo of Henry Mockingham"
+- extendedWaitUntil:
+    visible:
+      id: "photo-viewer-close"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-5a-person-photo
+- tapOn:
+    id: "photo-viewer-close"
+- assertNotVisible:
+    id: "photo-viewer-close"
 - tapOn:
     id: "BackButton"
 - tapOn: "Clear filters"
@@ -70,6 +86,31 @@ appId: app.two42.mobile
     visibilityPercentage: 10
     centerElement: true
 - takeScreenshot: ${SHOT}-6-household
+- scrollUntilVisible:
+    element: "View photo of Mockingham household"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 60
+- tapOn: "View photo of Mockingham household"
+- extendedWaitUntil:
+    visible:
+      id: "photo-viewer-close"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6a-household-photo
+# A swipe down closes it, the same as Close.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 85%
+    duration: 300
+- assertNotVisible:
+    id: "photo-viewer-close"
+- scrollUntilVisible:
+    element:
+      id: "edit-household"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+    centerElement: true
 # Edit household opens the Household page in the profile sheet.
 - tapOn:
     id: "edit-household"

@@ -32,9 +32,9 @@ const profile = {
   groups: [],
 } as unknown as DirectoryProfile;
 
-async function render(viewerId?: string) {
+async function render(viewerId?: string, shown: DirectoryProfile = profile) {
   await act(async () => {
-    root.render(createElement(PersonCard, { profile, family: null, viewerId }));
+    root.render(createElement(PersonCard, { profile: shown, family: null, viewerId }));
   });
 }
 
@@ -55,5 +55,19 @@ describe("PersonCard", () => {
   it("does not offer it where no viewer is passed, as in the profile preview", async () => {
     await render();
     expect(editLink()).toBeUndefined();
+  });
+
+  it("opens the person's photo from a button named for them", async () => {
+    await render(undefined, { ...profile, avatar_url: "https://signed/avatar.jpg?token=t" });
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="View photo of Sam Mockingham"]');
+    expect(button).not.toBeNull();
+    await act(async () => button!.click());
+    expect(document.querySelector('[role="dialog"] img')?.getAttribute("src")).toBe("https://signed/avatar.jpg?token=t");
+  });
+
+  it("offers no photo button for a person with initials only", async () => {
+    await render();
+    expect(host.querySelector('button[aria-label^="View photo"]')).toBeNull();
+    expect(host.textContent).toContain("SM");
   });
 });

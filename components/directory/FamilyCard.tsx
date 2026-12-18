@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { PhotoButton } from "@/components/ui/photo-viewer";
 import { Heart, Home, MapPin, Pencil } from "lucide-react";
 import { formatPhone } from "@/lib/sanitize";
 import { isChildWithoutAccount } from "@/lib/household";
@@ -93,12 +94,18 @@ export function FamilyCard({ family, profileMap, onOpenPerson, viewerFamilyId, t
   return (
     <div className="space-y-4">
       {family.photo_url && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <PhotoButton
           src={family.photo_url}
-          alt={`${family.family_name} household photo`}
-          className="w-full aspect-[4/3] object-cover rounded-xl"
-        />
+          name={`${family.family_name} household`}
+          className="block w-full rounded-xl"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={family.photo_url}
+            alt={`${family.family_name} household photo`}
+            className="w-full aspect-[4/3] object-cover rounded-xl"
+          />
+        </PhotoButton>
       )}
 
       <h2 className="font-serif text-2xl md:text-3xl font-medium text-foreground">

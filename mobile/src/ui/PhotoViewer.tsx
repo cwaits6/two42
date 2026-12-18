@@ -1,0 +1,250 @@
+import { Image } from "expo-image";
+import { StatusBar } from "expo-status-bar";
+import { useContext, useState } from "react";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  useCompetingGestures,
+  usePanGesture,
+  usePinchGesture,
+  useSimultaneousGestures,
+  useTapGesture,
+} from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+
+import { usePhotoLink } from "@/data/photoLinks";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { viewer } from "@/theme/viewer";
+
+import { Icon, type IconName } from "./Icon";
+import {
+  MIN_SCALE,
+  clampScale,
+  clampTranslation,
+  doubleTapScale,
+  dragOpacity,
+  shouldDismiss,
+  translationAbout,
+} from "./photoZoom";
+
+export type ViewerPhoto = {
+  /** The stored value from the row; the viewer signs it the way every other photo is signed. */
+  stored: string;
+  /** What the photo shows, read by VoiceOver, e.g. "Photo of Henry Mockingham". */
+  label: string;
+};
+
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** One photo that zooms with a pinch or a double tap, moves while zoomed, and closes on a drag down. */
+function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: () => void }) {
+  const link = usePhotoLink(photo.stored);
+  const { width, height } = useWindowDimensions();
+  const scale = useSharedValue(MIN_SCALE);
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
+  const pinching = useSharedValue(false);
+
+  const pinch = usePinchGesture({
+    onActivate: () => {
+      pinching.set(true);
+    },
+    onUpdate: (e) => {
+      const from = scale.get();
+      const to = clampScale(from * e.scaleChange);
+      x.set(clampTranslation(translationAbout(e.focalX - width / 2, x.get(), from, to), to, width));
+      y.set(clampTranslation(translationAbout(e.focalY - height / 2, y.get(), from, to), to, height));
+      scale.set(to);
+    },
+    onFinalize: () => {
+      pinching.set(false);
+      if (scale.get() <= MIN_SCALE) {
+        x.set(withTiming(0));
+        y.set(withTiming(0));
+      }
+    },
+  });
+
+  // Moves by each event's change, not the total, so the fingers of a pinch that began mid-drag don't make the photo jump.
+  const pan = usePanGesture({
+    maxPointers: 2,
+    onUpdate: (e) => {
+      if (pinching.get()) return;
+      if (scale.get() > MIN_SCALE) {
+        x.set(clampTranslation(x.get() + e.changeX, scale.get(), width));
+        y.set(clampTranslation(y.get() + e.changeY, scale.get(), height));
+      } else {
+        y.set(y.get() + e.changeY);
+      }
+    },
+    onDeactivate: (e) => {
+      if (scale.get() > MIN_SCALE) return;
+      if (!e.canceled && shouldDismiss(y.get(), e.velocityY)) scheduleOnRN(onDismiss);
+      else y.set(withSpring(0));
+    },
+  });
+
+  const doubleTap = useTapGesture({
+    numberOfTaps: 2,
+    onActivate: (e) => {
+      const from = scale.get();
+      const to = doubleTapScale(from);
+      scale.set(withTiming(to));
+      x.set(withTiming(clampTranslation(translationAbout(e.x - width / 2, x.get(), from, to), to, width)));
+      y.set(withTiming(clampTranslation(translationAbout(e.y - height / 2, y.get(), from, to), to, height)));
+    },
+  });
+
+  const moving = useSimultaneousGestures(pinch, pan);
+  const gesture = useCompetingGestures(doubleTap, moving);
+
+  const backdrop = useAnimatedStyle(() => ({ opacity: scale.get() > MIN_SCALE ? 1 : dragOpacity(y.get()) }));
+  const placed = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.get() }, { translateY: y.get() }, { scale: scale.get() }],
+  }));
+
+  return (
+    <>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdrop]} />
+      <GestureDetector gesture={gesture}>
+        <View collapsable={false} style={StyleSheet.absoluteFill} testID="photo-viewer-frame">
+          <Animated.View style={[StyleSheet.absoluteFill, placed]}>
+            {link ? (
+              <Image
+                testID="photo-viewer-photo"
+                source={{ uri: link }}
+                recyclingKey={photo.stored}
+                contentFit="contain"
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel={photo.label}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : (
+              <View style={[StyleSheet.absoluteFill, styles.center]}>
+                <ActivityIndicator color={viewer.onBackdrop} accessibilityLabel="Loading photo" />
+              </View>
+            )}
+          </Animated.View>
+        </View>
+      </GestureDetector>
+    </>
+  );
+}
+
+function Control({
+  icon,
+  label,
+  onPress,
+  disabled,
+  testID,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      testID={testID}
+      style={({ pressed }) => [styles.control, (pressed || disabled) && styles.dim]}
+    >
+      <Icon name={icon} size={20} tintColor={viewer.onBackdrop} />
+    </Pressable>
+  );
+}
+
+function Viewer({ photos, startIndex, onClose }: { photos: ViewerPhoto[]; startIndex: number; onClose: () => void }) {
+  // Read without the hook, which throws where no provider is above; the buttons then sit at the edge.
+  const insets = useContext(SafeAreaInsetsContext) ?? NO_INSETS;
+  const last = photos.length - 1;
+  const [index, setIndex] = useState(Math.min(Math.max(startIndex, 0), last));
+  return (
+    <GestureHandlerRootView style={styles.fill}>
+      <View style={styles.fill} accessibilityViewIsModal onAccessibilityEscape={onClose} testID="photo-viewer">
+        <StatusBar style="light" />
+        {/* Keyed so each photo starts at rest, not at the last one's zoom. */}
+        <ZoomablePhoto key={index} photo={photos[index]} onDismiss={onClose} />
+        <View style={[styles.top, { top: insets.top + space.sm, right: insets.right + space.lg }]}>
+          <Control icon="close" label="Close" onPress={onClose} testID="photo-viewer-close" />
+        </View>
+        {photos.length > 1 ? (
+          <View style={[styles.steps, { bottom: insets.bottom + space.lg }]}>
+            <Control
+              icon="chevronLeft"
+              label="Previous photo"
+              disabled={index === 0}
+              onPress={() => setIndex(index - 1)}
+              testID="photo-viewer-previous"
+            />
+            <Control
+              icon="chevronRight"
+              label="Next photo"
+              disabled={index === last}
+              onPress={() => setIndex(index + 1)}
+              testID="photo-viewer-next"
+            />
+          </View>
+        ) : null}
+      </View>
+    </GestureHandlerRootView>
+  );
+}
+
+/**
+ * Photos full screen on black, one at a time: pinch or double tap to zoom, swipe down or Close to
+ * dismiss. Takes a list and a start index so a set of photos can share it.
+ */
+export function PhotoViewer({
+  photos,
+  startIndex = 0,
+  visible,
+  onClose,
+}: {
+  photos: ViewerPhoto[];
+  startIndex?: number;
+  visible: boolean;
+  onClose: () => void;
+}) {
+  const open = visible && photos.length > 0;
+  return (
+    <Modal
+      visible={open}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}
+      onRequestClose={onClose}
+    >
+      {/* Mounted only while open, so every opening starts at rest. */}
+      {open ? <Viewer photos={photos} startIndex={startIndex} onClose={onClose} /> : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  backdrop: { backgroundColor: viewer.backdrop },
+  center: { alignItems: "center", justifyContent: "center" },
+  top: { position: "absolute" },
+  steps: { position: "absolute", left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: space.xl },
+  control: {
+    width: MIN_TARGET,
+    height: MIN_TARGET,
+    borderRadius: MIN_TARGET / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: viewer.control,
+  },
+  dim: { opacity: 0.5 },
+});
