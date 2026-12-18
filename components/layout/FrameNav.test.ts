@@ -99,6 +99,7 @@ describe("FrameNav", () => {
       "/admin/families",
       "/admin/groups",
       "/admin/requests",
+      "/admin/reports",
       "/admin/usage",
       "/admin/settings",
     ]);

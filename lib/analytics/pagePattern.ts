@@ -12,6 +12,7 @@ export const PAGE_PATTERNS: readonly string[] = [
   "/admin/members",
   "/admin/members/[id]",
   "/admin/members/invite",
+  "/admin/reports",
   "/admin/requests",
   "/admin/settings",
   "/admin/settings/church-records",

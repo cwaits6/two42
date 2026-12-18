@@ -1,0 +1,45 @@
+---
+title: Reports
+description: Read the messages members reported, and dismiss a report once it's dealt with.
+sources:
+  - "app/admin/reports/**"
+  - "app/api/admin/reports/**"
+  - "app/api/messages/reports/**"
+  - "lib/messages/reports.ts"
+  - "lib/messages/reportEmail.ts"
+  - "lib/email/resend.ts"
+---
+
+**Reports** is a church admin page. It lists the messages members reported in [Messages](/docs/use/messages), newest first. Open it from **Church admin**, below **Requests**. See [Church admin pages](/docs/administer/church-admin).
+
+## What a report shows
+
+Messages are end-to-end encrypted, so two42 and church admins can't read them. When a member reports a message, their phone sends a readable copy of that one message with the report. That copy is all a church admin sees: never the rest of the conversation, and never a conversation they aren't in.
+
+Each report shows:
+
+- **From**: who sent the message. A sender whose account was deleted shows as "someone no longer in Messages".
+- **Reported by**: who reported it, and when.
+- The reported message, as the reporter's phone showed it.
+- **Note**: what the reporter added, if anything.
+
+two42 can't check the copy against the encrypted message: it is what the reporter's phone sent.
+
+When there are none, the page says **No open reports.**
+
+## Dismiss a report
+
+**Dismiss** closes the report and leaves the message as it is. The report leaves the list for every church admin. If another church admin dismissed it first, it just leaves the list.
+
+## Email when a message is reported
+
+When a member reports a message, every church admin with an email address gets an email, "A message was reported at" the church's name, with an **Open Reports** button. The email holds no message text and no names. There is no setting to turn it off yet.
+
+A member who reports the same message again doesn't send a second report or a second email.
+
+## Coming later
+
+- Reporting a message and blocking a person are not in the iPhone app yet. See [Safety in Messages](/docs/use/safety).
+- A report doesn't yet carry photos or the messages before the reported one.
+- A church admin can't yet delete a reported message from the conversation.
+- A group's leaders can see reports on messages in their group's chat, but not on this page.

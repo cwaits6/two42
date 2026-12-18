@@ -56,7 +56,7 @@ A tab earns its place by being opened several times a week. Anything opened less
 - **No one rearranges the tabs.** iOS offers tab editing on iPhone only in iPad-style sidebars, and fixed places let help, docs and a person helping someone over the phone say "tap Calendar at the bottom". If usage counts show a tab is in the wrong place, the default changes for everyone. A church that never uses an area may later get a church setting that hides its tab; there is no per-person setting.
 - **The tab is labelled Group, never the group's name.** A long name would be cut short, and a label that changes from group to group is harder to learn. The Group tab's page shows the group's name.
 - **Icons** are SF Symbols, the filled variant when the tab is selected: `house`, `calendar`, `message`, `person.2` and `square.grid.2x2` for Group, the group's pages. `calendar` has no filled variant, so it is the same in both states.
-- **Prayer's icon is praying hands without sparkles**, on its row in the Group tab. SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the row uses that symbol drawn with the second layer left out: template images in `mobile/assets/tabs/`, drawn by `mobile/scripts/app-images.swift`.
+- **Prayer's icon is praying hands without sparkles**, on its row in the Group tab. SF Symbols only has them with sparkles (`hands.sparkles`), but the sparkles are the symbol's second layer, so the row draws that symbol live with a clear second palette color (`Icon` in `mobile/src/ui/Icon.tsx`), at the same size and tint as the other rows.
 - **The tab bar floats** and shrinks on scroll, as in Current iOS look above.
 
 ## Header

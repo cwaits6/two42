@@ -1,6 +1,4 @@
-// Draws the images the app bundles that no SF Symbol gives as is:
-//   assets/tabs/prayer*.png   Prayer's praying hands, without the sparkles
-//   assets/demo/person-*.png  stand-in photos for the demo backend's people
+// Draws the demo backend's stand-in photos of people, assets/demo/person-*.png.
 // Run from mobile/ on a Mac (no Simulator needed): swift scripts/app-images.swift
 import AppKit
 
@@ -32,15 +30,6 @@ func centered(_ image: NSImage, in box: CGRect, dy: CGFloat = 0) {
 func write(_ data: Data, _ path: String) {
   try! data.write(to: URL(fileURLWithPath: path))
   print(path)
-}
-
-// The sparkles are the symbol's second layer, so a clear second palette colour leaves the hands alone.
-// A tab bar icon's canvas is 28 points; the tab bar tints the template image itself.
-for (symbolName, file) in [("hands.sparkles", "prayer"), ("hands.sparkles.fill", "prayer-selected")] {
-  for scale in [2, 3] {
-    let hands = symbol(symbolName, points: 22, colors: [.black, .clear])
-    write(png(28, CGFloat(scale)) { centered(hands, in: $0) }, "assets/tabs/\(file)@\(scale)x.png")
-  }
 }
 
 let photos: [(String, NSColor, NSColor)] = [

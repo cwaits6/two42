@@ -23,6 +23,7 @@ const {
   sendGroupInviteEmail,
   sendMemberInviteEmail,
   sendFeedbackEmail,
+  sendMessageReportEmail,
 } = await import("@/lib/email/resend");
 
 const BRANDING = {
@@ -90,6 +91,17 @@ describe("send call sites use the resolved branding.fromAddress", () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ from: "Grace Fellowship <noreply@grace.church>" }),
       { idempotencyKey: expect.any(String) },
+    );
+  });
+
+  it("sendMessageReportEmail sends from the resolved branding.fromAddress and links to Reports", async () => {
+    await sendMessageReportEmail(["a@b.org"], "https://grace.church/admin/reports", BRANDING, "report-1");
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "Grace Fellowship <noreply@grace.church>",
+        html: expect.stringContaining('href="https://grace.church/admin/reports"'),
+      }),
+      { idempotencyKey: "message-report/report-1" },
     );
   });
 

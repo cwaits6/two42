@@ -86,6 +86,7 @@ export const ICONS = {
   photo: { ios: "photo", android: "image" },
   play: { ios: "play.fill", android: "play_arrow" },
   playCircle: { ios: "play.circle", android: "play_circle" },
+  prayer: { ios: "hands.sparkles", android: "folded_hands" },
   search: { ios: "magnifyingglass", android: "search" },
   series: { ios: "square.stack", android: "stacks" },
   settings: { ios: "gearshape", android: "settings" },
@@ -101,8 +102,16 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
+// SF Symbols has praying hands only with sparkles, and the sparkles are the symbol's second layer.
+const FIRST_LAYER_ONLY: ReadonlySet<IconName> = new Set(["prayer"]);
+
 /** One of the app's icons, drawn with the phone's own symbol set. */
 export function Icon({ name, ...rest }: { name: IconName } & Pick<SymbolViewProps, "size" | "tintColor" | "style">) {
+  if (Platform.OS === "ios" && FIRST_LAYER_ONLY.has(name)) {
+    // A tint redraws every layer in one color, so the palette carries it instead.
+    const { tintColor, ...props } = rest;
+    return <SymbolView name={ICONS[name]} {...props} type="palette" colors={[tintColor ?? "black", "transparent"]} />;
+  }
   return <SymbolView name={ICONS[name]} {...rest} />;
 }
 
