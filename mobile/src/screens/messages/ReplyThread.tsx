@@ -58,7 +58,7 @@ export function ReplyThread({
   const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: drawn.get() }] }));
   return (
     <Modal visible={!!original} transparent animationType="fade" onRequestClose={onClose} accessibilityViewIsModal>
-      <BlurView intensity={40} tint={dark ? "dark" : "light"} style={StyleSheet.absoluteFill} />
+      <BlurView intensity={80} tint={dark ? "dark" : "light"} style={StyleSheet.absoluteFill} />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.page, { paddingTop: insets.top }]}>
         <View style={styles.top}>
           <Text variant="label" color={colors.subtle} style={styles.grow} accessibilityRole="header">

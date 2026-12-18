@@ -121,7 +121,12 @@ appId: app.two42.mobile
     notVisible:
       id: "reply-thread"
     timeout: 30000
-- assertVisible: ".*Count me in.*"
+# Closing leaves the chat where it was; the reply is at its end.
+- scrollUntilVisible:
+    element:
+      text: ".*Count me in.*"
+    direction: DOWN
+    timeout: 30000
 # Swipe right on a message to reply: it springs back and its conversation opens.
 - scrollUntilVisible:
     element:
