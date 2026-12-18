@@ -5,6 +5,7 @@ import type { OpenConversation } from "@/data/messages/types";
 import { useGroup } from "@/member/GroupContext";
 import { Conversation } from "@/screens/messages/Conversation";
 import { useConversation } from "@/screens/messages/useConversation";
+import { useConversationSafety } from "@/screens/messages/useConversationSafety";
 import { useStore } from "@/shared/store";
 import { colors } from "@/theme/tokens";
 import { useToolbarIcon } from "@/ui/Icon";
@@ -23,6 +24,7 @@ export default function ConversationScreen() {
   const toolbarIcon = useToolbarIcon();
   const headerHeight = useHeaderHeight();
   const { state, reload } = useConversation(viewer, conversationId, "/g/[groupId]/messages/[id]");
+  const safety = useConversationSafety(viewer, conversationId);
   return (
     <>
       {/* The list is drawn upside down, and the system's blur under a see-through header then covers all of it. */}
@@ -45,7 +47,7 @@ export default function ConversationScreen() {
       {state.status === "ready" ? (
         <>
           <Title conversation={state.data} />
-          <Conversation viewer={viewer} conversation={state.data} headerHeight={headerHeight} />
+          <Conversation viewer={viewer} conversation={state.data} headerHeight={headerHeight} safety={safety} />
         </>
       ) : (
         <Screen>

@@ -78,6 +78,7 @@ import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
 import { createSupabaseMessages } from "./messages/supabase";
+import { createNativeSafety } from "./messages/safetyNative";
 import { createSupabaseWebSignIn } from "@/auth/webSignIn";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
@@ -819,5 +820,6 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseChurchHouseholds(client),
     ...createSupabaseChurchSettings(client),
     ...createSupabaseMessages(client),
+    ...createNativeSafety(client),
   };
 }

@@ -1,6 +1,7 @@
 import { Alert, Modal, Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
+import { reportable } from "@/data/messages/reportRequest";
 import type { ChatMessage } from "@/data/messages/types";
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -11,8 +12,9 @@ import { messageLine } from "./MessageBubble";
 
 /**
  * What press and hold on a message opens: the quick reactions with + for any
- * emoji, Reply and, on the viewer's own message, Edit and Delete. A leader in
- * their group's chat, or a team lead in their team's, gets Remove message on anyone else's.
+ * emoji, Reply and, on the viewer's own message, Edit and Delete. On someone
+ * else's, Report message, and Block or Unblock its sender; a leader in their
+ * group's chat, or a team lead in their team's, also gets Remove message.
  */
 export function MessageActions({
   message,
@@ -25,6 +27,7 @@ export function MessageActions({
   onRemove,
   onClose,
   onDismissed,
+  safety,
 }: {
   /** The message held; null keeps the sheet closed. */
   message: ChatMessage | null;
@@ -40,6 +43,13 @@ export function MessageActions({
   onClose: () => void;
   /** iOS: the sheet has finished closing, so another modal can open from the screen. */
   onDismissed?: () => void;
+  /** Report and block for someone else's message; `blocked` is null until the viewer's blocks are read. */
+  safety?: {
+    sender: { id: string; firstName: string; deleted: boolean } | null;
+    blocked: boolean | null;
+    onReport: () => void;
+    onToggleBlock: () => void;
+  };
 }) {
   const own = !!message && message.mine && !message.deleted && !message.removedByChurch;
   // An edit or a delete names a row the server has; one still on its way has none yet.
@@ -77,6 +87,21 @@ export function MessageActions({
                   style={styles.button}
                   testID="message-delete"
                 />
+              </View>
+            ) : null}
+            {safety && reportable(message) ? (
+              <View style={styles.buttons}>
+                <Button kind="secondary" label="Report message" onPress={safety.onReport} style={styles.button} testID="message-report" />
+                {safety.sender && !safety.sender.deleted ? (
+                  <Button
+                    kind="secondary"
+                    label={`${safety.blocked ? "Unblock" : "Block"} ${safety.sender.firstName}`}
+                    disabled={safety.blocked === null}
+                    onPress={safety.onToggleBlock}
+                    style={styles.button}
+                    testID="message-block"
+                  />
+                ) : null}
               </View>
             ) : null}
             {!own && !message.deleted && onRemove ? (

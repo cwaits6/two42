@@ -9,6 +9,7 @@ export default function TabStack() {
   return (
     <Stack screenOptions={options}>
       <Stack.Screen name="new" options={{ presentation: "modal" }} />
+      <Stack.Screen name="[conversationId]/report" options={{ presentation: "modal" }} />
     </Stack>
   );
 }

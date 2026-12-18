@@ -28,6 +28,7 @@ import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "
 import type { GroupRoster } from "./directoryReads";
 import type { LinkBackend } from "./links";
 import type { MessagesBackend } from "./messages/types";
+import type { MessagesSafetyBackend } from "./messages/safety";
 import type { HouseholdPersonRow } from "./householdMembers";
 import type { OwnDirectoryEntry } from "./ownEntry";
 import type { SuggestedChild } from "./profileRecords";
@@ -226,4 +227,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend;
+} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend;

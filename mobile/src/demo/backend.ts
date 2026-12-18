@@ -67,6 +67,7 @@ import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
 import { createDemoMessages } from "./messages";
+import { createDemoSafety } from "./messagesSafety";
 import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
 import type { DemoGroup, DemoPerson } from "./types";
@@ -928,6 +929,7 @@ export function createDemoBackend(): Backend {
           ];
         }),
     }),
+    ...createDemoSafety(),
     ...createDemoWebSignIn(),
     ...createDemoAnnouncementResponses({
       me: () => me().id,
