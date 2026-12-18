@@ -63,6 +63,8 @@ sources:
   - "mobile/src/screens/home/ToDo.tsx"
   - "mobile/src/screens/home/toDoRows.ts"
   - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/ui/PhotoViewer.tsx"
+  - "mobile/src/ui/Avatar.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/app/(member)/profile/my-profile.tsx"
   - "mobile/src/app/(member)/profile/notifications.tsx"
@@ -268,7 +270,11 @@ Someone who manages the group's members, with one group chosen under **Show peop
 
 A person's entry shows their name, their relationship to the household, the teams they serve on, phone numbers, email, address, birthday and what they do, for whatever they have chosen to share. **Save to my phone contacts** opens the phone's new-contact form filled in with that person. It doesn't need access to your contacts. On your own entry, **Edit my details** opens My profile.
 
+Tap the photo at the top of a person's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
+
 A household's entry lists its people with a child's grade, then the household phone, address and anniversary. On your own household, **Edit household** opens Household.
+
+A household's photo, when it has one, is at the top of its entry. Tap it to see it full screen, the same as a person's photo.
 
 When your church shows details from its own records, a detail it cannot reach reads **Not available right now**. On your own birthday, address or anniversary shown this way, **Don't show** hides it from the directory and **Show again** brings it back.
 
@@ -364,7 +370,7 @@ The **Messages** switch, the email sending domain and church records stay on the
 - **Your data**. **Download my data** builds the file `my-two42-data.json` and opens the iPhone's share sheet, where you can save it to Files or send it on. Once the sheet closes, the app deletes its own copy of the file. If that fails, the copy stays in the app's temporary storage, which the iPhone clears when it needs space.
 - **Delete my account** opens a page titled **Delete your account?** with the same **What goes** and **What stays** lists as the web. **Delete my account** at the end asks once more, "You can't undo this.", and then deletes the account and signs the app out. If the delete fails, the app says why and you stay signed in. A church's only church admin sees "A church needs at least one church admin, so add another before deleting your account." and no delete button. See [Delete your account](/docs/use/delete-account) for what is removed.
 
-**My profile** has **Preview my directory entry**, which opens **How others see you**: your entry as other members see it, or "You're hidden from the directory." **Edit** opens the form. Under a detail your church filled in from its records, the form says **From your church's records**, **Managed by your church** when only the church can change it, or **Changed in two42** with **Use your church's value** to put the church's value back. The first time your church fills in some of your details, My profile lists the ones you can change, with **Got it** to dismiss the list.
+**My profile** has **Preview my directory entry**, which opens **How others see you**: your entry as other members see it, or "You're hidden from the directory." Tap your photo, or your household's photo, to see it full screen. **Edit** opens the form. Under a detail your church filled in from its records, the form says **From your church's records**, **Managed by your church** when only the church can change it, or **Changed in two42** with **Use your church's value** to put the church's value back. The first time your church fills in some of your details, My profile lists the ones you can change, with **Got it** to dismiss the list.
 
 **Household** shows the household's phone, address and anniversary, and everyone in it. The household's primary member and spouse can also:
 

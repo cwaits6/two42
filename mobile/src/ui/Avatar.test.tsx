@@ -46,6 +46,53 @@ describe("Avatar", () => {
   });
 });
 
+describe("Avatar with a name to view", () => {
+  it("is a button named for the person that opens their photo full screen", async () => {
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    await render(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    await fireEvent.press(screen.getByRole("button", { name: "View photo of Henry Mockingham" }));
+    expect(screen.getByLabelText("Photo of Henry Mockingham")).toBeTruthy();
+    expect(link).toHaveBeenLastCalledWith(STORED);
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByLabelText("Photo of Henry Mockingham")).toBeNull();
+  });
+
+  it("stays closed when a photo that went away while open comes back", async () => {
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    const { rerender } = await render(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    await fireEvent.press(screen.getByRole("button", { name: "View photo of Henry Mockingham" }));
+    await rerender(<Avatar initials="HM" photo={null} viewName="Henry Mockingham" />);
+    expect(screen.queryByLabelText("Photo of Henry Mockingham")).toBeNull();
+    await rerender(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    expect(screen.getByRole("button", { name: "View photo of Henry Mockingham" })).toBeTruthy();
+    expect(screen.queryByLabelText("Photo of Henry Mockingham")).toBeNull();
+  });
+
+  it("is no button for a person with initials only", async () => {
+    link.mockReturnValue(null);
+    await render(<Avatar initials="HM" photo={null} viewName="Henry Mockingham" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("HM", HIDDEN)).toBeTruthy();
+  });
+
+  it("is no button while the photo has no link, nor once it fails to load", async () => {
+    link.mockReturnValue(null);
+    const { rerender } = await render(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    await rerender(<Avatar initials="HM" photo={STORED} viewName="Henry Mockingham" />);
+    expect(screen.getByRole("button", { name: "View photo of Henry Mockingham" })).toBeTruthy();
+    await act(async () => fireEvent(screen.getByTestId("avatar-photo", HIDDEN), "error", { nativeEvent: { error: "404" } }));
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("stays plain where no name is passed, as in a list row", async () => {
+    link.mockReturnValue("https://signed/avatar.jpg?token=t");
+    await render(<Avatar initials="HM" photo={STORED} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
 describe("HouseholdPhoto", () => {
   const FAMILY = "https://project.supabase.co/storage/v1/object/public/avatars/o/families/f/photo.jpg";
 
@@ -56,13 +103,39 @@ describe("HouseholdPhoto", () => {
     expect(screen.queryByTestId("household-photo")).toBeNull();
   });
 
-  it("keeps the photo out of layout until it loads, then shows it", async () => {
+  it("keeps the photo out of layout until it loads, then shows it as a button", async () => {
     link.mockReturnValue("https://signed/photo.jpg?token=t");
     await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
-    expect(screen.getByTestId("household-photo", HIDDEN)).toHaveStyle({ position: "absolute", opacity: 0 });
-    expect(screen.queryByLabelText("Mockingham household photo")).toBeNull();
+    expect(screen.getByTestId("household-photo-view", HIDDEN)).toHaveStyle({ position: "absolute", opacity: 0 });
+    expect(screen.queryByLabelText("View photo of Mockingham household")).toBeNull();
     await act(async () => fireEvent(screen.getByTestId("household-photo", HIDDEN), "load", { nativeEvent: { source: {} } }));
-    expect(screen.getByLabelText("Mockingham household photo")).not.toHaveStyle({ position: "absolute" });
+    expect(screen.getByRole("button", { name: "View photo of Mockingham household" })).not.toHaveStyle({
+      position: "absolute",
+    });
+  });
+
+  it("opens the loaded photo full screen and closes it again", async () => {
+    link.mockReturnValue("https://signed/photo.jpg?token=t");
+    await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    await act(async () => fireEvent(screen.getByTestId("household-photo", HIDDEN), "load", { nativeEvent: { source: {} } }));
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "View photo of Mockingham household" }));
+    expect(screen.getByLabelText("Photo of Mockingham household")).toBeTruthy();
+    expect(link).toHaveBeenLastCalledWith(FAMILY);
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+  });
+
+  it("stays closed when a photo that went away while open comes back", async () => {
+    link.mockReturnValue("https://signed/photo.jpg?token=t");
+    const { rerender } = await render(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    await act(async () => fireEvent(screen.getByTestId("household-photo", HIDDEN), "load", { nativeEvent: { source: {} } }));
+    await fireEvent.press(screen.getByRole("button", { name: "View photo of Mockingham household" }));
+    await rerender(<HouseholdPhoto photo={null} familyName="Mockingham" />);
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
+    await rerender(<HouseholdPhoto photo={FAMILY} familyName="Mockingham" />);
+    expect(screen.getByTestId("household-photo", HIDDEN)).toBeTruthy();
+    expect(screen.queryByTestId("photo-viewer-photo")).toBeNull();
   });
 
   it("shows nothing once the photo fails to load", async () => {

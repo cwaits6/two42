@@ -93,4 +93,35 @@ describe("FamilyCard", () => {
     await render(null);
     expect(host.textContent).not.toContain("Edit household");
   });
+
+  it("opens the household photo from a button named for the household, and offers none without a photo", async () => {
+    const family = (photo_url: string | null) =>
+      ({ id: "f1", family_name: "Mockingham", photo_url, members: [], family_members_list: [] }) as unknown as FamilyDirectoryFull;
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const render = (photo_url: string | null) =>
+      act(async () => {
+        root.render(
+          createElement(FamilyCard, {
+            family: family(photo_url),
+            profileMap: {},
+            onOpenPerson: () => {},
+            viewerFamilyId: null,
+            today,
+          }),
+        );
+      });
+
+    await render(null);
+    expect(host.querySelector('button[aria-label^="View photo"]')).toBeNull();
+
+    await render("https://signed/household.jpg?token=t");
+    const button = host.querySelector<HTMLButtonElement>('button[aria-label="View photo of Mockingham household"]');
+    expect(button).not.toBeNull();
+    await act(async () => button!.click());
+    expect(document.querySelector('[role="dialog"] img')?.getAttribute("src")).toBe(
+      "https://signed/household.jpg?token=t",
+    );
+  });
 });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PhotoButton } from "@/components/ui/photo-viewer";
 import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Briefcase,
@@ -79,18 +80,24 @@ export function PersonCard({ profile, family, viewerId }: PersonCardProps) {
   const ownBirthday = live?.canHide.person === profile.id;
   const addressUnavailable = !address && !!family && live?.households[family.id]?.address?.state === "unavailable";
 
+  const avatar = (
+    <Avatar className="h-20 w-20 shrink-0">
+      {profile.avatar_url && <AvatarImage src={profile.avatar_url} alt={displayName(profile)} />}
+      <AvatarFallback className="bg-brand-primary text-white text-2xl">{initials(profile)}</AvatarFallback>
+    </Avatar>
+  );
+
   return (
     <div className="space-y-3">
       {/* Header */}
       <div className="flex items-center gap-5">
-        <Avatar className="h-20 w-20 shrink-0">
-          {profile.avatar_url && (
-            <AvatarImage src={profile.avatar_url} alt={displayName(profile)} />
-          )}
-          <AvatarFallback className="bg-brand-primary text-white text-2xl">
-            {initials(profile)}
-          </AvatarFallback>
-        </Avatar>
+        {profile.avatar_url ? (
+          <PhotoButton src={profile.avatar_url} name={displayName(profile)} className="shrink-0 rounded-full">
+            {avatar}
+          </PhotoButton>
+        ) : (
+          avatar
+        )}
         <div className="min-w-0">
           <h2 className="font-serif text-2xl md:text-3xl font-medium leading-tight text-foreground">
             {displayName(profile)}

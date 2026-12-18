@@ -47,7 +47,7 @@ import {
   DEMO_UNAVAILABLE_GRADE,
   demoGender,
 } from "./directoryExtras";
-import { DEMO_ADMIN_ID, DEMO_ORG, demoMessagePhoto, demoPhotoLinks, demoStoredPhoto } from "./photos";
+import { DEMO_ADMIN_ID, DEMO_ORG, demoMessagePhoto, demoPhotoLinks, demoStoredHouseholdPhoto, demoStoredPhoto } from "./photos";
 import { DEMO_ANNIVERSARIES } from "./seedAnniversaries";
 import { createDemoGiving } from "./seedGiving";
 import { createDemoLessons } from "./seedLessons";
@@ -1358,7 +1358,7 @@ export function createDemoBackend(): Backend {
       return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id) && !deletedHouseholds.has(h.id)).map((h) => ({
         ...h,
         address_line2: null,
-        photo_url: null,
+        photo_url: demoStoredHouseholdPhoto(h.id),
         phone_profile_id: null,
         ...householdEdits.get(h.id),
         people: peopleIn(h.id),
@@ -1383,7 +1383,7 @@ export function createDemoBackend(): Backend {
       const details = {
         ...own,
         address_line2: null,
-        photo_url: null,
+        photo_url: demoStoredHouseholdPhoto(own.id),
         phone_profile_id: null,
         anniversary_month: anniversary?.month ?? null,
         anniversary_day: anniversary?.day ?? null,
@@ -1470,7 +1470,7 @@ export function createDemoBackend(): Backend {
           return {
             ...h,
             address_line2: null,
-            photo_url: null,
+            photo_url: demoStoredHouseholdPhoto(h.id),
             phone_profile_id: null,
             anniversary_month: anniversary?.month ?? null,
             anniversary_day: anniversary?.day ?? null,
