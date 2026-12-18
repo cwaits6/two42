@@ -37,7 +37,7 @@ jest.mock("@/services", () => {
       auth: { getUser: jest.fn() },
     },
     pushDevices: null,
-    activeGroup: { resolve: jest.fn(async (ids: string[]) => ids[0] ?? null), select: jest.fn() },
+    activeGroup: { resolve: jest.fn(async (ids: string[]) => ids[0] ?? null), select: jest.fn(), get: jest.fn(() => null) },
   };
 });
 

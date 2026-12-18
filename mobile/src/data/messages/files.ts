@@ -13,6 +13,14 @@ export type Folder = {
   remove(path: string): Promise<void>;
   exists(path: string): Promise<boolean>;
   list(folder: string): Promise<string[]>;
+  /**
+   * The same folder in the app group the notification service extension
+   * shares, and its calls; absent or null in a build without the extension.
+   */
+  sharedRoot?(): string | null;
+  moveToShared?(file: string): Promise<boolean>;
+  sharedExists?(path: string): Promise<boolean>;
+  sharedRemove?(path: string): Promise<void>;
 };
 
 /**
@@ -46,14 +54,29 @@ const DEVICE = "device.json";
 export function createMessageFiles(folder: Folder, profileId: string): MessageFiles {
   if (!isUuid(profileId)) throw new Error("A messages folder is named for a person's id.");
   const at = (name: string) => `${profileId}/${name}`;
+  // Where the store is: the shared folder once it has moved there, so the
+  // notification service extension can open a pushed message. Settled by prepare().
+  let shared = false;
+  const sharedRoot = () => folder.sharedRoot?.() ?? null;
   const conversationFile = (id: string) => {
     if (!isUuid(id)) throw new Error("A conversation file is named for its id.");
     return at(`${id}.json`);
   };
   return {
-    storePath: () => `${folder.root()}/${at(STORE)}`,
-    storeExists: () => folder.exists(at(STORE)),
-    prepare: () => folder.prepare(profileId),
+    storePath: () => `${shared ? sharedRoot() : folder.root()}/${at(STORE)}`,
+    storeExists: () => (shared && folder.sharedExists ? folder.sharedExists(at(STORE)) : folder.exists(at(STORE))),
+    async prepare() {
+      await folder.prepare(profileId);
+      shared = false;
+      if (!sharedRoot() || !folder.moveToShared) return;
+      // Moved only while closed, so the store is never open under two names.
+      if (await folder.moveToShared(at(STORE))) {
+        shared = true;
+        return;
+      }
+      // Nothing to move: a new store starts in the shared folder. One left where it was opens there.
+      shared = !(await folder.exists(at(STORE)));
+    },
     async device() {
       const raw = await folder.read(at(DEVICE));
       if (!raw) return null;
@@ -72,7 +95,10 @@ export function createMessageFiles(folder: Folder, profileId: string): MessageFi
     },
     saveConversation: (id, file) => folder.write(conversationFile(id), JSON.stringify(file)),
     removeConversation: (id) => folder.remove(conversationFile(id)),
-    wipe: () => folder.remove(profileId),
+    async wipe() {
+      await folder.remove(profileId);
+      if (sharedRoot()) await folder.sharedRemove?.(profileId);
+    },
   };
 }
 

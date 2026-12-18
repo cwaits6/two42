@@ -3,6 +3,7 @@ import { openTap, pushTarget } from "./routing";
 const GROUP = "c0000000-0000-0000-0000-00000000000b";
 const EVENT = "e0000000-0000-0000-0000-000000000001";
 const ANNOUNCEMENT = "a0000000-0000-0000-0000-000000000001";
+const CONVERSATION = "d0000000-0000-0000-0000-000000000001";
 
 describe("pushTarget", () => {
   it("opens the event for an event reminder", () => {
@@ -34,6 +35,20 @@ describe("pushTarget", () => {
     ["a number for an id", { kind: "event_reminder", groupId: GROUP, eventId: 7 }],
   ])("opens nothing with %s", (_, data) => {
     expect(pushTarget(data)).toBeNull();
+  });
+
+  it("opens a message's conversation under the group the member has open", () => {
+    expect(pushTarget({ kind: "message", conversationId: CONVERSATION, seq: 4, ciphertext: "aGk=" }, GROUP)).toBe(
+      `/g/${GROUP}/messages/${CONVERSATION}`,
+    );
+  });
+
+  it.each([
+    ["no group open", { kind: "message", conversationId: CONVERSATION, seq: 4 }, null],
+    ["no conversation", { kind: "message", seq: 4 }, GROUP],
+    ["a conversation id that is a path", { kind: "message", conversationId: "../more", seq: 4 }, GROUP],
+  ])("opens no message with %s", (_, data, group) => {
+    expect(pushTarget(data, group)).toBeNull();
   });
 
   it.each([

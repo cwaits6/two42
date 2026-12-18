@@ -65,7 +65,7 @@ export function createPushDevices(db: PushDb) {
     async settings(token: string): Promise<PushSettings | null> {
       const { data, error } = await db
         .from("push_devices")
-        .select("event_reminders, announcements")
+        .select("event_reminders, announcements, messages")
         .eq(TOKEN, token)
         .maybeSingle();
       if (isMissing(error)) {
@@ -77,7 +77,9 @@ export function createPushDevices(db: PushDb) {
         return null;
       }
       const row = data as Partial<PushSettings> | null;
-      return row ? { event_reminders: row.event_reminders !== false, announcements: row.announcements !== false } : null;
+      return row
+        ? { event_reminders: row.event_reminders !== false, announcements: row.announcements !== false, messages: row.messages !== false }
+        : null;
     },
 
     async saveSettings(token: string, settings: PushSettings): Promise<WriteResult> {

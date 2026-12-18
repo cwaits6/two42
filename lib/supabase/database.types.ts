@@ -1461,14 +1461,14 @@ isOneToOne: false
                   ]
                 },"mls_messages": {
                   Row: {
-                    "ciphertext": string,"content_type": string,"conversation_id": string,"created_at": string,"epoch": number,"id": string,"org_id": string,"recipient_device_id": string | null,"sender_device_id": string | null,"seq": number
+                    "ciphertext": string,"content_type": string,"conversation_id": string,"created_at": string,"epoch": number,"id": string,"notify": boolean,"org_id": string,"recipient_device_id": string | null,"sender_device_id": string | null,"seq": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "ciphertext": string,"content_type": string,"conversation_id": string,"created_at"?: string,"epoch": number,"id"?: string,"org_id"?: string,"recipient_device_id"?: string | null,"sender_device_id"?: string | null,"seq": number
+                    "ciphertext": string,"content_type": string,"conversation_id": string,"created_at"?: string,"epoch": number,"id"?: string,"notify"?: boolean,"org_id"?: string,"recipient_device_id"?: string | null,"sender_device_id"?: string | null,"seq": number
                   }
                   Update: {
-                    "ciphertext"?: string,"content_type"?: string,"conversation_id"?: string,"created_at"?: string,"epoch"?: number,"id"?: string,"org_id"?: string,"recipient_device_id"?: string | null,"sender_device_id"?: string | null,"seq"?: number
+                    "ciphertext"?: string,"content_type"?: string,"conversation_id"?: string,"created_at"?: string,"epoch"?: number,"id"?: string,"notify"?: boolean,"org_id"?: string,"recipient_device_id"?: string | null,"sender_device_id"?: string | null,"seq"?: number
                   }
                   Relationships: [
                     {
@@ -3922,6 +3922,11 @@ isOneToOne: false
               "group_name": string,"member_name": string,"request_id": string,"request_org_id": string,"requester_name": string
             }[]
                            },
+"message_push_recipients":
+{ Args: { "_message_id": string,"_org_id": string }; Returns: {
+              "profile_id": string
+            }[]
+                           },
 "message_report":
 { Args: { "_message_id": string,"_note"?: string,"_text": string }; Returns: string
                            },
@@ -3933,6 +3938,8 @@ isOneToOne: false
                            },
 "mls_message_send":
 { Args: { "_ciphertext": string,"_content_type": string,"_conversation_id": string,"_device_id": string,"_epoch": number,"_id"?: string }; Returns: number
+                           } |
+{ Args: { "_ciphertext": string,"_content_type": string,"_conversation_id": string,"_device_id": string,"_epoch": number,"_id": string,"_notify": boolean }; Returns: number
                            },
 "mls_messages_fetch":
 { Args: { "_after_seq"?: number,"_before_seq"?: number,"_conversation_id": string,"_device_id": string,"_limit"?: number }; Returns: {

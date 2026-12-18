@@ -1,6 +1,6 @@
 import { logWarn } from "@/log";
 
-import { decodeBody, encodeBody, type Body } from "./content";
+import { decodeBody, encodeBody, notifies, type Body } from "./content";
 import { mlsCode, type Mls, type OpenDevice } from "./device";
 import type { MessageFiles } from "./files";
 import { fromBytea, groupIdOf, identityOf, readIdentity, toBytea } from "./identity";
@@ -704,7 +704,7 @@ export function createEngine(deps: EngineDeps) {
     await handing?.();
     // Signed out meanwhile: the marker that says it may have reached the server was never written.
     if (closed) return { ok: false, why: "failed" };
-    return server.send(id, device.deviceId, file.group.epoch, ciphertext, rowId);
+    return server.send(id, device.deviceId, file.group.epoch, ciphertext, rowId, notifies(body));
   }
 
   /** Catches up and settles. False when the server couldn't be reached, and then nothing was settled. */

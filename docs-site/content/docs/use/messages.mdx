@@ -8,6 +8,7 @@ sources:
   - "mobile/src/data/messages/**"
   - "mobile/src/screens/PersonDetail.tsx"
   - "mobile/modules/two42-files/**"
+  - "mobile/src/push/**"
 ---
 
 Messages is in the two42 iPhone app, which is in testing with a closed group through TestFlight. A church admin turns **Messages** on in **Church settings** on the web; until then the app has no **Messages** tab and no **Message** button. See [Church admin pages](/docs/administer/church-admin).
@@ -87,9 +88,11 @@ You can't edit or delete someone else's message.
 
 If a message shows **Not sent** and your phone can't yet tell whether it reached the server, editing or deleting it says "Couldn’t save. Check your connection and try again." Tap the message to send it, then edit or delete it.
 
-## See who is in a chat, or leave it
+## See who is in a chat, mute it, or leave it
 
 Tap the button at the top of a conversation to see its people. Someone whose account has been deleted shows as **Deleted member**; their messages stay.
+
+To stop notifications from one conversation, tap **Mute**. Its messages still arrive; you just get no notification for them. Tap **Unmute** to get them again. To stop notifications for every conversation, turn off **Messages** in **Notifications** (see [Settings](/docs/use/settings#in-the-iphone-app)).
 
 To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The chat's messages are deleted from your phone and you get no more of them. You can't leave a direct message.
 

@@ -71,6 +71,22 @@ select ok(private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%
   and private.scheduled_jobs_check('2031-03-05T09:30:00Z')::text not like '%content%',
   'the result names no return message or response body');
 
+-- A message push is a pg_net request too, made whenever someone sends a
+-- message; its answers, a refusal included, are not a scheduled job's.
+savepoint message_push;
+with pushed as (
+  insert into net._http_response (id, status_code, timed_out, created)
+  values (nextval('response_ids'), 200, false, '2031-03-05T09:02:00Z'),
+         (nextval('response_ids'), 500, false, '2031-03-05T09:03:00Z')
+  returning id
+)
+insert into private.message_push_requests (request_id) select id from pushed;
+select is(pg_temp.problems('2031-03-05T09:30:00Z'), '[]', 'a message push''s answers are left out of the check');
+select is(
+  private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'responses' -> '09:00',
+  '{"200": 5}'::jsonb, 'and out of the firing''s count');
+rollback to savepoint message_push;
+
 -- A later window: the hourly job at 10:00 never ran, at 11:00 got a 500,
 -- at 12:00 answered nothing, and at 13:00 got a 401.
 do $$

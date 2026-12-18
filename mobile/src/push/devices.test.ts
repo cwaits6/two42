@@ -45,8 +45,13 @@ describe("push devices", () => {
   });
 
   it("reads this phone's switches by its push token, on unless turned off", async () => {
-    const fake = fakeDb(null, { event_reminders: false, announcements: null });
-    expect(await createPushDevices(fake.db).settings("t")).toEqual({ event_reminders: false, announcements: true });
+    const fake = fakeDb(null, { event_reminders: false, announcements: null, messages: false });
+    expect(await createPushDevices(fake.db).settings("t")).toEqual({ event_reminders: false, announcements: true, messages: false });
+    expect(await createPushDevices(fakeDb(null, { event_reminders: true, announcements: true }).db).settings("t")).toEqual({
+      event_reminders: true,
+      announcements: true,
+      messages: true,
+    });
     expect(fake.eqRead).toHaveBeenCalledWith("expo_push_token", "t");
   });
 
@@ -58,7 +63,7 @@ describe("push devices", () => {
 
   it("saves the switches on this phone's row and reports a refusal", async () => {
     const saved = fakeDb(null, null, [{ expo_push_token: "t" }]);
-    const settings = { event_reminders: true, announcements: false };
+    const settings = { event_reminders: true, announcements: false, messages: false };
     expect(await createPushDevices(saved.db).saveSettings("t", settings)).toEqual({ ok: true });
     expect(saved.update).toHaveBeenCalledWith(settings);
     expect(saved.eqUpdate).toHaveBeenCalledWith("expo_push_token", "t");

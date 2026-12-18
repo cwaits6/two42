@@ -7,20 +7,40 @@ import { MemberProvider, useMember } from "@/member/MemberContext";
 import { needsSetup } from "@/member/needsSetup";
 import { registerIfAllowed, shouldExplain } from "@/push/notifications";
 import { openTap } from "@/push/routing";
-import { pushDevices } from "@/services";
+import { activeGroup, pushDevices } from "@/services";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
   const router = useRouter();
+  const { groups } = useMember();
+  const groupIds = groups.map((g) => g.groupId).join(",");
   useEffect(() => {
-    const open = (response: Notifications.NotificationResponse | null) =>
-      openTap(response, Notifications.clearLastNotificationResponse, (target) => router.push(target as Href));
-    // A tap that launched the app arrives before this listener exists.
-    open(Notifications.getLastNotificationResponse());
-    const subscription = Notifications.addNotificationResponseReceivedListener(open);
-    return () => subscription.remove();
-  }, [router]);
+    let live = true;
+    // A tap the listener handles while the saved group is still being read is newer than the launch tap.
+    let launchPending = true;
+    const ids = groupIds ? groupIds.split(",") : [];
+    const open = (response: Notifications.NotificationResponse | null, groupId: string | null) =>
+      openTap(response, Notifications.clearLastNotificationResponse, (target) => router.push(target as Href), groupId);
+    // A tap that launched the app arrives before this listener exists, and before the saved group is read.
+    const launched = Notifications.getLastNotificationResponse();
+    if (launched) {
+      const current = activeGroup.get();
+      (current ? Promise.resolve(current) : activeGroup.resolve(ids))
+        .catch(() => null)
+        .then((groupId) => {
+          if (live && launchPending) open(launched, groupId ?? ids[0] ?? null);
+        });
+    }
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      launchPending = false;
+      open(response, activeGroup.get() ?? ids[0] ?? null);
+    });
+    return () => {
+      live = false;
+      subscription.remove();
+    };
+  }, [router, groupIds]);
 }
 
 function useRegistration(ready: boolean) {

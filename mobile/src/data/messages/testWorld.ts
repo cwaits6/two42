@@ -224,6 +224,9 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   }
 
   /** The server as one signed-in member's phone reaches it. `online.value = false` drops every call. */
+  /** `<conversation>:<person>` for each mute. */
+  const mutedBy = new Set<string>();
+
   function serverFor(profileId: string) {
     const online = { value: true };
     /** Whom the phone's session is for; another person's sign-in moves it. */
@@ -265,6 +268,17 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         if (!online.value || !mine(c)) return false;
         c.members.delete(profileId);
         if (c.epoch > 0) c.pending.push({ id: newId(), change: "remove", profileId, deviceId: null });
+        return true;
+      },
+      async muted(id) {
+        const c = conversations.get(id);
+        return online.value && mine(c) ? mutedBy.has(`${id}:${profileId}`) : null;
+      },
+      async setMuted(id, _profileId, muted) {
+        const c = conversations.get(id);
+        if (!online.value || !mine(c)) return false;
+        if (muted) mutedBy.add(`${id}:${profileId}`);
+        else mutedBy.delete(`${id}:${profileId}`);
         return true;
       },
       async registerDevice(deviceId, key) {
