@@ -98,7 +98,8 @@ appId: app.two42.mobile
 - tapOn:
     id: "BackButton"
 - extendedWaitUntil:
-    visible: "Sign-in and security"
+    visible:
+      id: "open-export-messages"
     timeout: 10000
 - scrollUntilVisible:
     element:

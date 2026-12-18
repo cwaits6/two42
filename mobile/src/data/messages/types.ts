@@ -136,7 +136,8 @@ export type MessagesBackend = {
   forgetMessages(profileId: string): Promise<void>;
   /**
    * The viewer's conversations as this phone holds them, opened, as a JSON file.
-   * Reads the list and names from the server but sends it nothing.
+   * Opens this phone's Messages first if it isn't open, as the Messages tab does, which can
+   * register the phone; the export itself only reads the list and names from the server.
    */
   exportMessages(viewer: Viewer): Promise<Exported>;
 };

@@ -215,13 +215,17 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
    * Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member.
    * Read again only once the list shows the conversation moved on.
    */
-  async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false): Promise<ChatPerson[]> {
+  async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false, required = false): Promise<ChatPerson[]> {
     const row = listed.get(conversationId);
     const known = peopleOf.get(conversationId);
     let ids = !reread && known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
     if (!ids) {
       const read = await server.people(conversationId);
       if (read && row && session === s) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
+      // The chat screens can show a conversation without its people; an export can't.
+      if (!read && !known && required) {
+        throw new ReadError(logError("Conversation people read failed", undefined, { route: MESSAGES_ROUTE, step: "export" }));
+      }
       ids = read ?? known?.ids ?? [];
     }
     const unknown = [...ids, ...alsoNamed].filter((id) => !names.has(id));
@@ -578,9 +582,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const sources = [];
         for (const row of rows) {
           const file = await s.engine.file(row.id, row.kind);
-          const people = await others(s, row.id, [
-            ...new Set(file.messages.flatMap((m) => [m.sender, ...m.mentions, ...Object.values(m.reactions).flat()])),
-          ]);
+          const named = new Set(file.messages.flatMap((m) => [m.sender, ...m.mentions, ...Object.values(m.reactions).flat()]));
+          const people = await others(s, row.id, [...named], false, true);
           if (session !== s) return no(NOT_EXPORTED);
           if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
           sources.push({

@@ -146,6 +146,16 @@ describe("exportMessages", () => {
     expect(result.json).not.toContain("Wrong chat");
   });
 
+  it("refuses rather than write a conversation without its people when they can't be read", async () => {
+    const { ben } = await chat();
+    const after = ben.restart();
+    jest.spyOn(ben.server, "people").mockResolvedValue(null);
+    await expect(after.exportMessages(ben.viewer)).resolves.toEqual({
+      ok: false,
+      message: "Couldn’t export your messages. Check your connection and try again.",
+    });
+  });
+
   it("refuses rather than write a partial file when the list can't be read", async () => {
     const { ben, b } = await chat();
     ben.online.value = false;
