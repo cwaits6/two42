@@ -12,7 +12,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/services", () => ({
   account: { signInEmail: jest.fn(), sendResetLink: jest.fn(), changePassword: jest.fn(), changeEmail: jest.fn() },
-  backend: { exportOwnData: jest.fn() },
+  backend: { exportOwnData: jest.fn(), messagesEnabled: jest.fn(async () => false) },
 }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "u1", role: "member" }) }));
 jest.mock("@/screens/account/shareDataFile", () => ({ shareDataFile: jest.fn() }));

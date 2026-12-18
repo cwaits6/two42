@@ -43,6 +43,11 @@ const HOUSEHOLD_COLUMNS =
 const HOUSEHOLD_ENTRY_COLUMNS =
   "first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, graduation_year, is_class_member";
 
+export const MESSAGES_NOTE =
+  "two42 can't read your messages: they are encrypted on the phones in each conversation, so this file " +
+  "lists only the conversations you're in and the phones you use for Messages. To keep a copy of what was " +
+  "said, open the iPhone app and go to Settings, then Messages, then Export my messages.";
+
 /** Null when the person has no profile in this org. Throws on any failed read, never a partial file. */
 export async function buildAccountExport(orgId: string, personId: string) {
   const keys = loadPrayerKeys();
@@ -60,7 +65,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
   if (!profile) return null;
   const { family_id: familyId, ...ownProfile } = profile;
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -186,6 +191,23 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("id")
         .range(from, to),
     ),
+    // Only what the server holds about Messages: which conversations and when.
+    // What was said is encrypted for the phones in each one, so none of it is here.
+    fetchAll((from, to) =>
+      service
+        .from("conversation_members")
+        .select("joined_at, left_at, conversations(kind, group_id, groups(name), teams(group_id, name))")
+        .eq("org_id", orgId)
+        .eq("profile_id", personId)
+        .order("conversation_id")
+        .range(from, to),
+    ),
+    service
+      .from("devices")
+      .select("created_at, last_seen_at")
+      .eq("org_id", orgId)
+      .eq("profile_id", personId)
+      .order("created_at"),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -339,6 +361,31 @@ export async function buildAccountExport(orgId: string, personId: string) {
       groupRequests,
       "group requests",
     ).map((r) => ({ name: r.name, description: r.description, status: r.status, requested_at: r.created_at })),
+    messages: {
+      note: MESSAGES_NOTE,
+      conversations: rowsOf<{
+        joined_at: string;
+        left_at: string | null;
+        conversations: {
+          kind: string;
+          group_id: string | null;
+          groups: { name: string } | null;
+          teams: { group_id: string; name: string } | null;
+        } | null;
+      }>(conversations, "Messages conversations")
+        .sort((a, b) => b.joined_at.localeCompare(a.joined_at))
+        .map(({ conversations: c, joined_at, left_at }) => ({
+          kind: c?.kind ?? null,
+          group: c?.kind === "group" && inCurrentGroup({ group_id: c.group_id ?? undefined }) ? named(c.groups) : null,
+          team: c?.kind === "team" && inCurrentGroup(c.teams) ? named(c.teams) : null,
+          joined_at,
+          left_at,
+        })),
+      phones: rowsOf<{ created_at: string; last_seen_at: string }>(phones, "Messages phones").map((d) => ({
+        added_at: d.created_at,
+        last_seen_at: d.last_seen_at,
+      })),
+    },
     access_requests: rowsOf<{ message: string; status: string; created_at: string }>(
       accessRequests,
       "access requests",

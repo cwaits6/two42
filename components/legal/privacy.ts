@@ -37,7 +37,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-15",
+  lastUpdated: "2026-12-17",
   sections: [
     {
       heading: "What this policy covers",
@@ -79,7 +79,7 @@ export const PRIVACY: LegalDocument = {
           "Private calendar links, if you make them: one for your events, and one for your Supper club suppers. Anyone with a link can see what it shows, including the address of each supper on the Supper club link, so keep them to yourself.",
         ],
         "Your browser keeps a sign-in cookie, a cookie for the last group you opened, and your display choices. two42 sets no advertising or tracking cookies.",
-        "Each church keeps usage counts for its church admins: how often each kind of page was opened, and how often one showed an error, per day. They record the kind of page only, never who opened it.",
+        "Each church keeps usage counts for its church admins: how often each kind of page on the website was opened, and how often one showed an error, per day. They record the kind of page only, never who opened it. The phone app adds nothing to them, so they count nothing in Messages.",
         "two42's own error logs record what failed, the kind of page, and internal record numbers for what was involved. They never record what you entered. The hosting services keep their own request logs, which can include the addresses requested.",
       ],
     },
@@ -132,6 +132,7 @@ export const PRIVACY: LegalDocument = {
           `Records of which reminders were sent, after ${REMINDER_RETENTION_DAYS} days.`,
           `Usage counts older than ${USAGE_RETENTION_MONTHS} months.`,
         ],
+        "Messages are kept on two42's servers, still encrypted, and no nightly job deletes them. Their server copies are deleted only with the chat they belong to: a group's chat or a team's chat is deleted with its group or team, and every conversation is deleted with its church. Deleting a message in the app takes it off the phones in the conversation, but its scrambled copy stays on the servers. On your phone, messages stay until you sign out, leave the chat or delete your account.",
         "Backups kept by the database host may hold deleted data until they expire.",
       ],
     },
@@ -139,6 +140,7 @@ export const PRIVACY: LegalDocument = {
       heading: "Your copy and your account",
       blocks: [
         `In Settings, under Your data, you can download a copy of your data. ${DOWNLOAD_COVERS} ${DOWNLOAD_LEAVES_OUT}`,
+        "In the iPhone app, Settings, Messages, Export my messages writes the conversations your phone can open to a file you share where you choose. Your phone opens them itself; the file is never sent to two42.",
         "You can delete your own prayer requests and comments, and your comments on and reactions to announcements, at any time. You can change anything in your profile, and remove anything except your name and email address.",
         "You can delete your account from the same place, and a church admin can delete an account in their church. Deleting an account:",
         [

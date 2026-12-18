@@ -94,6 +94,10 @@ describe("deletionCopy", () => {
     expect(stays.join(" ")).not.toContain("Okafor");
   });
 
+  it("says messages already sent stay, from Deleted member", () => {
+    expect(deletionCopy(base, "self").stays).toContain("Messages already sent, shown as from Deleted member");
+  });
+
   it("says a group stays without a leader", () => {
     const { stays } = deletionCopy(
       { ...base, groupContent: { ...names, fundsPassedOn: [], fundsNeedingRecipient: [], groupsLosingLeader: ["Grace"] } },
@@ -139,6 +143,11 @@ describe("photosNotRemovedMessage", () => {
 });
 
 describe("the download's copy", () => {
+  it("says the file lists Messages conversations and leaves out what was said", () => {
+    expect(DOWNLOAD_COVERS).toMatch(/conversations you're in in Messages/);
+    expect(DOWNLOAD_LEAVES_OUT).toMatch(/what was said in Messages/);
+  });
+
   it("says the file holds what the person wrote in their requests", () => {
     expect(DOWNLOAD_COVERS).toMatch(/requests for a new group/);
     expect(DOWNLOAD_COVERS).toMatch(/request for access/);

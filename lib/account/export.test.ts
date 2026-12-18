@@ -132,6 +132,19 @@ function setup() {
       { id: "ar2", org_id: ORG, profile_id: "ben", emoji: "🙏", created_at: "t1", announcements: { group_id: "g-grace", title: "Picnic", groups: { name: "Grace" } } },
       { id: "ar3", org_id: OTHER_ORG, profile_id: "ada", emoji: "🎉", created_at: "t1", announcements: { group_id: "g-far", title: "Far", groups: { name: "Far" } } },
     ],
+    conversation_members: [
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-direct", joined_at: "2026-11-21T10:00:00Z", left_at: null, conversations: { kind: "direct", group_id: null, groups: null, teams: null } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-grace", joined_at: "2026-12-02T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-grace", groups: { name: "Grace" }, teams: null } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-setup", joined_at: "2026-12-03T10:00:00Z", left_at: null, conversations: { kind: "team", group_id: null, groups: null, teams: { group_id: "g-grace", name: "Set-up" } } },
+      { org_id: ORG, profile_id: "ada", conversation_id: "cv-chat", joined_at: "2026-12-04T10:00:00Z", left_at: "2026-12-05T10:00:00Z", conversations: { kind: "chat", group_id: null, groups: null, teams: null } },
+      { org_id: ORG, profile_id: "ben", conversation_id: "cv-bens", joined_at: "2026-12-06T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-bens", groups: { name: "Bens" }, teams: null } },
+      { org_id: OTHER_ORG, profile_id: "ada", conversation_id: "cv-far", joined_at: "2026-12-07T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-far", groups: { name: "Far" }, teams: null } },
+    ],
+    devices: [
+      { org_id: ORG, profile_id: "ada", created_at: "2026-11-30T10:00:00Z", last_seen_at: "2026-12-10T10:00:00Z", credential_key: "ada-key" },
+      { org_id: ORG, profile_id: "ben", created_at: "2026-11-29T10:00:00Z", last_seen_at: "2026-12-11T10:00:00Z", credential_key: "ben-key" },
+      { org_id: OTHER_ORG, profile_id: "ada", created_at: "2026-11-28T10:00:00Z", last_seen_at: "2026-12-12T10:00:00Z", credential_key: "far-key" },
+    ],
   };
   const fake = fakeService(tables);
   createServiceClient.mockResolvedValue(fake.client);
@@ -355,6 +368,61 @@ describe("buildAccountExport", () => {
     });
   });
 
+  describe("Messages", () => {
+    it("lists the conversations they're in, newest first, with when they joined and left, and their phones", async () => {
+      setup();
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.messages.conversations).toEqual([
+        { kind: "chat", group: null, team: null, joined_at: "2026-12-04T10:00:00Z", left_at: "2026-12-05T10:00:00Z" },
+        { kind: "team", group: null, team: "Set-up", joined_at: "2026-12-03T10:00:00Z", left_at: null },
+        { kind: "group", group: "Grace", team: null, joined_at: "2026-12-02T10:00:00Z", left_at: null },
+        { kind: "direct", group: null, team: null, joined_at: "2026-11-21T10:00:00Z", left_at: null },
+      ]);
+      expect(data?.messages.phones).toEqual([
+        { added_at: "2026-11-30T10:00:00Z", last_seen_at: "2026-12-10T10:00:00Z" },
+      ]);
+      const text = JSON.stringify(data?.messages);
+      for (const other of ["Bens", "Far", "2026-12-06", "2026-12-07", "2026-11-29", "key"]) {
+        expect(text).not.toContain(other);
+      }
+    });
+
+    it("holds no message content, and says why", async () => {
+      setup();
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.messages.note).toMatch(/can't read your messages/);
+      expect(data?.messages.note).toMatch(/Export my messages/);
+      const keys = new Set<string>();
+      const walk = (value: unknown) => {
+        if (Array.isArray(value)) value.forEach(walk);
+        else if (value && typeof value === "object")
+          for (const [k, v] of Object.entries(value)) {
+            keys.add(k);
+            walk(v);
+          }
+      };
+      walk(data?.messages);
+      for (const content of ["text", "body", "ciphertext", "message", "direct_key", "credential_key"]) {
+        expect(keys).not.toContain(content);
+      }
+    });
+
+    it("leaves out a group's or team's name once they have left the group", async () => {
+      const { tables } = setup();
+      tables.conversation_members.push(
+        { org_id: ORG, profile_id: "ada", conversation_id: "cv-old", joined_at: "2026-10-01T10:00:00Z", left_at: null, conversations: { kind: "group", group_id: "g-old", groups: { name: "Old group" }, teams: null } },
+        { org_id: ORG, profile_id: "ada", conversation_id: "cv-old-team", joined_at: "2026-09-01T10:00:00Z", left_at: null, conversations: { kind: "team", group_id: null, groups: null, teams: { group_id: "g-old", name: "Old team" } } },
+      );
+      const data = await buildAccountExport(ORG, "ada");
+      expect(data?.messages.conversations.slice(-2)).toEqual([
+        { kind: "group", group: null, team: null, joined_at: "2026-10-01T10:00:00Z", left_at: null },
+        { kind: "team", group: null, team: null, joined_at: "2026-09-01T10:00:00Z", left_at: null },
+      ]);
+      const text = JSON.stringify(data);
+      for (const theirs of ["Old group", "Old team"]) expect(text).not.toContain(theirs);
+    });
+  });
+
   it("still counts a group past the first page of memberships as a current one", async () => {
     const { tables } = setup();
     for (let i = 0; i < 1000; i++) {
@@ -376,6 +444,8 @@ describe("buildAccountExport", () => {
       "access_requests",
       "announcement_comments",
       "announcement_reactions",
+      "conversation_members",
+      "devices",
       "family_members",
       "family_units",
       "feedback",
@@ -510,7 +580,7 @@ describe("buildAccountExport", () => {
     expect(await buildAccountExport(OTHER_ORG, "ada")).toBeNull();
   });
 
-  it.each(["group_members", "team_members", "rsvps", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests"])(
+  it.each(["group_members", "team_members", "rsvps", "serving_signup_attendees", "prayer_requests", "prayer_comments", "announcement_comments", "announcement_reactions", "giving_funds", "feedback", "family_units", "family_members", "group_requests", "access_requests", "conversation_members", "devices"])(
     "throws rather than build a partial file when %s can't be read",
     async (table) => {
       const { failures } = setup();
