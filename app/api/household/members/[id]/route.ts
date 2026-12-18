@@ -4,7 +4,7 @@ import { memberNames } from "@/lib/nameField";
 import { parseGraduationYear } from "@/lib/grade";
 import { isMemberRole } from "@/lib/roles";
 import { logError } from "@/lib/log";
-import { HOUSEHOLD_CHANGED } from "@/lib/household";
+import { canChangeHousehold, HOUSEHOLD_CHANGED } from "@/lib/household";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -41,7 +41,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   const ctx = await getMemberContext(supabase);
   if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  if (!["primary", "spouse"].includes(ctx.profile.relationship ?? "")) {
+  if (!canChangeHousehold(ctx.profile)) {
     return NextResponse.json(
       { error: "Only the household primary or spouse can edit family members." },
       { status: 403 },
@@ -122,7 +122,7 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   const ctx = await getMemberContext(supabase);
   if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  if (!["primary", "spouse"].includes(ctx.profile.relationship ?? "")) {
+  if (!canChangeHousehold(ctx.profile)) {
     return NextResponse.json(
       { error: "Only the household primary or spouse can remove family members." },
       { status: 403 },

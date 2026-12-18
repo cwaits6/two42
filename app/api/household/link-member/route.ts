@@ -2,6 +2,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { isMemberRole } from "@/lib/roles";
 import { logError } from "@/lib/log";
+import { canChangeHousehold } from "@/lib/household";
 import { copyInFullAfterMove } from "@/lib/integrations/records/householdMove";
 
 /**
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  if (!["primary", "spouse"].includes(currentProfile.relationship ?? "")) {
+  if (!canChangeHousehold(currentProfile)) {
     return NextResponse.json(
       { error: "Only the household primary or spouse can add members." },
       { status: 403 },

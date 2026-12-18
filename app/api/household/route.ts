@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { isMemberRole } from "@/lib/roles";
 import { householdUpdates } from "./householdUpdates";
 import { logError } from "@/lib/log";
-import { HOUSEHOLD_CHANGED } from "@/lib/household";
+import { canChangeHousehold, HOUSEHOLD_CHANGED } from "@/lib/household";
 
 // Raised by the family_units_phone_owner_guard trigger, the server's own refusal.
 const PHONE_OWNER_REFUSED = "HP001";
@@ -57,7 +57,7 @@ export async function PATCH(request: Request) {
   const ctx = await getHouseholdContext(supabase);
   if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  if (!["primary", "spouse"].includes(ctx.profile.relationship ?? "")) {
+  if (!canChangeHousehold(ctx.profile)) {
     return NextResponse.json(
       { error: "Only the household primary or spouse can update household info." },
       { status: 403 },

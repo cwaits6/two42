@@ -324,6 +324,7 @@ export type HouseholdUpdate = Partial<
 export interface PushSettings {
   event_reminders: boolean;
   announcements: boolean;
+  messages: boolean;
 }
 
 /** Someone added to the member's household without an account of their own, checked and ready to store. */

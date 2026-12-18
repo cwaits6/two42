@@ -111,7 +111,7 @@ export function PersonDetail({
   return (
     <View style={styles.stack}>
       <View style={styles.head}>
-        <Avatar initials={initials(person)} size={72} photo={person.avatar_url} />
+        <Avatar initials={initials(person)} size={72} photo={person.avatar_url} viewName={displayName(person)} />
         <Text variant="title" style={styles.center}>
           {displayName(person)}
         </Text>

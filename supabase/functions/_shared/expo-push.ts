@@ -29,17 +29,24 @@ const REQUEST_TIMEOUT_MS = 15_000;
 /** What the phone app opens when the notification is tapped. */
 export type PushData =
   | { kind: "event_reminder"; groupId: string; eventId: string }
-  | { kind: "announcement"; groupId: string; announcementId: string };
+  | { kind: "announcement"; groupId: string; announcementId: string }
+  /** `ciphertext` is the encrypted row in base64, which only the phone opens; absent when too long to carry. */
+  | { kind: "message"; conversationId: string; seq: number; ciphertext?: string };
 
 /** The phone switch a kind of notification honours. */
-export type PushSwitch = "event_reminders" | "announcements";
+export type PushSwitch = "event_reminders" | "announcements" | "messages";
 
 /** One notification for every phone a person has with the switch on. */
 export interface PushNotice {
   profileId: string;
+  /** Left out of the push when empty. */
   title: string;
   body: string;
   data: PushData;
+  /** Lets the phone's notification service extension rewrite the text before it shows. */
+  mutableContent?: boolean;
+  /** Groups the phone's notifications that share it, as one conversation's messages. */
+  threadId?: string;
 }
 
 type QueryError = { message: string } | null;
@@ -97,10 +104,12 @@ export interface ExpoPusher {
 
 interface Message {
   to: string;
-  title: string;
+  title?: string;
   body: string;
   data: PushData;
   sound: "default";
+  mutableContent?: true;
+  threadId?: string;
 }
 
 type Ticket =
@@ -231,10 +240,12 @@ export function createExpoPusher(
           profileId: notice.profileId,
           message: {
             to,
-            title: notice.title,
+            ...(notice.title ? { title: notice.title } : {}),
             body: notice.body,
             data: notice.data,
             sound: "default" as const,
+            ...(notice.mutableContent ? { mutableContent: true as const } : {}),
+            ...(notice.threadId ? { threadId: notice.threadId } : {}),
           } satisfies Message,
         }))
       );

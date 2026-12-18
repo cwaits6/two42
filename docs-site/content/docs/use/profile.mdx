@@ -5,6 +5,8 @@ sources:
   - "app/profile/**"
   - "components/profile/**"
   - "components/household/**"
+  - "components/ui/photo-viewer.tsx"
+  - "mobile/src/ui/PhotoViewer.tsx"
   - "app/household/**"
   - "app/api/household/**"
   - "lib/household.ts"
@@ -34,6 +36,8 @@ When you're in a household, the page has two tabs: **Me** for your own details, 
 ## See how others see you
 
 The top of the **Me** tab, **How others see you**, shows your photo, name, mobile phone and city as they appear in the directory. If you're hidden from the directory, it says so instead.
+
+Select your photo there, or your household's photo below it, to see it full size. **Close**, the Esc key or a click outside the photo closes it. Initials don't open anything.
 
 Select **Preview my directory entry** to see your full directory card, with your email setting applied, the way other members see it.
 
@@ -105,6 +109,7 @@ The **Household** tab shows:
 Only people listed in the household as **Primary** or **Spouse** can change it. They can:
 
 - Change the household details and select **Save household**. **Household name** is required, and so is **First name** for someone without an account.
+- Choose the **Household phone**: **Shared home phone**, with a **Home phone** number for the household, or **My mobile**, which shows your own mobile as the household's number. The choice shows once you've saved a mobile phone on the **Me** tab. Only that spouse can choose their own number; the other spouse sees it by name, such as "Sam's mobile", and can keep it or switch to **Shared home phone**.
 - Edit the other members with an account.
 - Select **Add a member** to link someone who already has an account. A member a leader added without an account can't be found there. If your church fills in the anniversary from its records, adding them can bring in your household's anniversary at the next refresh. It doesn't when the household already has one or cleared it, or when its primary and spouse have different dates in your church's records. Only the primary's and spouse's records fill it in.
 - Select **Add someone without an account** to list a child or another relative, and edit or remove the people listed there.
@@ -122,7 +127,7 @@ Nobody else sees these suggestions, and nobody sees them while your church has s
 
 For a child, the form has a **Grade**: **No grade**, **Kindergarten**, or **1st grade** through **12th grade**. The grade moves up on its own each August, so you set it once. It shows beside the child, as "3rd grade", in **Others in your household** and on the household's directory card.
 
-Everyone else in the household sees these details and edits only their own profile.
+Everyone else in the household sees **Household details** as text: **Household name**, **Address**, **Household phone** and **Anniversary**, with "None" for one that isn't filled in and "Only the primary or spouse of your household can change these details." above them. There are no fields and no **Save household**. They see the other people in the household without **Edit** or **Remove**, with "They edit their own profile" beside each other member with an account, and no add buttons. **Edit** beside their own name still takes them to the **Me** tab.
 
 How households join and appear in the directory is in [Joining a group and a household](/docs/use/joining) and [Directory](/docs/use/directory).
 
@@ -130,7 +135,7 @@ How households join and appear in the directory is in [Joining a group and a hou
 
 The two42 iPhone app is in testing with a closed group through TestFlight. Your photo at the top right opens the profile menu, with **My profile** and **Household**.
 
-- **My profile** shows **How others see you** and **Preview my directory entry**. **Edit** opens the same fields, the photo, **Hide my email from the directory** and **Hide me from the directory**, and **Save profile** saves them. The labels for details from your church's records are the same.
+- **My profile** shows **How others see you** and **Preview my directory entry**. Tap your photo or your household's photo to see it full screen: pinch or double tap to zoom, and swipe down or tap **Close** to go back. **Edit** opens the same fields, the photo, **Hide my email from the directory** and **Hide me from the directory**, and **Save profile** saves them. The labels for details from your church's records are the same.
 - **Household** shows the household's details and everyone in it. Its **Primary** and **Spouse** can **Edit** the household, use **Add a member** and **Add someone without an account**, **Edit** or **Remove** someone without an account, and **Add to household** or **Dismiss** a suggested child. Coming back to **My profile** or **Household** shows what changed while you were away.
 - A church admin's **Edit member** opens the same fields for anyone in the church, with their **Email** and **Household** as well. See [Members and households](/docs/administer/members-and-households#in-the-iphone-app).
 

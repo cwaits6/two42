@@ -4281,6 +4281,36 @@ COMMENT ON FUNCTION "public"."member_without_account_link_request"("_group_id" "
 
 
 
+CREATE OR REPLACE FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_org_id" "uuid") RETURNS TABLE("profile_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select r.profile_id
+  from public.mls_messages m
+  left join public.mls_message_senders s on s.message_id = m.id and s.org_id = m.org_id
+  cross join lateral public.conversation_readers(m.conversation_id) as r(profile_id)
+  where m.id = _message_id
+    and m.org_id = _org_id
+    and m.content_type = 'application'
+    and m.notify
+    and r.profile_id is distinct from s.profile_id
+    and not exists (
+      select 1 from public.conversation_members cm
+      where cm.conversation_id = m.conversation_id and cm.org_id = m.org_id
+        and cm.profile_id = r.profile_id and cm.muted)
+    and not exists (
+      select 1 from public.blocked_people b
+      where b.org_id = m.org_id and b.blocker_id = r.profile_id and b.blocked_id = s.profile_id);
+$$;
+
+
+ALTER FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_org_id" "uuid") IS 'The people a marked application message is pushed to: everyone who reads its conversation now (conversation_readers()), but its sender, anyone who muted the conversation, and anyone who blocked the sender. Nothing for an unmarked row, another kind of row, or a row outside _org_id. Tenant anchor: the mls_messages row, which must carry _org_id; the readers are the conversation''s, in that same org. service_role only: send-message-pushes calls it with the org the row''s own trigger sent.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text" DEFAULT NULL::"text") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4401,6 +4431,21 @@ COMMENT ON FUNCTION "public"."messages_caller_org"("_require_on" boolean) IS 'Th
 
 
 CREATE OR REPLACE FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid" DEFAULT NULL::"uuid") RETURNS bigint
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select public.mls_message_send(_conversation_id, _device_id, _content_type, _epoch, _ciphertext, _id, false);
+$$;
+
+
+ALTER FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") IS 'Stores one application message or proposal from one of the caller''s devices and returns the sequence number the server gave it; the row is never pushed. The form app versions before message pushes call. Refused unless made in the conversation''s current epoch (MS008), so a phone applies any commit it has missed before it sends. Sending again with the same _id returns the first sequence number. Tenant anchor: auth.uid()''s own profile, through the seven-argument form, which makes every check. MS001 Messages off, MS002 too fast, MS003 not allowed, MS005 bad input.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid", "_notify" boolean) RETURNS bigint
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -4464,8 +4509,9 @@ begin
 
   _seq := _seq + 1;
   _id := coalesce(_id, gen_random_uuid());
-  insert into public.mls_messages (id, org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext)
-  values (_id, _org, _conversation_id, _seq, _device_id, _content_type, _epoch, _ciphertext);
+  insert into public.mls_messages (id, org_id, conversation_id, seq, sender_device_id, content_type, epoch, ciphertext, notify)
+  values (_id, _org, _conversation_id, _seq, _device_id, _content_type, _epoch, _ciphertext,
+          coalesce(_notify, false) and _content_type = 'application');
   insert into public.mls_message_senders (message_id, org_id, conversation_id, profile_id)
   values (_id, _org, _conversation_id, _me);
 
@@ -4479,10 +4525,10 @@ end;
 $$;
 
 
-ALTER FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid", "_notify" boolean) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid") IS 'Stores one application message or proposal from one of the caller''s devices and returns the sequence number the server gave it. Refused unless made in the conversation''s current epoch (MS008), so a phone applies any commit it has missed before it sends. Sending again with the same _id returns the first sequence number. Tenant anchor: auth.uid()''s own profile; the conversation and the device must be in that org, the caller must be able to post in the conversation and own the device (MS003). MS001 Messages off, MS002 too fast, MS005 bad input.';
+COMMENT ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid", "_notify" boolean) IS 'Stores one application message or proposal from one of the caller''s devices and returns the sequence number the server gave it, as the six-argument form does. _notify marks an application message as worth a notification (a new text, photo or mention), which pushes it to the other readers'' phones; it is ignored for a proposal. Sending again with the same _id returns the first sequence number and changes nothing. Tenant anchor: auth.uid()''s own profile; the conversation and the device must be in that org, the caller must be able to post in the conversation and own the device (MS003). MS001 Messages off, MS002 too fast, MS005 bad input, MS008 a later epoch.';
 
 
 
@@ -4588,6 +4634,43 @@ ALTER FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device
 
 
 COMMENT ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) IS 'A conversation''s rows for one of the caller''s devices, at most 200: those after a sequence number in order, or, given only _before_seq, the ones before it newest first. A welcome is returned only to the device it is for. Security invoker: row security on mls_messages and devices decides what it can see; MS003 when the device isn''t the caller''s.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mls_messages_push"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _url text;
+  _key text;
+  _request bigint;
+begin
+  select s.decrypted_secret into _url from vault.decrypted_secrets s where s.name = 'cron_project_url';
+  select s.decrypted_secret into _key from vault.decrypted_secrets s where s.name = 'cron_service_role_key';
+  if _url is null or _key is null then
+    return null;
+  end if;
+  begin
+    _request := net.http_post(
+      url := _url || '/functions/v1/send-message-pushes',
+      body := jsonb_build_object('message_id', new.id, 'org_id', new.org_id),
+      headers := jsonb_build_object('Authorization', 'Bearer ' || _key, 'Content-Type', 'application/json'),
+      timeout_milliseconds := 30000
+    );
+    insert into private.message_push_requests (request_id) values (_request);
+  exception when others then
+    raise warning 'message push not requested: %', sqlstate;
+  end;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mls_messages_push"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mls_messages_push"() IS 'Trigger on mls_messages: for a marked application message, asks send-message-pushes over pg_net to push it, with the row''s id and org_id only. Nothing when the Vault secrets are missing; a failed request is a warning, never a refused message. Tenant anchor: the new row''s own org_id, which the function filters every read on.';
 
 
 
@@ -11103,6 +11186,7 @@ CREATE TABLE IF NOT EXISTS "public"."mls_messages" (
     "ciphertext" "bytea" NOT NULL,
     "recipient_device_id" "uuid",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "notify" boolean DEFAULT false NOT NULL,
     CONSTRAINT "mls_messages_ciphertext_check" CHECK ((("octet_length"("ciphertext") >= 1) AND ("octet_length"("ciphertext") <= 1048576))),
     CONSTRAINT "mls_messages_content_type_check" CHECK (("content_type" = ANY (ARRAY['application'::"text", 'commit'::"text", 'welcome'::"text", 'proposal'::"text"]))),
     CONSTRAINT "mls_messages_epoch_check" CHECK (("epoch" >= 0)),
@@ -11115,7 +11199,11 @@ CREATE TABLE IF NOT EXISTS "public"."mls_messages" (
 ALTER TABLE "public"."mls_messages" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."mls_messages" IS 'One MLS message: an application message (text, a reaction, an edit, a delete, a mention, Seen, Typing…, all indistinguishable here), a commit, a welcome or a proposal. ciphertext is opaque to the server. Written only by mls_message_send() and conversation_commit(), which assign seq; no client role inserts, updates or deletes. Kept until its conversation goes. The unique (conversation_id, seq) index serves rows after and before a sequence number.';
+COMMENT ON TABLE "public"."mls_messages" IS 'One MLS message: an application message (text, a reaction, an edit, a delete, a mention, Seen, Typing…, all indistinguishable here but for the notify mark, which says only that the row is worth a notification), a commit, a welcome or a proposal. ciphertext is opaque to the server. Written only by mls_message_send() and conversation_commit(), which assign seq; no client role inserts, updates or deletes. Kept until its conversation goes. The unique (conversation_id, seq) index serves rows after and before a sequence number.';
+
+
+
+COMMENT ON COLUMN "public"."mls_messages"."notify" IS 'True when the sender''s phone asked for a notification for this application message: a new text, photo or mention. Edits, deletes, reactions, Seen and Typing… are false, as are commits, welcomes and proposals. It reveals that a row is worth a notification, never its text, its author in the chat or whom it mentions. Set only by mls_message_send(..., _notify).';
 
 
 
@@ -14304,6 +14392,10 @@ CREATE OR REPLACE TRIGGER "mls_messages_before_insert" BEFORE INSERT ON "public"
 
 
 CREATE OR REPLACE TRIGGER "mls_messages_broadcast" AFTER INSERT ON "public"."mls_messages" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."mls_messages_broadcast"();
+
+
+
+CREATE OR REPLACE TRIGGER "mls_messages_push" AFTER INSERT ON "public"."mls_messages" FOR EACH ROW WHEN ((("new"."content_type" = 'application'::"text") AND "new"."notify")) EXECUTE FUNCTION "public"."mls_messages_push"();
 
 
 
@@ -18059,6 +18151,11 @@ GRANT ALL ON FUNCTION "public"."member_without_account_link_request"("_group_id"
 
 
 
+REVOKE ALL ON FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."message_push_recipients"("_message_id" "uuid", "_org_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."message_report"("_message_id" "uuid", "_text" "text", "_note" "text") TO "service_role";
@@ -18081,6 +18178,12 @@ GRANT ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_d
 
 
 
+REVOKE ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid", "_notify" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid", "_notify" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."mls_message_send"("_conversation_id" "uuid", "_device_id" "uuid", "_content_type" "text", "_epoch" bigint, "_ciphertext" "bytea", "_id" "uuid", "_notify" boolean) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."mls_messages_before_insert"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."mls_messages_before_insert"() TO "service_role";
 
@@ -18094,6 +18197,11 @@ GRANT ALL ON FUNCTION "public"."mls_messages_broadcast"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."mls_messages_fetch"("_conversation_id" "uuid", "_device_id" "uuid", "_after_seq" bigint, "_before_seq" bigint, "_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mls_messages_push"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mls_messages_push"() TO "service_role";
 
 
 

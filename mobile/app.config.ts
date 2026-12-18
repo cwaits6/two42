@@ -4,6 +4,7 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 // palette's values are repeated here; app.config.test.ts fails when they differ.
 const PAPER = { light: "#F4EEE2", dark: "#0A0A0B" };
 const CLAY = "#B85C38";
+const PHOTOS_PERMISSION = "two42 uses the photos you choose as your profile photo or in Messages.";
 
 /** The build-time switch for the fixture backend used by the simulator checks in CI. */
 const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
@@ -43,6 +44,14 @@ export function associatedDomains(env: Record<string, string | undefined>): stri
     return undefined;
   }
 }
+
+/**
+ * The notification service extension that shows a pushed message's sender and text. Off until its App Group
+ * (group.app.two42.mobile) and its identifier (app.two42.mobile.NotificationService) are registered with Apple
+ * and EAS, as the README's "Adding an iPhone capability" says: a build that asks for them sooner fails to sign.
+ * Without it a message's push reads "New message".
+ */
+const MESSAGE_EXTENSION = process.env.TWO42_MESSAGE_EXTENSION === "1";
 
 // The demo build is CI-only: refuse it in any EAS build, so a store binary can
 // never ship the fixture backend.
@@ -92,6 +101,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "android.permission.WRITE_CONTACTS",
       "android.permission.READ_EXTERNAL_STORAGE",
       "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
       "android.permission.RECEIVE_BOOT_COMPLETED",
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.USE_BIOMETRIC",
@@ -127,13 +137,23 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         remindersPermission: false,
       },
     ],
+    ...(MESSAGE_EXTENSION ? ["./plugins/withMessageNotifications"] : []),
     ["expo-contacts", { contactsPermission: "two42 adds people you choose to your contacts." }],
     [
       "expo-image-picker",
       {
-        photosPermission: "two42 uses the photo you choose as your profile photo.",
-        cameraPermission: false,
+        photosPermission: PHOTOS_PERMISSION,
+        cameraPermission: "two42 uses the camera for photos you send in Messages.",
         microphonePermission: false,
+      },
+    ],
+    [
+      "expo-media-library",
+      {
+        // Save to Photos asks for add-only access; the same reading text as the picker, so neither replaces the other.
+        photosPermission: PHOTOS_PERMISSION,
+        savePhotosPermission: "two42 saves the Messages photos you choose to your library.",
+        granularPermissions: [],
       },
     ],
   ],

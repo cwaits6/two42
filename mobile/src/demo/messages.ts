@@ -3,12 +3,14 @@ import {
   DELETED_MEMBER,
   type ChatMessage,
   type ChatPerson,
+  type ChatPhoto,
   type ConversationRow,
   type ConversationView,
   type MessageStatus,
   type MessagesBackend,
   type OpenConversation,
 } from "@/data/messages/types";
+import { messagesExport } from "@/data/messages/export";
 import type { Viewer } from "@/data/types";
 import { displayName, type NameParts } from "@/shared/names";
 import type { ReactionInUse } from "@/shared/reactionUsage";
@@ -35,6 +37,14 @@ export const DEMO_DELETED_MEMBER = "a0000000-0000-0000-0000-0000000009de";
 export const DEMO_FAILING_TEXT = "fail";
 
 export const DEMO_REPLY_TEXT = "Sounds good.";
+
+/** In the demo chat: a question answered at once, joined by the line, and one answered after other messages. */
+export const DEMO_THREAD = {
+  /** Answered by the next message. */
+  joined: "ce100000-0000-0000-0000-0000000000a1",
+  /** Answered by the viewer, with other messages between. */
+  apart: "ce100000-0000-0000-0000-0000000000a2",
+} as const;
 
 /** The church's Messages switch in the demo; a test turns it off for the four-tab case. */
 export const demoMessages = { on: true };
@@ -65,6 +75,8 @@ export type DemoMessagesWorld = {
   /** Whether the person's account was deleted. */
   gone(profileId: string): boolean;
   now?: () => number;
+  /** A bundled picture the demo chat shows as a sent photo. */
+  samplePhoto?: () => { uri: string; w: number; h: number } | null;
   /** Runs something later and returns its cancel; tests pass their own so nothing sleeps. */
   later?: (run: () => void, ms: number) => () => void;
 };
@@ -80,6 +92,8 @@ type Message = {
   status: MessageStatus;
   /** Who reacted with each emoji, oldest first. */
   reactions: { emoji: string; by: string[] }[];
+  replyTo?: string;
+  photos?: (ChatPhoto & { uri: string })[];
 };
 
 type Conversation = {
@@ -98,6 +112,7 @@ type Conversation = {
   notJoined: boolean;
   /** A send here gets an answer a second later. */
   replies: boolean;
+  muted?: boolean;
   typing: string[];
   open: Set<Handle>;
 };
@@ -160,6 +175,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       );
     }
     const viewerName = displayName(world.name(me));
+    const sample = world.samplePhoto?.() ?? null;
     const seen = message(me, "I can bring chairs.", 50 * MINUTE);
     const firstUnread = message(direct, "Thank you!", 12 * MINUTE);
     const directMessages = [
@@ -206,9 +222,14 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
           name: DEMO_CHAT_NAME,
           people: [chatA, chatB, DEMO_DELETED_MEMBER],
           messages: [
-            message(chatA, "Who can take Tuesday?", 3 * DAY),
+            message(chatA, "Who can take Tuesday?", 3 * DAY, { id: DEMO_THREAD.apart }),
             message(DEMO_DELETED_MEMBER, "I had Tuesday, but I can’t now.", 3 * DAY - 20 * MINUTE),
-            message(me, "I’ll take Tuesday.", 3 * DAY - 40 * MINUTE),
+            message(me, "I’ll take Tuesday.", 3 * DAY - 40 * MINUTE, { replyTo: DEMO_THREAD.apart }),
+            message(chatA, "Does anyone have a slow cooker?", 6 * 60 * MINUTE, { id: DEMO_THREAD.joined }),
+            message(chatB, "We have two.", 6 * 60 * MINUTE - 5 * MINUTE, { replyTo: DEMO_THREAD.joined }),
+            ...(sample
+              ? [message(chatB, "", 5 * 60 * MINUTE + 10 * MINUTE, { photos: [{ id: "ce500000-0000-0000-0000-000000000001", ...sample }] })]
+              : []),
             message(chatB, "I have Wednesday.", 5 * 60 * MINUTE),
           ],
           createdAt: ago(4 * DAY),
@@ -270,6 +291,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     deleted: m.deleted,
     status: m.status,
     reactions: reactionsOf(m, me),
+    replyTo: m.replyTo ?? null,
+    photos: m.deleted ? [] : (m.photos ?? []).map(({ id, w, h }) => ({ id, w, h })),
   });
 
   function view(c: Conversation, me: string, shown: number): ConversationView {
@@ -296,6 +319,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     for (const watcher of [...w.watchers]) watcher();
   }
 
+  const textOf = (m: Message) => m.text || ((m.photos?.length ?? 0) === 1 ? "Photo" : `${m.photos?.length ?? 0} photos`);
+
   function row(c: Conversation, me: string): ConversationRow {
     const people = c.people.map(person);
     const last = c.messages[c.messages.length - 1];
@@ -304,14 +329,14 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       kind: c.kind,
       title: titleOf(c),
       people,
-      preview: !last ? null : last.deleted ? "Message deleted" : last.senderId === me ? `You: ${last.text}` : last.text,
+      preview: !last ? null : last.deleted ? "Message deleted" : last.senderId === me ? `You: ${textOf(last)}` : textOf(last),
       at: last?.at ?? c.createdAt,
       unread: c.unread,
       notJoinedFor: c.notJoined ? (people[0]?.firstName ?? null) : null,
     };
   }
 
-  const newId = (w: World, kind: "2" | "3") => `ce${kind}00000-0000-0000-0000-${String(++w.serial).padStart(12, "0")}`;
+  const newId = (w: World, kind: "2" | "3" | "4") => `ce${kind}00000-0000-0000-0000-${String(++w.serial).padStart(12, "0")}`;
 
   function start(w: World, kind: "direct" | "chat", people: string[], name: string | null): Conversation {
     const conversation: Conversation = {
@@ -400,12 +425,18 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         handle.shown += DEMO_PAGE;
         handle.store.set(view(c, me, handle.shown));
       },
-      send(text, mentions) {
+      send(text, mentions, extras = {}) {
+        const trimmed = text.trim();
+        const photos = (extras.photos ?? []).slice(0, 4).map((p) => ({ id: newId(w, "4"), uri: p.uri, w: p.w, h: p.h }));
+        if (!trimmed && photos.length === 0) return;
+        const replyTo = extras.replyTo && find(extras.replyTo) ? extras.replyTo : undefined;
         const message: Message = {
           id: newId(w, "3"),
           senderId: me,
-          text,
+          text: trimmed,
           mentions,
+          ...(replyTo && { replyTo }),
+          ...(photos.length > 0 && { photos }),
           at: new Date(now()).toISOString(),
           edited: false,
           deleted: false,
@@ -414,7 +445,10 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         };
         c.messages.push(message);
         if (c.waiting) changed(w, c, me);
-        else deliver(message, text === DEMO_FAILING_TEXT);
+        else deliver(message, trimmed === DEMO_FAILING_TEXT);
+      },
+      async photo(photoId) {
+        return c.messages.flatMap((m) => (m.deleted ? [] : (m.photos ?? []))).find((p) => p.id === photoId)?.uri ?? null;
       },
       retry(messageId) {
         const found = find(messageId);
@@ -431,7 +465,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       async remove(messageId) {
         const found = mine(messageId);
         if ("ok" in found) return found;
-        Object.assign(found, { text: "", mentions: [], deleted: true, reactions: [] });
+        Object.assign(found, { text: "", mentions: [], deleted: true, reactions: [], photos: [] });
         changed(w, c, me);
         return { ok: true };
       },
@@ -516,6 +550,15 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       if (!conversation) throw new Error("No such conversation");
       return open(w, conversation, me);
     },
+    async conversationMuted(viewer, conversationId) {
+      return worldOf(viewer.userId).conversations.find((c) => c.id === conversationId)?.muted === true;
+    },
+    async muteConversation(viewer, conversationId, muted) {
+      const conversation = worldOf(viewer.userId).conversations.find((c) => c.id === conversationId);
+      if (!conversation) return { ok: false, message: "That conversation is gone." };
+      conversation.muted = muted;
+      return { ok: true };
+    },
     async leaveChat(viewer, conversationId) {
       const me = viewer.userId;
       const w = worldOf(me);
@@ -540,6 +583,28 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       if (!w) return;
       for (const c of w.conversations) for (const handle of c.open) for (const timer of handle.timers) timer.cancel();
       worlds.delete(profileId);
+    },
+    async exportMessages(viewer) {
+      const me = viewer.userId;
+      const sources = worldOf(me).conversations.map((c) => ({
+        kind: c.kind,
+        title: row(c, me).title,
+        people: c.people,
+        messages: c.messages.map((m) => ({
+          sender: m.senderId,
+          text: m.text,
+          mentions: m.mentions,
+          at: m.at,
+          edited: m.edited,
+          deleted: m.deleted,
+          sent: m.status === "sent",
+          reactions: m.reactions,
+        })),
+        joinedLate: false,
+        unopened: 0,
+      }));
+      const nameOf = (id: string) => (id === me ? "You" : person(id).name);
+      return { ok: true, json: messagesExport(sources, nameOf, new Date(now()).toISOString()) };
     },
   };
 }

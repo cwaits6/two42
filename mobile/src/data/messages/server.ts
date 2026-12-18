@@ -43,6 +43,9 @@ export type MessagesServer = {
   startDirect(otherId: string): Promise<string | null>;
   startChat(memberIds: string[]): Promise<string | null>;
   leave(conversationId: string): Promise<boolean>;
+  /** The person's own mute of the conversation; null when it couldn't be read. */
+  muted(conversationId: string, profileId: string): Promise<boolean | null>;
+  setMuted(conversationId: string, profileId: string, muted: boolean): Promise<boolean>;
   registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
   /** False only when the server may still hold the device; one it has no record of is removed. */
   removeDevice(deviceId: string): Promise<boolean>;
@@ -52,7 +55,8 @@ export type MessagesServer = {
   keyPackagesRemaining(deviceId: string): Promise<number | null>;
   ownDeviceIds(orgId: string, profileId: string): Promise<string[] | null>;
   claim(conversationId: string, profileId: string, deviceId?: string): Promise<Claimed[] | null>;
-  send(conversationId: string, deviceId: string, epoch: number, ciphertext: Uint8Array, id: string | null): Promise<Stored>;
+  /** `notify` asks for a push to the conversation's other readers. */
+  send(conversationId: string, deviceId: string, epoch: number, ciphertext: Uint8Array, id: string | null, notify?: boolean): Promise<Stored>;
   commit(
     conversationId: string,
     deviceId: string,
@@ -189,6 +193,35 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return true;
     },
 
+    async muted(conversationId, profileId) {
+      const { data, error } = await client
+        .from("conversation_members")
+        .select("muted")
+        .eq("conversation_id", conversationId)
+        .eq("profile_id", profileId)
+        .maybeSingle();
+      if (error) {
+        warn("Mute read failed", error, "conversation_members");
+        return null;
+      }
+      return (data as { muted?: boolean } | null)?.muted === true;
+    },
+
+    async setMuted(conversationId, profileId, muted) {
+      const { data, error } = await client
+        .from("conversation_members")
+        .update({ muted })
+        .eq("conversation_id", conversationId)
+        .eq("profile_id", profileId)
+        .select("conversation_id");
+      // No row changed is no mute saved: the person isn't in the conversation any more.
+      if (error || !data || data.length === 0) {
+        warn("Mute not saved", error ?? { code: "no_rows" }, "conversation_members");
+        return false;
+      }
+      return true;
+    },
+
     async registerDevice(deviceId, credentialKey) {
       // Sign-out waits for a setup still running, so a connection that never answers can't hold it up.
       const controller = new AbortController();
@@ -275,7 +308,7 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       });
     },
 
-    async send(conversationId, deviceId, epoch, ciphertext, id) {
+    async send(conversationId, deviceId, epoch, ciphertext, id, notify) {
       // A connection that never answers ends in Not sent; sending again under the same id is stored once.
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
@@ -288,7 +321,8 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
             _content_type: "application",
             _epoch: epoch,
             _ciphertext: toBytea(ciphertext),
-            ...(id ? { _id: id } : {}),
+            // Only a row that pushes names _notify, which only the seven-argument form takes; _id then has to be named too.
+            ...(notify ? { _id: id, _notify: true } : id ? { _id: id } : {}),
           })
           .abortSignal(controller.signal);
       } finally {

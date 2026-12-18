@@ -44,6 +44,12 @@ export type ConversationRow = {
  */
 export type MessageStatus = "sent" | "sending" | "waiting" | "failed";
 
+/** A photo in a message. Its opened file is asked for with `OpenConversation.photo`. */
+export type ChatPhoto = { id: string; w: number; h: number };
+
+/** A photo picked to send: a JPEG already resized and re-encoded on this phone. */
+export type PickedPhoto = { uri: string; w: number; h: number };
+
 export type ChatMessage = {
   id: string;
   senderId: string;
@@ -56,6 +62,9 @@ export type ChatMessage = {
   deleted: boolean;
   status: MessageStatus;
   reactions: ReactionInUse[];
+  /** The message this one answers. */
+  replyTo: string | null;
+  photos: ChatPhoto[];
 };
 
 export type ConversationView = {
@@ -86,8 +95,13 @@ export type ConversationView = {
 /** A conversation that is open on screen. Every write shows at once and settles later. */
 export type OpenConversation = Pick<Store<ConversationView>, "get" | "subscribe"> & {
   loadOlder(): Promise<void>;
-  /** Shows the message as Sending… and sends it; never throws. */
-  send(text: string, mentions: string[]): void;
+  /** Shows the message as Sending… and sends it, with its photos; never throws. */
+  send(text: string, mentions: string[], extras?: { replyTo?: string | null; photos?: PickedPhoto[] }): void;
+  /**
+   * The opened photo's file uri: fetched, decrypted and kept on this phone the
+   * first time. Null when it can't be fetched or opened.
+   */
+  photo(photoId: string): Promise<string | null>;
   /** Sends a failed message again, once, under the id it already has. */
   retry(messageId: string): void;
   edit(messageId: string, text: string, mentions: string[]): Promise<WriteResult>;
@@ -122,6 +136,10 @@ export type MessagesBackend = {
   openConversation(viewer: Viewer, conversationId: string): Promise<OpenConversation>;
   /** Leaves a chat and deletes its messages from this phone. */
   leaveChat(viewer: Viewer, conversationId: string): Promise<WriteResult>;
+  /** Whether the viewer muted the conversation; null when it couldn't be read. */
+  conversationMuted(viewer: Viewer, conversationId: string): Promise<boolean | null>;
+  /** Mutes or unmutes the conversation for the viewer: a muted one sends them no notifications. */
+  muteConversation(viewer: Viewer, conversationId: string, muted: boolean): Promise<WriteResult>;
   /**
    * Listens for new messages while the app is in front, and catches up each
    * time it returns there. `onChange` runs when any conversation changed.
@@ -130,4 +148,12 @@ export type MessagesBackend = {
   watchMessages(viewer: Viewer, onChange: () => void): () => void;
   /** Deletes every message and key this phone holds for the person: on sign-out and with the account. */
   forgetMessages(profileId: string): Promise<void>;
+  /**
+   * The viewer's conversations as this phone holds them, opened, as a JSON file.
+   * Opens this phone's Messages first if it isn't open, as the Messages tab does, which can
+   * register the phone; the export itself only reads the list and names from the server.
+   */
+  exportMessages(viewer: Viewer): Promise<Exported>;
 };
+
+export type Exported = { ok: true; json: string } | { ok: false; message: string };

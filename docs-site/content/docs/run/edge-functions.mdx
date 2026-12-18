@@ -8,6 +8,8 @@ sources:
   - "supabase/functions/clean-up-expired-data/**"
   - "supabase/functions/refresh-church-records/**"
   - "supabase/functions/send-announcement-pushes/**"
+  - "supabase/functions/send-message-pushes/**"
+  - "supabase/functions/_shared/message-pushes.ts"
   - "supabase/functions/_shared/announcement-pushes.ts"
   - "supabase/functions/_shared/announcement-comment-pushes.ts"
   - "supabase/functions/_shared/email-queue.ts"
@@ -46,6 +48,7 @@ The source lives in `supabase/functions/`. Each function is called by a `pg_cron
 | `send-serving-monthly-broadcast` | 15:00 on the 1st | `send-serving-reminders` |
 | `clean-up-expired-data-nightly` | 09:00 daily | `clean-up-expired-data` |
 | `send-announcement-pushes` | Every 5 minutes | `send-announcement-pushes` |
+| `prune-message-push-requests` | 23 minutes past every hour | None: it deletes the notes `send-message-pushes` leaves |
 
 Each job waits up to 120 seconds for its function to answer. A call that takes longer is recorded in `net._http_response` with no status code, even though the function carries on.
 
@@ -69,9 +72,15 @@ In the same firing it sends each comment written on an announcement in the last 
 
 The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
 
+### send-message-pushes
+
+Not scheduled. A trigger on `mls_messages` calls it over `pg_net`, once for each new message the sender's phone marked as worth a notification: a text, a photo or a mention. Edits, deletes, reactions, Seen and Typing… are never marked. The call carries the message's id and church and nothing else. The function pushes the message to the phones of everyone who can read the conversation that have the phone app's **Messages** switch on, leaving out its sender, anyone whose account is pending, anyone who muted the conversation and anyone who blocked the sender. The push carries the conversation, the message's number and the encrypted message; the phone opens it and writes who sent it and what it says, or "New message" when it can't. It is never sent again: a push Expo refuses, or one sent while the function is down, is lost, and the message still arrives when the app is opened.
+
+The trigger uses the same `cron_project_url` and `cron_service_role_key` Vault secrets as the scheduled jobs. Without them, on a local stack for example, messages are stored and nothing is pushed. Each call is a `pg_net` request whose answer lands in `net._http_response`; the trigger notes its request id, and the scheduled-jobs check leaves those answers out. The notes are deleted after a day by the `prune-message-push-requests` job, which calls no function.
+
 ### Phone notifications
 
-Both functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` as `failed` and logged, and the run answers 500. A push whose send got no answer is counted as `unknown`, and the run answers 500 too. A push whose receipt reports an error is counted as failed rather than sent and logged, and the run answers 500; a phone Expo reports as no longer registered is forgotten, not counted as refused.
+The push functions send through Expo's push service in batches of 100. At the end of each run they read Expo's receipts for what they sent, and forget a phone Expo reports as no longer registered, so it gets nothing more until the app registers it again. A receipt Expo hasn't written by then isn't read later. Set `EXPO_ACCESS_TOKEN` when the Expo project requires an access token for push; see [Environment variables](/docs/run/environment#edge-function-secrets). A push Expo refuses is counted in the run's `pushes` as `failed` and logged, and the run answers 500. A push whose send got no answer is counted as `unknown`, and the run answers 500 too. A push whose receipt reports an error is counted as failed rather than sent and logged, and the run answers 500; a phone Expo reports as no longer registered is forgotten, not counted as refused.
 
 ### send-supper-reminders
 
@@ -195,7 +204,7 @@ The same check, as one query, is [`scripts/check-scheduled-jobs.sql`](https://gi
 ## Deploy the functions
 
 ```bash
-npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes
+npx supabase functions deploy send-event-reminders send-serving-reminders clean-up-expired-data send-supper-reminders refresh-church-records send-announcement-pushes send-message-pushes
 ```
 
 Deploy them on every update, after applying the migrations. That is the order this repository's CI uses; see [Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions).

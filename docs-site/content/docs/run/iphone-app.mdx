@@ -63,6 +63,8 @@ sources:
   - "mobile/src/screens/home/ToDo.tsx"
   - "mobile/src/screens/home/toDoRows.ts"
   - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/ui/PhotoViewer.tsx"
+  - "mobile/src/ui/Avatar.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/app/(member)/profile/my-profile.tsx"
   - "mobile/src/app/(member)/profile/notifications.tsx"
@@ -92,7 +94,7 @@ The iPhone app is in testing with a closed group through TestFlight, Apple's app
 
 ## Where things are
 
-The app has tabs at the bottom, the same for everyone in a church: **Home**, **Calendar**, **Messages**, **Directory** and **Group**. **Messages** shows once a church admin has turned Messages on for the church; until then there are four tabs.
+The app has tabs at the bottom, the same for everyone in a church: **Home**, **Calendar**, **Messages**, **Directory** and **Group**. **Messages** shows once a church admin has turned Messages on for the church, the next time you come back to the app; until then there are four tabs.
 
 The top of each tab's first screen is the same:
 
@@ -147,9 +149,14 @@ Members get the same event reminders whichever one the change was made in. Chang
 **Messages** lists every direct message and chat you are in, from all of your groups, newest first; it doesn't change when you switch groups. **New message** at the top starts a direct message with one person, or a chat with several people and a name. A person's page in the Directory has **Message**.
 
 - A conversation opens at the first message you haven't read, with older messages loaded from the phone as you scroll up. "Messages are end-to-end encrypted" shows once at its top.
-- Press and hold a message for six emoji and **+**, and on your own message **Edit** and **Delete**.
+- Press and hold a message for six emoji and **+**, **Reply**, and on your own message **Edit** and **Delete**.
+- The photo button sends up to 4 photos from your library or the camera, made smaller and encrypted on the phone first. Tap a photo for full size, **Save to Photos** and **Share**. Saving asks only to add to your library.
+- Swipe a message right to reply. A reply is joined to the message it answers by a line, or shows a faint copy of it; **N replies** opens that conversation over the blurred chat.
+- Swipe left to see each message's time. With Reduce Motion on, tap a message instead.
 - **Sending…**, **Not sent. Tap to try again**, **Seen** in a direct message, and **Typing…** show what is happening to a message.
 - A message to someone whose phone hasn't opened Messages waits on your phone, and is sent the next time your app is open after theirs has.
+
+With the app's notifications on, each new message comes to your phone; tapping it opens the conversation, and one conversation's notifications are grouped together. **Mute**, at the top of a conversation's people, stops its notifications, and **Unmute** turns them back on.
 
 The first time Messages opens, the app makes this phone's encryption keys and registers the phone; it asks nothing. Opened messages are kept on the phone only, left out of backups, and deleted on sign-out. See [Messages](/docs/use/messages).
 
@@ -263,7 +270,11 @@ Someone who manages the group's members, with one group chosen under **Show peop
 
 A person's entry shows their name, their relationship to the household, the teams they serve on, phone numbers, email, address, birthday and what they do, for whatever they have chosen to share. **Save to my phone contacts** opens the phone's new-contact form filled in with that person. It doesn't need access to your contacts. On your own entry, **Edit my details** opens My profile.
 
+Tap the photo at the top of a person's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
+
 A household's entry lists its people with a child's grade, then the household phone, address and anniversary. On your own household, **Edit household** opens Household.
+
+A household's photo, when it has one, is at the top of its entry. Tap it to see it full screen, the same as a person's photo.
 
 When your church shows details from its own records, a detail it cannot reach reads **Not available right now**. On your own birthday, address or anniversary shown this way, **Don't show** hides it from the directory and **Show again** brings it back.
 
@@ -348,17 +359,18 @@ A person's page shows their email and their **Role**. Tap **Role** to choose **M
 
 The **Messages** switch, the email sending domain and church records stay on the web.
 
-**Notifications** has the switches for this phone's notifications (**Announcements** also covers new comments on announcements you added) and, under **Email**, the same three switches as [Settings on the web](/docs/use/settings): **Email me serving reminders and open dates**, **Email me event reminders** and **Email me about Supper club suppers**. Each is saved as soon as you change it, and changing one in the app changes it on the web too.
+**Notifications** has the switches for this phone's notifications, **Event reminders**, **Announcements** and **Messages** (**Announcements** also covers new comments on announcements you added; **Messages** covers each new message sent to you) and, under **Email**, the same three switches as [Settings on the web](/docs/use/settings): **Email me serving reminders and open dates**, **Email me event reminders** and **Email me about Supper club suppers**. Each is saved as soon as you change it, and changing one in the app changes it on the web too.
 
 **Settings** opens from the profile menu and from **My profile**. It has:
 
 - **Sign-in and security**, with **Change password** and **Change email**.
 - **Appearance**, with **System**, **Light** and **Dark**. See [Light and dark](#light-and-dark).
 - **Feedback**. **Send feedback** opens a form: choose **An idea** or **Something's broken**, write up to 2,000 characters, and tap **Send**. Settings then says "Feedback sent." It reaches your church admins the same way feedback from the web does.
+- **Messages**, while the church has Messages on. **Export my messages** opens a page that builds `my-two42-messages.json` on the phone from the conversations it holds and opens the iPhone's share sheet, and deletes its own copy once the sheet closes. If that fails, the copy stays in the app's temporary storage, which the iPhone clears when it needs space. Nothing in it is sent to two42. See [Export your messages](/docs/use/messages#export-your-messages).
 - **Your data**. **Download my data** builds the file `my-two42-data.json` and opens the iPhone's share sheet, where you can save it to Files or send it on. Once the sheet closes, the app deletes its own copy of the file. If that fails, the copy stays in the app's temporary storage, which the iPhone clears when it needs space.
 - **Delete my account** opens a page titled **Delete your account?** with the same **What goes** and **What stays** lists as the web. **Delete my account** at the end asks once more, "You can't undo this.", and then deletes the account and signs the app out. If the delete fails, the app says why and you stay signed in. A church's only church admin sees "A church needs at least one church admin, so add another before deleting your account." and no delete button. See [Delete your account](/docs/use/delete-account) for what is removed.
 
-**My profile** has **Preview my directory entry**, which opens **How others see you**: your entry as other members see it, or "You're hidden from the directory." **Edit** opens the form. Under a detail your church filled in from its records, the form says **From your church's records**, **Managed by your church** when only the church can change it, or **Changed in two42** with **Use your church's value** to put the church's value back. The first time your church fills in some of your details, My profile lists the ones you can change, with **Got it** to dismiss the list.
+**My profile** has **Preview my directory entry**, which opens **How others see you**: your entry as other members see it, or "You're hidden from the directory." Tap your photo, or your household's photo, to see it full screen. **Edit** opens the form. Under a detail your church filled in from its records, the form says **From your church's records**, **Managed by your church** when only the church can change it, or **Changed in two42** with **Use your church's value** to put the church's value back. The first time your church fills in some of your details, My profile lists the ones you can change, with **Got it** to dismiss the list.
 
 **Household** shows the household's phone, address and anniversary, and everyone in it. The household's primary member and spouse can also:
 

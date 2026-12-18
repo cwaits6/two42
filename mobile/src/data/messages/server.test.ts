@@ -58,6 +58,23 @@ describe("the Messages server calls", () => {
     });
   });
 
+  it("asks for a push only for a row that should notify, through the form that takes the mark", async () => {
+    const { server: s, statements } = server(() => ok(13));
+    await s.send(CONVERSATION, DEVICE, 3, new Uint8Array([1]), ME, true);
+    expect(statements[0].values).toMatchObject({ _id: ME, _notify: true });
+    await s.send(CONVERSATION, DEVICE, 3, new Uint8Array([1]), ME, false);
+    expect(statements[1].values).not.toHaveProperty("_notify");
+  });
+
+  it("reads and saves the member's own mute of a conversation", async () => {
+    const read = server(() => ok({ muted: true }));
+    await expect(read.server.muted(CONVERSATION, ME)).resolves.toBe(true);
+    expect(read.statements[0]).toMatchObject({ table: "conversation_members" });
+    await expect(server(() => failed("42501")).server.muted(CONVERSATION, ME)).resolves.toBeNull();
+    await expect(server(() => ok([{ conversation_id: CONVERSATION }])).server.setMuted(CONVERSATION, ME, true)).resolves.toBe(true);
+    await expect(server(() => ok([])).server.setMuted(CONVERSATION, ME, true)).resolves.toBe(false);
+  });
+
   it("reads who each device in a conversation is registered to, and nothing on a failure", async () => {
     const { client, statements } = pagingClient(() =>
       ok([

@@ -16,6 +16,8 @@ import { displayName, hasName } from "@/lib/names";
  * (lightweight non-auth record) so they can create their own account and
  * be linked to the household.
  *
+ * API-only: no screen on the web or in the phone app calls this route.
+ *
  * A child without an account can't be invited: the
  * family_invites_refuse_child() trigger refuses the insert, which answers 403.
  *

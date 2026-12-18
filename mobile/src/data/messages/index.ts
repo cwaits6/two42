@@ -1,14 +1,28 @@
 import { ReadError, type WriteResult } from "@/data/backend";
 import type { Viewer } from "@/data/types";
 import { logError } from "@/log";
+import type { MessageShare, SharedConversation } from "@/push/messageShare";
 import { createStore } from "@/shared/store";
 
-import { NAME_MAX, TEXT_MAX, type Body } from "./content";
+import { NAME_MAX, PHOTOS_MAX, TEXT_MAX, type Body } from "./content";
 import { openOrCreateDevice, storeKeyName, type Mls, type OpenDevice } from "./device";
 import { createEngine, type Engine } from "./engine";
+import { messagesExport } from "./export";
 import { createMessageFiles, type Folder, type MessageFiles } from "./files";
+import { createPhotos, type PhotoDeps, type Photos } from "./photos";
 import { MESSAGES_ROUTE, type Listed, type MessagesServer } from "./server";
-import { firstUnreadId, newest, reactorsOf, seenId, toChatMessage, unreadCount, unsent, type ConversationFile } from "./store";
+import {
+  firstUnreadId,
+  newest,
+  reactorsOf,
+  removeUnsent,
+  seenId,
+  toChatMessage,
+  unreadCount,
+  unsent,
+  type ConversationFile,
+  type StoredPhoto,
+} from "./store";
 import {
   DELETED_MEMBER,
   NAME_UNAVAILABLE,
@@ -30,6 +44,8 @@ export const SYNC_AT_ONCE = 4;
 const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
 const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
 const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
+const NOT_EXPORTED = "Couldn’t export your messages. Check your connection and try again.";
+const no = (message: string) => ({ ok: false as const, message });
 
 /** Whether the app is in front, and a word when that changes. */
 export type Foreground = { active(): boolean; listen(onChange: (active: boolean) => void): () => void };
@@ -39,13 +55,20 @@ export type MessagesDeps = {
   /** Null where the encryption module or the messages folder isn't built in. */
   mls: Mls | null;
   folder: Folder | null;
+  /** Null where photos can't be sent or opened; messages with photos then show without them. */
+  photos?: PhotoDeps | null;
   foreground: Foreground;
   newId: () => string;
   now?: () => Date;
   later?: (run: () => void, ms: number) => () => void;
+  /** Hands the notification service extension what it opens pushes with; null in a build without it. */
+  share?: MessageShare | null;
 };
 
-type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine };
+type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine; photos: Photos | null;
+  /** Each conversation's sends in order, kept across reopening it. */
+  sending: Map<string, Promise<void>>;
+};
 
 /** A conversation's people as last read, with the list row's numbers then: unchanged numbers, unchanged people. */
 type People = { ids: string[]; lastSeq: number; epoch: number };
@@ -82,7 +105,9 @@ export function previewOf(file: ConversationFile, selfId: string): string | null
   const last = newest(file);
   if (!last) return null;
   if (last.deleted) return "Message deleted";
-  return last.sender === selfId ? `You: ${last.text}` : last.text;
+  const count = last.photos?.length ?? 0;
+  const text = last.text || (count === 1 ? "Photo" : `${count} photos`);
+  return last.sender === selfId ? `You: ${text}` : text;
 }
 
 /**
@@ -131,6 +156,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     names.clear();
     peopleOf.clear();
     listed.clear();
+    s.photos?.close();
     await s.engine.close();
     await mls?.closeDevice(s.device.handle).catch(() => undefined);
   }
@@ -166,7 +192,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     const files = createMessageFiles(folder, viewer.userId);
     const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
     if (!device) return null;
+    if (deps.share) {
+      const key = await mls.loadState(storeKeyName(viewer.userId)).catch(() => null);
+      if (key) await deps.share.open(viewer.userId, key);
+    }
+    const photos = deps.photos ? createPhotos(deps.photos, folder, { profileId: viewer.userId, orgId: viewer.orgId }, deps.newId) : null;
     const engine = createEngine({
+      photos: photos ?? undefined,
       profileId: viewer.userId,
       orgId: viewer.orgId,
       mls,
@@ -178,7 +210,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       later,
       onChange: changed,
     });
-    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine };
+    session = { profileId: viewer.userId, orgId: viewer.orgId, device, files, engine, photos, sending: new Map() };
     live();
     return session;
   }
@@ -203,18 +235,23 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   /**
    * Everyone in the conversation but the viewer; someone the directory no longer has is a deleted member.
-   * Read again only once the list shows the conversation moved on.
+   * Read again only once the list shows the conversation moved on. An export needs every person and
+   * reads every name again, so a member deleted since their name was kept is written as deleted.
    */
-  async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false): Promise<ChatPerson[]> {
+  async function others(s: Session, conversationId: string, alsoNamed: string[] = [], reread = false, required = false): Promise<ChatPerson[]> {
     const row = listed.get(conversationId);
     const known = peopleOf.get(conversationId);
     let ids = !reread && known && row && known.lastSeq === row.lastSeq && known.epoch === row.epoch ? known.ids : null;
     if (!ids) {
       const read = await server.people(conversationId);
       if (read && row && session === s) peopleOf.set(conversationId, { ids: read, lastSeq: row.lastSeq, epoch: row.epoch });
+      // The chat screens can show a conversation without its people; an export can't.
+      if (!read && required) {
+        throw new ReadError(logError("Conversation people read failed", undefined, { route: MESSAGES_ROUTE, step: "export" }));
+      }
       ids = read ?? known?.ids ?? [];
     }
-    const unknown = [...ids, ...alsoNamed].filter((id) => !names.has(id));
+    const unknown = [...new Set([...ids, ...alsoNamed])].filter((id) => required || !names.has(id));
     if (unknown.length > 0) {
       const found = await server.profiles(s.orgId, unknown);
       // A failed read names nobody, so nobody is shown as deleted on the strength of it.
@@ -326,7 +363,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     // An unregistered record is removed too: its registration may have reached the server unanswered.
     if (record) await server.removeDevice(record.deviceId).catch(() => undefined);
     // Each step runs even if the other fails, so as little as possible stays behind.
-    const results = await Promise.allSettled([files.wipe(), mls.deleteState(storeKeyName(profileId))]);
+    const results = await Promise.allSettled([
+      files.wipe(),
+      mls.deleteState(storeKeyName(profileId)),
+      deps.share?.forget(profileId) ?? Promise.resolve(),
+    ]);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) {
       throw new Error(logError("Messages not deleted from the phone", failed.reason, { route: MESSAGES_ROUTE, step: "forget" }));
@@ -347,6 +388,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const s = await need(viewer, "conversations");
       const rows = await list(s, "conversations");
       const built: ConversationRow[] = [];
+      const shared: SharedConversation[] = [];
       for (const row of rows) {
         let file = await s.engine.file(row.id, row.kind);
         s.engine.noteEpoch(row.id, row.epoch);
@@ -357,6 +399,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const people = await others(s, row.id);
         // A conversation the viewer opened and never wrote in is not listed.
         if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
+        if (file.group.groupId) shared.push({ id: row.id, kind: row.kind, group: file.group.groupId, title: titleOf(row.kind, file.name, people) });
         built.push({
           id: row.id,
           kind: row.kind,
@@ -367,6 +410,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           unread: unreadCount(file, s.profileId),
           notJoinedFor: notJoinedFor(file, row, s.profileId, people),
         });
+      }
+      if (deps.share && session === s) {
+        await deps.share.names(s.profileId, shared, Object.fromEntries([...names].map(([id, p]) => [id, p.name])));
       }
       return built.sort((a, b) => b.at.localeCompare(a.at));
     },
@@ -452,9 +498,35 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           shown += WINDOW;
           rebuild();
         },
-        send(text, mentions) {
+        send(text, mentions, extras = {}) {
           const trimmed = text.trim().slice(0, TEXT_MAX);
-          if (trimmed) void s.engine.send(row.id, row.kind, trimmed, mentions).catch(() => undefined);
+          const picked = s.photos ? (extras.photos ?? []).slice(0, PHOTOS_MAX) : [];
+          if (!trimmed && picked.length === 0) return;
+          const replyTo = extras.replyTo && file.messages.some((m) => m.id === extras.replyTo) ? extras.replyTo : undefined;
+          // Chained, so a text sent while an earlier message's photos are still being copied comes after it.
+          const queued = (s.sending.get(row.id) ?? Promise.resolve()).then(async () => {
+            let photos: StoredPhoto[] = [];
+            if (picked.length > 0 && s.photos) {
+              const kept = s.photos;
+              const copies = await Promise.allSettled(picked.map((p) => kept.keep(row.id, p)));
+              photos = copies.flatMap((c) => (c.status === "fulfilled" ? [c.value] : []));
+              // The message still goes with the photos that could be kept.
+              if (photos.length < picked.length) logError("Photo not kept", null, { route: MESSAGES_ROUTE, step: "photo_keep" });
+            }
+            if (!trimmed && photos.length === 0) return;
+            await s.engine.send(row.id, row.kind, trimmed, mentions, { replyTo, photos });
+          }).catch((error) => {
+            logError("Message with photos not kept", error, { route: MESSAGES_ROUTE, step: "photo_keep" });
+          });
+          s.sending.set(row.id, queued);
+          void queued.then(() => {
+            if (s.sending.get(row.id) === queued) s.sending.delete(row.id);
+          });
+        },
+        async photo(photoId) {
+          const found = file.messages.flatMap((m) => m.photos ?? []).find((p) => p.id === photoId);
+          if (!found || !s.photos) return null;
+          return s.photos.open(row.id, found).catch(() => null);
         },
         retry(messageId) {
           void s.engine.retry(row.id, row.kind, messageId).catch(() => undefined);
@@ -477,13 +549,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         async remove(messageId) {
           if (!own(messageId)) return refused("You can only delete your own messages.");
-          const done = await s.engine.change(
-            row.id,
-            row.kind,
-            messageId,
-            (message, held) => held.splice(held.indexOf(message), 1),
-            { k: "delete", target: messageId },
-          );
+          // Read once the change has run: a send still uploading ahead of it in the queue marks more of these stored.
+          const photos = own(messageId)?.photos ?? [];
+          const done = await s.engine.change(row.id, row.kind, messageId, (message, held) => removeUnsent(held, message), {
+            k: "delete",
+            target: messageId,
+          });
+          const stored = photos.filter((p) => p.uploaded).map((p) => p.path);
+          // The sender's own files go from storage too; one that fails stays there, sealed.
+          if (done && stored.length > 0) void s.photos?.removeStored(stored).catch(() => undefined);
           return done ? { ok: true } : refused(NOT_SAVED);
         },
         async react(messageId, emoji) {
@@ -519,6 +593,16 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       return { ok: true };
     },
 
+    async conversationMuted(viewer, conversationId) {
+      return server.muted(conversationId, viewer.userId);
+    },
+
+    async muteConversation(viewer, conversationId, muted) {
+      return (await server.setMuted(conversationId, viewer.userId, muted))
+        ? { ok: true }
+        : refused(muted ? "Couldn’t mute this conversation. Try again." : "Couldn’t unmute this conversation. Try again.");
+    },
+
     watchMessages(viewer, onChange) {
       watchers.add(onChange);
       if (session?.profileId === viewer.userId && !stopLive) live();
@@ -539,6 +623,43 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       });
       forgetting.set(profileId, tracked);
       return run;
+    },
+
+    async exportMessages(viewer) {
+      const s = await setUp(viewer);
+      if (!s) return no(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
+      try {
+        const rows = await list(s, "export");
+        const sources = [];
+        for (const row of rows) {
+          const file = await s.engine.file(row.id, row.kind);
+          if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
+          const named = new Set(file.messages.flatMap((m) => [m.sender, ...m.mentions, ...Object.values(m.reactions).flat()]));
+          const people = await others(s, row.id, [...named], false, true);
+          if (session !== s) return no(NOT_EXPORTED);
+          sources.push({
+            kind: row.kind,
+            title: titleOf(row.kind, file.name, people),
+            people: people.map((p) => p.id),
+            messages: file.messages.map((m) => ({
+              sender: m.sender,
+              text: m.text,
+              mentions: m.mentions,
+              at: m.at,
+              edited: m.edited,
+              deleted: m.deleted,
+              sent: m.status === "sent",
+              reactions: Object.entries(m.reactions).map(([emoji, by]) => ({ emoji, by })),
+            })),
+            joinedLate: file.joinedLate && file.group.groupId !== null,
+            unopened: file.unopened,
+          });
+        }
+        const nameOf = (id: string) => (id === s.profileId ? "You" : (names.get(id)?.name ?? NAME_UNAVAILABLE));
+        return { ok: true, json: messagesExport(sources, nameOf, now().toISOString()) };
+      } catch {
+        return no(NOT_EXPORTED);
+      }
     },
   };
 }

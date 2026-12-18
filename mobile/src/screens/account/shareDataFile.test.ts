@@ -106,3 +106,13 @@ it("never logs the file's contents or where it is", async () => {
   expect(logged).not.toContain("file://");
   expect(logged).not.toContain("CACHE");
 });
+
+it("never opens the sheet when the member is no longer signed in once the file is written, and removes the file", async () => {
+  let owner = true;
+  mockWrite.mockImplementationOnce(async () => {
+    owner = false;
+  });
+  await expect(shareDataFile("{}", DATA_FILE_NAME, () => owner)).resolves.toBe(true);
+  expect(share).not.toHaveBeenCalled();
+  expect(folders[0].delete).toHaveBeenCalledTimes(1);
+});

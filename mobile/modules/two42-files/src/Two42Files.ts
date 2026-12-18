@@ -9,6 +9,15 @@ type NativeFiles = {
   exists(path: string): Promise<boolean>;
   list(folder: string): Promise<string[]>;
   attributes(path: string): Promise<{ excludedFromBackup: boolean; protection: string }>;
+  /** The app group shared with the notification service extension; null in a build without it. */
+  appGroup(): string | null;
+  /** The same folder inside that app group, or null. */
+  sharedRoot(): string | null;
+  /** Moves a file to the same place in the shared folder; true when it is there now. */
+  moveToShared(file: string): Promise<boolean>;
+  sharedExists(path: string): Promise<boolean>;
+  sharedWrite(file: string, text: string): Promise<void>;
+  sharedRemove(path: string): Promise<void>;
 };
 
 /**

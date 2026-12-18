@@ -34,8 +34,13 @@ describe("the push payloads the sender writes", () => {
     expect(pushTarget(payloads.announcement)).toBe(`/g/${groupId}/announcements/${announcementId}`);
   });
 
+  it("opens the conversation for the message example", () => {
+    const group = "c0000000-0000-0000-0000-00000000000b";
+    expect(pushTarget(payloads.message, group)).toBe(`/g/${group}/messages/${payloads.message.conversationId}`);
+  });
+
   it.each(Object.entries(payloads))("opens a screen for the %s example", (_kind, payload) => {
-    expect(pushTarget(payload)).not.toBeNull();
+    expect(pushTarget(payload, "c0000000-0000-0000-0000-00000000000b")).not.toBeNull();
   });
 
   it(`PushPayload in ${APP} matches PushData in ${SENDER}`, () => {

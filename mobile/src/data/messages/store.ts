@@ -1,7 +1,14 @@
 import type { ReactionInUse } from "@/shared/reactionUsage";
 
-import { decodeBody, encodeBody, isUuid, type Body } from "./content";
+import { decodeBody, encodeBody, isPhotoPath, isUuid, type Body, type PhotoRef } from "./content";
 import type { ChatMessage, MessageStatus } from "./types";
+
+/**
+ * A photo as this phone keeps it. `id` is the last part of its storage key and
+ * names its opened copy on this phone. `uploaded` turns true once the
+ * viewer's own photo is stored; a received one always is.
+ */
+export type StoredPhoto = PhotoRef & { id: string; uploaded: boolean };
 
 /** A message as this phone keeps it. `seq` is the server's number once it is stored there. */
 export type StoredMessage = {
@@ -20,6 +27,9 @@ export type StoredMessage = {
   unconfirmed?: boolean;
   /** The server's number for the edit whose text this is. */
   editSeq?: number;
+  /** The message this one answers. */
+  replyTo?: string;
+  photos?: StoredPhoto[];
 };
 
 /** A staged commit's request to the server, byteas as text, kept to send again unchanged. */
@@ -81,6 +91,8 @@ export type ConversationFile = {
   devicesStale: boolean;
   /** Edits, deletions and reactions handed to the server whose answer hasn't come, by row id. */
   posted: Record<string, Body>;
+  /** Photos of deleted messages whose opened copies are still to be removed from this phone. */
+  dropped: string[];
 };
 
 export function emptyConversation(kind: "direct" | "chat", now: string): ConversationFile {
@@ -102,6 +114,7 @@ export function emptyConversation(kind: "direct" | "chat", now: string): Convers
     devices: {},
     devicesStale: false,
     posted: {},
+    dropped: [],
   };
 }
 
@@ -145,6 +158,44 @@ function isMessage(value: unknown): value is StoredMessage {
   );
 }
 
+function keptPhotos(value: unknown): StoredPhoto[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (p): p is StoredPhoto =>
+      typeof p === "object" && p !== null && isUuid(p.id) && isPhotoPath(p.path) && typeof p.key === "string" && typeof p.uploaded === "boolean",
+  );
+}
+
+/** Drops a reply or photo field this version can't use, keeping the message. */
+function keptMessage(message: StoredMessage): StoredMessage {
+  const { replyTo, photos, ...rest } = message;
+  const kept = keptPhotos(photos);
+  return { ...rest, ...(isUuid(replyTo) && { replyTo }), ...(kept.length > 0 && { photos: kept }) };
+}
+
+/** The photos a body carries, as this phone keeps them. */
+export function storedPhotos(photos: PhotoRef[] | undefined, uploaded: boolean): StoredPhoto[] | undefined {
+  if (!photos || photos.length === 0) return undefined;
+  return photos.map((p) => ({ ...p, id: p.path.slice(p.path.lastIndexOf("/") + 1), uploaded }));
+}
+
+/** The body a message of the viewer's goes out as. */
+export function textBody(message: StoredMessage): Body {
+  return {
+    k: "text",
+    text: message.text,
+    mentions: message.mentions,
+    ...(message.replyTo && { replyTo: message.replyTo }),
+    ...(message.photos && { photos: message.photos.map(({ path, key, w, h }) => ({ path, key, w, h })) }),
+  };
+}
+
+/** Marks a deleted message's photos for removal from this phone. */
+function drop(file: ConversationFile, message: StoredMessage): void {
+  for (const p of message.photos ?? []) if (!file.dropped.includes(p.id)) file.dropped.push(p.id);
+  delete message.photos;
+}
+
 /** A saved file, or null when it is not one this version wrote. */
 function postedBodies(value: unknown): Record<string, Body> {
   const kept: Record<string, Body> = {};
@@ -183,7 +234,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
   return {
     v: 1,
     kind: f.kind,
-    messages: f.messages,
+    messages: f.messages.map(keptMessage),
     cursor: f.cursor,
     serverEpoch: typeof f.serverEpoch === "number" ? f.serverEpoch : 0,
     readSeq: f.readSeq,
@@ -203,6 +254,7 @@ export function parseConversation(raw: string | null): ConversationFile | null {
     devices: knownDevices(f.devices),
     devicesStale: f.devicesStale === true,
     posted: postedBodies(f.posted),
+    dropped: Array.isArray(f.dropped) ? f.dropped.filter(isUuid) : [],
   };
 }
 
@@ -244,6 +296,8 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
         deleted: false,
         status: "sent",
         reactions: {},
+        ...(body.replyTo && { replyTo: body.replyTo }),
+        ...(body.photos && { photos: storedPhotos(body.photos, true) }),
       });
       return true;
     }
@@ -262,6 +316,7 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
       target.mentions = [];
       target.deleted = true;
       target.reactions = {};
+      drop(file, target);
       return true;
     case "reaction": {
       if (!target || target.deleted) return false;
@@ -287,9 +342,38 @@ export function applyBody(file: ConversationFile, origin: Origin, body: Body): b
   }
 }
 
+export type Extras = { replyTo?: string; photos?: StoredPhoto[] };
+
 /** The viewer's own message, shown before the server has it. */
-export function addOwn(file: ConversationFile, id: string, sender: string, text: string, mentions: string[], at: string): void {
-  file.messages.push({ id, sender, text, mentions, at, seq: null, edited: false, deleted: false, status: "sending", reactions: {} });
+export function addOwn(
+  file: ConversationFile,
+  id: string,
+  sender: string,
+  text: string,
+  mentions: string[],
+  at: string,
+  extras: Extras = {},
+): void {
+  file.messages.push({
+    id,
+    sender,
+    text,
+    mentions,
+    at,
+    seq: null,
+    edited: false,
+    deleted: false,
+    status: "sending",
+    reactions: {},
+    ...(extras.replyTo && { replyTo: extras.replyTo }),
+    ...(extras.photos && extras.photos.length > 0 && { photos: extras.photos }),
+  });
+}
+
+/** Removes a message the server never got, and marks its photos for removal. */
+export function removeUnsent(file: ConversationFile, message: StoredMessage): void {
+  drop(file, message);
+  file.messages.splice(file.messages.indexOf(message), 1);
 }
 
 export function setStatus(file: ConversationFile, id: string, status: MessageStatus): boolean {
@@ -388,5 +472,7 @@ export function toChatMessage(message: StoredMessage, selfId: string, nameOf: (i
     deleted: message.deleted,
     status: message.status,
     reactions,
+    replyTo: message.replyTo ?? null,
+    photos: (message.photos ?? []).map(({ id, w, h }) => ({ id, w, h })),
   };
 }

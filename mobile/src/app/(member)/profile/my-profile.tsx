@@ -63,7 +63,7 @@ export default function Profile() {
               refreshes={refreshes}
             />
             <View style={styles.head}>
-              <Avatar initials={initials(profile)} size={72} photo={profile.avatar_url} />
+              <Avatar initials={initials(profile)} size={72} photo={profile.avatar_url} viewName={displayName(profile)} />
               <Text variant="title">{displayName(profile)}</Text>
               {data.household?.family_name ? (
                 <Text variant="callout" color={colors.muted}>{`${data.household.family_name} household`}</Text>

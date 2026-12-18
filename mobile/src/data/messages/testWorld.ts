@@ -1,8 +1,11 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
+
 import type { Viewer } from "@/data/types";
 
 import type { Mls, Processed } from "./device";
 import { memoryFolder } from "./files";
 import { createMessages, type Foreground } from "./index";
+import type { PhotoCrypto, PhotoDisk, PhotoStorage } from "./photos";
 import type { Claimed, Listed, MessagesServer, PendingChange, ServerRow, Stored } from "./server";
 import type { ChatPerson } from "./types";
 
@@ -224,6 +227,9 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   }
 
   /** The server as one signed-in member's phone reaches it. `online.value = false` drops every call. */
+  /** `<conversation>:<person>` for each mute. */
+  const mutedBy = new Set<string>();
+
   function serverFor(profileId: string) {
     const online = { value: true };
     /** Whom the phone's session is for; another person's sign-in moves it. */
@@ -265,6 +271,17 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         if (!online.value || !mine(c)) return false;
         c.members.delete(profileId);
         if (c.epoch > 0) c.pending.push({ id: newId(), change: "remove", profileId, deviceId: null });
+        return true;
+      },
+      async muted(id) {
+        const c = conversations.get(id);
+        return online.value && mine(c) ? mutedBy.has(`${id}:${profileId}`) : null;
+      },
+      async setMuted(id, _profileId, muted) {
+        const c = conversations.get(id);
+        if (!online.value || !mine(c)) return false;
+        if (muted) mutedBy.add(`${id}:${profileId}`);
+        else mutedBy.delete(`${id}:${profileId}`);
         return true;
       },
       async registerDevice(deviceId, key) {
@@ -408,7 +425,89 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     return { server, online, loseNextAnswer, hold, signedInAs };
   }
 
-  return { conversations, devices, topics, calls, people, serverFor, deleteAccount: (id: string) => delete people[id] };
+  /** The message-photos bucket: each file's bytes and who uploaded it. */
+  const bucket = new Map<string, { bytes: Uint8Array; owner: string }>();
+
+  /** The bucket as one member reaches it, checked as its storage policies check it. */
+  function storageFor(profileId: string, orgId: string, online: { value: boolean }): PhotoStorage {
+    const inConversation = (key: string) => {
+      const [org, kind, conversationId, file, ...rest] = key.split("/");
+      return org === orgId && kind === "messages" && !!file && rest.length === 0 && !!conversations.get(conversationId)?.members.has(profileId);
+    };
+    return {
+      async upload(key, sealed) {
+        if (!online.value || !inConversation(key)) return "failed";
+        if (bucket.has(key)) return "exists";
+        bucket.set(key, { bytes: sealed.slice(), owner: profileId });
+        return "ok";
+      },
+      async download(key) {
+        return online.value && inConversation(key) ? (bucket.get(key)?.bytes.slice() ?? null) : null;
+      },
+      async remove(keys) {
+        if (!online.value) return false;
+        for (const key of keys) if (bucket.get(key)?.owner === profileId && key.startsWith(`${orgId}/messages/`)) bucket.delete(key);
+        return true;
+      },
+    };
+  }
+
+  return { conversations, devices, topics, calls, people, bucket, serverFor, storageFor, deleteAccount: (id: string) => delete people[id] };
+}
+
+/** AES-256-GCM through node's crypto, standing in for expo-crypto: nonce, ciphertext and tag together. */
+export const nodePhotoCrypto: PhotoCrypto = {
+  newKey: async () => randomBytes(32).toString("base64"),
+  async seal(plain, key) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", Buffer.from(key, "base64"), iv);
+    const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return new Uint8Array(Buffer.concat([iv, body, cipher.getAuthTag()]));
+  },
+  async open(sealed, key) {
+    const bytes = Buffer.from(sealed);
+    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(key, "base64"), bytes.subarray(0, 12), {
+      authTagLength: 16,
+    });
+    decipher.setAuthTag(bytes.subarray(bytes.length - 16));
+    return new Uint8Array(Buffer.concat([decipher.update(bytes.subarray(12, bytes.length - 16)), decipher.final()]));
+  },
+};
+
+/**
+ * Files by uri. Those in the messages folder live in the folder's map, base64, so removing a
+ * folder removes them; anything else, such as a picked photo, lives here.
+ */
+export function memoryDisk(folder: ReturnType<typeof memoryFolder>): PhotoDisk & { outside: Map<string, Uint8Array> } {
+  const outside = new Map<string, Uint8Array>();
+  const inside = (uri: string) => {
+    const prefix = `file://${folder.root()}/`;
+    return uri.startsWith(prefix) ? uri.slice(prefix.length) : null;
+  };
+  return {
+    outside,
+    async read(uri) {
+      const rel = inside(uri);
+      const held = rel ? folder.files.get(rel) : undefined;
+      const bytes = rel ? (held === undefined ? undefined : new Uint8Array(Buffer.from(held, "base64"))) : outside.get(uri);
+      if (!bytes) throw new Error("no such file");
+      return bytes;
+    },
+    async write(uri, bytes) {
+      const rel = inside(uri);
+      if (rel) folder.files.set(rel, Buffer.from(bytes).toString("base64"));
+      else outside.set(uri, bytes);
+    },
+    exists: async (uri) => {
+      const rel = inside(uri);
+      return rel ? folder.files.has(rel) : outside.has(uri);
+    },
+    async remove(uri) {
+      const rel = inside(uri);
+      if (rel) folder.files.delete(rel);
+      else outside.delete(uri);
+    },
+  };
 }
 
 export type Church = ReturnType<typeof fakeChurch>;
@@ -424,6 +523,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
   };
   const { server, online, loseNextAnswer, hold, signedInAs } = church.serverFor(profileId);
+  const disk = memoryDisk(folder);
   // An app restart drops the old process's live subscriptions, retries and foreground listeners.
   const subscriptions = new Set<() => void>();
   const subscribe = server.subscribe;
@@ -460,11 +560,13 @@ export function phone(church: Church, profileId: string, seed: number) {
     timeZone: "America/New_York",
     churchName: "Sample Church",
   } as Viewer;
+  const storage = church.storageFor(profileId, viewer.orgId, online);
   const start = () =>
     createMessages({
       server,
       mls,
       folder,
+      photos: { crypto: nodePhotoCrypto, disk, storage },
       foreground,
       newId: () => `${String(seed).padStart(8, "0")}-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
       now: () => clock.now,
@@ -486,6 +588,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     keychain,
     stores,
     folder,
+    disk,
     online,
     loseNextAnswer,
     signedInAs,

@@ -745,8 +745,9 @@ select is(
        'conversation_people', 'conversation_list', 'team_chat_set', 'device_register', 'device_remove',
        'key_packages_upload', 'key_packages_remaining', 'key_packages_claim', 'mls_message_send',
        'conversation_commit', 'mls_messages_fetch', 'message_report', 'report_dismiss',
-       'messages_caller_org', 'messageable_people', 'mls_send_allowed', 'storage_cleanup_pending_settle'])),
-  '25 of 25', 'anon can execute none of the Messages functions');
+       'messages_caller_org', 'messageable_people', 'mls_send_allowed', 'storage_cleanup_pending_settle',
+       'message_push_recipients', 'mls_messages_push'])),
+  '28 of 28', 'anon can execute none of the Messages functions');
 select is(
   (select count(*) || ' of ' || count(*) filter (
      where not has_table_privilege('anon', c.oid, 'select, insert, update, delete')
