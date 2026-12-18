@@ -44,6 +44,8 @@ All of it is in `index.ts`. `identity`, `groupId` and every message are bytes.
 | `keyPackageIdentity(keyPackage)` | The identity in a key package's credential, once its signature checks out |
 | `groupMembers(device, groupId)` | The identities in the group, for choosing whom to remove |
 | `saveState(name, bytes)`, `loadState(name)`, `deleteState(name)` | Keep a store's key in secure storage |
+| `backupSeal(key, plaintext)` | Seals a backup of the opened messages under the person's Messages key: Argon2id with a new salt, then AES-256-GCM. The stretched key never leaves the library |
+| `backupOpen(key, sealed)` | Opens it again; `wrong_key` for a wrong key or a changed backup, with nothing to tell them apart |
 
 A failed call throws `MlsError` with a `code` and nothing else. Never log a
 store's key or a message.

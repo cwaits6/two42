@@ -111,6 +111,16 @@ export type MessagesServer = {
    * `onJoined` runs each time the channel joins or joins again. Returns the stop.
    */
   subscribe(profileId: string, onRows: (conversationId: string) => void, onJoined?: () => void): () => void;
+  /** Whether the person has a backup stored; null when it couldn't be read. */
+  backupStored(orgId: string, profileId: string): Promise<boolean | null>;
+  /** Stores the sealed backup in place of the last one. */
+  saveBackup(orgId: string, profileId: string, sealed: Uint8Array): Promise<boolean>;
+  /**
+   * The sealed backup, counted by the server as a try; `waitUntil` after five
+   * tries in an hour; `none` when nothing is stored; null when it couldn't be read.
+   */
+  fetchBackup(): Promise<{ sealed: Uint8Array } | { waitUntil: string } | "none" | null>;
+  deleteBackup(orgId: string, profileId: string): Promise<boolean>;
 };
 
 type Failure = { code?: string } | null;
@@ -161,6 +171,51 @@ const KINDS = new Set(["direct", "chat", "group", "team"]);
 
 export function createMessagesServer(client: SupabaseClient): MessagesServer {
   return {
+    async backupStored(orgId, profileId) {
+      const { data, error } = await client.from("messages_backups").select("updated_at").eq("org_id", orgId).eq("profile_id", profileId).maybeSingle();
+      if (error) {
+        warn("Backup read failed", error, "messages_backups");
+        return null;
+      }
+      return data !== null;
+    },
+
+    async saveBackup(orgId, profileId, sealed) {
+      // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
+      const bytes = toBytea(sealed);
+      const updated = await client.from("messages_backups").update({ ciphertext: bytes }).eq("org_id", orgId).eq("profile_id", profileId).select("updated_at");
+      if (updated.error) {
+        warn("Backup not saved", updated.error, "messages_backups");
+        return false;
+      }
+      if ((updated.data ?? []).length > 0) return true;
+      const added = await client.from("messages_backups").insert({ profile_id: profileId, ciphertext: bytes }).select("updated_at");
+      if (added.error || (added.data ?? []).length === 0) {
+        warn("Backup not saved", added.error ?? { code: "no_rows" }, "messages_backups");
+        return false;
+      }
+      return true;
+    },
+
+    async fetchBackup() {
+      const { data, error } = await client.rpc("messages_backup_fetch");
+      if (error) {
+        warn("Backup fetch failed", error, "messages_backup_fetch");
+        return null;
+      }
+      const row = (Array.isArray(data) ? data[0] : data) as { ciphertext?: unknown; wait_until?: unknown } | undefined | null;
+      if (!row) return "none";
+      if (typeof row.wait_until === "string") return { waitUntil: row.wait_until };
+      const sealed = fromBytea(row.ciphertext);
+      return sealed ? { sealed } : null;
+    },
+
+    async deleteBackup(orgId, profileId) {
+      const { error } = await client.from("messages_backups").delete().eq("org_id", orgId).eq("profile_id", profileId);
+      if (error) warn("Backup not deleted", error, "messages_backups");
+      return !error;
+    },
+
     async enabled(orgId) {
       const { data, error } = await client.from("organizations").select("messages_enabled").eq("id", orgId).maybeSingle();
       if (error) warn("Messages setting read failed", error, "organizations");

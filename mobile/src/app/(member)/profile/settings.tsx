@@ -12,6 +12,7 @@ import {
 } from "@/auth/account";
 import { useViewer } from "@/member/MemberContext";
 import { settingsNotice } from "@/screens/account/settingsNotice";
+import { BACKUP_COPY } from "@/screens/messages/backup/copy";
 import { useMessagesEnabled } from "@/screens/messages/messagesState";
 import { shareDataFile } from "@/screens/account/shareDataFile";
 import { account, backend, session } from "@/services";
@@ -177,7 +178,19 @@ export default function Settings() {
             <Text variant="body" color={colors.subtle}>
               Save the conversations this phone can open to a file. Your phone opens them itself, and the file goes only where you share it.
             </Text>
+            <Text variant="body" color={colors.subtle}>
+              {BACKUP_COPY.settingsHelp}
+            </Text>
             <AdaptiveRow style={styles.actions}>
+              <Button
+                kind="secondary"
+                label={BACKUP_COPY.settingsTitle}
+                testID="open-messages-backup"
+                onPress={() => {
+                  setDone(null);
+                  router.push("/profile/messages-backup" as Href);
+                }}
+              />
               <Button
                 kind="secondary"
                 label="Export my messages"

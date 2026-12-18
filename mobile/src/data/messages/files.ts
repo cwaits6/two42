@@ -1,3 +1,4 @@
+import { BACKUP_RECORD_FILE, parseBackupRecord, type BackupRecord } from "./backup";
 import { isUuid } from "./content";
 import { parseConversation, type ConversationFile } from "./store";
 
@@ -47,12 +48,17 @@ export type MessageFiles = {
   conversationIds(): Promise<string[]>;
   /** Its file and its opened photos. */
   removeConversation(id: string): Promise<void>;
+  /** The ids of the conversations this phone keeps a file for. */
+  conversationIds(): Promise<string[]>;
+  backupRecord(): Promise<BackupRecord>;
+  saveBackupRecord(record: BackupRecord): Promise<void>;
   /** Everything of this person's: on sign-out and with the account. */
   wipe(): Promise<void>;
 };
 
 const STORE = "device.store";
 const DEVICE = "device.json";
+const BACKUP = BACKUP_RECORD_FILE;
 
 export function createMessageFiles(folder: Folder, profileId: string): MessageFiles {
   if (!isUuid(profileId)) throw new Error("A messages folder is named for a person's id.");
@@ -107,6 +113,12 @@ export function createMessageFiles(folder: Folder, profileId: string): MessageFi
       const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failed) throw failed.reason;
     },
+    async conversationIds() {
+      const names = await folder.list(profileId);
+      return names.filter((n) => n.endsWith(".json") && isUuid(n.slice(0, -5))).map((n) => n.slice(0, -5));
+    },
+    backupRecord: async () => parseBackupRecord(await folder.read(at(BACKUP))),
+    saveBackupRecord: (record) => folder.write(at(BACKUP), JSON.stringify(record)),
     async wipe() {
       await folder.remove(profileId);
       if (sharedRoot()) await folder.sharedRemove?.(profileId);

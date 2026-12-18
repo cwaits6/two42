@@ -1,0 +1,182 @@
+import { isUuid } from "./content";
+import { emptyConversation, NO_GROUP, parseConversation, type ConversationFile } from "./store";
+
+/**
+ * The person's Messages key: 24 characters from Crockford's base32, 120 random
+ * bits. Read back with spaces, dashes, lower case and the letters people mix
+ * up with digits (O, I, L) all forgiven.
+ */
+const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export const KEY_LENGTH = 24;
+const KEY_BYTES = 15;
+
+/** Beside the person's conversation files: what this phone remembers about backing up. */
+export const BACKUP_RECORD_FILE = "backup.json";
+
+/** Where this phone keeps the person's Messages key, so it can keep the backup current. */
+export function backupKeyName(profileId: string): string {
+  return `msg-backup-${profileId}`;
+}
+
+/** A new key from `random`, which must hold at least 15 random bytes. */
+export function newMessagesKey(random: Uint8Array): string {
+  if (random.length < KEY_BYTES) throw new Error("A Messages key needs 15 random bytes.");
+  let out = "";
+  let bits = 0;
+  let value = 0;
+  for (const byte of random.subarray(0, KEY_BYTES)) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += ALPHABET[(value >> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    value &= (1 << bits) - 1;
+  }
+  return out;
+}
+
+/** The key as the person reads it: six groups of four. */
+export function keyGroups(key: string): string[] {
+  return key.match(/.{1,4}/g) ?? [];
+}
+
+/** The key as it is saved and shared: the groups joined by dashes, which AutoFill fills back as typed. */
+export function savedKey(key: string): string {
+  return keyGroups(key).join("-");
+}
+
+/** The key in `typed`, or null when it can't be one. */
+export function readKey(typed: string): string | null {
+  const plain = typed
+    .toUpperCase()
+    .replace(/[\s\-–—]/g, "")
+    .replace(/O/g, "0")
+    .replace(/[IL]/g, "1");
+  if (plain.length !== KEY_LENGTH) return null;
+  for (const c of plain) if (!ALPHABET.includes(c)) return null;
+  return plain;
+}
+
+/** The bytes Argon2id stretches: the key's own characters, never anything derived from it. */
+export function keyBytes(key: string): Uint8Array {
+  return new TextEncoder().encode(key);
+}
+
+/**
+ * What the phone remembers about backing up, beside its conversations.
+ * `decided`: this phone made the backup, restored it, or started fresh, so it
+ * never offers to restore.
+ */
+export type BackupRecord = { on: boolean; offeredAt: string | null; remindedAt: string | null; decided: boolean };
+
+export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false };
+
+export function parseBackupRecord(raw: string | null): BackupRecord {
+  if (!raw) return { ...NO_BACKUP_RECORD };
+  try {
+    const r = JSON.parse(raw) as Partial<BackupRecord>;
+    return {
+      on: r.on === true,
+      offeredAt: typeof r.offeredAt === "string" ? r.offeredAt : null,
+      remindedAt: typeof r.remindedAt === "string" ? r.remindedAt : null,
+      decided: r.decided === true,
+    };
+  } catch {
+    return { ...NO_BACKUP_RECORD };
+  }
+}
+
+/** One reminder, this long after Not now. */
+export const REMIND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * What Messages shows before the list. `restore` while a backup is stored and
+ * this phone hasn't made, restored or passed on one; `offer` the first time;
+ * `remind` once, a week after Not now. `stored` is null when it couldn't be read.
+ */
+export type BackupPrompt = "restore" | "offer" | "remind" | "none";
+
+export function backupPrompt(record: BackupRecord, stored: boolean | null, now: Date): BackupPrompt {
+  if (record.on) return "none";
+  if (!record.decided) {
+    if (stored === true) return "restore";
+    // Unknown: nothing is offered, so a key made here never writes over a backup that is stored.
+    if (stored === null) return "none";
+  }
+  if (!record.offeredAt) return "offer";
+  if (!record.remindedAt && now.getTime() - Date.parse(record.offeredAt) >= REMIND_AFTER_MS) return "remind";
+  return "none";
+}
+
+type Backed = { id: string; file: ConversationFile };
+
+/**
+ * The opened history of each conversation, and none of its MLS state: a phone
+ * that restores it is a new device, let in by the others for what comes next.
+ * Only messages the server stored are kept; one still waiting to send belongs
+ * to the phone that wrote it.
+ */
+export function backupPlaintext(conversations: Backed[]): Uint8Array {
+  const kept = conversations.map(({ id, file }) => ({
+    id,
+    file: {
+      v: 1,
+      kind: file.kind,
+      messages: file.messages.filter((m) => m.seq !== null && !m.unconfirmed).map((m) => ({ ...m, status: "sent" })),
+      cursor: file.cursor,
+      serverEpoch: file.serverEpoch,
+      readSeq: file.readSeq,
+      joinedLate: file.joinedLate,
+      name: file.name,
+      seen: file.seen,
+      unopened: file.unopened,
+      firstSeenAt: file.firstSeenAt,
+      removed: file.removed,
+    },
+  }));
+  return new TextEncoder().encode(JSON.stringify({ v: 1, conversations: kept }));
+}
+
+/** The conversations a backup holds, ready to be written as this phone's files; null when it isn't one. */
+export function restoredConversations(plaintext: Uint8Array, now: string): Backed[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
+  } catch {
+    return null;
+  }
+  const list = (parsed as { v?: unknown; conversations?: unknown } | null)?.conversations;
+  if ((parsed as { v?: unknown }).v !== 1 || !Array.isArray(list)) return null;
+  const out: Backed[] = [];
+  for (const entry of list as { id?: unknown; file?: unknown }[]) {
+    if (!isUuid(entry?.id) || typeof entry.file !== "object" || entry.file === null) continue;
+    const base = emptyConversation("direct", now);
+    const file = parseConversation(JSON.stringify({ ...base, ...(entry.file as object), group: NO_GROUP }));
+    if (!file) continue;
+    out.push({
+      id: entry.id,
+      file: { ...file, group: { ...NO_GROUP }, devices: {}, devicesStale: false, posted: {}, nameToSend: null, seenSent: null, dropped: [] },
+    });
+  }
+  return out;
+}
+
+/**
+ * A backed-up conversation laid into one this phone already holds: its
+ * messages the phone lacks go in, in the server's order, and the phone keeps
+ * its own place in the group.
+ */
+export function mergeConversation(local: ConversationFile, backed: ConversationFile): ConversationFile {
+  const have = new Set(local.messages.map((m) => m.id));
+  const missing = backed.messages.filter((m) => !have.has(m.id));
+  if (missing.length === 0) return local;
+  const stored = [...missing, ...local.messages.filter((m) => m.seq !== null)].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  return {
+    ...local,
+    messages: [...stored, ...local.messages.filter((m) => m.seq === null)],
+    name: local.name ?? backed.name,
+    readSeq: Math.max(local.readSeq, backed.readSeq),
+    firstSeenAt: backed.firstSeenAt < local.firstSeenAt ? backed.firstSeenAt : local.firstSeenAt,
+  };
+}

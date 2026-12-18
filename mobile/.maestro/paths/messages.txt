@@ -2,3 +2,5 @@ messages|mobile/src/screens/messages/*
 messages|mobile/src/app/(member)/g/*/messages/*
 messages|mobile/src/data/messages/*
 messages|mobile/src/demo/messages*
+messages|mobile/src/app/(member)/profile/messages-backup.tsx
+messages|mobile/modules/two42-credentials/*

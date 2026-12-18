@@ -1,0 +1,217 @@
+import { logError, logWarn } from "@/log";
+
+import { backupKeyName, BACKUP_RECORD_FILE, KEY_LENGTH, savedKey } from "./backup";
+import { BACKUP_AFTER_MS } from "./index";
+import { fakeChurch, phone, settled } from "./testWorld";
+
+jest.mock("@/log", () => ({ logError: jest.fn(() => "ref"), logWarn: jest.fn(), logInfo: jest.fn() }));
+
+const ANN = "a0000000-0000-4000-8000-000000000001";
+const BEN = "b0000000-0000-4000-8000-000000000002";
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new TextEncoder().encode("JFIF"), 0xff, 0xd9]);
+const text = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes);
+
+beforeEach(() => jest.clearAllMocks());
+
+/** Ann and Ben talking, with a reply, a reaction and a photo; Ann's phone backs up. */
+async function talking() {
+  const c = fakeChurch({ [ANN]: { first: "Ann", last: "Lee" }, [BEN]: { first: "Ben", last: "Ortiz" } });
+  const ann = phone(c, ANN, 1);
+  const ben = phone(c, BEN, 2);
+  const a = ann.start();
+  const b = ben.start();
+  await a.setUpMessages(ann.viewer);
+  await b.setUpMessages(ben.viewer);
+  const started = await a.startDirect(ann.viewer, BEN);
+  if (!started.ok) throw new Error("not started");
+  const id = started.conversationId;
+  const annSide = await a.openConversation(ann.viewer, id);
+  annSide.send("Hello Ben", []);
+  await settled();
+  const benSide = await b.openConversation(ben.viewer, id);
+  await settled();
+  a.watchMessages(ann.viewer, () => undefined);
+  b.watchMessages(ben.viewer, () => undefined);
+  await settled();
+  const hello = benSide.get().messages[0];
+  benSide.send("Hi Ann", [], { replyTo: hello.id });
+  await settled();
+  await benSide.react(hello.id, "👍");
+  ann.disk.outside.set("file:///picked.jpg", JPEG);
+  annSide.send("Dinner", [], { photos: [{ uri: "file:///picked.jpg", w: 2048, h: 1536 }] });
+  await settled();
+  return { c, ann, ben, a, b, id, annSide, benSide };
+}
+
+describe("backing up", () => {
+  it("offers once, then reminds once a week after Not now, then only Settings", async () => {
+    const { ann, a } = await talking();
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("offer");
+    await a.dismissBackupOffer(ann.viewer);
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
+    ann.clock.now = new Date(ann.clock.now.getTime() + 6 * 24 * 3_600_000);
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
+    ann.clock.now = new Date(ann.clock.now.getTime() + 24 * 3_600_000);
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("remind");
+    await a.dismissBackupOffer(ann.viewer);
+    ann.clock.now = new Date(ann.clock.now.getTime() + 60 * 24 * 3_600_000);
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
+  });
+
+  it("stores only ciphertext, and the key stays on the phone", async () => {
+    const { c, ann, a } = await talking();
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("not on");
+    expect(made.key).toHaveLength(KEY_LENGTH);
+    const stored = c.backups.get(ANN)!;
+    expect(text(stored)).not.toMatch(/Hello Ben|Hi Ann|Dinner/);
+    expect(text(stored)).not.toContain(made.key);
+    // Kept only in this phone's keychain, so it can keep the backup current.
+    expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(made.key);
+    expect([...ann.folder.files.values()].some((f) => f.includes(made.key))).toBe(false);
+    // Nothing logged carries it.
+    const logged = JSON.stringify([...jest.mocked(logWarn).mock.calls, ...jest.mocked(logError).mock.calls]);
+    expect(logged).not.toContain(made.key);
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(true);
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
+  });
+
+  it("keeps the backup current as messages arrive, once things settle", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    const first = c.backups.get(ANN);
+    benSide.send("One more", []);
+    await settled();
+    expect(c.backups.get(ANN)).toBe(first);
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
+  it("stores a waiting backup when the app leaves the front", async () => {
+    const { c, ann, a, benSide } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    const first = c.backups.get(ANN);
+    benSide.send("One more", []);
+    await settled();
+    ann.setActive(false);
+    await settled();
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
+  it("turns off: the stored backup and the kept key go", async () => {
+    const { c, ann, a } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    await expect(a.turnOffBackup(ann.viewer)).resolves.toEqual({ ok: true });
+    expect(c.backups.has(ANN)).toBe(false);
+    expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
+  });
+
+  it("isn't on when the first backup couldn't be stored", async () => {
+    const { ann, a } = await talking();
+    ann.online.value = false;
+    await expect(a.turnOnBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
+    ann.online.value = true;
+    await expect(a.backupOn(ann.viewer)).resolves.toBe(false);
+    expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
+  });
+
+  it("keeps the stored backup at sign-out, and the key leaves the phone", async () => {
+    const { c, ann, a } = await talking();
+    await a.turnOnBackup(ann.viewer);
+    await a.forgetMessages(ANN);
+    expect(c.backups.has(ANN)).toBe(true);
+    expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
+    expect(ann.folder.files.has(`${ANN}/${BACKUP_RECORD_FILE}`)).toBe(false);
+  });
+});
+
+describe("restoring on a new phone", () => {
+  async function newPhone() {
+    const world = await talking();
+    const made = await world.a.turnOnBackup(world.ann.viewer);
+    if (!made.ok) throw new Error("not on");
+    const next = phone(world.c, ANN, 3);
+    const n = next.start();
+    await n.setUpMessages(next.viewer);
+    return { ...world, key: made.key, next, n };
+  }
+
+  it("offers to restore, and with the key brings back the history, replies, reactions and photos", async () => {
+    const { next, n, key, id } = await newPhone();
+    await expect(n.backupPrompt(next.viewer)).resolves.toBe("restore");
+    // As the password app fills it: grouped with dashes.
+    await expect(n.restoreBackup(next.viewer, savedKey(key))).resolves.toEqual({ ok: true });
+    const view = await n.openConversation(next.viewer, id);
+    await settled();
+    const messages = view.get().messages;
+    expect(messages.map((m) => m.text)).toEqual(["Hello Ben", "Hi Ann", "Dinner"]);
+    expect(messages[1].replyTo).toBe(messages[0].id);
+    expect(messages[0].reactions).toMatchObject([{ emoji: "👍", count: 1 }]);
+    const photo = messages[2].photos[0];
+    const uri = await view.photo(photo.id);
+    expect(uri).not.toBeNull();
+    await expect(next.disk.read(uri!)).resolves.toEqual(JPEG);
+    // This phone keeps the backup current from now on.
+    await expect(n.backupOn(next.viewer)).resolves.toBe(true);
+    await expect(n.backupPrompt(next.viewer)).resolves.toBe("none");
+  });
+
+  it("forgives spaces, lower case and the letters people mix up with digits", async () => {
+    const { next, n, key } = await newPhone();
+    const typed = key.toLowerCase().replace(/0/g, "o").replace(/1/g, "l").match(/.{1,4}/g)!.join(" ");
+    await expect(n.restoreBackup(next.viewer, typed)).resolves.toEqual({ ok: true });
+  });
+
+  it("restores nothing with a wrong key, and the sixth try in an hour waits", async () => {
+    const { next, n, key, id, c } = await newPhone();
+    const wrong = key.slice(0, -1) + (key.endsWith("A") ? "B" : "A");
+    for (let i = 0; i < 5; i += 1) await expect(n.restoreBackup(next.viewer, wrong)).resolves.toEqual({ ok: false, why: "wrong_key" });
+    const waited = await n.restoreBackup(next.viewer, key);
+    expect(waited).toEqual({ ok: false, why: "wait", until: new Date(c.serverClock.now.getTime() + 3_600_000).toISOString() });
+    expect(next.folder.files.has(`${ANN}/${id}.json`)).toBe(false);
+    c.serverClock.now = new Date(c.serverClock.now.getTime() + 3_600_001);
+    await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
+  });
+
+  it("doesn't spend a try on something that can't be a key", async () => {
+    const { next, n, key } = await newPhone();
+    for (let i = 0; i < 6; i += 1) await expect(n.restoreBackup(next.viewer, "hello")).resolves.toEqual({ ok: false, why: "wrong_key" });
+    await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
+  });
+
+  it("stops opening with the old key once a new key is made", async () => {
+    const { ann, a, next, n, key } = await newPhone();
+    // The test module's random bytes are fixed; a real phone's never repeat.
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    const made = await a.turnOnBackup(ann.viewer);
+    if (!made.ok) throw new Error("no new key");
+    expect(made.key).not.toBe(key);
+    await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: false, why: "wrong_key" });
+    await expect(n.restoreBackup(next.viewer, made.key)).resolves.toEqual({ ok: true });
+  });
+
+  it("starts fresh: no restore again, and the offer comes next", async () => {
+    const { c, next, n } = await newPhone();
+    const stored = c.backups.get(ANN);
+    await n.startFresh(next.viewer);
+    await expect(n.backupPrompt(next.viewer)).resolves.toBe("offer");
+    // Nothing is written over until this phone makes a key of its own.
+    expect(c.backups.get(ANN)).toBe(stored);
+  });
+
+  it("never writes over the stored backup before restoring", async () => {
+    const { c, next, n, benSide } = await newPhone();
+    const stored = c.backups.get(ANN);
+    benSide.send("While the new phone waits", []);
+    await settled();
+    n.watchMessages(next.viewer, () => undefined);
+    await settled();
+    next.advance(BACKUP_AFTER_MS);
+    next.setActive(false);
+    await settled();
+    expect(c.backups.get(ANN)).toBe(stored);
+  });
+});

@@ -15,6 +15,8 @@ import { pageStyles } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { BackupFlow } from "./backup/BackupFlow";
+import { useBackupPrompt } from "./backup/useBackupPrompt";
 import { rowLabel, rowSubtitle, rowTime, unreadBadge } from "./listRows";
 import { messagesChanged } from "./messagesState";
 import { nameInitials } from "./people";
@@ -29,7 +31,9 @@ export function MessagesList() {
   const [opened, setOpened] = useState(false);
   useFocusEffect(useCallback(() => setOpened(true), []));
   const setup = useMessagesSetup(viewer, opened);
-  const ready = setup.state.status === "ready";
+  const backup = useBackupPrompt(viewer, setup.state.status === "ready");
+  // The list waits for a restore, so conversations aren't read before their history is back.
+  const ready = setup.state.status === "ready" && backup.prompt === "none";
   const { state, reload, refresh, refreshing } = useLoad(
     () => (ready ? backend.conversations(viewer) : Promise.resolve(null)),
     [viewer.userId, ready],
@@ -55,6 +59,10 @@ export function MessagesList() {
   const rows = state.status === "ready" ? state.data : null;
   const now = new Date();
 
+  if (backup.prompt !== "none" && backup.prompt !== "checking") {
+    return <BackupFlow viewer={viewer} prompt={backup.prompt} onDone={backup.done} />;
+  }
+
   return (
     <FlatList
       style={pageStyles.page}
@@ -73,7 +81,7 @@ export function MessagesList() {
               <Button kind="secondary" label="Try again" onPress={setup.retry} />
             </Card>
           ) : null}
-          {setup.state.status === "loading" || (ready && state.status === "loading") ? (
+          {setup.state.status === "loading" || (setup.state.status === "ready" && backup.prompt === "checking") || (ready && state.status === "loading") ? (
             <Loading label="Loading your messages" />
           ) : null}
           {ready && state.status === "failed" ? (

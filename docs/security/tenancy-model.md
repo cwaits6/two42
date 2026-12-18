@@ -1015,6 +1015,16 @@ open; the page it lands on reads none of it. The group switch is written
 through `group_settings` under its leader-only policies, the team switch only
 through `team_chat_set()`.
 
+### Messages backup
+
+`messages_backups` holds one sealed backup per person, and only its owner
+reads, writes or deletes it: every policy is `profile_id = (select auth.uid())`
+under the isolation policy. No client role can select its `ciphertext` column;
+the owner reads it only through `messages_backup_fetch()`, a `SECURITY DEFINER`
+function that resolves the org from the caller's own profile and counts each
+read in `messages_backup_tries`, which no client role can read or write.
+`supabase/tests/messages_backup_suite.sql` pins each of these.
+
 ### Devices and key packages
 
 A person's phone is a `devices` row: an id the phone chose and the public key

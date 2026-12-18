@@ -1,7 +1,7 @@
 # Opens the demo build's test-only encryption check, which runs the OpenMLS
 # module's scenarios on the device: two devices exchanging messages and a
-# changed one failing, a 50-member group, an offline device catching up, and
-# a second device of one person. Needs no sign-in. SHOT names the screenshot.
+# changed one failing, a 50-member group, an offline device catching up, a
+# second device of one person, and a backup sealed and opened. Needs no sign-in. SHOT names the screenshot.
 appId: app.two42.mobile
 ---
 - launchApp:

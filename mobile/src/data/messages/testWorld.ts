@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 
 import type { Viewer } from "@/data/types";
 
@@ -193,6 +193,24 @@ export function fakeMls(onStore: (path: string) => void = () => undefined) {
     async deleteState(name) {
       keychain.delete(name);
     },
+    // Stands in for Argon2id and AES-256-GCM: a wrong key fails the tag, as it does in the library.
+    async backupSeal(key, plaintext) {
+      if (key.length === 0) throw new FakeMlsError("bad_request");
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", createHash("sha256").update(key).digest(), iv);
+      const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+      return new Uint8Array(Buffer.concat([iv, body, cipher.getAuthTag()]));
+    },
+    async backupOpen(key, sealed) {
+      const bytes = Buffer.from(sealed);
+      try {
+        const decipher = createDecipheriv("aes-256-gcm", createHash("sha256").update(key).digest(), bytes.subarray(0, 12), { authTagLength: 16 });
+        decipher.setAuthTag(bytes.subarray(bytes.length - 16));
+        return new Uint8Array(Buffer.concat([decipher.update(bytes.subarray(12, bytes.length - 16)), decipher.final()]));
+      } catch {
+        throw new FakeMlsError("wrong_key");
+      }
+    },
   };
   return { mls, keychain, stores, forge, failNext, lastHandle: () => handles.length - 1 };
 }
@@ -295,6 +313,12 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   /** The server as one signed-in member's phone reaches it. `online.value = false` drops every call. */
   /** `<conversation>:<person>` for each mute. */
   const mutedBy = new Set<string>();
+  /** Each person's stored backup, as the server holds it: sealed bytes only. */
+  const backups = new Map<string, Uint8Array>();
+  /** When each person's phone fetched their backup, for the five-an-hour limit. */
+  const backupTries = new Map<string, number[]>();
+  /** The server's clock, for that limit. */
+  const serverClock = { now: new Date(Date.UTC(2026, 11, 16, 12, 0, 0)) };
 
   function serverFor(profileId: string) {
     const online = { value: true };
@@ -308,6 +332,31 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     const rolesUnreadable = { value: false };
     const mine = (c: Conversation | undefined): c is Conversation => !!c && readers(c).has(profileId);
     const server: MessagesServer = {
+      async backupStored(_orgId, owner) {
+        if (!online.value || owner !== profileId) return null;
+        return backups.has(owner);
+      },
+      async saveBackup(_orgId, owner, sealed) {
+        if (!online.value || owner !== profileId) return false;
+        backups.set(owner, sealed.slice());
+        return true;
+      },
+      async fetchBackup() {
+        if (!online.value) return null;
+        const sealed = backups.get(profileId);
+        if (!sealed) return "none";
+        const now = serverClock.now.getTime();
+        const tries = (backupTries.get(profileId) ?? []).filter((at) => at > now - 3_600_000);
+        backupTries.set(profileId, tries);
+        if (tries.length >= 5) return { waitUntil: new Date(tries[0] + 3_600_000).toISOString() };
+        tries.push(now);
+        return { sealed: sealed.slice() };
+      },
+      async deleteBackup(_orgId, owner) {
+        if (!online.value || owner !== profileId) return false;
+        backups.delete(owner);
+        return true;
+      },
       enabled: async () => online.value,
       async list() {
         if (!online.value) return null;
@@ -586,6 +635,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     leaveGroup,
     joinTeam,
     leaveTeam,
+    backups,
+    serverClock,
     serverFor,
     storageFor,
     churchRemoves,

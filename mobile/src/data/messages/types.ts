@@ -3,6 +3,8 @@ import type { ReactionInUse } from "@/shared/reactionUsage";
 import type { Store } from "@/shared/store";
 import type { Viewer } from "@/data/types";
 
+import type { BackupPrompt } from "./backup";
+
 /** Someone in a conversation, or who may be messaged. */
 export type ChatPerson = {
   id: string;
@@ -193,6 +195,37 @@ export type MessagesBackend = {
    * register the phone; the export itself only reads the list and names from the server.
    */
   exportMessages(viewer: Viewer): Promise<Exported>;
-};
+} & BackupBackend;
 
 export type Exported = { ok: true; json: string } | { ok: false; message: string };
+
+export type { BackupPrompt };
+
+/** A new Messages key, made and saved on this phone: shown to the person once, to keep where they choose. */
+export type KeyMade = { ok: true; key: string } | { ok: false; message: string };
+
+export type Restored =
+  | { ok: true }
+  | { ok: false; why: "wrong_key" }
+  | { ok: false; why: "wait"; until: string }
+  | { ok: false; why: "failed"; message: string };
+
+export type BackupBackend = {
+  /** What Messages shows before the list, once this phone is set up: restore, the offer, its one reminder, or nothing. */
+  backupPrompt(viewer: Viewer): Promise<BackupPrompt>;
+  /** Whether backup is on on this phone; null where Messages can't run on it. */
+  backupOn(viewer: Viewer): Promise<boolean | null>;
+  /**
+   * Makes a Messages key, keeps it on this phone, and stores a backup sealed
+   * with it in place of any other: a key made before stops opening anything.
+   */
+  turnOnBackup(viewer: Viewer): Promise<KeyMade>;
+  /** Deletes the stored backup and the key this phone keeps. */
+  turnOffBackup(viewer: Viewer): Promise<WriteResult>;
+  /** Not now: the offer, or its one reminder, is done with. */
+  dismissBackupOffer(viewer: Viewer): Promise<void>;
+  /** Opens the stored backup with what the person typed or AutoFill filled, and lays it into this phone's conversations. */
+  restoreBackup(viewer: Viewer, typed: string): Promise<Restored>;
+  /** Start fresh: this phone won't offer to restore again. */
+  startFresh(viewer: Viewer): Promise<void>;
+};
