@@ -41,6 +41,12 @@ export function MentionList({ people, onChoose }: { people: readonly ChatPerson[
 /** What a photo pick added, as a line to show; null when there is nothing to say. */
 export function pickedNotice(picked: Picked): { title: string; message: string } | null {
   if ("denied" in picked) return { title: "Allow two42 to use the camera", message: "Turn on Camera for two42 in Settings, then try again." };
+  if (picked.failed) {
+    return {
+      title: picked.failed === 1 ? "A photo couldn’t be added" : `${picked.failed} photos couldn’t be added`,
+      message: "Try again, or choose a different photo.",
+    };
+  }
   if (picked.tooLarge === 0) return null;
   return {
     title: picked.tooLarge === 1 ? "A photo is too large to send" : `${picked.tooLarge} photos are too large to send`,
@@ -89,7 +95,7 @@ export function Composer({
 
   async function add(pick: () => Promise<Picked>) {
     setPicking(true);
-    const picked = await pick().catch((): Picked => ({ photos: [], tooLarge: 0 }));
+    const picked = await pick().catch((): Picked => ({ photos: [], tooLarge: 0, failed: 1 }));
     setPicking(false);
     if ("photos" in picked) setTray((held) => [...held, ...picked.photos].slice(0, PHOTOS_MAX));
     const notice = pickedNotice(picked);
@@ -165,10 +171,11 @@ export function Composer({
                 accessibilityLabel={`Remove photo ${index + 1}`}
                 onPress={() => setTray((held) => held.filter((_, i) => i !== index))}
                 style={({ pressed }) => [styles.removePhoto, pressed && styles.dim]}
-                hitSlop={10}
                 testID={`${idPrefix}-remove-photo-${index}`}
               >
-                <Icon name="close" size={12} tintColor={colors.white} />
+                <View style={styles.removeDot}>
+                  <Icon name="close" size={12} tintColor={colors.white} />
+                </View>
               </Pressable>
             </View>
           ))}
@@ -237,10 +244,9 @@ const styles = StyleSheet.create({
   tray: { flexDirection: "row", gap: space.sm },
   thumbWrap: { width: 64, height: 64 },
   thumb: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.sunken },
-  removePhoto: {
-    position: "absolute",
-    top: -6,
-    right: -6,
+  // Inside the thumbnail, which clips touches to its own bounds.
+  removePhoto: { position: "absolute", top: 0, right: 0, width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+  removeDot: {
     width: 24,
     height: 24,
     borderRadius: 12,

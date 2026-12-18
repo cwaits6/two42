@@ -50,6 +50,10 @@ export function nativePhotoDeps(client: SupabaseClient): PhotoDeps {
         file.write(bytes);
       },
       exists: async (uri) => new File(uri).exists,
+      async remove(uri) {
+        const file = new File(uri);
+        if (file.exists) file.delete();
+      },
     },
     storage: {
       async upload(key, sealed) {

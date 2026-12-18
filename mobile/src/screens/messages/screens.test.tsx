@@ -377,6 +377,18 @@ describe("photos in a conversation", () => {
     alert.mockRestore();
   });
 
+  it("keeps the photos that could be added and says when one couldn't", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.mocked(choosePhotos).mockResolvedValueOnce({ photos: [{ uri: "file:///picked-0.jpg", w: 2048, h: 1536 }], tooLarge: 0, failed: 1 });
+    const { conversation } = open(view());
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent.press(screen.getByTestId("composer-photo"));
+    await act(async () => pressAlert(alert, "Choose photos"));
+    expect(screen.getAllByLabelText(/^Remove photo/)).toHaveLength(1);
+    expect(alert).toHaveBeenLastCalledWith("A photo couldn’t be added", "Try again, or choose a different photo.");
+    alert.mockRestore();
+  });
+
   it("shows a message's photo, opens it full size, and saves it with add-only access or shares it", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });

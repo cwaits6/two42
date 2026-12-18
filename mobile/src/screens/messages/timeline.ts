@@ -58,10 +58,10 @@ function threads(messages: readonly ChatMessage[]): { rootOf: Map<string, string
   for (const message of messages) {
     if (!message.replyTo || message.replyTo === message.id) continue;
     let root = message.replyTo;
-    // At most a few hops: a thread is the original and the messages that answer it or its replies.
-    for (let hops = 0; hops < 8; hops += 1) {
-      const up = byId.get(root)?.replyTo;
-      if (!up || up === root) break;
+    // Up to the original, however deep; a loop of replies stops where it comes back round.
+    const passed = new Set([message.id, root]);
+    for (let up = byId.get(root)?.replyTo; up && !passed.has(up); up = byId.get(root)?.replyTo) {
+      passed.add(up);
       root = up;
     }
     rootOf.set(message.id, root);

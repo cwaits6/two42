@@ -483,6 +483,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       // A catch-up that ended before the listener was added still shows.
       void syncing.then(onChange);
 
+      let sending: Promise<void> = Promise.resolve();
       const post = async (body: Body): Promise<WriteResult> =>
         (await s.engine.post(row.id, row.kind, body)) ? { ok: true } : refused(NOT_SAVED);
       const own = (messageId: string) => file.messages.find((m) => m.id === messageId && m.sender === s.profileId && !m.deleted);
@@ -499,14 +500,19 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           const picked = s.photos ? (extras.photos ?? []).slice(0, PHOTOS_MAX) : [];
           if (!trimmed && picked.length === 0) return;
           const replyTo = extras.replyTo && file.messages.some((m) => m.id === extras.replyTo) ? extras.replyTo : undefined;
-          void (async () => {
+          // Chained, so a text sent while an earlier message's photos are still being copied comes after it.
+          sending = sending.then(async () => {
             let photos: StoredPhoto[] = [];
             if (picked.length > 0 && s.photos) {
               const kept = s.photos;
-              photos = await Promise.all(picked.map((p) => kept.keep(row.id, p)));
+              const copies = await Promise.allSettled(picked.map((p) => kept.keep(row.id, p)));
+              photos = copies.flatMap((c) => (c.status === "fulfilled" ? [c.value] : []));
+              // The message still goes with the photos that could be kept.
+              if (photos.length < picked.length) logError("Photo not kept", null, { route: MESSAGES_ROUTE, step: "photo_keep" });
             }
+            if (!trimmed && photos.length === 0) return;
             await s.engine.send(row.id, row.kind, trimmed, mentions, { replyTo, photos });
-          })().catch((error) => {
+          }).catch((error) => {
             logError("Message with photos not kept", error, { route: MESSAGES_ROUTE, step: "photo_keep" });
           });
         },
@@ -536,11 +542,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         },
         async remove(messageId) {
           if (!own(messageId)) return refused("You can only delete your own messages.");
-          const stored = (own(messageId)?.photos ?? []).filter((p) => p.uploaded).map((p) => p.path);
+          // Read once the change has run: a send still uploading ahead of it in the queue marks more of these stored.
+          const photos = own(messageId)?.photos ?? [];
           const done = await s.engine.change(row.id, row.kind, messageId, (message, held) => removeUnsent(held, message), {
             k: "delete",
             target: messageId,
           });
+          const stored = photos.filter((p) => p.uploaded).map((p) => p.path);
           // The sender's own files go from storage too; one that fails stays there, sealed.
           if (done && stored.length > 0) void s.photos?.removeStored(stored).catch(() => undefined);
           return done ? { ok: true } : refused(NOT_SAVED);

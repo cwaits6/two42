@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   tileText: { textAlign: "center", padding: space.sm },
-  photoHandle: { width: GRID, height: 12 },
+  photoHandle: { width: GRID, height: MIN_TARGET },
   copyRow: {
     flexDirection: "row",
     alignItems: "flex-end",

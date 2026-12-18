@@ -113,6 +113,16 @@ describe("the tab bar", () => {
     expect(enabled).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the newest read's answer when an older read answers after it", async () => {
+    let answerFirst: (on: boolean) => void = () => {};
+    enabled.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve))).mockResolvedValueOnce(true);
+    await render(<GroupTabs />);
+    await act(async () => changes.forEach((run) => run("active")));
+    await waitFor(() => expect(tabs()).toContain("tab-messages"));
+    await act(async () => answerFirst(false));
+    expect(tabs()).toContain("tab-messages");
+  });
+
   it("is hidden while a conversation is open", async () => {
     enabled.mockResolvedValue(true);
     mockSegments = ["(member)", "g", "[groupId]", "messages", "[conversationId]"];

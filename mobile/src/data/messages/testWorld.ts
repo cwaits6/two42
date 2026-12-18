@@ -502,6 +502,11 @@ export function memoryDisk(folder: ReturnType<typeof memoryFolder>): PhotoDisk &
       const rel = inside(uri);
       return rel ? folder.files.has(rel) : outside.has(uri);
     },
+    async remove(uri) {
+      const rel = inside(uri);
+      if (rel) folder.files.delete(rel);
+      else outside.delete(uri);
+    },
   };
 }
 

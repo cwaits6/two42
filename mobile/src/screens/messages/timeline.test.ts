@@ -117,6 +117,14 @@ describe("replies", () => {
     expect(repliesLabel(1)).toBe("1 reply");
     expect(repliesLabel(3)).toBe("3 replies");
   });
+
+  it("finds the original however deep the replies go, and stops at a loop", () => {
+    const chain = [message("q", at(0)), ...Array.from({ length: 12 }, (_, i) => message(`r${i + 1}`, at(i + 1), "b", i === 0 ? "q" : `r${i}`))];
+    expect(rootOf(chain, "r12")).toBe("q");
+    expect(threadOf(chain, "q")).toHaveLength(13);
+    const loop = [message("a", at(0), "b", "b"), message("b", at(1), "c", "a")];
+    expect(["a", "b"]).toContain(rootOf(loop, "a"));
+  });
 });
 
 describe("dayLabel", () => {

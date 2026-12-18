@@ -6,18 +6,23 @@ import { resizePhoto } from "@/data/messages/photosNative";
 import type { PickedPhoto } from "@/data/messages/types";
 import { demoMessagePhoto } from "@/demo/photos";
 
-/** `tooLarge`: how many chosen photos were too detailed to send even at the smallest size. */
-export type Picked = { photos: PickedPhoto[]; tooLarge: number } | { denied: true };
+/**
+ * `tooLarge`: how many chosen photos were too detailed to send even at the smallest size.
+ * `failed`: how many couldn't be read or resized at all.
+ */
+export type Picked = { photos: PickedPhoto[]; tooLarge: number; failed?: number } | { denied: true };
 
 async function prepare(assets: ImagePicker.ImagePickerAsset[]): Promise<Picked> {
   const photos: PickedPhoto[] = [];
   let tooLarge = 0;
+  let failed = 0;
   for (const asset of assets) {
-    const ready = await preparePhoto({ uri: asset.uri, width: asset.width, height: asset.height }, resizePhoto);
+    const ready = await preparePhoto({ uri: asset.uri, width: asset.width, height: asset.height }, resizePhoto).catch(() => undefined);
     if (ready) photos.push(ready);
-    else tooLarge += 1;
+    else if (ready === null) tooLarge += 1;
+    else failed += 1;
   }
-  return { photos, tooLarge };
+  return { photos, tooLarge, failed };
 }
 
 // The demo build's simulator runs can't drive the system picker or a camera, so both give the bundled photo.

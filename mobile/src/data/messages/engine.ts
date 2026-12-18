@@ -47,6 +47,17 @@ export const FETCH_PAGE = 25;
 export const TYPING_EVERY_MS = 5000;
 export const TYPING_SHOWN_MS = 7000;
 const ATTEMPTS = 3;
+/** A photo upload still running after this ends as Not sent, so it doesn't hold up the conversation's other work. */
+export const PHOTO_UPLOAD_TIMEOUT_MS = 60_000;
+
+/** False once `ms` pass; the upload itself carries on, and a retry finds its file already stored. */
+function withinTime(upload: Promise<boolean>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  return Promise.race([upload, late]).finally(() => clearTimeout(timer));
+}
 
 export type EngineDeps = {
   profileId: string;
@@ -744,7 +755,7 @@ export function createEngine(deps: EngineDeps) {
   async function uploadPhotos(id: string, file: ConversationFile, message: StoredMessage): Promise<boolean> {
     for (const photo of message.photos ?? []) {
       if (photo.uploaded) continue;
-      if (!deps.photos || !(await deps.photos.upload(id, photo).catch(() => false))) return false;
+      if (!deps.photos || !(await withinTime(deps.photos.upload(id, photo).catch(() => false), PHOTO_UPLOAD_TIMEOUT_MS))) return false;
       photo.uploaded = true;
       await save(id, file);
     }

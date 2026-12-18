@@ -53,6 +53,7 @@ export type PhotoDisk = {
   read(uri: string): Promise<Uint8Array>;
   write(uri: string, bytes: Uint8Array): Promise<void>;
   exists(uri: string): Promise<boolean>;
+  remove(uri: string): Promise<void>;
 };
 
 /** `exists`: a file is already at the key, which only an earlier try of the same upload puts there. */
@@ -96,6 +97,8 @@ export function createPhotos(deps: PhotoDeps, folder: Folder, who: { profileId: 
       const id = newId();
       await folder.prepare(dir(conversationId));
       await disk.write(uriOf(conversationId, id), await disk.read(picked.uri));
+      // The resized JPEG the picker left is plain; only the copy in the protected folder stays.
+      await disk.remove(picked.uri).catch(() => undefined);
       const key = await crypto.newKey();
       return { id, path: photoKey(who.orgId, conversationId, id), key, w: picked.w, h: picked.h, uploaded: false };
     },

@@ -30,6 +30,7 @@ export function ReplyThread({
   onTyping,
   onRetry,
   onLongPress,
+  onReact,
   onClose,
   children,
 }: {
@@ -45,6 +46,7 @@ export function ReplyThread({
   onTyping: () => void;
   onRetry: (messageId: string) => void;
   onLongPress: (message: ChatMessage) => void;
+  onReact: (messageId: string, emoji: string) => void;
   onClose: () => void;
   /** Sheets opened from the thread: iOS presents them only from inside its modal. */
   children?: ReactNode;
@@ -120,7 +122,7 @@ export function ReplyThread({
                   onOpenPhoto={onOpenPhoto}
                   onLongPress={() => onLongPress(message)}
                   onRetry={() => onRetry(message.id)}
-                  onReact={() => {}}
+                  onReact={(emoji) => onReact(message.id, emoji)}
                 />
               </Animated.View>
             ))}

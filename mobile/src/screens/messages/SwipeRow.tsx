@@ -63,9 +63,10 @@ export function SwipeRow({
         reveal.set(0);
       }
     },
-    onFinalize: () => {
+    onFinalize: (event) => {
       "worklet";
-      const replying = drag.get() >= REPLY_AT;
+      // A swipe the system took over, such as by a call, replies to nothing.
+      const replying = !event.canceled && drag.get() >= REPLY_AT;
       reveal.set(withTiming(0, SETTLE));
       drag.set(withSpring(0, { damping: 18, stiffness: 220 }));
       if (replying) scheduleOnRN(onReply);

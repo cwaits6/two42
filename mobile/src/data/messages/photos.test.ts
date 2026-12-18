@@ -76,10 +76,26 @@ describe("a photo's file", () => {
   });
 
   it("gives every photo its own key", async () => {
-    const { photos } = setUp();
+    const { photos, disk } = setUp();
+    disk.outside.set("file:///picked-2.jpg", JPEG);
     const one = await photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 });
-    const two = await photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 });
+    const two = await photos.keep(CONVERSATION, { uri: "file:///picked-2.jpg", w: 1, h: 1 });
     expect(one.key).not.toBe(two.key);
+  });
+
+  it("removes the resized photo it was picked as, once the copy is kept", async () => {
+    const { photos, disk, folder } = setUp();
+    const kept = await photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 });
+    expect(disk.outside.has("file:///picked.jpg")).toBe(false);
+    expect(folder.files.has(`${ANN}/photos/${CONVERSATION}/${kept.id}.jpg`)).toBe(true);
+  });
+
+  it("keeps the copy when the picked photo can't be removed", async () => {
+    const { photos, disk } = setUp();
+    disk.remove = async () => {
+      throw new Error("read-only");
+    };
+    await expect(photos.keep(CONVERSATION, { uri: "file:///picked.jpg", w: 1, h: 1 })).resolves.toMatchObject({ uploaded: false });
   });
 
   it("shows nothing for a file that won't open with the key, or that isn't a JPEG", async () => {
@@ -194,6 +210,26 @@ describe("photos between two phones", () => {
     expect(ann.folder.files.has(`${ANN}/photos/${id}/${sent.photos[0].id}.jpg`)).toBe(false);
     expect(benSide.get().messages.at(-1)).toMatchObject({ deleted: true, photos: [] });
     expect(ben.folder.files.has(copy)).toBe(false);
+  });
+
+  it("keeps the order things were sent in when a text follows photos straight away", async () => {
+    const { annSide } = await talking();
+    annSide.send("Photo first", [], { photos: [{ uri: "file:///picked.jpg", w: 10, h: 10 }] });
+    annSide.send("Text second", []);
+    await settled();
+    expect(annSide.get().messages.slice(-2).map((m) => m.text)).toEqual(["Photo first", "Text second"]);
+  });
+
+  it("sends the photos that could be kept when another can't be read", async () => {
+    const { annSide } = await talking();
+    annSide.send("Two photos", [], {
+      photos: [
+        { uri: "file:///picked.jpg", w: 10, h: 10 },
+        { uri: "file:///gone.jpg", w: 10, h: 10 },
+      ],
+    });
+    await settled();
+    expect(annSide.get().messages.at(-1)).toMatchObject({ text: "Two photos", status: "sent", photos: [{ w: 10, h: 10 }] });
   });
 
   it("carries what a reply answers inside the ciphertext", async () => {

@@ -15,18 +15,21 @@ export function markMessagesChanged(): void {
 
 const enabledFor = createStore<{ viewerId: string; on: boolean } | null>(null);
 let enabledAsked: string | null = null;
+// Counts reads, so an answer overtaken by a newer read, or meant for someone signed in before, is dropped.
+let enabledRead = 0;
 
 function askEnabled(viewer: Viewer): void {
   if (enabledAsked === viewer.userId) return;
   enabledAsked = viewer.userId;
+  const read = ++enabledRead;
+  const current = () => read === enabledRead && enabledAsked === viewer.userId;
   void backend.messagesEnabled(viewer).then(
     (on) => {
-      // A read for someone signed in before is no longer anyone's answer.
-      if (enabledAsked === viewer.userId) enabledFor.set({ viewerId: viewer.userId, on });
+      if (current()) enabledFor.set({ viewerId: viewer.userId, on });
     },
     () => {
       // Asked again the next time a screen mounts.
-      if (enabledAsked === viewer.userId) enabledAsked = null;
+      if (current()) enabledAsked = null;
     },
   );
 }

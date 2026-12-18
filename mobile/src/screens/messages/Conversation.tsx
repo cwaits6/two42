@@ -76,8 +76,9 @@ export function Conversation({
   const [heldId, setHeldId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [reacting, setReacting] = useState(false);
-  // The original whose conversation is shown over the blurred chat.
-  const [threadId, setThreadId] = useState<string | null>(null);
+  // The message whose conversation is shown over the blurred chat. Its original is found on each render,
+  // since loading older messages can show that the original answers an earlier one.
+  const [openedId, setOpenedId] = useState<string | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   // With Reduce Motion on, the message whose time a tap showed.
   const [timeShownId, setTimeShownId] = useState<string | null>(null);
@@ -100,16 +101,20 @@ export function Conversation({
     [view.messages, zone, now, openedUnread],
   );
   const held = heldId ? (view.messages.find((m) => m.id === heldId) ?? null) : null;
+  const threadId = useMemo(() => (openedId ? rootOf(view.messages, openedId) : null), [view.messages, openedId]);
   const thread = useMemo(() => (threadId ? threadOf(view.messages, threadId) : []), [view.messages, threadId]);
   const nameOf = (message: ChatMessage) => senderName(view.people, message);
   const personOf = (id: string): Pick<ChatPerson, "id" | "name" | "photo"> =>
     id === viewer.userId ? { id, name: "You", photo: null } : (personById(view.people, id) ?? { id, name: DELETED_MEMBER, photo: null });
-  const openThread = (messageId: string) => setThreadId(rootOf(view.messages, messageId));
+  const openThread = (messageId: string) => setOpenedId(messageId);
   const editing = editingId ? (view.messages.find((m) => m.id === editingId) ?? null) : null;
 
+  // A reply's conversation or a photo over the chat hides its end: nothing new is read under them, and
+  // closing them changes this callback, so the effects below read what arrived meanwhile.
+  const covered = !!openedId || !!photoUri;
   const readIfAtEnd = useCallback(() => {
-    if (atEnd.current && focused.current) conversation.markRead();
-  }, [conversation]);
+    if (atEnd.current && focused.current && !covered) conversation.markRead();
+  }, [conversation, covered]);
 
   useFocusEffect(
     useCallback(() => {
@@ -202,7 +207,7 @@ export function Conversation({
           setHeldId(null);
         }}
         onEdit={() => {
-          setThreadId(null);
+          setOpenedId(null);
           setEditingId(heldId);
           setHeldId(null);
         }}
@@ -366,7 +371,8 @@ export function Conversation({
         onTyping={() => conversation.typing()}
         onRetry={retry}
         onLongPress={(message) => setHeldId(message.id)}
-        onClose={() => setThreadId(null)}
+        onReact={(messageId, emoji) => void react(messageId, emoji)}
+        onClose={() => setOpenedId(null)}
       >
         {thread.length > 0 ? overlays : null}
       </ReplyThread>
