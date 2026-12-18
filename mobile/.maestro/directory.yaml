@@ -61,6 +61,10 @@ appId: app.two42.mobile
       id: "photo-viewer-close"
     timeout: 30000
 - takeScreenshot: ${SHOT}-5a-person-photo
+# A double tap zooms in, and Close still closes a zoomed photo.
+- doubleTapOn:
+    id: "photo-viewer-photo"
+- takeScreenshot: ${SHOT}-5b-person-photo-zoomed
 - tapOn:
     id: "photo-viewer-close"
 - assertNotVisible:

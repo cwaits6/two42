@@ -4,6 +4,7 @@
  */
 export const viewer = {
   backdrop: "#000000",
-  control: "rgba(0,0,0,0.6)",
+  // Light on the backdrop and dark on a pale photo, so the button shows over both.
+  control: "rgba(84,84,88,0.65)",
   onBackdrop: "#FFFFFF",
 } as const;

@@ -89,6 +89,8 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
 
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
+    // Nothing here answers a single tap, so a slow second tap can count; the default of 200 misses unhurried taps.
+    maxDelay: 500,
     onActivate: (e) => {
       const from = scale.get();
       const to = doubleTapScale(from);
